@@ -458,6 +458,7 @@ class NanoMuseApp:
                 Recall(store=self.memory),
                 Forget(store=self.memory),
                 ProfileDoc(docs=self.docs),
+                Remember(store=self.memory, model=s.llm.model),
             )
         if s.connectors.email.enabled:
             tools.add(
