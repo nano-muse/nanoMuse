@@ -8,6 +8,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Fixed profile documents such as `USER.md` missing on other devices. Uploading a different copy without a revision now reports a conflict. For #1169.
 - Fixed a missing chat record on Windows when two accounts sent the same picture at once.
+- **A finished Hub call is remembered briefly so a dropped caller never runs it twice.** The relay kept only calls still waiting: a caller whose connection died after the answer reached the relay re-sent the call and the target ran it again. Finished results are kept for five minutes (at most 256 across the relay), keyed by account, call id and calling device, and a re-sent call with the same id marked as a retry gets the kept result back; a plain re-send is still a new call with a recycled id, and a different device reusing the id still gets a fresh execution. An answer that never reached the relay cannot be replayed, and the docs say so.
 
 ### Runtime
 
