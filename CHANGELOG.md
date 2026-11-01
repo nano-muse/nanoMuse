@@ -414,6 +414,8 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Pinned browser connections to the public addresses that passed validation, blocking DNS rebinding to local services. Agent-written HTML and SVG files no longer ran scripts or opened network connections, and screen actions without a device-reported element required approval instead of trusting the model's label.
 
 - Kept routine and goal recovery idempotent when a restart happened between source and delivery commits, and stopped retrying current Responses API prompt, policy and image input errors as transient provider failures.
+- **A memory line says who wrote it and how sure they were.** Each stored fact now carries the model that wrote it and a confidence between 0 and 1 (unknown for older lines and lines written by hand), kept through merges, drops and restores; conflicting lines are resolved by a stated rule (a line the person wrote wins, then an explicit correction, then the newer fact, then the higher confidence) instead of a silent merge. Old databases upgrade in place.
+- **A remembered fact says who wrote it when it is read back.** The remember tool now records the model running at the time and an optional confidence, and recall shows both; when a new wording matches a line the person wrote, or an explicit correction of it, the existing line is kept instead of silently rewritten.
 
 - Fixed browser-enabled Docker builds failing because the Playwright driver could not load `libatomic.so.1`, and added a Chromium startup check alongside the standard image build in CI.
 
