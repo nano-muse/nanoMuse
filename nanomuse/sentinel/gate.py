@@ -35,6 +35,7 @@ from nanomuse.sentinel.grants import (
     grant_key,
     normalize_scope,
     wire_grant_target,
+    policy_fingerprint,
 )
 from nanomuse.sentinel.policy import Decision, Policy
 from nanomuse.tools.base import BaseTool, CallAssessment, safe_execute
@@ -143,7 +144,9 @@ class Sentinel:
         self._sensitive_locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
             WeakValueDictionary()
         )
-        self.grants = GrantStore(persistent_approvals_file)
+        self.grants = GrantStore(
+            persistent_approvals_file, fingerprint=lambda: policy_fingerprint(self.settings)
+        )
         self.reviewer: SentinelReviewer | None = None
         # Wait only for this conversation's approval for a tool, then reassess policy
         # and grants. Other conversations must not wait on its unanswered card.
