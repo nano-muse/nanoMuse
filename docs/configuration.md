@@ -551,6 +551,16 @@ With the [cost ledger](#cost) enabled, completed scoring calls count toward mont
 spending as `decider:task_difficulty`, even for invalid replies. A timeout without
 a reply leaves no charge in the ledger, though the provider may still bill you.
 
+## `[squad]`
+
+```toml
+[squad]
+max_depth    = 2   # how deep one task tree may go; a root is depth 0
+max_per_root = 0   # assignments per task tree; 0 means no cap at this level
+```
+
+The squad's task ledger, `squad.db` in the data directory. When a squad is formed with a store, each dispatch is written down as an assignment under a root for the squad, past four enqueue guards: the parent must still be open, work never flows back to an ancestor, an open brief is never handed out twice under the same parent, and depth stays within `max_depth`. `max_per_root` caps the size of one task tree and counts assignments only; money stays with the `[cost]` ledger and its monthly budget gate, the second of the two levels. Assignments carry a seven-state lifecycle and a terminal state is written once, by settling, never revised. When the server starts with a ledger on disk it reconciles it once: an assignment the cost ledger shows already spent on a model call is settled as interrupted and never handed out again, and one with no such record is spared exactly one restart. Forming a squad, recording a dispatch, and the reconcile are all that exist so far; nothing runs a recorded assignment yet.
+
 ## `[server]`
 
 ```toml
