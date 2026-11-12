@@ -35,6 +35,11 @@ from nanomuse.goals.shadow import (
     register_live_host,
     unregister_live_host,
 )
+from nanomuse.cost import recording as cost_recording
+from nanomuse.cost.gate import MonthlyBudgetGate
+from nanomuse.cost.ledger import PriceEntry
+from nanomuse.cost.recording import TaskCostRecorder
+from nanomuse.cost.store import PersistentCostLedger
 from nanomuse.llm import BaseLLM, catalogue, create_llm
 from nanomuse.llm.catalogue import Provider
 from nanomuse.logger import logger, setup_logging
@@ -195,6 +200,34 @@ class NanoMuseApp:
             skills=self.skills,
             session_file=settings.data_dir / "sessions" / f"{self.session_id}.json",
         )
+        self.cost_ledger = self._install_cost_recorder(settings)
+
+    @staticmethod
+    def _install_cost_recorder(settings: Settings) -> PersistentCostLedger | None:
+        """Wire the cost ledger to real runs when the [cost] settings ask for it.
+
+        Needs a monthly budget or at least one price; with neither, no
+        ledger is kept and the agent loop's hooks stay no-ops.  Returns
+        the ledger so the app can show it; the recorder itself is
+        installed process-wide for the agent loop to feed.
+        """
+        cost = settings.cost
+        if not cost.monthly_budget_usd and not cost.prices:
+            return None
+        prices = {
+            model: PriceEntry(model, p.input_per_million, p.output_per_million)
+            for model, p in cost.prices.items()
+        }
+        ledger = PersistentCostLedger(
+            settings.cost_ledger_file,
+            prices=prices,
+            monthly_budget_usd=cost.monthly_budget_usd or None,
+        )
+        gate = MonthlyBudgetGate(ledger, mode=cost.mode)
+        cost_recording.install(
+            TaskCostRecorder(ledger, device_id=cost.device_id or "this-device", gate=gate)
+        )
+        return ledger
 
     def attach_embedder(self) -> None:
         """(Re)build the embedding client from the current settings and give the memory

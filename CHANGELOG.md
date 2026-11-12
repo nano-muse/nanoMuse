@@ -414,6 +414,7 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Pinned browser connections to the public addresses that passed validation, blocking DNS rebinding to local services. Agent-written HTML and SVG files no longer ran scripts or opened network connections, and screen actions without a device-reported element required approval instead of trusting the model's label.
 
 - Kept routine and goal recovery idempotent when a restart happened between source and delivery commits, and stopped retrying current Responses API prompt, policy and image input errors as transient provider failures.
+- **The cost ledger now records real runs, and the monthly budget can refuse work.** Each finished task's metered usage lands in a ledger persisted under the data directory (on when the `[cost]` settings set a monthly budget or a price), priced by the ledger's own table. The budget gate has three modes: `off` records only, `warn` raises the alert and work continues, `hard` refuses new tasks once the month's recorded spend reaches the budget, with room for one approved task at a time past it. Reconciliation against a real vendor bill is still undone; the prices remain the person's own table.
 
 - Fixed browser-enabled Docker builds failing because the Playwright driver could not load `libatomic.so.1`, and added a Chromium startup check alongside the standard image build in CI.
 
