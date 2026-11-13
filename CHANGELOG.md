@@ -452,6 +452,7 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Pinned browser connections to the public addresses that passed validation, blocking DNS rebinding to local services. Agent-written HTML and SVG files no longer ran scripts or opened network connections, and screen actions without a device-reported element required approval instead of trusting the model's label.
 
 - Kept routine and goal recovery idempotent when a restart happened between source and delivery commits, and stopped retrying current Responses API prompt, policy and image input errors as transient provider failures.
+- **The audit log is signed, so tampering with it is found.** Every entry in `<data_dir>/audit.jsonl` now carries a hash-chain link (`seq`, `prev`, `entry_hash`, HMAC-SHA256 over the entry), and `nanomuse audit --verify` reports any line edited, deleted or reordered after the fact; lines written before signing verify as unsigned. The signing key is never the vault key: it is injected, read from the OS keychain, or kept in its own `audit.key` file next to the log (mode 600 on POSIX; on Windows the file's access list is checked instead, and a file open to a broad group is refused). The chain is tamper-evident, not unforgeable: anyone holding the device and the key can re-sign it, and the docs say so.
 
 - Fixed browser-enabled Docker builds failing because the Playwright driver could not load `libatomic.so.1`, and added a Chromium startup check alongside the standard image build in CI.
 
