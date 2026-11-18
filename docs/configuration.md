@@ -615,6 +615,8 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+Every assignment is also frozen at enqueue with a risk ceiling (the assignment's `level` in the ledger): the highest tool risk its calls may touch. A child's ceiling is the tighter of its parent's ceiling and its role preset's, so a ceiling only ever narrows down a tree and never widens; research and verify cap at `safe`, a consult assignment caps at `safe` whatever its role, and execute caps at `sensitive`, the top of the scale. The root takes the ceiling the caller forming the squad names (there is no `[squad]` key for it), which defaults to `sensitive`: no extra limit, so the layer refuses nothing and the Sentinel's own judgements are the only ones. The frozen ceiling is read from the ledger row when the assignment runs, so changing a preset or a setting afterwards does not move it. At run time the ceiling sits in front of the Sentinel, beside the read-only gate: a call assessed above the ceiling is refused on the spot, before the Sentinel is consulted, and the refusal is written to the assignment's events as `ceiling_refused`. Because the Sentinel is never reached, no approval, standing permission or approval token inside the assignment can lift the ceiling: a token settles one sensitive action, the ceiling bounds the whole assignment. A call at or under the ceiling goes to the Sentinel unchanged, approvals and all. Assignments recorded before ceilings existed carry no level and get no ceiling layer. The decider takes no part in any of this; it never sets or reads a ceiling.
+
 ## `[server]`
 
 ```toml
