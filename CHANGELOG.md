@@ -410,6 +410,7 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Kept the person's request in view during long turns with the default settings, so a task with many tool calls no longer forgets what it was asked, and the wrap-up at the step limit sees the turn's work.
 
 - Kept the previous request and the newest work in view in the turn after a long one, so "carry on" or "send that report" no longer arrives with no context.
+- Fixed a standing permission held by the gatekeeper settling a call that carried a warning or that the taint rule had marked: those calls ask for approval again, in the gatekeeper, in the local grant check, and when the gatekeeper's answer is folded into the local decision. A standing permission now settles only a plain ask, with no warning and no taint mark.
 
 - Prevented failed coding runs from retrying in a new conversation after a tool had already started or returned a result.
 
