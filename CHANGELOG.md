@@ -400,6 +400,7 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Kept the person's request in view during long turns with the default settings, so a task with many tool calls no longer forgets what it was asked, and the wrap-up at the step limit sees the turn's work.
 
 - Kept the previous request and the newest work in view in the turn after a long one, so "carry on" or "send that report" no longer arrives with no context.
+- Fixed the signed audit chain forking when two instances or processes appended to the same log: appends now take an exclusive lock on a sidecar lock file and re-read the chain tail under it, so interleaved writers produce one chain that verifies.
 
 - Prevented failed coding runs from retrying in a new conversation after a tool had already started or returned a result.
 
