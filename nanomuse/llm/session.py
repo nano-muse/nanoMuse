@@ -78,6 +78,17 @@ def session_id(fallback: str) -> str:
     return raw if _HEADER_SAFE.match(raw) else str(uuid.uuid5(_NAMESPACE, raw))
 
 
+def cache_key(base_url: str | None, fallback: str) -> str | None:
+    """The ``prompt_cache_key`` for a call to OpenAI's own API: the conversation's id, so its
+    calls keep reaching the cache that holds their prompt prefix. None for every other
+    endpoint, since a gateway may refuse a field it does not know. OpenAI takes at most 64
+    characters; a longer id is sent as a UUID derived from it."""
+    if (urlparse(base_url or "").hostname or "").lower() != "api.openai.com":
+        return None
+    key = session_id(fallback)
+    return key if len(key) <= 64 else str(uuid.uuid5(_NAMESPACE, key))
+
+
 def client_headers(extra: dict[str, str] | None, session_header: str = "") -> dict[str, str]:
     """The headers a client sends on every request: the slot's ``extra_headers``, plus
     nanoMuse's own user agent (one the person set in ``extra_headers`` stands). Every vendor
@@ -326,6 +337,7 @@ __all__ = [
     "Trajectory",
     "Turn",
     "begin_turn",
+    "cache_key",
     "clear_last_turn",
     "client_headers",
     "conversation",

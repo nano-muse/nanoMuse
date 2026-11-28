@@ -151,6 +151,24 @@ async def test_a_user_agent_the_person_set_stands(wire: Wire):
     assert wire.headers("x-opencode-session") == ["t"]
 
 
+async def test_openai_itself_gets_the_conversation_as_its_prompt_cache_key(wire: Wire):
+    """OpenAI routes a request to a cache by ``prompt_cache_key``; a gateway on the same
+    shape may refuse a field it does not know, so only api.openai.com is sent one."""
+    openai_v1 = "https://api.openai.com/v1"
+    for provider in ("openai", "openai_responses"):
+        llm = create_llm(slot(provider=provider, base_url=openai_v1, model="gpt-6.1-sol"))
+        with session.conversation("thread-1"):
+            await llm.ask([Message.user("hi")])
+            await llm.ask([Message.user("again")])
+    other = create_llm(slot(provider="openai", base_url="https://api.deepseek.com"))
+    with session.conversation("thread-1"):
+        await other.ask([Message.user("hi")])
+    keys = [json.loads(r.content).get("prompt_cache_key") for r in wire.requests]
+    assert keys == ["thread-1"] * 4 + [None]
+    with session.conversation("t" * 65):
+        assert uuid.UUID(session.cache_key(openai_v1, "fallback") or "")
+
+
 def test_an_id_that_is_no_header_value_is_sent_as_a_stable_uuid():
     with session.conversation("a thread with spaces · 对话"):
         once = session.session_id("fallback")

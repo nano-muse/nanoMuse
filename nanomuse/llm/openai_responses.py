@@ -33,7 +33,7 @@ from nanomuse.llm.base import (
     split_think,
 )
 from nanomuse.llm.openai_chat import PartialStreamError
-from nanomuse.llm.session import client_headers, new_fallback, session_id
+from nanomuse.llm.session import cache_key, client_headers, new_fallback, session_id
 from nanomuse.llm.vision import content_parts, has_images, model_takes_images, without_images
 from nanomuse.logger import logger
 from nanomuse.schema import Function, LLMResponse, Message, Role, ToolCall, new_id
@@ -215,6 +215,9 @@ class OpenAIResponsesLLM(BaseLLM):
             params["tool_choice"] = tool_choice
         if self.settings.extra_body:
             params["extra_body"] = self.settings.extra_body
+        if key := cache_key(self.settings.base_url, self._session_fallback):
+            # OpenAI's own API: one key per conversation, so every step lands on its cache
+            params["extra_body"] = {"prompt_cache_key": key, **(self.settings.extra_body or {})}
         call = begin_call(self.settings.base_url)
         extra_headers = dict(call.headers)
         if self.session_header:
