@@ -761,6 +761,23 @@ def test_sign_in_joins_hub_and_lists_devices(hub_server) -> None:
     assert client.get("/api/cloud").json()["signed_in"] is False
 
 
+def test_hosted_runtime_reloads_saved_relay_model_after_seeding_key(
+    settings: Settings, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.cloud.base_url = relay.base_url
+    settings.llm.provider = "openai"
+    settings.llm.tool_mode = "native"
+    settings.llm.base_url = relay.base_url + "/v1"
+    settings.llm.api_key = "{{vault:NANOMUSE_CLOUD_KEY}}"
+    monkeypatch.setenv("NANOMUSE_CLOUD_KEY", "test-key")
+
+    service = MuseService(settings)
+    original = service.app.llm
+    with TestClient(create_app(settings, service)):
+        assert service.app.llm is not original
+        assert service.app.llm.client.api_key == "test-key"
+
+
 def test_hosted_runtime_starts_signed_in_from_the_environment(
     settings: Settings, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
 ) -> None:
