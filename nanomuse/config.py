@@ -762,6 +762,10 @@ class Settings(BaseModel):
         return self.data_dir / "goals.db"
 
     @property
+    def goal_shadow_db(self) -> Path:
+        return self.data_dir / "goal-shadow.db"
+
+    @property
     def reminders_db(self) -> Path:
         return self.data_dir / "reminders.db"
 
