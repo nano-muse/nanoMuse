@@ -935,6 +935,91 @@ def test_task_from_a_device_runs_in_a_visible_side_chat(hub_server) -> None:
     }
 
 
+def test_phone_turn_owns_thread_until_answer_and_deduplicates(hub_server, monkeypatch) -> None:
+    from nanomuse.hub.turns import LiveTurn
+
+    client, service, llm, relay = hub_server
+    sign_in(client)
+    service.hub.data["cloud"]["account_id"] = "stale-account"
+
+    async def me(cloud):
+        assert cloud.api_key == "test-key"
+        return {"account": {"id": "verified-account"}}
+
+    monkeypatch.setattr(CloudClient, "me", me)
+    wait_for(lambda: client.get("/api/hub").json()["state"] == "connected")
+    begin, release = threading.Event(), threading.Event()
+    original = LiveTurn.event
+
+    async def hold_acceptance(self, body):
+        await original(self, body)
+        if body.get("stage") == "accepted":
+            begin.set()
+            await asyncio.to_thread(release.wait, 5)
+
+    monkeypatch.setattr(LiveTurn, "event", hold_acceptance)
+    args = {
+        "conversation": "6a6945cf-edac-4523-ac93-fdb4ceafeb26",
+        "turn_id": "3315babe-654f-4747-a420-e82c6b49d7b2",
+        "new_conversation": True,
+        "text": "phone message",
+    }
+    # A profile left behind by account A is now running under B's verified key.
+    from contextlib import closing
+
+    with closing(service.hub.turns._db()) as db, db:
+        db.execute(
+            "INSERT INTO turns VALUES (?,?,?,?,?,?,?,?)",
+            (
+                "stale-account",
+                PHONE["id"],
+                args["conversation"],
+                args["turn_id"],
+                "old-thread",
+                "old-process",
+                "completed",
+                '{"text":"private A reply"}',
+            ),
+        )
+    relay.call_runtime("task.status", args, "old-account-read")
+    assert relay.next_frame("result")["body"] == {"state": "unknown"}
+    llm.script.append(LLMResponse(content="phone answer"))
+    relay.call_runtime("task", args, "first")
+    try:
+        assert begin.wait(3)
+        assert (
+            next(t.remote_from["account"] for t in service.threads.values() if t.remote_from)
+            == "verified-account"
+        )
+        tid = next(t.id for t in service.threads.values() if t.remote_from)
+        assert (
+            client.post(f"/api/threads/{tid}/send", json={"text": "local message"}).status_code
+            == 400
+        )
+        relay.call_runtime("task", args, "repeat")
+        assert relay.next_frame("result")["body"]["state"] == "accepted"
+    finally:
+        release.set()
+    expected = {"state": "completed", "text": "phone answer"}
+    assert relay.next_frame("result")["body"] == expected
+    relay.call_runtime("task.status", args, "read")
+    assert relay.next_frame("result")["body"] == expected
+    relay.call_runtime("task", args, "again")
+    assert relay.next_frame("result")["body"] == expected
+    assert len(llm.calls) == 1
+
+    def refused(_):
+        raise RuntimeError("fixture model rejected the request")
+
+    llm.script.append(refused)
+    args.update(turn_id="b332255c-4fb7-49d9-a097-8b11fd6e15a4", new_conversation=False)
+    relay.call_runtime("task", args, "failure")
+    result = relay.next_frame("result")["body"]
+    assert result["state"] == "failed" and result.get("error") and "text" not in result
+    relay.call_runtime("task.status", args, "read-failure")
+    assert relay.next_frame("result")["body"] == result
+
+
 @pytest.mark.parametrize("finish", ["stop", "timeout"])
 def test_old_task_forwarding_cannot_stop_a_successor(
     hub_server, monkeypatch: pytest.MonkeyPatch, finish: str

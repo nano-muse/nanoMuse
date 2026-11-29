@@ -14,6 +14,8 @@ On desktop, each device conversation keeps its own draft while you switch chats.
 
 A message beginning with a device mention uses a separate conversation for that turn. The entry shows the one-off destination. Use `@Device Name [device-id] message` when names are ambiguous. The next ordinary message still goes to the bound device.
 
+A computer running `nanomuse serve` can receive these conversations when remote control is enabled. It records accepted turns in its data directory. After a disconnect, the sending device can look up the turn using the same account, conversation ID and turn ID. If the computer restarted during a turn, its status is `interrupted`.
+
 The first turn sends `task {text, conversation, turn_id, new_conversation: true, stream: true}`. Follow-ups use the same conversation and a fresh turn UUID with `new_conversation: false`. A missing remembered session reports `context_lost`; only a first turn can create a binding. Calls without `turn_id` retain legacy task behavior.
 
 A definite call rejection before acceptance, such as `no_model` or `denied`, leaves a first conversation unbound. After correcting the setup, the caller may send a new turn with `new_conversation: true`. A returned turn result, including `failed`, or an uncertain delivery never grants permission to recreate the context.

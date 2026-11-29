@@ -1194,6 +1194,10 @@ class MuseService:
         ``via="cloud"`` is *Use nanoMuse Cloud this time*: this one turn runs on the
         account's recommended chat model (see :meth:`cloud_once`); the next is back on
         the configured model. A CloudError when that is not possible."""
+        if self.hub.turns.owns_input(thread_id):
+            raise ValueError(
+                "This device conversation has an active remote turn; wait for its reply"
+            )
         text = text.strip()
         language = language.strip()
         attachments = [self.attachment(path) for path in files or []]
@@ -1404,6 +1408,7 @@ class MuseService:
                         prompts.split_quiet(final or "") if purpose else (False, final or "")
                     )
                     self._finish_run(thread, purpose, final.strip(), quiet)
+                    self.hub.turns.worker_finished(thread, "" if quiet else final.strip())
                     if incoming.delivery:
                         self._complete_delivery(incoming.delivery)
                 except asyncio.CancelledError:
