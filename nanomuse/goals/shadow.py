@@ -42,6 +42,74 @@ def _default_host_id() -> str:
     return f"pid:{os.getpid()}"
 
 
+_LIVE_HOSTS: set[str] = set()
+
+
+def register_live_host(host_id: str) -> None:
+    if host_id:
+        _LIVE_HOSTS.add(host_id)
+
+
+def unregister_live_host(host_id: str) -> None:
+    _LIVE_HOSTS.discard(host_id)
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        win_dll = getattr(ctypes, "WinDLL", None)
+        if win_dll is not None:
+            k32 = win_dll("kernel32", use_last_error=True)
+        else:
+            windll = getattr(ctypes, "windll", None)
+            if windll is None:
+                return False
+            k32 = windll.kernel32
+        process_query_limited = 0x1000
+        still_active = 259
+        set_last_error = getattr(ctypes, "set_last_error", None)
+        if callable(set_last_error):
+            set_last_error(0)
+        handle = k32.OpenProcess(process_query_limited, False, pid)
+        if not handle:
+            # Error 5 (ERROR_ACCESS_DENIED) means the process exists under another token.
+            get_last_error = getattr(ctypes, "get_last_error", None)
+            return callable(get_last_error) and get_last_error() == 5
+        try:
+            code = ctypes.c_uint32()
+            if k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return code.value == still_active
+            return False
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def is_host_alive(host_id: str, _record: ShadowRunRecord | None = None) -> bool:
+    """Return True if ``host_id`` is registered in-process or belongs to another live PID."""
+    if not host_id:
+        return False
+    if host_id in _LIVE_HOSTS:
+        return True
+    parts = host_id.split(":")
+    if len(parts) >= 2 and parts[1].isdigit():
+        pid = int(parts[1])
+        if pid != os.getpid():
+            return _pid_alive(pid)
+    return False
+
+
 def _serialize_contract(contract: Contract) -> tuple[int, str, str]:
     contract.validate()
     legacy_dict = _contract_dict(contract)
@@ -151,6 +219,7 @@ class GoalShadowLedger:
                     stop_reason TEXT NOT NULL DEFAULT '',
                     started_at INTEGER NOT NULL,
                     finished_at INTEGER,
+                    finish_seq INTEGER NOT NULL DEFAULT 0,
                     verdict TEXT NOT NULL DEFAULT '',
                     decision TEXT NOT NULL DEFAULT '',
                     decision_reason TEXT NOT NULL DEFAULT '',
@@ -166,6 +235,13 @@ class GoalShadowLedger:
                 )
                 """
             )
+            cols = {
+                r["name"] for r in self._conn.execute("PRAGMA table_info(shadow_runs)").fetchall()
+            }
+            if "finish_seq" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE shadow_runs ADD COLUMN finish_seq INTEGER NOT NULL DEFAULT 0"
+                )
             self._conn.execute(
                 """
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_shadow_source_key_attempt
@@ -176,7 +252,7 @@ class GoalShadowLedger:
             self._conn.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_shadow_goal_contract_finished
-                ON shadow_runs (goal_id, contract_hash, finished_at, seq)
+                ON shadow_runs (goal_id, contract_hash, finish_seq, seq)
                 """
             )
             self._conn.execute(
@@ -273,6 +349,7 @@ class GoalShadowLedger:
         source: str,
         source_key: str = "",
         attempt: int | None = None,
+        allocate_attempt: bool = False,
         host_id: str = "",
         contract: Contract | None = None,
         goal_store_status: str = "",
@@ -288,40 +365,45 @@ class GoalShadowLedger:
 
         self._begin_tx()
         try:
-            if source_key and attempt is None:
-                existing_source = self._conn.execute(
-                    """
-                    SELECT * FROM shadow_runs
-                    WHERE source=? AND source_key=?
-                    ORDER BY attempt DESC LIMIT 1
-                    """,
-                    (source, source_key),
-                ).fetchone()
-                if existing_source is not None:
-                    mismatch = (
-                        existing_source["run_id"] != run_id
-                        or existing_source["goal_id"] != goal_id
-                        or existing_source["contract_hash"] != chash
-                    )
-                    if mismatch:
-                        self._record_conflict(
-                            run_id=existing_source["run_id"],
-                            attempt=existing_source["attempt"],
-                            phase="begin",
-                            reason="duplicate_source_key_mismatch",
-                            payload={
-                                "incoming_run_id": run_id,
-                                "goal_id": goal_id,
-                                "contract_hash": chash,
-                            },
-                            now=ts,
+            if allocate_attempt:
+                target_attempt = self.next_attempt(run_id)
+            else:
+                if source_key and attempt is None:
+                    existing_source = self._conn.execute(
+                        """
+                        SELECT * FROM shadow_runs
+                        WHERE source=? AND source_key=?
+                        ORDER BY attempt DESC LIMIT 1
+                        """,
+                        (source, source_key),
+                    ).fetchone()
+                    if existing_source is not None:
+                        mismatch = (
+                            existing_source["run_id"] != run_id
+                            or existing_source["goal_id"] != goal_id
+                            or existing_source["contract_hash"] != chash
                         )
-                    self._conn.execute("COMMIT")
-                    return self._row_to_record(existing_source, created=False, conflict=mismatch)
+                        if mismatch:
+                            self._record_conflict(
+                                run_id=existing_source["run_id"],
+                                attempt=existing_source["attempt"],
+                                phase="begin",
+                                reason="duplicate_source_key_mismatch",
+                                payload={
+                                    "incoming_run_id": run_id,
+                                    "goal_id": goal_id,
+                                    "contract_hash": chash,
+                                },
+                                now=ts,
+                            )
+                        self._conn.execute("COMMIT")
+                        return self._row_to_record(
+                            existing_source, created=False, conflict=mismatch
+                        )
 
-            target_attempt = 1 if attempt is None else int(attempt)
-            if target_attempt < 1:
-                raise ValueError("attempt must be >= 1")
+                target_attempt = 1 if attempt is None else int(attempt)
+                if target_attempt < 1:
+                    raise ValueError("attempt must be >= 1")
 
             if source_key:
                 existing_key_attempt = self._conn.execute(
@@ -434,14 +516,6 @@ class GoalShadowLedger:
         ts = _now_epoch() if now is None else now
         evidence_dicts = [asdict(e) for e in evidence]
         key_calls_list = [dict(c) for c in key_calls]
-        finish_digest = fingerprint(
-            {
-                "state": state,
-                "stop_reason": stop_reason,
-                "evidence": evidence_dicts,
-                "key_calls": key_calls_list,
-            }
-        )
 
         self._begin_tx()
         try:
@@ -451,6 +525,19 @@ class GoalShadowLedger:
             ).fetchone()
             if row is None:
                 raise KeyError(f"unknown shadow run ({run_id}, {attempt})")
+
+            store_status = (
+                goal_store_status if goal_store_status is not None else row["goal_store_status"]
+            )
+            finish_digest = fingerprint(
+                {
+                    "state": state,
+                    "stop_reason": stop_reason,
+                    "goal_store_status": store_status,
+                    "evidence": evidence_dicts,
+                    "key_calls": key_calls_list,
+                }
+            )
 
             if row["state"] != "started":
                 if only_if_started:
@@ -466,6 +553,7 @@ class GoalShadowLedger:
                         payload={
                             "state": state,
                             "stop_reason": stop_reason,
+                            "goal_store_status": store_status,
                             "finish_digest": finish_digest,
                         },
                         now=ts,
@@ -473,10 +561,24 @@ class GoalShadowLedger:
                 self._conn.execute("COMMIT")
                 return self._row_to_record(row, created=False, conflict=conflict)
 
-            final_ts = max(ts, int(row["started_at"]))
-            store_status = (
-                goal_store_status if goal_store_status is not None else row["goal_store_status"]
+            prev_row = self._conn.execute(
+                """
+                SELECT snapshot_json, stalled_streak, unknown_streak, finished_at
+                FROM shadow_runs
+                WHERE goal_id=? AND contract_hash=?
+                  AND snapshot_json != ''
+                  AND finished_at IS NOT NULL
+                  AND NOT (run_id=? AND attempt=?)
+                ORDER BY finish_seq DESC, seq DESC LIMIT 1
+                """,
+                (row["goal_id"], row["contract_hash"], run_id, attempt),
+            ).fetchone()
+            prev_finished_at = (
+                int(prev_row["finished_at"])
+                if prev_row and prev_row["finished_at"] is not None
+                else 0
             )
+            final_ts = max(ts, int(row["started_at"]), prev_finished_at)
             verdict = "unknown"
             decision = "continue"
             decision_reason = "contract_missing"
@@ -487,18 +589,6 @@ class GoalShadowLedger:
 
             if row["contract_json"]:
                 contract = contract_from_dict(json.loads(row["contract_json"]))
-                prev_row = self._conn.execute(
-                    """
-                    SELECT snapshot_json, stalled_streak, unknown_streak FROM shadow_runs
-                    WHERE goal_id=? AND contract_hash=?
-                      AND snapshot_json != ''
-                      AND finished_at IS NOT NULL
-                      AND finished_at <= ?
-                      AND NOT (run_id=? AND attempt=?)
-                    ORDER BY finished_at DESC, seq DESC LIMIT 1
-                    """,
-                    (row["goal_id"], row["contract_hash"], final_ts, run_id, attempt),
-                ).fetchone()
                 previous = json.loads(prev_row["snapshot_json"]) if prev_row else None
                 prev_stalled = int(prev_row["stalled_streak"]) if prev_row else 0
                 prev_unknown = int(prev_row["unknown_streak"]) if prev_row else 0
@@ -523,10 +613,15 @@ class GoalShadowLedger:
                 tier1_failed = list(snapshot.get("tier1_failed", []))
                 snapshot_json = canonical(snapshot)
 
+            seq_row = self._conn.execute(
+                "SELECT COALESCE(MAX(finish_seq), 0) AS max_finish_seq FROM shadow_runs"
+            ).fetchone()
+            next_finish_seq = int(seq_row["max_finish_seq"]) + 1 if seq_row else 1
+
             self._conn.execute(
                 """
                 UPDATE shadow_runs
-                SET state=?, stop_reason=?, goal_store_status=?, finished_at=?,
+                SET state=?, stop_reason=?, goal_store_status=?, finished_at=?, finish_seq=?,
                     verdict=?, decision=?, decision_reason=?,
                     stalled_streak=?, unknown_streak=?,
                     tier1_failed_json=?, key_calls_json=?, evidence_json=?,
@@ -538,6 +633,7 @@ class GoalShadowLedger:
                     stop_reason,
                     store_status,
                     final_ts,
+                    next_finish_seq,
                     verdict,
                     decision,
                     decision_reason,
@@ -721,6 +817,11 @@ class ShadowGoalObserver:
         logger.warning("goal shadow observer dropped record: {}", self.last_loss_error)
         self.close()
 
+    def note_external_loss(self, exc: Exception) -> None:
+        if not self.enabled:
+            return
+        self._note_loss(exc)
+
     def begin_run(self, run_id: str, **kwargs: Any) -> ShadowRunRecord | None:
         if not self.enabled:
             return None
@@ -777,4 +878,7 @@ __all__ = [
     "RunRecordState",
     "ShadowGoalObserver",
     "ShadowRunRecord",
+    "is_host_alive",
+    "register_live_host",
+    "unregister_live_host",
 ]

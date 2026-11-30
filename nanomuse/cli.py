@@ -349,8 +349,12 @@ def daemon(
                 for goal in active:
                     console.print(f"[bold]▶ {goal.id}: {goal.title}[/bold]")
                     try:
-                        summary = await muse.advance_goal(goal.id)
-                        console.print(summary)
+                        from nanomuse import prompts
+
+                        summary = await muse.advance_goal(goal.id, source="cli_daemon")
+                        _quiet, shown = prompts.split_quiet(summary or "")
+                        if shown:
+                            console.print(shown)
                     except Exception as exc:  # noqa: BLE001
                         console.print(f"[red]{goal.id} failed: {exc}[/red]")
             if once:
@@ -494,13 +498,22 @@ def goals_run(
     settings = _settings(config, auto)
 
     async def _run() -> None:
+        from nanomuse import prompts
         from nanomuse.app import NanoMuseApp
         from nanomuse.console import ConsoleUI
+        from nanomuse.schema import Role
 
         ui = ConsoleUI(console, show_thinking=show_thinking, name=settings.agent.name)
         _banner(settings)
         async with NanoMuseApp(settings, ui) as muse:
-            await muse.advance_goal(goal_id)
+            summary = await muse.advance_goal(goal_id, source="cli_run")
+            _quiet, shown = prompts.split_quiet(summary or "")
+            if shown and (
+                not muse.agent.messages
+                or muse.agent.messages[-1].role != Role.ASSISTANT
+                or not (muse.agent.messages[-1].content or "").strip()
+            ):
+                console.print(shown, soft_wrap=True)
 
     _run_async(_run())
 

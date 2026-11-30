@@ -124,6 +124,15 @@ class DeliveryOutbox:
         )
         self._conn.commit()
 
+    def cancel_goal(self, delivery_id: str) -> None:
+        """Mark an unstarted pending goal delivery cancelled so restart never replays it."""
+        self._conn.execute(
+            "UPDATE scheduled_deliveries SET status='cancelled', finalized=1, completed_at=? "
+            "WHERE id=? AND kind='goal' AND status='pending'",
+            (_now(), delivery_id),
+        )
+        self._conn.commit()
+
     def close(self) -> None:
         self._conn.close()
 

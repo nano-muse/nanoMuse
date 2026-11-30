@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 from nanomuse.config import Settings
 from nanomuse.goals import GoalStore
@@ -412,9 +413,25 @@ def test_cancellation_budget_stop_and_unknown_streak_persistence(tmp_path: Path)
     assert last.decision == "escalate"
     assert last.decision_reason == "verification_budget_exhausted"
 
+    # Same-second finishes out of start order must still advance unknown_streak by completion order.
+    reopened.begin_run(
+        "same_a", goal_id="g_tie", source="service", contract=_contract("g_tie", tier=2), now=NOW
+    )
+    reopened.begin_run(
+        "same_b", goal_id="g_tie", source="service", contract=_contract("g_tie", tier=2), now=NOW
+    )
+    reopened.begin_run(
+        "same_c", goal_id="g_tie", source="service", contract=_contract("g_tie", tier=2), now=NOW
+    )
+    tie_b = reopened.finish_run("same_b", 1, state="completed", now=NOW + 10)
+    tie_a = reopened.finish_run("same_a", 1, state="completed", now=NOW + 10)
+    tie_c = reopened.finish_run("same_c", 1, state="completed", now=NOW + 10)
+    assert [tie_b.unknown_streak, tie_a.unknown_streak, tie_c.unknown_streak] == [1, 2, 3]
+    assert tie_c.decision == "escalate"
+
     table = reopened.export_run_table()
-    assert len(table) == 3
-    assert [row["stop_reason"] for row in table] == ["user_stop", "cli_interrupt", "budget"]
+    assert len(table) == 6
+    assert [row["stop_reason"] for row in table[:3]] == ["user_stop", "cli_interrupt", "budget"]
     reopened.close()
 
 
@@ -433,30 +450,203 @@ def test_storage_failures_are_isolated_and_do_not_block_or_leak(tmp_path: Path) 
     GoalShadowLedger(locked_db).close()
     holder = sqlite3.connect(str(locked_db), isolation_level=None)
     holder.execute("BEGIN EXCLUSIVE")
+    observer = ShadowGoalObserver(locked_db, enabled=True, busy_timeout_ms=25)
     try:
-        observer = ShadowGoalObserver(locked_db, enabled=True, busy_timeout_ms=25)
         t0 = time.monotonic()
         res = observer.begin_run("r_locked", goal_id="g_lock", source="service", now=NOW)
         elapsed = time.monotonic() - t0
         assert res is None
         assert observer.loss_count == 1
         assert elapsed < 0.5
-        observer.close()
     finally:
         holder.execute("ROLLBACK")
         holder.close()
 
-    # Once the lock is released, subsequent calls recover and flush observation_loss count.
-    recovered_observer = ShadowGoalObserver(locked_db, enabled=True, busy_timeout_ms=250)
-    recovered_observer._pending_loss_flush = 1
-    ok_rec = recovered_observer.begin_run(
-        "r_after_lock", goal_id="g_lock", source="service", now=NOW
-    )
+    # Reuse the same observer after lock release; pending loss flushes without manual seeding.
+    ok_rec = observer.begin_run("r_after_lock", goal_id="g_lock", source="service", now=NOW)
     assert ok_rec is not None and ok_rec.created is True
     diag = (
-        recovered_observer._get_ledger()
+        observer._get_ledger()
         ._conn.execute("SELECT value FROM shadow_diagnostics WHERE key='observation_loss'")
         .fetchone()
     )
     assert diag is not None and diag["value"] == 1
-    recovered_observer.close()
+    observer.close()
+
+
+def test_atomic_allocate_attempt_and_windows_pid_liveness(tmp_path: Path, monkeypatch: Any) -> None:
+    import types
+
+    import nanomuse.goals.shadow as shadow_mod
+
+    db_path = tmp_path / "atomic.db"
+    GoalShadowLedger(db_path).close()
+    barrier = threading.Barrier(2)
+    allocated: list[int] = []
+    alloc_lock = threading.Lock()
+
+    def claim_worker(host: str) -> None:
+        conn = GoalShadowLedger(db_path, busy_timeout_ms=2000)
+        try:
+            barrier.wait(timeout=5)
+            rec = conn.begin_run(
+                "shared_run",
+                goal_id="g_atomic",
+                source="service",
+                allocate_attempt=True,
+                host_id=host,
+                now=NOW,
+            )
+            with alloc_lock:
+                allocated.append(rec.attempt)
+        finally:
+            conn.close()
+
+    t1 = threading.Thread(target=claim_worker, args=("service:1:a",))
+    t2 = threading.Thread(target=claim_worker, args=("service:1:b",))
+    t1.start()
+    t2.start()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+    assert sorted(allocated) == [1, 2]
+
+    # Windows liveness check uses OpenProcess/GetExitCodeProcess, never os.kill().
+    called: list[str] = []
+
+    class FakeKernel32:
+        def OpenProcess(self, access: int, inherit: bool, pid: int) -> int:
+            called.append(f"open:{pid}")
+            return 42 if pid == 999991 else 0
+
+        def GetExitCodeProcess(self, handle: int, code_ptr: Any) -> int:
+            code_ptr._obj.value = 259  # STILL_ACTIVE
+            return 1
+
+        def CloseHandle(self, handle: int) -> int:
+            called.append(f"close:{handle}")
+            return 1
+
+    import ctypes
+
+    monkeypatch.setattr(shadow_mod.os, "name", "nt")
+    monkeypatch.setattr(
+        shadow_mod.os,
+        "kill",
+        lambda *_a: (_ for _ in ()).throw(AssertionError("os.kill forbidden on Windows")),
+    )
+    monkeypatch.setattr(ctypes, "WinDLL", None, raising=False)
+    monkeypatch.setattr(
+        ctypes, "windll", types.SimpleNamespace(kernel32=FakeKernel32()), raising=False
+    )
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 0, raising=False)
+    assert shadow_mod._pid_alive(999991) is True
+    assert shadow_mod._pid_alive(999992) is False
+    assert "open:999991" in called and "close:42" in called
+
+    # WinDLL(..., use_last_error=True) + ERROR_ACCESS_DENIED (5) must return True.
+    win_calls: list[tuple[str, bool]] = []
+
+    class AccessDeniedKernel32(FakeKernel32):
+        def OpenProcess(self, access: int, inherit: bool, pid: int) -> int:
+            return 0
+
+    def fake_win_dll(name: str, *, use_last_error: bool = False) -> Any:
+        win_calls.append((name, use_last_error))
+        return AccessDeniedKernel32()
+
+    monkeypatch.setattr(ctypes, "WinDLL", fake_win_dll, raising=False)
+    monkeypatch.setattr(ctypes, "set_last_error", lambda _err: None, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
+    assert shadow_mod._pid_alive(999993) is True
+    assert win_calls == [("kernel32", True)]
+
+
+def test_legacy_schema_upgrade_clock_rollback_and_status_conflict(tmp_path: Path) -> None:
+    import sqlite3
+
+    # Seed a v1 DB without finish_seq (matching 80d75fdb schema) with an open run.
+    db_path = tmp_path / "legacy-shadow.db"
+    raw = sqlite3.connect(db_path)
+    raw.execute(
+        """
+        CREATE TABLE shadow_runs (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            attempt INTEGER NOT NULL,
+            host_id TEXT NOT NULL,
+            source TEXT NOT NULL,
+            source_key TEXT NOT NULL DEFAULT '',
+            goal_id TEXT NOT NULL,
+            contract_revision INTEGER NOT NULL DEFAULT 0,
+            contract_hash TEXT NOT NULL DEFAULT '',
+            contract_json TEXT NOT NULL DEFAULT '',
+            goal_store_status TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL,
+            stop_reason TEXT NOT NULL DEFAULT '',
+            started_at INTEGER NOT NULL,
+            finished_at INTEGER,
+            verdict TEXT NOT NULL DEFAULT '',
+            decision TEXT NOT NULL DEFAULT '',
+            decision_reason TEXT NOT NULL DEFAULT '',
+            stalled_streak INTEGER NOT NULL DEFAULT 0,
+            unknown_streak INTEGER NOT NULL DEFAULT 0,
+            tier1_failed_json TEXT NOT NULL DEFAULT '[]',
+            key_calls_json TEXT NOT NULL DEFAULT '[]',
+            evidence_json TEXT NOT NULL DEFAULT '[]',
+            finish_digest TEXT NOT NULL DEFAULT '',
+            snapshot_json TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL,
+            UNIQUE (run_id, attempt)
+        )
+        """
+    )
+    raw.execute(
+        "CREATE TABLE shadow_conflicts (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "run_id TEXT NOT NULL, attempt INTEGER NOT NULL, phase TEXT NOT NULL, "
+        "reason TEXT NOT NULL, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL)"
+    )
+    raw.execute(
+        "CREATE TABLE shadow_diagnostics (key TEXT PRIMARY KEY, value INTEGER NOT NULL DEFAULT 0)"
+    )
+    raw.execute(
+        "INSERT INTO shadow_runs (run_id, attempt, host_id, source, goal_id, goal_store_status, "
+        "state, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("legacy_r1", 1, "cli:1", "cli_run", "g_legacy", "active", "started", 100, 100),
+    )
+    raw.commit()
+    raw.close()
+
+    ledger = GoalShadowLedger(db_path)
+    try:
+        cols = {
+            r["name"] for r in ledger._conn.execute("PRAGMA table_info(shadow_runs)").fetchall()
+        }
+        assert "finish_seq" in cols
+        finished = ledger.finish_run(
+            "legacy_r1", 1, state="completed", stop_reason="normal", now=105
+        )
+        assert finished.state == "completed"
+
+        # Conflict check on finish: different goal_store_status must record duplicate_finish_mismatch.
+        dup = ledger.finish_run(
+            "legacy_r1",
+            1,
+            state="completed",
+            stop_reason="normal",
+            goal_store_status="done",
+            now=106,
+        )
+        assert dup.conflict is True
+        assert dup.goal_store_status == "active"
+
+        # Clock rollback must preserve streak order via commit sequence, not wall-clock <=.
+        contract = _contract("g_rb")
+        ledger.begin_run("rb_1", goal_id="g_rb", source="cli_run", contract=contract, now=110)
+        r1 = ledger.finish_run("rb_1", 1, state="completed", stop_reason="normal", now=110)
+        assert r1.unknown_streak == 1
+        ledger.begin_run("rb_2", goal_id="g_rb", source="cli_run", contract=contract, now=105)
+        r2 = ledger.finish_run("rb_2", 1, state="completed", stop_reason="normal", now=105)
+        assert r2.unknown_streak == 2
+        assert r2.finished_at is not None and r2.finished_at >= 110
+    finally:
+        ledger.close()

@@ -13,6 +13,7 @@ import contextlib
 import hashlib
 import json
 import mimetypes
+import os
 import re
 import secrets
 import sqlite3
@@ -37,6 +38,15 @@ from nanomuse.cloud import CLOUD_KEY, DEFAULT_CHAT_MODEL, CloudError, model_url
 from nanomuse.coding.service import CodingService
 from nanomuse.config import LLMSettings, Settings
 from nanomuse.goals import Goal
+from nanomuse.goals.shadow import (
+    is_host_alive as _is_shadow_host_alive,
+)
+from nanomuse.goals.shadow import (
+    register_live_host as _register_live_host,
+)
+from nanomuse.goals.shadow import (
+    unregister_live_host as _unregister_live_host,
+)
 from nanomuse.hub.service import HubService
 from nanomuse.llm import BaseLLM
 from nanomuse.llm import session as llm_session
@@ -387,6 +397,9 @@ def _parse_when(value: str | None) -> datetime | None:
     return when.astimezone()  # a naive stamp is local time
 
 
+_ACTIVE_DELIVERY_HOSTS: dict[str, str] = {}
+
+
 class MuseService:
     def data_export_sources(self) -> dict[str, sqlite3.Connection]:
         """The active stores' main databases, never newly opened export paths."""
@@ -430,6 +443,8 @@ class MuseService:
         )
         self.phone.on_change = self.publish_phone
         self.app = NanoMuseApp(settings, ui=self.ui, llm=llm, session_id="app", phone=self.phone)
+        self._shadow_host_id = f"service:{os.getpid()}:{new_id()}"
+        self._active_deliveries: set[str] = set()
         # a hold belongs to the chat whose run is acting (docs/browser.md, contract C1)
         self.app.holds.thread_of = current_thread.get
         # The CLI bridge: `nanomuse-device` and friends, from inside a shell command. It
@@ -515,6 +530,8 @@ class MuseService:
         started = time.monotonic()
         await self._step("tools", self.app.start(), 90)
         self._started = True
+        _register_live_host(self._shadow_host_id)
+        self.app.shadow_goals.recover_stale_runs(is_host_alive=_is_shadow_host_alive)
         self._recover_deliveries()
         await self._step("cloud account and hub", self.hub.start(), 30)
         self.sync.start()
@@ -584,7 +601,11 @@ class MuseService:
                 )
         for t in self.threads.values():
             t.timeline.flush()
+        for delivery_id in list(self._active_deliveries):
+            self._release_active_delivery(delivery_id)
         self.deliveries.close()
+        _unregister_live_host(self._shadow_host_id)
+        self.app.shadow_goals.close()
         await self.chatgpt.close()
         if self._started:
             await self.sync.stop()
@@ -1083,13 +1104,24 @@ class MuseService:
             return True
         if thread is None or not thread.busy or thread.worker is None or thread.worker.done():
             return False
-        while not thread.inbox.empty():
-            thread.inbox.get_nowait()
         for ev in list(thread.timeline.tail(50)):
             if ev.get("type") in ("approval", "question") and ev.get("status") == "pending":
                 self.ui.patch(thread_id, ev["id"], status="expired")
         thread.stopping = True
         thread.worker.cancel()
+        while not thread.inbox.empty():
+            dropped = thread.inbox.get_nowait()
+            if isinstance(dropped, Incoming) and dropped.delivery:
+                self._release_active_delivery(dropped.delivery)
+                try:
+                    delivery = self.deliveries.get(dropped.delivery)
+                    if delivery is not None:
+                        if delivery.kind == "goal":
+                            self.deliveries.cancel_goal(delivery.id)
+                        else:
+                            self._complete_delivery(delivery.id)
+                except sqlite3.Error as exc:
+                    logger.warning("stop_thread delivery cleanup failed: {}", exc)
         return True
 
     def _settle_stopped(self, thread: Thread) -> None:
@@ -1376,6 +1408,64 @@ class MuseService:
         if thread.worker is None or thread.worker.done():
             thread.worker = asyncio.create_task(self._worker(thread), name=f"thread-{thread.id}")
 
+    def _begin_shadow_goal(self, delivery_id: str) -> tuple[Goal, Any, str, int] | None:
+        if not self.app.shadow_goals.enabled or not delivery_id:
+            return None
+        try:
+            delivery = self.deliveries.get(delivery_id)
+            if delivery is None or delivery.kind != "goal":
+                return None
+            goal_obj = self.app.goals.get(delivery.source_id)
+            if goal_obj is None:
+                return None
+            shadow_run_id = f"service:{delivery.id}"
+            shadow_contract = self.app.resolve_goal_contract(goal_obj)
+            _register_live_host(self._shadow_host_id)
+            rec = self.app.shadow_goals.begin_run(
+                shadow_run_id,
+                goal_id=goal_obj.id,
+                source="service",
+                source_key=delivery.source_key,
+                allocate_attempt=True,
+                host_id=self._shadow_host_id,
+                contract=shadow_contract,
+                goal_store_status=goal_obj.status,
+            )
+            if rec is None or not rec.created or rec.host_id != self._shadow_host_id:
+                return None
+            return (goal_obj, shadow_contract, shadow_run_id, rec.attempt)
+        except Exception as exc:  # noqa: BLE001 - shadow init failure must stay isolated
+            self.app.shadow_goals.note_external_loss(exc)
+            return None
+
+    def _finish_shadow_goal(
+        self,
+        shadow_ctx: tuple[Goal, Any, str, int] | None,
+        thread: Thread,
+        *,
+        state: str,
+        stop_reason: str,
+    ) -> None:
+        if shadow_ctx is None or not self.app.shadow_goals.enabled:
+            return
+        goal, contract, run_id, attempt = shadow_ctx
+        try:
+            latest_goal = self.app.goals.get(goal.id)
+            store_status = latest_goal.status if latest_goal is not None else goal.status
+        except Exception as exc:  # noqa: BLE001
+            self.app.shadow_goals.note_external_loss(exc)
+            store_status = ""
+        evidence = self.app.collect_goal_evidence(goal, contract, run_id, attempt)
+        self.app.shadow_goals.finish_run(
+            run_id,
+            attempt,
+            state=state,
+            stop_reason=stop_reason,
+            evidence=evidence,
+            key_calls=thread.agent.last_turn_calls,
+            goal_store_status=store_status,
+        )
+
     async def _worker(self, thread: Thread) -> None:
         token = current_thread.set(thread.id)
         try:
@@ -1393,6 +1483,7 @@ class MuseService:
                 # No sentence of its own: each client words the pause between steps
                 # itself ("On it: <the request>") in its language.
                 self.ui.set_status("working", "", thread.id)
+                shadow_ctx: tuple[Goal, Any, str, int] | None = None
                 try:
                     self.hub.turns.worker_started(thread)
                     purpose = thread.purposes.pop(text, None)
@@ -1401,6 +1492,7 @@ class MuseService:
                     thread.agent.prompt_addendum = (
                         None if purpose else self._firstrun_addendum_for(thread.id)
                     )
+                    shadow_ctx = self._begin_shadow_goal(incoming.delivery)
                     self.ui.begin_run(thread.id, background=purpose, model_used=incoming.model)
                     final = await thread.agent.run(
                         text,
@@ -1414,9 +1506,31 @@ class MuseService:
                     )
                     self._finish_run(thread, purpose, final.strip(), quiet)
                     self.hub.turns.worker_finished(thread, "" if quiet else final.strip())
+                    budget_stopped = str(thread.agent.last_budget.get("stopped") or "")
+                    if budget_stopped:
+                        s_state = "failed"
+                        s_reason = f"budget:{budget_stopped}"
+                    elif thread.agent.last_stop_reason in ("step_limit", "terminate_failure"):
+                        s_state = "failed"
+                        s_reason = thread.agent.last_stop_reason
+                    else:
+                        s_state = "completed"
+                        s_reason = thread.agent.last_stop_reason or "normal"
+                    self._finish_shadow_goal(
+                        shadow_ctx,
+                        thread,
+                        state=s_state,
+                        stop_reason=s_reason,
+                    )
                     if incoming.delivery:
                         self._complete_delivery(incoming.delivery)
                 except asyncio.CancelledError:
+                    self._finish_shadow_goal(
+                        shadow_ctx,
+                        thread,
+                        state="interrupted",
+                        stop_reason="user_stop" if thread.stopping else "shutdown",
+                    )
                     if thread.stopping:
                         self._settle_stopped(thread)
                         # the person stopped this run: the occurrence is over, not owed
@@ -1425,6 +1539,13 @@ class MuseService:
                     raise
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("thread {} failed", thread.id)
+                    self._finish_shadow_goal(
+                        shadow_ctx,
+                        thread,
+                        state="failed",
+                        stop_reason=type(exc).__name__,
+                    )
+                    thread.stopping = False
                     notice = failure_notice(exc, thread.id)
                     if incoming.model:
                         notice["model_used"] = incoming.model
@@ -1439,6 +1560,8 @@ class MuseService:
                         self._complete_delivery(incoming.delivery)
                 finally:
                     self.hub.turns.worker_settled(thread)
+                    if incoming.delivery:
+                        self._release_active_delivery(incoming.delivery)
                     self.ui.end_run(thread.id)
                     thread.agent.inbox = None
                     self._release_llm(thread)
@@ -1690,7 +1813,15 @@ class MuseService:
         )
 
     # ---------------------------------------------------------- durable scheduled work
+    def _release_active_delivery(self, delivery_id: str) -> None:
+        self._active_deliveries.discard(delivery_id)
+        if _ACTIVE_DELIVERY_HOSTS.get(delivery_id) == self._shadow_host_id:
+            _ACTIVE_DELIVERY_HOSTS.pop(delivery_id, None)
+
     def _queue_delivery(self, delivery: Delivery) -> None:
+        _register_live_host(self._shadow_host_id)
+        self._active_deliveries.add(delivery.id)
+        _ACTIVE_DELIVERY_HOSTS[delivery.id] = self._shadow_host_id
         self.send(
             delivery.thread if delivery.thread in self.threads else MAIN_THREAD,
             delivery.text,
@@ -1704,6 +1835,11 @@ class MuseService:
         for delivery in self.deliveries.unfinalized():
             self._finalize_delivery(delivery)
         for delivery in self.deliveries.pending():
+            holder = _ACTIVE_DELIVERY_HOSTS.get(delivery.id)
+            if delivery.id in self._active_deliveries or (
+                holder is not None and _is_shadow_host_alive(holder)
+            ):
+                continue
             self._queue_delivery(delivery)
 
     def _complete_delivery(self, delivery_id: str) -> None:

@@ -69,8 +69,13 @@ as 因无权限被拒 goes to review.
 ## Shadow run ledger
 
 `nanomuse/goals/shadow.py` provides a default-off `ShadowGoalObserver` and SQLite ledger at
-`data_dir/goal-shadow.db` (`Settings.goal_shadow_db`). The host assigns each `run_id` and
-`attempt` across `begin_run`, `finish_run` and `recover_stale_runs`, keeping `GoalStore`
-read-only, recording conflicts without overwriting the first committed outcome, isolating
-storage errors as `observation_loss` and leaving missing evidence `unknown`. Live wiring into
-the service and CLI runners is tracked separately under `#979`.
+`data_dir/goal-shadow.db` (`Settings.goal_shadow_db`), controlled by `agent.goal_shadow_eval`
+(`False` by default). The service goal worker, `nanomuse goals run` and `nanomuse daemon`
+assign each `run_id` and `attempt` across `begin_run` and `finish_run`, while service startup
+runs `recover_stale_runs` to close dead service attempts before outbox replay (pure CLI runs do
+not auto-recover crashed CLI rows yet). Normal chat and `goal_check` check-ins are excluded,
+the observer keeps `GoalStore` read-only (while normal goal execution still updates steps),
+conflicts preserve the first committed outcome, storage errors are isolated as `observation_loss`,
+runs without an attached contract record `contract_missing` and `unknown`, and runs with a
+contract but no evidence collector record `unknown` and `collect_evidence` (escalating via
+`verification_budget_exhausted` on the third consecutive `unknown` run).

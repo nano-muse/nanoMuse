@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import os
 import uuid
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -16,7 +19,13 @@ from nanomuse.cloud import CLOUD_KEY, DEFAULT_GUI_MODEL, model_url
 from nanomuse.computer.link import ComputerLink
 from nanomuse.config import CHATGPT_PROVIDER, PROTOCOLS, LLMSettings, ReviewSettings, Settings
 from nanomuse.contacts import ContactBook
-from nanomuse.goals import GoalStore
+from nanomuse.goals import Goal, GoalStore
+from nanomuse.goals.evaluation import Contract, Evidence
+from nanomuse.goals.shadow import (
+    ShadowGoalObserver,
+    register_live_host,
+    unregister_live_host,
+)
 from nanomuse.llm import BaseLLM, catalogue, create_llm
 from nanomuse.llm.catalogue import Provider
 from nanomuse.logger import logger, setup_logging
@@ -85,6 +94,13 @@ class NanoMuseApp:
         self.embedder: Embedder | None = None
         self.attach_embedder()
         self.goals = GoalStore(settings.goals_db)
+        self.shadow_goals = ShadowGoalObserver(
+            settings.goal_shadow_db, enabled=settings.agent.goal_shadow_eval
+        )
+        self.goal_contract_provider: Callable[[Goal], Contract | None] | None = None
+        self.goal_evidence_collector: (
+            Callable[[Goal, Contract | None, str, int], Sequence[Evidence]] | None
+        ) = None
         self.reminders = ReminderStore(settings.reminders_db)
         self.triggers = TriggerStore(settings.triggers_db)
         self.calendar = CalendarFeeds(
@@ -574,6 +590,7 @@ class NanoMuseApp:
         if self.memory is not None:
             self.memory.close()
         self.goals.close()
+        self.shadow_goals.close()
         self.reminders.close()
         self.triggers.close()
 
@@ -583,20 +600,104 @@ class NanoMuseApp:
     async def __aexit__(self, *exc: object) -> None:
         await self.close()
 
+    def resolve_goal_contract(self, goal: Goal) -> Contract | None:
+        if self.goal_contract_provider is None:
+            return None
+        try:
+            return self.goal_contract_provider(goal)
+        except Exception as exc:  # noqa: BLE001 - shadow contract failure must stay isolated
+            logger.warning("goal contract provider failed for {}: {}", goal.id, exc)
+            return None
+
+    def collect_goal_evidence(
+        self, goal: Goal, contract: Contract | None, run_id: str, attempt: int
+    ) -> list[Evidence]:
+        if self.goal_evidence_collector is None:
+            return []
+        try:
+            return list(self.goal_evidence_collector(goal, contract, run_id, attempt))
+        except Exception as exc:  # noqa: BLE001 - shadow evidence failure must stay isolated
+            logger.warning("goal evidence collector failed for {}: {}", goal.id, exc)
+            return []
+
     # ------------------------------------------------------------------ high-level ops
     async def run(self, task: str) -> str:
         return await self.agent.run(task)
 
-    async def advance_goal(self, goal_id: str) -> str:
+    async def advance_goal(self, goal_id: str, *, source: str = "cli_run") -> str:
         goal = self.goals.get(goal_id)
         if goal is None:
             raise ValueError(f"no goal {goal_id}")
         if goal.status != "active":
             raise ValueError(f"goal {goal_id} is {goal.status}")
-        self.agent.reset()
-        return await self.agent.run(
-            prompts.ADVANCE_GOAL_PROMPT.format(goal=goal.render()), run="goal"
-        )
+        run_id = f"{source}:{uuid.uuid4().hex}"
+        attempt = 1
+        host_id = f"cli:{os.getpid()}:{run_id}"
+        shadow_active = False
+        contract: Contract | None = None
+        if self.shadow_goals.enabled:
+            register_live_host(host_id)
+            contract = self.resolve_goal_contract(goal)
+            rec = self.shadow_goals.begin_run(
+                run_id,
+                goal_id=goal.id,
+                source=source,
+                attempt=attempt,
+                host_id=host_id,
+                contract=contract,
+                goal_store_status=goal.status,
+            )
+            shadow_active = rec is not None and rec.created and rec.host_id == host_id
+        outcome: str = "failed"
+        stop_reason = "error"
+        try:
+            self.agent.reset()
+            surfacing = prompts.SURFACING.get("default", "")
+            reply = await self.agent.run(
+                prompts.ADVANCE_GOAL_PROMPT.format(goal=goal.render(), surfacing=surfacing),
+                run="goal",
+            )
+            budget_stopped = str(self.agent.last_budget.get("stopped") or "")
+            if budget_stopped:
+                outcome = "failed"
+                stop_reason = f"budget:{budget_stopped}"
+            elif self.agent.last_stop_reason in ("step_limit", "terminate_failure"):
+                outcome = "failed"
+                stop_reason = self.agent.last_stop_reason
+            else:
+                outcome = "completed"
+                stop_reason = self.agent.last_stop_reason or "normal"
+            return reply
+        except asyncio.CancelledError:
+            outcome = "interrupted"
+            stop_reason = "cli_interrupt"
+            raise
+        except Exception as exc:
+            outcome = "failed"
+            stop_reason = type(exc).__name__
+            raise
+        finally:
+            try:
+                if shadow_active:
+                    try:
+                        latest = self.goals.get(goal.id)
+                        store_status = latest.status if latest is not None else goal.status
+                    except Exception as exc:  # noqa: BLE001
+                        self.shadow_goals.note_external_loss(exc)
+                        store_status = ""
+                    evidence = self.collect_goal_evidence(goal, contract, run_id, attempt)
+                    self.shadow_goals.finish_run(
+                        run_id,
+                        attempt,
+                        state=outcome,
+                        stop_reason=stop_reason,
+                        evidence=evidence,
+                        key_calls=self.agent.last_turn_calls,
+                        goal_store_status=store_status,
+                    )
+            finally:
+                if self.shadow_goals.enabled:
+                    unregister_live_host(host_id)
 
 
 __all__ = ["NanoMuseApp"]
