@@ -206,6 +206,10 @@ keytool -genkeypair -keystore ~/.nanomuse-release/nanomuse.jks -alias nanomuse \
 
 arm64 构建会检查最终 APK 中的 PRoot 可执行文件、加载器和 Alpine 根文件系统。如果提示缺少文件，在仓库根目录运行 `bash scripts/android/build-natives.sh`，再重新构建 APK。
 
+构建还会检查 64 位原生库的 ELF LOAD 和 RELRO 段是否按 16 KiB 对齐，包括 `zipalign` 无法检查内部布局的压缩库。JNI、PRoot 和 Go/rclone 构建会明确设置链接对齐参数；缓存的 PRoot 或 rclone 产物不符合要求时，`build-natives.sh` 会重新构建。旧 ARM32 PRoot 加载器不在这项 64 位检查范围内。也可以在仓库根目录运行 `python3 scripts/android/native_alignment.py <path>`，检查 APK 或 AAR。对齐检查通过仍需在 16 KiB 设备上验证安装和实际运行。
+
+Android 只显示「应用未安装」时，无法据此确定原因。已有授权的 ADB 连接时，运行 `adb install -r nanoMuse-<version>-arm64.apk` 可取得包管理器的失败码，`adb shell getconf PAGE_SIZE` 可查询设备的内存页大小。反馈这两项结果，并说明是首次安装还是更新。排查更新失败时不要先卸载已有版本，以免丢失本地数据。
+
 使用 `-Pnm.abi=x86_64` 构建模拟器聊天测试版本时，会排除缓存里的 arm64 proot 和 Alpine 根文件系统资源。切回默认 arm64 构建会自动重新包含它们，不需要删除缓存。
 
 ### 在 Windows 上使用 WSL {#windows-wsl}

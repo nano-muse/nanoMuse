@@ -21,6 +21,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 ASSETS="$NM_APP_MAIN/assets"
 JNI="$NM_APP_MAIN/jniLibs/arm64-v8a"
 LIBS="$NM_GRADLE_DIR/app/libs"
+ALIGNMENT_CHECK="$NM_ROOT/scripts/android/native_alignment.py"
 
 # The fork builds both copies of PRoot. Its loaders are vendored files
 # which deps/build_proot.sh verifies but cannot generate.
@@ -31,13 +32,15 @@ for loader in libproot-loader.so libproot-loader32.so; do
 done
 
 if [ $force = 1 ] || [ ! -s "$ASSETS/proot-aarch64" ] \
-  || ! cmp -s "$ASSETS/proot-aarch64" "$JNI/libproot.so"; then
+  || ! cmp -s "$ASSETS/proot-aarch64" "$JNI/libproot.so" \
+  || ! python3 "$ALIGNMENT_CHECK" "$ASSETS/proot-aarch64" >/dev/null 2>&1; then
   if [ ! -f "$NM_ANDROID/deps/proot/src/GNUmakefile" ]; then
     echo "== proot submodule"
     (cd "$NM_ROOT" && git submodule update --init android/deps/proot)
   fi
   echo "== proot (NDK: ${ANDROID_NDK_HOME:-unset})"
-  (cd "$NM_ANDROID" && bash deps/build_proot.sh)
+  # Existing object files otherwise keep the old link even after linker flags change.
+  (cd "$NM_ANDROID" && bash deps/build_proot.sh clean)
 else
   echo "== proot: present"
 fi
@@ -51,7 +54,8 @@ else
 fi
 
 if [ $force = 1 ] || [ ! -f "$LIBS/rclone.aar" ] || [ -n "$(find "$NM_ANDROID/deps/rclone-mobile" \
-  -type f \( -name '*.go' -o -name go.mod -o -name go.sum \) ! -name '*_test.go' -newer "$LIBS/rclone.aar" -print -quit)" ]; then
+  -type f \( -name '*.go' -o -name go.mod -o -name go.sum \) ! -name '*_test.go' -newer "$LIBS/rclone.aar" -print -quit)" ] \
+  || ! python3 "$ALIGNMENT_CHECK" "$LIBS/rclone.aar" >/dev/null 2>&1; then
   echo "== rclone.aar (gomobile)"
   command -v gomobile >/dev/null || go install golang.org/x/mobile/cmd/gomobile@latest
   command -v gobind >/dev/null || go install golang.org/x/mobile/cmd/gobind@latest
@@ -63,4 +67,6 @@ else
   echo "== rclone.aar: present"
 fi
 
+python3 "$ALIGNMENT_CHECK" "$ASSETS/proot-aarch64"
+python3 "$ALIGNMENT_CHECK" "$LIBS/rclone.aar"
 ls -la "$ASSETS/proot-aarch64" "$ASSETS/alpine-minirootfs.tar.gz" "$JNI"/*.so "$LIBS/rclone.aar"

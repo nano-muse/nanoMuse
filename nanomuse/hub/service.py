@@ -224,7 +224,12 @@ class HubService:
             "channel": os.environ.get("NANOMUSE_CLOUD_CHANNEL", "").strip(),
             "signed_in_at": now_iso(),
         }
-        if not (self.settings.llm.api_key or (self.data.get("llm") or {}).get("api_key")):
+        llm = self.settings.llm
+        uses_relay_key = llm.api_key == "{{vault:" + CLOUD_KEY + "}}"
+        if uses_relay_key and (llm.base_url or "").rstrip("/") == model_url(self.cloud.base_url):
+            # The saved relay model was built before this startup populated its vault key.
+            self.svc.connections._swap_llm()
+        elif not (llm.api_key or (self.data.get("llm") or {}).get("api_key")):
             with contextlib.suppress(CloudError, Exception):
                 await self.use_as_model()
         if os.environ.get("NANOMUSE_ONBOARDED", "").strip().lower() in ("1", "true", "yes", "on"):
