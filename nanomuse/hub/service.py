@@ -999,12 +999,15 @@ class HubService:
             }
         )
 
-    def _incoming_thread(self, call: IncomingCall, conversation: str, account: str = "") -> Thread:
+    def _incoming_thread(
+        self, call: IncomingCall, conversation: str, account: str = "", relay: str = ""
+    ) -> Thread:
         for t in self.svc.threads.values():
             if (
                 t.remote_from
                 and t.remote_from.get("device") == call.sender_id
                 and (t.remote_from.get("account") or "") == account
+                and (t.remote_from.get("relay") or "") == relay
                 and t.remote_from.get("conversation") == conversation
             ):
                 return t
@@ -1017,6 +1020,7 @@ class HubService:
         }
         if account:
             thread.remote_from["account"] = account
+            thread.remote_from["relay"] = relay
         self.svc._save_index()
         self.svc.bus.publish({"kind": "thread", "thread": thread.meta()})
         return thread

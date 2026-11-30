@@ -969,16 +969,17 @@ def test_phone_turn_owns_thread_until_answer_and_deduplicates(hub_server, monkey
 
     with closing(service.hub.turns._db()) as db, db:
         db.execute(
-            "INSERT INTO turns VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO received_turns VALUES (?,?,?,?,?,?,?,?,?)",
             (
+                service.hub.cloud.base_url.rstrip("/"),
                 "stale-account",
                 PHONE["id"],
                 args["conversation"],
                 args["turn_id"],
-                "old-thread",
                 "old-process",
                 "completed",
                 '{"text":"private A reply"}',
+                "old-request",
             ),
         )
     relay.call_runtime("task.status", args, "old-account-read")
