@@ -31,12 +31,13 @@ command -v gomobile >/dev/null || {
 mkdir -p "$BUILD"
 cd "$SRC"
 
+# nanoMuse: external linking applies both 16 KiB LOAD and RELRO alignment to Go's JNI library.
 # arm64-v8a only, matching the app's existing ndk abiFilters.
 gomobile bind -v \
   -target=android/arm64 \
   -androidapi 24 \
   -javapkg=com.openminis.rclone \
-  -ldflags="-s -w" \
+  -ldflags="-s -w -linkmode=external -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384" \
   -o "$BUILD/rclone.aar" \
   ./gomobile
 
