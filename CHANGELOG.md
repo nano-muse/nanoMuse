@@ -22,6 +22,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added criterion tiers (tier 1 and default tier 2) to the goal evaluator so a failing tier-1 outcome criterion with valid evidence marks the run contradicted instead of partial while keeping legacy contract hashes compatible. For #947.
 - Retried failed idempotent workspace writes up to two times through the Sentinel, stopped when target identities changed, and showed the retry note once in the reply. Links and uncertain new files were excluded. For #511.
 - Restored titles, previews and messages for older plain-text DeepSeek Harness sessions on desktop and in the runtime.
+- Added persistent device conversations to the Python runtime. A phone can reconnect to an accepted turn and retrieve its result without starting it again. Relay and account isolation, request conflict checks and saved-history checkpoints prevent recovery into another context; deleting or stopping a pending chat cancels its turn. For #987.
 
 ### Web
 
