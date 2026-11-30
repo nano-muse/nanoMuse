@@ -166,8 +166,11 @@ class FakeCloud:
 
 
 @pytest.fixture()
-def cloud() -> Iterator[FakeCloud]:
+def cloud(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeCloud]:
     """A signed-in runtime: the fake relay installed, the device named; undone after."""
+    # A previous app fixture can leave the shared sender in its real cooldown.
+    # This fresh fake account starts without that unrelated retry deadline.
+    monkeypatch.setattr(telemetry, "_paused_until", 0.0)
     fake = FakeCloud()
     telemetry.install(fake, lambda: "key-1")  # type: ignore[arg-type]
     session.set_device("pc-test0001")
