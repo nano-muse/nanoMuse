@@ -21,7 +21,7 @@
     "check:update-feed": "node scripts/update-feed-check.mjs"
   },
   "devDependencies": {
-    "@types/node": "^22.20.4",
+    "@types/node": "^22.20.7",
     "builder-util-runtime": "9.7.0",
     "electron": "44.11.6",
     "electron-builder": "^26.18.0",
