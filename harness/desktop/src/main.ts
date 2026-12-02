@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { nextScreenshotPath } from "./screenshot-path.js";
-import { GLOW_HIDE_MS, GLOW_SETTLE_MS, type Leak, LeakLog, leakIsEvidence, leakIsReal, pointerAction, REARM_DELAYS_MS, staleInstance } from "./glow";
+import { GLOW_HIDE_MS, GlowClickThrough, type Leak, LeakLog, leakIsEvidence, leakIsReal, pointerAction, staleInstance } from "./glow";
 import { defaultHelperPath, HELPER_NAME, MacHelper } from "./mac-helper";
 import * as macPermissions from "./mac-permissions";
 import { Operator, SCREEN_PERMISSION_TEXT, type Marker } from "./operator";
@@ -1104,7 +1104,7 @@ let glowAside: "" | "capture" | "action" = "";
  * onAction).
  */
 let glowClickThrough: Promise<void> = Promise.resolve();
-let glowRearmTimers: NodeJS.Timeout[] = [];
+const glowRearm = new GlowClickThrough();
 /** The watchdog's count of repairs (Linux): the glow's page saw the pointer, which a click-through window never does. */
 const glowLeaks = new LeakLog();
 /** Linux: when the glow was last shown, resized or moved — Chromium makes up an enter and a move right after (glow.ts, LEAK_GRACE_MS). */
@@ -1127,22 +1127,12 @@ function setGlowClickThrough(): void {
  */
 function armGlowClickThrough(): void {
   const win = glowWindow;
-  if (!win || win.isDestroyed() || process.platform !== "linux") return;
+  if (!win || win.isDestroyed() || process.platform !== "linux") {
+    glowRearm.cancel();
+    return;
+  }
   glowShownAt = Date.now();
-  for (const timer of glowRearmTimers) clearTimeout(timer);
-  glowRearmTimers = [];
-  setImmediate(setGlowClickThrough);
-  glowClickThrough = new Promise<void>((resolve) => {
-    for (const delay of REARM_DELAYS_MS) {
-      if (delay <= 0) continue;
-      glowRearmTimers.push(
-        setTimeout(() => {
-          setGlowClickThrough();
-          if (delay === GLOW_SETTLE_MS) resolve();
-        }, delay),
-      );
-    }
-  });
+  glowClickThrough = glowRearm.arm(setGlowClickThrough);
 }
 
 /**
@@ -1231,15 +1221,22 @@ function ensureOperator(): Promise<OperatorServer | null> {
     // macOS: "nanoMuse Computer Use" takes the screenshots and moves the mouse when it is there (src/mac-helper.ts)
     helper: helper() ?? undefined,
     onAction: async (marker) => {
+      if (quitting) throw new Error("The desktop app is shutting down.");
       setMarker(marker);
       await capsuleDodge(marker);
+      if (quitting) throw new Error("The desktop app is shutting down.");
       if (process.platform !== "linux") return;
       // Linux: a pointer action must not land on the glow. It steps aside (unmapped, so it
       // takes no input whatever its X11 shape) and comes back in onActed; for the other
       // actions the glow stays up and is made click-through again before the operator goes on.
-      if (pointerAction(marker.kind)) return glowStepAside();
-      if (glowWindow && !glowWindow.isDestroyed() && glowWindow.isVisible()) armGlowClickThrough();
-      return glowClickThrough;
+      if (pointerAction(marker.kind)) await glowStepAside();
+      else {
+        if (glowWindow && !glowWindow.isDestroyed() && glowWindow.isVisible()) armGlowClickThrough();
+        await glowClickThrough;
+      }
+      // Quit releases overlay waiters so they cannot strand shutdown. It must not
+      // let the operator send the input that had been waiting behind that overlay.
+      if (quitting) throw new Error("The desktop app is shutting down.");
     },
     onActed: process.platform === "linux" ? () => glowStepBack() : undefined,
     // Linux has no content protection: the glow would be in the picture, so it steps out of
@@ -1385,6 +1382,9 @@ function overlayWindow(kind: "glow" | "capsule"): BrowserWindow {
     win.on("show", () => armGlowClickThrough());
     win.on("resize", () => glowReBounded("resize"));
     win.on("move", () => glowReBounded("move"));
+    win.on("closed", () => {
+      if (glowWindow === win) glowRearm.cancel();
+    });
   }
   win.on("page-title-updated", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -2048,6 +2048,7 @@ if (!app.requestSingleInstanceLock({ version: app.getVersion() })) {
     if (process.platform !== "darwin" && !tray) protectedQuit();
   });
   app.on("before-quit", (e) => {
+    glowRearm.cancel();
     releaseAwake();
     globalShortcut.unregisterAll();
     if (quitting) return;

@@ -325,6 +325,8 @@ DELETE /v1/devices/{id}     Bearer                            → 204; 409 devic
 
 **模型容量**。每个模型可提供 `context_length`，即输入与输出合计的上下文容量，以及 `max_output_tokens` 输出上限。两者单位为 token，均为不超过 2147483647 的正整数。运营者可在 `CLOUD_MODELS` 模型条目配置。未知容量不返回，不按模型名猜测，也不复制计价参考模型的值。登录响应、`/v1/me`、模型列表和单模型查询使用相同的配置表示。成员可用的其他模型，如果上游明确提供容量，也会保留这两个字段。
 
+中继在完成路由和模型默认参数处理后，将请求中的 `max_tokens` 或 `max_completion_tokens` 限制在实际模型已知的输出上限内。屏幕操作从聊天模型切到屏幕模型时也按实际模型处理。较小的额度保持不变；未提供额度或模型容量未知时，不添加新的默认值。
+
 Android 和打包桌面版在容量字段未手填时采用中继值；手动覆盖优先，模型组上下文限制仍有效。刷新会更新继承值并保留手动设置，无需重新登录。旧中继不提供容量时继续使用客户端原有默认值。上下文容量不同于累计用量，缓存输入仍占上下文。如果上游流没有 `usage`，中继会为账本估算消费，但不会把估算值伪装成实测用量写入响应流，因此会话统计可能与账号账本不同。
 
 其他模型接口兼容 OpenAI API。`GET /v1/models` 包含 `architecture` 输入输出模态，用于识别图像模型，以及每模型的 `nanomuse` 信息块：`kind`、价格、`for`，表示聊天模型适用 `chat`、`gui` 或两者，以及 `recommended_for`。成员可通过 `GET /v1/models/{id}?kind=chat` 检查手动填写模型，返回 `listed`、`priced_as`。对话使用支持流式响应的 `POST /v1/chat/completions`。文生图使用 `POST /v1/images/generations`，读取单张图片 `data[0].b64_json`；托管图像模型收到 `POST /v1/images/edits` 时返回 `400 image_edit_unsupported`。

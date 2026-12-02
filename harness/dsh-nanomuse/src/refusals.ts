@@ -326,7 +326,7 @@ export function refusalCard(kind: RefusalKind): { actions: RefusalAction[]; show
 }
 
 /** The harness's own routing codes, read for a provider that is not the relay (an own key): what the generic card says. */
-export type ProviderFailureKind = 'auth' | 'quota' | 'too_large' | 'content_rejected' | 'busy' | 'server' | 'unreachable' | 'other'
+export type ProviderFailureKind = 'auth' | 'quota' | 'too_large' | 'output_limit' | 'content_rejected' | 'busy' | 'server' | 'unreachable' | 'other'
 
 export function providerFailureKind(code: string | undefined, message: string): ProviderFailureKind {
   switch (code) {
@@ -348,6 +348,8 @@ export function providerFailureKind(code: string | undefined, message: string): 
       return 'unreachable'
     default:
       if (contentCheck(message)) return 'content_rejected'
+      // A rejected output setting does not mean the conversation needs clearing.
+      if (/\bmax_(?:completion_|output_)?tokens\b[^\n]*(?:range is|must be between|must be (?:less|greater) than|must be (?:<=|>=)|is (?:too large|too small))/i.test(message)) return 'output_limit'
       if (/\b413\b/.test(message) || CONTEXT.test(message)) return 'too_large'
       return 'other'
   }

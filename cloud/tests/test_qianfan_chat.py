@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -100,3 +101,81 @@ async def test_qianfan_cached_models_and_hands_share_the_same_account(qianfan):
         before = len(calls)
         unknown = await client.post("/v1/chat/completions", headers=auth, json={"model": "unoffered", "messages": [prompt]})
         assert unknown.status_code == 404 and len(calls) == before
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("route", ["direct", "trajectory", "legacy"])
+@pytest.mark.parametrize(
+    ("budgets", "expected"),
+    [
+        ({"max_tokens": 262144}, {"max_tokens": 65536}),
+        ({"max_completion_tokens": 262144}, {"max_completion_tokens": 65536}),
+        ({"max_completion_tokens": 393216}, {"max_completion_tokens": 65536}),
+        ({"max_tokens": 1024, "max_completion_tokens": 262144}, {"max_tokens": 1024, "max_completion_tokens": 65536}),
+        ({"max_completion_tokens": 2048}, {"max_completion_tokens": 2048}),
+        ({}, {}),
+    ],
+)
+async def test_qianfan_output_budget_follows_the_served_route(qianfan, stream, route, budgets, expected):
+    """A screenshot run must not inherit a larger chat model's output allowance."""
+    calls = []
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append(body)
+        assert body["model"] == QIANFAN_GUI
+        if any(body.get(key, 1) > 65536 for key in ("max_tokens", "max_completion_tokens")):
+            return httpx.Response(400, json={"error": {"message": "max_completion_tokens range is [1, 65536]"}})
+        usage = {"prompt_tokens": 100, "completion_tokens": 1}
+        if body.get("stream"):
+            frame = {"choices": [{"delta": {"content": "ok"}}], "usage": usage}
+            return httpx.Response(200, content=f"data: {json.dumps(frame)}\n\ndata: [DONE]\n\n")
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}], "usage": usage})
+
+    sender = LogSender()
+    cloud = Cloud(qianfan, Database(":memory:"), sender)
+    app = create_app(qianfan, cloud, upstream_transport=httpx.MockTransport(upstream))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://cloud.test", headers=APP_UA) as client:
+        signed = await sign_up(client, sender)
+        headers = {"Authorization": f"Bearer {signed['api_key']}"}
+        messages = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://image.invalid/screen.png"}}]}]
+        if route == "trajectory":
+            headers["X-NanoMuse-Trajectory"] = "screen-run"
+        elif route == "legacy":
+            messages.insert(
+                0, {"role": "system", "content": "You are the hands of Muse, a personal agent, on the user's own Android phone."}
+            )
+        model = QIANFAN_GUI if route == "direct" else PREVIOUS_CLOUD_MODEL if route == "legacy" else QIANFAN_CHAT
+        result = await client.post(
+            "/v1/chat/completions", headers=headers, json={"model": model, "messages": messages, "stream": stream, **budgets}
+        )
+        assert result.status_code == 200, result.text
+        assert "[DONE]" in result.text if stream else result.json()["choices"][0]["message"]["content"] == "ok"
+        assert len(calls) == 1
+        assert {key: calls[0][key] for key in ("max_tokens", "max_completion_tokens") if key in calls[0]} == expected
+        assert calls[0]["messages"] == messages
+
+
+async def test_qianfan_operator_default_budget_is_limited_after_routing(qianfan):
+    calls = []
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append(body)
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "ok"}}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
+        )
+
+    settings = replace(qianfan, chat_defaults={"max_completion_tokens": 262144})
+    sender = LogSender()
+    cloud = Cloud(settings, Database(":memory:"), sender)
+    app = create_app(settings, cloud, upstream_transport=httpx.MockTransport(upstream))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://cloud.test", headers=APP_UA) as client:
+        signed = await sign_up(client, sender)
+        headers = {"Authorization": f"Bearer {signed['api_key']}"}
+        for model, expected in ((QIANFAN_CHAT, 262144), (QIANFAN_GUI, 65536)):
+            result = await client.post(
+                "/v1/chat/completions", headers=headers, json={"model": model, "messages": [{"role": "user", "content": "hello"}]}
+            )
+            assert result.status_code == 200
+            assert calls[-1]["model"] == model and calls[-1]["max_completion_tokens"] == expected

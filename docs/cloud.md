@@ -868,6 +868,12 @@ menu uses the same representation in sign-in replies, `/v1/me`, the model list a
 individual model lookups. Additional models discovered for eligible members retain
 these fields when the upstream provider supplies them.
 
+Before sending a chat request upstream, the relay caps an explicit `max_tokens` or
+`max_completion_tokens` at the selected model's known output limit, after routing and
+model defaults. This also applies when a screen-operation request switches from the
+chat model to the screen model. Smaller budgets remain unchanged; an omitted budget
+or an unknown model capacity does not acquire a new default.
+
 Android and the packaged desktop app use these values when a model's capacity field is blank. A manual
 model override wins; group context limits still apply. Refresh updates inherited values
 without another sign-in and preserves manual overrides. An older relay without these

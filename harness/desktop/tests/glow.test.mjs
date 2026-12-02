@@ -4,7 +4,77 @@
 // Run after `tsc -p tsconfig.json` (npm test does both).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GLOW_HIDE_MS, GLOW_SETTLE_MS, LEAK_EPISODE_MS, LEAK_GRACE_MS, LeakLog, leakIsEvidence, leakIsReal, pointerAction, REARM_DELAYS_MS, staleInstance } from "../out/glow.js";
+import { GLOW_HIDE_MS, GLOW_SETTLE_MS, GlowClickThrough, LEAK_EPISODE_MS, LEAK_GRACE_MS, LeakLog, leakIsEvidence, leakIsReal, pointerAction, REARM_DELAYS_MS, staleInstance } from "../out/glow.js";
+
+test("a bounds change keeps an already waiting action until the latest shape repair settles", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setImmediate"] });
+  const repair = new GlowClickThrough();
+  t.after(() => repair.cancel());
+  let applied = 0;
+  const apply = () => { applied += 1; };
+  let actionRan = false;
+  let queuedActionRan = false;
+  const waiting = repair.arm(apply);
+  const action = waiting.then(() => { actionRan = true; });
+  const queuedAction = action.then(() => { queuedActionRan = true; });
+  t.mock.timers.tick(GLOW_SETTLE_MS - 1);
+  assert.equal(applied, 1, "the immediate repair ran");
+  assert.strictEqual(repair.arm(apply), waiting, "a late ConfigureNotify retains the original waiter");
+  t.mock.timers.tick(GLOW_SETTLE_MS - 1);
+  await Promise.resolve();
+  assert.equal(actionRan, false, "do not bypass the latest X11 settling interval");
+  assert.equal(queuedActionRan, false);
+  t.mock.timers.tick(1);
+  await queuedAction;
+  assert.equal(actionRan, true);
+  assert.equal(queuedActionRan, true, "the operator queue can continue");
+  assert.equal(applied, 3, "only the replacement immediate and settled repairs were added");
+  t.mock.timers.tick(REARM_DELAYS_MS.at(-1) - GLOW_SETTLE_MS);
+  assert.equal(applied, 4, "the late repair still protects the person's mouse");
+});
+
+test("closing a glow releases its pending actions and cancels all old repairs", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setImmediate"] });
+  const repair = new GlowClickThrough();
+  t.after(() => repair.cancel());
+  let applied = 0;
+  const waiting = repair.arm(() => { applied += 1; });
+  repair.cancel();
+  await waiting;
+  t.mock.timers.runAll();
+  assert.equal(applied, 0, "neither an immediate nor a delayed repair touches the closed window");
+
+  let reopenedSettled = false;
+  const reopened = repair.arm(() => { applied += 1; });
+  assert.notStrictEqual(reopened, waiting, "a new window receives a fresh settling interval");
+  reopened.then(() => { reopenedSettled = true; });
+  t.mock.timers.tick(GLOW_SETTLE_MS - 1);
+  await Promise.resolve();
+  assert.equal(reopenedSettled, false);
+  t.mock.timers.tick(1);
+  await reopened;
+  assert.equal(reopenedSettled, true);
+  assert.equal(applied, 2);
+  repair.cancel();
+  t.mock.timers.runAll();
+  assert.equal(applied, 2, "closing after settlement also cancels its late repair");
+});
+
+test("a later action starts a fresh repair after the previous action settled", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setImmediate"] });
+  const repair = new GlowClickThrough();
+  t.after(() => repair.cancel());
+  const first = repair.arm(() => {});
+  t.mock.timers.tick(GLOW_SETTLE_MS);
+  await first;
+  let settled = false;
+  const next = repair.arm(() => {}).then(() => { settled = true; });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  t.mock.timers.tick(GLOW_SETTLE_MS);
+  await next;
+  assert.equal(settled, true);
+});
 
 test("the glow steps aside for every action that moves or presses the pointer, and for nothing else", () => {
   for (const kind of ["move", "click", "double click", "right click", "middle click", "drag", "scroll up", "scroll down"]) assert.equal(pointerAction(kind), true, kind);
