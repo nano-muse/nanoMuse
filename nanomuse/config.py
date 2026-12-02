@@ -248,6 +248,8 @@ class AgentSettings(BaseModel):
     # model still knows a screenshot was there. 0 = keep every picture.
     max_context_images: int = 4
     show_thinking: bool = False
+    # Opt-in read-only shadow goal evaluation (records to <data_dir>/goal-shadow.db).
+    goal_shadow_eval: bool = False
     # Optional free-text profile injected into the system prompt.
     user_profile: str = ""
     # Extra instructions appended to the system prompt.
@@ -760,6 +762,10 @@ class Settings(BaseModel):
     @property
     def goals_db(self) -> Path:
         return self.data_dir / "goals.db"
+
+    @property
+    def goal_shadow_db(self) -> Path:
+        return self.data_dir / "goal-shadow.db"
 
     @property
     def reminders_db(self) -> Path:

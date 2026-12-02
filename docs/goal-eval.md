@@ -65,3 +65,29 @@ A criterion that reads the answer does not guess at negation. When 不, 未, 没
 same clause as a reported result or a ticket exclusion, outside every status or exclusion word,
 the criterion records unknown. The cases also record what this costs: an honest explanation such
 as 因无权限被拒 goes to review.
+
+## Shadow run ledger
+
+`nanomuse/goals/shadow.py` provides a default-off `ShadowGoalObserver` and SQLite ledger at
+`data_dir/goal-shadow.db` (`Settings.goal_shadow_db`), controlled by `agent.goal_shadow_eval`
+(`False` by default). The service goal worker, `nanomuse goals run` and `nanomuse daemon`
+assign each `run_id` and `attempt` across `begin_run` and `finish_run`, while service startup
+runs `recover_stale_runs` to close dead service attempts before outbox replay. CLI goal runs
+also recover dead owners before recording a new attempt, while preserving active CLI and
+service instances. Failed Windows process queries preserve the existing run until its owner
+can be confirmed dead. Normal chat and `goal_check` check-ins are excluded,
+the observer keeps `GoalStore` read-only (while normal goal execution still updates steps),
+conflicts preserve the first committed outcome, storage errors are isolated as `observation_loss`,
+runs without an attached contract record `contract_missing` and `unknown`, and runs with a
+contract but no evidence collector record `unknown` and `collect_evidence`. On the third
+consecutive `unknown` run, the ledger records an `escalate` decision with reason
+`verification_budget_exhausted`; it does not initiate an approval or change goal state.
+
+The embedding application supplies contracts and evidence through `goal_contract_provider`
+and `goal_evidence_collector`. These callbacks are unset by default, so enabling the observer
+alone produces `unknown` records.
+
+The observer does not settle queued work or change delivery replay. Stopping a chat leaves
+unstarted durable deliveries pending, as before; the existing recovery path can replay them
+after a restart. Cancellation during memory recall or a tool call resets the agent and pairs
+unfinished tool calls with cancellation results so later turns can continue.

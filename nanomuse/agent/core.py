@@ -125,6 +125,8 @@ class MuseAgent:
         self.state = AgentState.IDLE
         self.turns = 0
         self.last_retry_summary = ""
+        self.last_stop_reason = ""
+        self.last_turn_calls: list[dict[str, Any]] = []
         # Optional queue of user messages that arrive *while* a run is in progress (the app
         # lets you interrupt or pile on requests). They are folded into the conversation
         # before the next model call instead of waiting for the current run to finish.
@@ -480,6 +482,8 @@ class MuseAgent:
         if self.state == AgentState.RUNNING:
             raise RuntimeError("agent is already running")
         self.last_retry_summary = ""
+        self.last_stop_reason = ""
+        self.last_turn_calls = []
         token = task_budget.begin(self.settings.agent.budget, inherit=False)
         budget = task_budget.current()
         assert budget is not None
@@ -495,6 +499,7 @@ class MuseAgent:
                 raise
             reason = exc.reason if isinstance(exc, task_budget.BudgetExceeded) else "time"
             budget.stopped = reason
+            self.last_stop_reason = f"budget:{reason}"
             reply_language = language or self.ui_language or self.settings.agent.language
             if reply_language in ("", "auto"):
                 reply_language = "zh" if prompts.detect_language(user_input) == "Chinese" else "en"
@@ -633,26 +638,29 @@ class MuseAgent:
             raise RuntimeError("agent is already running")
         self.state = AgentState.RUNNING
         self.turns += 1
-        if language:
-            self.ui_language = language
-        user_input = self._expand_skill(user_input)
-        request = self.user_message(user_input, files)
-        request.meta["turn_start"] = True
-        self.messages.append(request)
-        attached = {"files": [a.path for a in files]} if files else {}
-        self.audit.record("user_message", content=user_input, **attached)
-        system_prompt = self.build_system_prompt(user_input, await self.recall_for(user_input))
-        tool_params = self.tools.to_params()
         final: str | None = None
-        step = 0
-        empty_replies = 0
         turn_retries: list[dict[str, Any]] = []
-        task_token = self.sentinel.begin_task(
-            purpose or user_input, conversation=self.conversation_id, execution_llm=self.llm
-        )
-        session_token = llm_session.enter(self.session_id)
-        turn_token = llm_session.begin_turn(run, self.turns)
+        task_token: Any = None
+        session_token: Any = None
+        turn_token: Any = None
         try:
+            if language:
+                self.ui_language = language
+            user_input = self._expand_skill(user_input)
+            request = self.user_message(user_input, files)
+            request.meta["turn_start"] = True
+            self.messages.append(request)
+            attached = {"files": [a.path for a in files]} if files else {}
+            self.audit.record("user_message", content=user_input, **attached)
+            system_prompt = self.build_system_prompt(user_input, await self.recall_for(user_input))
+            tool_params = self.tools.to_params()
+            step = 0
+            empty_replies = 0
+            task_token = self.sentinel.begin_task(
+                purpose or user_input, conversation=self.conversation_id, execution_llm=self.llm
+            )
+            session_token = llm_session.enter(self.session_id)
+            turn_token = llm_session.begin_turn(run, self.turns)
             while step < self.settings.agent.max_steps:
                 step += 1
                 if self._drain_inbox():
@@ -709,10 +717,12 @@ class MuseAgent:
                 if not response.tool_calls:
                     if response.content:
                         final = response.content
+                        self.last_stop_reason = "normal"
                         break
                     empty_replies += 1
                     if empty_replies >= 2:
                         final = ""
+                        self.last_stop_reason = "normal"
                         break
                     self.messages.append(
                         Message.user(
@@ -742,6 +752,13 @@ class MuseAgent:
                             # the gate's assess will fail the same way, as a tool result
                             summary = f"{call.name}: bad arguments ({type(exc).__name__})"
                     self.ui.on_tool_call(call, summary)
+                    call_entry: dict[str, Any] = {
+                        "call_id": call.id,
+                        "tool": call.name,
+                        "ok": None,
+                        "blocked": False,
+                    }
+                    self.last_turn_calls.append(call_entry)
                     if tool is None:
                         result = ToolResult.fail(
                             f"unknown tool '{call.name}'. Available tools: {', '.join(t.name for t in self.tools)}"
@@ -753,6 +770,8 @@ class MuseAgent:
                         if retry_info is not None:
                             turn_retries.append(retry_info)
                     self.ui.on_tool_result(call, result)
+                    call_entry["ok"] = result.ok
+                    call_entry["blocked"] = result.blocked
                     tool_message = Message.tool(result.for_model(), call.id, call.name)
                     tool_message.meta["tool_ok"] = result.ok  # read by the task ledger
                     self.messages.append(tool_message)
@@ -760,6 +779,12 @@ class MuseAgent:
                         pictures.extend(result.images)
                     if result.stop:
                         final = result.output
+                        self.last_stop_reason = (
+                            "terminate_failure"
+                            if call.name == "terminate"
+                            and call.arguments.get("status") == "failure"
+                            else "normal"
+                        )
                         stop = True
                 if stop:
                     break
@@ -797,7 +822,12 @@ class MuseAgent:
                 self.messages.append(response.to_message())
                 self.ui.on_assistant_message(response.content, response.reasoning)
                 final = response.content or "(step limit reached)"
+                self.last_stop_reason = "step_limit"
             self.state = AgentState.FINISHED
+        except asyncio.CancelledError:
+            self._repair_dangling_tool_calls(reason="Cancelled before this tool finished.")
+            self.state = AgentState.IDLE
+            raise
         except Exception:
             self.state = AgentState.ERROR
             raise
@@ -815,9 +845,12 @@ class MuseAgent:
                 ):
                     existing = self.messages[-1].content or ""
                     self.messages[-1].content = f"{existing}\n\n{note}" if existing else note
-            llm_session.end_turn(turn_token)
-            llm_session.leave(session_token)
-            self.sentinel.end_task(task_token)
+            if turn_token is not None:
+                llm_session.end_turn(turn_token)
+            if session_token is not None:
+                llm_session.leave(session_token)
+            if task_token is not None:
+                self.sentinel.end_task(task_token)
             self._save_session()
         return text
 
