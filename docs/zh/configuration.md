@@ -76,6 +76,8 @@ video_base_url = ""                # the asynchronous video API when it is not o
 
 各服务商的配置示例：
 
+向 `api.openai.com` 发送 Chat Completions 或 Responses 请求时，Python 运行时会为每个对话添加稳定的 `prompt_cache_key`；对话之外的调用则使用当前模型客户端的标识。显式设置的 `extra_body.prompt_cache_key` 优先，其他 API 主机不会自动收到这个字段。它将相关请求分组，供 [OpenAI 提示词缓存](https://developers.openai.com/api/docs/guides/prompt-caching)使用；是否命中缓存、节省多少费用，取决于模型、提示词前缀是否相同以及服务商的缓存状态。
+
 | 服务商 | `model` | `base_url` | 说明 |
 |---|---|---|---|
 | DeepSeek | `deepseek-flash` | `https://api.deepseek.com` | 默认配置 |
