@@ -1,10 +1,73 @@
 """Characterize upstream usage versus relay-only fallback accounting."""
 
+import asyncio
 import json
+import sqlite3
 
 import pytest
 from fastapi.responses import StreamingResponse
 from test_cloud import make_stack, sign_up
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_request_preparation_failure_does_not_leave_live_reservations(stream, monkeypatch):
+    from nanomuse_cloud import api
+
+    app, client, sender, upstream, cloud = make_stack(max_in_flight=1)
+    async with client:
+        signed = await sign_up(client, sender, identifier="preparation@example.org")
+        headers = {"Authorization": f"Bearer {signed['api_key']}"}
+        body = {"model": "deepseek-v4.1-flash", "stream": stream, "messages": [{"role": "user", "content": "hello"}]}
+
+        def fail_preparation(*args):
+            raise TypeError("simulated request preparation failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(api, "prompt_chars", fail_preparation)
+            with pytest.raises(TypeError, match="simulated request preparation failure"):
+                await client.post("/v1/chat/completions", headers=headers, json=body)
+        assert not upstream.state.requests
+        assert not cloud.in_flight.snapshot() and not app.state.meter.inflight
+        assert cloud.db.calls_since(0)[-1]["detail"] == "request preparation failed"
+        assert (await client.post("/v1/chat/completions", headers=headers, json=body)).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("stream", "failed_write"),
+    [(True, "charge_chat"), (True, "keep_sample"), (False, "charge_chat"), (True, "admit_request"), (False, "admit_request")],
+)
+async def test_storage_failure_releases_capacity_for_the_next_request(monkeypatch, stream, failed_write):
+    app, client, sender, _, cloud = make_stack(chat_concurrency=1, max_in_flight=1, improve_default=True)
+    async with client:
+        signed = await sign_up(client, sender, identifier="stream-storage@example.org")
+        headers = {"Authorization": f"Bearer {signed['api_key']}"}
+        body = {"model": "deepseek-v4.1-flash", "stream": stream, "messages": [{"role": "user", "content": "hello"}]}
+
+        def fail_write(*args, **kwargs):
+            raise sqlite3.OperationalError("simulated storage failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(cloud.db if failed_write == "admit_request" else cloud, failed_write, fail_write)
+            with pytest.raises(sqlite3.OperationalError, match="simulated storage failure"):
+                await client.post("/v1/chat/completions", headers=headers, json=body)
+
+        assert not cloud.in_flight.snapshot()
+        assert not app.state.meter.inflight
+        assert app.state.analytics.live()["gate"] == {"active": 0, "waiting": 0, "limit": 1}
+        failed = cloud.db.calls_since(0)[0]
+        assert failed["status"] == "broken"
+        assert failed["detail"] == (
+            "request admission failed"
+            if failed_write == "admit_request"
+            else "stream finalization failed"
+            if stream
+            else "request processing failed"
+        )
+        # Recovering storage lets another request finish without restarting the relay.
+        response = await asyncio.wait_for(client.post("/v1/chat/completions", headers=headers, json=body), timeout=2)
+        assert response.status_code == 200
+        assert "[DONE]" in response.text if stream else response.json()["choices"]
+        assert cloud.db.calls_since(0)[-1]["status"] == "ok"
 
 
 @pytest.mark.asyncio

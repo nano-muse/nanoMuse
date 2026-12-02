@@ -95,6 +95,14 @@ CREATE TABLE IF NOT EXISTS ledger (
 );
 CREATE INDEX IF NOT EXISTS ledger_account_ts ON ledger(account_id, ts);
 CREATE INDEX IF NOT EXISTS ledger_ts ON ledger(ts);
+-- Accepted model requests count before an upstream answer or charge exists. Expired
+-- entries are removed at admission; this is a short rate window, not another history.
+CREATE TABLE IF NOT EXISTS request_admissions (
+    account_id    TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    ts            INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS request_admissions_account_ts ON request_admissions(account_id, ts);
+CREATE INDEX IF NOT EXISTS request_admissions_ts ON request_admissions(ts);
 CREATE TABLE IF NOT EXISTS events (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id    TEXT NOT NULL DEFAULT '',   -- '' for events before an account exists (a failed sign-in)
@@ -1098,13 +1106,13 @@ class Database:
         with self._lock:
             return self._conn.execute("SELECT * FROM accounts WHERE id_hash=?", (id_hash,)).fetchone()
 
-    def account_by_hashes(self, id_hashes: tuple[str, ...], shared: str | None = None) -> sqlite3.Row | None:
+    def account_by_hashes(self, id_hashes: tuple[str, ...]) -> sqlite3.Row | None:
         """Look up an account by its canonical hash first, then by any legacy
         hash (such as a dotted Gmail address created before canonicalisation).
         When matched on a legacy hash and the canonical hash is not taken,
         ``id_hash`` is updated in place so subsequent lookups match directly.
-        ``shared`` is a hash the identifier reaches but never adopts (the
-        ``+tag``-stripped form relay 0.26 merged every address into)."""
+        Callers may supply aliases only when the mailbox provider guarantees
+        they belong to the same mailbox, such as Gmail's documented aliases."""
         if not id_hashes:
             return None
         primary = id_hashes[0]
@@ -1119,8 +1127,6 @@ class Database:
                     if taken is None:
                         c.execute("UPDATE accounts SET id_hash=? WHERE id=?", (primary, row["id"]))
                 return self.account(str(row["id"]))
-        if shared and shared != primary:
-            return self.account_by_hash(shared)
         return None
 
     def account(self, account_id: str) -> sqlite3.Row | None:
@@ -2972,6 +2978,24 @@ class Database:
                 (account_id, since),
             ).fetchone()
         return int(r[0])
+
+    def admit_request(self, account_id: str, limit: int, *, at: int | None = None) -> int:
+        """Count one accepted model request, or return seconds until a rate slot opens.
+
+        An upstream failure or client cancellation does not undo admission. The first
+        DELETE takes SQLite's write lock before the count, including across connections.
+        A disabled limit neither reads nor writes this window.
+        """
+        if limit <= 0:
+            return 0
+        ts = now() if at is None else at
+        with self.tx() as c:
+            c.execute("DELETE FROM request_admissions WHERE ts<=?", (ts - 60,))
+            row = c.execute("SELECT COUNT(*), MIN(ts) FROM request_admissions WHERE account_id=?", (account_id,)).fetchone()
+            if row[0] >= limit:
+                return max(1, int(row[1]) + 60 - ts)
+            c.execute("INSERT INTO request_admissions(account_id, ts) VALUES (?,?)", (account_id, ts))
+        return 0
 
     @staticmethod
     def _ledger_where(kinds: tuple[str, ...] | None, q: str) -> tuple[str, list]:

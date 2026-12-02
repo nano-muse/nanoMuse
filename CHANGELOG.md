@@ -6,6 +6,13 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Reserved password-check attempts before hashing so concurrent guesses could not bypass a network's failed-login limit.
+
+- Kept non-Gmail tagged email addresses separate during sign-in and password recovery while preserving existing sessions and Gmail aliases.
+
+- Counted admitted model requests toward the account rate limit even when the provider failed or the client cancelled, preserved the rolling count across restarts and returned a retry delay.
+- Released streaming request slots and account reservations when accounting or sample storage failed, so subsequent requests could continue after storage recovered.
+
 - Limited chat output budgets to the model actually serving the request, so screen operation no longer inherited a larger chat model allowance and failed after its first screenshot.
 
 - Attached reconnecting Hub sockets before closing the replaced connection so single-device and concurrent reconnects stay tracked online for presence, call replies and sign-out disconnects, and committed account deletion or disabling before dropping active Hub sockets.

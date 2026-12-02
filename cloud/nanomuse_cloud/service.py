@@ -18,10 +18,11 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import time
-from collections.abc import Callable
-from contextlib import closing
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -412,10 +413,22 @@ RUNTIME_SETTINGS: dict[str, tuple[type, float, float]] = {
 }
 
 
+@dataclass
+class _PasswordAttempt:
+    failed: bool = False
+
+
+@dataclass
+class _PasswordWindow:
+    failures: list[int] = field(default_factory=list)
+    pending: int = 0
+
+
 class Cloud:
     # The clock a charge is priced by (a model with idle hours); the tests pin it to a known
     # hour, so a suite run at night costs the same as one by day.
     clock: Callable[[], int] = staticmethod(now)
+    LOGIN_IP_WINDOW_CAP = 10_000
 
     def __init__(self, settings: Settings, db: Database | None = None, sender: CodeSender | None = None):
         self.env = settings  # what the environment said; `s` has the page's overrides on top
@@ -423,6 +436,7 @@ class Cloud:
         self.s = self._with_overrides(settings, self.db.settings_all())
         settings = self.s
         self.in_flight = InFlight(settings.max_in_flight, ttl_s=settings.upstream_timeout_s + 120)
+        self._budget_lock = threading.RLock()
         self.sender = sender or make_sender(settings)
         if settings.dev_mode and not isinstance(self.sender, LogSender):
             # `hmac_key` falls back to a published development constant when CLOUD_SECRET is
@@ -447,7 +461,8 @@ class Cloud:
         # 0.31: how many reports around turns one account may send a minute (requests, each
         # of up to provenance.EVENTS_PER_REQUEST events)
         self.event_pace = Pace(self.EVENT_REQUESTS_PER_MINUTE, 60.0)
-        self._login_failures: dict[str, list[int]] = {}
+        self._login_windows: dict[str, _PasswordWindow] = {}
+        self._login_lock = threading.Lock()
         if settings.dev_mode:
             log.warning("CLOUD_SECRET is not set: development mode, identifiers hashed with a fixed key")
         if settings.unlimited:
@@ -760,7 +775,7 @@ class Cloud:
         """Look up an account by ``ident``'s canonical hash, falling back to its
         legacy pre-canonical hash when present so existing dotted Gmail accounts
         keep matching."""
-        return self.db.account_by_hashes(ident.hashes(self.s.hmac_key), shared=ident.merged_hash(self.s.hmac_key))
+        return self.db.account_by_hashes(ident.hashes(self.s.hmac_key))
 
     def _refuse_if_signups_closed(self, ident: Identifier) -> None:
         """0.22: the *Sign-ups* switch is off; an identifier without an account is turned
@@ -1235,68 +1250,87 @@ class Cloud:
         hub_device_kind: str = "",
     ) -> tuple[str, Caller]:
         """Sign in on a new device with the password instead of waiting for a code."""
-        if ip and self._login_failures_from(ip) >= self.s.login_fail_per_ip_hour > 0:
-            raise CloudError(429, "locked", "Too many wrong passwords from this network; wait a while or sign in with a code")
-        if not self.allowed(ident):
-            raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
-        account = self._account_for(ident)
-        if account is None:
-            # Same answer as a wrong password: the sign-in form must not tell
-            # whether a number has an account.
-            hash_password("x")  # keep the timing alike
-            self._note_login_failure(ip)
-            self.db.add_event("", "sign_in.failed", ident.channel)
-            raise CloudError(401, "bad_credentials", "That address and password do not match")
-        locked_until = account["locked_until"]
-        if locked_until and int(locked_until) > now():
-            raise CloudError(429, "locked", "Too many wrong passwords; wait a while or sign in with a code")
-        if not account["password_hash"]:
-            hash_password("x")
-            self._note_login_failure(ip)
-            self.db.add_event(account["id"], "sign_in.failed", device)
-            raise CloudError(401, "bad_credentials", "That address and password do not match")
-        if not check_password(password, account["password_hash"]):
-            left = self.db.login_failed(account["id"], self.s.password_max_attempts, self.s.lockout_s)
-            self._note_login_failure(ip)
-            self.db.add_event(account["id"], "sign_in.failed", device)
-            if left == 0:
+        with self._password_login_attempt(ip) as attempt:
+            if not self.allowed(ident):
+                raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
+            account = self._account_for(ident)
+            if account is None:
+                # Same answer as a wrong password: the sign-in form must not tell
+                # whether a number has an account.
+                hash_password("x")  # keep the timing alike
+                attempt.failed = True
+                self.db.add_event("", "sign_in.failed", ident.channel)
+                raise CloudError(401, "bad_credentials", "That address and password do not match")
+            locked_until = account["locked_until"]
+            if locked_until and int(locked_until) > now():
                 raise CloudError(429, "locked", "Too many wrong passwords; wait a while or sign in with a code")
-            raise CloudError(401, "bad_credentials", "That address and password do not match")
-        if account["disabled"]:
-            # Only the holder of the right password hears that the account is disabled; a
-            # probe with a guessed password gets the same answer as for any wrong password.
-            raise CloudError(403, "account_disabled", "This account is disabled")
-        self.db.login_succeeded(account["id"])
-        key, caller = self._issue_key(
-            account["id"],
-            device,
-            via="password",
-            hub_device_id=hub_device_id,
-            hub_device_kind=hub_device_kind,
-            replace_hub_identity=bool(hub_device_id),
-        )
-        self.db.add_event(account["id"], "sign_in.password", device)
-        return key, caller
+            if not account["password_hash"]:
+                hash_password("x")
+                attempt.failed = True
+                self.db.add_event(account["id"], "sign_in.failed", device)
+                raise CloudError(401, "bad_credentials", "That address and password do not match")
+            if not check_password(password, account["password_hash"]):
+                attempt.failed = True
+                left = self.db.login_failed(account["id"], self.s.password_max_attempts, self.s.lockout_s)
+                self.db.add_event(account["id"], "sign_in.failed", device)
+                if left == 0:
+                    raise CloudError(429, "locked", "Too many wrong passwords; wait a while or sign in with a code")
+                raise CloudError(401, "bad_credentials", "That address and password do not match")
+            if account["disabled"]:
+                # Only the holder of the right password hears that the account is disabled; a
+                # probe with a guessed password gets the same answer as for any wrong password.
+                raise CloudError(403, "account_disabled", "This account is disabled")
+            self.db.login_succeeded(account["id"])
+            key, caller = self._issue_key(
+                account["id"],
+                device,
+                via="password",
+                hub_device_id=hub_device_id,
+                hub_device_kind=hub_device_kind,
+                replace_hub_identity=bool(hub_device_id),
+            )
+            self.db.add_event(account["id"], "sign_in.password", device)
+            return key, caller
 
-    def _login_failures_from(self, ip: str) -> int:
-        """Wrong passwords this network address has sent in the last hour."""
-        cutoff = now() - 3600
-        stamps = [t for t in self._login_failures.get(ip, ()) if t >= cutoff]
-        if stamps:
-            self._login_failures[ip] = stamps
-        else:
-            self._login_failures.pop(ip, None)
-        return len(stamps)
+    @contextmanager
+    def _password_login_attempt(self, ip: str) -> Iterator[_PasswordAttempt]:
+        """Reserve one network slot before hashing; successful checks do not spend it.
 
-    def _note_login_failure(self, ip: str) -> None:
-        if not ip:
+        The lock protects only counters, never scrypt or database work. Pending checks
+        stay reserved if an HTTP caller disconnects while its worker thread is running.
+        """
+        attempt = _PasswordAttempt()
+        limit = self.s.login_fail_per_ip_hour
+        if not ip or limit <= 0:
+            yield attempt
             return
-        if len(self._login_failures) >= 10_000 and ip not in self._login_failures:
-            # a flood of addresses: forget the oldest rather than grow without bound
+        with self._login_lock:
             cutoff = now() - 3600
-            for stale in [k for k, v in self._login_failures.items() if not v or v[-1] < cutoff]:
-                del self._login_failures[stale]
-        self._login_failures.setdefault(ip, []).append(now())
+            window = self._login_windows.get(ip)
+            if window is None:
+                if len(self._login_windows) >= self.LOGIN_IP_WINDOW_CAP:
+                    for key, existing in list(self._login_windows.items()):
+                        existing.failures = [stamp for stamp in existing.failures if stamp >= cutoff]
+                        if not existing.pending and not existing.failures:
+                            del self._login_windows[key]
+                    if len(self._login_windows) >= self.LOGIN_IP_WINDOW_CAP:
+                        # Do not evict a live limit, which would let rotating IPs reset it.
+                        raise CloudError(429, "locked", "Password sign-in is busy; try again later or sign in with a code")
+                window = _PasswordWindow()
+                self._login_windows[ip] = window
+            window.failures = [stamp for stamp in window.failures if stamp >= cutoff]
+            if len(window.failures) + window.pending >= limit:
+                raise CloudError(429, "locked", "Too many password attempts from this network; wait a while or sign in with a code")
+            window.pending += 1
+        try:
+            yield attempt
+        finally:
+            with self._login_lock:
+                window.pending -= 1
+                if attempt.failed:
+                    window.failures.append(now())
+                if not window.pending and not window.failures:
+                    self._login_windows.pop(ip, None)
 
     # -- keys -------------------------------------------------------------------------
 
@@ -1786,18 +1820,25 @@ class Cloud:
         allowance — so requests started together cannot each pass this check and
         together overshoot it. `place` is where the request came from (geo.py), for
         the refusal's "ways on" when the allowance is out."""
-        try:
-            self._check_budget(caller, minimum, cost_uy, place)
-        except CloudError as e:
-            if e.code in ("out_of_tokens", "daily_cap", "allowance_exhausted", "too_many_in_flight"):
-                self.db.add_event(caller.account_id, "budget.refused", e.code)
-            raise
-        if request_id is not None:
-            self.in_flight.reserve(caller.account_id, request_id, cost_uy if hold_uy is None else hold_uy)
+        # Keep the in-process allowance check and reservation together even for callers
+        # on different threads. Only the rate window is shared across relay processes.
+        with self._budget_lock:
+            try:
+                self._check_budget(caller, minimum, cost_uy, place)
+                retry_after = self.db.admit_request(caller.account_id, self.s.per_minute_requests)
+                if retry_after:
+                    raise CloudError(429, "rate_limited", "Too many requests; slow down a little", {"retry_after": retry_after})
+            except CloudError as e:
+                if e.code in ("out_of_tokens", "daily_cap", "allowance_exhausted", "too_many_in_flight"):
+                    self.db.add_event(caller.account_id, "budget.refused", e.code)
+                raise
+            if request_id is not None:
+                self.in_flight.reserve(caller.account_id, request_id, cost_uy if hold_uy is None else hold_uy)
 
     def settle(self, caller: Caller, request_id: str) -> None:
         """The request is over (charged, failed or dropped): its reservation goes."""
-        self.in_flight.settle(caller.account_id, request_id)
+        with self._budget_lock:
+            self.in_flight.settle(caller.account_id, request_id)
 
     def _check_budget(self, caller: Caller, minimum: int, cost_uy: int, place: Place | None = None) -> None:
         if not self.s.unlimited and caller.remaining < minimum:
@@ -1814,8 +1855,6 @@ class Cloud:
                 f"{self.in_flight.limit} requests of yours are already under way; wait for one to finish",
                 {"retry_after": 2},
             )
-        if self.s.per_minute_requests > 0 and self.db.requests_since(caller.account_id, t - 60) >= self.s.per_minute_requests:
-            raise CloudError(429, "rate_limited", "Too many requests; slow down a little")
         if self.s.daily_cap_tokens > 0 and self.db.used_since(caller.account_id, self.s.day_start(t)) >= self.s.daily_cap_tokens:
             raise CloudError(429, "daily_cap", "Today's share of the grant is used up; it resets at midnight")
         if self.limited(caller):

@@ -320,8 +320,12 @@ def _broken_status(e: httpx.HTTPError) -> str:
 def error_response(status: int, code: str, message: str, extra: dict | None = None) -> JSONResponse:
     """OpenAI's error shape, so the apps' clients parse it, plus whatever fields the app can
     act on (`allowance_exhausted` says what is left and where the three ways on lead)."""
+    retry_after = (extra or {}).get("retry_after")
+    headers = {"Retry-After": str(retry_after)} if status == 429 and type(retry_after) is int and retry_after > 0 else None
     return JSONResponse(
-        status_code=status, content={"error": {"message": message, "type": "nanomuse_cloud", "code": code, **(extra or {})}}
+        status_code=status,
+        content={"error": {"message": message, "type": "nanomuse_cloud", "code": code, **(extra or {})}},
+        headers=headers,
     )
 
 
@@ -1480,43 +1484,52 @@ def create_app(
         except CloudError as e:
             record_call(call, "refused", e.code, request_id=request_id)
             raise
-        body["model"] = spec.upstream
-        apply_chat_defaults(body, settings.chat_defaults)
-        if settings.qianfan_enabled:
-            qianfan_chat_options(body, spec.id)
-        limit_chat_output(body, spec)
-        if stream:
-            opts = body.get("stream_options") if isinstance(body.get("stream_options"), dict) else {}
-            opts["include_usage"] = True
-            body["stream_options"] = opts
-        # Fields that would let a caller reach around the account: none of the
-        # OpenAI request fields are dangerous, but `user` is ours to set so the
-        # provider's abuse tooling can tell accounts apart without knowing them.
-        body["user"] = caller.account_id[:32]
-        body.pop("store", None)  # OpenAI-only field; some upstreams (e.g. Gemini openai-compat) reject unknown fields with 400
-        url = settings.upstream_base.rstrip("/") + "/chat/completions"
-        request_body = dumps(body).encode()
-        fallback_prompt_tokens = math.ceil(prompt_chars(body.get("messages") or []) / 3)
-        # For an account that opted in, the turn is kept once it is answered (service.keep_sample)
-        # with the platform and language hints from the headers and, since 0.10, the address
-        # (the export for training drops the address along with the account id).
-        turn_meta = _turn_meta(request)
-        # 0.29: the record keeps the whole turn once it is answered (service.record_turn, off
-        # the loop); a 1.0.7 app names the device and the conversation the turn belongs to
-        turn_where = {
-            "device": (request.headers.get("x-nanomuse-device") or "")[:80],
-            "conversation": (request.headers.get("x-nanomuse-conversation") or "")[:80],
-            "provenance_": where,
-        }
-        sample_messages = body.get("messages") if caller.contribute and isinstance(body.get("messages"), list) else []
-        sample_meta = None
-        if caller.contribute:
-            # 0.31: the kept turn says where it came from and names the record's turn, so the
-            # app's later word on it (a thumb, why it was stopped) joins it
-            sample_meta = dict(turn_meta)
-            sample_meta.update(
-                cloud.sample_provenance("cloud", request_id, where, sample_messages, conversation=turn_where["conversation"])
-            )
+        except Exception:
+            record_call(call, "broken", "request admission failed", request_id=request_id)
+            raise
+        try:
+            body["model"] = spec.upstream
+            apply_chat_defaults(body, settings.chat_defaults)
+            if settings.qianfan_enabled:
+                qianfan_chat_options(body, spec.id)
+            limit_chat_output(body, spec)
+            if stream:
+                opts = body.get("stream_options") if isinstance(body.get("stream_options"), dict) else {}
+                opts["include_usage"] = True
+                body["stream_options"] = opts
+            # Fields that would let a caller reach around the account: none of the
+            # OpenAI request fields are dangerous, but `user` is ours to set so the
+            # provider's abuse tooling can tell accounts apart without knowing them.
+            body["user"] = caller.account_id[:32]
+            body.pop("store", None)  # OpenAI-only field; some upstreams (e.g. Gemini openai-compat) reject unknown fields with 400
+            url = settings.upstream_base.rstrip("/") + "/chat/completions"
+            request_body = dumps(body).encode()
+            fallback_prompt_tokens = math.ceil(prompt_chars(body.get("messages") or []) / 3)
+            # For an account that opted in, the turn is kept once it is answered (service.keep_sample)
+            # with the platform and language hints from the headers and, since 0.10, the address
+            # (the export for training drops the address along with the account id).
+            turn_meta = _turn_meta(request)
+            # 0.29: the record keeps the whole turn once it is answered (service.record_turn, off
+            # the loop); a 1.0.7 app names the device and the conversation the turn belongs to
+            turn_where = {
+                "device": (request.headers.get("x-nanomuse-device") or "")[:80],
+                "conversation": (request.headers.get("x-nanomuse-conversation") or "")[:80],
+                "provenance_": where,
+            }
+            sample_messages = body.get("messages") if caller.contribute and isinstance(body.get("messages"), list) else []
+            sample_meta = None
+            if caller.contribute:
+                # 0.31: the kept turn says where it came from and names the record's turn, so the
+                # app's later word on it (a thumb, why it was stopped) joins it
+                sample_meta = dict(turn_meta)
+                sample_meta.update(
+                    cloud.sample_provenance("cloud", request_id, where, sample_messages, conversation=turn_where["conversation"])
+                )
+
+        except BaseException:
+            cloud.settle(caller, request_id)
+            record_call(call, "broken", "request preparation failed", request_id=request_id)
+            raise
 
         if not stream:
             retries = 0
@@ -1558,6 +1571,16 @@ def create_app(
                 if usage is None:
                     usage = Usage(fallback_prompt_tokens, estimate_tokens(generated))
                 charged = cloud.charge_chat(caller, spec, usage.prompt, usage.completion, request_id, cached_tokens=usage.cached)
+            except BaseException as e:
+                if call.id in meter.inflight:
+                    record_call(
+                        call,
+                        "client_gone" if isinstance(e, asyncio.CancelledError) else "broken",
+                        "" if isinstance(e, asyncio.CancelledError) else "request processing failed",
+                        retries=retries,
+                        request_id=request_id,
+                    )
+                raise
             finally:
                 cloud.settle(caller, request_id)
             record_call(
@@ -1712,50 +1735,58 @@ def create_app(
                 yield f"data: {dumps(err)}\n\n".encode()
                 yield b"data: [DONE]\n\n"
             finally:
-                if not has_output:
-                    usage = None
-                else:
-                    if usage is None:
-                        usage = Usage(fallback_prompt_tokens, estimate_tokens("".join(generated_parts)))
-                    cloud.charge_chat(caller, spec, usage.prompt, usage.completion, request_id, cached_tokens=usage.cached)
-                    if sample_meta is not None:
-                        cloud.keep_sample(
+                try:
+                    if not has_output:
+                        usage = None
+                    else:
+                        if usage is None:
+                            usage = Usage(fallback_prompt_tokens, estimate_tokens("".join(generated_parts)))
+                        cloud.charge_chat(caller, spec, usage.prompt, usage.completion, request_id, cached_tokens=usage.cached)
+                        if sample_meta is not None:
+                            cloud.keep_sample(
+                                caller,
+                                spec.id,
+                                sample_messages,
+                                "".join(assembler.content),
+                                usage.prompt,
+                                usage.completion,
+                                sample_meta,
+                                message=assembler.message(),
+                            )
+                        # a turn kept short says why (0.30): `client_gone` is the app closing the
+                        # stream (the person stopped, or the app gave up waiting), `upstream_timeout`
+                        # and `broken` are the provider's end — the same words as the telemetry row
+                        record_later(
                             caller,
                             spec.id,
-                            sample_messages,
-                            "".join(assembler.content),
-                            usage.prompt,
-                            usage.completion,
-                            sample_meta,
-                            message=assembler.message(),
+                            body,
+                            assembler.message(),
+                            usage,
+                            request_id=request_id,
+                            meta=turn_meta if status == "ok" else {**turn_meta, "ended": status or "client_gone"},
+                            status="ok" if status == "ok" else "partial",
+                            **turn_where,
                         )
-                    # a turn kept short says why (0.30): `client_gone` is the app closing the
-                    # stream (the person stopped, or the app gave up waiting), `upstream_timeout`
-                    # and `broken` are the provider's end — the same words as the telemetry row
-                    record_later(
-                        caller,
-                        spec.id,
-                        body,
-                        assembler.message(),
-                        usage,
+                except Exception:
+                    status, detail = "broken", "stream finalization failed"
+                    log.exception("chat stream finalization")
+                    raise
+                finally:
+                    # Accounting or sample storage can fail (for example on a full disk).
+                    # They must never strand the shared provider slot or the account hold.
+                    ticket.release()
+                    cloud.settle(caller, request_id)
+                    record_call(
+                        call,
+                        status or "client_gone",
+                        detail,
+                        prompt_tokens=usage.prompt if usage else 0,
+                        completion_tokens=usage.completion if usage else 0,
+                        cached_tokens=usage.cached if usage else 0,
+                        called=called,
+                        retries=attempt,
                         request_id=request_id,
-                        meta=turn_meta if status == "ok" else {**turn_meta, "ended": status or "client_gone"},
-                        status="ok" if status == "ok" else "partial",
-                        **turn_where,
                     )
-                ticket.release()
-                cloud.settle(caller, request_id)
-                record_call(
-                    call,
-                    status or "client_gone",
-                    detail,
-                    prompt_tokens=usage.prompt if usage else 0,
-                    completion_tokens=usage.completion if usage else 0,
-                    cached_tokens=usage.cached if usage else 0,
-                    called=called,
-                    retries=attempt,
-                    request_id=request_id,
-                )
 
         return StreamingResponse(
             gen(),

@@ -193,7 +193,7 @@ The relay is the code in [`cloud/`](../cloud/README.md). It stores:
 Message content is kept as *The record*, *Data controls* and *Conversation
 sync* below say, and not otherwise: the request is forwarded to the
 operator-configured upstream model and the reply is streamed back. On Qianfan, the operator can set `CHAT_MODEL_CONCURRENCY` to give chat and screen operation separate queues. At 60 slots per model, 60 simultaneous chats can run while the screen model handles up to 60 requests of its own. A saved model ID uses the queue of the upstream model it resolves to. Relays without this setting and self-hosted relays using another provider keep the shared `CHAT_CONCURRENCY` limit (12 by default).
-These limits count active calls in one relay process. Each account also has its own per-minute request limit. The relay queues excess concurrent calls and retries an upstream 429 or 5xx only before output starts. Every response carries an
+These limits count active calls in one relay process. Each account also has its own per-minute request limit. A model request counts when it is admitted, including requests that later fail or are cancelled before output. Chat, image and video submissions share that account limit, which survives relay restarts; an internal provider retry does not count again. A `429 rate_limited` response includes `Retry-After` and `error.retry_after` in seconds. The relay queues excess concurrent calls and retries an upstream 429 or 5xx only before output starts. Every response carries an
 `X-Nanomuse-Request` id so a problem report
 can be matched to a ledger row without any content being logged. Deleting the
 account (`POST /v1/auth/delete` with the account's key) removes all of it: the
@@ -679,11 +679,18 @@ one of the inviter's own addresses, and an account's page names its inviter
 and lists the people it brought (`GET /v1/admin/invites`). Padding one's own
 pool is not worth the trouble: the bonus is paid once the invitee has
 accumulated real successful provider spend (`INVITE_SETTLE_MIN_SPENT_UY`, 200
-micro-yuan by default) from a network address different from the inviter's,
+micro-yuan by default) from a network address different from the inviter's.
+
+Password sign-in reserves a network attempt before checking a password, so
+concurrent guesses share the `LOGIN_FAIL_PER_IP_HOUR` limit. Successful checks
+release their reservation; incorrect passwords remain counted for one hour.
+This network limit is local to one relay process. Code sign-in remains available.
+
 Gmail `+tag` and dot aliases, including `googlemail.com`, map to the same
-account. Other providers' `+tag` addresses remain distinct; an account that
-relay 0.26 had already merged under the untagged address remains reachable
-through that tagged spelling. Disposable mail domains (`DEFAULT_SIGNUP_DOMAIN_BLOCK` plus
+account. Other providers' `+tag` addresses remain distinct. Accounts stored
+under an untagged address by relay 0.26 must be accessed with that address;
+a code for a tagged address does not prove ownership of it. Existing sessions
+and account data are unchanged. Disposable mail domains (`DEFAULT_SIGNUP_DOMAIN_BLOCK` plus
 `SIGNUP_DOMAIN_BLOCK`) are refused, new accounts from a mail domain that is
 not a well-known provider are limited per day (`SIGNUP_PER_DOMAIN_DAY`, 5 by
 default; the refusal is `domain_limited`), and the health check raises two
