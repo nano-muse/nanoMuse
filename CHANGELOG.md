@@ -49,6 +49,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Project
 
+- Updated the iOS installation guide to use the public TestFlight link and distinguish available builds from historical rollout notes.
 - Renamed UberLLM to MartLLM in the own-key catalogue and kept saved keys on their original API host.
 
 ## [1.0.10] - 2026-11-25 · Bridge
