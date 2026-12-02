@@ -215,8 +215,8 @@ class OpenAIResponsesLLM(BaseLLM):
             params["tool_choice"] = tool_choice
         if self.settings.extra_body:
             params["extra_body"] = self.settings.extra_body
-        if key := cache_key(self.settings.base_url, self._session_fallback):
-            # OpenAI's own API: one key per conversation, so every step lands on its cache
+        if key := cache_key(str(self.client.base_url), self._session_fallback):
+            # Check the resolved SDK endpoint, including its default and OPENAI_BASE_URL.
             params["extra_body"] = {"prompt_cache_key": key, **(self.settings.extra_body or {})}
         call = begin_call(self.settings.base_url)
         extra_headers = dict(call.headers)

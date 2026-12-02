@@ -79,10 +79,9 @@ def session_id(fallback: str) -> str:
 
 
 def cache_key(base_url: str | None, fallback: str) -> str | None:
-    """The ``prompt_cache_key`` for a call to OpenAI's own API: the conversation's id, so its
-    calls keep reaching the cache that holds their prompt prefix. None for every other
-    endpoint, since a gateway may refuse a field it does not know. OpenAI takes at most 64
-    characters; a longer id is sent as a UUID derived from it."""
+    """Group a conversation's calls to OpenAI's own API for prompt caching. None for other
+    endpoints, since a gateway may refuse a field it does not know. Keep generated keys
+    within 64 characters, deriving a stable UUID for longer conversation ids."""
     if (urlparse(base_url or "").hostname or "").lower() != "api.openai.com":
         return None
     key = session_id(fallback)

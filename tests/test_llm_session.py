@@ -3,6 +3,7 @@ with nanoMuse's own user agent; every other vendor gets neither."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import Any
@@ -167,6 +168,73 @@ async def test_openai_itself_gets_the_conversation_as_its_prompt_cache_key(wire:
     assert keys == ["thread-1"] * 4 + [None]
     with session.conversation("t" * 65):
         assert uuid.UUID(session.cache_key(openai_v1, "fallback") or "")
+
+
+@pytest.mark.parametrize("provider", ["openai", "openai_responses"])
+@pytest.mark.parametrize(
+    "endpoint", [None, "https://api.openai.com/v1", "https://gateway.invalid/v1"]
+)
+async def test_cache_key_uses_the_resolved_sdk_endpoint(
+    wire: Wire, monkeypatch: pytest.MonkeyPatch, provider: str, endpoint: str | None
+):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    if endpoint is not None:
+        monkeypatch.setenv("OPENAI_BASE_URL", endpoint)
+    llm = create_llm(slot(provider=provider, base_url=None))
+    with session.conversation("thread-default"):
+        await llm.ask([Message.user("hi")])
+    expected = None if endpoint == "https://gateway.invalid/v1" else "thread-default"
+    assert json.loads(wire.requests[-1].content).get("prompt_cache_key") == expected
+
+
+@pytest.mark.parametrize("provider", ["openai", "openai_responses"])
+@pytest.mark.parametrize("override", ["chosen-key", "", None])
+async def test_explicit_cache_key_overrides_the_generated_key(
+    wire: Wire, provider: str, override: str | None
+):
+    extra = {"prompt_cache_key": override, "store": False}
+    llm = create_llm(
+        slot(provider=provider, base_url="https://api.openai.com/v1", extra_body=extra)
+    )
+    with session.conversation("thread-automatic"):
+        await llm.ask([Message.user("hi")])
+    body = json.loads(wire.requests[-1].content)
+    assert body["prompt_cache_key"] == override
+    assert body["store"] is False
+    assert extra == {"prompt_cache_key": override, "store": False}
+
+
+@pytest.mark.parametrize("provider", ["openai", "openai_responses"])
+async def test_concurrent_conversations_keep_their_own_cache_keys(wire: Wire, provider: str):
+    llm = create_llm(slot(provider=provider, base_url="https://api.openai.com/v1"))
+
+    async def run(thread: str) -> None:
+        with session.conversation(thread):
+            await asyncio.sleep(0)
+            await llm.ask([Message.user(thread)])
+            await asyncio.sleep(0)
+            await llm.ask([Message.user(thread)])
+
+    await asyncio.gather(run("thread-a"), run("thread-b"))
+    for request in wire.requests:
+        body = json.loads(request.content)
+        messages = body.get("messages", body.get("input"))
+        assert body["prompt_cache_key"] == messages[0]["content"]
+    await llm.ask([Message.user("outside")])
+    await llm.ask([Message.user("outside")])
+    fallback = json.loads(wire.requests[-1].content)["prompt_cache_key"]
+    assert fallback == json.loads(wire.requests[-2].content)["prompt_cache_key"]
+    assert uuid.UUID(fallback)
+    assert session.current_conversation() is None
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["https://api.openai.com.example/v1", "https://api.openai.com@gateway.invalid/v1", GO],
+)
+def test_compatible_or_lookalike_hosts_get_no_automatic_cache_key(endpoint: str):
+    with session.conversation("thread-1"):
+        assert session.cache_key(endpoint, "fallback") is None
 
 
 def test_an_id_that_is_no_header_value_is_sent_as_a_stable_uuid():
