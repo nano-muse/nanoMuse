@@ -358,6 +358,10 @@ costs nothing and never counts as a budget refusal; the *Non-app traffic* page
 of the console lists what was turned away, by family. Off, any client with a
 valid key is answered, as before 0.28.
 
+Client headers are self-reported and can be copied. This filter is not proof
+of application identity; account authentication, allowance checks and request
+limits remain necessary.
+
 Every change is a row in `control_audit` — who (`X-Admin-Actor` from the
 console's *Your name* field or the CLI's `--actor`, else `console` / `cli:<user>`
 / `rule:<id>`), when, which switch or rule, the new state and the note — and

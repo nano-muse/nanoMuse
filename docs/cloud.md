@@ -775,6 +775,10 @@ own string, is recognised by that string (the runtime names itself from
 1.0.7). Off, the relay answers any client with a valid key, as it did before
 0.28.
 
+Client-identification headers are self-reported and can be copied. This
+filter does not prove application identity; account authentication, allowance
+checks and request limits still apply.
+
 **Thresholds.** A rule says *when the account count reaches N, do one
 thing*: close sign-ups, pause the allowance, pause sync, or only notify. Rules
 are checked when an account is created and once a minute; a rule fires once
