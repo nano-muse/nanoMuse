@@ -59,6 +59,20 @@ class HandsReplayTest {
         assertEquals("stopped", replay.outcome)
     }
 
+    @Test fun loopGuardRefusalsNeverDrawAnUnperformedSwipe() {
+        val action = """{"action_type":"swipe","start_coordinate":[749,500],"end_coordinate":[249,500]}"""
+        val watch = HandsLoopWatch()
+        val swipe = HandsAction.parse("Action: $action").action
+        repeat(3) { watch.step(IntArray(240) { 100 }, swipe) }
+        val rows = lines(
+            row(3, action, result = "refused: ${watch.noteReason()}"),
+            row(6, action, result = "refused: ${watch.stopMessage(swipe)}"),
+        )
+        val replay = HandsReplay.record(id, rows, setOf(3, 6), null)
+        assertEquals(listOf(HandsReplay.Action.BLOCKED, HandsReplay.Action.BLOCKED), replay.frames.map { it.action })
+        assertTrue(replay.frames.all { it.start == null && it.end == null })
+    }
+
     @Test fun textInputsRawRepliesAndMalformedTrailingRowStayOutOfTheViewer() {
         val first = row(1, """{"action_type":"input_text","text":"private input"}""")
         val second = row(2, """{"action_type":"back"}""")
