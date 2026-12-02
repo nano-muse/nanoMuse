@@ -18,16 +18,17 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from websockets.asyncio.server import ServerConnection, serve
 
 from nanomuse.cloud import CloudClient, hub_url, model_url
-from nanomuse.config import Settings
+from nanomuse.config import Settings, apply_app_settings, load_app_settings, save_app_settings
 from nanomuse.hub import actions
 from nanomuse.hub.client import HubClient, HubError
 from nanomuse.llm import MockLLM
-from nanomuse.schema import Function, LLMResponse, ToolCall
+from nanomuse.schema import Function, LLMResponse, Message, ToolCall
 from nanomuse.sentinel.grants import normalize_wire_grant_target, wire_grant_target
 from nanomuse.server import create_app
 from nanomuse.server.service import MuseService
@@ -761,6 +762,126 @@ def test_sign_in_joins_hub_and_lists_devices(hub_server) -> None:
     assert client.get("/api/cloud").json()["signed_in"] is False
 
 
+def test_hosted_runtime_reloads_saved_relay_model_after_seeding_key(
+    settings: Settings, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.cloud.base_url = relay.base_url
+    settings.llm.provider = "openai"
+    settings.llm.tool_mode = "native"
+    settings.llm.base_url = relay.base_url + "/v1"
+    settings.llm.api_key = "{{vault:NANOMUSE_CLOUD_KEY}}"
+    monkeypatch.setenv("NANOMUSE_CLOUD_KEY", "test-key")
+
+    service = MuseService(settings)
+    original = service.app.llm
+    with TestClient(create_app(settings, service)):
+        assert service.app.llm is not original
+        assert service.app.llm.client.api_key == "test-key"
+
+
+@pytest.mark.parametrize("trailing_slash", [False, True])
+def test_hosted_saved_model_uses_the_current_key_on_its_first_request_after_restart(
+    settings: Settings,
+    relay: FakeRelay,
+    monkeypatch: pytest.MonkeyPatch,
+    trailing_slash: bool,
+) -> None:
+    settings.cloud.base_url = relay.base_url
+    saved_llm = {
+        "provider": "openai",
+        "model": "saved-chat-model",
+        "tool_mode": "native",
+        "base_url": model_url(relay.base_url) + ("/" if trailing_slash else ""),
+        "api_key": "{{vault:NANOMUSE_CLOUD_KEY}}",
+        "stream": False,
+    }
+    save_app_settings(settings.data_dir, {"llm": saved_llm})
+    seen: list[str] = []
+    expected_key = ""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        authorization = request.headers.get("authorization", "")
+        seen.append(authorization)
+        if authorization != f"Bearer {expected_key}":
+            return httpx.Response(401, json={"error": {"message": "wrong account key"}})
+        assert request.url.path == "/v1/chat/completions"
+        assert json.loads(request.content)["model"] == "saved-chat-model"
+        return httpx.Response(
+            200,
+            json={
+                "id": "mock-chat",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "saved-chat-model",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "Hello."},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    monkeypatch.setattr(
+        "nanomuse.llm.openai_chat.proxied_http",
+        lambda *_: httpx.AsyncClient(transport=httpx.MockTransport(answer)),
+    )
+    # Sign out after boot one, then sign in as a different account on the same saved
+    # profile. Boot three already has a vault key, which environment seeding must keep.
+    for index, (env_key, expected_key) in enumerate(
+        [("first-key", "first-key"), ("second-key", "second-key"), ("unused-key", "second-key")]
+    ):
+        monkeypatch.setenv("NANOMUSE_CLOUD_KEY", env_key)
+        boot_settings = settings.model_copy(deep=True)
+        apply_app_settings(boot_settings, load_app_settings(settings.data_dir))
+        service = MuseService(boot_settings)
+        original = service.app.llm
+        with TestClient(create_app(boot_settings, service)) as client:
+            response = client.portal.call(service.app.llm.ask, [Message.user("hello")])
+            assert response.content == "Hello."
+            assert seen[-1] == f"Bearer {expected_key}"
+            assert service.app.vault.get("NANOMUSE_CLOUD_KEY") == expected_key
+            assert (service.app.llm is original) is (index == 2)
+            if index != 2:
+                wait_for(original.client.is_closed)
+            else:
+                assert not original.client.is_closed()
+            assert service.threads["main"].agent.llm is service.app.llm
+            assert load_app_settings(settings.data_dir)["llm"] == saved_llm
+            if index == 0:
+                client.portal.call(service.hub._forget_key)
+                assert not service.hub.signed_in
+    assert seen == ["Bearer first-key", "Bearer second-key", "Bearer second-key"]
+
+
+@pytest.mark.parametrize("source", ["literal", "other_vault", "other_relay", "other_path"])
+def test_hosted_sign_in_does_not_reload_an_unrelated_model(
+    settings: Settings, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    settings.cloud.base_url = relay.base_url
+    settings.llm.provider = "openai"
+    settings.llm.tool_mode = "native"
+    settings.llm.base_url = model_url(relay.base_url)
+    settings.llm.api_key = "{{vault:NANOMUSE_CLOUD_KEY}}"
+    if source == "literal":
+        settings.llm.api_key = "personal-model-key"
+    elif source == "other_vault":
+        settings.llm.api_key = "{{vault:PERSONAL_MODEL_KEY}}"
+    elif source == "other_relay":
+        settings.llm.base_url = "https://other-relay.example/v1"
+    else:
+        settings.llm.base_url += "-other"
+    monkeypatch.setenv("NANOMUSE_CLOUD_KEY", "new-cloud-key")
+    service = MuseService(settings)
+    original = service.app.llm
+    original_key = original.client.api_key
+    with TestClient(create_app(settings, service)):
+        assert service.app.vault.get("NANOMUSE_CLOUD_KEY") == "new-cloud-key"
+        assert service.app.llm is original
+        assert service.app.llm.client.api_key == original_key
+
+
 def test_hosted_runtime_starts_signed_in_from_the_environment(
     settings: Settings, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -933,6 +1054,92 @@ def test_task_from_a_device_runs_in_a_visible_side_chat(hub_server) -> None:
         (PHONE["id"], "conv-1"),
         ("tablet-1", "conv-1"),
     }
+
+
+def test_phone_turn_owns_thread_until_answer_and_deduplicates(hub_server, monkeypatch) -> None:
+    from nanomuse.hub.turns import LiveTurn
+
+    client, service, llm, relay = hub_server
+    sign_in(client)
+    service.hub.data["cloud"]["account_id"] = "stale-account"
+
+    async def me(cloud):
+        assert cloud.api_key == "test-key"
+        return {"account": {"id": "verified-account"}}
+
+    monkeypatch.setattr(CloudClient, "me", me)
+    wait_for(lambda: client.get("/api/hub").json()["state"] == "connected")
+    begin, release = threading.Event(), threading.Event()
+    original = LiveTurn.event
+
+    async def hold_acceptance(self, body):
+        await original(self, body)
+        if body.get("stage") == "accepted":
+            begin.set()
+            await asyncio.to_thread(release.wait, 5)
+
+    monkeypatch.setattr(LiveTurn, "event", hold_acceptance)
+    args = {
+        "conversation": "6a6945cf-edac-4523-ac93-fdb4ceafeb26",
+        "turn_id": "3315babe-654f-4747-a420-e82c6b49d7b2",
+        "new_conversation": True,
+        "text": "phone message",
+    }
+    # A profile left behind by account A is now running under B's verified key.
+    from contextlib import closing
+
+    with closing(service.hub.turns._db()) as db, db:
+        db.execute(
+            "INSERT INTO received_turns VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                service.hub.cloud.base_url.rstrip("/"),
+                "stale-account",
+                PHONE["id"],
+                args["conversation"],
+                args["turn_id"],
+                "old-process",
+                "completed",
+                '{"text":"private A reply"}',
+                "old-request",
+            ),
+        )
+    relay.call_runtime("task.status", args, "old-account-read")
+    assert relay.next_frame("result")["body"] == {"state": "unknown"}
+    llm.script.append(LLMResponse(content="phone answer"))
+    relay.call_runtime("task", args, "first")
+    try:
+        assert begin.wait(3)
+        assert (
+            next(t.remote_from["account"] for t in service.threads.values() if t.remote_from)
+            == "verified-account"
+        )
+        tid = next(t.id for t in service.threads.values() if t.remote_from)
+        assert (
+            client.post(f"/api/threads/{tid}/send", json={"text": "local message"}).status_code
+            == 400
+        )
+        relay.call_runtime("task", args, "repeat")
+        assert relay.next_frame("result")["body"]["state"] == "accepted"
+    finally:
+        release.set()
+    expected = {"state": "completed", "text": "phone answer"}
+    assert relay.next_frame("result")["body"] == expected
+    relay.call_runtime("task.status", args, "read")
+    assert relay.next_frame("result")["body"] == expected
+    relay.call_runtime("task", args, "again")
+    assert relay.next_frame("result")["body"] == expected
+    assert len(llm.calls) == 1
+
+    def refused(_):
+        raise RuntimeError("fixture model rejected the request")
+
+    llm.script.append(refused)
+    args.update(turn_id="b332255c-4fb7-49d9-a097-8b11fd6e15a4", new_conversation=False)
+    relay.call_runtime("task", args, "failure")
+    result = relay.next_frame("result")["body"]
+    assert result["state"] == "failed" and result.get("error") and "text" not in result
+    relay.call_runtime("task.status", args, "read-failure")
+    assert relay.next_frame("result")["body"] == result
 
 
 @pytest.mark.parametrize("finish", ["stop", "timeout"])

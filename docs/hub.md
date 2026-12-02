@@ -14,6 +14,10 @@ On desktop, each device conversation keeps its own draft while you switch chats.
 
 A message beginning with a device mention uses a separate conversation for that turn. The entry shows the one-off destination. Use `@Device Name [device-id] message` when names are ambiguous. The next ordinary message still goes to the bound device.
 
+A computer running `nanomuse serve` can receive these conversations when remote control is enabled. It records accepted turns in its data directory, scoped to the relay address, verified account and sending device. After a disconnect, the sending device can look up the same conversation and turn IDs. If the computer restarted during a turn, its status is `interrupted`; it does not execute that turn again. Reusing a turn ID with different text, language or first-turn intent returns `conflict`.
+
+The runtime checks that its saved conversation history matches the last checkpoint before accepting a follow-up. A failed session save reports `failed` with `error: "storage"`; cleared, missing or stale history requires a new conversation. Normal local follow-ups update the same checkpoint. During acceptance and execution, local sends and clearing cannot replace the remote input, and deleting or stopping the chat cancels the pending turn. Clearing or deleting also removes cached reply text, retaining a terminal record without reply text to prevent replay. Acceptance and execution share the 15-minute task deadline. These checks do not undo external actions that already finished before a failure or interruption.
+
 The first turn sends `task {text, conversation, turn_id, new_conversation: true, stream: true}`. Follow-ups use the same conversation and a fresh turn UUID with `new_conversation: false`. A missing remembered session reports `context_lost`; only a first turn can create a binding. Calls without `turn_id` retain legacy task behavior.
 
 A definite call rejection before acceptance, such as `no_model` or `denied`, leaves a first conversation unbound. After correcting the setup, the caller may send a new turn with `new_conversation: true`. A returned turn result, including `failed`, or an uncertain delivery never grants permission to recreate the context.
@@ -45,6 +49,15 @@ It is the only way in: the stand-alone host script that paired over the local
 network (0.1.13–0.1.23) is gone, so a computer that is missing from the phone's
 list has, nearly always, signed in with another account; *Settings → Computers*
 on the phone shows which account the phone uses.
+
+When a device reconnects, its new socket replaces the old one before the relay
+closes the old socket. Cleanup from an earlier connection cannot remove the
+replacement from the online device list. Deleting or disabling an account takes
+effect before its live sockets close, so they cannot reconnect during cleanup.
+If reconnect setup is cancelled while the old socket closes, the interrupted
+connection is removed without disturbing a newer replacement.
+Frames arriving from a stopped or replaced socket are discarded, including late
+calls and results; the current connection can continue normally.
 
 ## What you can say
 

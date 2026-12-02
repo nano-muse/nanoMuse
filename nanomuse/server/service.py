@@ -1056,6 +1056,7 @@ class MuseService:
     def delete_thread(self, thread_id: str) -> bool:
         if thread_id == MAIN_THREAD:
             return False
+        self.hub.turns.invalidate_thread(thread_id)
         thread = self.threads.pop(thread_id, None)
         if thread is None:
             return False
@@ -1074,6 +1075,8 @@ class MuseService:
     def stop_thread(self, thread_id: str) -> bool:
         """The stop button: end the run in progress and drop what was queued behind it.
         The conversation stays; a pending approval or question closes unanswered."""
+        if self.hub.turns.stop_pending(thread_id):
+            return True
         thread = self.threads.get(thread_id)
         if thread is not None and thread.device and thread.busy:
             spawn(self.hub.stop_remote(thread), "stopping the remote run")
@@ -1164,8 +1167,9 @@ class MuseService:
 
     def clear_thread(self, thread_id: str) -> bool:
         thread = self.threads.get(thread_id)
-        if thread is None or thread.busy:
+        if thread is None or thread.busy or self.hub.turns.owns_input(thread_id):
             return False
+        self.hub.turns.invalidate_thread(thread_id)
         thread.timeline.clear()
         thread.agent.reset()
         thread.agent._save_session()
@@ -1194,6 +1198,10 @@ class MuseService:
         ``via="cloud"`` is *Use nanoMuse Cloud this time*: this one turn runs on the
         account's recommended chat model (see :meth:`cloud_once`); the next is back on
         the configured model. A CloudError when that is not possible."""
+        if self.hub.turns.owns_input(thread_id):
+            raise ValueError(
+                "This device conversation has an active remote turn; wait for its reply"
+            )
         text = text.strip()
         language = language.strip()
         attachments = [self.attachment(path) for path in files or []]
@@ -1386,6 +1394,7 @@ class MuseService:
                 # itself ("On it: <the request>") in its language.
                 self.ui.set_status("working", "", thread.id)
                 try:
+                    self.hub.turns.worker_started(thread)
                     purpose = thread.purposes.pop(text, None)
                     # the first conversation speaks to the person's turns in its own chat;
                     # a background run (a goal pass, a routine) never hears it
@@ -1404,6 +1413,7 @@ class MuseService:
                         prompts.split_quiet(final or "") if purpose else (False, final or "")
                     )
                     self._finish_run(thread, purpose, final.strip(), quiet)
+                    self.hub.turns.worker_finished(thread, "" if quiet else final.strip())
                     if incoming.delivery:
                         self._complete_delivery(incoming.delivery)
                 except asyncio.CancelledError:
@@ -1428,6 +1438,7 @@ class MuseService:
                     if incoming.delivery:
                         self._complete_delivery(incoming.delivery)
                 finally:
+                    self.hub.turns.worker_settled(thread)
                     self.ui.end_run(thread.id)
                     thread.agent.inbox = None
                     self._release_llm(thread)
@@ -1457,7 +1468,29 @@ class MuseService:
         already, and flagged ``final`` so clients can tell it from the step narration
         before it. Background runs push it once, here, not per step."""
         event: dict[str, Any] | None = None
+        note = thread.agent.last_retry_summary
+        shown = self.ui.last_assistant_text.get(thread.id)
+        shown_body = shown.removesuffix(note).rstrip() if note and shown else shown
+        final_body = final.removesuffix(note).strip() if note and final.endswith(note) else None
+        if final_body is not None:
+            final = f"{final_body}\n\n{note}" if final_body else note
+        eid = self.ui.last_assistant_event.get(thread.id)
+        existing = self.ui.get_timeline(thread.id).get(eid) if eid else None
         if (
+            note
+            and shown
+            and eid
+            and existing
+            and (thread.id in self.ui.reply_shown or final_body == shown_body)
+        ):
+            # The model's reply was already streamed before retries were summarised.
+            # Update that bubble, including text+terminate responses, rather than
+            # duplicating the full answer or losing the note behind reply_shown.
+            text = f"{shown_body}\n\n{note}"
+            self.ui.patch(thread.id, eid, text=text, final=True)
+            self.ui.last_assistant_text[thread.id] = text
+            event = existing
+        elif (
             final
             and thread.id not in self.ui.reply_shown
             and final != self.ui.last_assistant_text.get(thread.id)
@@ -1468,6 +1501,8 @@ class MuseService:
             if thread.id in self.ui.model_once:
                 event["model_used"] = self.ui.model_once[thread.id]
             event = self.ui.emit(event)
+            self.ui.last_assistant_text[thread.id] = final
+            self.ui.last_assistant_event[thread.id] = event["id"]
         else:
             eid = self.ui.last_assistant_event.get(thread.id)
             if eid and (existing := self.ui.get_timeline(thread.id).get(eid)):

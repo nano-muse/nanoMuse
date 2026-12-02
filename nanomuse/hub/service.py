@@ -32,6 +32,7 @@ from nanomuse.cloud import CLOUD_KEY, CloudClient, CloudError, model_url
 from nanomuse.hub import actions
 from nanomuse.hub.client import TASK_CALL_TIMEOUT_S, HubClient, HubError, IncomingCall
 from nanomuse.hub.profile import ProfileSync
+from nanomuse.hub.turns import LiveTurn, TurnEndpoint
 from nanomuse.llm import session as llm_session
 from nanomuse.logger import logger
 from nanomuse.schema import RiskLevel
@@ -74,6 +75,7 @@ class HubService:
         self.svc = svc
         self.account_transition = asyncio.Lock()
         self.account_epoch = 0
+        self.turns = TurnEndpoint(self)
         self.client: HubClient | None = None
         self.cloud = CloudClient(self.settings.cloud.base_url, self._key())
         # the relay's last /v1/me (models with prices, usage)
@@ -147,7 +149,7 @@ class HubService:
     def _extra_actions(self) -> tuple[str, ...]:
         from nanomuse.coding.service import ACTIONS as CODING_ACTIONS
 
-        return ("task", "stop", "approve", *CODING_ACTIONS)
+        return ("task", "task.status", "stop", "approve", *CODING_ACTIONS)
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -222,7 +224,12 @@ class HubService:
             "channel": os.environ.get("NANOMUSE_CLOUD_CHANNEL", "").strip(),
             "signed_in_at": now_iso(),
         }
-        if not (self.settings.llm.api_key or (self.data.get("llm") or {}).get("api_key")):
+        llm = self.settings.llm
+        uses_relay_key = llm.api_key == "{{vault:" + CLOUD_KEY + "}}"
+        if uses_relay_key and (llm.base_url or "").rstrip("/") == model_url(self.cloud.base_url):
+            # The saved relay model was built before this startup populated its vault key.
+            self.svc.connections._swap_llm()
+        elif not (llm.api_key or (self.data.get("llm") or {}).get("api_key")):
             with contextlib.suppress(CloudError, Exception):
                 await self.use_as_model()
         if os.environ.get("NANOMUSE_ONBOARDED", "").strip().lower() in ("1", "true", "yes", "on"):
@@ -280,6 +287,7 @@ class HubService:
         return provider, llm.model
 
     async def leave(self) -> None:
+        self.turns.identity = None
         client, self.client = self.client, None
         if client is not None:
             await client.stop()
@@ -768,6 +776,11 @@ class HubService:
         if call.action == "info":
             await call.result(actions.info(self._extra_actions()))
             return
+        if call.action == "task.status" or (
+            call.action in ("task", "stop") and "turn_id" in call.args
+        ):
+            await self.turns.handle(call)
+            return
         if call.action == "task":
             await self._task(call)
             return
@@ -925,6 +938,7 @@ class HubService:
         for t in self.svc.threads.values():
             if (
                 t.remote_from
+                and not t.remote_from.get("account")
                 and t.remote_from.get("conversation") == key
                 and t.remote_from.get("device") == sender_id
             ):
@@ -990,11 +1004,15 @@ class HubService:
             }
         )
 
-    def _incoming_thread(self, call: IncomingCall, conversation: str) -> Thread:
+    def _incoming_thread(
+        self, call: IncomingCall, conversation: str, account: str = "", relay: str = ""
+    ) -> Thread:
         for t in self.svc.threads.values():
             if (
                 t.remote_from
                 and t.remote_from.get("device") == call.sender_id
+                and (t.remote_from.get("account") or "") == account
+                and (t.remote_from.get("relay") or "") == relay
                 and t.remote_from.get("conversation") == conversation
             ):
                 return t
@@ -1005,12 +1023,18 @@ class HubService:
             "kind": str(call.sender.get("kind") or ""),
             "conversation": conversation,
         }
+        if account:
+            thread.remote_from["account"] = account
+            thread.remote_from["relay"] = relay
         self.svc._save_index()
         self.svc.bus.publish({"kind": "thread", "thread": thread.meta()})
         return thread
 
     async def _relay_run(
-        self, thread: Thread, call: IncomingCall, queue: asyncio.Queue[dict[str, Any]]
+        self,
+        thread: Thread,
+        call: IncomingCall | LiveTurn,
+        queue: asyncio.Queue[dict[str, Any]],
     ) -> str:
         """Follow the run in ``thread`` on the bus; send its steps to the caller; return
         the final answer once the thread is idle again."""
@@ -1026,6 +1050,12 @@ class HubService:
                 ev = msg.get("event") or {}
                 if ev.get("thread") != thread.id:
                     continue
+                if (
+                    isinstance(call, LiveTurn)
+                    and ev.get("type") == "notice"
+                    and ev.get("level") == "error"
+                ):
+                    raise HubError(str(ev.get("code") or "failed"), "The model turn failed")
                 if ev.get("type") == "assistant" and ev.get("text") and not ev.get("quiet"):
                     final = str(ev["text"])
                 elif ev.get("type") == "notice" and ev.get("text") == STOPPED_NOTICE:
@@ -1044,7 +1074,7 @@ class HubService:
         return final or self.svc.ui.last_assistant_text.get(thread.id, "")
 
     async def _forward_event(
-        self, call: IncomingCall, ev: dict[str, Any], *, fresh: bool = True
+        self, call: IncomingCall | LiveTurn, ev: dict[str, Any], *, fresh: bool = True
     ) -> None:
         """One card of the run, as a task event for the caller. ``fresh`` is a new card;
         otherwise a change to one already sent (a tool's result, an approval's answer)."""
@@ -1103,7 +1133,7 @@ class HubService:
         elif etype == "artifact" and fresh and ev.get("path"):
             await self._forward_artifact(call, str(ev["path"]))
 
-    async def _forward_artifact(self, call: IncomingCall, rel: str) -> None:
+    async def _forward_artifact(self, call: IncomingCall | LiveTurn, rel: str) -> None:
         try:
             path = self.svc.resolve_workspace_path(rel)
             if not path.is_file() or path.stat().st_size > actions.FILE_LIMIT:

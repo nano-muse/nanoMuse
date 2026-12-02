@@ -539,6 +539,20 @@ and put its four values in `android/keystore.properties` (git-ignored: `storeFil
 
 The arm64 build checks the finished APK for the PRoot executable, its loaders and the Alpine root filesystem. If the check reports a missing file, run `bash scripts/android/build-natives.sh` from the repository root and assemble the APK again.
 
+The build also checks 16 KiB ELF LOAD and RELRO alignment in the 64-bit native libraries,
+including compressed libraries that `zipalign` cannot inspect. JNI, PRoot and Go/rclone
+builds use explicit linker alignment flags, and `build-natives.sh` rebuilds cached PRoot
+or rclone artifacts that fail this check. The legacy ARM32 PRoot loader is outside this
+64-bit check. You can inspect an APK or AAR with
+`python3 scripts/android/native_alignment.py <path>` from the repository root. Passing
+alignment checks does not replace installation and runtime testing on a 16 KiB device.
+
+If Android only says *App not installed*, the message does not identify the cause. With
+an already-authorized ADB connection, `adb install -r nanoMuse-<version>-arm64.apk` reports
+the package manager's failure code, and `adb shell getconf PAGE_SIZE` reports the device's
+page size. Share those results and whether this is a first install or an update. Do not
+uninstall an existing copy to diagnose an update failure, as that can remove local data.
+
 The chat-only emulator build (`-Pnm.abi=x86_64`) excludes cached arm64 proot and Alpine root filesystem assets. Switching back to the default arm64 build includes those assets again; no cache deletion is needed.
 
 ### Windows with WSL {#windows-wsl}

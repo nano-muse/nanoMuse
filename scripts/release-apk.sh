@@ -75,6 +75,7 @@ check_version android/src/ios/Minis.xcodeproj/project.pbxproj "MARKETING_VERSION
 inspect_apk() {
   local apk="$1"
   python3 "$NM_ROOT/scripts/android/verify-sandbox-apk.py" "$apk"
+  python3 "$NM_ROOT/scripts/android/native_alignment.py" "$apk"
   echo "== signature"
   local certs
   certs="$("$build_tools/apksigner" verify --print-certs "$apk")"

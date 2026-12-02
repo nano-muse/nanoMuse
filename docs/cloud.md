@@ -780,6 +780,9 @@ are the first line of the admin dashboard.
 
 ## Running your own
 
+If a hosted runtime starts with an empty vault, it can take its account key from `NANOMUSE_CLOUD_KEY`. A saved Cloud chat model on that relay uses the new key on its first request.
+An account key already in the vault takes precedence over this environment variable. Own-key models and saved models pointing to another relay are left unchanged.
+
 API and error counters are written through the relay's worker pool. The response awaits these writes, while the event loop remains available if a counter write waits for a database lock.
 
 Anyone can run a relay (for a family, a class, a company) and point the app

@@ -21,6 +21,8 @@ nanoMuse 桌面版将智能体放进一个独立窗口，基于 [DeepSeek Harnes
 
 连接器的**设计**分类提供 Levea。通过 OAuth 登录后，可剪辑视频、添加字幕并导出 MP4 文件。它的工具沿用其他 MCP 连接器的审批规则。
 
+MCP 连接器支持 JSON 和服务器发送事件（SSE）格式的工具列表，也能处理以 CRLF 分隔的事件，以及分布在多行 data 字段中的 JSON。无论使用哪种格式，已关闭的工具都会从提供给智能体的列表中移除。
+
 在 Linux 和 macOS 上，「设置 → 通用 → 简介」会同时显示已安装版本和最新公开版本。本地测试版可能比公开版本更新。
 
 桌面端 Host 启动后意外退出时，应用会自动重启它一次。Host 连续运行十分钟后可以再次自动重启。短时间内连续退出会弹出恢复对话框。同步、账号和模型列表刷新请求超时时，错误信息会显示操作名称和等待时长。
@@ -75,6 +77,8 @@ env NANOMUSE_CLOUD_URL='https://relay.example' \
 替换中继地址和 AppImage 路径，然后在该中继注册或登录。以后继续使用同一命令和数据目录，直接打开 AppImage 不会继承这些变量。前面关于独立账号和 profile 覆盖设置优先级的说明同样适用。
 
 ## 桌面版包含什么 {#what-it-is}
+
+桌面窗口只允许打开本机 Host 和应用内置页面，其他网页链接会在浏览器中打开。本地文件链接若指向外壳资源目录之外，即使通过编码路径跳转到上级目录，也会被阻止。
 
 首次启动时，先选一个示例任务，再连接模型或跳过，最后开始对话。选中的任务会填入主要聊天的空输入框；已有草稿会保留。模型页可以登录 nanoMuse Cloud、登录 ChatGPT，或添加服务商 key。新建的 Cloud 账号可以设置密码，macOS 还会询问手需要的权限。
 
@@ -236,6 +240,8 @@ profile 中的 `node_modules/dsh-nanomuse` 是指向应用内插件的链接，W
 
 Windows 的只读和工作区可写 PowerShell 命令使用 DSH 受限令牌 ACL 沙箱。ACL 是控制文件访问权限的规则。Electron 启动的进程没有自己的控制台，nanoMuse 会在这一执行程序前加入短期 Node 模式辅助进程，在限制令牌前创建无窗口控制台，不支持时用隐藏控制台。PowerShell 子进程继承它，避免在 DLL 初始化时以 `0xC0000142` 退出；临时沙箱目录清理重建后也有效。这不放宽 ACL，也不用于完全访问命令。
 
+启动 Windows 后台前，nanoMuse 会在继承的临时目录中新建一个空子目录，检查能否设置沙箱需要的低完整性标签。失败时，依次尝试本地应用数据和桌面用户数据中的专用目录。只调整后台进程的 `TEMP`、`TMP` 和 `TMPDIR`，不改 Windows 账号设置、已有文件或沙箱限制。`desktop.log` 会记录被拒绝的路径、失败步骤和错误码。如果所有候选目录都不可用，沙箱命令仍会被阻止。此时需将 Windows 临时目录改为可写且支持低完整性标签的位置，完全退出 nanoMuse 后重新启动；仅关闭窗口可能仍会保留后台进程。
+
 首次启动可能耗时数分钟，Windows 尤其明显。Host 只有加载完 profile 所有插件才公布地址，全新安装的 `resources/dsh/node_modules` 约有 20 000 个文件，Windows Defender 首读时逐个扫描，慢盘或外置盘还会更久。0.1.41 及以前，外壳等待 120 秒便报 `the host did not announce its address within 120 s`，而 Host 仍在加载，有报告显示只差六秒就绪。现在只要 Host 还运行就继续等；两分钟后显示「还在启动」、原因及最近输出，十分钟后询问继续等待或退出。只有退出才停止仍在启动的 Host。超过半分钟的启动会在 `desktop.log` 记录 `host: ready after N min`。文件经过首次检查后，第二次通常更快；若每次都慢，将安装目录加入实时扫描排除项可能有帮助。
 
 在高级模型设置中修改自己的 key 对应的服务商后，重启应用会保留修改。在这里删除服务商行，会移除 nanoMuse 保存的对应来源，并将对话切换到其他可用来源；保险库中保存的 key 不会删除。从配置读入的对话模型列表为空时，会停用该对话来源，不会恢复默认模型，图像和视频配置仍会保留。底层设置可能拒绝删除自定义来源的最后一个模型，这时请删除对应服务商行。若要同时移除来源和 key，请通过设置 → 账号操作。切换模型来源或关闭 nanoMuse Cloud 模型，请使用设置 → 模型。
@@ -249,6 +255,8 @@ macOS 将权限归给 LaunchServices 启动的「责任进程」及其所有子�
 辅助程序为数百行 Swift，源码在 `harness/desktop/mac/computer-use/`，通过每次启动更换 token 的本机 HTTP 服务报告权限、申请权限、截图和输入。申请使用系统对话框 `CGRequestScreenCaptureAccess`、`AXIsProcessTrustedWithOptions`。macOS 14+ 通过 ScreenCaptureKit 截图，依次为 `SCShareableContent`、主显示器、`SCContentFilter`、`SCScreenshotManager.captureImage`，以显示器像素尺寸捕获并包含光标；macOS 12、13 使用 `CGDisplayCreateImage`。不使用曾在 0.1.36 出现黑帧和无帧问题的 Chromium `desktopCapturer`。输入使用 `CGEvent`，直接发送字符，因此中文也不需要剪贴板。
 
 采用 ScreenCaptureKit 是因为 macOS 26、27 即使已授予录屏，`CGDisplayCreateImage` 仍可能不返回图片。0.1.39 会记录 `helper screenshot failed (no screenshot: noImage)`，再以黑色或过时的 `desktopCapturer` 画面替代。应用现在在启动时拉起辅助程序以读取、申请权限，退出时停止它；主应用消失后，辅助程序也会自行退出。它没有窗口或 Dock 图标，在活动监视器中名为 *nanoMuse Computer Use*。
+
+如果辅助程序在点击或拖动中退出，下次启动时会检查上次按下的鼠标键。该键仍按下时，辅助程序会将它松开。如果之前关闭了辅助功能权限，重新开启后，下次操作会再次尝试松键。
 
 首次授权按以下操作，只需在尚未授权的 Mac 上完成一次，已在 macOS 27.0.1、Apple 芯片上验证：
 

@@ -515,11 +515,11 @@
     },
     {
       "id": "uberllm",
-      "name": "UberLLM",
-      "name_zh": "UberLLM",
+      "name": "MartLLM",
+      "name_zh": "MartLLM",
       "protocol": "openai",
       "base_url": "https://api.uberllm.dev/v1",
-      "key_url": "https://uberllm.dev/signup",
+      "key_url": "https://martllm.com/signup",
       "auth": ["key"],
       "regions": ["global"],
       "capabilities": ["chat"],
@@ -562,6 +562,23 @@
       },
       "note": "A pay-as-you-go OpenAI-compatible API for open-weight models (Qwen3 Coder, Qwen3.5, GLM, DeepSeek V4, gpt-oss, Gemma and others). Its public /v1/models list names the models that can be called now, with per-token prices. Chat only here, on the OpenAI shape: the default model is qwen3-coder-30b, and any id from that list can be set instead.",
       "note_zh": "按用量付费的 OpenAI 兼容 API，提供开放权重模型（Qwen3 Coder、Qwen3.5、GLM、DeepSeek V4、gpt-oss、Gemma 等）。公开的 /v1/models 列表给出现在可以调用的模型和按 token 计的价格。这里只有对话，走 OpenAI 格式：默认模型是 qwen3-coder-30b，也可以改填这个列表里的任意模型 id。",
+      "verified": "2026-11"
+    },
+    {
+      "id": "llmtr",
+      "name": "LLMTR",
+      "name_zh": "LLMTR",
+      "protocol": "openai",
+      "base_url": "https://llmtr.com/v1",
+      "key_url": "https://llmtr.com/dashboard/keys",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "qwen/qwen3.8-flash"
+      },
+      "note": "A prepaid OpenAI-compatible gateway with one key for models from several labs (Qwen, Mistral, DeepSeek, Claude, GPT, Gemini and others). Model ids carry the vendor's name, as its public /v1/models list names them. Chat only here, on the OpenAI shape: the default model is qwen/qwen3.8-flash, and any id from that list can be set instead.",
+      "note_zh": "预付费的 OpenAI 兼容网关，一把 key 用多个厂商的模型（Qwen、Mistral、DeepSeek、Claude、GPT、Gemini 等）。模型 id 带厂商名，以它公开的 /v1/models 列表为准。这里只有对话，走 OpenAI 格式：默认模型是 qwen/qwen3.8-flash，也可以改填这个列表里的任意模型 id。",
       "verified": "2026-11"
     },
     {
