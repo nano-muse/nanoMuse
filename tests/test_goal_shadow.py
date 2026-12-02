@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from nanomuse.config import Settings
 from nanomuse.goals import GoalStore
 from nanomuse.goals.evaluation import Contract, Criterion, Evidence, observation
@@ -474,11 +476,7 @@ def test_storage_failures_are_isolated_and_do_not_block_or_leak(tmp_path: Path) 
     observer.close()
 
 
-def test_atomic_allocate_attempt_and_windows_pid_liveness(tmp_path: Path, monkeypatch: Any) -> None:
-    import types
-
-    import nanomuse.goals.shadow as shadow_mod
-
+def test_atomic_allocate_attempt(tmp_path: Path) -> None:
     db_path = tmp_path / "atomic.db"
     GoalShadowLedger(db_path).close()
     barrier = threading.Barrier(2)
@@ -510,55 +508,124 @@ def test_atomic_allocate_attempt_and_windows_pid_liveness(tmp_path: Path, monkey
     t2.join(timeout=10)
     assert sorted(allocated) == [1, 2]
 
-    # Windows liveness check uses OpenProcess/GetExitCodeProcess, never os.kill().
-    called: list[str] = []
 
-    class FakeKernel32:
-        def OpenProcess(self, access: int, inherit: bool, pid: int) -> int:
-            called.append(f"open:{pid}")
-            return 42 if pid == 999991 else 0
+@pytest.mark.parametrize(
+    ("open_error", "query_ok", "exit_code", "expected"),
+    [
+        (None, True, 259, True),
+        (None, True, 0, False),
+        (None, False, 0, True),
+        (5, False, 0, True),
+        (8, False, 0, True),
+        (0, False, 0, True),
+        (87, False, 0, False),
+    ],
+)
+def test_windows_pid_query_preserves_unproven_owners(
+    tmp_path: Path,
+    monkeypatch: Any,
+    open_error: int | None,
+    query_ok: bool,
+    exit_code: int,
+    expected: bool,
+) -> None:
+    import ctypes
+    from types import SimpleNamespace
+    from unittest.mock import Mock
 
-        def GetExitCodeProcess(self, handle: int, code_ptr: Any) -> int:
-            code_ptr._obj.value = 259  # STILL_ACTIVE
-            return 1
+    import nanomuse.goals.shadow as shadow_mod
 
-        def CloseHandle(self, handle: int) -> int:
-            called.append(f"close:{handle}")
-            return 1
+    def get_exit_code(handle: int, code_ptr: Any) -> int:
+        code_ptr._obj.value = exit_code
+        return int(query_ok)
 
+    k32 = SimpleNamespace(
+        OpenProcess=Mock(return_value=42 if open_error is None else 0),
+        GetExitCodeProcess=Mock(side_effect=get_exit_code),
+        CloseHandle=Mock(return_value=1),
+    )
+    loader = Mock(return_value=k32)
+    ledger = GoalShadowLedger(tmp_path / "win-liveness.db")
+    # Keep the owner different from the test process so recovery queries the OS.
+    pid = shadow_mod.os.getpid() + 1
+    ledger.begin_run("run", goal_id="goal", source="service", host_id=f"service:{pid}:test")
+    with monkeypatch.context() as patch:
+        patch.setattr(shadow_mod.os, "name", "nt")
+        patch.setattr(shadow_mod.os, "kill", Mock(side_effect=AssertionError("no Windows kill")))
+        patch.setattr(ctypes, "WinDLL", loader, raising=False)
+        patch.setattr(ctypes, "set_last_error", Mock(), raising=False)
+        patch.setattr(ctypes, "get_last_error", lambda: open_error or 0, raising=False)
+        alive = shadow_mod._pid_alive(pid)
+        recovered = ledger.recover_stale_runs(is_host_alive=shadow_mod.is_host_alive)
+    assert alive is expected
+    assert len(recovered) == (0 if expected else 1)
+    record = ledger.get_run("run", 1)
+    assert record is not None and record.state == ("started" if expected else "interrupted")
+    assert all(
+        call.args == ("kernel32",) and call.kwargs == {"use_last_error": True}
+        for call in loader.call_args_list
+    )
+    if open_error is None:
+        assert k32.CloseHandle.call_count == 2
+        k32.CloseHandle.assert_called_with(42)
+    else:
+        k32.CloseHandle.assert_not_called()
+    ledger.close()
+
+
+def test_windows_pid_query_uses_pointer_width_handles(monkeypatch: Any) -> None:
+    import ctypes
+    from ctypes import wintypes
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import nanomuse.goals.shadow as shadow_mod
+
+    # Real ctypes calls, with a pointer-width return initially interpreted as the
+    # default c_int. This catches truncated handles without a Windows-only fixture.
+    handle = (1 << (ctypes.sizeof(ctypes.c_void_p) * 8 - 2)) + 42
+    queried: list[int] = []
+    closed: list[int] = []
+
+    def query(actual: int, code: Any) -> int:
+        queried.append(actual)
+        code[0] = 259
+        return 1
+
+    def close(actual: int) -> int:
+        closed.append(actual)
+        return 1
+
+    open_process = ctypes.CFUNCTYPE(wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)(
+        lambda *_args: handle
+    )
+    open_process.restype = ctypes.c_int
+    k32 = SimpleNamespace(
+        OpenProcess=open_process,
+        GetExitCodeProcess=ctypes.CFUNCTYPE(
+            wintypes.BOOL, wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)
+        )(query),
+        CloseHandle=ctypes.CFUNCTYPE(wintypes.BOOL, wintypes.HANDLE)(close),
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(shadow_mod.os, "name", "nt")
+        patch.setattr(ctypes, "WinDLL", Mock(return_value=k32), raising=False)
+        alive = shadow_mod._pid_alive(12345)
+    assert alive is True
+    assert queried == [handle]
+    assert closed == [handle]
+
+
+def test_windows_pid_query_unavailable_preserves_owner(monkeypatch: Any) -> None:
     import ctypes
 
-    monkeypatch.setattr(shadow_mod.os, "name", "nt")
-    monkeypatch.setattr(
-        shadow_mod.os,
-        "kill",
-        lambda *_a: (_ for _ in ()).throw(AssertionError("os.kill forbidden on Windows")),
-    )
-    monkeypatch.setattr(ctypes, "WinDLL", None, raising=False)
-    monkeypatch.setattr(
-        ctypes, "windll", types.SimpleNamespace(kernel32=FakeKernel32()), raising=False
-    )
-    monkeypatch.setattr(ctypes, "get_last_error", lambda: 0, raising=False)
-    assert shadow_mod._pid_alive(999991) is True
-    assert shadow_mod._pid_alive(999992) is False
-    assert "open:999991" in called and "close:42" in called
+    import nanomuse.goals.shadow as shadow_mod
 
-    # WinDLL(..., use_last_error=True) + ERROR_ACCESS_DENIED (5) must return True.
-    win_calls: list[tuple[str, bool]] = []
-
-    class AccessDeniedKernel32(FakeKernel32):
-        def OpenProcess(self, access: int, inherit: bool, pid: int) -> int:
-            return 0
-
-    def fake_win_dll(name: str, *, use_last_error: bool = False) -> Any:
-        win_calls.append((name, use_last_error))
-        return AccessDeniedKernel32()
-
-    monkeypatch.setattr(ctypes, "WinDLL", fake_win_dll, raising=False)
-    monkeypatch.setattr(ctypes, "set_last_error", lambda _err: None, raising=False)
-    monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
-    assert shadow_mod._pid_alive(999993) is True
-    assert win_calls == [("kernel32", True)]
+    with monkeypatch.context() as patch:
+        patch.setattr(shadow_mod.os, "name", "nt")
+        patch.setattr(ctypes, "WinDLL", None, raising=False)
+        alive = shadow_mod._pid_alive(12345)
+    assert alive is True
 
 
 def test_legacy_schema_upgrade_clock_rollback_and_status_conflict(tmp_path: Path) -> None:

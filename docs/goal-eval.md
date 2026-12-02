@@ -74,7 +74,8 @@ as 因无权限被拒 goes to review.
 assign each `run_id` and `attempt` across `begin_run` and `finish_run`, while service startup
 runs `recover_stale_runs` to close dead service attempts before outbox replay. CLI goal runs
 also recover dead owners before recording a new attempt, while preserving active CLI and
-service instances. Normal chat and `goal_check` check-ins are excluded,
+service instances. Failed Windows process queries preserve the existing run until its owner
+can be confirmed dead. Normal chat and `goal_check` check-ins are excluded,
 the observer keeps `GoalStore` read-only (while normal goal execution still updates steps),
 conflicts preserve the first committed outcome, storage errors are isolated as `observation_loss`,
 runs without an attached contract record `contract_missing` and `unknown`, and runs with a

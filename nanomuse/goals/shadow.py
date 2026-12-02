@@ -59,15 +59,18 @@ def _pid_alive(pid: int) -> bool:
         return False
     if os.name == "nt":
         import ctypes
+        from ctypes import wintypes
 
         win_dll = getattr(ctypes, "WinDLL", None)
-        if win_dll is not None:
-            k32 = win_dll("kernel32", use_last_error=True)
-        else:
-            windll = getattr(ctypes, "windll", None)
-            if windll is None:
-                return False
-            k32 = windll.kernel32
+        if win_dll is None:
+            return True  # Unable to establish that the owner has exited.
+        k32 = win_dll("kernel32", use_last_error=True)
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        k32.GetExitCodeProcess.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
         process_query_limited = 0x1000
         still_active = 259
         set_last_error = getattr(ctypes, "set_last_error", None)
@@ -75,14 +78,15 @@ def _pid_alive(pid: int) -> bool:
             set_last_error(0)
         handle = k32.OpenProcess(process_query_limited, False, pid)
         if not handle:
-            # Error 5 (ERROR_ACCESS_DENIED) means the process exists under another token.
+            # ERROR_INVALID_PARAMETER (87) identifies an absent PID. Access denial
+            # and other query failures do not prove the owner is dead.
             get_last_error = getattr(ctypes, "get_last_error", None)
-            return callable(get_last_error) and get_last_error() == 5
+            return not (callable(get_last_error) and get_last_error() == 87)
         try:
-            code = ctypes.c_uint32()
+            code = wintypes.DWORD()
             if k32.GetExitCodeProcess(handle, ctypes.byref(code)):
                 return code.value == still_active
-            return False
+            return True
         finally:
             k32.CloseHandle(handle)
     try:
