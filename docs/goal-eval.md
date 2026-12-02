@@ -78,8 +78,13 @@ service instances. Normal chat and `goal_check` check-ins are excluded,
 the observer keeps `GoalStore` read-only (while normal goal execution still updates steps),
 conflicts preserve the first committed outcome, storage errors are isolated as `observation_loss`,
 runs without an attached contract record `contract_missing` and `unknown`, and runs with a
-contract but no evidence collector record `unknown` and `collect_evidence` (escalating via
-`verification_budget_exhausted` on the third consecutive `unknown` run).
+contract but no evidence collector record `unknown` and `collect_evidence`. On the third
+consecutive `unknown` run, the ledger records an `escalate` decision with reason
+`verification_budget_exhausted`; it does not initiate an approval or change goal state.
+
+The embedding application supplies contracts and evidence through `goal_contract_provider`
+and `goal_evidence_collector`. These callbacks are unset by default, so enabling the observer
+alone produces `unknown` records.
 
 The observer does not settle queued work or change delivery replay. Stopping a chat leaves
 unstarted durable deliveries pending, as before; the existing recovery path can replay them
