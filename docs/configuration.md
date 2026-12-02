@@ -77,6 +77,8 @@ video_base_url = ""                # the asynchronous video API when it is not o
 
 Provider recipes:
 
+For Chat Completions and Responses requests to `api.openai.com`, the Python runtime sends a stable `prompt_cache_key` per conversation, or per client instance for calls outside a conversation. An explicit `extra_body.prompt_cache_key` takes precedence. Other API hosts receive no automatically generated cache key. This groups related requests for [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching); cache hits and savings depend on the model, matching prompt prefixes and the provider's cache state.
+
 | Provider | `model` | `base_url` | Notes |
 |---|---|---|---|
 | DeepSeek | `deepseek-flash` | `https://api.deepseek.com` | default |

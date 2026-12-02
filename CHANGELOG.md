@@ -14,8 +14,11 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added a stable per-conversation prompt cache key for OpenAI's Chat Completions and Responses APIs, while preserving explicit overrides and leaving compatible gateways unchanged.
+
 - Fixed a 401 on the first chat after a hosted runtime restarted with a new account key and a saved Cloud model.
 
+- Added WorldRouter to the own-key catalogue: a prepaid OpenAI-compatible gateway at `https://inference-api.worldrouter.ai/v1`, a key from [worldrouter.ai/dashboard/api-keys](https://www.worldrouter.ai/dashboard/api-keys); one key reaches GPT, Claude, Gemini, DeepSeek, GLM and other models. Model ids are listed at [worldrouter.ai/models](https://www.worldrouter.ai/models); the default model is `deepseek-v4-flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape; picture input, image generation and video are not claimed.
 - Added LLMTR to the own-key catalogue: a prepaid OpenAI-compatible gateway at `https://llmtr.com/v1`, a key from [llmtr.com/dashboard/keys](https://llmtr.com/dashboard/keys); one key reaches models from several labs. Model ids carry the vendor's name as its public `/v1/models` list names them; the default model is `qwen/qwen3.8-flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape; picture input, image generation and video are not claimed.
 - Granted Windows private-file ACLs by the current process user's SID (falling back to domain-qualified username) so private writes to the vault, config and tokens no longer lock the owner out when the computer or domain name matches `USERNAME`.
 - Added a default-off goal shadow observer (`agent.goal_shadow_eval`, storing `goal-shadow.db` under `data_dir`) across the service worker, `nanomuse goals run` and `nanomuse daemon` to record completed, failed and interrupted attempts, including recovery of dead service and CLI runs, without changing goal status or the queued-delivery policy. Windows process-query failures preserve existing run records. Also supplied the missing goal prompt parameter and recovered agent state when cancelling during recall or a tool call. For #979.
@@ -37,6 +40,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed recovery from interrupted Mac clicks and drags, including failed mouse releases and shutdown during a gesture. For #960.
 
 ### Android
+
+- Created the avatar directory before importing a personal clip, so a first import no longer required a generated avatar. For #990.
 
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
