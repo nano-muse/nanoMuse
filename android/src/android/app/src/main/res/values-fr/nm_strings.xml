@@ -1323,7 +1323,7 @@
     <string name="nm_deadline_alerts">Notifications des échéances des objectifs</string>
     <string name="nm_deadline_notice">Ouvrez le fil pour voir la prochaine étape.</string>
     <string name="nm_feed_use_recent_chats">Utiliser les discussions récentes pour le fil</string>
-    <string name="nm_feed_recent_chats_hint">Seuls les messages saisis ici après activation sont utilisés. Les discussions protégées sont exclues.</string>
+    <string name="nm_feed_recent_chats_hint">Utilise les nouveaux messages saisis sur cet appareil tant que cette option est activée. Les discussions protégées sont exclues.</string>
     <string name="nm_calendar_checkin_setting">Me prévenir lorsque des créneaux occupés changent ou se chevauchent dans les calendriers visibles du téléphone</string>
     <string name="nm_calendar_moved">Un événement de votre calendrier a été déplacé de %1$s à %2$s. Souhaitez-vous revoir votre planning ?</string>
     <string name="nm_calendar_overlap">Deux événements se chevauchent (%1$s et %2$s). Souhaitez-vous examiner les autres possibilités ?</string>

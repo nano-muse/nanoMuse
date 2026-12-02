@@ -14,6 +14,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Enabled changed-plan reviews, local context for selected-source reviews and follow-up notifications by default while preserving saved off choices. Public-source updates could sync by default when account conversation sync was already enabled, without copying older updates or private-source messages.
 - Added a stable per-conversation prompt cache key for OpenAI's Chat Completions and Responses APIs, while preserving explicit overrides and leaving compatible gateways unchanged.
 
 - Fixed a 401 on the first chat after a hosted runtime restarted with a new account key and a saved Cloud model.
@@ -32,6 +33,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Enabled daily reading and public-update sharing by default while preserving saved off choices. Sharing still required account conversation sync and applied only to new updates based on public sources.
 - Recovered Windows sandbox commands when the inherited temporary directory rejected Low integrity labels, using a checked app-specific directory without changing Windows settings or sandbox restrictions. For #981.
 - Parsed CRLF-delimited and multi-line SSE responses in MCP connectors so servers sending `\r\n\r\n` event frames list and filter their tools reliably.
 - Parsed and normalized `file:` URLs in the Electron navigation guard so encoded dot-segments, backslashes or remote `file://` hosts cannot escape the shell's resources directory.
@@ -41,11 +43,14 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Enabled Feed preparation from new chat messages and goal deadline notifications by default while preserving saved off choices, memory exclusions and system notification permissions. Older check-in-only chat references stayed out of model preparation.
 - Blocked repeated Android Hands input and short navigation cycles before dispatch, and fed screenshot progress back to the screen model. Persistent repeats stopped instead of consuming the full task time limit. For #991.
 - Created the avatar directory before importing a personal clip, so a first import no longer required a generated avatar. For #990.
 
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
+
+- Enabled Feed preparation from new chat messages and goal deadline notifications by default while preserving saved off choices, memory exclusions and system notification permissions. Older check-in-only chat references stayed out of model preparation.
 
 ### Project
 

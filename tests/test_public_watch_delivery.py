@@ -1,4 +1,4 @@
-"""Only opted-in public-only reviews enter the ordinary account conversation sync."""
+"""Only current public-only reviews enter an already-enabled account conversation sync."""
 
 import asyncio
 import json
@@ -69,13 +69,16 @@ def wire(svc):
     return [r for _, r in svc.sync._unsynced(svc.threads["main"], "main-cid")]
 
 
-async def test_only_opted_in_public_review_pushes_a_single_normal_assistant_message(
-    settings, monkeypatch
+@pytest.mark.parametrize("choice", [None, True])
+async def test_default_public_review_pushes_a_single_normal_assistant_message(
+    settings, monkeypatch, choice
 ):
     svc = make_service(settings, monkeypatch)
     now = noon()
     watch = svc.context_watch
-    configure(svc, share_public_updates=True)
+    if choice is not None:
+        configure(svc, share_public_updates=choice)
+    assert watch.watches.view()["share_public_updates"] is True
     watch.configure(watch.view()["revision"], False, False, [], True)
     svc.ui.emit(
         dict(
@@ -110,7 +113,14 @@ async def test_only_opted_in_public_review_pushes_a_single_normal_assistant_mess
 
 
 @pytest.mark.parametrize(
-    "sharing,sync_on,mixed", [(False, True, False), (True, False, False), (True, True, True)]
+    "sharing,sync_on,mixed",
+    [
+        (False, True, False),
+        (True, False, False),
+        (True, True, True),
+        (None, False, False),
+        (None, True, True),
+    ],
 )
 async def test_private_mixed_and_sync_off_reviews_never_backfill(
     settings, monkeypatch, sharing, sync_on, mixed
@@ -120,7 +130,8 @@ async def test_private_mixed_and_sync_off_reviews_never_backfill(
     settings.connectors.email.address = "fixture-account"
     svc = make_service(settings, monkeypatch)
     svc.sync.state["enabled"] = sync_on
-    configure(svc, share_public_updates=sharing)
+    if sharing is not None:
+        configure(svc, share_public_updates=sharing)
     now = noon()
     if mixed:
         watch = svc.context_watch
@@ -153,7 +164,6 @@ async def test_revocation_prevents_queued_public_message_even_after_reenabling_o
     settings, monkeypatch
 ):
     svc = make_service(settings, monkeypatch)
-    configure(svc, share_public_updates=True)
     now = noon()
     new_change(svc, now)
     await svc.context_watch.poll(now)
@@ -192,7 +202,7 @@ async def test_setting_change_during_model_review_cancels_delivery(settings, mon
     assert svc.context_watch.watches.pending(svc._chat_followup_scope(), now)
 
 
-async def test_api_opt_in_is_separate_from_watch_master_switch(settings, monkeypatch):
+async def test_api_public_share_default_is_separate_from_watch_master_switch(settings, monkeypatch):
     service = make_service(settings, monkeypatch)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(settings, service)), base_url="http://test"
@@ -200,7 +210,7 @@ async def test_api_opt_in_is_separate_from_watch_master_switch(settings, monkeyp
         client.headers["Authorization"] = "Bearer " + service.token
         path = "/api/feed/watches"
         start = (await client.get(path)).json()
-        assert start["can_share"] and not start["share_public_updates"]
+        assert start["can_share"] and start["share_public_updates"]
         saved = (
             await client.put(
                 path, json={"revision": start["revision"], "share_public_updates": True}
@@ -216,3 +226,49 @@ async def test_api_opt_in_is_separate_from_watch_master_switch(settings, monkeyp
                 path, json={"revision": start["revision"], "share_public_updates": False}
             )
         ).status_code == 400
+
+
+@pytest.mark.parametrize("choice", [None, False, True])
+async def test_public_share_defaults_and_explicit_off_survive_restart(
+    settings, monkeypatch, choice
+):
+    svc = make_service(settings, monkeypatch)
+    if choice is not None:
+        configure(svc, share_public_updates=choice)
+    new_change(svc, noon())
+    token = svc.context_watch.watches.sharing_token(svc._chat_followup_scope())
+    restored = make_service(settings, monkeypatch)
+    watches = restored.context_watch.watches
+    assert watches.view()["share_public_updates"] is (choice is not False)
+    assert watches.sharing_token(restored._chat_followup_scope()) == token
+    await restored.context_watch.poll(noon())
+    assert bool(wire(restored)) is (choice is not False)
+
+
+@pytest.mark.parametrize("switch", ["enabled", "share_public_updates"])
+async def test_default_public_grant_is_revoked_when_disabled_and_reenabled(
+    settings, monkeypatch, switch
+):
+    svc = make_service(settings, monkeypatch)
+    new_change(svc, noon())
+    await svc.context_watch.poll(noon())
+    assert len(wire(svc)) == 1
+    configure(svc, **{switch: False})
+    assert not wire(svc)
+    configure(svc, **{switch: True})
+    assert not wire(svc)
+    restored = make_service(settings, monkeypatch)
+    assert not wire(restored)
+
+
+async def test_default_public_grant_is_bound_to_the_relay_as_well_as_the_account(
+    settings, monkeypatch
+):
+    svc = make_service(settings, monkeypatch)
+    new_change(svc, noon())
+    await svc.context_watch.poll(noon())
+    assert len(wire(svc)) == 1
+    svc.hub.cloud.base_url = svc.hub.cloud.base_url.rstrip("/") + "/"
+    assert len(wire(svc)) == 1
+    svc.hub.cloud.base_url = "https://other-relay.example"
+    assert not wire(svc)

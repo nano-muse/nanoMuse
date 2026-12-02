@@ -105,7 +105,7 @@ class ContextWatch:
             "available_calendar": bool(calendar and scope),
             "mail": bool(mail and state.get("mail") == mail),
             "calendar": bool(calendar and state.get("calendar") == calendar),
-            "local_context": bool(state.get("local_context")),
+            "local_context": bool(scope and state.get("local_context", True)),
             "local_goals": scope == "local" and not self.service.sync.account_id,
             "checked_at": state.get("checked_at"),
             "unavailable": bool(state.get("unavailable")),
@@ -418,7 +418,7 @@ class ContextWatch:
         share_token = (
             self.watches.sharing_token(scope) if changed and changed <= public.keys() else ""
         )
-        local = self._local(start) if state.get("local_context") and not share_token else {}
+        local = self._local(start) if state.get("local_context", True) and not share_token else {}
         sources = (
             {key: value[0] for key, value in public.items()}
             if share_token
