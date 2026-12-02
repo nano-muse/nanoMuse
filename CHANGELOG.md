@@ -49,6 +49,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Project
 
+- Documented the limits of third-party desktop conversation access, exported histories and strict session resumption.
 - Updated the iOS installation guide to use the public TestFlight link and distinguish available builds from historical rollout notes.
 - Renamed UberLLM to MartLLM in the own-key catalogue and kept saved keys on their original API host.
 
