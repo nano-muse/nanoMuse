@@ -91,6 +91,9 @@ and with no studio face the clip's first frame is the still. Before anything cha
 preview plays the clip in the face's own round frame, with *Use* and *Cancel*; *Default face*
 removes the clip, and the studio face or the dragon shows again.
 
+On Android, you can import your first clip without generating a studio avatar first.
+The app creates its local avatar folder when it copies the clip for preview.
+
 The limits, the same on every device ([every-device.md](every-device.md)): MP4 or MOV, at most
 15 seconds and 30 MB, with H.264 video; HEVC too where the device can play it (iOS always; the
 desktop where the system has the decoder, and its preview refuses a clip it cannot play; Android

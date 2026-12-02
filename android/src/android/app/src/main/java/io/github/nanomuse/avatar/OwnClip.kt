@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 
 /**
@@ -201,6 +202,12 @@ object OwnClip {
      * gave no size up front cannot fill the disk with a long clip. Otherwise the byte count.
      */
     internal fun copyBounded(input: InputStream, dst: File, limit: Long = MAX_BYTES): Long? {
+        // A first imported clip need not have a generated studio avatar before it.
+        dst.parentFile?.let { parent ->
+            if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+                throw IOException("Cannot create the avatar directory")
+            }
+        }
         var copied = 0L
         var over = false
         val buffer = ByteArray(64 * 1024)

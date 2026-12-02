@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -84,6 +85,28 @@ class OwnClipTest {
     }
 
     // -- the copy -----------------------------------------------------------------------------
+
+    @Test fun `the first clip creates its missing avatar directory`() {
+        val dst = File(tmp.root, "minis-global/nanomuse/avatar/own-clip.pending.mp4")
+        assertFalse(dst.parentFile!!.exists())
+        val bytes = "first clip".toByteArray()
+        assertEquals(bytes.size.toLong(), OwnClip.copyBounded(bytes.inputStream(), dst))
+        assertTrue(dst.readBytes().contentEquals(bytes))
+    }
+
+    @Test fun `a missing directory does not bypass the copy limit`() {
+        val dst = File(tmp.root, "avatar/own-clip.pending.mp4")
+        assertNull(OwnClip.copyBounded(ByteArray(11).inputStream(), dst, limit = 10))
+        assertFalse(dst.exists())
+    }
+
+    @Test fun `an obstructed parent is not replaced by a directory`() {
+        val parent = tmp.newFile("avatar").apply { writeText("existing data") }
+        assertThrows(java.io.IOException::class.java) {
+            OwnClip.copyBounded("clip".byteInputStream(), File(parent, "own-clip.pending.mp4"))
+        }
+        assertEquals("existing data", parent.readText())
+    }
 
     @Test fun `a file within the limit is copied whole and its size reported`() {
         val dst = File(tmp.newFolder(), "pending.mp4")
