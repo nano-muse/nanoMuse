@@ -85,7 +85,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
   </tr>
   <tr>
     <td width="50%" valign="top"><b>Собственный облик.</b><br>Опишите его: модель изображений нарисует, видеомодель оживит. По умолчанию это маленький дракон.</td>
-    <td width="50%" valign="top"><b>Любая модель.</b><br>Лимит реле, свой ключ у одного из двадцати девяти провайдеров (Bailian, OpenRouter, OpenAI, Gemini, DeepSeek и другие) или подписка, за которую вы уже платите: ChatGPT, Claude, Kimi. У провайдера без моделей изображений или видео эти две функции выключены, и приложение так и говорит.</td>
+    <td width="50%" valign="top"><b>Любая модель.</b><br>Лимит реле, свой ключ у одного из тридцати провайдеров (Bailian, OpenRouter, OpenAI, Gemini, DeepSeek и другие) или подписка, за которую вы уже платите: ChatGPT, Claude, Kimi. У провайдера без моделей изображений или видео эти две функции выключены, и приложение так и говорит.</td>
   </tr>
 </table>
 
@@ -151,6 +151,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 <a href="https://github.com/fenghaofenghao-ctrl"><img src="https://avatars.githubusercontent.com/u/306929974?v=4&s=48" width="48" height="48" alt="fenghaofenghao-ctrl"></a>
 <a href="https://github.com/takiAA"><img src="https://avatars.githubusercontent.com/u/119551932?v=4&s=48" width="48" height="48" alt="takiAA"></a>
 <a href="https://github.com/al-global-tech"><img src="https://avatars.githubusercontent.com/u/155616440?v=4&s=48" width="48" height="48" alt="al-global-tech"></a>
+<a href="https://github.com/zzpzz009"><img src="https://avatars.githubusercontent.com/u/167040014?v=4&s=48" width="48" height="48" alt="zzpzz009"></a>
 <a href="https://github.com/weare-linkrra"><img src="https://avatars.githubusercontent.com/u/355012752?v=4&s=48" width="48" height="48" alt="weare-linkrra"></a>
 <a href="https://github.com/DennyHo0917"><img src="https://avatars.githubusercontent.com/u/149746199?v=4&s=48" width="48" height="48" alt="DennyHo0917"></a>
 <a href="https://github.com/Ichiro786"><img src="https://avatars.githubusercontent.com/u/158778170?v=4&s=48" width="48" height="48" alt="Ichiro786"></a>

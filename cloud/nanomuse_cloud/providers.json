@@ -582,6 +582,23 @@
       "verified": "2026-11"
     },
     {
+      "id": "worldrouter",
+      "name": "WorldRouter",
+      "name_zh": "WorldRouter",
+      "protocol": "openai",
+      "base_url": "https://inference-api.worldrouter.ai/v1",
+      "key_url": "https://www.worldrouter.ai/dashboard/api-keys",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "deepseek-v4-flash"
+      },
+      "note": "A prepaid OpenAI-compatible gateway with one key for GPT, Claude, Gemini, DeepSeek, GLM and other models. Model ids are listed at worldrouter.ai/models. Chat only here, on the OpenAI shape: the default model is deepseek-v4-flash, and any id from that list can be set instead.",
+      "note_zh": "预付费的 OpenAI 兼容网关，一把 key 用 GPT、Claude、Gemini、DeepSeek、GLM 等模型。模型 id 见 worldrouter.ai/models。这里只有对话，走 OpenAI 格式：默认模型是 deepseek-v4-flash，也可以改填这个列表里的任意模型 id。",
+      "verified": "2026-11"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",

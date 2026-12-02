@@ -85,7 +85,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
   </tr>
   <tr>
     <td width="50%" valign="top"><b>自分の姿。</b><br>言葉で描写すれば画像モデルが描き、動画モデルが動かします。デフォルトは小さなドラゴン。</td>
-    <td width="50%" valign="top"><b>どのモデルでも。</b><br>リレーの無料枠、29 社（Bailian、OpenRouter、OpenAI、Gemini、DeepSeek など）のいずれかで自分のキー、あるいは既に支払っているプラン：ChatGPT、Claude、Kimi。画像や動画のモデルがない事業者ではその二つは使えず、アプリがそう伝えます。</td>
+    <td width="50%" valign="top"><b>どのモデルでも。</b><br>リレーの無料枠、30 社（Bailian、OpenRouter、OpenAI、Gemini、DeepSeek など）のいずれかで自分のキー、あるいは既に支払っているプラン：ChatGPT、Claude、Kimi。画像や動画のモデルがない事業者ではその二つは使えず、アプリがそう伝えます。</td>
   </tr>
 </table>
 
@@ -151,6 +151,7 @@ VPS 1 台、1 時間：[docs/self-hosting.md](../self-hosting.md)。三つの道
 <a href="https://github.com/fenghaofenghao-ctrl"><img src="https://avatars.githubusercontent.com/u/306929974?v=4&s=48" width="48" height="48" alt="fenghaofenghao-ctrl"></a>
 <a href="https://github.com/takiAA"><img src="https://avatars.githubusercontent.com/u/119551932?v=4&s=48" width="48" height="48" alt="takiAA"></a>
 <a href="https://github.com/al-global-tech"><img src="https://avatars.githubusercontent.com/u/155616440?v=4&s=48" width="48" height="48" alt="al-global-tech"></a>
+<a href="https://github.com/zzpzz009"><img src="https://avatars.githubusercontent.com/u/167040014?v=4&s=48" width="48" height="48" alt="zzpzz009"></a>
 <a href="https://github.com/weare-linkrra"><img src="https://avatars.githubusercontent.com/u/355012752?v=4&s=48" width="48" height="48" alt="weare-linkrra"></a>
 <a href="https://github.com/DennyHo0917"><img src="https://avatars.githubusercontent.com/u/149746199?v=4&s=48" width="48" height="48" alt="DennyHo0917"></a>
 <a href="https://github.com/Ichiro786"><img src="https://avatars.githubusercontent.com/u/158778170?v=4&s=48" width="48" height="48" alt="Ichiro786"></a>

@@ -31,7 +31,7 @@ from nanomuse.llm.base import (
     says_no_tools,
     split_think,
 )
-from nanomuse.llm.session import client_headers, new_fallback, session_id
+from nanomuse.llm.session import cache_key, client_headers, new_fallback, session_id
 from nanomuse.llm.vision import content_parts, has_images, model_takes_images, without_images
 from nanomuse.logger import logger
 from nanomuse.schema import Function, LLMResponse, Message, ToolCall, new_id
@@ -106,6 +106,9 @@ class OpenAIChatLLM(BaseLLM):
             params["tool_choice"] = tool_choice
         if self.settings.extra_body:
             params["extra_body"] = self.settings.extra_body
+        if key := cache_key(str(self.client.base_url), self._session_fallback):
+            # Check the resolved SDK endpoint, including its default and OPENAI_BASE_URL.
+            params["extra_body"] = {"prompt_cache_key": key, **(self.settings.extra_body or {})}
         # where the call sits (relay 0.31: the X-NanoMuse-* headers, to the relay only) and
         # the vendor's own session header, when it has one
         call = begin_call(self.settings.base_url)

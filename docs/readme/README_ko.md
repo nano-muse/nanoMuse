@@ -85,7 +85,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
   </tr>
   <tr>
     <td width="50%" valign="top"><b>자기만의 모습.</b><br>말로 묘사하면 이미지 모델이 그리고, 비디오 모델이 움직이게 합니다. 기본은 작은 용입니다.</td>
-    <td width="50%" valign="top"><b>어떤 모델이든.</b><br>릴레이의 무료 사용량, 스물아홉 곳(Bailian, OpenRouter, OpenAI, Gemini, DeepSeek 등) 중 한 곳의 내 키, 또는 이미 결제 중인 요금제: ChatGPT, Claude, Kimi. 이미지나 영상 모델이 없는 제공자에서는 그 두 기능이 꺼지고, 앱이 그렇게 말해 줍니다.</td>
+    <td width="50%" valign="top"><b>어떤 모델이든.</b><br>릴레이의 무료 사용량, 서른 곳(Bailian, OpenRouter, OpenAI, Gemini, DeepSeek 등) 중 한 곳의 내 키, 또는 이미 결제 중인 요금제: ChatGPT, Claude, Kimi. 이미지나 영상 모델이 없는 제공자에서는 그 두 기능이 꺼지고, 앱이 그렇게 말해 줍니다.</td>
   </tr>
 </table>
 
@@ -151,6 +151,7 @@ VPS 한 대, 한 시간: [docs/self-hosting.md](../self-hosting.md). 세 가지 
 <a href="https://github.com/fenghaofenghao-ctrl"><img src="https://avatars.githubusercontent.com/u/306929974?v=4&s=48" width="48" height="48" alt="fenghaofenghao-ctrl"></a>
 <a href="https://github.com/takiAA"><img src="https://avatars.githubusercontent.com/u/119551932?v=4&s=48" width="48" height="48" alt="takiAA"></a>
 <a href="https://github.com/al-global-tech"><img src="https://avatars.githubusercontent.com/u/155616440?v=4&s=48" width="48" height="48" alt="al-global-tech"></a>
+<a href="https://github.com/zzpzz009"><img src="https://avatars.githubusercontent.com/u/167040014?v=4&s=48" width="48" height="48" alt="zzpzz009"></a>
 <a href="https://github.com/weare-linkrra"><img src="https://avatars.githubusercontent.com/u/355012752?v=4&s=48" width="48" height="48" alt="weare-linkrra"></a>
 <a href="https://github.com/DennyHo0917"><img src="https://avatars.githubusercontent.com/u/149746199?v=4&s=48" width="48" height="48" alt="DennyHo0917"></a>
 <a href="https://github.com/Ichiro786"><img src="https://avatars.githubusercontent.com/u/158778170?v=4&s=48" width="48" height="48" alt="Ichiro786"></a>
