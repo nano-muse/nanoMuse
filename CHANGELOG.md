@@ -50,6 +50,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
 
+- Applied approved iPhone interface-language changes from minis-config immediately, normalized supported regional language codes, and rejected unsupported choices without resetting the current language.
 - Enabled Feed preparation from new chat messages and goal deadline notifications by default while preserving saved off choices, memory exclusions and system notification permissions. Older check-in-only chat references stayed out of model preparation.
 
 ### Project

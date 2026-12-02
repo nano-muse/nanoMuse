@@ -63,6 +63,13 @@ jobs:
             tests/ios/ApprovalGrantChecks.swift -o "$RUNNER_TEMP/approval-grant-checks"
           "$RUNNER_TEMP/approval-grant-checks"
 
+      - name: App language configuration checks
+        timeout-minutes: 2
+        run: |
+          swiftc android/src/ios/NanoMuse/NanoMuseAppLanguage.swift \
+            tests/ios/AppLanguageChecks.swift -o "$RUNNER_TEMP/app-language-checks"
+          "$RUNNER_TEMP/app-language-checks"
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -117,8 +124,8 @@ jobs:
 
       # The bundled iSH and FFmpeg frameworks contain device-only slices, so the app cannot
       # currently link into an iOS Simulator test host. Compile the XCTest against iOS 16+
-      # here; the pure Swift step above executes the same target and lifecycle key logic.
-      - name: Compile approval XCTest for iOS
+      # here; the pure Swift steps above execute the target, lifecycle and language-write logic.
+      - name: Compile approval and language XCTest for iOS
         working-directory: android/src/ios
         run: |
           set -o pipefail
@@ -127,6 +134,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             -only-testing:MinisTests/NanoMuseRemoteApprovalTests \
+            -only-testing:MinisTests/NanoMuseAppLanguageTests \
             IPHONEOS_DEPLOYMENT_TARGET=16.0 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
             -skipPackagePluginValidation -skipMacroValidation \

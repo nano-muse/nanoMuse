@@ -1075,14 +1075,8 @@ extension ConfigRegistry {
             cases: ["auto", "light", "dark", "legacy_light", "legacy_dark"],
             defaultIndex: 0
         ))
-        r.register(AppStorageStringField(
-            path: "appearance.language",
-            displayName: "App language",
-            description: "BCP-47 code (zh-Hans, en, ja, …) or empty for system.",
-            userDefaultsKey: "appLanguage",
-            defaultValue: "",
-            maxLength: 16
-        ))
+        // nanoMuse: approved language changes must update the active bundle as well as defaults.
+        r.register(NanoMuseAppLanguageField())
         r.register(AppStorageIntCodedEnumField(
             path: "appearance.launchScreen",
             displayName: "Launch screen",
