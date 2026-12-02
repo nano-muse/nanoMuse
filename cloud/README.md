@@ -218,7 +218,7 @@ for the full list. The ones that matter:
 | `PASSWORD_MIN_LEN` | 8 | the shortest password the relay accepts (`400 password_short` below it) |
 | `PASSWORD_MAX_ATTEMPTS`, `LOCKOUT_S` | 5, 900 | wrong passwords before an account is locked for that long (a code still works) |
 | `PASSWORD_RESET_WINDOW_S` | 1800 | after a sign-in with a code, how long a new password may be set without the old one (the way back in when it is forgotten) |
-| `LOGIN_FAIL_PER_IP_HOUR` | 30 | wrong passwords from one network address per hour across all accounts — a list of numbers tried once each never trips the per-account lock, this does (0.12); 0 = off |
+| `LOGIN_FAIL_PER_IP_HOUR` | 30 | wrong passwords from one network address per hour across accounts; concurrent password checks reserve a slot before hashing, successful checks release it; per relay process, 0 = off |
 | `CODE_TTL_S`, `CODE_MAX_ATTEMPTS` | 600, 5 | how long a sign-in code is good for, and how many wrong guesses it survives |
 | `CODE_PER_IDENTIFIER_10M`, `CODE_PER_IP_HOUR` | 3, 10 | codes one number or address may request per ten minutes, and one network address per hour; past either the request is answered `429 code_too_often` |
 | `CODE_SENDER` | `log` | `log`, `smtp`, `aliyun` or `both` (SMS for phones, mail for addresses) |
@@ -357,6 +357,10 @@ sign-in, the account page, sync and the hub do not look at it. A refusal is a `c
 costs nothing and never counts as a budget refusal; the *Non-app traffic* page
 of the console lists what was turned away, by family. Off, any client with a
 valid key is answered, as before 0.28.
+
+Client headers are self-reported and can be copied. This filter is not proof
+of application identity; account authentication, allowance checks and request
+limits remain necessary.
 
 Every change is a row in `control_audit` — who (`X-Admin-Actor` from the
 console's *Your name* field or the CLI's `--actor`, else `console` / `cli:<user>`
@@ -530,6 +534,13 @@ and the apps keep the words. Nothing is renamed: a client from before reads
 is metered and shown, nothing is refused for lack of tokens (`/v1/me` says
 `"unlimited": true` and the apps show 「不限」). `DAILY_CAP_TOKENS=0` and
 `PER_MINUTE_REQUESTS=0` switch those two checks off in the same way.
+The per-minute limit counts admitted model requests, including upstream failures
+and cancellation before output, across chat, image and video submissions. Admission
+is atomic and persisted for the rolling minute; restarting the relay does not clear
+it. Internal provider retries count as the same request. A refused request returns
+`429 rate_limited` with `Retry-After` and `error.retry_after` in seconds. Requests
+rejected before budget admission, such as unsupported clients, do not reach the
+provider and are not counted by this limit.
 
 **Reserve, then settle (0.13).** Requests started together used to pass the
 allowance check one by one and overshoot it together. Now each request is
@@ -548,10 +559,13 @@ that does not answer is asked again next minute. A poll after the relay settled
 a task charges nothing more.
 The check counts what is held: a chat starts while anything is left beyond it,
 a picture or a clip only when its own price fits on top. At most `MAX_IN_FLIGHT`
-requests of one account run at once; the one over that is told so
+unexpired reservations are kept for one account; a request over that is told so
 (`429 too_many_in_flight`, `retry_after`) rather than queued. Reservations live
 in memory and lapse on their own after the upstream timeout, so a client that
-vanished before its stream began cannot hold a slot for good.
+vanished before its stream began cannot hold a slot for good. This lease is not
+a hard execution deadline: a long-running or queued request can outlive it. A failed stream
+accounting or sample write also releases the upstream slot and account reservation;
+the request is recorded as broken when telemetry storage is available.
 
 ### Operator's page
 
