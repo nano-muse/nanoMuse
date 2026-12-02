@@ -49,6 +49,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Project
 
+- Documented the limits of third-party desktop conversation access, exported histories and strict session resumption.
 - Renamed UberLLM to MartLLM in the own-key catalogue and kept saved keys on their original API host.
 
 ## [1.0.10] - 2026-11-25 · Bridge
