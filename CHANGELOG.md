@@ -47,6 +47,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
 
+- Applied approved iPhone interface-language changes from minis-config immediately, normalized supported regional language codes, and rejected unsupported choices without resetting the current language.
+
 ### Project
 
 - Renamed UberLLM to MartLLM in the own-key catalogue and kept saved keys on their original API host.

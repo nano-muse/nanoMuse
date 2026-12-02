@@ -41,6 +41,16 @@ The rules of [CONTRIBUTING.md](../CONTRIBUTING.md) apply unchanged: new code in 
 the `NanoMuse/` folder), an edit inside an upstream Swift file carries a `// nanoMuse:` comment,
 and rebranding is the script, never a hand edit.
 
+## Interface language
+
+Choose **Settings → Appearance → Language** to set the iPhone app's interface language.
+An approved `minis-config` change to `appearance.language` also applies immediately and
+persists across restarts. It accepts the app's supported language codes and regional aliases
+such as `zh-CN` (saved as `zh-Hans`), `zh-TW` (`zh-Hant`) and `en-US` (`en`). An empty string
+follows the system language. Unsupported codes are rejected without changing the current
+selection. Supported aliases saved by older builds are normalized on the next launch.
+This setting controls the interface; it does not force the language of model replies.
+
 ## Thinking intensity
 
 In the Muse layout's local main chat, open **More → Thinking Intensity** to turn reasoning off or select a level supported by the current model. In a local side chat, tap the lightbulb in the chat header to open the same picker. The choice applies to this chat and is saved with it; an unsent draft keeps the choice, including Off, when its session is created. Without an explicit choice, the new chat inherits the model group's default. Models that do not support reasoning show an explanation. Read-only remote chats do not offer this control. Model-group defaults remain under **Settings → Model groups → Session Defaults**.
