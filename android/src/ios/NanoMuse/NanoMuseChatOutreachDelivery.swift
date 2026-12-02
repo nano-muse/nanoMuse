@@ -209,7 +209,7 @@ final class NanoMuseChatOutreach: ObservableObject {
             if unreadMain == session {
                 SessionBadgeStore.shared.pushFront(.unread, for: session)
                 // A separate 09:00 goal alert may already have been delivered for this goal.
-                if item.goalID == nil || !UserDefaults.standard.bool(forKey: NanoMuseGoalDeadline.notifyPreference) {
+                if item.goalID == nil || !NanoMuseGoalDeadline.notificationsEnabled() {
                     let content = UNMutableNotificationContent()
                     content.title = "nanoMuse"
                     content.body = AppLocalized("I left you a message in our chat.")

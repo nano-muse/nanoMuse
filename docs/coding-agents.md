@@ -22,7 +22,7 @@ chat composer waits for that chat to load before using its saved workspace.
 
 ## In the apps
 
-When a coding agent cannot resume a saved session, the retry starts a new session with clean output. A partially streamed line from the failed attempt is discarded along with its accumulated output.
+When a coding agent reports an unknown session before any tool activity is observed, the runner can retry in a new session with clean output. A partially streamed line from the failed attempt is discarded along with its accumulated output. This is not a strict resume guarantee; see [Third-party access and exports](#third-party-access-and-exports).
 
 - **Phone**: the drawer's *Coding* row (or *Settings → Coding agents*, or the
   `nanomuse://coding` link). Pick a computer, an agent, a session; read the
@@ -72,7 +72,9 @@ dsh is [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): the
 chats of `dsh web` and of DeepSeek's own desktop app, kept under `~/.dsh`. The
 runtime and the nanoMuse desktop app both read and drive them; the runtime reads
 the store with `zstandard`, one of its dependencies. nanoMuse's own desktop chats
-are kept in its own home and are not among them.
+are kept under `~/.nanomuse/desktop/sessions` by default and are not among them.
+`NANOMUSE_DESKTOP_HOME` changes the desktop app's home, independently of the coding
+readers' `NANOMUSE_CODING_HOME`; see [Desktop data](desktop.md#config-and-data).
 
 dsh's store needs two things said: it is **zstd**, and it is **many zstd frames**
 appended as the session is written, so decompressing it once stops at the end of
@@ -160,6 +162,31 @@ The desktop app serves the same shapes to its own window under
 `GET /sessions`, `GET /sessions/{agent}/{id}`, `POST /send`, `POST /stop`, and
 `GET /events`, a server-sent stream of the run events above. Its `runs.json`
 lives in the plugin's data directory under `coding/`.
+
+## Third-party access and exports
+
+The runtime app token grants access to the runtime API, not a single session or
+read-only operations. There is currently no supported third-party grant that limits
+access to one conversation, permits only reads and can be revoked separately.
+The `limit`, `cursor` and `tail` parameters select how much history a request returns;
+they do not restrict what the token holder can access. The desktop loopback routes
+serve its own window and do not provide this kind of third-party authorization.
+
+For a one-off handoff of a nanoMuse Desktop conversation, use **Settings → Data
+controls → Download your agent data**. The archive includes the desktop's DSH session
+logs under `sessions/`, preserving the workspace and session-ID directories. It also
+contains other agent data. Select the intended conversation from the archive locally
+and share only that copy. Export limits and skipped files are described in
+[Desktop data](desktop.md#config-and-data); an export is not a live access grant and a
+shared copy cannot be revoked through nanoMuse.
+
+Sending a `session_id` to `coding.send` does not require the runner to fail when that
+session cannot be resumed. An unknown-session error before observed tool activity can
+still start a new conversation, with the prior chat's last exchange when available.
+The existing protections for a Codex writer conflict or observed tool activity remain
+in place, but there is no strict-resume option. Reading a session before sending does
+not disable this fallback. An integration that must never create a replacement
+conversation cannot currently rely on `coding.send` for that guarantee.
 
 ## Over the hub
 

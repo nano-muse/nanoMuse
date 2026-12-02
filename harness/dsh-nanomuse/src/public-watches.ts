@@ -16,11 +16,17 @@ export interface PublicLedger { enabled?: boolean; generation?: string; share_pu
 export interface DiscoveryInput { text: string; personal: boolean; turn: string; at: number }
 export type WatchOperation = { op: 'edit'; edit: Record<string, unknown> } | { op: 'poll' | 'observe'; texts: DiscoveryInput[] }
 
+/** Switching sharing or public watches rotates this grant in the shared Python worker. */
+export function publicShareGrant(state: PublicLedger, owner: string, relay = ''): string {
+  if (!owner.startsWith('account:') || state.share_public_updates === false) return ''
+  return state.share_generation ?? createHash('sha256').update(JSON.stringify([owner, relay.replace(/\/+$/, ''), 'default-public-v1'])).digest('hex')
+}
+
 export function watchView(state: PublicLedger, scope: string, epoch: string, canShare: boolean) {
   return {
     revision: createHash('sha256').update(JSON.stringify([scope, epoch, state.generation ?? ''])).digest('hex'),
     enabled: Boolean(scope && state.enabled !== false),
-    can_share: canShare, share_public_updates: canShare && state.share_public_updates === true,
+    can_share: canShare, share_public_updates: canShare && state.share_public_updates !== false,
     watches: Object.values(state.watches ?? {}).filter(r => r.status !== 'dismissed')
       .map(({ id, kind, target, label, status, origin, last_checked, failures }) =>
         ({ id, kind, target, label, status, origin, last_checked: last_checked ?? null, unavailable: Boolean(failures) })),

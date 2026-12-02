@@ -32,7 +32,7 @@ import { DEFAULT_NUDGES, dueAsk, LEDGER_EMPTY, NUDGES_EVERY_MS, NUDGES_ORIGIN, N
 import { noteCommitment, draftDelivered, dueSoon, canCheckIn, commitmentText, type ChatCommitments } from './chat-commitments.ts'
 import { asksForDraft, canPrepare, currentFeedGoals, contextKey, parsePreparation, preparationRequest, preparationSources, type Preparation, type Source } from './feed-preparation.ts'
 import { followUpText, localDateKey, nextGoalFollowUp, validGoalDate, type GoalFollowUpReason } from './goal-follow-up.ts'
-import { pendingChanges, runWatchWorker, watchView, type DiscoveryInput, type PublicLedger } from './public-watches.ts'
+import { publicShareGrant, pendingChanges, runWatchWorker, watchView, type DiscoveryInput, type PublicLedger } from './public-watches.ts'
 import { changeMessage, changeRequest, matchingGoals, privateLine, type ResourceChoice, type ResourceWatch } from './context-resource.ts'
 import type { SessionLine } from './sync.ts'
 import type {} from './connectors.ts'
@@ -442,7 +442,7 @@ interface Run {
 const EMPTY: Store = {
   mailboxes: {},
   lang: '',
-  feed: { instructions: '', generatedAt: 0, lastTry: 0, posts: [], routine: { on: true, time: '08:00', ensuredAt: 0, reading: false } },
+  feed: { instructions: '', generatedAt: 0, lastTry: 0, posts: [], routine: { on: true, time: '08:00', ensuredAt: 0, reading: true } },
   ideas: { generatedAt: 0, lastTry: 0, items: [], marks: {} },
   goals: [],
   library: [],
@@ -2216,13 +2216,13 @@ export default class NanomuseRooms extends Service {
   publicWatchSyncLines(session: string): SessionLine[] {
     const cloud = this.ctx.nanomuseCloud
     const box = this.checkInMailbox(), ledger = box?.publicWatches
-    if (!box || !ledger?.share_generation || session !== cloud.syncMainSession() ||
+    if (!cloud.feedOwner?.startsWith('account:') || !box || !ledger || !publicShareGrant(ledger, cloud.feedOwner, cloud.baseURL) || session !== cloud.syncMainSession() ||
         !cloud.publicWatchSyncAvailable(session)) return []
     const permitted = (msg: ChatCheckIn) => {
       const share = msg.publicShare, current = this.checkInMailbox()?.publicWatches
       return Boolean(!this.watchEdit && msg.id !== this.unpublishedCheckIn && share && box === this.checkInMailbox() &&
-        msg.sessionId === session && current?.enabled !== false && current?.share_public_updates &&
-        current.share_generation === share.grant && current.watches?.[share.watchId]?.status === 'active' &&
+        msg.sessionId === session && current?.enabled !== false && current &&
+        publicShareGrant(current, cloud.feedOwner ?? '', cloud.baseURL) === share.grant && current.watches?.[share.watchId]?.status === 'active' &&
         cloud.publicWatchSyncAvailable(session) && cloud.scheduleSessionAccess('nanomuse-feed')(session))
     }
     return box.messages.flatMap(msg => msg.publicShare && permitted(msg)
@@ -2524,7 +2524,7 @@ You planned this for today. Would you like help preparing the next step?`
       const url = selected?.change.url
       // Check consent and an active sync before making anything shareable. Changes
       // reviewed alongside a private goal keep only their existing local representation.
-      const shared = text && url && !goals.length && next.share_public_updates && next.share_generation &&
+      const shared = owner.startsWith('account:') && text && url && !goals.length && publicShareGrant(next, owner, cloud.baseURL) &&
         cloud.publicWatchSyncAvailable(session) && await cloud.publicWatchSyncActive(session)
       if (!eligible(Date.now()) || lang !== this.lang || goals.map(g => g.id).join() !== goalsFor().map(g => g.id).join()) return
       const reviewed = new Set(text && selected ? [selected.key] : group.map(item => item.key))
@@ -2534,10 +2534,10 @@ You planned this for today. Would you like help preparing the next step?`
       if (!text) { await this.save(true, true); return }
       const at = Date.now()
       const msg: ChatCheckIn = { id: newId('context'), sessionId: session, at, text: url ? text + '\n' + url : text, unread: true, external: true }
-      if (shared && selected && next.share_generation) {
+      if (shared && selected) {
         // The selected reader supplied both fields. Never serialize account context,
         // the user's topic, the model output or the local message into the sync outbox.
-        msg.publicShare = { grant: next.share_generation, watchId: row.id, text: selected.change.text.replace(/[\\*_`<>|[\]]/g, '\\$&') + '\n' + url }
+        msg.publicShare = { grant: publicShareGrant(next, owner, cloud.baseURL), watchId: row.id, text: selected.change.text.replace(/[\\*_`<>|[\]]/g, '\\$&') + '\n' + url }
       }
       box.lastDay = day
       box.messages.push(msg)
@@ -2664,7 +2664,7 @@ You planned this for today. Would you like help preparing the next step?`
       return {
         mailboxes: raw.mailboxes && typeof raw.mailboxes === 'object' ? raw.mailboxes : {},
         lang: typeof raw.lang === 'string' ? raw.lang : '',
-        feed: { ...EMPTY.feed, ...(raw.feed ?? {}), posts: Array.isArray(raw.feed?.posts) ? raw.feed!.posts : [], routine: feedRoutine(raw.feed?.routine, Boolean(raw.feed?.instructions?.trim())) },
+        feed: { ...EMPTY.feed, ...(raw.feed ?? {}), posts: Array.isArray(raw.feed?.posts) ? raw.feed!.posts : [], routine: feedRoutine(raw.feed?.routine) },
         ideas: { ...EMPTY.ideas, items: [], marks: raw.ideas?.marks && typeof raw.ideas.marks === 'object' ? raw.ideas.marks : {} },
         goals: Array.isArray(raw.goals) ? (raw.goals as Partial<Goal>[]).map((g) => ({ steps: [], progress: -1, attention: false, ...g }) as Goal) : [],
         library: Array.isArray(raw.library) ? raw.library : [],
@@ -2964,14 +2964,14 @@ You planned this for today. Would you like help preparing the next step?`
 // ---- small helpers ---------------------------------------------------------------------------
 
 /** A routine as the file has it, or the default (on, 08:00, not yet ensured). */
-function feedRoutine(raw: unknown, hadInstructions = false): FeedRoutine {
+function feedRoutine(raw: unknown): FeedRoutine {
   const d = EMPTY.feed.routine
   if (!raw || typeof raw !== 'object') return { ...d }
   const r = raw as Record<string, unknown>
   return {
     on: typeof r.on === 'boolean' ? r.on : d.on,
-    // A pre-upgrade scheduled reading with written instructions keeps its original schedule.
-    reading: typeof r.reading === 'boolean' ? r.reading : Boolean(r.ensuredAt && hadInstructions),
+    // Missing preferences use the current default; a saved off choice stays off.
+    reading: typeof r.reading === 'boolean' ? r.reading : d.reading !== false,
     time: typeof r.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) ? r.time : d.time,
     ensuredAt: typeof r.ensuredAt === 'number' ? r.ensuredAt : 0,
   }

@@ -28,10 +28,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-/** Local check-ins and optional model-assisted Feed preparation share a bounded row index.
+/** Local check-ins and model-assisted Feed preparation share a bounded row index.
  * Only new composer sends are indexed; edits, deletions, locks and memory choices apply at read time. */
 object FeedChatEvidence {
     private const val SWITCH = "feed.chat.scope"
+    private const val ENABLED = "feed.chat.enabled"
     private const val REFERENCES = "feed.chat.rows"
     private const val CHECK_INS = "feed.chat.checkins"
     private const val LOCAL_SCOPE = "feed.chat.local_scope"
@@ -42,7 +43,26 @@ object FeedChatEvidence {
     private var accountEpoch = 0L
 
     @Synchronized fun accountChange(leaving: Boolean) { changing = leaving; accountEpoch++; revision.update { it + 1 } }
-    fun enabled(context: Context): Boolean = prefs(context).contains(SWITCH)
+    /** Keep explicit choices from the scope-only setting, including restored account bundles.
+     * Enabling the new default starts a fresh index, never promotes old local-only references. */
+    @Synchronized fun enabled(context: Context): Boolean {
+        if (changing) return false
+        val p = prefs(context)
+        val scoped = p.contains(SWITCH)
+        val value = p.getBoolean(ENABLED, scoped ||
+            (!p.contains(LOCAL_SCOPE) && p.getBoolean(CHECK_INS, true)))
+        if (!p.contains(ENABLED) || value != scoped) {
+            val edit = p.edit().putBoolean(ENABLED, value)
+            if (value && !scoped) {
+                edit.putString(SWITCH, UUID.randomUUID().toString()).remove(REFERENCES)
+            } else if (!value && scoped) {
+                edit.remove(SWITCH).putString(LOCAL_SCOPE, UUID.randomUUID().toString()).remove(REFERENCES)
+            }
+            edit.apply()
+            revision.update { it + 1 }
+        }
+        return value
+    }
 
     // A saved false includes an earlier release's explicit opt-out from the parent chat setting.
     fun checkInsEnabled(context: Context): Boolean = prefs(context).getBoolean(CHECK_INS, true)
@@ -58,7 +78,7 @@ object FeedChatEvidence {
 
     @Synchronized fun enable(context: Context, value: Boolean) {
         if (changing || value == enabled(context)) return
-        val edit = prefs(context).edit().remove(REFERENCES)
+        val edit = prefs(context).edit().putBoolean(ENABLED, value).remove(REFERENCES)
         if (value) edit.putString(SWITCH, UUID.randomUUID().toString())
         else edit.remove(SWITCH).putString(LOCAL_SCOPE, UUID.randomUUID().toString())
         edit.apply()
@@ -70,7 +90,8 @@ object FeedChatEvidence {
         if (!memory || changing || AppAccess.locked.value || !MemoryGlobalPrefs.isGlobalEnabled(context) ||
             SessionAccess.isProtected(session)) return null
         val p = prefs(context)
-        val nonce = p.getString(SWITCH, null) ?: if (checkInsEnabled(context)) p.getString(LOCAL_SCOPE, "local") else null
+        val nonce = if (enabled(context)) p.getString(SWITCH, null)
+            else if (checkInsEnabled(context)) p.getString(LOCAL_SCOPE, "local") else null
         return nonce?.let { FeedPreparation.hash(AccountData.key(context), it, accountEpoch.toString()) }
     }
 

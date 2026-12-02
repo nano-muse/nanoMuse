@@ -14,7 +14,7 @@ nanoMuse 不会向这些助手安装插件，也不会把它们的模型请求�
 
 ## 在应用中使用 {#in-the-apps}
 
-如果助手无法继续已保存的会话，重试会改为新建会话，并清空失败尝试的输出。失败尝试中尚未接收完整的一行也会一起丢弃，避免混入新的结果。
+如果助手报告原会话不存在，而且尚未观察到工具执行，执行程序可能改为新建会话重试，并清空失败尝试的输出。失败尝试中尚未接收完整的一行也会一起丢弃，避免混入新的结果。这并不保证始终续接原会话，详见[第三方访问与导出](#third-party-access-and-exports)。
 
 - **手机**：打开抽屉中的「编程助手」，也可进入设置 → 编程助手，或打开 `nanomuse://coding` 链接。先选电脑，再选助手和会话，就能阅读记录、输入消息。运行时可以实时查看生成的文字和调用的工具，需要时点「停止」。
 - **网页版**：打开「编程助手」页面。页面先列出本机助手，再列出账号下其他电脑的助手。
@@ -38,7 +38,7 @@ nanoMuse 不会向这些助手安装插件，也不会把它们的模型请求�
 
 每条会话记录会列出所属助手、id、标题（Codex 优先使用只读 `state_*.sqlite` 中保存的名称，其次读取 `session_index.jsonl`，都没有时才使用第一条实际用户消息）、工作区、时间戳、消息数、最后一轮对话，以及 `resumable`（能否继续原会话）。Cursor 的 IDE（集成开发环境）聊天可以读取，但无法通过 CLI 继续，标记为 `resumable: false`、`source: "ide"`。向这种聊天发消息时，会在同一工作区新建 CLI 会话，并引用旧聊天的标题和最后一轮对话；运行结果标记为 `resumed: false`，应用也会在输入框上方说明。记录中标为可继续、但 CLI 实际找不到的会话，也采用同样的处理方式。注入的 `AGENTS.md` 指令不会作为聊天消息或备用标题显示。
 
-dsh 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，这里读取的是 `dsh web` 和 DeepSeek 自家桌面应用保存在 `~/.dsh` 中的聊天。Python 运行时和 nanoMuse 桌面版都能读取并继续这些聊天。运行时通过其依赖包 `zstandard` 读取文件。nanoMuse 桌面版自己的聊天保存在独立的数据目录，不包含在这些记录中。
+dsh 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，这里读取的是 `dsh web` 和 DeepSeek 自家桌面应用保存在 `~/.dsh` 中的聊天。Python 运行时和 nanoMuse 桌面版都能读取并继续这些聊天。运行时通过其依赖包 `zstandard` 读取文件。nanoMuse 桌面版自己的聊天默认保存在 `~/.nanomuse/desktop/sessions`，不包含在这些记录中。`NANOMUSE_DESKTOP_HOME` 可以修改桌面应用的数据目录，与记录读取功能使用的 `NANOMUSE_CODING_HOME` 相互独立，详见[桌面数据](desktop.md#config-and-data)。
 
 dsh 的会话文件使用 **zstd 压缩**，而且每次写入都会在末尾追加一个新的压缩数据块，称为「帧」。只解压一次就会在第一帧结束处停止，长会话因此只能读到开头几行。nanoMuse 会逐帧读取到文件末尾；如果最后一帧正写到一半，只会跳过这一个未完成的帧。
 
@@ -83,6 +83,14 @@ POST /api/coding/stop    {run, device?}
 任务运行期间，内部消息总线会发送 `{"kind": "coding", "run": id, …}` 事件，打开的应用可实时接收。事件包括：`started {session_id, model}`、`text {text, partial}`、`tool {text, phase}`、`done`、`error`。Cursor 先发送增量文字，再发送完整消息，因此应用会用最终消息替换此前逐段显示的文字。
 
 桌面版通过本机回环 API（只供这台电脑内部通信的接口）`nanomuse/cloud/coding` 向自己的窗口提供相同数据结构：`GET` 返回助手和运行记录，另有 `GET /sessions`、`GET /sessions/{agent}/{id}`、`POST /send`、`POST /stop`。`GET /events` 以服务器持续推送的方式发送上述运行事件。桌面版的 `runs.json` 保存在插件数据目录下的 `coding/` 中。
+
+## 第三方访问与导出 {#third-party-access-and-exports}
+
+运行时的应用 token 允许访问运行时 API，并不限定为单个会话或只读操作。目前没有面向第三方的独立授权，可以同时做到只读一个指定会话、禁止其他操作，并单独撤销。`limit`、`cursor` 和 `tail` 只决定一次请求返回多少历史，不会限制 token 持有者可以访问的范围。桌面版的本机回环接口供它自己的窗口使用，也不提供这种第三方授权。
+
+如果只需要一次性交接 nanoMuse 桌面版中的某个会话，可进入**设置 → 数据控制 → 下载你的智能体数据**。导出包的 `sessions/` 下包含桌面版的 DSH 会话日志，并保留工作区和会话 ID 目录，同时也包含其他智能体数据。请先在本地从导出包中选出目标会话，再分享这份副本。导出的大小限制和跳过的文件见[桌面数据](desktop.md#config-and-data)。导出副本不是实时访问授权，已经分享的副本无法通过 nanoMuse 撤回。
+
+向 `coding.send` 传入 `session_id`，不代表原会话无法续接时一定会拒绝执行。如果原会话不存在，而且尚未观察到工具执行，仍可能新建会话，并在能读取旧记录时带上最后一轮对话。Codex 写入占用及已观察到工具执行时的现有保护仍然有效，但当前没有严格续接原会话的选项。先读取会话再发送消息，也不会关闭这个自动新建行为。如果某个集成要求绝不能另建会话，目前不能依赖 `coding.send` 保证这一点。
 
 ## 通过 hub 访问其他电脑 {#over-the-hub}
 

@@ -2627,6 +2627,8 @@ class MuseService:
         data.setdefault("generated_at", None)
         data.setdefault("posts", [])
         data["daily"] = data.get("daily") is not False
+        data.setdefault("on_change", True)
+        data.setdefault("followup_push", True)
         data["time"] = _feed_time(data.get("time")) or FEED_DEFAULT_TIME
         return data
 

@@ -243,3 +243,43 @@ async def test_each_calendar_establishes_its_own_silent_baseline(settings):
     await watch.poll(now)
     assert not svc.app.llm.calls and not watch.view()["unavailable"]
     assert len(watch._load("local")["calendar_seen"]) == 1
+
+
+@pytest.mark.parametrize("choice", [None, False, True])
+async def test_local_context_defaults_to_on_without_enrolling_sources(
+    settings, monkeypatch, choice
+):
+    settings.connectors.email.enabled = True
+    settings.connectors.email.imap_host = "localhost"
+    settings.connectors.email.address = "fixture-account"
+    svc = MuseService(settings, llm=MockLLM())
+    watch = svc.context_watch
+    assert watch.view()["local_context"] is True
+    assert not watch.view()["mail"] and not watch.view()["calendar"]
+    assert watch.view()["resources"] == []
+    if choice is not None:
+        watch.configure(watch.view()["revision"], False, False, [], choice)
+    watch.connection_saved("mail", True)
+    restored = MuseService(settings, llm=MockLLM())
+    watch = restored.context_watch
+    assert watch.view()["local_context"] is (choice is not False)
+    now = datetime.now().astimezone().replace(hour=12)
+    quote = "The proof deadline moved to Monday."
+    context = "Prepare the cover proof"
+    restored.app.goals.create(context)
+
+    async def mailbox(_watcher, _cursor):
+        return [ContextSample("mail", "latest", "Proof", quote, now.isoformat())], {"uid": 1}
+
+    reviewed = []
+
+    async def review(_llm, sources, _changed, **_kwargs):
+        reviewed.append(sources)
+        assert any(source.text == context for source in sources.values()) is (choice is not False)
+        return None
+
+    monkeypatch.setattr(context_sources, "mail_samples", mailbox)
+    monkeypatch.setattr(context_review, "review", review)
+    await watch.poll(now)
+    assert watch.view()["checked_at"]
+    assert len(reviewed) == 1

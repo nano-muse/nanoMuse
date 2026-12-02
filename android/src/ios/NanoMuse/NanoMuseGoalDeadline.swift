@@ -11,6 +11,11 @@ struct NanoMuseGoalDeadline {
     static let preference = "nanomuse.feed.goal_deadlines"
     static let notifyPreference = "nanomuse.feed.deadline_notifications"
 
+    /// This preference never grants the operating system's notification permission.
+    static func notificationsEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: notifyPreference) as? Bool ?? true
+    }
+
     struct Notice: Equatable {
         let goalID: String
         let due: String
