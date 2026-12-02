@@ -379,6 +379,8 @@ def test_feed_posts_written_for_the_user(server):
     # The daily routine and local chat follow-ups are available without configuration.
     assert r.json() == {
         "chat_followups": True,
+        "on_change": True,
+        "followup_push": True,
         "instructions": "",
         "generated_at": None,
         "posts": [],
@@ -3488,8 +3490,9 @@ def test_feed_push_uses_local_time_persisted_budget_and_no_private_titles(server
     monkeypatch.setattr(type(service.push), "enabled", property(lambda _: True))
     monkeypatch.setattr(service.push, "subscriptions", [{"endpoint": "test-device"}])
     monkeypatch.setattr(service.push, "notify", lambda *args, **kwargs: sent.append((args, kwargs)))
+    service.set_feed_instructions(followup_push=False)
     service._notify_due_followup(now)
-    assert sent == []  # explicit opt-in
+    assert sent == []  # a saved off choice still wins
     service.set_feed_instructions(followup_push=True)
     service._notify_due_followup(now.replace(hour=21))
     service.profile.quiet_hours = "09:00-11:00"
@@ -3658,14 +3661,14 @@ def test_automatic_preparation_no_evidence_skips_model_and_corrections_cancel_in
     assert asyncio.run(service.write_feed_posts(scheduled=True))["posts"] == []
 
 
-def test_optional_change_review_spends_once_only_on_changed_plans_and_respects_quiet(server):
+def test_default_change_review_spends_once_only_on_changed_plans_and_respects_quiet(server):
     client, service, llm = server
     service.settings.agent.user_profile = "For reviews, start with the decision."
     goal = service.app.goals.create("Atlas review")
     llm.script.append(LLMResponse(content="[]"))
     asyncio.run(service.write_feed_posts(scheduled=True))
     assert len(llm.calls) == 1
-    assert client.put("/api/feed/instructions", json={"on_change": True}).json()["on_change"]
+    assert client.get("/api/feed/posts").json()["on_change"]
     data = service.feed_posts()
     daily = (datetime.now(UTC) - timedelta(hours=3)).isoformat()
     data["generated_at"] = daily
@@ -3956,3 +3959,38 @@ def test_existing_unreviewed_connector_keeps_preference_on_upgrade(server):
     ).raise_for_status()
     view = client.get("/api/feed/context").json()
     assert view["available_mail"] and not view["mail"] and not view["on_connect"]["mail"]
+
+
+@pytest.mark.parametrize("choice", [None, False, True])
+def test_proactive_feed_defaults_and_saved_choices_survive_reload(server, choice):
+    client, service, _ = server
+    if choice is not None:
+        client.put(
+            "/api/feed/instructions",
+            json={"on_change": choice, "followup_push": choice},
+        ).raise_for_status()
+    client.put("/api/feed/instructions", json={"instructions": "Keep it concise."})
+    restored = MuseService(service.settings, llm=MockLLM())
+    view = restored.feed_view()
+    assert view["on_change"] is (choice is not False)
+    assert view["followup_push"] is (choice is not False)
+
+
+def test_default_followup_notification_requires_existing_enabled_subscription(server, monkeypatch):
+    _, service, _ = server
+    now = datetime.now().astimezone().replace(hour=12)
+    service.app.goals.create("Private appointment", due=now.date().isoformat())
+    sent = []
+    monkeypatch.setattr(service.push, "notify", lambda *args, **kwargs: sent.append(args))
+    monkeypatch.setattr(type(service.push), "enabled", property(lambda _: False))
+    monkeypatch.setattr(service.push, "subscriptions", [{"endpoint": "test-device"}])
+    service._notify_due_followup(now)
+    assert not sent
+    monkeypatch.setattr(type(service.push), "enabled", property(lambda _: True))
+    service.push.subscriptions = []
+    service._notify_due_followup(now)
+    assert not sent
+    service.push.subscriptions = [{"endpoint": "test-device"}]
+    service._notify_due_followup(now)
+    service._notify_due_followup(now)
+    assert len(sent) == 1 and "Private appointment" not in str(sent)

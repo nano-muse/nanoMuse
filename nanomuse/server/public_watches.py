@@ -60,12 +60,12 @@ def edit_choices(
     rows = state.setdefault("watches", {})
     if enabled is not None or share_public_updates is not None:
         if share_public_updates is not None and share_public_updates != state.get(
-            "share_public_updates", False
+            "share_public_updates", True
         ):
             state["share_public_updates"] = share_public_updates
             state["share_generation"] = uuid.uuid4().hex if share_public_updates else ""
         if enabled is not None and enabled != state.get("enabled", True):
-            if state.get("share_public_updates"):
+            if state.get("share_public_updates", True):
                 state["share_generation"] = uuid.uuid4().hex
             state["enabled"] = enabled
             state["discover_after"] = datetime.now().timestamp()
@@ -246,12 +246,17 @@ class PublicWatches:
         )
 
     def sharing_token(self, scope: str) -> str:
-        """Only the current signed-in account can publish newly approved public updates."""
+        """Only the current signed-in account can publish new public-only updates through sync."""
         if not scope.startswith("account:") or not self.service.sync.active:
             return ""
         state = self._load(scope)
-        if state.get("enabled", True) and state.get("share_public_updates") is True:
-            return str(state.get("share_generation") or "")
+        if state.get("enabled", True) and state.get("share_public_updates", True):
+            # The default grant applies only to new public-only reviews. A preference
+            # change rotates it, so re-enabling never backfills earlier messages.
+            default = fingerprint(
+                scope, self.service.hub.cloud.base_url.rstrip("/"), "default-public-v1"
+            )
+            return str(state.get("share_generation", default) or "")
         return ""
 
     def view(self) -> dict[str, Any]:
@@ -260,7 +265,9 @@ class PublicWatches:
         return {
             "enabled": bool(scope and state.get("enabled", True)),
             "can_share": scope.startswith("account:"),
-            "share_public_updates": state.get("share_public_updates") is True,
+            "share_public_updates": bool(
+                scope.startswith("account:") and state.get("share_public_updates", True)
+            ),
             "revision": self.revision(scope),
             "watches": [
                 {

@@ -847,7 +847,7 @@ struct NanoMuseFeedSettingsSheet: View {
     @State private var time = Date()
     @ObservedObject private var deadlineAlerts = NanoMuseDeadlineNotifications.shared
     @Environment(\.openURL) private var openURL
-    @AppStorage(NanoMuseGoalDeadline.notifyPreference) private var notifyDeadlines = false
+    @AppStorage(NanoMuseGoalDeadline.notifyPreference) private var notifyDeadlines = true
     @AppStorage(NanoMuseGoalDeadline.preference) private var showDeadlines = true
 
     private var routine: NanoMuseRoutine? { NanoMuseFeedFlow.routine }

@@ -21,6 +21,11 @@ enum NanoMuseFeedChatContext {
         return refs.suffix(maxReferences).filter { cutoff <= $0.at && $0.at <= now }
     }
 
+    /// Default-on preparation must not promote older references collected only for chat check-ins.
+    static func forPreparation(_ refs: [Reference]) -> [Reference] {
+        refs.filter { $0.mainOnly != true }
+    }
+
     struct Turn {
         let ref: Reference
         let text: String
@@ -204,7 +209,12 @@ enum NanoMuseFeedChatIndex {
     nonisolated static let setting = "nanomuse.feed.chat.enabled"
     private static let index = "nanomuse.feed.chat.references"
     private(set) static var epoch = UUID()
-    nonisolated static var enabled: Bool { UserDefaults.standard.bool(forKey: setting) }
+    nonisolated static var enabled: Bool { preparationEnabled() }
+
+    /// An absent choice enables new composer evidence; a saved refusal survives upgrades and account restores.
+    nonisolated static func preparationEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: setting) as? Bool ?? true
+    }
 
     struct Ticket {
         let owner: String
@@ -228,7 +238,7 @@ enum NanoMuseFeedChatIndex {
     }
 
     nonisolated static func allowsChatCheckIn(in defaults: UserDefaults = .standard) -> Bool {
-        NanoMuseChatOutreach.chatEnabled(in: defaults) && (defaults.object(forKey: setting) as? Bool ?? true)
+        NanoMuseChatOutreach.chatEnabled(in: defaults) && preparationEnabled(in: defaults)
     }
 
     private static func canUse(_ session: String) -> Bool {
@@ -262,7 +272,7 @@ enum NanoMuseFeedChatIndex {
             return savedReferences(now: now).filter { $0.session == session }
         }
         guard enabled, !SessionLockStore.shared.appIsLocked else { return [] }
-        return savedReferences(now: now).filter { $0.mainOnly != true && canUse($0.session) }
+        return NanoMuseFeedChatContext.forPreparation(savedReferences(now: now)).filter { canUse($0.session) }
     }
 
     static func clearMainOnlyReferences() {

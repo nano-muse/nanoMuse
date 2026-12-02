@@ -19,10 +19,15 @@ final class NanoMuseDeadlineNotifications: ObservableObject {
 
     private var owner: String { NanoMuseAccountData.dirName(NanoMuseAccountData.shared.current) }
     private var enabled: Bool {
-        let prefs = UserDefaults.standard
-        return !switching && prefs.bool(forKey: NanoMuseGoalDeadline.notifyPreference)
-            && (prefs.object(forKey: NanoMuseGoalDeadline.preference) as? Bool ?? true)
-            && (prefs.object(forKey: "nanomuse.shell.enabled") as? Bool ?? true)
+        !switching && Self.preferencesEnabled()
+    }
+    nonisolated private static func preferencesEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        NanoMuseGoalDeadline.notificationsEnabled(in: defaults)
+            && (defaults.object(forKey: NanoMuseGoalDeadline.preference) as? Bool ?? true)
+            && (defaults.object(forKey: "nanomuse.shell.enabled") as? Bool ?? true)
+    }
+    nonisolated static func permitsNotification(authorization: UNAuthorizationStatus, in defaults: UserDefaults = .standard) -> Bool {
+        preferencesEnabled(in: defaults) && [.authorized, .provisional, .ephemeral].contains(authorization)
     }
     func start() {
         guard observers.isEmpty else { return }
@@ -64,7 +69,7 @@ final class NanoMuseDeadlineNotifications: ObservableObject {
         guard started == revision else { return }
         let blocked = settings.authorizationStatus == .denied
         if denied != blocked { denied = blocked }
-        guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else {
+        guard Self.permitsNotification(authorization: settings.authorizationStatus) else {
             center.removePendingNotificationRequests(withIdentifiers: [Self.identifier])
             return
         }

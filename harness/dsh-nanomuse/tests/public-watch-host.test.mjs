@@ -7,7 +7,7 @@ import Rooms from '../lib/rooms.js'
 function fixture(t) {
   const now = new Date(2026, 3, 10, 11).getTime()
   t.mock.method(Date, 'now', () => now)
-  const cloud = { feedOwner: 'local', syncMainSession: () => 'main', isClearedSession: () => false,
+  const cloud = { baseURL: 'https://relay.example', feedOwner: 'local', syncMainSession: () => 'main', isClearedSession: () => false,
     scheduleSessionAccess() { const owner = this.feedOwner; return () => owner === this.feedOwner },
     hasRemoteReplySince: () => false,
     prepareFeed: async () => '{"notify":false}' }
@@ -104,14 +104,16 @@ test('a late review cannot publish or consume evidence after a main-chat or perm
   assert.equal(box.messages.length, 0)
 })
 
-test('only opted-in, exclusively public findings can be shared through the current main conversation', async t => {
-  for (const mode of ['off', 'offline', 'private-goal', 'public']) {
+test('default sharing includes only new public findings on the current synced main conversation', async t => {
+  for (const mode of ['off', 'offline', 'private-goal', 'public', 'default']) {
     await t.test(mode, async t => {
       const { rooms, box, cloud, ledger, now } = fixture(t)
       cloud.feedOwner = 'account:tester'
       rooms.store.mailboxes[cloud.feedOwner] = box
-      ledger.share_public_updates = mode !== 'off'
-      ledger.share_generation = ledger.share_public_updates ? 'grant-1' : ''
+      if (mode !== 'default') {
+        ledger.share_public_updates = mode !== 'off'
+        ledger.share_generation = ledger.share_public_updates ? 'grant-1' : ''
+      }
       cloud.publicWatchSyncAvailable = sid => sid === 'main' && mode !== 'offline'
       cloud.publicWatchSyncActive = async sid => cloud.publicWatchSyncAvailable(sid)
       let ready = 0
@@ -129,17 +131,41 @@ test('only opted-in, exclusively public findings can be shared through the curre
       }
       await rooms.checkPublicWatches(now)
       const shared = rooms.publicWatchSyncLines('main')
-      assert.equal(shared.length, mode === 'public' ? 1 : 0)
+      assert.equal(shared.length, ['public', 'default'].includes(mode) ? 1 : 0)
       assert.equal(ready, shared.length)
       if (shared.length) {
         assert.equal(shared[0].role, 'assistant')
         assert.equal(shared[0].text, 'first paper changed its results\nhttps://example.org/first')
         assert.equal(shared[0].id, box.messages[0].id)
         assert.equal(rooms.publicWatchSyncLines('other').length, 0)
+        cloud.feedOwner = 'account:other'
+        assert.equal(shared[0].authorized(), false)
+        assert.equal(rooms.publicWatchSyncLines('main').length, 0)
+        cloud.feedOwner = 'account:tester'
+        if (mode === 'default') {
+          cloud.baseURL += '/'
+          assert.equal(shared[0].authorized(), true)
+          cloud.baseURL = 'https://other-relay.example'
+          assert.equal(shared[0].authorized(), false)
+          assert.equal(rooms.publicWatchSyncLines('main').length, 0)
+        }
         ledger.share_generation = 'grant-2'
         assert.equal(shared[0].authorized(), false)
         assert.equal(rooms.publicWatchSyncLines('main').length, 0)
       }
     })
+  }
+})
+
+
+test('public sharing defaults survive ledger restoration without widening the sync scope', async t => {
+  const { rooms, cloud, box } = fixture(t)
+  rooms.store.mailboxes['account:first'] = box
+  for (const choice of [undefined, false, true]) {
+    box.publicWatches = JSON.parse(JSON.stringify({ share_public_updates: choice }))
+    cloud.feedOwner = 'account:first'
+    assert.equal((await rooms.publicWatchSettings({ scope: rooms.checkInScope() })).share_public_updates, choice !== false)
+    cloud.feedOwner = 'local'
+    assert.equal((await rooms.publicWatchSettings({ scope: rooms.checkInScope() })).share_public_updates, false)
   }
 })

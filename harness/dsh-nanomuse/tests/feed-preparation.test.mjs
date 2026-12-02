@@ -51,6 +51,8 @@ async function fixture(t) {
   const rooms = host()
   Object.assign(rooms.store, { lang: 'en', goals: [structuredClone(goal)], memory: [structuredClone(memory)] })
   rooms.store.feed.routine.time = '00:00'
+  // These preparation tests keep the independent reading writer explicitly off.
+  rooms.store.feed.routine.reading = false
   return { rooms, cloud, setClock: at => { clock = at }, restart: async () => { const r = host(); r.store = await r.read(); return r } }
 }
 
@@ -205,12 +207,12 @@ test('a headcount in the cited record can be used, while the day of month cannot
   assert.match(rooms.store.feed.posts[0].body, /24 people/)
 })
 
-test('upgrading keeps old posts and explicit reading preferences, while untouched or paused routines stay quiet', async t => {
+test('upgrading enables unset reading preferences and preserves saved off choices and paused routines', async t => {
   const { rooms, restart } = await fixture(t)
   const legacyPost = { id: 'existing', title: 'A saved reading post', body: 'Related background.', at: 1, liked: true }
   rooms.store.feed.posts = [legacyPost]
-  for (const [on, instructions, expected] of [[true, 'Weekly history reading', 1], [true, '', 0], [false, 'Weekly history reading', 0]]) {
-    rooms.store.feed.routine = { on, time: '00:00', ensuredAt: 1 }
+  for (const [on, instructions, reading, expected] of [[true, 'Weekly history reading', undefined, 1], [true, '', undefined, 1], [true, '', false, 0], [true, '', true, 1], [false, 'Weekly history reading', undefined, 0]]) {
+    rooms.store.feed.routine = { on, time: '00:00', ensuredAt: 1, reading }
     rooms.store.feed.instructions = instructions
     await rooms.save()
     const next = await restart()

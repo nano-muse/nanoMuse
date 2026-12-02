@@ -29,7 +29,7 @@ import java.time.ZonedDateTime
 
 /** Deadlines are computed locally. Reading a card or receiving its optional notice never runs the goal. */
 object GoalFollowUps {
-    data class Settings(val cards: Boolean = true, val notify: Boolean = false)
+    data class Settings(val cards: Boolean = true, val notify: Boolean = true)
 
     private const val CARDS = "feed.deadline_cards"
     private const val NOTIFY = "feed.deadline_notify"
@@ -48,11 +48,14 @@ object GoalFollowUps {
 
     private fun prefs(context: Context) = context.getSharedPreferences("nanomuse", Context.MODE_PRIVATE)
 
+    internal fun savedSettings(context: Context): Settings = prefs(context).let {
+        Settings(it.getBoolean(CARDS, true), it.getBoolean(NOTIFY, true))
+    }
+
     @Synchronized fun start(context: Context) {
         val app = context.applicationContext
         active = true
-        val p = prefs(app)
-        state.value = Settings(p.getBoolean(CARDS, true), p.getBoolean(NOTIFY, false))
+        state.value = savedSettings(app)
         if (!observing) {
             observing = true
             CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
@@ -67,7 +70,7 @@ object GoalFollowUps {
     /** Called before moving one account's goals and preferences off the live paths. */
     @Synchronized fun leave(context: Context) {
         active = false
-        state.value = Settings(cards = false)
+        state.value = Settings(cards = false, notify = false)
         cancel(context)
     }
 

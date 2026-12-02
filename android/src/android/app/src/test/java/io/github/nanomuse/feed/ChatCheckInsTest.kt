@@ -20,7 +20,7 @@ class ChatCheckInsTest {
         ChatCommitments.Line("mine", id, !assistant, assistant, text, at.toInstant().toEpochMilli())
     private fun facts(vararg lines: ChatCommitments.Line) = ChatCommitments.facts(lines.toList(), today, "Chat", zone)
 
-    @Test fun localCheckInsDefaultOnIndependentlyOfModelAccessAndHonorSavedChoices() {
+    @Test fun chatPreparationAndLocalCheckInsDefaultOnButKeepIndependentSavedChoices() {
         val ctx = mock(Context::class.java)
         val prefs = mock(SharedPreferences::class.java)
         val edit = mock(SharedPreferences.Editor::class.java, RETURNS_SELF)
@@ -41,6 +41,8 @@ class ChatCheckInsTest {
             saved.remove(it.getArgument<String>(0)); edit
         }
         assertTrue(ChatCheckIns.enabled(ctx))
+        assertTrue(FeedChatEvidence.enabled(ctx))
+        FeedChatEvidence.enable(ctx, false)
         assertFalse(FeedChatEvidence.enabled(ctx))
         saved["feed.chat.rows"] = "synthetic local reference"
         FeedChatEvidence.setCheckIns(ctx, false)
