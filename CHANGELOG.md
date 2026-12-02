@@ -37,6 +37,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Blocked repeated Android Hands input and short navigation cycles before dispatch, and fed screenshot progress back to the screen model. Persistent repeats stopped instead of consuming the full task time limit. For #991.
+
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
 

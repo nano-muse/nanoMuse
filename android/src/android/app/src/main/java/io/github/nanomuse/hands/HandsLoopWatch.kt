@@ -3,80 +3,143 @@ package io.github.nanomuse.hands
 import kotlin.math.abs
 
 /**
- * Notices when the hands go round in circles: the same action, again, on a screen that did
- * not change since the last one. The prompt's rule 5 asks the model to change tack after two
- * tries; this is the floor under it, the same one the runtime has (docs/gui.md): a line in the
- * history at the third identical step, a stop at the sixth: one model call with a screenshot
- * per step is what a loop costs, for up to thirty minutes without it.
+ * Bounds repeated input on an unchanged screen and short navigation cycles. The third
+ * matching proposal is not dispatched; the model gets the visual evidence and can choose
+ * another action. Persisting with the blocked proposal ends the run at the sixth attempt.
  *
- * Pure Kotlin: fed the fingerprint of each screenshot ([print], a small grid of grey levels the
- * operator samples while it looks for a protected screen) and the action decided on it. Taps a
- * few pixels apart count as the same tap; a swipe or scroll the same way, text typed again, the
- * same key again likewise. Taking over, asking and finishing never count: they end or pause.
+ * Navigation cycles require the same screens and actions in the same order, with two full
+ * traversals before a warning. Clicking, typing or opening an app breaks that sequence, so
+ * ordinary visits to a menu between different tasks are not treated as a navigation loop.
  */
 class HandsLoopWatch(private val noteAt: Int = NOTE_AT, private val stopAt: Int = STOP_AT) {
     enum class Verdict { FINE, NOTE, STOP }
 
+    private data class Frame(val print: IntArray, val action: HandsAction)
     private var lastPrint: IntArray? = null
     private var lastAction: HandsAction? = null
+    private val navigation = ArrayDeque<Frame>()
+    private var blocked: Frame? = null
+    private var blockedAttempts = 0
+    var cycleLength: Int = 0
+        private set
 
-    /** Steps in a row, this one included, with the same action on an unchanged screen. */
+    /** Matching proposals, including those refused before dispatch. */
     var streak: Int = 0
         private set
 
-    /** [print] is the screen the model saw when it chose [action]; returns what to do about it. */
+    /** Observation of the next screenshot, independent of a gesture dispatch acknowledgement. */
+    fun observation(print: IntArray): String? = when {
+        lastPrint?.let { sameScreen(it, print) } == true ->
+            "Visual check: the sampled screen looks unchanged from the previous step. " +
+                "A gesture acknowledgement does not confirm navigation. Check the current screenshot."
+        navigation.any { sameScreen(it.print, print) } ->
+            "Visual check: this screen resembles one visited earlier in this navigation. " +
+                "Check the current screenshot instead of assuming the page advanced."
+        else -> null
+    }
+
+    /** [print] is the screen the model saw; NOTE and STOP must not dispatch [action]. */
     fun step(print: IntArray, action: HandsAction): Verdict {
         val previous = lastAction
         val repeats = previous != null && sameAction(previous, action) &&
             lastPrint?.let { sameScreen(it, print) } == true
         streak = if (repeats) streak + 1 else 1
-        lastPrint = print
+        lastPrint = print.copyOf()
         lastAction = action
-        return when {
-            !counts(action) -> { streak = 0; Verdict.FINE }
-            streak >= stopAt -> Verdict.STOP
-            streak >= noteAt -> Verdict.NOTE
-            else -> Verdict.FINE
+        if (!counts(action)) {
+            navigation.clear()
+            blocked = null
+            cycleLength = 0
+            streak = 0
+            return Verdict.FINE
         }
+
+        blocked?.let { held ->
+            if (sameScreen(held.print, print) && sameAction(held.action, action)) {
+                streak = ++blockedAttempts
+                return if (streak >= stopAt) Verdict.STOP else Verdict.NOTE
+            }
+            // Waiting does not authorize a previously blocked input on the same screen.
+            if (action is HandsAction.Wait && sameScreen(held.print, print)) {
+                return when {
+                    streak >= stopAt -> Verdict.STOP
+                    streak >= noteAt -> Verdict.NOTE
+                    else -> Verdict.FINE
+                }
+            }
+            blocked = null
+            cycleLength = 0
+            navigation.clear()
+        }
+
+        if (navigationAction(action)) {
+            navigation.addLast(Frame(print.copyOf(), action))
+            while (navigation.size > MAX_CYCLE * 2 + 1) navigation.removeFirst()
+            val frames = navigation.toList()
+            cycleLength = (2..MAX_CYCLE).firstOrNull { period ->
+                val start = frames.size - (period * 2 + 1)
+                start >= 0 && (0..period).all { offset ->
+                    val first = frames[start + offset]
+                    val next = frames[start + offset + period]
+                    sameAction(first.action, next.action) && sameScreen(first.print, next.print)
+                }
+            } ?: 0
+        } else {
+            navigation.clear()
+        }
+        if (cycleLength > 0) streak = maxOf(streak, noteAt)
+        if (streak >= noteAt) {
+            blocked = Frame(print.copyOf(), action)
+            blockedAttempts = streak
+            return if (streak >= stopAt) Verdict.STOP else Verdict.NOTE
+        }
+        return Verdict.FINE
     }
 
+    fun noteReason(): String = if (cycleLength > 0) {
+        "Action not sent: the same $cycleLength-step navigation cycle and sampled screens have repeated twice. " +
+            "Repeating this action would revisit it again. Choose a different route or element, " +
+            "ask the user, or finish with goal_status infeasible and explain what is missing."
+    } else NOTE
+
+    fun stopMessage(action: HandsAction): String = if (cycleLength > 0) {
+        "the hands stopped: repeated proposals kept returning to the same $cycleLength-step " +
+            "navigation cycle after input was blocked (${action.describe()})"
+    } else stopReason(action)
+
     companion object {
-        /** The third identical step gets a line in the history. */
         const val NOTE_AT = 3
-
-        /** The sixth stops the run. */
         const val STOP_AT = 6
-
-        /** Grid units (of 1000) within which two taps are the same tap: about 3 % of the screen. */
+        private const val MAX_CYCLE = 4
         const val SAME_TAP = 30
-
-        /** A cell counts as changed when its grey level moved by more than this (of 255). */
         const val CELL_DELTA = 24
-
-        /** The screen counts as unchanged while at most this share of its cells changed (the clock, a cursor). */
         const val CHANGED_SHARE = 0.03
 
-        /** What the model says to the next turn at the third identical step. */
         const val NOTE =
-            "You have done the same thing three times and the screen has not changed. Do not repeat it: " +
-                "try another element, scroll, go back, or finish with goal_status infeasible and say what you found."
+            "Action not sent: two matching attempts left the sampled screen unchanged. " +
+                "Do not repeat this input. Try another element or route, ask the user, or finish " +
+                "with goal_status infeasible and say what you found."
 
-        /** The reason the run ends with at the sixth. */
         fun stopReason(action: HandsAction): String =
-            "the hands stopped: ${STOP_AT} steps in a row did the same thing (${action.describe()}) and the screen did not change"
+            "the hands stopped: repeated proposals on an unchanged screen reached the limit " +
+                "($STOP_AT attempts, ${action.describe()}); repeated input was not sent"
 
-        /** Whether a step of [action] can be part of a loop at all. */
         fun counts(action: HandsAction): Boolean = when (action) {
             is HandsAction.TakeOver, is HandsAction.AskUser, is HandsAction.Status -> false
             else -> true
         }
 
-        /** The same action, as a person would judge it: the same tap give or take a few pixels, the same swipe, the same text. */
+        private fun navigationAction(action: HandsAction): Boolean = when (action) {
+            is HandsAction.Swipe, is HandsAction.Scroll, HandsAction.Back, HandsAction.Home -> true
+            else -> false
+        }
+
         fun sameAction(a: HandsAction, b: HandsAction): Boolean = when (a) {
             is HandsAction.Click -> b is HandsAction.Click && near(a.at, b.at)
             is HandsAction.DoubleTap -> b is HandsAction.DoubleTap && near(a.at, b.at)
             is HandsAction.LongPress -> b is HandsAction.LongPress && near(a.at, b.at)
-            is HandsAction.Swipe -> b is HandsAction.Swipe && near(a.from, b.from) && near(a.to, b.to)
+            is HandsAction.Swipe -> b is HandsAction.Swipe &&
+                ((near(a.from, b.from) && near(a.to, b.to)) || sameSweep(a, b))
             is HandsAction.Scroll -> b is HandsAction.Scroll && a.direction == b.direction
             is HandsAction.InputText -> b is HandsAction.InputText && a.text == b.text
             is HandsAction.OpenApp -> b is HandsAction.OpenApp && a.appName.equals(b.appName, ignoreCase = true)
@@ -85,10 +148,28 @@ class HandsLoopWatch(private val noteAt: Int = NOTE_AT, private val stopAt: Int 
             is HandsAction.TakeOver, is HandsAction.AskUser, is HandsAction.Status -> false
         }
 
+        /** Long, axis-aligned sweeps in the same lane remain the same navigation intent. */
+        private fun sameSweep(a: HandsAction.Swipe, b: HandsAction.Swipe): Boolean {
+            val ax = a.to.gx - a.from.gx
+            val ay = a.to.gy - a.from.gy
+            val bx = b.to.gx - b.from.gx
+            val by = b.to.gy - b.from.gy
+            val horizontal = abs(ax) >= 200 && abs(bx) >= 200 &&
+                abs(ay) <= SAME_TAP && abs(by) <= SAME_TAP && ax.toLong() * bx > 0 &&
+                abs(a.from.gy - b.from.gy) <= SAME_TAP &&
+                maxOf(minOf(a.from.gx, a.to.gx), minOf(b.from.gx, b.to.gx)) <
+                minOf(maxOf(a.from.gx, a.to.gx), maxOf(b.from.gx, b.to.gx))
+            val vertical = abs(ay) >= 200 && abs(by) >= 200 &&
+                abs(ax) <= SAME_TAP && abs(bx) <= SAME_TAP && ay.toLong() * by > 0 &&
+                abs(a.from.gx - b.from.gx) <= SAME_TAP &&
+                maxOf(minOf(a.from.gy, a.to.gy), minOf(b.from.gy, b.to.gy)) <
+                minOf(maxOf(a.from.gy, a.to.gy), maxOf(b.from.gy, b.to.gy))
+            return horizontal || vertical
+        }
+
         private fun near(a: HandsAction.Point, b: HandsAction.Point): Boolean =
             abs(a.gx - b.gx) <= SAME_TAP && abs(a.gy - b.gy) <= SAME_TAP
 
-        /** Two fingerprints of the same shape whose cells mostly agree. Different shapes (a rotation) are a change. */
         fun sameScreen(a: IntArray, b: IntArray): Boolean {
             if (a.size != b.size || a.isEmpty()) return false
             var changed = 0
