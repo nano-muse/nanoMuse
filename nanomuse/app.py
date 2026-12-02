@@ -23,6 +23,7 @@ from nanomuse.goals import Goal, GoalStore
 from nanomuse.goals.evaluation import Contract, Evidence
 from nanomuse.goals.shadow import (
     ShadowGoalObserver,
+    is_host_alive,
     register_live_host,
     unregister_live_host,
 )
@@ -636,6 +637,7 @@ class NanoMuseApp:
         shadow_active = False
         contract: Contract | None = None
         if self.shadow_goals.enabled:
+            self.shadow_goals.recover_stale_runs(is_host_alive=is_host_alive)
             register_live_host(host_id)
             contract = self.resolve_goal_contract(goal)
             rec = self.shadow_goals.begin_run(

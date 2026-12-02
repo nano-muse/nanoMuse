@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -197,11 +198,12 @@ def test_service_stop_thread_vs_shutdown_and_restart_replay(settings: Settings) 
     assert runs[0].state == "interrupted"
     assert runs[0].stop_reason == "user_stop"
     ledger.close()
-    # Queued unstarted delivery discarded by stop_thread() must stay cancelled and not replay on restart.
+    # Observation preserves the existing outbox policy: an unstarted delivery is pending.
     from nanomuse.server.outbox import DeliveryOutbox
 
     outbox = DeliveryOutbox(settings.data_dir / "scheduled-deliveries.db")
-    assert outbox.pending() == []
+    pending = outbox.pending()
+    assert len(pending) == 1 and pending[0].kind == "goal"
     outbox.close()
 
     # 2. Service shutdown preserves delivery pending -> restart replays with attempt=2;
@@ -446,13 +448,12 @@ async def test_cli_interrupt_and_service_storage_failure_isolation(settings: Set
     )
 
 
-def test_stop_thread_preserves_recurring_deliveries_and_handles_sqlite_error(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("enabled", [False, True])
+def test_stop_thread_leaves_unstarted_deliveries_and_source_stores_unchanged(
+    settings: Settings, enabled: bool
 ) -> None:
-    import sqlite3
-
     settings.server.token = "secret-token"
-    settings.agent.goal_shadow_eval = True
+    settings.agent.goal_shadow_eval = enabled
 
     class BlockingLLM(MockLLM):
         def __init__(self) -> None:
@@ -467,10 +468,11 @@ def test_stop_thread_preserves_recurring_deliveries_and_handles_sqlite_error(
     blocking = BlockingLLM()
     service = MuseService(settings, llm=blocking)
     active_goal = service.app.goals.create("Busy Goal", steps=["S1"])
+    reminder = service.app.reminders.create("Call tomorrow", at="2099-01-01T10:00:00+00:00")
     checkin_goal = service.app.goals.create("Recurring Check-in", check_in="daily 08:00")
-    past = "2020-01-01T08:00:00+00:00"
+    checkin_at = "2099-01-01T08:00:00+00:00"
     service.app.goals._conn.execute(
-        "UPDATE goals SET next_check_in=? WHERE id=?", (past, checkin_goal.id)
+        "UPDATE goals SET next_check_in=? WHERE id=?", (checkin_at, checkin_goal.id)
     )
     service.app.goals._conn.commit()
 
@@ -482,40 +484,109 @@ def test_stop_thread_preserves_recurring_deliveries_and_handles_sqlite_error(
         # Queue a second goal delivery AND a recurring goal_check behind the running turn.
         assert client.post(f"/api/goals/{active_goal.id}/advance").status_code == 200
         service.check_in(checkin_goal.id)
+        service._claim_delivery(
+            f"reminder:{reminder.id}:{reminder.next_at}",
+            kind="reminder",
+            source_id=reminder.id,
+            occurrence=reminder.next_at,
+            thread="main",
+            text=reminder.text,
+            label=reminder.text,
+        )
         assert client.post("/api/threads/main/stop").status_code == 200
         _wait_idle(service)
 
         updated_checkin = service.app.goals.get(checkin_goal.id)
         assert updated_checkin is not None
-        assert updated_checkin.next_check_in and updated_checkin.next_check_in != past
+        assert updated_checkin.next_check_in == checkin_at
+        updated_reminder = service.app.reminders.get(reminder.id)
+        assert updated_reminder is not None
+        assert updated_reminder.status == "active" and updated_reminder.fired == 0
+        assert {d.kind for d in service.deliveries.pending()} == {"goal", "goal_check", "reminder"}
 
-    # Even if SQLite raises while draining inbox during stop_thread, active worker still stops.
-    blocking2 = BlockingLLM()
-    svc2 = MuseService(
-        Settings(data_dir=settings.data_dir / "stop_sql_err", server=settings.server), llm=blocking2
-    )
-    g2 = svc2.app.goals.create("SQL Error Goal", steps=["S1"])
-    app2 = create_app(svc2.settings, svc2)
-    with TestClient(app2) as client2:
-        client2.headers["Authorization"] = "Bearer secret-token"
-        assert client2.post(f"/api/goals/{g2.id}/advance").status_code == 200
-        _wait_for(lambda: blocking2.entered.is_set())
-        assert client2.post(f"/api/goals/{g2.id}/advance").status_code == 200
-        monkeypatch.setattr(
-            svc2.deliveries,
-            "get",
-            lambda _did: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")),
-        )
-        assert client2.post("/api/threads/main/stop").json() == {"ok": True}
-        _wait_idle(svc2)
+    assert settings.goal_shadow_db.exists() is enabled
 
 
+@pytest.mark.parametrize("source", ["cli_run", "cli_daemon"])
+async def test_cli_recovery_preserves_live_owners_and_closes_dead_processes(
+    settings: Settings, source: str
+) -> None:
+    settings.agent.goal_shadow_eval = True
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class BlockingLLM(MockLLM):
+        async def ask(self, messages: Any, tools: Any = None, **kwargs: Any) -> LLMResponse:
+            entered.set()
+            await release.wait()
+            return LLMResponse(content="Owner finished.")
+
+    child_code = """
+import os, sys
+from nanomuse.goals.shadow import GoalShadowLedger
+ledger = GoalShadowLedger(sys.argv[1])
+ledger.begin_run(sys.argv[3], goal_id=sys.argv[2], source='cli_run',
+                 host_id=f'cli:{os.getpid()}:child')
+print('ready', flush=True)
+sys.stdin.read(1)
+os._exit(0)
+"""
+    children: list[asyncio.subprocess.Process] = []
+    async with (
+        NanoMuseApp(settings, HeadlessUI(), llm=BlockingLLM([])) as owner,
+        NanoMuseApp(settings, HeadlessUI(), llm=MockLLM([LLMResponse(content="New run.")])) as app,
+    ):
+        goal = app.goals.create("Process recovery", steps=["Review"])
+        active_run = asyncio.create_task(owner.advance_goal(goal.id))
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            for run_id in ("live-child", "dead-child"):
+                child = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "-c",
+                    child_code,
+                    str(settings.goal_shadow_db),
+                    goal.id,
+                    run_id,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                )
+                children.append(child)
+                assert child.stdout is not None
+                assert (await asyncio.wait_for(child.stdout.readline(), 10)).strip() == b"ready"
+            dead = children[-1]
+            assert dead.stdin is not None
+            dead.stdin.close()
+            assert await asyncio.wait_for(dead.wait(), 10) == 0
+
+            await app.advance_goal(goal.id, source=source)
+            ledger = GoalShadowLedger(settings.goal_shadow_db)
+            try:
+                rows = ledger.list_runs(goal.id)
+                assert len(rows) == 4
+                assert rows[0].state == "started"  # Another app in this process is running.
+                assert rows[1].run_id == "live-child" and rows[1].state == "started"
+                assert rows[2].run_id == "dead-child" and rows[2].state == "interrupted"
+                assert rows[2].stop_reason == "stale_host"
+                assert rows[3].source == source and rows[3].state == "completed"
+                assert ledger.list_conflicts() == []
+            finally:
+                ledger.close()
+        finally:
+            release.set()
+            await asyncio.wait_for(active_run, 5)
+            for child in children:
+                if child.returncode is None:
+                    child.terminate()
+                await asyncio.wait_for(child.wait(), 10)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
 async def test_app_cancel_during_recall_and_mid_tool_keeps_reusable(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, enabled: bool
 ) -> None:
     from nanomuse.schema import AgentState
 
-    settings.agent.goal_shadow_eval = True
+    settings.agent.goal_shadow_eval = enabled
 
     async with NanoMuseApp(settings, HeadlessUI(), llm=MockLLM([])) as muse:
         goal = muse.goals.create("Cancel phases", steps=["S1"])
@@ -555,6 +626,8 @@ async def test_app_cancel_during_recall_and_mid_tool_keeps_reusable(
         muse.llm = MockLLM([LLMResponse(content="Reusable after both cancels.")])
         muse.agent.llm = muse.llm
         assert await muse.run("hi") == "Reusable after both cancels."
+
+    assert settings.goal_shadow_db.exists() is enabled
 
 
 def test_cross_instance_active_delivery_not_replayed(settings: Settings) -> None:

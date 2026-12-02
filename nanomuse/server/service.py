@@ -1113,15 +1113,6 @@ class MuseService:
             dropped = thread.inbox.get_nowait()
             if isinstance(dropped, Incoming) and dropped.delivery:
                 self._release_active_delivery(dropped.delivery)
-                try:
-                    delivery = self.deliveries.get(dropped.delivery)
-                    if delivery is not None:
-                        if delivery.kind == "goal":
-                            self.deliveries.cancel_goal(delivery.id)
-                        else:
-                            self._complete_delivery(delivery.id)
-                except sqlite3.Error as exc:
-                    logger.warning("stop_thread delivery cleanup failed: {}", exc)
         return True
 
     def _settle_stopped(self, thread: Thread) -> None:

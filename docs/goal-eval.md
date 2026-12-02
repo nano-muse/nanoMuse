@@ -72,10 +72,16 @@ as 因无权限被拒 goes to review.
 `data_dir/goal-shadow.db` (`Settings.goal_shadow_db`), controlled by `agent.goal_shadow_eval`
 (`False` by default). The service goal worker, `nanomuse goals run` and `nanomuse daemon`
 assign each `run_id` and `attempt` across `begin_run` and `finish_run`, while service startup
-runs `recover_stale_runs` to close dead service attempts before outbox replay (pure CLI runs do
-not auto-recover crashed CLI rows yet). Normal chat and `goal_check` check-ins are excluded,
+runs `recover_stale_runs` to close dead service attempts before outbox replay. CLI goal runs
+also recover dead owners before recording a new attempt, while preserving active CLI and
+service instances. Normal chat and `goal_check` check-ins are excluded,
 the observer keeps `GoalStore` read-only (while normal goal execution still updates steps),
 conflicts preserve the first committed outcome, storage errors are isolated as `observation_loss`,
 runs without an attached contract record `contract_missing` and `unknown`, and runs with a
 contract but no evidence collector record `unknown` and `collect_evidence` (escalating via
 `verification_budget_exhausted` on the third consecutive `unknown` run).
+
+The observer does not settle queued work or change delivery replay. Stopping a chat leaves
+unstarted durable deliveries pending, as before; the existing recovery path can replay them
+after a restart. Cancellation during memory recall or a tool call resets the agent and pairs
+unfinished tool calls with cancellation results so later turns can continue.
