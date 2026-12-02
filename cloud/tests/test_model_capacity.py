@@ -88,3 +88,21 @@ async def test_discovery_and_vision_probe_preserve_capacity():
     catalog._apply()
     probed = next(e for e in catalog.entries if e.id == known.id)
     assert dataclasses.replace(probed, vision=known.vision, verified=known.verified) == known
+
+
+@pytest.mark.parametrize("limit", [None, 4096])
+@pytest.mark.parametrize("budget", [None, True, 0, -1, 1.5, "8192", 1024, 8192])
+async def test_chat_caps_only_known_capacity_and_never_increases_or_repairs_a_budget(limit, budget):
+    model = ModelSpec("test-chat", "Test", "test-chat", max_output_tokens=limit)
+    _, client, sender, upstream, _ = make_stack(models=(model,), catalog_enabled=False)
+    async with client:
+        signed = await sign_up(client, sender)
+        headers = {"Authorization": f"Bearer {signed['api_key']}"}
+        result = await client.post(
+            "/v1/chat/completions",
+            headers=headers,
+            json={"model": model.id, "messages": [{"role": "user", "content": "hello"}], "max_tokens": budget},
+        )
+        assert result.status_code == 200
+        sent = next(body for kind, _, body in upstream.state.requests if kind == "chat")
+        assert sent["max_tokens"] == (4096 if limit == 4096 and budget == 8192 else budget)

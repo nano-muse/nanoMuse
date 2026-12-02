@@ -89,6 +89,8 @@ export function providerFailureText(t: Translate, code: string | undefined, mess
       return t('rfGenQuota')
     case 'too_large':
       return t('rfGenTooLarge')
+    case 'output_limit':
+      return t('rfGenOutputLimit')
     case 'content_rejected':
       return t('rfGenContentRejected')
     case 'busy':
@@ -198,7 +200,8 @@ export function makeTurnError(t: Translate, deps: RefusalDeps) {
         button(t('rfRetry'), retry, false, h(IconRefresh, { size: 14 })),
         signedIn && sessionId ? h('button', { type: 'button', className: 'nm-pill nm-pill-sm nm-pill-ghost', 'data-testid': 'nm-rf-cloud-once', disabled: busy, onClick: retryOnCloud }, t('rfUseCloudOnce')) : null,
         generic === 'too_large' || generic === 'content_rejected' ? button(t('rfNewChat'), () => deps.newChat()) : null,
-        generic === 'auth' || generic === 'quota' ? button(t('rfSettings'), openSettings) : null))
+        generic === 'auth' || generic === 'quota' ? button(t('rfSettings'), openSettings) : null,
+        generic === 'output_limit' ? button(t('rfModels'), () => { settingsBus.openSection?.(MODELS_SECTION) }) : null))
   }
 }
 

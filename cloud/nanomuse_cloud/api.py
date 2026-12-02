@@ -410,6 +410,21 @@ def qianfan_chat_options(body: dict, model: str) -> None:
         body["enable_thinking"] = enabled
 
 
+def limit_chat_output(body: dict, spec: ModelSpec) -> None:
+    """Keep client budgets within the final route's known output capacity.
+
+    Routing may select a smaller model than the one whose limits the client cached.
+    Preserve omitted or smaller budgets and leave invalid values for upstream validation.
+    """
+    limit = spec.max_output_tokens
+    if limit is None:
+        return
+    for key in ("max_tokens", "max_completion_tokens"):
+        value = body.get(key)
+        if type(value) is int and value > limit:
+            body[key] = limit
+
+
 def upstream_body(raw: bytes | str) -> dict | None:
     """The object a provider's error body is about: the body itself when it is one, the
     first object of a list when the provider wraps it in one (Gemini's OpenAI-compatible
@@ -1469,6 +1484,7 @@ def create_app(
         apply_chat_defaults(body, settings.chat_defaults)
         if settings.qianfan_enabled:
             qianfan_chat_options(body, spec.id)
+        limit_chat_output(body, spec)
         if stream:
             opts = body.get("stream_options") if isinstance(body.get("stream_options"), dict) else {}
             opts["include_usage"] = True

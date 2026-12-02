@@ -6,6 +6,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Limited chat output budgets to the model actually serving the request, so screen operation no longer inherited a larger chat model allowance and failed after its first screenshot.
+
 - Attached reconnecting Hub sockets before closing the replaced connection so single-device and concurrent reconnects stay tracked online for presence, call replies and sign-out disconnects, and committed account deletion or disabling before dropping active Hub sockets.
 - Cleaned up interrupted Hub reconnects and ignored late calls and results from stopped or replaced sockets without disrupting the current connection.
 - Added separate concurrency limits for hosted chat and screen operation so a full chat queue can leave screen-operation slots available.
@@ -32,6 +34,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### Web
 
 ### Desktop
+
+- Kept Linux screen-operation queues moving when the screen glow resized or closed during input preparation, and explained provider output-limit failures in the chat error card.
 
 - Enabled daily reading and public-update sharing by default while preserving saved off choices. Sharing still required account conversation sync and applied only to new updates based on public sources.
 - Recovered Windows sandbox commands when the inherited temporary directory rejected Low integrity labels, using a checked app-specific directory without changing Windows settings or sandbox restrictions. For #981.

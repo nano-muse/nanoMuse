@@ -57,6 +57,53 @@ export const REARM_DELAYS_MS: readonly number[] = [0, 150, 600];
 /** How long the operator waits after a show before it moves the pointer with the glow up (the second re-arm). */
 export const GLOW_SETTLE_MS = 150;
 
+/** Keep existing actions waiting for the latest input-shape repair, including after a rearm. */
+export class GlowClickThrough {
+  private timers: NodeJS.Timeout[] = [];
+  private immediate: NodeJS.Immediate | undefined;
+  private pending: { promise: Promise<void>; resolve: () => void } | undefined;
+
+  arm(apply: () => void): Promise<void> {
+    this.clearTimers();
+    // A bounds event can arrive while an action awaits the previous repair. Replacing
+    // its promise would strand that action and every action queued behind it.
+    if (!this.pending) {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => { resolve = done; });
+      this.pending = { promise, resolve };
+    }
+    const promise = this.pending.promise;
+    this.immediate = setImmediate(apply);
+    for (const delay of REARM_DELAYS_MS) {
+      if (delay <= 0) continue;
+      this.timers.push(setTimeout(() => {
+        apply();
+        if (delay === GLOW_SETTLE_MS) this.settle();
+      }, delay));
+    }
+    return promise;
+  }
+
+  /** A closed glow cannot intercept input. Release waiters and all deferred repairs. */
+  cancel(): void {
+    this.clearTimers();
+    this.settle();
+  }
+
+  private clearTimers(): void {
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers = [];
+    if (this.immediate) clearImmediate(this.immediate);
+    this.immediate = undefined;
+  }
+
+  private settle(): void {
+    const pending = this.pending;
+    this.pending = undefined;
+    pending?.resolve();
+  }
+}
+
 /** How long after `hide()` the X server is sure to have unmapped the glow before the pointer moves. */
 export const GLOW_HIDE_MS = 40;
 

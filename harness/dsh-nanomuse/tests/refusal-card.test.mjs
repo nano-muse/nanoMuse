@@ -206,3 +206,18 @@ test('every key the card reads exists in both dictionaries', () => {
   assert.deepEqual(en.filter((k) => !zh.includes(k)), [])
   for (const key of ['awExhausted', 'awThreeWays', 'rfTooLarge', 'rfSignedOut', 'rfRetry', 'rfNewChat', 'huText', 'huSee']) assert.ok(en.includes(key), key)
 })
+
+test('a rejected output budget explains that the turn stopped and keeps its diagnostic', () => {
+  const message = 'parameter check failed, max_completion_tokens range is [1, 65536]'
+  const node = { kind: 'turn-error', data: { message, code: 'PI_AI_ERROR' } }
+  const en = render('en', node)
+  assert.match(en, /data-kind="provider-output_limit"/)
+  assert.match(en, /The provider rejected the output token limit, so this turn stopped/)
+  assert.match(en, /<pre>parameter check failed, max_completion_tokens range is \[1, 65536\]/)
+  assert.match(en, />Try again</)
+  assert.match(en, />Open Settings → Models</)
+  assert.doesNotMatch(en, /New chat|The model did not answer this time/)
+  const zh = render('zh', node)
+  assert.match(zh, /输出额度超出了服务商允许的范围，本轮已停止/)
+  assert.doesNotMatch(zh, />新聊天</)
+})
