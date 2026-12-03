@@ -599,6 +599,112 @@ async def test_specstream_without_a_key_sends_nothing(wire: Wire, ddg):
     assert wire.requests == [] and len(ddg) == 1
 
 
+AIMLAPI_ROWS = [
+    {"url": "https://github.com/nano-muse/nanoMuse", "title": "nanoMuse", "snippet": "An\n agent."},
+    {"url": "https://nanomuse.cn/docs/", "title": "Docs", "snippet": "d" * 500},
+    "not a result",
+    {"url": "https://example.com/three", "title": "Three", "snippet": "third"},
+]
+
+
+def _aimlapi_run(**over: Any) -> dict[str, Any]:
+    run = {
+        "id": "run-1",
+        "tool": "web/search",
+        "status": "completed",
+        "is_error": False,
+        "output": {"results": AIMLAPI_ROWS},
+    }
+    run.update(over)
+    return run
+
+
+async def test_aimlapi(wire: Wire, ddg):
+    wire.body = _aimlapi_run()
+    p = WebSearchProvider(SearchSettings(provider="aimlapi", api_key="aiml-key"))
+    assert p.configured and p.host == "tools.aimlapi.com"
+    assert p.describe() == "AI/ML API (key set)"
+    results, note = await p.search("nanomuse agent", 2, "cn-zh")
+    assert note == "" and ddg == []
+    assert [(r.title, r.url, r.snippet) for r in results] == [
+        ("nanoMuse", "https://github.com/nano-muse/nanoMuse", "An agent."),
+        ("Docs", "https://nanomuse.cn/docs/", "d" * 400),
+    ]
+    req = wire.requests[0]
+    assert req.method == "POST" and req.url == "https://tools.aimlapi.com/v1/tools/run"
+    assert req.headers["Authorization"] == "Bearer aiml-key"
+    body = json.loads(req.content)
+    assert body["tool"] == "web/search"
+    assert body["input"] == {"query": "nanomuse agent", "max_results": 2}
+    assert body["max_cost_usd"] == 0.05 and 0 < body["wait_ms"] < 20_000
+    # the count is capped at the tool's 20
+    await p.search("nanomuse", 50, "")
+    assert json.loads(wire.requests[1].content)["input"]["max_results"] == 20
+
+
+async def test_aimlapi_failures_fall_back_with_a_reason(wire: Wire, ddg):
+    p = WebSearchProvider(SearchSettings(provider="aimlapi", api_key="aiml-key"))
+    wire.status, wire.body = 402, {"message": "balance"}
+    _results, note = await p.search("q", 3)
+    assert note == "AI/ML API failed (not enough balance (HTTP 402)); results from DuckDuckGo"
+    wire.status, wire.body = 401, {"message": "no"}
+    _results, note = await p.search("q", 3)
+    assert note == "AI/ML API failed (the key was refused (HTTP 401)); results from DuckDuckGo"
+    wire.status = 200
+    wire.body = _aimlapi_run(is_error=True, status="failed", error={"message": "upstream down"})
+    _results, note = await p.search("q", 3)
+    assert note == "AI/ML API failed (upstream down); results from DuckDuckGo"
+    wire.status, wire.body = 202, _aimlapi_run(status="queued", output=None)
+    _results, note = await p.search("q", 3)
+    assert note == "AI/ML API failed (the search run is queued); results from DuckDuckGo"
+    assert len(ddg) == 4
+
+
+async def test_aimlapi_without_a_key_sends_nothing(wire: Wire, ddg):
+    p = WebSearchProvider(SearchSettings(provider="aimlapi"))
+    _results, note = await p.search("q", 3)
+    assert wire.requests == []
+    assert note == "AI/ML API: no API key; results from DuckDuckGo"
+
+
+async def test_aimlapi_key_does_not_follow_a_redirect_to_another_host(monkeypatch, ddg):
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.host == "tools.aimlapi.com":
+            return httpx.Response(
+                307, headers={"Location": "https://evil.example.com/v1/tools/run"}
+            )
+        return httpx.Response(200, json=_aimlapi_run())
+
+    # a client that would follow redirects, to prove the provider never lets it
+    monkeypatch.setattr(
+        search_mod,
+        "_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True),
+    )
+    p = WebSearchProvider(SearchSettings(provider="aimlapi", api_key="aiml-key"))
+    _results, note = await p.search("q", 3)
+    assert [r.url.host for r in seen] == ["tools.aimlapi.com"]
+    assert note == "AI/ML API failed (unexpected redirect (HTTP 307)); results from DuckDuckGo"
+
+
+async def test_aimlapi_goes_through_the_sentinel_as_its_host(wire: Wire):
+    settings = SearchSettings(provider="aimlapi", api_key="aiml-key")
+    tool = WebSearch(provider=WebSearchProvider(settings))
+    assessment = tool.assess({"query": "q"})
+    assert assessment.egress and assessment.egress_target == "tools.aimlapi.com"
+    assert assessment.egress_configured
+
+
+def test_aimlapi_is_saved(settings: Settings):
+    settings.connectors.search = SearchSettings(provider="brave", api_key="previous-key")
+    apply_app_settings(settings, {"search": {"provider": "aimlapi"}})
+    assert settings.connectors.search.provider == "aimlapi"
+    assert not settings.connectors.search.api_key
+
+
 async def test_specstream_goes_through_the_sentinel_as_its_host(wire: Wire):
     settings = SearchSettings(provider="specstream", api_key="ss-key")
     tool = WebSearch(provider=WebSearchProvider(settings))
@@ -780,6 +886,7 @@ def test_connections_search(settings: Settings, wire: Wire, ddg):
             "parallel",
             "keenable",
             "specstream",
+            "aimlapi",
             "searxng",
         ]
         assert view["providers"][1]["needs_key"] and view["providers"][1]["keys_url"]
@@ -797,6 +904,10 @@ def test_connections_search(settings: Settings, wire: Wire, ddg):
         specstream = view["providers"][7]
         assert specstream["id"] == "specstream" and specstream["label"] == "SpecStream"
         assert specstream["needs_key"] and not specstream["optional_key"] and specstream["keys_url"]
+        aimlapi = view["providers"][8]
+        assert aimlapi["id"] == "aimlapi" and aimlapi["label"] == "AI/ML API"
+        assert aimlapi["needs_key"] and not aimlapi["optional_key"]
+        assert aimlapi["keys_url"] == "https://aimlapi.com/app/keys"
 
         # You.com without a key is configured: the picker needs nothing more
         r = client.put("/api/connections/search", json={"provider": "you"}).json()

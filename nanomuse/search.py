@@ -2,7 +2,7 @@
 
 DuckDuckGo needs no key and is the default, but it is scraped, not served: it rate-limits
 and breaks now and then. When that matters, pick a provider with an API — Brave, Tavily or
-Serply or SpecStream with a key, You.com with or without one (keyless, 100 searches a day), Keenable
+Serply, SpecStream or AI/ML API with a key, You.com with or without one (keyless, 100 searches a day), Keenable
 with or without one (keyless, 1,000 searches an hour), Parallel's
 Search MCP with or without one, or a SearXNG instance you run yourself — in ``[connectors.search]`` or from *Connections →
 Web search*. Whatever is picked, a failed search falls back to DuckDuckGo once, with a
@@ -80,6 +80,14 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "host": "api.specstream.ai",
         "keys_url": "https://specstream.ai/workspace",
     },
+    # AI/ML API: the `web/search` tool of its Toolbox, run with the same key as its models (a
+    # Bearer token), billed per search to that account.
+    "aimlapi": {
+        "label": "AI/ML API",
+        "needs_key": True,
+        "host": "tools.aimlapi.com",
+        "keys_url": "https://aimlapi.com/app/keys",
+    },
     "searxng": {"label": "SearXNG", "needs_key": False, "host": ""},
 }
 TIMEOUT = 20.0
@@ -89,6 +97,9 @@ PARALLEL_MCP_URL = "https://search.parallel.ai/mcp"
 # Keenable's keyless endpoint wants the calling app's name; it goes on every Keenable request.
 KEENABLE_TITLE = "nanoMuse"
 MCP_PROTOCOL_VERSION = "2025-06-18"
+AIMLAPI_RUN_URL = "https://tools.aimlapi.com/v1/tools/run"
+# The most one search may cost; `web/search` quotes less than this for up to 20 results.
+AIMLAPI_MAX_COST_USD = 0.05
 
 
 def _client() -> httpx.AsyncClient:
@@ -249,6 +260,8 @@ class WebSearchProvider:
             return await self._keenable(query, max_results)
         if self.name == "specstream":
             return await self._specstream(query, max_results, region)
+        if self.name == "aimlapi":
+            return await self._aimlapi(query, max_results)
         if self.name == "searxng":
             return await self._searxng(query, max_results, region)
         return await self._ddg(query, max_results, region)
@@ -514,6 +527,60 @@ class WebSearchProvider:
                     title=r.get("title") or "",
                     url=r.get("url") or "",
                     snippet=" ".join((text or r.get("snippet") or "").split())[:400],
+                )
+            )
+            if len(results) >= max_results:
+                break
+        return results
+
+    async def _aimlapi(self, query: str, max_results: int) -> list[SearchResult]:
+        """AI/ML API: ``POST /v1/tools/run`` at ``tools.aimlapi.com`` with a Bearer key, running
+        the ``web/search`` tool and waiting for it. A run that is still queued when the wait ends,
+        or that failed, is an error, so DuckDuckGo answers instead. Redirects are not followed:
+        the key goes to this one host only."""
+        async with _client() as client:
+            resp = await client.post(
+                AIMLAPI_RUN_URL,
+                json={
+                    "tool": "web/search",
+                    "input": {"query": query, "max_results": max(1, min(max_results, 20))},
+                    "max_cost_usd": AIMLAPI_MAX_COST_USD,
+                    "wait_ms": int((TIMEOUT - 5) * 1000),
+                },
+                headers={
+                    "Accept": "application/json",
+                    "Authorization": f"Bearer {self.api_key()}",
+                    "Content-Type": "application/json",
+                },
+                follow_redirects=False,
+            )
+        if resp.status_code == 402:
+            raise SearchError("not enough balance (HTTP 402)")
+        if 300 <= resp.status_code < 400:
+            raise SearchError(f"unexpected redirect (HTTP {resp.status_code})")
+        _raise_for(resp)
+        run = resp.json()
+        if not isinstance(run, dict):
+            raise SearchError("the reply was not a tool run")
+        if run.get("is_error") or run.get("status") not in (None, "completed"):
+            error = run.get("error")
+            if not isinstance(error, dict):
+                error = {}
+            raise SearchError(
+                str(error.get("message") or f"the search run is {run.get('status') or 'failed'}")
+            )
+        output = run.get("output")
+        if not isinstance(output, dict):
+            output = {}
+        results = []
+        for r in output.get("results") or []:
+            if not isinstance(r, dict):
+                continue
+            results.append(
+                SearchResult(
+                    title=r.get("title") or "",
+                    url=r.get("url") or "",
+                    snippet=" ".join((r.get("snippet") or "").split())[:400],
                 )
             )
             if len(results) >= max_results:

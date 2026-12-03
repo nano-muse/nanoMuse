@@ -872,8 +872,8 @@ class Connections:
         return tool.provider if isinstance(tool, WebSearch) else None
 
     def set_search(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Who answers web searches: DuckDuckGo (nothing to set), Brave, Tavily or Serply
-        with a key, You.com, Parallel or Keenable with or without one, or a SearXNG instance
+        """Who answers web searches: DuckDuckGo (nothing to set), Brave, Tavily, Serply,
+        SpecStream or AI/ML API with a key, You.com, Parallel or Keenable with or without one, or a SearXNG instance
         by URL."""
         from nanomuse.search import PROVIDERS as SEARCH_PROVIDERS
 
