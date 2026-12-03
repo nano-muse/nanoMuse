@@ -662,3 +662,233 @@ def test_cross_instance_active_delivery_not_replayed(settings: Settings) -> None
 
         client1.post("/api/threads/main/stop")
         _wait_idle(svc1)
+
+
+def test_default_provider_and_collector_record_verified_and_contradicted_over_service(
+    settings: Settings,
+) -> None:
+    settings.agent.goal_shadow_eval = True
+    service, _ = _make_server(
+        settings,
+        [
+            LLMResponse(
+                tool_calls=[
+                    _tc("files", action="write", path="summary.txt", content="ok"),
+                ]
+            ),
+            LLMResponse(tool_calls=[_tc("terminate", status="success", summary="Wrote summary.")]),
+            LLMResponse(tool_calls=[_tc("terminate", status="success", summary="Done empty.")]),
+        ],
+    )
+    goal = service.app.goals.create("Summary deliverable", steps=["Write summary"])
+    contract = Contract(
+        goal_id=goal.id,
+        revision=1,
+        criteria=(
+            Criterion(
+                id="summary_size",
+                subject="workspace://summary.txt",
+                metric="size_bytes",
+                op="gte",
+                target=2,
+                unit="bytes",
+                collectors=("file.bytes.v1",),
+                tier=1,
+            ),
+        ),
+    )
+    service.app.goals.set_contract(goal.id, contract)
+
+    app = create_app(settings, service)
+    with TestClient(app) as client:
+        client.headers["Authorization"] = "Bearer secret-token"
+        assert client.post(f"/api/goals/{goal.id}/advance").status_code == 200
+        _wait_idle(service)
+
+        # Raise threshold above file size so tier-1 fails to contradicted under default wiring.
+        service.app.goals.set_contract(
+            goal.id,
+            Contract(
+                goal_id=goal.id,
+                revision=2,
+                criteria=(
+                    Criterion(
+                        id="summary_size",
+                        subject="workspace://summary.txt",
+                        metric="size_bytes",
+                        op="gte",
+                        target=100,
+                        unit="bytes",
+                        collectors=("file.bytes.v1",),
+                        tier=1,
+                    ),
+                ),
+            ),
+        )
+        assert client.post(f"/api/goals/{goal.id}/advance").status_code == 200
+        _wait_idle(service)
+
+    from nanomuse.goals import GoalStore
+
+    ledger = GoalShadowLedger(settings.goal_shadow_db)
+    runs = ledger.list_runs(goal.id)
+    ledger.close()
+    store = GoalStore(settings.goals_db)
+    persisted_goal = store.get(goal.id)
+    store.close()
+    assert [r.verdict for r in runs] == ["verified", "contradicted"]
+    assert runs[1].decision == "replan"
+    assert persisted_goal is not None
+    assert persisted_goal.status == "active"
+
+
+async def test_async_goal_evidence_collection_offloads_off_event_loop(settings: Settings) -> None:
+    import threading
+
+    settings.agent.goal_shadow_eval = True
+    loop_thread_id = threading.get_ident()
+    seen_threads: list[int] = []
+
+    def tracking_collector(goal: Any, contract: Any, run_id: str, attempt: int) -> list[Any]:
+        seen_threads.append(threading.get_ident())
+        return []
+
+    async with NanoMuseApp(
+        settings,
+        HeadlessUI(),
+        llm=MockLLM([LLMResponse(content="Done.")]),
+    ) as app:
+        app.goal_evidence_collector = tracking_collector
+        goal = app.goals.create("Offload CLI", steps=["S1"])
+        await app.advance_goal(goal.id, source="cli_run")
+
+    assert len(seen_threads) == 1
+    assert seen_threads[0] != loop_thread_id
+
+    seen_threads.clear()
+    srv_loop_threads: list[int] = []
+    settings.server.token = "secret-token"
+
+    class TrackingLLM(MockLLM):
+        async def ask(self, messages: Any, tools: Any = None, **kwargs: Any) -> LLMResponse:
+            srv_loop_threads.append(threading.get_ident())
+            return await super().ask(messages, tools=tools, **kwargs)
+
+    service, _ = _make_server(
+        settings,
+        [],
+    )
+    service.llm = TrackingLLM(
+        [LLMResponse(tool_calls=[_tc("terminate", status="success", summary="Service done.")])]
+    )
+    service.app.llm = service.llm
+    for th in service.threads.values():
+        th.agent.llm = service.llm
+    service.app.goal_evidence_collector = tracking_collector
+    srv_goal = service.app.goals.create("Offload service", steps=["S1"])
+    srv_app = create_app(settings, service)
+    with TestClient(srv_app) as client:
+        client.headers["Authorization"] = "Bearer secret-token"
+        assert client.post(f"/api/goals/{srv_goal.id}/advance").status_code == 200
+        _wait_idle(service)
+
+    assert len(srv_loop_threads) >= 1
+    assert len(seen_threads) == 1
+    assert seen_threads[0] != srv_loop_threads[0]
+
+
+@pytest.mark.parametrize("outcome_path", ["success", "failure"])
+@pytest.mark.parametrize("cancel_kind", ["user_stop", "shutdown"])
+def test_service_cancel_during_post_run_evidence_collection_preserves_settlement(
+    settings: Settings, outcome_path: str, cancel_kind: str
+) -> None:
+    import threading
+
+    settings.agent.goal_shadow_eval = True
+    settings.server.token = "secret-token"
+
+    class ScriptedLLM(MockLLM):
+        async def ask(self, messages: Any, tools: Any = None, **kwargs: Any) -> LLMResponse:
+            if outcome_path == "failure":
+                raise RuntimeError("boom")
+            return await super().ask(messages, tools=tools, **kwargs)
+
+    responses = (
+        [LLMResponse(tool_calls=[_tc("terminate", status="success", summary="Finished run.")])]
+        if outcome_path == "success"
+        else []
+    )
+    service, _ = _make_server(settings, [])
+    service.llm = ScriptedLLM(responses)
+    service.app.llm = service.llm
+    for th in service.threads.values():
+        th.agent.llm = service.llm
+
+    goal = service.app.goals.create("Post-run cancel", steps=["S1"])
+    contract = Contract(
+        goal_id=goal.id,
+        revision=1,
+        criteria=(
+            Criterion(
+                id="out",
+                subject="workspace://out.txt",
+                metric="size_bytes",
+                op="gte",
+                target=1,
+                unit="bytes",
+                collectors=("file.bytes.v1",),
+                tier=1,
+            ),
+        ),
+    )
+    service.app.goals.set_contract(goal.id, contract)
+
+    collect_entered = threading.Event()
+    srv_loop_holder: list[asyncio.AbstractEventLoop] = []
+
+    async def slow_collect(*_args: Any, **_kwargs: Any) -> list[Any]:
+        srv_loop_holder.append(asyncio.get_running_loop())
+        collect_entered.set()
+        await asyncio.Future()
+        return []
+
+    service.app.collect_goal_evidence_async = slow_collect  # type: ignore[method-assign]
+
+    srv_app = create_app(settings, service)
+    with TestClient(srv_app) as client:
+        client.headers["Authorization"] = "Bearer secret-token"
+        assert client.post(f"/api/goals/{goal.id}/advance").status_code == 200
+        assert collect_entered.wait(timeout=5)
+        main_thread = service.threads["main"]
+        worker_task = main_thread.worker
+        assert worker_task is not None
+        if cancel_kind == "user_stop":
+            assert client.post("/api/threads/main/stop").status_code == 200
+        else:
+            srv_loop_holder[0].call_soon_threadsafe(worker_task.cancel)
+        _wait_idle(service)
+        assert service.deliveries.pending() == []
+
+    main_thread = service.threads["main"]
+    assert main_thread.stopping is False
+    assert main_thread.agent.state.value == ("finished" if outcome_path == "success" else "idle")
+    assert not any(
+        "Stopped by the user before this ran." in str(m.content) for m in main_thread.agent.messages
+    )
+
+    events = list(main_thread.timeline.events)
+    if outcome_path == "success":
+        assert not any(
+            ev.get("type") == "notice" and "Stopped" in ev.get("text", "") for ev in events
+        )
+    else:
+        assert any(ev.get("type") == "notice" and ev.get("level") == "error" for ev in events)
+
+    ledger = GoalShadowLedger(settings.goal_shadow_db)
+    runs = ledger.list_runs(goal.id)
+    conflicts = ledger.list_conflicts()
+    ledger.close()
+    assert len(runs) == 1
+    assert runs[0].state == ("completed" if outcome_path == "success" else "failed")
+    assert runs[0].verdict == "unknown"
+    assert conflicts == []

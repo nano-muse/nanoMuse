@@ -20,6 +20,7 @@ from nanomuse.computer.link import ComputerLink
 from nanomuse.config import CHATGPT_PROVIDER, PROTOCOLS, LLMSettings, ReviewSettings, Settings
 from nanomuse.contacts import ContactBook
 from nanomuse.goals import Goal, GoalStore
+from nanomuse.goals.contracts import collect_workspace_evidence
 from nanomuse.goals.evaluation import Contract, Evidence
 from nanomuse.goals.shadow import (
     ShadowGoalObserver,
@@ -98,10 +99,18 @@ class NanoMuseApp:
         self.shadow_goals = ShadowGoalObserver(
             settings.goal_shadow_db, enabled=settings.agent.goal_shadow_eval
         )
-        self.goal_contract_provider: Callable[[Goal], Contract | None] | None = None
+        self.goal_contract_provider: Callable[[Goal], Contract | None] | None = lambda goal: (
+            self.goals.get_contract(goal.id)
+        )
         self.goal_evidence_collector: (
             Callable[[Goal, Contract | None, str, int], Sequence[Evidence]] | None
-        ) = None
+        ) = lambda goal, contract, run_id, attempt: collect_workspace_evidence(
+            goal,
+            contract,
+            run_id,
+            attempt,
+            workspace=self.settings.agent.workspace,
+        )
         self.reminders = ReminderStore(settings.reminders_db)
         self.triggers = TriggerStore(settings.triggers_db)
         self.calendar = CalendarFeeds(
@@ -605,7 +614,10 @@ class NanoMuseApp:
         if self.goal_contract_provider is None:
             return None
         try:
-            return self.goal_contract_provider(goal)
+            contract = self.goal_contract_provider(goal)
+            if contract is not None and contract.goal_id != goal.id:
+                raise ValueError(f"contract goal_id {contract.goal_id!r} != {goal.id!r}")
+            return contract
         except Exception as exc:  # noqa: BLE001 - shadow contract failure must stay isolated
             logger.warning("goal contract provider failed for {}: {}", goal.id, exc)
             return None
@@ -620,6 +632,14 @@ class NanoMuseApp:
         except Exception as exc:  # noqa: BLE001 - shadow evidence failure must stay isolated
             logger.warning("goal evidence collector failed for {}: {}", goal.id, exc)
             return []
+
+    async def collect_goal_evidence_async(
+        self, goal: Goal, contract: Contract | None, run_id: str, attempt: int
+    ) -> list[Evidence]:
+        """Collect goal evidence off the event loop thread for async callers."""
+        if self.goal_evidence_collector is None:
+            return []
+        return await asyncio.to_thread(self.collect_goal_evidence, goal, contract, run_id, attempt)
 
     # ------------------------------------------------------------------ high-level ops
     async def run(self, task: str) -> str:
@@ -652,6 +672,7 @@ class NanoMuseApp:
             shadow_active = rec is not None and rec.created and rec.host_id == host_id
         outcome: str = "failed"
         stop_reason = "error"
+        evidence: list[Evidence] = []
         try:
             self.agent.reset()
             surfacing = prompts.SURFACING.get("default", "")
@@ -669,14 +690,27 @@ class NanoMuseApp:
             else:
                 outcome = "completed"
                 stop_reason = self.agent.last_stop_reason or "normal"
+            if shadow_active:
+                evidence = await self.collect_goal_evidence_async(goal, contract, run_id, attempt)
             return reply
         except asyncio.CancelledError:
             outcome = "interrupted"
             stop_reason = "cli_interrupt"
+            evidence = []
             raise
         except Exception as exc:
             outcome = "failed"
             stop_reason = type(exc).__name__
+            if shadow_active:
+                try:
+                    evidence = await self.collect_goal_evidence_async(
+                        goal, contract, run_id, attempt
+                    )
+                except asyncio.CancelledError:
+                    outcome = "interrupted"
+                    stop_reason = "cli_interrupt"
+                    evidence = []
+                    raise
             raise
         finally:
             try:
@@ -687,7 +721,6 @@ class NanoMuseApp:
                     except Exception as exc:  # noqa: BLE001
                         self.shadow_goals.note_external_loss(exc)
                         store_status = ""
-                    evidence = self.collect_goal_evidence(goal, contract, run_id, attempt)
                     self.shadow_goals.finish_run(
                         run_id,
                         attempt,
