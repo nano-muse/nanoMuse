@@ -33,6 +33,7 @@ describe("the model slots (the Models contract)", () => {
     expect(entryFor("openai", "https://synap402.com/v1")?.id).toBe("synap");
     expect(entryFor("openai", "https://llmtr.com/v1")?.id).toBe("llmtr");
     expect(entryFor("openai", "https://inference-api.worldrouter.ai/v1")?.id).toBe("worldrouter");
+    expect(entryFor("openai", "https://api.aimlapi.com/v1")?.id).toBe("aimlapi");
     expect(entryFor("openai", "")).toBeNull();
   });
 

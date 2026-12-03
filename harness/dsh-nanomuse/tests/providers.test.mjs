@@ -128,6 +128,19 @@ test('WorldRouter is offered for own-key chat without unverified media capabilit
   }
 })
 
+test('AI/ML API is offered for own-key chat without unverified media capabilities', () => {
+  const provider = catalogue.find((p) => p.id === 'aimlapi')
+  assert.ok(provider)
+  assert.equal(provider.name, 'AI/ML API')
+  assert.equal(baseUrlFor(provider, 'global'), 'https://api.aimlapi.com/v1')
+  assert.equal(provider.defaults.chat, 'deepseek/deepseek-v4-flash')
+  assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
+  assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'aimlapi'))
+  for (const capability of ['vision', 'image', 'video']) {
+    assert.ok(!providersWith(catalogue, capability, 'global').some((p) => p.id === 'aimlapi'))
+  }
+})
+
 test('loadCatalogue reads the asset next to lib/ and gives an empty list for a missing file', async () => {
   assert.ok((await loadCatalogue()).length >= 15)
   assert.deepEqual(await loadCatalogue('/nonexistent/providers.json'), [])
