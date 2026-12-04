@@ -250,56 +250,73 @@ def screen() -> dict[str, Any]:
     }
 
 
+NOTIFY_TEXT_LIMIT = 400
+_OSA_NOTIFY_SCRIPT = (
+    "on run argv\ndisplay notification (item 1 of argv) with title (item 2 of argv)\nend run"
+)
+_PS_NOTIFY_SCRIPT = (
+    "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
+    "ContentType = WindowsRuntime] | Out-Null;"
+    "$t=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
+    "[Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
+    "$x=$t.GetElementsByTagName('text');"
+    "$x.Item(0).AppendChild($t.CreateTextNode($env:NANOMUSE_NOTIFY_TITLE)) | Out-Null;"
+    "$x.Item(1).AppendChild($t.CreateTextNode($env:NANOMUSE_NOTIFY_TEXT)) | Out-Null;"
+    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
+    "'nanoMuse').Show([Windows.UI.Notifications.ToastNotification]::new($t))"
+)
+
+
+def _notify_arg(value: str, fallback: str = "") -> str:
+    cleaned = (value or "").replace("\x00", "").strip()
+    if not cleaned:
+        cleaned = fallback
+    return cleaned[:NOTIFY_TEXT_LIMIT]
+
+
 def notify(text: str, title: str = "nanoMuse") -> dict[str, Any]:
-    text = (text or "").strip()
-    if not text:
+    clean_text = _notify_arg(text)
+    if not clean_text:
         raise ActionError("usage", "text is required")
+    clean_title = _notify_arg(title, fallback="nanoMuse")
     ok = False
     try:
         if sys.platform == "darwin":
-            script = f'display notification "{_osa(text)}" with title "{_osa(title)}"'
             ok = (
                 subprocess.run(
-                    ["osascript", "-e", script], capture_output=True, timeout=20
+                    ["osascript", "-e", _OSA_NOTIFY_SCRIPT, "--", clean_text, clean_title],
+                    capture_output=True,
+                    timeout=20,
                 ).returncode
                 == 0
             )
         elif os.name == "nt":
-            ps = (
-                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
-                "ContentType = WindowsRuntime] | Out-Null;"
-                "$t=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
-                "[Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
-                "$x=$t.GetElementsByTagName('text');"
-                f"$x.Item(0).AppendChild($t.CreateTextNode('{_ps(title)}')) | Out-Null;"
-                f"$x.Item(1).AppendChild($t.CreateTextNode('{_ps(text)}')) | Out-Null;"
-                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
-                "'nanoMuse').Show([Windows.UI.Notifications.ToastNotification]::new($t))"
-            )
+            env = {
+                **os.environ,
+                "NANOMUSE_NOTIFY_TITLE": clean_title,
+                "NANOMUSE_NOTIFY_TEXT": clean_text,
+            }
             ok = (
                 subprocess.run(
-                    ["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=20
+                    ["powershell", "-NoProfile", "-Command", _PS_NOTIFY_SCRIPT],
+                    capture_output=True,
+                    timeout=20,
+                    env=env,
                 ).returncode
                 == 0
             )
         elif shutil.which("notify-send"):
             ok = (
                 subprocess.run(
-                    ["notify-send", "-a", "nanoMuse", title, text], capture_output=True, timeout=20
+                    ["notify-send", "-a", "nanoMuse", "--", clean_title, clean_text],
+                    capture_output=True,
+                    timeout=20,
                 ).returncode
                 == 0
             )
     except (OSError, subprocess.TimeoutExpired):
         ok = False
     return {"ok": True, "shown": ok}
-
-
-def _osa(s: str) -> str:
-    return s.replace("\\", "\\\\").replace('"', '\\"')[:400]
-
-
-def _ps(s: str) -> str:
-    return s.replace("'", "''")[:400]
 
 
 def run(action: str, args: dict[str, Any]) -> dict[str, Any]:

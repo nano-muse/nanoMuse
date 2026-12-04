@@ -123,6 +123,63 @@ def test_files_get_put(tmp_path: Path) -> None:
         actions.run("dance", {})
 
 
+def test_notify_passes_untrusted_text_without_script_interpolation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+
+    class FakeCompleted:
+        returncode = 0
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> FakeCompleted:
+        calls.append((cmd, kwargs))
+        return FakeCompleted()
+
+    monkeypatch.setattr(actions.subprocess, "run", fake_run)
+
+    # macOS: a 399-char prefix followed by '"' or '\' used to split the escape at [:400]
+    # and turn title into arbitrary AppleScript code.
+    monkeypatch.setattr(actions.sys, "platform", "darwin")
+    monkeypatch.setattr(actions.os, "name", "posix")
+    payload_text = "a" * 399 + '"' + "ignored"
+    payload_title = "\nreturn 42\n--"
+    res = actions.notify(payload_text, payload_title)
+    assert res == {"ok": True, "shown": True}
+    cmd, kwargs = calls.pop()
+    assert cmd[:3] == ["osascript", "-e", actions._OSA_NOTIFY_SCRIPT]
+    assert cmd[3] == "--"
+    assert cmd[4] == "a" * 399 + '"'
+    assert cmd[5] == "return 42\n--"
+    assert "return 42" not in cmd[2]
+
+    # Windows: a 399-char prefix followed by "'" used to split the doubled quote at [:400]
+    # and turn text into arbitrary PowerShell code.
+    monkeypatch.setattr(actions.sys, "platform", "win32")
+    monkeypatch.setattr(actions.os, "name", "nt")
+    win_title = "a" * 399 + "'" + "ignored"
+    win_text = "); Start-Process calc; #"
+    res = actions.notify(win_text, win_title)
+    assert res == {"ok": True, "shown": True}
+    cmd, kwargs = calls.pop()
+    assert cmd == ["powershell", "-NoProfile", "-Command", actions._PS_NOTIFY_SCRIPT]
+    assert "Start-Process" not in cmd[3]
+    assert kwargs["env"]["NANOMUSE_NOTIFY_TITLE"] == "a" * 399 + "'"
+    assert kwargs["env"]["NANOMUSE_NOTIFY_TEXT"] == win_text
+
+    # Linux: '--' stops a leading '-' in title from being parsed as a notify-send option.
+    monkeypatch.setattr(actions.sys, "platform", "linux")
+    monkeypatch.setattr(actions.os, "name", "posix")
+    monkeypatch.setattr(actions.shutil, "which", lambda name: "/usr/bin/notify-send")
+    res = actions.notify("hello\x00world", "--icon=/etc/passwd")
+    assert res == {"ok": True, "shown": True}
+    cmd, _ = calls.pop()
+    assert cmd == ["notify-send", "-a", "nanoMuse", "--", "--icon=/etc/passwd", "helloworld"]
+
+    with pytest.raises(actions.ActionError) as exc:
+        actions.notify("\x00   ")
+    assert exc.value.code == "usage"
+
+
 def test_cloud_urls() -> None:
     assert hub_url("https://cloud.nanomuse.cn/") == "wss://cloud.nanomuse.cn/v1/hub"
     assert hub_url("http://127.0.0.1:8080") == "ws://127.0.0.1:8080/v1/hub"
