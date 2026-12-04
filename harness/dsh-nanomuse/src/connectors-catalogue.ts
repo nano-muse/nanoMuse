@@ -85,6 +85,8 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Projects, issues, merge requests and pipelines on gitlab.com.', zh: 'gitlab.com 上的项目、议题、合并请求与流水线。' } },
   { id: 'sentry', name: 'Sentry', category: 'dev', url: 'https://mcp.sentry.dev/mcp', auth: { kind: 'oauth' }, docs: 'https://docs.sentry.io/product/sentry-mcp/', icon: 'sentry', color: '#362D59',
     about: { en: 'Errors, issues and performance data from your projects.', zh: '你项目里的错误、问题与性能数据。' } },
+  { id: 'logbrew', name: 'LogBrew', category: 'dev', url: 'https://logbrew.co/mcp', auth: { kind: 'oauth' }, docs: 'https://docs.logbrew.co/guides/mcp', color: '#3C2B24',
+    about: { en: 'Errors, logs, traces and product analytics in one place.', zh: '错误、日志、链路追踪和产品分析，集中在一处查看。' } },
   { id: 'vercel', name: 'Vercel', category: 'dev', url: 'https://mcp.vercel.com', auth: { kind: 'oauth' }, docs: 'https://vercel.com/docs/mcp/vercel-mcp', icon: 'vercel', color: '#000000',
     about: { en: 'Projects, deployments and logs.', zh: '项目、部署与日志。' } },
   { id: 'netlify', name: 'Netlify', category: 'dev', url: 'https://netlify-mcp.netlify.app/mcp', auth: { kind: 'oauth' }, docs: 'https://docs.netlify.com/build/build-with-ai/netlify-mcp-server/', icon: 'netlify', color: '#00C7B7',
