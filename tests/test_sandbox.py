@@ -145,6 +145,8 @@ def test_a_box_that_cannot_take_the_network_away(tmp_path: Path, monkeypatch: py
     shell = Shell(workspace=tmp_path, sandbox=box)
     assert shell.assess({"command": "ls -la"}).egress
     assert shell.assess({"command": "ls -la"}).summary == "shell: ls -la"
+    py = PythonExecute(workspace=tmp_path, sandbox=box)
+    assert py.assess({"code": "print(1)"}).egress
 
     # any other failure: no box — and, under Ubuntu's restriction, a pointer to the profile
     def fake_run_fail(argv, **_kw):
