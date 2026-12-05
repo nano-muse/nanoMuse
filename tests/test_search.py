@@ -667,6 +667,64 @@ async def test_aimlapi_without_a_key_sends_nothing(wire: Wire, ddg):
     assert note == "AI/ML API: no API key; results from DuckDuckGo"
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param({}, id="missing-status"),
+        pytest.param({"error": {"message": "upstream unavailable"}}, id="error-only"),
+        pytest.param(_aimlapi_run(status=None), id="null-status"),
+        pytest.param(_aimlapi_run(status="unknown"), id="unknown-status"),
+        pytest.param(_aimlapi_run(output=None), id="null-output"),
+        pytest.param(_aimlapi_run(output=[]), id="list-output"),
+        pytest.param(_aimlapi_run(output={}), id="missing-results"),
+        pytest.param(_aimlapi_run(output={"results": None}), id="null-results"),
+        pytest.param(_aimlapi_run(output={"results": {}}), id="object-results"),
+        pytest.param(_aimlapi_run(output={"results": "unexpected"}), id="text-results"),
+    ],
+)
+async def test_aimlapi_unknown_replies_fail_probe_and_honor_fallback(wire: Wire, ddg, payload):
+    wire.body = payload
+    p = WebSearchProvider(SearchSettings(provider="aimlapi", api_key="aiml-key"))
+    assert (await p.probe())["ok"] is False
+    assert ddg == []
+    results, note = await p.search("q", 3)
+    assert results and len(ddg) == 1
+    assert note.startswith("AI/ML API failed (") and note.endswith("results from DuckDuckGo")
+    p.settings.fallback = False
+    with pytest.raises(RuntimeError, match="AI/ML API failed"):
+        await p.search("q", 3)
+    assert len(ddg) == 1
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_aimlapi_completed_empty_results_are_successful(wire: Wire, ddg, fallback):
+    wire.body = _aimlapi_run(output={"results": []})
+    p = WebSearchProvider(SearchSettings(provider="aimlapi", api_key="aiml-key", fallback=fallback))
+    probe = await p.probe()
+    assert probe["ok"] is True and probe["results"] == 0
+    assert await p.search("q", 3) == ([], "")
+    assert ddg == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        ({"error": {"code": "insufficient_funds"}}, "not enough balance (HTTP 403)"),
+        ({"code": "insufficient_funds"}, "not enough balance (HTTP 403)"),
+        ({"error": {"code": "forbidden"}}, "the key was refused (HTTP 403)"),
+        ({"message": "insufficient_funds"}, "the key was refused (HTTP 403)"),
+        ([], "the key was refused (HTTP 403)"),
+    ],
+)
+async def test_aimlapi_balance_error_requires_the_explicit_code(wire: Wire, ddg, payload, reason):
+    wire.status, wire.body = 403, payload
+    p = WebSearchProvider(SearchSettings(provider="aimlapi", api_key="aiml-key"))
+    assert await p.probe() == {"ok": False, "error": reason}
+    results, note = await p.search("q", 3)
+    assert results and len(ddg) == 1
+    assert note == f"AI/ML API failed ({reason}); results from DuckDuckGo"
+
+
 async def test_aimlapi_key_does_not_follow_a_redirect_to_another_host(monkeypatch, ddg):
     seen: list[httpx.Request] = []
 

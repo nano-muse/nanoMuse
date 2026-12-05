@@ -556,13 +556,22 @@ class WebSearchProvider:
             )
         if resp.status_code == 402:
             raise SearchError("not enough balance (HTTP 402)")
+        if resp.status_code == 403:
+            try:
+                detail = resp.json()
+            except ValueError:
+                detail = None
+            if isinstance(detail, dict):
+                error = detail.get("error", detail)
+                if isinstance(error, dict) and error.get("code") == "insufficient_funds":
+                    raise SearchError("not enough balance (HTTP 403)")
         if 300 <= resp.status_code < 400:
             raise SearchError(f"unexpected redirect (HTTP {resp.status_code})")
         _raise_for(resp)
         run = resp.json()
         if not isinstance(run, dict):
             raise SearchError("the reply was not a tool run")
-        if run.get("is_error") or run.get("status") not in (None, "completed"):
+        if run.get("is_error") or run.get("status") != "completed":
             error = run.get("error")
             if not isinstance(error, dict):
                 error = {}
@@ -570,10 +579,10 @@ class WebSearchProvider:
                 str(error.get("message") or f"the search run is {run.get('status') or 'failed'}")
             )
         output = run.get("output")
-        if not isinstance(output, dict):
-            output = {}
+        if not isinstance(output, dict) or not isinstance(output.get("results"), list):
+            raise SearchError("the completed search had no result list")
         results = []
-        for r in output.get("results") or []:
+        for r in output["results"]:
             if not isinstance(r, dict):
                 continue
             results.append(

@@ -405,6 +405,8 @@ SpecStream 把查询发到 `api.specstream.ai/v1/web-search`，在 [specstream.a
 
 AI/ML API 通过 `POST tools.aimlapi.com/v1/tools/run` 运行其 [Toolbox](https://docs.aimlapi.com/quickstart/toolbox) 的 `web/search` 工具，[aimlapi.com/app/keys](https://aimlapi.com/app/keys) 的 key（与自有 key 目录里它的模型用同一把）以 Bearer token 发送。只发送查询、结果数和每次 $0.05 的费用上限；每次搜索计入该 AI/ML API 账户。运行失败、等待结束时仍未完成或余额不足时，会说明原因并由 DuckDuckGo 补查一次。key 只发往 `tools.aimlapi.com`：遇到重定向视为失败，不会跟随。
 
+AI/ML API 的成功响应必须明确表示运行已完成，并包含结果列表。空列表是有效结果；缺少状态或结果格式错误都按失败处理，连接测试也遵循这一规则。关闭回退后，会直接报告失败，不再查询 DuckDuckGo。服务返回明确的 `insufficient_funds` 错误码时，会提示余额不足，不会误报为 key 被拒绝。
+
 无论选择哪家，搜索因 key 过期、限流或服务不可用而失败时，默认会由 DuckDuckGo 再查一次，并在结果顶部注明，方便任务继续。这意味着查询会同时到达所选服务商和 DuckDuckGo；不希望这样时，在 `[connectors.search]` 中设置 `fallback = false`。`nanomuse doctor` 会指出服务商缺少的必要配置。
 
 工具的 `region` 参数，例如 `cn-zh`、`us-en`，会转换为各家支持的格式，Tavily、Parallel、Keenable 不接受地区参数。搜索服务地址是你主动选定的，因此读取私密数据后，搜索不必像访问未知主机那样再次审批，见[污染追踪](sentinel.md#taint-tracking)。但用 `web_fetch` 访问搜索结果页面时，仍需检查。
