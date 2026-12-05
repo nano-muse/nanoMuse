@@ -318,6 +318,21 @@
       }
     },
     {
+      "id": "logbrew",
+      "name": "LogBrew",
+      "category": "dev",
+      "url": "https://logbrew.co/mcp",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs": "https://docs.logbrew.co/guides/mcp",
+      "color": "#3C2B24",
+      "about": {
+        "en": "Errors, logs, traces and product analytics in one place.",
+        "zh": "错误、日志、链路追踪和产品分析，集中在一处查看。"
+      }
+    },
+    {
       "id": "vercel",
       "name": "Vercel",
       "category": "dev",
