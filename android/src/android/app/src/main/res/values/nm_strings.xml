@@ -552,6 +552,7 @@
     <string name="nm_hands_background_screen">Background screen</string>
     <string name="nm_hands_background_detail">Use one compatible app on a separate screen while you use your phone. The task stops if you need to take over.</string>
     <string name="nm_hands_background_unsupported">Requires Android 14 or later and a phone that can open apps on a secondary display.</string>
+    <string name="nm_hands_background_input_rejected">Android could not send input to the background app. Check debugging input permissions, or take over on the phone.</string>
     <string name="nm_hands_background_protected">This screen needs your attention. Open the app yourself.</string>
     <string name="nm_hands_background_secret">Open the app and enter the private information yourself.</string>
     <string name="nm_hands_status_off">Off; the agent will say so when a task needs the screen</string>

@@ -561,6 +561,7 @@
     <string name="nm_hands_background_screen">Screen sa background</string>
     <string name="nm_hands_background_detail">Gumagamit ang assistant ng isang katugmang app sa hiwalay na screen habang ginagamit mo ang telepono. Hihinto ang gawain kapag kailangan mong pumalit.</string>
     <string name="nm_hands_background_unsupported">Kailangan ng Android 14 o mas bago at teleponong kayang magbukas ng mga app sa pangalawang screen.</string>
+    <string name="nm_hands_background_input_rejected">Hindi maipadala ng Android ang input sa app sa background. Suriin ang mga pahintulot para sa debugging input, o ikaw ang magpatuloy sa telepono.</string>
     <string name="nm_hands_background_protected">Kailangan mong asikasuhin ang screen na ito. Buksan mo ang app.</string>
     <string name="nm_hands_background_secret">Buksan ang app at ikaw mismo ang maglagay ng pribadong impormasyon.</string>
     <string name="nm_hands_status_off">Naka-off; sasabihin ng agent kapag kailangan ng gawain ang screen</string>

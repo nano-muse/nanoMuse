@@ -567,6 +567,7 @@
     <string name="nm_hands_background_screen">Фоновый экран</string>
     <string name="nm_hands_background_detail">Помощник работает с одним совместимым приложением на отдельном экране, пока вы пользуетесь телефоном. Если потребуется ваше участие, задача завершится.</string>
     <string name="nm_hands_background_unsupported">Требуется Android 14 или новее и телефон, который может открывать приложения на дополнительном экране.</string>
+    <string name="nm_hands_background_input_rejected">Android не удалось отправить ввод в фоновое приложение. Проверьте разрешения на ввод через отладку или продолжите вручную на телефоне.</string>
     <string name="nm_hands_background_protected">На этом экране требуется ваше участие. Откройте приложение самостоятельно.</string>
     <string name="nm_hands_background_secret">Откройте приложение и введите конфиденциальные данные самостоятельно.</string>
     <string name="nm_hands_status_off">Выкл.; агент скажет, когда задаче понадобится экран</string>

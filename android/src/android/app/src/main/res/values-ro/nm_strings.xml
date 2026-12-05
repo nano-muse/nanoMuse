@@ -564,6 +564,7 @@
     <string name="nm_hands_background_screen">Ecran în fundal</string>
     <string name="nm_hands_background_detail">Asistentul folosește o aplicație compatibilă pe un ecran separat, iar tu poți folosi în continuare telefonul. Sarcina se oprește dacă trebuie să preiei controlul.</string>
     <string name="nm_hands_background_unsupported">Necesită Android 14 sau o versiune ulterioară și un telefon care poate deschide aplicații pe un ecran secundar.</string>
+    <string name="nm_hands_background_input_rejected">Android nu a putut trimite comenzi aplicației din fundal. Verifică permisiunile de introducere prin depanare sau preia controlul pe telefon.</string>
     <string name="nm_hands_background_protected">Acest ecran necesită intervenția ta. Deschide aplicația.</string>
     <string name="nm_hands_background_secret">Deschide aplicația și introdu personal informațiile confidențiale.</string>
     <string name="nm_hands_status_off">Oprit; agentul îți va spune când o sarcină are nevoie de ecran</string>

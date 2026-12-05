@@ -29,11 +29,17 @@ internal object HandsDisplayHost {
     class Handle internal constructor(val display: Display, private val service: IHandsDisplay,
         private val authorized: () -> Boolean, private val release: () -> Unit) : AutoCloseable {
         private val closed = AtomicBoolean()
-        fun isReady() = !closed.get() && service.asBinder().isBinderAlive && authorized()
+        fun isReady() = !closed.get() && display.isValid && service.asBinder().isBinderAlive && authorized()
         fun launch(pkg: String) = isReady() && service.launchPackage(pkg)
-        fun tap(x: Int, y: Int) = isReady() && service.tap(x, y)
-        fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, ms: Int) = isReady() && service.swipe(x1, y1, x2, y2, ms)
-        fun back() = isReady() && service.back()
+        fun tap(x: Int, y: Int) = input { service.tap(x, y) }
+        fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, ms: Int) = input { service.swipe(x1, y1, x2, y2, ms) }
+        fun back() = input { service.back() }
+        private inline fun input(block: () -> Boolean): Boolean {
+            if (!isReady()) throw HandsDisplayInputFailure(HandsDisplayInputFailure.Reason.TARGET_CHANGED)
+            return try { block() } catch (failure: IllegalStateException) {
+                throw (HandsDisplayInputFailure.fromRemote(failure) ?: failure)
+            }
+        }
         fun rememberTask(pkg: String) = isReady() && runCatching { service.rememberTask(pkg) }.getOrDefault(false)
         fun handOffToPhone() = isReady() && runCatching { service.handOffToPhone() }.getOrDefault(false)
         override fun close() {

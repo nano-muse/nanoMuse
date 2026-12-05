@@ -567,6 +567,7 @@
     <string name="nm_hands_background_screen">Ekran w tle</string>
     <string name="nm_hands_background_detail">Asystent obsługuje jedną zgodną aplikację na osobnym ekranie, a Ty możesz nadal korzystać z telefonu. Zadanie kończy się, gdy musisz przejąć sterowanie.</string>
     <string name="nm_hands_background_unsupported">Wymaga systemu Android 14 lub nowszego oraz telefonu obsługującego aplikacje na dodatkowym ekranie.</string>
+    <string name="nm_hands_background_input_rejected">Android nie mógł wysłać polecenia do aplikacji w tle. Sprawdź uprawnienia do wprowadzania danych przez debugowanie lub przejmij obsługę na telefonie.</string>
     <string name="nm_hands_background_protected">Ten ekran wymaga Twojej uwagi. Otwórz aplikację samodzielnie.</string>
     <string name="nm_hands_background_secret">Otwórz aplikację i samodzielnie wpisz poufne dane.</string>
     <string name="nm_hands_status_off">Wyłączone; agent powie o tym, gdy zadanie będzie wymagać ekranu</string>
