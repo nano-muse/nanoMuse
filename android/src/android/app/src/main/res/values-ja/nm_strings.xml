@@ -558,6 +558,7 @@
     <string name="nm_hands_background_screen">バックグラウンド画面</string>
     <string name="nm_hands_background_detail">スマートフォンを使いながら、別の画面でアシスタントに対応アプリを1つ操作させます。ご自身の操作が必要になるとタスクを終了します。</string>
     <string name="nm_hands_background_unsupported">Android 14 以降で、セカンダリディスプレイにアプリを開ける端末が必要です。</string>
+    <string name="nm_hands_background_input_rejected">Android がバックグラウンドのアプリに操作を送信できませんでした。デバッグ入力の権限を確認するか、スマートフォンで操作を引き継いでください。</string>
     <string name="nm_hands_background_protected">この画面はご自身での操作が必要です。アプリを開いてください。</string>
     <string name="nm_hands_background_secret">アプリを開き、機密情報はご自身で入力してください。</string>
     <string name="nm_hands_status_off">オフ。タスクに画面が必要なときはエージェントがそう伝えます</string>

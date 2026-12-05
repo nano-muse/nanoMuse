@@ -543,6 +543,7 @@
     <string name="nm_hands_background_screen">背景獨立螢幕</string>
     <string name="nm_hands_background_detail">讓助理在獨立螢幕上操作一個相容的應用程式，你可以繼續使用手機。需要你接手時，任務會停止。</string>
     <string name="nm_hands_background_unsupported">需要 Android 14 以上版本，且手機支援在副螢幕開啟應用程式。</string>
+    <string name="nm_hands_background_input_rejected">Android 無法向背景應用程式傳送操作。請檢查偵錯輸入權限，或在手機上接手。</string>
     <string name="nm_hands_background_protected">這個畫面需要你接手，請自行開啟應用程式。</string>
     <string name="nm_hands_background_secret">請自行開啟應用程式，並在裡面填寫私密資訊。</string>
     <string name="nm_hands_status_off">已關閉；任務需要用到螢幕時它會告訴你</string>

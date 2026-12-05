@@ -562,6 +562,7 @@
     <string name="nm_hands_background_screen">Écran en arrière-plan</string>
     <string name="nm_hands_background_detail">L’assistant utilise une application compatible sur un écran séparé pendant que vous utilisez votre téléphone. La tâche s’arrête si vous devez intervenir.</string>
     <string name="nm_hands_background_unsupported">Nécessite Android 14 ou une version ultérieure et un téléphone capable d’ouvrir des applications sur un écran secondaire.</string>
+    <string name="nm_hands_background_input_rejected">Android ne peut pas envoyer de commandes à l’application en arrière-plan. Vérifiez les autorisations de saisie par débogage ou reprenez sur le téléphone.</string>
     <string name="nm_hands_background_protected">Cet écran nécessite votre intervention. Ouvrez vous-même l’application.</string>
     <string name="nm_hands_background_secret">Ouvrez l’application et saisissez vous-même les informations confidentielles.</string>
     <string name="nm_hands_status_off">Désactivé ; l’agent le dira quand une tâche a besoin de l’écran</string>

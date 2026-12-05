@@ -561,6 +561,7 @@
     <string name="nm_hands_background_screen">Pantalla en segundo plano</string>
     <string name="nm_hands_background_detail">El asistente usa una aplicación compatible en otra pantalla mientras sigues usando el teléfono. La tarea se detiene si necesitas intervenir.</string>
     <string name="nm_hands_background_unsupported">Requiere Android 14 o posterior y un teléfono que pueda abrir aplicaciones en una pantalla secundaria.</string>
+    <string name="nm_hands_background_input_rejected">Android no pudo enviar la entrada a la aplicación en segundo plano. Revisa los permisos de entrada de depuración o continúa en el teléfono.</string>
     <string name="nm_hands_background_protected">Esta pantalla requiere tu intervención. Abre la aplicación.</string>
     <string name="nm_hands_background_secret">Abre la aplicación e introduce tú mismo los datos confidenciales.</string>
     <string name="nm_hands_status_off">Desactivadas: el agente te lo dirá cuando una tarea necesite la pantalla</string>

@@ -558,6 +558,7 @@
     <string name="nm_hands_background_screen">Skrin latar belakang</string>
     <string name="nm_hands_background_detail">Pembantu menggunakan satu aplikasi yang serasi pada skrin berasingan semasa anda terus menggunakan telefon. Tugas berhenti jika anda perlu mengambil alih.</string>
     <string name="nm_hands_background_unsupported">Memerlukan Android 14 atau lebih baharu dan telefon yang boleh membuka aplikasi pada skrin kedua.</string>
+    <string name="nm_hands_background_input_rejected">Android tidak dapat menghantar input ke aplikasi latar belakang. Semak kebenaran input penyahpepijatan, atau ambil alih pada telefon.</string>
     <string name="nm_hands_background_protected">Skrin ini memerlukan perhatian anda. Buka aplikasi itu sendiri.</string>
     <string name="nm_hands_background_secret">Buka aplikasi dan masukkan maklumat sulit sendiri.</string>
     <string name="nm_hands_status_off">Mati; ejen akan memberitahu apabila sesuatu tugas memerlukan skrin</string>

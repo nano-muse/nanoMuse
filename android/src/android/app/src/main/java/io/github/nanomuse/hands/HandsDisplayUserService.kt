@@ -189,21 +189,31 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
     }
 
     @Synchronized override fun tap(x: Int, y: Int): Boolean = withOwner {
-        val screen = validInput() ?: return@withOwner false
-        contains(screen, x, y) && fixedCommand("/system/bin/input", "touchscreen", "-d", screen.displayId.toString(),
-            "tap", x.toString(), y.toString())
+        val screen = validInput() ?: throw HandsDisplayInputFailure(HandsDisplayInputFailure.Reason.TARGET_CHANGED)
+        if (!contains(screen, x, y)) return@withOwner false
+        input(screen).touch(x, y)
+        true
     }
 
     @Synchronized override fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): Boolean = withOwner {
-        val screen = validInput() ?: return@withOwner false
-        durationMs in 1..5_000 && contains(screen, x1, y1) && contains(screen, x2, y2) &&
-            fixedCommand("/system/bin/input", "touchscreen", "-d", screen.displayId.toString(), "swipe",
-                x1.toString(), y1.toString(), x2.toString(), y2.toString(), durationMs.toString())
+        val screen = validInput() ?: throw HandsDisplayInputFailure(HandsDisplayInputFailure.Reason.TARGET_CHANGED)
+        if (durationMs !in 1..5_000 || !contains(screen, x1, y1) || !contains(screen, x2, y2)) return@withOwner false
+        input(screen).touch(x1, y1, x2, y2, durationMs)
+        true
     }
 
     @Synchronized override fun back(): Boolean = withOwner {
-        val screen = validInput() ?: return@withOwner false
-        fixedCommand("/system/bin/input", "keyboard", "-d", screen.displayId.toString(), "keyevent", "KEYCODE_BACK")
+        val screen = validInput() ?: throw HandsDisplayInputFailure(HandsDisplayInputFailure.Reason.TARGET_CHANGED)
+        input(screen).back()
+        true
+    }
+
+    private fun input(screen: Display): HandsDisplayInput {
+        val expected = checkNotNull(target)
+        val uid = context.packageManager.getApplicationInfo(expected.pkg, 0).uid
+        return HandsDisplayInput(context, screen.displayId, uid, { ownDisplay()?.displayId == screen.displayId }, ::releaseDisplay) {
+            target == expected && validInput()?.displayId == screen.displayId
+        }
     }
 
     override fun identity(): IntArray {

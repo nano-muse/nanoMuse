@@ -57,6 +57,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Checked Android background input acceptance for the selected display and app, and stopped for manual takeover when input was rejected instead of reporting a successful click. For #1012.
+
 - Enabled Feed preparation from new chat messages and goal deadline notifications by default while preserving saved off choices, memory exclusions and system notification permissions. Older check-in-only chat references stayed out of model preparation.
 - Blocked repeated Android Hands input and short navigation cycles before dispatch, and fed screenshot progress back to the screen model. Persistent repeats stopped instead of consuming the full task time limit. For #991.
 - Created the avatar directory before importing a personal clip, so a first import no longer required a generated avatar. For #990.

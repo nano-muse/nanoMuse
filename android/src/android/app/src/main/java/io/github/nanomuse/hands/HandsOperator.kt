@@ -169,7 +169,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     private fun handoffOutcome(instruction: String?): Outcome {
         progress(HandsRunProgress.Phase.WAITING_USER)
         val prompt = instruction ?: context.getString(R.string.nm_hands_background_protected)
-        if (!::display.isInitialized || !display.canHandOff) return Outcome.NeedsUser(prompt)
+        if (!::display.isInitialized || !display.canHandOff || !display.driverReady()) return Outcome.NeedsUser(prompt)
         if (!phoneRequested.get() && canInspect()) {
             capsule.offerPhone(prompt)
             phoneDecision.await(60, TimeUnit.SECONDS)
@@ -690,6 +690,10 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             return finish(Outcome.Infeasible("the step limit (${opts.maxSteps}) was reached before the task was done"), steps, runId, lastScreen, traceDir, log, model.label, end = "max_steps")
         } catch (manual: ManualStep) {
             return finish(handoffOutcome(manual.instruction), steps, runId, lastScreen, traceDir, log, model?.label)
+        } catch (failure: HandsDisplayInputFailure) {
+            AppLogger.warning(TAG, "Background input stopped: ${failure.reason.name}")
+            return finish(handoffOutcome(context.getString(R.string.nm_hands_background_input_rejected)),
+                steps, runId, lastScreen, traceDir, log, model?.label)
         } catch (_: BackgroundHandsDisplay.NeedsUser) {
             return finish(handoffOutcome(null), steps, runId, lastScreen, traceDir, log, model?.label)
         } catch (s: RunStopped) {

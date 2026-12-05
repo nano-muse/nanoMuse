@@ -561,6 +561,7 @@
     <string name="nm_hands_background_screen">Arka plan ekranı</string>
     <string name="nm_hands_background_detail">Siz telefonu kullanırken asistan ayrı bir ekranda uyumlu tek bir uygulamayı kullanır. Kontrolü devralmanız gerekirse görev sona erer.</string>
     <string name="nm_hands_background_unsupported">Android 14 veya üzeri ve uygulamaları ikincil ekranda açabilen bir telefon gerekir.</string>
+    <string name="nm_hands_background_input_rejected">Android arka plandaki uygulamaya girdi gönderemedi. Hata ayıklama giriş izinlerini kontrol edin veya telefonda kontrolü devralın.</string>
     <string name="nm_hands_background_protected">Bu ekranla sizin ilgilenmeniz gerekiyor. Uygulamayı kendiniz açın.</string>
     <string name="nm_hands_background_secret">Uygulamayı açıp gizli bilgileri kendiniz girin.</string>
     <string name="nm_hands_status_off">Kapalı; bir görev ekranı gerektirdiğinde ajan bunu söyler</string>

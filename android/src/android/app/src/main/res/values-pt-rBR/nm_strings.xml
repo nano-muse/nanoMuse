@@ -562,6 +562,7 @@
     <string name="nm_hands_background_screen">Tela em segundo plano</string>
     <string name="nm_hands_background_detail">O assistente usa um aplicativo compatível em uma tela separada enquanto você continua usando o celular. A tarefa termina se você precisar assumir o controle.</string>
     <string name="nm_hands_background_unsupported">Requer Android 14 ou posterior e um celular que abra aplicativos em uma tela secundária.</string>
+    <string name="nm_hands_background_input_rejected">O Android não conseguiu enviar comandos ao aplicativo em segundo plano. Verifique as permissões de entrada por depuração ou assuma o controle no celular.</string>
     <string name="nm_hands_background_protected">Esta tela precisa da sua atenção. Abra o aplicativo.</string>
     <string name="nm_hands_background_secret">Abra o aplicativo e insira os dados confidenciais por conta própria.</string>
     <string name="nm_hands_status_off">Desligado; o agente avisará quando uma tarefa precisar da tela</string>

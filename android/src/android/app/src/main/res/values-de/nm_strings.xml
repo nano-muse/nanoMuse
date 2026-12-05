@@ -561,6 +561,7 @@
     <string name="nm_hands_background_screen">Hintergrundbildschirm</string>
     <string name="nm_hands_background_detail">Der Assistent bedient eine kompatible App auf einem separaten Bildschirm, während du dein Handy weiter nutzt. Sobald du übernehmen musst, endet die Aufgabe.</string>
     <string name="nm_hands_background_unsupported">Erfordert Android 14 oder neuer und ein Gerät, das Apps auf einem zweiten Bildschirm öffnen kann.</string>
+    <string name="nm_hands_background_input_rejected">Android konnte keine Eingabe an die Hintergrund-App senden. Prüfe die Berechtigungen für Debugging-Eingaben oder übernimm am Telefon.</string>
     <string name="nm_hands_background_protected">Dieser Bildschirm erfordert deine Aufmerksamkeit. Öffne die App selbst.</string>
     <string name="nm_hands_background_secret">Öffne die App und gib die vertraulichen Angaben selbst ein.</string>
     <string name="nm_hands_status_off">Aus; der Agent sagt Bescheid, wenn eine Aufgabe den Bildschirm braucht</string>
