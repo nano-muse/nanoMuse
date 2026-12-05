@@ -83,9 +83,27 @@ contract but no evidence collector record `unknown` and `collect_evidence`. On t
 consecutive `unknown` run, the ledger records an `escalate` decision with reason
 `verification_budget_exhausted`; it does not initiate an approval or change goal state.
 
-The embedding application supplies contracts and evidence through `goal_contract_provider`
-and `goal_evidence_collector`. These callbacks are unset by default, so enabling the observer
-alone produces `unknown` records.
+`NanoMuseApp` loads host-confirmed contracts from `GoalStore` (`goals.db` table
+`goal_contracts`, managed through `nanomuse goals contract show | set | clear`) and
+collects read-only workspace artifact evidence via the built-in host collectors
+(`file.sha256.v1` for fixed expected `sha256`/`digest` checks and `file.bytes.v1` for
+`size_bytes`/`bytes` checks, with `workspace://` and `file://` subjects resolved
+inside the configured workspace, opened component-by-component without following any
+symlinks via directory descriptors on POSIX (and best-effort component checks on
+platforms without directory descriptors such as Windows), bounded to 16 MiB during
+streaming reads, and rejected if modified mid-read). Hardlinks are excluded because
+they can expose files outside the workspace. Before publishing evidence, the collector
+opens the path again and checks that it still identifies the same unchanged file; a
+replaced or removed parent directory leaves the criterion unknown. Collection runs off the event
+loop thread on normal completion and failure paths. Workspace collectors check the
+artifact's current state when a run finishes, so a `verified` verdict confirms that the
+workspace currently satisfies the contract rather than attributing which run originally
+created the file.
+The LLM `goals` tool has no contract write action (`shell` access remains subject to
+Sentinel approvals), targets outside the workspace, oversized files or escaping symlinks
+record no evidence, uncontracted goals still record `contract_missing` and `unknown`, and
+embedding applications can still override `goal_contract_provider` or
+`goal_evidence_collector`.
 
 The observer does not settle queued work or change delivery replay. Stopping a chat leaves
 unstarted durable deliveries pending, as before; the existing recovery path can replay them

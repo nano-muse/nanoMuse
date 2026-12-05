@@ -57,7 +57,31 @@ nanomuse goals add "Learn Rust" -s "Read the book, ch. 1–4" -s "Build a CLI" -
 nanomuse goals run g_1a2b3c            # one background pass now
 nanomuse goals status g_1a2b3c paused
 nanomuse goals delete g_1a2b3c
+nanomuse goals contract show g_1a2b3c
+nanomuse goals contract set g_1a2b3c --file contract.json
+nanomuse goals contract clear g_1a2b3c
 ```
+
+`goals contract set` 用于通过宿主终端为目标挂载或升级评估合约（含 `goal_id`、单调递增的 `revision` 与 `criteria`）。JSON 中省略 `revision` 时会自动在历史最高版本号上加 1（即使先执行过 `clear` 也不会回退复用）。检查工作区产物文件非空的最小 JSON 示例（单文件读取上限 16 MiB）如下：
+
+```json
+{
+  "criteria": [
+    {
+      "id": "report_ready",
+      "subject": "workspace://weekly-report.md",
+      "metric": "size_bytes",
+      "op": "gte",
+      "target": 1,
+      "unit": "bytes",
+      "collectors": ["file.bytes.v1"],
+      "tier": 1
+    }
+  ]
+}
+```
+
+若需要校验事先已确定的精确文件摘要，可改用 `file.sha256.v1`（`metric: "sha256"`、`unit: "digest"`）。对话侧的 `goals` 工具没有写入或删除合约的权限；命令行操作经由 `shell` 触发时仍受哨兵规则约束。
 
 ## 提醒和例程 {#reminders-and-routines}
 
