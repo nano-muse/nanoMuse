@@ -4,6 +4,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Added LogBrew to the connector catalogue for desktop and phones, with OAuth sign-in, so the agent can read errors with their logs, traces and releases.
+
 ### Cloud
 
 - Reserved password-check attempts before hashing so concurrent guesses could not bypass a network's failed-login limit.
