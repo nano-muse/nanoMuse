@@ -180,6 +180,87 @@ def test_notify_passes_untrusted_text_without_script_interpolation(
     assert exc.value.code == "usage"
 
 
+@pytest.mark.parametrize("failure", ["exit", "oserror", "timeout"])
+def test_notify_reports_unshown_on_delivery_failure(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    def failed_run(*args: Any, **kwargs: Any) -> Any:
+        if failure == "oserror":
+            raise OSError("notification command unavailable")
+        if failure == "timeout":
+            raise actions.subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+        return actions.subprocess.CompletedProcess(args[0], 1)
+
+    monkeypatch.setattr(actions.sys, "platform", "darwin")
+    monkeypatch.setattr(actions.subprocess, "run", failed_run)
+    assert actions.notify("message") == {"ok": True, "shown": False}
+
+
+@pytest.mark.parametrize("tail", ['"', "\\", "\n", "雪"])
+def test_notify_preserves_literal_boundary_character(
+    monkeypatch: pytest.MonkeyPatch, tail: str
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> Any:
+        calls.append(cmd)
+        return actions.subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(actions.sys, "platform", "darwin")
+    monkeypatch.setattr(actions.subprocess, "run", fake_run)
+    text = "x" * 399 + tail + "suffix"
+    assert actions.notify(text, "\x00") == {"ok": True, "shown": True}
+    command = calls[0]
+    assert command[-2:] == ["x" * 399 + tail, "nanoMuse"]
+    assert "suffix" not in command[2]
+    assert "x" * 399 not in command[2]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="native AppleScript argument handling")
+def test_notify_arguments_remain_literal_in_native_osascript(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = actions.subprocess.run
+    captured: list[list[str]] = []
+
+    def capture(cmd: list[str], **kwargs: Any) -> Any:
+        captured.append(cmd)
+        return actions.subprocess.CompletedProcess(cmd, 0)
+
+    text = "x" * 399 + '"'
+    title = '--option "\\\nerror 99'
+    monkeypatch.setattr(actions.subprocess, "run", capture)
+    actions.notify(text, title)
+    command = captured[0]
+    # Exercise the native interpreter without showing a desktop notification.
+    command[2] = "on run argv\nreturn (item 1 of argv) & linefeed & (item 2 of argv)\nend run"
+    result = run(command, capture_output=True, text=True, timeout=20, check=True)
+    assert result.stdout.rstrip("\n") == text + "\n" + title
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native PowerShell environment handling")
+def test_notify_arguments_remain_literal_in_native_powershell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = actions.subprocess.run
+    captured: list[tuple[list[str], dict[str, Any]]] = []
+
+    def capture(cmd: list[str], **kwargs: Any) -> Any:
+        captured.append((cmd, kwargs))
+        return actions.subprocess.CompletedProcess(cmd, 0)
+
+    title = "x" * 399 + "'"
+    text = "'); throw 'must stay literal'; #\n$([char]65)"
+    monkeypatch.setattr(actions.subprocess, "run", capture)
+    actions.notify(text, title)
+    command, kwargs = captured[0]
+    command[3] = (
+        "[Console]::Write($env:NANOMUSE_NOTIFY_TITLE + [char]10 + $env:NANOMUSE_NOTIFY_TEXT)"
+    )
+    result = run(command, **kwargs, check=True)
+    assert result.stdout.replace(b"\r\n", b"\n") == (title + "\n" + text).encode("ascii")
+
+
 def test_cloud_urls() -> None:
     assert hub_url("https://cloud.nanomuse.cn/") == "wss://cloud.nanomuse.cn/v1/hub"
     assert hub_url("http://127.0.0.1:8080") == "ws://127.0.0.1:8080/v1/hub"
