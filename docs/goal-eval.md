@@ -91,7 +91,10 @@ collects read-only workspace artifact evidence via the built-in host collectors
 inside the configured workspace, opened component-by-component without following any
 symlinks via directory descriptors on POSIX (and best-effort component checks on
 platforms without directory descriptors such as Windows), bounded to 16 MiB during
-streaming reads, and rejected if modified mid-read). Collection runs off the event
+streaming reads, and rejected if modified mid-read). Hardlinks are excluded because
+they can expose files outside the workspace. Before publishing evidence, the collector
+opens the path again and checks that it still identifies the same unchanged file; a
+replaced or removed parent directory leaves the criterion unknown. Collection runs off the event
 loop thread on normal completion and failure paths. Workspace collectors check the
 artifact's current state when a run finishes, so a `verified` verdict confirms that the
 workspace currently satisfies the contract rather than attributing which run originally

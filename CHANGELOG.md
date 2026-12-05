@@ -23,6 +23,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Kept goal file evidence unknown when its path changed during collection or the artifact had multiple hardlinks.
 - Added host-confirmed evaluation contracts in goals storage (managed with `nanomuse goals contract show`, `set` and `clear` without giving the agent tool write access) and default read-only workspace artifact collectors for the shadow goal observer. For #979.
 - Enabled changed-plan reviews, local context for selected-source reviews and follow-up notifications by default while preserving saved off choices. Public-source updates could sync by default when account conversation sync was already enabled, without copying older updates or private-source messages.
 - Added a stable per-conversation prompt cache key for OpenAI's Chat Completions and Responses APIs, while preserving explicit overrides and leaving compatible gateways unchanged.

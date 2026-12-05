@@ -132,7 +132,7 @@ def _extract_workspace_rel_parts(subject: str, workspace_root: Path) -> tuple[st
 def _open_stepwise_posix(workspace_root: Path, rel_parts: tuple[str, ...]) -> int:
     """Open ``rel_parts`` component-by-component under a pinned workspace ``dir_fd``."""
     dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    cur_fd = os.open(workspace_root, dir_flags)
+    cur_fd = os.open(workspace_root, dir_flags | getattr(os, "O_NOFOLLOW", 0))
     try:
         for segment in rel_parts[:-1]:
             next_fd = os.open(
@@ -203,12 +203,14 @@ def _read_verified_artifact(
     fh: Any = None
     try:
         root = workspace_root.resolve(strict=True)
-        if os.open in getattr(os, "supports_dir_fd", ()):
-            fd = _open_stepwise_posix(root, rel_parts)
-        else:
-            fd = _open_stepwise_fallback(root, rel_parts)
+        opener = (
+            _open_stepwise_posix
+            if os.open in getattr(os, "supports_dir_fd", ())
+            else _open_stepwise_fallback
+        )
+        fd = opener(root, rel_parts)
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > max_bytes:
             return None
         fh = os.fdopen(fd, "rb")
         fd = -1
@@ -216,15 +218,17 @@ def _read_verified_artifact(
         if result is None:
             return None
         after = os.fstat(fh.fileno())
-        if (
-            not stat.S_ISREG(after.st_mode)
-            or after.st_dev != st.st_dev
-            or after.st_ino != st.st_ino
-            or after.st_size != st.st_size
-            or after.st_mtime_ns != st.st_mtime_ns
-            or after.st_ctime_ns != st.st_ctime_ns
-        ):
+        if not _same_artifact(st, after):
             return None
+        # A pinned descriptor still reads the old file if its parent is moved and
+        # replaced. The contract names the current workspace path, so validate a
+        # fresh traversal before publishing evidence for that path.
+        check_fd = opener(root, rel_parts)
+        try:
+            if not _same_artifact(st, os.fstat(check_fd)):
+                return None
+        finally:
+            os.close(check_fd)
         return result
     except (OSError, RuntimeError, ValueError):
         return None
@@ -239,6 +243,18 @@ def _read_verified_artifact(
                 os.close(fd)
             except OSError:
                 pass
+
+
+def _same_artifact(before: os.stat_result, after: os.stat_result) -> bool:
+    return (
+        stat.S_ISREG(after.st_mode)
+        and after.st_nlink == 1
+        and after.st_dev == before.st_dev
+        and after.st_ino == before.st_ino
+        and after.st_size == before.st_size
+        and after.st_mtime_ns == before.st_mtime_ns
+        and after.st_ctime_ns == before.st_ctime_ns
+    )
 
 
 def _select_collector(

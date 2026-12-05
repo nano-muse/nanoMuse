@@ -637,6 +637,90 @@ def test_collect_workspace_evidence_rejects_mid_read_file_modification(
     store.close()
 
 
+@pytest.mark.parametrize("fallback", [False, True])
+def test_collect_workspace_evidence_rejects_external_hardlinks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fallback: bool
+) -> None:
+    if fallback:
+        monkeypatch.setattr(os, "supports_dir_fd", set())
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"outside the workspace")
+    try:
+        os.link(outside, workspace / "report.txt")
+    except OSError as exc:
+        pytest.skip(f"hardlinks unavailable: {exc}")
+    store = GoalStore(tmp_path / "goals.db")
+    try:
+        goal = store.create("Check workspace artifact")
+        contract = _make_contract(goal.id, subject="workspace://report.txt")
+        evidence = collect_workspace_evidence(
+            goal, contract, "run-hardlink", 1, workspace=workspace, now=100
+        )
+        assert evidence == []
+        assert evaluate(contract, Run(id="run-hardlink"), evidence, now=100)["status"] == "unknown"
+    finally:
+        store.close()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires renaming an open file's directory")
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("replacement", ["different_file", "symlink", "missing"])
+def test_collect_workspace_evidence_rejects_replaced_parent_after_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
+    replacement: str,
+) -> None:
+    from nanomuse.goals import contracts
+
+    if fallback:
+        monkeypatch.setattr(os, "supports_dir_fd", set())
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    parent = workspace / "reports"
+    parent.mkdir()
+    original = b"expected report"
+    (parent / "report.txt").write_bytes(original)
+    moved = tmp_path / "moved"
+
+    def replacing_reader(fh: Any, st: os.stat_result, max_bytes: int) -> str | None:
+        result = _read_sha256(fh, st, max_bytes)
+        parent.rename(moved)
+        if replacement == "different_file":
+            parent.mkdir()
+            (parent / "report.txt").write_bytes(b"different data!")
+        elif replacement == "symlink":
+            parent.symlink_to(moved, target_is_directory=True)
+        # Moving the parent leaves the opened file's fstat unchanged.
+        assert os.fstat(fh.fileno()).st_ctime_ns == st.st_ctime_ns
+        return result
+
+    monkeypatch.setitem(
+        contracts._COLLECTORS, "file.sha256.v1", ("sha256", "digest", replacing_reader)
+    )
+    store = GoalStore(tmp_path / "goals.db")
+    try:
+        goal = store.create("Verify current report")
+        contract = _make_contract(
+            goal.id,
+            subject="workspace://reports/report.txt",
+            collector="file.sha256.v1",
+            metric="sha256",
+            unit="digest",
+            op="eq",
+            target=hashlib.sha256(original).hexdigest(),
+        )
+        evidence = collect_workspace_evidence(
+            goal, contract, "run-swap", 1, workspace=workspace, now=100
+        )
+        assert evidence == []
+        assert evaluate(contract, Run(id="run-swap"), evidence, now=100)["status"] == "unknown"
+    finally:
+        store.close()
+
+
 async def test_goal_contract_indirect_tool_boundaries(tmp_path: Path) -> None:
     from nanomuse.config import SentinelSettings
     from nanomuse.sentinel import Decision, Policy
