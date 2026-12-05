@@ -19,7 +19,7 @@ import secrets
 import sqlite3
 import time
 import uuid
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as time_of_day
@@ -1436,17 +1436,17 @@ class MuseService:
         *,
         state: str,
         stop_reason: str,
+        evidence: Sequence[Any] = (),
     ) -> None:
         if shadow_ctx is None or not self.app.shadow_goals.enabled:
             return
-        goal, contract, run_id, attempt = shadow_ctx
+        goal, _contract, run_id, attempt = shadow_ctx
         try:
             latest_goal = self.app.goals.get(goal.id)
             store_status = latest_goal.status if latest_goal is not None else goal.status
         except Exception as exc:  # noqa: BLE001
             self.app.shadow_goals.note_external_loss(exc)
             store_status = ""
-        evidence = self.app.collect_goal_evidence(goal, contract, run_id, attempt)
         self.app.shadow_goals.finish_run(
             run_id,
             attempt,
@@ -1456,6 +1456,30 @@ class MuseService:
             key_calls=thread.agent.last_turn_calls,
             goal_store_status=store_status,
         )
+
+    async def _finish_shadow_goal_async(
+        self,
+        shadow_ctx: tuple[Goal, Any, str, int] | None,
+        thread: Thread,
+        *,
+        state: str,
+        stop_reason: str,
+    ) -> bool:
+        """Collect post-run evidence off-thread; return True if cancelled during collection."""
+        if shadow_ctx is None or not self.app.shadow_goals.enabled:
+            return False
+        goal, contract, run_id, attempt = shadow_ctx
+        cancelled = False
+        evidence: list[Any] = []
+        try:
+            evidence = await self.app.collect_goal_evidence_async(goal, contract, run_id, attempt)
+        except asyncio.CancelledError:
+            cancelled = True
+            evidence = []
+        self._finish_shadow_goal(
+            shadow_ctx, thread, state=state, stop_reason=stop_reason, evidence=evidence
+        )
+        return cancelled
 
     async def _worker(self, thread: Thread) -> None:
         token = current_thread.set(thread.id)
@@ -1507,14 +1531,23 @@ class MuseService:
                     else:
                         s_state = "completed"
                         s_reason = thread.agent.last_stop_reason or "normal"
-                    self._finish_shadow_goal(
+                    cancelled_during_collect = await self._finish_shadow_goal_async(
                         shadow_ctx,
                         thread,
                         state=s_state,
                         stop_reason=s_reason,
                     )
+                    shadow_ctx = None
                     if incoming.delivery:
                         self._complete_delivery(incoming.delivery)
+                    if cancelled_during_collect:
+                        was_user_stop = thread.stopping
+                        thread.stopping = False
+                        if not was_user_stop:
+                            raise asyncio.CancelledError
+                        task = asyncio.current_task()
+                        if task is not None:
+                            task.uncancel()
                 except asyncio.CancelledError:
                     self._finish_shadow_goal(
                         shadow_ctx,
@@ -1522,6 +1555,7 @@ class MuseService:
                         state="interrupted",
                         stop_reason="user_stop" if thread.stopping else "shutdown",
                     )
+                    shadow_ctx = None
                     if thread.stopping:
                         self._settle_stopped(thread)
                         # the person stopped this run: the occurrence is over, not owed
@@ -1530,12 +1564,14 @@ class MuseService:
                     raise
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("thread {} failed", thread.id)
-                    self._finish_shadow_goal(
+                    cancelled_during_collect = await self._finish_shadow_goal_async(
                         shadow_ctx,
                         thread,
                         state="failed",
                         stop_reason=type(exc).__name__,
                     )
+                    shadow_ctx = None
+                    was_user_stop = thread.stopping
                     thread.stopping = False
                     notice = failure_notice(exc, thread.id)
                     if incoming.model:
@@ -1549,6 +1585,12 @@ class MuseService:
                     # a shutdown) is replayed at the next start.
                     if incoming.delivery:
                         self._complete_delivery(incoming.delivery)
+                    if cancelled_during_collect:
+                        if not was_user_stop:
+                            raise asyncio.CancelledError from None
+                        task = asyncio.current_task()
+                        if task is not None:
+                            task.uncancel()
                 finally:
                     self.hub.turns.worker_settled(thread)
                     if incoming.delivery:

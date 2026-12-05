@@ -185,6 +185,8 @@ sent to it, never the card asking whether it may run something; the one exceptio
 computer's own card marked `any_device` ([below](#a-computer-s-own-cards-on-the-phone)), which
 any device of the account may answer.
 
+The Python runtime sends `notify` titles and messages as literal data to the operating system, including quotes, newlines and leading hyphens. It removes NUL characters and limits each field to 400 characters; an empty title uses `nanoMuse`. The response still reports `shown: false` if the operating system cannot display the notification. This does not change notification permissions or the Hub frame format.
+
 ### A computer's own cards on the phone
 
 A scheduled task on nanoMuse Desktop runs while nobody may be at the computer, so the cards of

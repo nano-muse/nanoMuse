@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import tomllib
 from collections.abc import Coroutine
 from datetime import datetime
@@ -16,6 +17,7 @@ from typing import Annotated, Any
 import typer
 from pydantic import ValidationError
 from rich.console import Console
+from rich.markup import escape as rich_escape
 from rich.prompt import Prompt
 from rich.table import Table
 
@@ -39,6 +41,11 @@ app = typer.Typer(
     pretty_exceptions_show_locals=False,
 )
 goals_app = typer.Typer(help="Manage long-term goals.", no_args_is_help=True)
+goals_contract_app = typer.Typer(
+    help="Manage host-confirmed evaluation contracts for goals.",
+    no_args_is_help=True,
+)
+goals_app.add_typer(goals_contract_app, name="contract")
 reminders_app = typer.Typer(help="Reminders and routines.", no_args_is_help=True)
 triggers_app = typer.Typer(
     help="Triggers: work that starts from new mail, a calendar event or a webhook.",
@@ -536,6 +543,88 @@ def goals_delete(goal_id: str, config: ConfigOpt = None) -> None:
     s = _settings(config)
     ok = GoalStore(s.goals_db).delete(goal_id)
     console.print("deleted" if ok else f"[red]no goal {goal_id}[/red]")
+
+
+@goals_contract_app.command("show")
+def goals_contract_show(goal_id: str, config: ConfigOpt = None) -> None:
+    """Show the host-confirmed evaluation contract for a goal."""
+    from nanomuse.goals import GoalStore
+    from nanomuse.goals.contracts import serialize_contract
+
+    s = _settings(config)
+    store: GoalStore | None = None
+    try:
+        store = GoalStore(s.goals_db)
+        contract = store.get_contract(goal_id)
+        if contract is None:
+            console.print(f"[red]no contract for {goal_id}[/red]")
+            raise typer.Exit(1)
+        rendered = json.dumps(
+            json.loads(serialize_contract(contract)), indent=2, ensure_ascii=False
+        )
+    except (OSError, json.JSONDecodeError, ValueError, sqlite3.Error) as exc:
+        console.print(f"[red]{rich_escape(str(exc))}[/red]")
+        raise typer.Exit(1) from None
+    finally:
+        if store is not None:
+            store.close()
+    typer.echo(rendered)
+
+
+@goals_contract_app.command("set")
+def goals_contract_set(
+    goal_id: str,
+    file: Annotated[Path, typer.Option("--file", help="Path to a contract JSON file.")],
+    config: ConfigOpt = None,
+) -> None:
+    """Attach or revise a host-confirmed evaluation contract from a JSON file."""
+    from nanomuse.goals import GoalStore
+    from nanomuse.goals.evaluation import contract_from_dict
+
+    s = _settings(config)
+    store: GoalStore | None = None
+    try:
+        raw = json.loads(file.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError("contract JSON must be an object")
+        payload = dict(raw)
+        payload.setdefault("goal_id", goal_id)
+        store = GoalStore(s.goals_db)
+        if "revision" not in payload:
+            payload["revision"] = store.get_highest_contract_revision(goal_id) + 1
+        contract = contract_from_dict(payload)
+        store.set_contract(goal_id, contract)
+    except (OSError, json.JSONDecodeError, ValueError, OverflowError, sqlite3.Error) as exc:
+        console.print(f"[red]{rich_escape(str(exc))}[/red]")
+        raise typer.Exit(1) from None
+    finally:
+        if store is not None:
+            store.close()
+    console.print(
+        f"saved contract for {goal_id} (revision={contract.revision}, criteria={len(contract.criteria)})"
+    )
+
+
+@goals_contract_app.command("clear")
+def goals_contract_clear(goal_id: str, config: ConfigOpt = None) -> None:
+    """Remove the evaluation contract attached to a goal."""
+    from nanomuse.goals import GoalStore
+
+    s = _settings(config)
+    store: GoalStore | None = None
+    try:
+        store = GoalStore(s.goals_db)
+        ok = store.delete_contract(goal_id)
+    except (OSError, sqlite3.Error) as exc:
+        console.print(f"[red]{rich_escape(str(exc))}[/red]")
+        raise typer.Exit(1) from None
+    finally:
+        if store is not None:
+            store.close()
+    if not ok:
+        console.print(f"[red]no contract for {goal_id}[/red]")
+        raise typer.Exit(1)
+    console.print(f"cleared contract for {goal_id}")
 
 
 # ============================================================================ calendar

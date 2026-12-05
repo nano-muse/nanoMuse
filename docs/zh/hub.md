@@ -89,6 +89,8 @@ hub 传递以下请求：
 
 `info` 和 `notify` 不需要审批。`task` 则受目标设备自己的哨兵约束，任务内审批仍发回调用方。设备只能回答自己发起的任务中、已发送给它的卡片，不能替目标设备回答「是否允许它远程操作」的卡片。唯一例外是电脑主动推送、带 `any_device` 的卡片，账号下任意设备都能回答，见[下文](#a-computer-s-own-cards-on-the-phone)。
 
+Python 运行时把 `notify` 的标题和正文作为普通文本交给系统，包括引号、换行和开头的连字符。每个字段会移除 NUL 字符并限制为 400 个字符；空标题使用 `nanoMuse`。系统无法显示通知时，结果仍返回 `shown: false`。通知权限和 Hub 消息格式不变。
+
 ### 在手机上回答电脑自身任务的审批 {#a-computer-s-own-cards-on-the-phone}
 
 桌面版执行定时任务时，电脑旁可能没人，因此会把审批卡片推送给账号下的手机。这些卡片没有对应的远程调用，使用中继 0.31 的推送机制，见[消息帧](#frames)。只有 `welcome.server.features` 包含 `event_push` 时，电脑才发送；中继只交给 `hello` 中声明了 `approve.any` 的设备，目前是 Android 和 iPhone App。

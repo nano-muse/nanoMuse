@@ -123,6 +123,144 @@ def test_files_get_put(tmp_path: Path) -> None:
         actions.run("dance", {})
 
 
+def test_notify_passes_untrusted_text_without_script_interpolation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+
+    class FakeCompleted:
+        returncode = 0
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> FakeCompleted:
+        calls.append((cmd, kwargs))
+        return FakeCompleted()
+
+    monkeypatch.setattr(actions.subprocess, "run", fake_run)
+
+    # macOS: a 399-char prefix followed by '"' or '\' used to split the escape at [:400]
+    # and turn title into arbitrary AppleScript code.
+    monkeypatch.setattr(actions.sys, "platform", "darwin")
+    monkeypatch.setattr(actions.os, "name", "posix")
+    payload_text = "a" * 399 + '"' + "ignored"
+    payload_title = "\nreturn 42\n--"
+    res = actions.notify(payload_text, payload_title)
+    assert res == {"ok": True, "shown": True}
+    cmd, kwargs = calls.pop()
+    assert cmd[:3] == ["osascript", "-e", actions._OSA_NOTIFY_SCRIPT]
+    assert cmd[3] == "--"
+    assert cmd[4] == "a" * 399 + '"'
+    assert cmd[5] == "return 42\n--"
+    assert "return 42" not in cmd[2]
+
+    # Windows: a 399-char prefix followed by "'" used to split the doubled quote at [:400]
+    # and turn text into arbitrary PowerShell code.
+    monkeypatch.setattr(actions.sys, "platform", "win32")
+    monkeypatch.setattr(actions.os, "name", "nt")
+    win_title = "a" * 399 + "'" + "ignored"
+    win_text = "); Start-Process calc; #"
+    res = actions.notify(win_text, win_title)
+    assert res == {"ok": True, "shown": True}
+    cmd, kwargs = calls.pop()
+    assert cmd == ["powershell", "-NoProfile", "-Command", actions._PS_NOTIFY_SCRIPT]
+    assert "Start-Process" not in cmd[3]
+    assert kwargs["env"]["NANOMUSE_NOTIFY_TITLE"] == "a" * 399 + "'"
+    assert kwargs["env"]["NANOMUSE_NOTIFY_TEXT"] == win_text
+
+    # Linux: '--' stops a leading '-' in title from being parsed as a notify-send option.
+    monkeypatch.setattr(actions.sys, "platform", "linux")
+    monkeypatch.setattr(actions.os, "name", "posix")
+    monkeypatch.setattr(actions.shutil, "which", lambda name: "/usr/bin/notify-send")
+    res = actions.notify("hello\x00world", "--icon=/etc/passwd")
+    assert res == {"ok": True, "shown": True}
+    cmd, _ = calls.pop()
+    assert cmd == ["notify-send", "-a", "nanoMuse", "--", "--icon=/etc/passwd", "helloworld"]
+
+    with pytest.raises(actions.ActionError) as exc:
+        actions.notify("\x00   ")
+    assert exc.value.code == "usage"
+
+
+@pytest.mark.parametrize("failure", ["exit", "oserror", "timeout"])
+def test_notify_reports_unshown_on_delivery_failure(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    def failed_run(*args: Any, **kwargs: Any) -> Any:
+        if failure == "oserror":
+            raise OSError("notification command unavailable")
+        if failure == "timeout":
+            raise actions.subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+        return actions.subprocess.CompletedProcess(args[0], 1)
+
+    monkeypatch.setattr(actions.sys, "platform", "darwin")
+    monkeypatch.setattr(actions.subprocess, "run", failed_run)
+    assert actions.notify("message") == {"ok": True, "shown": False}
+
+
+@pytest.mark.parametrize("tail", ['"', "\\", "\n", "雪"])
+def test_notify_preserves_literal_boundary_character(
+    monkeypatch: pytest.MonkeyPatch, tail: str
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> Any:
+        calls.append(cmd)
+        return actions.subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(actions.sys, "platform", "darwin")
+    monkeypatch.setattr(actions.subprocess, "run", fake_run)
+    text = "x" * 399 + tail + "suffix"
+    assert actions.notify(text, "\x00") == {"ok": True, "shown": True}
+    command = calls[0]
+    assert command[-2:] == ["x" * 399 + tail, "nanoMuse"]
+    assert "suffix" not in command[2]
+    assert "x" * 399 not in command[2]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="native AppleScript argument handling")
+def test_notify_arguments_remain_literal_in_native_osascript(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = actions.subprocess.run
+    captured: list[list[str]] = []
+
+    def capture(cmd: list[str], **kwargs: Any) -> Any:
+        captured.append(cmd)
+        return actions.subprocess.CompletedProcess(cmd, 0)
+
+    text = "x" * 399 + '"'
+    title = '--option "\\\nerror 99'
+    monkeypatch.setattr(actions.subprocess, "run", capture)
+    actions.notify(text, title)
+    command = captured[0]
+    # Exercise the native interpreter without showing a desktop notification.
+    command[2] = "on run argv\nreturn (item 1 of argv) & linefeed & (item 2 of argv)\nend run"
+    result = run(command, capture_output=True, text=True, timeout=20, check=True)
+    assert result.stdout.rstrip("\n") == text + "\n" + title
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native PowerShell environment handling")
+def test_notify_arguments_remain_literal_in_native_powershell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = actions.subprocess.run
+    captured: list[tuple[list[str], dict[str, Any]]] = []
+
+    def capture(cmd: list[str], **kwargs: Any) -> Any:
+        captured.append((cmd, kwargs))
+        return actions.subprocess.CompletedProcess(cmd, 0)
+
+    title = "x" * 399 + "'"
+    text = "'); throw 'must stay literal'; #\n$([char]65)"
+    monkeypatch.setattr(actions.subprocess, "run", capture)
+    actions.notify(text, title)
+    command, kwargs = captured[0]
+    command[3] = (
+        "[Console]::Write($env:NANOMUSE_NOTIFY_TITLE + [char]10 + $env:NANOMUSE_NOTIFY_TEXT)"
+    )
+    result = run(command, **kwargs, check=True)
+    assert result.stdout.replace(b"\r\n", b"\n") == (title + "\n" + text).encode("ascii")
+
+
 def test_cloud_urls() -> None:
     assert hub_url("https://cloud.nanomuse.cn/") == "wss://cloud.nanomuse.cn/v1/hub"
     assert hub_url("http://127.0.0.1:8080") == "ws://127.0.0.1:8080/v1/hub"

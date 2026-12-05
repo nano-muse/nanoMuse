@@ -53,7 +53,31 @@ nanomuse goals add "Learn Rust" -s "Read the book, ch. 1–4" -s "Build a CLI" -
 nanomuse goals run g_1a2b3c            # one background pass now
 nanomuse goals status g_1a2b3c paused
 nanomuse goals delete g_1a2b3c
+nanomuse goals contract show g_1a2b3c
+nanomuse goals contract set g_1a2b3c --file contract.json
+nanomuse goals contract clear g_1a2b3c
 ```
+
+`goals contract set` attaches a host-confirmed evaluation contract (`goal_id`, monotonic `revision`, and `criteria`) read by the shadow observer. If `revision` is omitted in JSON, it increments past the highest prior revision (even after `clear`). A minimal workspace deliverable check (`size_bytes >= 1`, 16 MiB cap) looks like:
+
+```json
+{
+  "criteria": [
+    {
+      "id": "report_ready",
+      "subject": "workspace://weekly-report.md",
+      "metric": "size_bytes",
+      "op": "gte",
+      "target": 1,
+      "unit": "bytes",
+      "collectors": ["file.bytes.v1"],
+      "tier": 1
+    }
+  ]
+}
+```
+
+Use `file.sha256.v1` (`metric: "sha256"`, `unit: "digest"`) when the exact target file digest is known in advance. The agent's `goals` tool has no contract write actions; `shell` runs remain governed by Sentinel rules.
 
 ## Reminders and routines
 

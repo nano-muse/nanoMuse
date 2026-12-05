@@ -15,8 +15,10 @@ there, and there is no network unless the call was assessed as needing it.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import os
+import posixpath
 import re
 import signal
 import sys
@@ -148,7 +150,7 @@ _REACH: list[tuple[str, re.Pattern[str]]] = [
     (
         "outside the workspace",
         re.compile(
-            r"(['\"](/(etc|home|root|usr|var|proc|sys|dev|tmp|opt|Users)/|~/?)|"
+            r"(['\"](/(etc|home|root|usr|var|proc|sys|dev|tmp|opt|Users|private)/|~/?)|"
             r"Path\.home\(\)|expanduser\()"
         ),
     ),
@@ -166,6 +168,103 @@ _REACH_LABELS = {
 _ABS_PATH = re.compile(r"['\"](/[^'\"\n]*)")
 _HOME = re.compile(r"['\"]~|Path\.home\(\)|expanduser\(")
 
+_NETWORK_MODULES = frozenset(
+    {
+        "aiohttp",
+        "ftplib",
+        "http",
+        "httpx",
+        "imaplib",
+        "paramiko",
+        "requests",
+        "smtplib",
+        "socket",
+        "ssl",
+        "telnetlib",
+        "urllib",
+        "websocket",
+        "websockets",
+        "xmlrpc",
+    }
+)
+_PROCESS_MODULES = frozenset({"ctypes", "multiprocessing", "pty", "subprocess"})
+_DYNAMIC_MODULES = frozenset({"importlib"})
+_OS_PROCESS_NAMES = frozenset(
+    {
+        "execl",
+        "execle",
+        "execlp",
+        "execlpe",
+        "execv",
+        "execve",
+        "execvp",
+        "execvpe",
+        "fork",
+        "kill",
+        "popen",
+        "spawnl",
+        "spawnle",
+        "spawnlp",
+        "spawnlpe",
+        "spawnv",
+        "spawnve",
+        "spawnvp",
+        "spawnvpe",
+        "system",
+    }
+)
+_OS_ENV_NAMES = frozenset({"environ", "environb", "getenv", "getenvb", "putenv", "unsetenv"})
+_OS_DELETE_NAMES = frozenset({"remove", "removedirs", "rmdir", "unlink"})
+_SHUTIL_DELETE_NAMES = frozenset({"rmtree"})
+
+
+def _ast_reach(code: str) -> set[str]:
+    """Static AST pass for imports and deletion calls that line-based regexes miss."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return set()
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top = alias.name.split(".", 1)[0]
+                if top in _NETWORK_MODULES:
+                    found.add("network")
+                elif top in _PROCESS_MODULES:
+                    found.add("processes")
+                elif top in _DYNAMIC_MODULES:
+                    found.add("dynamic code")
+        elif isinstance(node, ast.ImportFrom):
+            if node.level or not node.module:
+                continue
+            top = node.module.split(".", 1)[0]
+            if top in _NETWORK_MODULES:
+                found.add("network")
+            elif top in _PROCESS_MODULES:
+                found.add("processes")
+            elif top in _DYNAMIC_MODULES:
+                found.add("dynamic code")
+            elif node.module == "os":
+                names = {alias.name for alias in node.names}
+                if "*" in names or names & _OS_PROCESS_NAMES:
+                    found.add("processes")
+                if "*" in names or names & _OS_ENV_NAMES:
+                    found.add("environment")
+                if "*" in names or names & _OS_DELETE_NAMES:
+                    found.add("deletion")
+            elif node.module == "shutil":
+                names = {alias.name for alias in node.names}
+                if "*" in names or names & _SHUTIL_DELETE_NAMES:
+                    found.add("deletion")
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("unlink", "rmdir")
+        ):
+            found.add("deletion")
+    return found
+
 
 def code_reach(code: str, workspace: Path | None = None) -> dict[str, str]:
     """``{kind: human label}`` for everything a script reaches beyond the workspace.
@@ -173,12 +272,26 @@ def code_reach(code: str, workspace: Path | None = None) -> dict[str, str]:
     With ``workspace`` given, absolute paths that stay inside it do not count as
     "outside" (a workspace under ``/tmp`` or ``/home`` would otherwise flag every write).
     """
-    reach = {kind: _REACH_LABELS[kind] for kind, pattern in _REACH if pattern.search(code)}
-    if "outside the workspace" in reach and workspace is not None and not _HOME.search(code):
-        root = workspace.resolve().as_posix().rstrip("/") + "/"
-        paths = [m.group(1) for m in _ABS_PATH.finditer(code)]
-        if paths and all(p.startswith(root) or p + "/" == root for p in paths):
-            del reach["outside the workspace"]
+    ast_hits = _ast_reach(code)
+    reach = {
+        kind: _REACH_LABELS[kind]
+        for kind, pattern in _REACH
+        if kind in ast_hits or pattern.search(code)
+    }
+    if workspace is not None:
+        root = workspace.resolve().as_posix().rstrip("/")
+        root_prefix = root + "/"
+        raw_paths = [m.group(1) for m in _ABS_PATH.finditer(code)]
+        norm_paths = [posixpath.normpath(p) for p in raw_paths]
+        if any(
+            (raw == root or raw.startswith(root_prefix))
+            and not (norm == root or norm.startswith(root_prefix))
+            for raw, norm in zip(raw_paths, norm_paths, strict=True)
+        ):
+            reach["outside the workspace"] = _REACH_LABELS["outside the workspace"]
+        elif "outside the workspace" in reach and not _HOME.search(code):
+            if norm_paths and all(p == root or p.startswith(root_prefix) for p in norm_paths):
+                del reach["outside the workspace"]
     return reach
 
 
@@ -433,6 +546,8 @@ class PythonExecute(BaseTool):
         first = code.strip().splitlines()[0][:100] if code.strip() else ""
         reach = code_reach(code, self.workspace)
         boxed = self.sandbox is not None and self.sandbox.active
+        network_boxed = boxed and self.sandbox is not None and self.sandbox.blocks_network
+        network = bool(reach.get("network")) or bool(reach.get("processes"))
         summary = f"python_execute: {first} ({len(code)} chars)"
         if not boxed:
             # the level, not a warning: a warning is something in the code itself and is
@@ -441,7 +556,7 @@ class PythonExecute(BaseTool):
             summary += "; runs without a sandbox on this computer"
         return CallAssessment(
             risk=RiskLevel.SENSITIVE if reach or not boxed else RiskLevel.MODERATE,
-            egress=bool(reach.get("network")) or bool(reach.get("processes")),
+            egress=network if network_boxed else True,
             target=None,
             summary=summary,
             warnings=[f"code {what}" for what in reach.values()],

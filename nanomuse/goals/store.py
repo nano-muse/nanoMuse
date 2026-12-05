@@ -21,6 +21,10 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from nanomuse.goals.evaluation import Contract
 
 GOAL_STATUSES = ("active", "paused", "done", "cancelled")
 STEP_STATUSES = ("pending", "in_progress", "done", "blocked", "skipped")
@@ -203,6 +207,12 @@ class GoalStore:
                 note TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS goal_contracts (
+                goal_id TEXT PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
+                revision INTEGER NOT NULL,
+                contract_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             """
         )
         # columns added after the first release; ALTER is idempotent enough with the check
@@ -378,8 +388,124 @@ class GoalStore:
     def delete(self, goal_id: str) -> bool:
         cur = self._conn.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
         self._conn.execute("DELETE FROM steps WHERE goal_id = ?", (goal_id,))
+        self._conn.execute("DELETE FROM goal_contracts WHERE goal_id = ?", (goal_id,))
         self._conn.commit()
         return cur.rowcount > 0
+
+    # ------------------------------------------------------------------ contracts (host-only)
+    def get_contract(self, goal_id: str) -> Contract | None:
+        """Return the committed host-confirmed evaluation contract for ``goal_id``, if any."""
+        from nanomuse.goals.contracts import deserialize_contract
+        from nanomuse.logger import logger
+
+        if getattr(self._conn, "in_transaction", False):
+            raise sqlite3.OperationalError(
+                "cannot read contract state during uncommitted transaction"
+            )
+        row = self._conn.execute(
+            "SELECT revision, contract_json FROM goal_contracts WHERE goal_id = ?",
+            (goal_id,),
+        ).fetchone()
+        if row is None or not row["contract_json"]:
+            return None
+        try:
+            stored_rev = int(row["revision"])
+            contract = deserialize_contract(row["contract_json"])
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            logger.warning("ignoring invalid stored goal contract for {}: {}", goal_id, exc)
+            return None
+        if contract.goal_id != goal_id or contract.revision != stored_rev:
+            logger.warning(
+                "ignoring mismatched stored goal contract for {} (contract={} rev={})",
+                goal_id,
+                contract.goal_id,
+                contract.revision,
+            )
+            return None
+        return contract
+
+    def get_highest_contract_revision(self, goal_id: str) -> int:
+        """Return the highest committed contract revision for ``goal_id``, including cleared ones."""
+        if getattr(self._conn, "in_transaction", False):
+            raise sqlite3.OperationalError(
+                "cannot read contract revision during uncommitted transaction"
+            )
+        row = self._conn.execute(
+            "SELECT revision FROM goal_contracts WHERE goal_id = ?",
+            (goal_id,),
+        ).fetchone()
+        if row is None:
+            return 0
+        try:
+            return max(0, int(row["revision"]))
+        except (ValueError, TypeError):
+            return 0
+
+    def _begin_contract_tx(self) -> None:
+        if getattr(self._conn, "in_transaction", False):
+            raise sqlite3.OperationalError("cannot start contract update with uncommitted changes")
+        self._conn.execute("BEGIN IMMEDIATE")
+
+    def _rollback_quietly(self) -> None:
+        if getattr(self._conn, "in_transaction", False):
+            self._conn.rollback()
+
+    def set_contract(self, goal_id: str, contract: Contract) -> Contract:
+        """Persist a validated host-owned contract with atomic strictly monotonic revision."""
+        from nanomuse.goals.contracts import serialize_contract
+
+        if contract.goal_id != goal_id:
+            raise ValueError(f"contract goal_id {contract.goal_id!r} != {goal_id!r}")
+        raw_json = serialize_contract(contract)
+        self._begin_contract_tx()
+        try:
+            goal_row = self._conn.execute(
+                "SELECT 1 FROM goals WHERE id = ?",
+                (goal_id,),
+            ).fetchone()
+            if goal_row is None:
+                raise ValueError(f"no goal {goal_id}")
+            cur = self._conn.execute(
+                """
+                INSERT INTO goal_contracts (goal_id, revision, contract_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(goal_id) DO UPDATE SET
+                    revision = excluded.revision,
+                    contract_json = excluded.contract_json,
+                    updated_at = excluded.updated_at
+                WHERE excluded.revision > goal_contracts.revision
+                """,
+                (goal_id, contract.revision, raw_json, _now()),
+            )
+            if cur.rowcount == 0:
+                existing = self._conn.execute(
+                    "SELECT revision FROM goal_contracts WHERE goal_id = ?",
+                    (goal_id,),
+                ).fetchone()
+                prev_rev = existing["revision"] if existing is not None else "?"
+                raise ValueError(
+                    f"contract revision {contract.revision} must be > existing revision {prev_rev}"
+                )
+            self._conn.commit()
+        except Exception:
+            self._rollback_quietly()
+            raise
+        return contract
+
+    def delete_contract(self, goal_id: str) -> bool:
+        """Clear the active contract for ``goal_id`` while retaining high-water revision."""
+        self._begin_contract_tx()
+        try:
+            cur = self._conn.execute(
+                "UPDATE goal_contracts SET contract_json = '', updated_at = ? "
+                "WHERE goal_id = ? AND contract_json != ''",
+                (_now(), goal_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+        except Exception:
+            self._rollback_quietly()
+            raise
 
     # ------------------------------------------------------------------ check-ins
     def due_check_ins(self, now: datetime | None = None) -> builtins.list[Goal]:

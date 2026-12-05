@@ -500,6 +500,67 @@ def test_python_reach_decides_the_risk(tmp_path: Path):
         {"code": f"import os\nopen(os.path.expanduser('~/x'))  # {tmp_path.as_posix()}"}
     )
     assert home.risk == RiskLevel.SENSITIVE
+    # unboxed python_execute can always reach the network, so Sentinel taint tracking applies
+    assert unboxed.egress
+    # comma-separated imports, from-imports and Path variable deletions are caught by AST reach
+    assert "processes" in code_reach("import os, subprocess\nsubprocess.run(['ls'])")
+    assert "network" in code_reach("import sys, socket\nsocket.create_connection(('1.1.1.1', 80))")
+    assert "dynamic code" in code_reach("import os, importlib\nimportlib.import_module('socket')")
+    assert "deletion" in code_reach("from shutil import rmtree\nrmtree('x')")
+    assert "environment" in code_reach("from os import environ\nprint(environ)")
+    assert "deletion" in code_reach("from pathlib import Path\np = Path('x')\np.unlink()")
+    # parent-directory traversal starting with the workspace path is still outside the workspace
+    assert "outside the workspace" in code_reach("open('/private/etc/passwd').read()")
+    ws_posix = tmp_path.resolve().as_posix()
+    if ws_posix.startswith("/"):
+        traversal = py.assess({"code": f"open('{ws_posix}/../etc/passwd').read()"})
+        assert traversal.risk == RiskLevel.SENSITIVE
+        assert any("outside the workspace" in w for w in traversal.warnings)
+        custom_ws = Path("/custom/ws")
+        assert "outside the workspace" in code_reach(
+            f"open('{custom_ws.resolve().as_posix()}/../secret.txt').read()", custom_ws
+        )
+
+
+@pytest.mark.parametrize("mode", ["ask", "auto", "strict"])
+@pytest.mark.parametrize("always_allow", [False, True])
+def test_python_execute_taint_tracking_when_unboxed_or_network_not_blocked(
+    tmp_path: Path, mode: str, always_allow: bool
+):
+    from nanomuse.config import SandboxSettings, SentinelSettings
+    from nanomuse.sandbox import Sandbox
+    from nanomuse.sentinel.gate import Sentinel
+    from nanomuse.sentinel.policy import Decision, Policy
+
+    policy = Policy(
+        SentinelSettings(
+            mode=mode,
+            taint_tracking=True,
+            always_allow_tools=["python_execute"] if always_allow else [],
+        )
+    )
+    bare = PythonExecute(workspace=tmp_path)
+    assessment = bare.assess({"code": "print(1 + 1)"})
+    assert assessment.egress
+    res = policy.evaluate("python_execute", {"code": "print(1 + 1)"}, assessment, tainted=True)
+    assert res.decision == Decision.ASK and res.tainted_ask
+
+    box = Sandbox(SandboxSettings(mode="off"), workspace=tmp_path)
+    box.active = True
+    box.blocks_network = False
+    py = PythonExecute(workspace=tmp_path, sandbox=box)
+    assessment2 = py.assess({"code": "print(1 + 1)"})
+    assert assessment2.egress
+    res2 = policy.evaluate("python_execute", {"code": "print(1 + 1)"}, assessment2, tainted=True)
+    assert res2.decision == Decision.ASK and res2.tainted_ask
+    assert Sentinel.grant_options(assessment, None) == ["once", "conversation"]
+    assert Sentinel.grant_options(assessment2, None) == ["once", "conversation"]
+
+    # Effective network isolation keeps ordinary local computation from becoming egress.
+    box.blocks_network = True
+    local = py.assess({"code": "print(1 + 1)"})
+    assert not local.egress
+    assert not policy.evaluate("python_execute", {"code": "print(1 + 1)"}, local, True).tainted_ask
 
 
 async def test_web_fetch_refuses_redirects_into_private_networks():
