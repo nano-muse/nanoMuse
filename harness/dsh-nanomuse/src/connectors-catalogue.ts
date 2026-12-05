@@ -200,6 +200,10 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Places, routes, geocoding and weather in China.', zh: '地点、路线、地理编码与天气。' } },
   { id: 'zhipu-search', name: '智谱 Web Search', category: 'search', url: 'https://open.bigmodel.cn/api/mcp/web_search/mcp', auth: { kind: 'key', header: 'Authorization', prefix: 'Bearer ', where: 'open.bigmodel.cn → API Keys' }, docs: 'https://docs.bigmodel.cn/cn/guide/tools/web-search', color: '#3859FF',
     about: { en: "Web search through Zhipu's search tool.", zh: '通过智谱的搜索工具搜索网页。' } },
+  // Runs of tools, chat, images and embeddings are billed to the person's AI/ML API account; finding
+  // tools and models and checking the balance are free.
+  { id: 'aimlapi', name: 'AI/ML API', category: 'search', url: 'https://mcp.aimlapi.com/mcp', auth: { kind: 'oauth' }, docs: 'https://docs.aimlapi.com/quickstart/mcp', color: '#0B0B0F',
+    about: { en: 'Web search, pages as Markdown, documents, social data and AI models; runs are billed to your AI/ML API account.', zh: '网页搜索、网页转 Markdown、文档解析、社交平台数据和 AI 模型；运行按次计入你的 AI/ML API 账户。' } },
 
   // ---- misc
   { id: 'telnyx', name: 'Telnyx', category: 'talk', url: 'https://api.telnyx.com/v2/mcp', auth: { kind: 'key', header: 'Authorization', prefix: 'Bearer ', where: 'Mission Control → API Keys' }, docs: 'https://developers.telnyx.com/development/mcp', color: '#00C08B',

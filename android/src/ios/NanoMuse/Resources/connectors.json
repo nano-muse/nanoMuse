@@ -1159,6 +1159,21 @@
       }
     },
     {
+      "id": "aimlapi",
+      "name": "AI/ML API",
+      "category": "search",
+      "url": "https://mcp.aimlapi.com/mcp",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs": "https://docs.aimlapi.com/quickstart/mcp",
+      "color": "#0B0B0F",
+      "about": {
+        "en": "Web search, pages as Markdown, documents, social data and AI models; runs are billed to your AI/ML API account.",
+        "zh": "网页搜索、网页转 Markdown、文档解析、社交平台数据和 AI 模型；运行按次计入你的 AI/ML API 账户。"
+      }
+    },
+    {
       "id": "telnyx",
       "name": "Telnyx",
       "category": "talk",

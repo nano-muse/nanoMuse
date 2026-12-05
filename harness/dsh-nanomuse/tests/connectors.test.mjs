@@ -128,3 +128,18 @@ test('listTools: initialize, initialized, every page of tools/list, and the sess
     await s.close()
   }
 })
+
+test('the catalogue lists AI/ML API as an OAuth connector at its exact MCP endpoint', async () => {
+  const { CATALOGUE } = await import('../src/connectors-catalogue.ts')
+  const entry = CATALOGUE.find((c) => c.id === 'aimlapi')
+  assert.ok(entry)
+  assert.equal(entry.name, 'AI/ML API')
+  assert.equal(entry.category, 'search')
+  assert.equal(new URL(entry.url).host, 'mcp.aimlapi.com')
+  assert.equal(entry.url, 'https://mcp.aimlapi.com/mcp')
+  // the MCP authorization flow, no key stored in the entry or sent anywhere else
+  assert.deepEqual(entry.auth, { kind: 'oauth' })
+  assert.equal(entry.docs, 'https://docs.aimlapi.com/quickstart/mcp')
+  assert.match(entry.about.en, /billed/)
+  assert.ok(entry.about.zh)
+})
