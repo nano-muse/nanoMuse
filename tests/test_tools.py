@@ -522,12 +522,23 @@ def test_python_reach_decides_the_risk(tmp_path: Path):
         )
 
 
-def test_python_execute_taint_tracking_when_unboxed_or_network_not_blocked(tmp_path: Path):
+@pytest.mark.parametrize("mode", ["ask", "auto", "strict"])
+@pytest.mark.parametrize("always_allow", [False, True])
+def test_python_execute_taint_tracking_when_unboxed_or_network_not_blocked(
+    tmp_path: Path, mode: str, always_allow: bool
+):
     from nanomuse.config import SandboxSettings, SentinelSettings
     from nanomuse.sandbox import Sandbox
+    from nanomuse.sentinel.gate import Sentinel
     from nanomuse.sentinel.policy import Decision, Policy
 
-    policy = Policy(SentinelSettings(mode="auto", taint_tracking=True))
+    policy = Policy(
+        SentinelSettings(
+            mode=mode,
+            taint_tracking=True,
+            always_allow_tools=["python_execute"] if always_allow else [],
+        )
+    )
     bare = PythonExecute(workspace=tmp_path)
     assessment = bare.assess({"code": "print(1 + 1)"})
     assert assessment.egress
@@ -542,6 +553,14 @@ def test_python_execute_taint_tracking_when_unboxed_or_network_not_blocked(tmp_p
     assert assessment2.egress
     res2 = policy.evaluate("python_execute", {"code": "print(1 + 1)"}, assessment2, tainted=True)
     assert res2.decision == Decision.ASK and res2.tainted_ask
+    assert Sentinel.grant_options(assessment, None) == ["once", "conversation"]
+    assert Sentinel.grant_options(assessment2, None) == ["once", "conversation"]
+
+    # Effective network isolation keeps ordinary local computation from becoming egress.
+    box.blocks_network = True
+    local = py.assess({"code": "print(1 + 1)"})
+    assert not local.egress
+    assert not policy.evaluate("python_execute", {"code": "print(1 + 1)"}, local, True).tainted_ask
 
 
 async def test_web_fetch_refuses_redirects_into_private_networks():
