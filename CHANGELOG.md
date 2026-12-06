@@ -78,6 +78,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Project
 
+- Added social accounts and community joining instructions for WeChat, Xiaohongshu, Feishu and Discord, linked from the READMEs and documentation.
+
 - Added research pages, related citations and research news, linked from the documentation homepages and all ten READMEs.
 
 - Documented the limits of third-party desktop conversation access, exported histories and strict session resumption.

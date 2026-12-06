@@ -30,6 +30,15 @@
   <a href="https://discord.gg/bkTySmm28X"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
+<p align="center">
+  Síguenos y participa:
+  <a href="https://x.com/nanoMuse_Agent"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/community/x-dark.svg"><img src="../images/community/x.svg" width="18" height="18" alt=""></picture>&nbsp;X</a> ·
+  <a href="https://www.xiaohongshu.com/user/profile/64a55d07000000002a03469e"><img src="../images/community/xiaohongshu.svg" width="18" height="18" alt="">&nbsp;Xiaohongshu</a> ·
+  <a href="https://nanomuse.cn/community/#wechat"><img src="../images/community/wechat.svg" width="18" height="18" alt="">&nbsp;Grupo de WeChat</a> ·
+  <a href="https://nanomuse.cn/community/#feishu"><img src="../images/community/feishu.svg" width="18" height="18" alt="">&nbsp;Grupo de Feishu</a> ·
+  <a href="https://discord.gg/bkTySmm28X"><img src="../images/community/discord.svg" width="18" height="18" alt="">&nbsp;Discord</a>
+</p>
+
 **nanoMuse es un agente personal de código abierto para todos tus dispositivos.** Un solo agente con nombre y aspecto propios, al estilo del [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) de Meta: hace cosas en vez de responder preguntas, sigue trabajando con la app cerrada, se acuerda de ti y se detiene a preguntar antes de cualquier cosa que no podrías deshacer.
 
 *nano* significa el conjunto completo, lo bastante pequeño para que lo ejecutes y lo despliegues tú mismo: la app del teléfono, la de escritorio, la consola web y el relay que las une están en este repositorio, bajo GPL-3.0-or-later. **[Gratuito, de código abierto y sin ánimo de lucro. Construyámoslo juntos.](../../CONTRIBUTING.md)** Al iniciar sesión recibes un crédito gratuito de uso de modelos en el relay de la comunidad (lo paga el desarrollador); cuando se agota, [usa tu propia clave](../own-key.md). El mismo relay funciona en un servidor tuyo, así que nada tiene que salir de casa. Última versión: **1.0.10 Bridge**, [notas de la versión](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.10) · [pruébalo en el navegador](https://demo.nanomuse.dev/).
@@ -45,6 +54,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ Novedades
 
+- `2026-12-06` 💬 Únete a la [comunidad de nanoMuse](https://nanomuse.cn/community/) en WeChat, Xiaohongshu, Feishu y Discord.
 - `2026-12-01` 🎉 ¡[MobileForge](https://mobile-forge.github.io/), nuestro trabajo sobre adaptación de agentes GUI móviles sin anotaciones, fue aceptado en AAAI 2027!
 - `2026-11-28` 🎤 Presentamos la arquitectura y los algoritmos de nanoMuse en [SEE Conf 2026](https://seeconf.antgroup.com/) ([diapositivas](https://github.com/antgroup/SEEConf/blob/main/2026/%E5%8D%93%E8%B6%8A%20AI%20%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/3.%E5%88%98%E5%B9%BF%E4%B9%89%EF%BC%9AnanoMuse-%20Personal%20Agent%20%E7%9A%84%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E7%AE%97%E6%B3%95%E5%AE%9E%E8%B7%B5.pdf)).
 - `2026-10-21` ⭐ 2.000 estrellas en GitHub y primer puesto en la lista Swift de GitHub Trending ([Trendshift](https://trendshift.io/repositories/286894)).
@@ -121,7 +131,7 @@ Un VPS, una hora: [docs/self-hosting.md](../self-hosting.md). Tres caminos: sin 
 
 ## Contribuir
 
-Úsalo para una tarea real, cuenta qué se rompió y luego elige algo concreto: [CONTRIBUTING.md](../../CONTRIBUTING.md) tiene la configuración y las convenciones, [AGENTS.md](../../AGENTS.md) las reglas que sigue un agente de programación en este repositorio, y la [hoja de ruta](../roadmap.md) dice por dónde empezar. [Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [Discord](https://discord.gg/bkTySmm28X).
+Úsalo para una tarea real, cuenta qué se rompió y luego elige algo concreto: [CONTRIBUTING.md](../../CONTRIBUTING.md) tiene la configuración y las convenciones, [AGENTS.md](../../AGENTS.md) las reglas que sigue un agente de programación en este repositorio, y la [hoja de ruta](../roadmap.md) dice por dónde empezar. [Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [Únete a la comunidad](https://nanomuse.cn/community/).
 
 ## Mantenedores
 

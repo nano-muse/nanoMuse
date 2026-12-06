@@ -30,6 +30,15 @@
   <a href="https://discord.gg/bkTySmm28X"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
+<p align="center">
+  フォロー・交流：
+  <a href="https://x.com/nanoMuse_Agent"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/community/x-dark.svg"><img src="../images/community/x.svg" width="18" height="18" alt=""></picture>&nbsp;X</a> ·
+  <a href="https://www.xiaohongshu.com/user/profile/64a55d07000000002a03469e"><img src="../images/community/xiaohongshu.svg" width="18" height="18" alt="">&nbsp;Xiaohongshu</a> ·
+  <a href="https://nanomuse.cn/community/#wechat"><img src="../images/community/wechat.svg" width="18" height="18" alt="">&nbsp;WeChat グループ</a> ·
+  <a href="https://nanomuse.cn/community/#feishu"><img src="../images/community/feishu.svg" width="18" height="18" alt="">&nbsp;Feishu グループ</a> ·
+  <a href="https://discord.gg/bkTySmm28X"><img src="../images/community/discord.svg" width="18" height="18" alt="">&nbsp;Discord</a>
+</p>
+
 **nanoMuse は、あなたのすべてのデバイスのためのオープンソースのパーソナルエージェントです。** 名前と姿を持つひとりのエージェント。Meta の [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) と同じ種類のもので、質問に答えるのではなく実際に手を動かし、アプリを閉じても働き続け、あなたのことを覚えていて、取り消せない操作の前には立ち止まって尋ねます。
 
 *nano* は、自分で動かして自分でデプロイできるほど小さな、ひとそろいのセットという意味です。スマホアプリ、デスクトップアプリ、ウェブコンソール、そしてそれらをつなぐリレーが、すべてこのリポジトリに GPL-3.0-or-later で入っています。**[無料、オープンソース、非営利。いっしょに作っていきましょう。](../../CONTRIBUTING.md)** サインインするとコミュニティのリレーでモデルを使える無料枠がもらえます。費用は開発者が負担しています。使い切ったら[自分のキーに切り替えて](../own-key.md)ください。同じリレーは自分のサーバーでも動くので、データを外に出さないこともできます。最新版は **1.0.10 Bridge**、[リリースノート](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.10) · [ブラウザで試す](https://demo.nanomuse.dev/)。
@@ -45,6 +54,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ ニュース
 
+- `2026-12-06` 💬 WeChat、Xiaohongshu、Feishu、Discord の [nanoMuse コミュニティ](https://nanomuse.cn/community/)にご参加ください。
 - `2026-12-01` 🎉 アノテーションなしでモバイル GUI エージェントを適応させる研究 [MobileForge](https://mobile-forge.github.io/) が AAAI 2027 に採択されました！
 - `2026-11-28` 🎤 [SEE Conf 2026](https://seeconf.antgroup.com/) で nanoMuse のシステム構成とアルゴリズムを紹介しました（[発表資料](https://github.com/antgroup/SEEConf/blob/main/2026/%E5%8D%93%E8%B6%8A%20AI%20%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/3.%E5%88%98%E5%B9%BF%E4%B9%89%EF%BC%9AnanoMuse-%20Personal%20Agent%20%E7%9A%84%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E7%AE%97%E6%B3%95%E5%AE%9E%E8%B7%B5.pdf)）。
 - `2026-10-21` ⭐ GitHub のスターが 2,000 に達し、GitHub Trending の Swift リストで 1 位になりました（[Trendshift](https://trendshift.io/repositories/286894)）。
@@ -121,7 +131,7 @@ VPS 1 台、1 時間：[docs/self-hosting.md](../self-hosting.md)。三つの道
 
 ## 貢献する
 
-実際の用事に使い、壊れたところを報告し、それから小さく具体的なことをひとつ選んでください。[CONTRIBUTING.md](../../CONTRIBUTING.md) にセットアップと規約、[AGENTS.md](../../AGENTS.md) にこのツリーでコーディングエージェントが守るルール、[ロードマップ](../roadmap.md)にどこから始めるか。[Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [Discord](https://discord.gg/bkTySmm28X)。
+実際の用事に使い、壊れたところを報告し、それから小さく具体的なことをひとつ選んでください。[CONTRIBUTING.md](../../CONTRIBUTING.md) にセットアップと規約、[AGENTS.md](../../AGENTS.md) にこのツリーでコーディングエージェントが守るルール、[ロードマップ](../roadmap.md)にどこから始めるか。[Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [コミュニティに参加](https://nanomuse.cn/community/)。
 
 ## メンテナー
 

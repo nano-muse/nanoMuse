@@ -30,6 +30,15 @@
   <a href="https://discord.gg/bkTySmm28X"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
+<p align="center">
+  소식과 커뮤니티:
+  <a href="https://x.com/nanoMuse_Agent"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/community/x-dark.svg"><img src="../images/community/x.svg" width="18" height="18" alt=""></picture>&nbsp;X</a> ·
+  <a href="https://www.xiaohongshu.com/user/profile/64a55d07000000002a03469e"><img src="../images/community/xiaohongshu.svg" width="18" height="18" alt="">&nbsp;Xiaohongshu</a> ·
+  <a href="https://nanomuse.cn/community/#wechat"><img src="../images/community/wechat.svg" width="18" height="18" alt="">&nbsp;WeChat 그룹</a> ·
+  <a href="https://nanomuse.cn/community/#feishu"><img src="../images/community/feishu.svg" width="18" height="18" alt="">&nbsp;Feishu 그룹</a> ·
+  <a href="https://discord.gg/bkTySmm28X"><img src="../images/community/discord.svg" width="18" height="18" alt="">&nbsp;Discord</a>
+</p>
+
 **nanoMuse는 당신의 모든 기기를 위한 오픈소스 개인 에이전트입니다.** 이름과 모습을 가진 하나의 에이전트로, Meta의 [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/)와 같은 종류입니다. 질문에 답하는 대신 직접 일을 하고, 앱을 닫아도 계속 일하고, 당신을 기억하며, 되돌릴 수 없는 일을 하기 전에는 멈춰서 묻습니다.
 
 *nano*는 직접 돌리고 직접 배포할 수 있을 만큼 작은, 완전한 한 세트라는 뜻입니다. 휴대폰 앱, 데스크톱 앱, 웹 콘솔, 그리고 이들을 잇는 릴레이가 모두 이 저장소에 GPL-3.0-or-later로 들어 있습니다. **[무료, 오픈 소스, 비영리. 함께 만들어 갑시다.](../../CONTRIBUTING.md)** 로그인하면 커뮤니티 릴레이에서 모델을 쓸 수 있는 무료 사용량을 받습니다. 비용은 개발자가 부담합니다. 다 쓰면 [자신의 키로 바꾸세요](../own-key.md). 같은 릴레이를 자신의 서버에서 돌릴 수도 있어, 데이터가 집 밖으로 나갈 필요가 없습니다. 최신 버전: **1.0.10 Bridge**, [릴리스 노트](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.10) · [브라우저에서 써 보기](https://demo.nanomuse.dev/).
@@ -45,6 +54,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ 소식
 
+- `2026-12-06` 💬 WeChat, Xiaohongshu, Feishu, Discord에서 [nanoMuse 커뮤니티](https://nanomuse.cn/community/)에 참여하세요.
 - `2026-12-01` 🎉 라벨링 없이 모바일 GUI 에이전트를 적응시키는 연구 [MobileForge](https://mobile-forge.github.io/)가 AAAI 2027에 채택되었습니다!
 - `2026-11-28` 🎤 [SEE Conf 2026](https://seeconf.antgroup.com/)에서 nanoMuse의 시스템 구조와 알고리즘을 발표했습니다([발표 자료](https://github.com/antgroup/SEEConf/blob/main/2026/%E5%8D%93%E8%B6%8A%20AI%20%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/3.%E5%88%98%E5%B9%BF%E4%B9%89%EF%BC%9AnanoMuse-%20Personal%20Agent%20%E7%9A%84%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E7%AE%97%E6%B3%95%E5%AE%9E%E8%B7%B5.pdf)).
 - `2026-10-21` ⭐ GitHub 스타 2,000개를 달성하고 GitHub Trending의 Swift 목록에서 1위에 올랐습니다([Trendshift](https://trendshift.io/repositories/286894)).
@@ -121,7 +131,7 @@ VPS 한 대, 한 시간: [docs/self-hosting.md](../self-hosting.md). 세 가지 
 
 ## 기여하기
 
-실제 일에 써 보고, 어디가 고장 났는지 알리고, 그다음 작고 구체적인 것 하나를 고르세요. [CONTRIBUTING.md](../../CONTRIBUTING.md)에 설정과 규약이, [AGENTS.md](../../AGENTS.md)에 이 트리에서 코딩 에이전트가 따르는 규칙이, [로드맵](../roadmap.md)에 어디서 시작할지가 있습니다. [Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [Discord](https://discord.gg/bkTySmm28X).
+실제 일에 써 보고, 어디가 고장 났는지 알리고, 그다음 작고 구체적인 것 하나를 고르세요. [CONTRIBUTING.md](../../CONTRIBUTING.md)에 설정과 규약이, [AGENTS.md](../../AGENTS.md)에 이 트리에서 코딩 에이전트가 따르는 규칙이, [로드맵](../roadmap.md)에 어디서 시작할지가 있습니다. [Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [커뮤니티 참여](https://nanomuse.cn/community/).
 
 ## 메인테이너
 
