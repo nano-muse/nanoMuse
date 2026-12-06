@@ -82,6 +82,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Project
 
+- Kept mirrored installers readable by the web server after an atomic replacement, including when the mirror runs with a restrictive file-creation mask.
+
 - Refreshed same-version download assets by verified identity and exchanged complete mirror directories atomically, keeping Windows update metadata consistent with its installer.
 
 - Added social accounts and community joining instructions for WeChat, Xiaohongshu, Feishu and Discord, linked from the READMEs and documentation.

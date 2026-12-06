@@ -418,8 +418,10 @@ fetches every asset into `www/dl/<tag>/`, checking each against the SHA-256 GitH
 asset IDs, update times and digests also detect replacements of the same name and size. A
 hidden staging directory uses hard links for unchanged files. Checksum lists and the complete
 desktop set are checked before Linux atomically exchanges the tag directory, so a failed
-download or verification leaves the previous set intact. The first pass after upgrading the
-mirror hashes existing files and records their identities in a hidden manifest. A normal pass
+download or verification leaves the previous set intact. Public directories use `0755` and
+downloaded assets use `0644`; permission repairs copy private files before changing their
+modes so rollback hard links remain untouched. The first pass after upgrading the mirror
+hashes existing files and records their identities in a hidden manifest. A normal pass
 does not download unchanged files. Staging requires enough free space for the changed files.
 `www/dl/latest` points at the newest tag, `www/dl/index.json` lists what is there, older tags are
 removed. `www/dl/win` is the Windows desktop's update feed (the URL in

@@ -314,6 +314,67 @@ def mock_assets(rs: ModuleType, monkeypatch, files: dict[str, bytes]) -> list[st
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="production atomic exchange is Linux-only")
+@pytest.mark.parametrize("exchange_fails", [False, True])
+def test_published_assets_are_readable_and_repair_does_not_chmod_live_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exchange_fails: bool
+):
+    rs = load("release-sync")
+    files = {"app.apk": b"PACKAGE"}
+    downloads = mock_assets(rs, monkeypatch, files)
+    previous_umask = os.umask(0o077)
+    try:
+        rs.sync_release(release_assets(files), tmp_path)
+        folder = tmp_path / "v1.0.10"
+        asset = folder / "app.apk"
+        assert folder.stat().st_mode & 0o777 == 0o755
+        assert asset.stat().st_mode & 0o777 == 0o644
+        # Repair an already published private directory without downloading or changing
+        # the old inode while it is still live (it may also have rollback hard links).
+        folder.chmod(0o700)
+        asset.chmod(0o600)
+        backup = tmp_path / "rollback.apk"
+        os.link(asset, backup)
+        downloads.clear()
+        publish = rs.publish_directory
+
+        def check_before_exchange(stage, destination):
+            assert folder.stat().st_mode & 0o777 == 0o700
+            assert asset.stat().st_mode & 0o777 == 0o600
+            assert stage.stat().st_mode & 0o777 == 0o755
+            assert (stage / "app.apk").stat().st_mode & 0o777 == 0o644
+            if exchange_fails:
+                raise OSError("exchange failed")
+            publish(stage, destination)
+
+        monkeypatch.setattr(rs, "publish_directory", check_before_exchange)
+        rs.sync_release(release_assets(files), tmp_path)
+        assert downloads == []
+        assert folder.stat().st_mode & 0o777 == (0o700 if exchange_fails else 0o755)
+        assert asset.stat().st_mode & 0o777 == (0o600 if exchange_fails else 0o644)
+        assert asset.read_bytes() == backup.read_bytes() == b"PACKAGE"
+        assert backup.stat().st_mode & 0o777 == 0o600
+        assert (asset.stat().st_ino == backup.stat().st_ino) == exchange_fails
+    finally:
+        os.umask(previous_umask)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="production mirror runs on Linux")
+def test_public_root_and_index_remain_readable_with_private_umask(tmp_path, monkeypatch):
+    monkeypatch.setenv("WWW_ROOT", str(tmp_path))
+    rs = load("release-sync")
+    files = {"app.apk": b"PACKAGE"}
+    mock_assets(rs, monkeypatch, files)
+    monkeypatch.setattr(rs, "releases", lambda: [release_assets(files)])
+    previous_umask = os.umask(0o077)
+    try:
+        assert rs.main() == 0
+        assert (tmp_path / "dl").stat().st_mode & 0o777 == 0o755
+        assert (tmp_path / "dl/index.json").stat().st_mode & 0o777 == 0o644
+    finally:
+        os.umask(previous_umask)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="production atomic exchange is Linux-only")
 def test_same_size_replacements_publish_one_verified_desktop_set(tmp_path: Path, monkeypatch):
     rs = load("release-sync")
     old, new = desktop_assets(b"OLD!"), desktop_assets(b"NEW!")
