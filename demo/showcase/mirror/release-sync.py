@@ -174,6 +174,7 @@ def download(url: str, dst: Path, size: int) -> None:
         got = part.stat().st_size
         if size and got != size:
             raise OSError(f"{dst.name}: got {got} bytes, expected {size}")
+        part.chmod(0o644)
     except BaseException:
         # a broken download (the network, a size that does not match, a stop) leaves no
         # half file behind; the next run fetches the asset again from the start
@@ -316,7 +317,9 @@ def sync_release(rel: dict, root: Path) -> list[dict]:
     previous = manifest(folder)
     stage = Path(tempfile.mkdtemp(prefix=".release-stage-", dir=root))
     records: dict = {}
-    changed = set(previous) != set(by_name)
+    changed = set(previous) != set(by_name) or (
+        folder.is_dir() and folder.stat().st_mode & 0o777 != 0o755
+    )
     try:
         # Checksum sidecars first, so fallback SHA-256 lookup never reads the old build.
         ordered = sorted(assets, key=lambda a: not a["name"].endswith(".sha256"))
@@ -345,7 +348,13 @@ def sync_release(rel: dict, root: Path) -> list[dict]:
                         have = want
                         reused = True
                 if reused:
-                    os.link(src, dst)
+                    if src.stat().st_mode & 0o777 == 0o644:
+                        os.link(src, dst)
+                    else:
+                        # chmod on a hard link would change the still-live old set.
+                        shutil.copyfile(src, dst)
+                        dst.chmod(0o644)
+                        changed = True
             if not reused:
                 download(a["browser_download_url"], dst, size)
                 have = sha256_of(dst)
@@ -394,6 +403,8 @@ def sync_release(rel: dict, root: Path) -> list[dict]:
             raise OSError("Windows update assets are incomplete or inconsistent")
         if changed:
             (stage / MANIFEST).write_text(json.dumps(records, sort_keys=True))
+            # mkdtemp starts private; the web server needs to traverse the published set.
+            stage.chmod(0o755)
             publish_directory(stage, folder)
             print(f"{tag}: published a verified set of {len(assets)} assets")
         return present_assets(folder)
@@ -422,6 +433,7 @@ def _lock_single_instance(lock: IO[str]) -> None:
 def main() -> int:
     root = www_root() / "dl"
     root.mkdir(parents=True, exist_ok=True)
+    root.chmod(0o755)
     lock = (root / ".lock").open("w")
     try:
         _lock_single_instance(lock)
@@ -472,6 +484,7 @@ def main() -> int:
     # written as a dot-file and renamed into place, so the listing never shows the half-written one
     body = {"repo": REPO, "releases": index, "win": win}
     (root / ".index.json.tmp").write_text(json.dumps(body, indent=1))
+    (root / ".index.json.tmp").chmod(0o644)
     (root / ".index.json.tmp").replace(root / "index.json")
     return 0
 
