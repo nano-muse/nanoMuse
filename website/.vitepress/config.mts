@@ -123,6 +123,7 @@ const understandIt: DefaultTheme.SidebarItem[] = [
 ]
 
 const contribute: DefaultTheme.SidebarItem[] = [
+  { text: 'Research', link: '/research' },
   { text: 'Contributing', link: `${REPO}/blob/main/CONTRIBUTING.md` },
   { text: 'Goal evaluation tasks', link: '/goal-eval' },
   { text: 'AGENTS.md', link: `${REPO}/blob/main/AGENTS.md` },
@@ -185,6 +186,7 @@ const zhUnderstandIt: DefaultTheme.SidebarItem[] = [
 ]
 
 const zhContribute: DefaultTheme.SidebarItem[] = [
+  { text: '研究', link: '/zh/research' },
   { text: '参与贡献（英文）', link: `${REPO}/blob/main/CONTRIBUTING.md` },
   { text: '目标评测任务', link: '/zh/goal-eval' },
   { text: 'AGENTS.md（英文）', link: `${REPO}/blob/main/AGENTS.md` },
@@ -219,6 +221,7 @@ export default defineConfig({
           { text: 'Try it', link: 'https://demo.nanomuse.dev/' },
           { text: 'Get started', link: '/android' },
           { text: 'Run it yourself', link: '/self-hosting' },
+          { text: 'Research', link: '/research' },
           { text: 'Roadmap', link: '/roadmap' },
         ],
         sidebar: [
@@ -250,6 +253,7 @@ export default defineConfig({
           { text: '试一试', link: 'https://demo.nanomuse.dev/' },
           { text: '上手', link: '/zh/android' },
           { text: '自己部署', link: '/zh/self-hosting' },
+          { text: '研究', link: '/zh/research' },
           { text: '路线图', link: '/zh/roadmap' },
         ],
         sidebar: [
