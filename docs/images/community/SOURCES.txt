@@ -1,0 +1,20 @@
+Community service logos
+
+X, Xiaohongshu, WeChat and Discord: Simple Icons, retrieved 2026-12-06.
+https://github.com/simple-icons/simple-icons/tree/develop/icons
+Collection license: CC0-1.0.
+https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md
+
+Upstream SVG geometry is unchanged. Display colours use the upstream brand metadata:
+X #000000 (with a #FFFFFF copy for dark backgrounds), Xiaohongshu #FF2442,
+WeChat #07C160 and Discord #5865F2.
+https://github.com/simple-icons/simple-icons/blob/develop/data/simple-icons.json
+
+Feishu: original SVG linked by the official Feishu Open Platform homepage.
+https://open.feishu.cn/
+https://lf-package-cn.feishucdn.com/obj/feishu-static/lark/open/website/favicon-logo.svg
+Stored unchanged.
+
+The marks identify links to their respective services. Brand names and marks belong
+to their respective owners; the Simple Icons collection license does not grant
+trademark rights.

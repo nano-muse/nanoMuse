@@ -30,6 +30,15 @@
   <a href="https://discord.gg/bkTySmm28X"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
+<p align="center">
+  关注与交流：
+  <a href="https://x.com/nanoMuse_Agent"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/community/x-dark.svg"><img src="../images/community/x.svg" width="18" height="18" alt=""></picture>&nbsp;X</a> ·
+  <a href="https://www.xiaohongshu.com/user/profile/64a55d07000000002a03469e"><img src="../images/community/xiaohongshu.svg" width="18" height="18" alt="">&nbsp;小红书</a> ·
+  <a href="https://nanomuse.cn/community/#wechat"><img src="../images/community/wechat.svg" width="18" height="18" alt="">&nbsp;微信群</a> ·
+  <a href="https://nanomuse.cn/community/#feishu"><img src="../images/community/feishu.svg" width="18" height="18" alt="">&nbsp;飞书群</a> ·
+  <a href="https://discord.gg/bkTySmm28X"><img src="../images/community/discord.svg" width="18" height="18" alt="">&nbsp;Discord</a>
+</p>
+
 **nanoMuse 是一个开源的个人智能体，面向你的每一台设备。** 一个有名字、有自己形象的智能体，和 Meta 的 [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) 是同一类东西：不只回答问题，而是动手做事；App 关了也继续干；记得你；遇到无法撤销的操作会先停下来问你。
 
 *nano* 的意思是完整的一套，小到你自己就能跑、能部署：手机 App、桌面 App、网页控制台，还有把它们连在一起的中继，都在这个仓库里，GPL-3.0-or-later。**[免费、开源、非营利。一起把它做好。](../../CONTRIBUTING.md)** 登录就有一份免费的模型额度，走社区中继，钱是开发者出的；用完可以[换自己的 key](../own-key.md)。同一套中继也能跑在你自己的服务器上，数据不用出门。最新版本：**1.0.10 Bridge**，[发布说明](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.10) · [在线体验](https://demo.nanomuse.dev/)。
@@ -45,6 +54,7 @@ https://github.com/user-attachments/assets/bf0ec2ae-59aa-4358-9dd0-c9d045ee7bee
 
 ## 🗞️ 动态
 
+- `2026-12-06` 💬 nanoMuse 开源讨论社区已建立，欢迎加入[微信、小红书、飞书和 Discord 交流群](https://nanomuse.cn/community/)。
 - `2026-12-01` 🎉 我们的手机 GUI 智能体免标注适配工作 [MobileForge](https://mobile-forge.github.io/) 获 AAAI 2027 录用！
 - `2026-11-28` 🎤 我们在 [SEE Conf 2026](https://seeconf.antgroup.com/) 分享了 nanoMuse 的架构与算法（[演讲资料](https://github.com/antgroup/SEEConf/blob/main/2026/%E5%8D%93%E8%B6%8A%20AI%20%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/3.%E5%88%98%E5%B9%BF%E4%B9%89%EF%BC%9AnanoMuse-%20Personal%20Agent%20%E7%9A%84%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E7%AE%97%E6%B3%95%E5%AE%9E%E8%B7%B5.pdf)）。
 - `2026-10-21` ⭐ GitHub 上 2,000 个 star，并登上 GitHub Trending Swift 榜第一（[Trendshift](https://trendshift.io/repositories/286894)）。
@@ -121,7 +131,7 @@ https://github.com/user-attachments/assets/bf0ec2ae-59aa-4358-9dd0-c9d045ee7bee
 
 ## 参与
 
-拿它做一件真事，报告哪里坏了，然后挑一件小而具体的事做：[CONTRIBUTING.md](../../CONTRIBUTING.md) 有环境和约定，[AGENTS.md](../../AGENTS.md) 是编程智能体在这棵树里要守的规矩，[路线图](../roadmap.md)说从哪儿入手。[Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [Discord](https://discord.gg/bkTySmm28X)。
+拿它做一件真事，报告哪里坏了，然后挑一件小而具体的事做：[CONTRIBUTING.md](../../CONTRIBUTING.md) 有环境和约定，[AGENTS.md](../../AGENTS.md) 是编程智能体在这棵树里要守的规矩，[路线图](../roadmap.md)说从哪儿入手。[Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [加入开源讨论社区](https://nanomuse.cn/community/)。
 
 ## 维护者
 

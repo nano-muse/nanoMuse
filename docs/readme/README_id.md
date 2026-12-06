@@ -30,6 +30,15 @@
   <a href="https://discord.gg/bkTySmm28X"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
+<p align="center">
+  Ikuti dan bergabung:
+  <a href="https://x.com/nanoMuse_Agent"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/community/x-dark.svg"><img src="../images/community/x.svg" width="18" height="18" alt=""></picture>&nbsp;X</a> ·
+  <a href="https://www.xiaohongshu.com/user/profile/64a55d07000000002a03469e"><img src="../images/community/xiaohongshu.svg" width="18" height="18" alt="">&nbsp;Xiaohongshu</a> ·
+  <a href="https://nanomuse.cn/community/#wechat"><img src="../images/community/wechat.svg" width="18" height="18" alt="">&nbsp;Grup WeChat</a> ·
+  <a href="https://nanomuse.cn/community/#feishu"><img src="../images/community/feishu.svg" width="18" height="18" alt="">&nbsp;Grup Feishu</a> ·
+  <a href="https://discord.gg/bkTySmm28X"><img src="../images/community/discord.svg" width="18" height="18" alt="">&nbsp;Discord</a>
+</p>
+
 **nanoMuse adalah agen pribadi sumber terbuka untuk setiap perangkat yang kamu miliki.** Satu agen dengan nama dan rupa sendiri, seperti [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) dari Meta: ia mengerjakan sesuatu alih-alih sekadar menjawab pertanyaan, terus bekerja saat aplikasinya ditutup, mengingatmu, dan berhenti untuk bertanya sebelum melakukan apa pun yang tidak bisa kamu batalkan.
 
 *nano* berarti satu paket lengkap yang cukup kecil untuk kamu jalankan dan pasang sendiri: aplikasi ponsel, aplikasi desktop, konsol web, dan relay yang menghubungkan semuanya ada di repositori ini, di bawah GPL-3.0-or-later. **[Gratis, sumber terbuka, nirlaba. Mari bangun bersama.](../../CONTRIBUTING.md)** Masuk dan kamu mendapat jatah gratis pemakaian model di relay komunitas (pengembang yang membayarnya); kalau habis, [pakai kunci sendiri](../own-key.md). Relay yang sama bisa berjalan di servermu, jadi tidak ada data yang harus keluar dari rumahmu. Versi terbaru: **1.0.10 Bridge**, [catatan rilis](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.10) · [coba di browser](https://demo.nanomuse.dev/).
@@ -45,6 +54,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ Kabar
 
+- `2026-12-06` 💬 Bergabunglah dengan [komunitas nanoMuse](https://nanomuse.cn/community/) di WeChat, Xiaohongshu, Feishu dan Discord.
 - `2026-12-01` 🎉 [MobileForge](https://mobile-forge.github.io/), riset kami tentang adaptasi agen GUI seluler tanpa anotasi, diterima di AAAI 2027!
 - `2026-11-28` 🎤 Kami membagikan arsitektur dan algoritma nanoMuse di [SEE Conf 2026](https://seeconf.antgroup.com/) ([materi presentasi](https://github.com/antgroup/SEEConf/blob/main/2026/%E5%8D%93%E8%B6%8A%20AI%20%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/3.%E5%88%98%E5%B9%BF%E4%B9%89%EF%BC%9AnanoMuse-%20Personal%20Agent%20%E7%9A%84%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E7%AE%97%E6%B3%95%E5%AE%9E%E8%B7%B5.pdf)).
 - `2026-10-21` ⭐ 2.000 bintang di GitHub dan peringkat pertama di daftar Swift GitHub Trending ([Trendshift](https://trendshift.io/repositories/286894)).
@@ -121,7 +131,7 @@ Satu VPS, satu jam: [docs/self-hosting.md](../self-hosting.md). Tiga jalan: tanp
 
 ## Berkontribusi
 
-Pakai untuk tugas nyata, laporkan apa yang rusak, lalu pilih sesuatu yang terfokus: [CONTRIBUTING.md](../../CONTRIBUTING.md) berisi penyiapan dan konvensinya, [AGENTS.md](../../AGENTS.md) aturan yang diikuti agen pemrograman di repositori ini, dan [peta jalan](../roadmap.md) menunjukkan dari mana memulai. [Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [Discord](https://discord.gg/bkTySmm28X).
+Pakai untuk tugas nyata, laporkan apa yang rusak, lalu pilih sesuatu yang terfokus: [CONTRIBUTING.md](../../CONTRIBUTING.md) berisi penyiapan dan konvensinya, [AGENTS.md](../../AGENTS.md) aturan yang diikuti agen pemrograman di repositori ini, dan [peta jalan](../roadmap.md) menunjukkan dari mana memulai. [Issues](https://github.com/nano-muse/nanoMuse/issues) · [Discussions](https://github.com/nano-muse/nanoMuse/discussions) · [Bergabung dengan komunitas](https://nanomuse.cn/community/).
 
 ## Pemelihara
 

@@ -54,6 +54,10 @@ A personal agent should not live only in someone else's cloud, so nanoMuse is th
 
 [Research by nanoMuse Team](research.md): hybrid GUI and tool use, memory and long-horizon context, and recursive self improvement.
 
+## Community
+
+[Join the community](community.md) to share experiences, discuss development, and follow nanoMuse on X and Xiaohongshu.
+
 ## Citation
 
 The report *nanoMuse: An Open-Source Personal Agent for Every Device You Own* is on arXiv as [2610.08699](https://arxiv.org/abs/2610.08699): what a personal agent is, how Muse is built, and how nanoMuse answers it in the open. If you find nanoMuse useful, please cite the paper.

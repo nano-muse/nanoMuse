@@ -123,6 +123,7 @@ const understandIt: DefaultTheme.SidebarItem[] = [
 ]
 
 const contribute: DefaultTheme.SidebarItem[] = [
+  { text: 'Community', link: '/community' },
   { text: 'Research', link: '/research' },
   { text: 'Contributing', link: `${REPO}/blob/main/CONTRIBUTING.md` },
   { text: 'Goal evaluation tasks', link: '/goal-eval' },
@@ -186,6 +187,7 @@ const zhUnderstandIt: DefaultTheme.SidebarItem[] = [
 ]
 
 const zhContribute: DefaultTheme.SidebarItem[] = [
+  { text: '社区', link: '/zh/community' },
   { text: '研究', link: '/zh/research' },
   { text: '参与贡献（英文）', link: `${REPO}/blob/main/CONTRIBUTING.md` },
   { text: '目标评测任务', link: '/zh/goal-eval' },
