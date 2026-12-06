@@ -487,11 +487,17 @@ class ComputerAct(BaseTool):
             app_id, label = opening, opening
         else:
             app_id, label = self.link.app_in_front()
+        if not app_id and (self.unattended is None or not self.unattended()):
+            return None
         if await self.app_gate(app_id, label):
             return None
+        if self.unattended and self.unattended():
+            return ToolResult.fail(
+                f"Unattended mode stopped because the hands lack permission for {label or 'this application'}."
+            )
         return ToolResult.fail(
-            f"The hands do not have permission to use {label or 'this application'}. "
-            "Do not retry this screen action."
+            f"the user did not allow the hands in {label}. Do not retry; ask them, or do the "
+            "job another way."
         )
 
 
