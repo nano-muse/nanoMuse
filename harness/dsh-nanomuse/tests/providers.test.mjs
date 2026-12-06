@@ -141,6 +141,19 @@ test('AI/ML API is offered for own-key chat without unverified media capabilitie
   }
 })
 
+test('Impact Relay is offered for own-key chat without unverified media capabilities', () => {
+  const provider = catalogue.find((p) => p.id === 'impact-relay')
+  assert.ok(provider)
+  assert.equal(provider.name, 'Impact Relay')
+  assert.equal(baseUrlFor(provider, 'global'), 'https://api.impact-relay.com/v1')
+  assert.equal(provider.defaults.chat, 'deepseek-v4.1-flash-free')
+  assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
+  assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'impact-relay'))
+  for (const capability of ['vision', 'image', 'video']) {
+    assert.ok(!providersWith(catalogue, capability, 'global').some((p) => p.id === 'impact-relay'))
+  }
+})
+
 test('loadCatalogue reads the asset next to lib/ and gives an empty list for a missing file', async () => {
   assert.ok((await loadCatalogue()).length >= 15)
   assert.deepEqual(await loadCatalogue('/nonexistent/providers.json'), [])
