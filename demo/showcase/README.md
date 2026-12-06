@@ -415,6 +415,12 @@ A server outside mainland China needs no ICP filing for a `.cn` name; one inside
 The same box mirrors the releases: `mirror/release-sync.py`, run by a second timer every fifteen
 minutes, asks the GitHub API for the newest two releases (drafts and pre-releases skipped) and
 fetches every asset into `www/dl/<tag>/`, checking each against the SHA-256 GitHub records for it;
+asset IDs, update times and digests also detect replacements of the same name and size. A
+hidden staging directory uses hard links for unchanged files. Checksum lists and the complete
+desktop set are checked before Linux atomically exchanges the tag directory, so a failed
+download or verification leaves the previous set intact. The first pass after upgrading the
+mirror hashes existing files and records their identities in a hidden manifest. A normal pass
+does not download unchanged files. Staging requires enough free space for the changed files.
 `www/dl/latest` points at the newest tag, `www/dl/index.json` lists what is there, older tags are
 removed. `www/dl/win` is the Windows desktop's update feed (the URL in
 `harness/desktop/electron-builder.yml`): it points at the newest kept tag whose folder holds the
@@ -423,9 +429,29 @@ whole set electron-updater reads, `latest.yml`, the installer it names and that 
 build is still running, or its installer did not arrive whole, the feed stays on the previous
 release (`index.json` says which under `win`). The site block serves the directory at [nanomuse.cn/dl/](https://nanomuse.cn/dl/) with a
 listing, and the site's download switch ("GitHub / 国内镜像") rewrites its links to
-`https://nanomuse.cn/dl/<tag>/<file>`. About 1.3 GB per release; `MIRROR_RELEASES_KEEP` in
+`https://nanomuse.cn/dl/<tag>/<file>`. `MIRROR_RELEASES_KEEP` in
 `/etc/default/nanomuse-site-mirror` changes how many are kept. `install.sh` installs this too and
 starts the first fetch in the background (`journalctl -u nanomuse-release-mirror` to watch it).
+
+When replacing installers under an existing version, build all desktop platforms from the
+intended commit with the workflow's `release_tag` input empty. Keep the tag where it is. Record
+the build commit and workflow run with the replacement, and retain the previous files until
+verification finishes. Check the Windows set with
+`node scripts/update-feed-check.mjs --dist=<candidate-directory>` from `harness/desktop`, and
+generate `SHA256SUMS-desktop.txt` over the complete installer and metadata set, excluding the
+checksum file itself. Upload the installers and blockmap first, then `latest.yml` and the
+checksum list. GitHub asset uploads are separate operations; the mirror retains its old set
+while the release is incomplete or inconsistent. Run the mirror only after the full upload,
+then verify its checksums and `/dl/win/latest.yml` before resuming the timer. Replacing an
+existing mirror directory requires Linux `renameat2`; an unsupported exchange retains the
+old directory instead of falling back to individual file replacements.
+
+The default download cache lifetime is one hour, so a same-name replacement may still be
+cached. Check the response body and digest with cache-bypassing requests. Existing desktop
+clients compare version numbers: a new installer still marked `1.0.10` does not offer an
+automatic update to an installed `1.0.10`. Those users need to download and install the
+replacement. An updater holding the old metadata rejects changed installer bytes until it
+checks again; it must not install a package that fails its digest check.
 
 And it counts: the site block writes a JSON access log (`logs/caddy/`, rolled, kept seven days),
 and `mirror/traffic.py` (`nanomuse-traffic`, every ten minutes) turns what was added since the

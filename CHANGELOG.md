@@ -82,6 +82,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Project
 
+- Refreshed same-version download assets by verified identity and exchanged complete mirror directories atomically, keeping Windows update metadata consistent with its installer.
+
 - Added social accounts and community joining instructions for WeChat, Xiaohongshu, Feishu and Discord, linked from the READMEs and documentation.
 
 - Added research pages, related citations and research news, linked from the documentation homepages and all ten READMEs.
