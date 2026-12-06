@@ -42,6 +42,11 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: android/deps/rclone-mobile/go.sum
 
+      - name: Announcement parsing and dismissal checks
+        run: |
+          swiftc android/src/ios/NanoMuse/NanoMuseAnnouncementPolicy.swift android/src/ios/MinisTests/Standalone/AnnouncementChecks.swift -o "$RUNNER_TEMP/announcement-checks"
+          "$RUNNER_TEMP/announcement-checks"
+
       - name: Homebrew packages (iSH kernel and rootfs tooling)
         run: brew install ninja meson llvm lld libarchive pkg-config
 

@@ -3,6 +3,13 @@
 export const en = {
   /** Which dictionary this is; the pages that carry two-language text pick by it. */
   langTag: 'en',
+  annTitle: 'Announcements',
+  annOfficial: 'Official announcement',
+  annRead: 'Read announcement',
+  annDismiss: 'Dismiss announcement',
+  annIntro: 'Read service updates here, including announcements you dismissed.',
+  annEmpty: 'No current announcements.',
+  annUnavailable: 'Announcements could not be refreshed. You can keep chatting.',
   nav: 'nanoMuse Cloud',
   brand: 'nanoMuse',
   title: 'nanoMuse Cloud',
@@ -1719,6 +1726,13 @@ export const en = {
 
 export const zh: typeof en = {
   langTag: 'zh',
+  annTitle: '公告',
+  annOfficial: '官方公告',
+  annRead: '查看公告',
+  annDismiss: '关闭公告提示',
+  annIntro: '查看最新服务公告，也可重新打开已关闭提示的公告。',
+  annEmpty: '暂无公告。',
+  annUnavailable: '公告暂时无法刷新，不影响继续对话。',
   nav: 'nanoMuse Cloud',
   brand: 'nanoMuse',
   title: 'nanoMuse Cloud',

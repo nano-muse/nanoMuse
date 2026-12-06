@@ -354,3 +354,25 @@ SSE（服务器事件推送）解析器会按协议跳过注释，空 `choices` 
 未知 key 返回 `401 bad_key`。从 0.1.40 起，账号已删除的 key 在所有需要验证的接口中返回 `401 account_deleted`，包括 `/v1/me`、`/v1/models`、`/v1/chat/completions`、同步和 hub。删除后保留 key 哈希 90 天，用于区分这个错误，不保留账号其他内容。旧客户端仍按普通 `401` 处理；了解新码的手机端在 `account_deleted` 时删除本地账号数据，其他情况暂存保留，见 [sync.md](sync.md)。完整错误表见 [`cloud/README.md`](../../cloud/README.md)。
 
 设备接口：`GET /v1/devices` 列出在线或曾在线的账号设备，`DELETE /v1/devices/{id}` 移除离线设备，`WS /v1/hub` 提供互联，帧格式见 [hub.md](hub.md)。对话接口为 `/v1/sync/state`、`/v1/sync/changes`、`/v1/sync/conversations/{cid}`，见上文[对话同步](#conversation-sync)。
+
+
+## 官方公告
+
+支持公告的 Android、iOS 和桌面客户端会从所配置的 relay 读取官方公告，不发送账号密钥。
+公告显示在聊天记录之外，可以关闭，也可以从「设置 → 公告」重新查看。
+客户端进入前台时检查更新，每 15 分钟最多一次；读取失败不会中断对话。
+用户需要先安装包含此功能的客户端，之后更新公告内容无需再更新 App。
+
+管理员在 Cloud 控制台的「公告」页填写中英文内容，预览后发布，也可以设置开始和结束时间。
+将公告保存为未发布即可撤回。修改会生成新修订；用户的关闭记录按 relay、账号、公告标识和修订号隔离。
+公告仅显示纯文本，按钮仅允许不含凭据的 HTTPS 链接，由用户点击后打开。
+
+公开接口为 `GET /v1/announcements`，管理接口为 `GET /v1/admin/announcements` 和
+`PUT /v1/admin/announcements/{id}`。管理接口需要管理员认证，保存时须提交
+`expected_revision`，新建时为 0；旧修订会返回 409，防止覆盖其他人的修改。
+最多保存 100 条公告，同时启用 20 条；标题最多 160 字符、正文 4,000 字符、按钮文字 80 字符。
+完整字段和时间约定见[英文协议说明](../cloud.md#official-announcements)。旧客户端仍可正常使用。
+
+在控制台把 `allowance_cny` 设为 0 可取消个人金额额度；`signup_tokens=0` 和
+`daily_cap_tokens=0` 分别取消累计和每日 token 上限。请求频率、并发限制、账号限制和服务开关仍然生效。
+即使取消个人额度，「免费额度」暂停开关仍可暂停非会员账号的模型服务。

@@ -1113,3 +1113,12 @@ for another). The
 relay's `test_console.py` reads the sources too: every route the console asks
 for must be one the relay serves, every event kind the relay writes must have a
 name in both languages.
+
+
+### Official announcements
+
+The console's **Announcements** page publishes plain-text English and Chinese notices
+for Android, iOS and desktop. It supports scheduled publication, optional expiry,
+withdrawal and revision checks for concurrent edits. Existing clients do not need to
+call the new endpoint. See the [announcement wire contract](../docs/cloud.md#official-announcements)
+for the public feed and authenticated publishing API.

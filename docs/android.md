@@ -263,6 +263,12 @@ colors. Background images, gradients and theme imports are not included.
 
 Under **Settings → Appearance**, the font-size labels for **Chat Input**, **Message Text** and **App Base** follow the app's language.
 
+## Announcements
+
+Official service announcements appear in a separate card below the main chat header. Tap a card to read it or close its prompt. Settings → Announcements shows all current notices, including ones you dismissed. Dismissal is saved for the selected relay, account and announcement revision. An updated notice can appear again.
+
+The app checks the selected relay on launch and when returning to the foreground, at most once every 15 minutes. Refresh in Settings checks immediately. A failed refresh keeps cached, unexpired notices and does not interrupt a conversation. Notices are plain text, never conversation messages or model instructions; a link opens only when tapped. The app lock also protects this screen.
+
 ## Public sources on this phone
 
 Open the Feed settings to follow a public source on this phone. Android checks when the app is open and when a scheduled job gets network access. A new issue, paper or feed entry can start a conversation, including when your computer is off. [Public sources and reminder settings](app.md#following-public-sources-over-time)

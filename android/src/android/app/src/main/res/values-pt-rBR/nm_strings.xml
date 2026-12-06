@@ -1463,4 +1463,14 @@
     <string name="nm_hands_wireless_repair_sub">Refaça o pareamento se o Android limpou os dispositivos pareados ou se a autorização expirou</string>
     <string name="nm_codex_catalogue_fallback">Não foi possível atualizar a lista de modelos do Codex. Os modelos salvos ou integrados são exibidos.</string>
     <string name="nm_chat_setup_failed">Não foi possível preparar a mensagem. Verifique se a conversa ainda existe e se há espaço livre no dispositivo.</string>
+
+    <!-- Official service announcements. -->
+    <string name="nm_announcements_title">Comunicados</string>
+    <string name="nm_announcements_official">Comunicado oficial</string>
+    <string name="nm_announcements_dismiss">Ocultar comunicado</string>
+    <string name="nm_announcements_back">Voltar</string>
+    <string name="nm_announcements_refresh">Atualizar</string>
+    <string name="nm_announcements_unavailable">Não foi possível atualizar os comunicados. Tente novamente mais tarde.</string>
+    <string name="nm_announcements_empty">Nenhum comunicado atual.</string>
+    <string name="nm_announcements_close">Fechar</string>
 </resources>

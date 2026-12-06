@@ -1458,4 +1458,14 @@
     <string name="nm_hands_wireless_repair_sub">Gandingkan semula jika Android memadam peranti digandingkan atau keizinan tamat tempoh</string>
     <string name="nm_codex_catalogue_fallback">Senarai model Codex tidak dapat dimuat semula. Model yang disimpan atau terbina dalam dipaparkan.</string>
     <string name="nm_chat_setup_failed">Mesej tidak dapat disediakan. Pastikan perbualan masih wujud dan peranti mempunyai ruang kosong.</string>
+
+    <!-- Official service announcements. -->
+    <string name="nm_announcements_title">Pengumuman</string>
+    <string name="nm_announcements_official">Pengumuman rasmi</string>
+    <string name="nm_announcements_dismiss">Sembunyikan pengumuman</string>
+    <string name="nm_announcements_back">Kembali</string>
+    <string name="nm_announcements_refresh">Muat semula</string>
+    <string name="nm_announcements_unavailable">Pengumuman tidak dapat dimuat semula. Cuba lagi kemudian.</string>
+    <string name="nm_announcements_empty">Tiada pengumuman semasa.</string>
+    <string name="nm_announcements_close">Tutup</string>
 </resources>

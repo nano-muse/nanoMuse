@@ -126,6 +126,7 @@ struct NanoMuseRoot: View {
                 NanoMuseHomeView()
             } else {
                 ContentView()
+                    .safeAreaInset(edge: .top, spacing: 0) { NanoMuseAnnouncementBanner() }
                     .nanoMuseStudioPresenter(enabled: true)
                     .nanoMuseAgentPagePresenter(enabled: true, onOpenSession: { id in
                         NotificationCenter.default.post(name: .openSessionFromIntent, object: nil, userInfo: ["sessionId": id])
@@ -144,6 +145,7 @@ struct NanoMuseRoot: View {
             NanoMuseClientEvents.start() // what happened around a turn, as codes, to the account's record (relay 0.31)
             NanoMuseStarWatch.shared.start()
             NanoMuseStar.shared.dayOpened()
+            NanoMuseAnnouncements.shared.start()
         }
         .nmOnChange(of: shellEnabled) { _ in NanoMuseDeadlineNotifications.shared.refresh() }
         .nmOnChange(of: scenePhase) { phase in
@@ -152,6 +154,7 @@ struct NanoMuseRoot: View {
             guard phase == .active else { return }
             NanoMuseStar.shared.dayOpened()
             NanoMuseUpdateCheck.shared.checkIfStale()
+            NanoMuseAnnouncements.shared.refreshIfStale()
         }
         .task {
             hasSessions = !NanoMuseSync.shared.visible(await ChatStore.shared.listSessions()).isEmpty // C12: another account's chats do not count
@@ -748,6 +751,7 @@ struct NanoMuseHomeView: View {
                         leading: { drawerDisc },
                         trailing: { chatMenu }
                     )
+                    NanoMuseAnnouncementBanner()
                     // C1: the ask for a star, when NanoMuseStar's gate raises one; under the header, over the chat.
                     if let ask = star.pending {
                         NanoMuseStarCard(text: ask.text) {

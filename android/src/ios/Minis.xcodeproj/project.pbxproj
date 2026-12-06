@@ -1217,6 +1217,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				/* nanoMuse: Standalone scripts have top-level entry points and are not XCTest sources. */
+				Standalone/AnnouncementChecks.swift,
 				Standalone/BackupPackageNameTests.swift,
 				Standalone/BackupZipContainmentTests.swift,
 				Standalone/BrowserUseDOMRectCloneTests.swift,

@@ -1,4 +1,5 @@
 import { call, failureText } from './api.ts'
+import { ANNOUNCEMENTS_SECTION, AnnouncementBanner, AnnouncementRuntime, AnnouncementsSection } from './Announcements.tsx'
 /**
  * The nanoMuse browser half: the Muse look on the harness's Web client. The
  * left column (an icon rail beside the harness's chats browser), the agent
@@ -433,6 +434,10 @@ export function apply(ctx: ClientContext): void {
   slots.inject('conversation.chat.node', () =>
     slots.register({ name: 'conversation.chat.node', key: 'turn-error', priority: -1, locale: 'nanomuse' }, TurnError))
   // The 80 % heads-up above the composer, once per pool size (the phones' one-line heads-up in the chat).
+  slots.inject('shell.overlay', () =>
+    slots.register({ name: 'shell.overlay', id: 'nanomuse.announcements', locale: 'nanomuse' }, AnnouncementRuntime))
+  slots.inject('conversation.input.dock', () =>
+    slots.register({ name: 'conversation.input.dock', id: 'nanomuse.announcement', order: -11, locale: 'nanomuse' }, () => h(AnnouncementBanner, { t })))
   slots.inject('conversation.input.dock', () =>
     slots.register({ name: 'conversation.input.dock', id: 'nanomuse.headsup', order: -10, locale: 'nanomuse' }, () => h(AllowanceHeadsUp, { t })))
   // "The model is busy, 15 s so far" above the composer while the chat's turn has no first token (0.31; the phones' line under the dots).
@@ -622,6 +627,8 @@ export function apply(ctx: ClientContext): void {
   slots.inject('settings.section', () =>
     slots.register({ name: 'settings.section', id: PERMISSIONS_SECTION, order: 31, label: () => t('navPermissions'), locale: 'nanomuse' }, PermissionsSection))
   const HelpSection = makeHelpSection(t, process.env.NANOMUSE_VERSION ?? '')
+  slots.inject('settings.section', () =>
+    slots.register({ name: 'settings.section', id: ANNOUNCEMENTS_SECTION, order: 39, label: () => t('annTitle'), locale: 'nanomuse' }, () => h(AnnouncementsSection, { t })))
   slots.inject('settings.section', () =>
     slots.register({ name: 'settings.section', id: HELP_SECTION, order: 40, label: () => t('navHelp'), locale: 'nanomuse' }, HelpSection))
   const LegalSection = makeLegalSection(t)

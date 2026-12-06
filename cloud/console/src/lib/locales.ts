@@ -5,6 +5,12 @@
 export type Lang = "zh" | "en";
 
 export const zh = {
+  an: {
+    title: "官方公告", note: "发布到支持公告的客户端，不写入聊天记录。修改内容会生成新修订，用户可以再次看到。",
+    new: "新公告", id: "公告标识", english: "English", chinese: "简体中文", heading: "标题", body: "正文", url: "按钮链接（HTTPS，可选）", label: "按钮文字",
+    start: "开始时间（本地时区）", end: "结束时间（可选，本地时区）", draft: "保存为未发布", publish: "发布", enabled: "已启用", disabled: "未发布", edit: "编辑", revision: "修订", confirm: "发布此公告", confirmBody: "支持公告的客户端会在下次刷新时显示这条公告。请核对中英文内容和链接。", empty: "暂无公告", refresh: "刷新", preview: "预览", expired: "已过期", scheduled: "待发布", invalidDate: "请检查开始和结束时间。"
+  },
+
   app: "nanoMuse 控制台",
   nav: {
     insight: "洞察",
@@ -22,6 +28,7 @@ export const zh = {
     invites: "邀请",
     places: "地区",
     activity: "动态",
+    announcements: "公告",
     demo: "在线体验",
     data: "数据与同步",
     turns: "逐问查看",
@@ -1152,6 +1159,11 @@ export const zh = {
 export type Strings = typeof zh;
 
 export const en: Strings = {
+  an: {
+    title: "Official announcements", note: "Published to clients that support announcements, separate from chat history. Changes create a new revision that users can see again.",
+    new: "New announcement", id: "Announcement ID", english: "English", chinese: "简体中文", heading: "Title", body: "Body", url: "Button URL (HTTPS, optional)", label: "Button label",
+    start: "Start (local time)", end: "End (optional, local time)", draft: "Save as unpublished", publish: "Publish", enabled: "Enabled", disabled: "Unpublished", edit: "Edit", revision: "Revision", confirm: "Publish this announcement", confirmBody: "Clients that support announcements will display this on their next refresh. Check both languages and the link before publishing.", empty: "No announcements", refresh: "Refresh", preview: "Preview", expired: "Expired", scheduled: "Scheduled", invalidDate: "Check the start and end times."
+  },
   app: "nanoMuse console",
   nav: {
     insight: "Insight",
@@ -1169,6 +1181,7 @@ export const en: Strings = {
     invites: "Invites",
     places: "Places",
     activity: "Activity",
+    announcements: "Announcements",
     demo: "Showcase",
     data: "Data and sync",
     turns: "Questions",

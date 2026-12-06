@@ -1458,4 +1458,14 @@
     <string name="nm_hands_wireless_repair_sub">จับคู่ใหม่อีกครั้งหากระบบล้างรายการอุปกรณ์ที่จับคู่หรือสิทธิ์หมดอายุ</string>
     <string name="nm_codex_catalogue_fallback">รีเฟรชรายการโมเดล Codex ไม่สำเร็จ กำลังแสดงโมเดลที่บันทึกไว้หรือโมเดลในตัว</string>
     <string name="nm_chat_setup_failed">ไม่สามารถเตรียมข้อความได้ ตรวจสอบว่ายังมีการสนทนานี้อยู่และอุปกรณ์มีพื้นที่ว่าง</string>
+
+    <!-- Official service announcements. -->
+    <string name="nm_announcements_title">ประกาศ</string>
+    <string name="nm_announcements_official">ประกาศอย่างเป็นทางการ</string>
+    <string name="nm_announcements_dismiss">ซ่อนประกาศ</string>
+    <string name="nm_announcements_back">ย้อนกลับ</string>
+    <string name="nm_announcements_refresh">รีเฟรช</string>
+    <string name="nm_announcements_unavailable">รีเฟรชประกาศไม่ได้ โปรดลองอีกครั้งภายหลัง</string>
+    <string name="nm_announcements_empty">ไม่มีประกาศในขณะนี้</string>
+    <string name="nm_announcements_close">ปิด</string>
 </resources>

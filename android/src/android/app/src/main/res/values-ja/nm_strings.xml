@@ -1458,4 +1458,14 @@
     <string name="nm_hands_wireless_repair_sub">端末側でペア設定が削除された場合や認証が切れた場合にやり直します</string>
     <string name="nm_codex_catalogue_fallback">Codex のモデル一覧を更新できませんでした。保存済みまたは内蔵のモデルを表示しています。</string>
     <string name="nm_chat_setup_failed">メッセージを準備できませんでした。会話がまだ存在し、端末に空き容量があるか確認してください。</string>
+
+    <!-- Official service announcements. -->
+    <string name="nm_announcements_title">お知らせ</string>
+    <string name="nm_announcements_official">公式のお知らせ</string>
+    <string name="nm_announcements_dismiss">お知らせを非表示</string>
+    <string name="nm_announcements_back">戻る</string>
+    <string name="nm_announcements_refresh">更新</string>
+    <string name="nm_announcements_unavailable">お知らせを更新できませんでした。しばらくしてから再試行してください。</string>
+    <string name="nm_announcements_empty">現在お知らせはありません。</string>
+    <string name="nm_announcements_close">閉じる</string>
 </resources>

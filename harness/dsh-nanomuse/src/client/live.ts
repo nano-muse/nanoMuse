@@ -124,7 +124,7 @@ export interface LiveStage {
 }
 
 export interface Live {
-  cloud: { signedIn: boolean; hint: string }
+  cloud: { signedIn: boolean; hint: string; announcementScope?: string }
   profile: LiveProfile
   hub: LiveHub
   /** The calls in flight, the step count, and the run that has this screen (`run`; absent on an older host, null between runs). */

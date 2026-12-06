@@ -153,6 +153,7 @@ from .analytics import (
     reply_tool_names,
     request_shape,
 )
+from .announcements import Announcements
 from .catalog import Catalog
 from .config import QIANFAN_CHAT, QIANFAN_GUI, ModelSpec, Settings
 from .controls import ControlError
@@ -552,6 +553,7 @@ def create_app(
 ) -> FastAPI:
     settings = settings or Settings()
     cloud = cloud or Cloud(settings)
+    announcements = Announcements(cloud.db)
 
     timeout = httpx.Timeout(settings.upstream_timeout_s, connect=20.0)
     http = httpx.AsyncClient(
@@ -898,6 +900,11 @@ def create_app(
         else:
             await asyncio.to_thread(cloud.set_password, caller, password, current)
         return Response(status_code=204)
+
+    @app.get("/v1/announcements")
+    async def public_announcements() -> Response:
+        data = await asyncio.to_thread(announcements.list)
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     @app.get("/v1/nudges")
     async def public_nudges() -> Response:
@@ -2838,6 +2845,14 @@ def create_app(
     @app.get("/v1/admin/analytics/abuse", dependencies=[Depends(admin_dep)])
     async def admin_analytics_abuse(days: int = 30) -> dict:
         return with_places(await asyncio.to_thread(analytics.abuse, max(1, min(days, 365))))
+
+    @app.get("/v1/admin/announcements", dependencies=[Depends(admin_dep)])
+    async def admin_announcements() -> dict:
+        return await asyncio.to_thread(announcements.list, admin=True)
+
+    @app.put("/v1/admin/announcements/{identifier}", dependencies=[Depends(admin_dep)])
+    async def admin_announcement_put(identifier: str, request: Request) -> dict:
+        return await asyncio.to_thread(announcements.put, identifier, await _json(request), _actor(request))
 
     @app.get("/v1/admin/nudges", dependencies=[Depends(admin_dep)])
     async def admin_nudges_get() -> dict:

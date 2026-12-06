@@ -732,6 +732,8 @@ html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-pf-top { padding-t
 .nm-headsup-text { flex: 1; min-width: 0; }
 .nm-headsup-text .nm-ob-link.nm-inline { color: var(--nm-blue); font-weight: 600; font-size: 12.5px; }
 .nm-headsup-close { width: 22px; height: 22px; flex: none; }
+.nm-announcement-open { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; padding: 0; background: transparent; color: inherit; border: 0; text-align: start; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.nm-announcement-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .nm-waitline { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; padding: 0 12px; font-size: 12px; line-height: 1.4; color: var(--dsw-alias-label-tertiary); }
 .nm-waitline .nm-ob-link.nm-inline { color: var(--nm-blue); font-weight: 600; font-size: 12px; }
 /* The thumbs beside a reply (0.31) sit with the quote button in the tail's seat; the reason chips open to their right. */

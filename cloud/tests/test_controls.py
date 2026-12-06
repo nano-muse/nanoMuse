@@ -94,8 +94,9 @@ async def test_signups_closed_turns_new_identifiers_away_but_not_existing_accoun
     assert (await client.post("/v1/auth/code", json={"identifier": "13900139000"})).status_code == 204
 
 
-async def test_free_allowance_off_refuses_limited_accounts_in_the_exhausted_shape():
-    app, client, sender, up, cloud, settings = make(allowed_identifiers="13800138000")
+@pytest.mark.parametrize("allowance_cny", [25, 0])
+async def test_free_allowance_off_refuses_limited_accounts_in_the_exhausted_shape(allowance_cny):
+    app, client, sender, up, cloud, settings = make(allowed_identifiers="13800138000", allowance_cny=allowance_cny)
     member = await sign_up(client, sender, "13800138000", "pixel")
     person = await sign_up(client, sender, "dev-a@example.com", "mac")
     cloud.controls.set("free_allowance", False, actor="ops")

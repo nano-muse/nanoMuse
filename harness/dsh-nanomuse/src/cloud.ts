@@ -70,6 +70,7 @@ import { editImage as ownEditImage, generateImage as ownGenerateImage, imageShap
 import { checkMove, checkScreenshot, displayInfo, isBlack, runtimeInfo, screenHead, type MoveCheck, type RuntimeInfo, type ScreenshotCheck } from './hands-check.ts'
 import { apiOf, baseUrlFor, CAPABILITIES, capabilitiesForAuth, capabilitiesOf, CHATGPT_KEY_REF, CHATGPT_PROVIDER, ChatGptDesk, hasUserinfo, keyRefFor, kindOf, listModelRows, listModels, loadCatalogue, modelsOf, ownProviderRow, parseModelReasoning, regionOf, sighted, typedModelIds, USERINFO_TEXT, type Capability, type ChatGptState, type LoginView, type OwnModel, type OwnProvider, type ProviderEntry, type Region } from './providers.ts'
 import { inheritCloudCapacity, type CapacityProviders } from './cloud-llm.ts'
+import { fetchAnnouncements } from './announcements.ts'
 
 const EMPTY_RELAY_MODELS: readonly RelayModel[] = []
 
@@ -285,7 +286,7 @@ export interface StageState {
 
 /** The live state the browser half mirrors over `/events`. */
 export interface LiveState {
-  cloud: { signedIn: boolean; hint: string }
+  cloud: { signedIn: boolean; hint: string; announcementScope: string }
   profile: Profile
   hub: HubState
   /**
@@ -2613,6 +2614,11 @@ export default class NanomuseCloud extends Service {
     return this.state.account ? 'account:' + this.state.account.id : 'local'
   }
 
+  private announcementScope(): string {
+    if (this.changingAccount || this.state.accountTransition) return ''
+    return createHash('sha256').update(JSON.stringify([this.relay.origin, this.state.account?.id ?? 'guest'])).digest('hex')
+  }
+
   async prepareFeed(system: string, input: string, signal: AbortSignal): Promise<string> {
     const llm = this.ctx.get('llm')
     const choice = this.defaultModelService()?.currentSelection()
@@ -2854,7 +2860,7 @@ export default class NanomuseCloud extends Service {
   live(): LiveState {
     const account = this.state.account
     return {
-      cloud: { signedIn: this.signedInCache && Boolean(account), hint: account?.hint ?? '' },
+      cloud: { signedIn: this.signedInCache && Boolean(account), hint: account?.hint ?? '', announcementScope: this.announcementScope() },
       profile: this.profile.current(),
       hub: this.hubState(),
       hands: { calls: [...this.calls.values()], steps: this.steps, run: this.screenRuns.current() },
@@ -4550,6 +4556,16 @@ export default class NanomuseCloud extends Service {
     if (!sameOrigin(req)) return send(res, 403, { error: { code: 'forbidden', message: 'Same-origin requests only' } })
     try {
       if (req.method === 'GET' && route === '/status') return send(res, 200, await this.status())
+      if (req.method === 'GET' && route === '/announcements') {
+        const scope = this.announcementScope()
+        if (!scope) return send(res, 200, { scope, announcements: [], server_time: Math.floor(Date.now() / 1000) })
+        try {
+          const feed = await fetchAnnouncements(this.relay.origin)
+          return send(res, 200, { ...feed, scope })
+        } catch {
+          return send(res, 502, { error: { code: 'announcements_unavailable', message: 'Announcements unavailable' } })
+        }
+      }
       if (req.method === 'GET' && route === '/events') return this.stream(req, res)
       if (req.method === 'GET' && route === '/live') return send(res, 200, this.live())
       // the desktop shell's protected exit (src/work.ts): the aggregate a real quit would end,
