@@ -82,11 +82,12 @@ Current service announcements appear above the main chat. Tap a notice to read i
 
 ## Safety level
 
-**Settings → Permissions** offers Cautious, Balanced and Unattended. Unattended
-stops steps that need new permission, including browser changes that cannot be
-verified on the device. The agent can still ask for missing information. When
-you decline a permission sheet, you can add a reason for matching requests on
-this iPhone. Permissions also lets you clear the saved reasons.
+**Settings → Permissions** offers Cautious, Balanced and Unattended. Tasks you
+start here can click and type in the in-app browser on first use. Protected
+browser and device actions still follow their permission rules. If you enabled
+Unattended in an earlier build, select it again to allow first-use actions. The
+agent can still ask for missing information. You can leave a reason when you
+decline a permission sheet, and clear saved reasons under Permissions.
 
 The app checks its configured relay on launch and when returning to the foreground, at most once every 15 minutes. The Announcements page also has a refresh button. Notices use Chinese for a Chinese interface and English otherwise. They contain plain text and optional HTTPS links that open only when tapped. They stay outside conversation history and model context, disappear after expiry, and are hidden while the app is locked. A failed check does not interrupt chats.
 

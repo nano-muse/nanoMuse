@@ -294,7 +294,8 @@ def test_approval_card_flow(server, settings: Settings):
     assert client.delete("/api/approvals").status_code == 200
 
 
-def test_unattended_mode_saves_and_declines_pending_and_new_approvals(server, settings):
+@pytest.mark.parametrize("mode", ["unattended", "unattended_local"])
+def test_unattended_saves_mode_and_only_runs_newly_permitted_steps(server, settings, mode):
     from nanomuse.config import apply_app_settings, load_app_settings
 
     client, service, llm = server
@@ -303,12 +304,12 @@ def test_unattended_mode_saves_and_declines_pending_and_new_approvals(server, se
             LLMResponse(tool_calls=[tc("shell", command="echo pending")]),
             LLMResponse(content="First step stopped."),
             LLMResponse(tool_calls=[tc("shell", command="echo new")]),
-            LLMResponse(content="Second step stopped."),
+            LLMResponse(content="Finished the second request."),
         ]
     )
     client.post("/api/threads/main/send", json={"text": "run one command"})
     wait_for(lambda: events_of(client, kind="approval"))
-    assert client.put("/api/settings", json={"sentinel_mode": "unattended"}).status_code == 200
+    assert client.put("/api/settings", json={"sentinel_mode": mode}).status_code == 200
     assert service.ui.unattended
     wait_for(lambda: events_of(client, kind="approval")[0]["status"] == "denied")
     wait_for(lambda: not service.threads["main"].busy)
@@ -316,11 +317,17 @@ def test_unattended_mode_saves_and_declines_pending_and_new_approvals(server, se
     wait_for(lambda: len(events_of(client, kind="tool")) == 2)
     wait_for(lambda: not service.threads["main"].busy)
     assert len(events_of(client, kind="approval")) == 1
-    assert all(e["status"] == "blocked" for e in events_of(client, kind="tool"))
+    tools = events_of(client, kind="tool")
+    assert [e["status"] for e in tools] == [
+        "blocked",
+        "ok" if mode == "unattended_local" else "blocked",
+    ]
+    if mode == "unattended_local":
+        assert "new" in tools[-1]["output"]
     assert not any(m["category"] == "approval_feedback" for m in client.get("/api/memory").json())
     fresh = Settings()
     apply_app_settings(fresh, load_app_settings(settings.data_dir))
-    assert fresh.sentinel.mode == "unattended"
+    assert fresh.sentinel.mode == mode
 
 
 def test_denied_approval_blocks_tool(server):
@@ -492,7 +499,7 @@ def test_feed_is_written_in_the_language_of_the_persons_screens(server):
     assert service.feed_language() == "French"
 
 
-@pytest.mark.parametrize("mode", ["ask", "unattended"])
+@pytest.mark.parametrize("mode", ["ask", "unattended", "unattended_local"])
 def test_ask_user_question_is_answered_by_next_message(server, mode):
     client, _, llm = server
     client.put("/api/settings", json={"sentinel_mode": mode}).raise_for_status()

@@ -1481,7 +1481,8 @@
     <string name="nm_safety_unattended">Sans surveillance</string>
     <string name="nm_safety_cautious_detail">Confirmer les actions sensibles et les installations de logiciels.</string>
     <string name="nm_safety_balanced_detail">Utiliser les règles habituelles et les autorisations enregistrées.</string>
-    <string name="nm_safety_unattended_detail">Exécuter les étapes autorisées sans demander. Arrêter celles qui exigent une nouvelle autorisation, y compris à l’écran.</string>
+    <string name="nm_safety_unattended_detail">Exécute les actions locales sans confirmation, même la première fois. Les permissions système et les actions protégées demandent une autorisation distincte.</string>
+    <string name="nm_safety_unattended_upgrade">Votre ancien réglage reste actif. Sélectionnez « Sans surveillance » pour exécuter les nouvelles actions locales sans confirmation.</string>
     <string name="nm_risk_decline_reason">Motif du refus (facultatif)</string>
     <string name="nm_risk_previous_decline">Motif précédent : %1$s</string>
 </resources>

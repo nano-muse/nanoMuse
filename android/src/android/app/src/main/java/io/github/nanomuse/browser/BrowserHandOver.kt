@@ -55,6 +55,9 @@ object BrowserHandOver {
 
 /** The `hand_over` action of `browser_use`, run by the chat instead of the tab pool. */
 internal suspend fun ChatViewModel.nmBrowserHandOver(input: BrowserActionInput, argsJson: String): ToolExecutionResult {
+    if (io.github.nanomuse.guard.SafetyLevels.unattended) {
+        return ToolExecutionResult(io.github.nanomuse.guard.SafetyLevels.NEEDS_PERMISSION, false)
+    }
     val reason = runCatching { JSONObject(argsJson).optString("reason", "") }.getOrDefault("").ifBlank { input.text.orEmpty() }.trim()
     val selected = browserTabPool.selectedTabId.value
     val url = input.url?.takeIf { it.isNotBlank() }

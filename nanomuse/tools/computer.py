@@ -295,8 +295,18 @@ class ComputerAct(BaseTool):
 
     # ------------------------------------------------------------------ doing
     async def execute(self, **kwargs: Any) -> ToolResult:
+        unattended = self.unattended is not None and self.unattended()
+        return await self._execute(kwargs, unattended=unattended)
+
+    async def execute_unattended(self, **kwargs: Any) -> ToolResult:
+        """Apply unattended input checks for a trusted bridge request."""
+        return await self._execute(kwargs, unattended=True)
+
+    async def _execute(self, kwargs: dict[str, Any], *, unattended: bool) -> ToolResult:
         action = str(kwargs.get("action") or "")
         if action == "hand_over":
+            if unattended:
+                return ToolResult.fail("Unattended mode stopped before handing over the screen.")
             return await hand_over(
                 self.holds,
                 self.link,
@@ -319,7 +329,7 @@ class ComputerAct(BaseTool):
                 await self.link.screen()
             except DeviceError as exc:
                 return ToolResult.fail(str(exc))
-        if self.unattended and self.unattended():
+        if unattended:
             if action not in {"wait", "open_app"} and (
                 not self.link.in_window_mode() or self.link.window_frame is None
             ):

@@ -77,6 +77,7 @@ class CodingAgents(BaseTool):
             # the agent then runs with the permissions it has on that computer (edits,
             # commands, the network): the same level as `shell`, as docs/coding-agents.md says
             a.risk = RiskLevel.SENSITIVE
+            a.requires_explicit_approval = True
             folder = f" in {args['workspace']}" if args.get("workspace") else ""
             a.summary = (
                 f"tell {agent or 'the coding agent'}{where}{folder}: "

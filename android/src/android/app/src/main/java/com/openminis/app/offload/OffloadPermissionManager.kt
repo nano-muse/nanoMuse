@@ -153,7 +153,11 @@ object OffloadPermissionManager {
      * The call is suspended until the UI responds or [SYSTEM_DIALOG_TIMEOUT_MS]
      * elapses.
      */
-    suspend fun requestAndroidPermission(permissions: List<String>): AndroidPermissionResult {
+    suspend fun requestAndroidPermission(
+        permissions: List<String>,
+        userInitiated: Boolean = false, // nanoMuse: direct UI requests can still ask Android.
+    ): AndroidPermissionResult {
+        if (!userInitiated && io.github.nanomuse.guard.SafetyLevels.unattended) return AndroidPermissionResult.DENIED // nanoMuse: missing system consent stays denied without a popup.
         val timed = withTimeoutOrNull(SYSTEM_DIALOG_TIMEOUT_MS) {
             suspendCancellableCoroutine<AndroidPermissionResult> { cont ->
                 androidPermissionContinuation = cont
@@ -237,8 +241,10 @@ object OffloadPermissionManager {
      */
     suspend fun requestSettingsGate(
         request: SettingsGateRequest,
+        userInitiated: Boolean = false, // nanoMuse: direct UI requests can still open Settings.
         check: () -> Boolean,
     ): AndroidPermissionResult {
+        if (!userInitiated && io.github.nanomuse.guard.SafetyLevels.unattended) return AndroidPermissionResult.DENIED // nanoMuse: do not open Settings on the user's behalf.
         val decision = suspendCancellableCoroutine<SettingsGateDecision> { cont ->
             settingsGateContinuation = cont
             _pendingSettingsGate.value = request
@@ -371,8 +377,7 @@ object OffloadPermissionManager {
 
                 val grants = sessionGrants.getOrPut(sessionId) { mutableSetOf() }
                 if (toolName in grants) return true
-                if (io.github.nanomuse.guard.SafetyLevels.unattended) return false // nanoMuse: stop without a model approval popup
-
+                if (io.github.nanomuse.guard.SafetyLevels.unattended) return false // nanoMuse: require the separate tool permission.
                 // Show dialog and wait for response.
                 val info = toolRegistry.find { it.toolName == toolName }
                 val response = suspendCancellableCoroutine<Response> { cont ->

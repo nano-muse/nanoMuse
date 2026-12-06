@@ -17,6 +17,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.Continuation
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 
 /** One thing the agent wants to do and is waiting on. */
@@ -232,14 +233,39 @@ object RiskGate {
             "warnings" to assessment.warnings.size.takeIf { it > 0 },
         )
         val level = SafetyLevels.level.value
-        val covered = Grants.allows(assessment.riskClass, assessment.target, sessionId, allowWildcard = level != SafetyLevel.UNATTENDED)
-        val action = level.decision(assessment, covered)
+        val covered = Grants.allows(assessment.riskClass, assessment.target, sessionId, allowWildcard = !level.quiet)
+        val action = level.decision(kind, assessment, covered, coroutineContext[LocalApprovalScope]?.enabled == true)
+        val request by lazy {
+            RiskRequest(
+                sessionId = sessionId,
+                kind = kind,
+                assessment = assessment,
+                preview = preview,
+                canonicalAction = canonicalAction,
+                pageUrl = pageUrl,
+                elementText = elementText,
+            )
+        }
         if (action == ApprovalAction.STOP) {
             ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "deny", "policy" to "unattended", "by" to "policy"))
             return GateOutcome.Denied("${SafetyLevels.NEEDS_PERMISSION} (${assessment.reason})")
         }
         if (action == ApprovalAction.ALLOW) {
-            ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "allow", "policy" to "allow", "by" to "policy"))
+            val automaticApproval = level == SafetyLevel.UNATTENDED && assessment.needsApproval
+            if (automaticApproval) {
+                val scope = request.declineScope
+                val deniedInChat = scope != null && _recent.value.firstOrNull { (previous, _) ->
+                    previous.sessionId == sessionId && previous.declineScope == scope
+                }?.second == RiskDecision.DENY
+                if (deniedInChat) {
+                    val reason = DeclineNotes.reason(scope)
+                    ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "deny", "policy" to "unattended", "by" to "policy"))
+                    return GateOutcome.Denied("The user previously declined this action. Do not retry it or work around it." +
+                        (reason?.let { " User's reason for the decline: $it" } ?: ""))
+                }
+            }
+            val policy = if (automaticApproval) "unattended" else "allow"
+            ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "allow", "policy" to policy, "by" to "policy"))
             return GateOutcome.Allowed(
                 if (assessment.riskClass == RiskClass.INSTALL) INSTALL_NOTICE else null,
             )
@@ -254,15 +280,6 @@ object RiskGate {
                 if (assessment.riskClass == RiskClass.MONEY) autoPaidNotice(RiskText.plainTarget(assessment.target)) else null,
             )
         }
-        val request = RiskRequest(
-            sessionId = sessionId,
-            kind = kind,
-            assessment = assessment,
-            preview = preview,
-            canonicalAction = canonicalAction,
-            pageUrl = pageUrl,
-            elementText = elementText,
-        )
         ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "ask", "policy" to "ask"))
         val decision = ask(request, onQuestion)
         ClientEvents.approvalResult(

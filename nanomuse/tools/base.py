@@ -51,6 +51,8 @@ class CallAssessment(BaseModel):
     retry_identity: str | None = None
     # Extra warnings ("command contains rm -rf", ...).
     warnings: list[str] = Field(default_factory=list)
+    # This call changes a permission boundary or a standing instruction.
+    requires_explicit_approval: bool = False
 
     def permits_retry(self, identity: str | None) -> bool:
         return bool(

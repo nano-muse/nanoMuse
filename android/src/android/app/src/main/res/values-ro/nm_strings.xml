@@ -1484,7 +1484,8 @@
     <string name="nm_safety_unattended">Nesupravegheat</string>
     <string name="nm_safety_cautious_detail">Confirmă acțiunile sensibile și instalarea de software.</string>
     <string name="nm_safety_balanced_detail">Folosește regulile obișnuite și permisiunile salvate.</string>
-    <string name="nm_safety_unattended_detail">Execută pașii permiși fără a întreba. Oprește pașii care necesită permisiuni noi, inclusiv acțiunile pe ecran.</string>
+    <string name="nm_safety_unattended_detail">Execută acțiunile locale fără confirmare, inclusiv prima dată. Permisiunile sistemului și acțiunile protejate cer aprobare separată.</string>
+    <string name="nm_safety_unattended_upgrade">Setarea anterioară este încă activă. Alege „Nesupravegheat” pentru a executa noile acțiuni locale fără confirmare.</string>
     <string name="nm_risk_decline_reason">Motivul refuzului (opțional)</string>
     <string name="nm_risk_previous_decline">Motivul anterior: %1$s</string>
 </resources>

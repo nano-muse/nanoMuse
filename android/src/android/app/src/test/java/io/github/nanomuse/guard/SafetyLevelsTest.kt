@@ -1,7 +1,10 @@
 package io.github.nanomuse.guard
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SafetyLevelsTest {
@@ -9,38 +12,59 @@ class SafetyLevelsTest {
     private val screen = RiskAssessment(RiskClass.OUTBOUND, "send action", "app:fixture")
 
     @Test
-    fun `balanced is the fallback for missing and unknown settings`() {
+    fun `the previous choice keeps its original permission scope`() {
         assertEquals(SafetyLevel.BALANCED, SafetyLevel.fromStored(null))
         assertEquals(SafetyLevel.BALANCED, SafetyLevel.fromStored("unknown"))
-        assertEquals(SafetyLevel.UNATTENDED, SafetyLevel.fromStored("UNATTENDED"))
-        assertEquals(ApprovalAction.ASK, SafetyLevel.BALANCED.decision(screen, false))
-        assertEquals(ApprovalAction.GRANTED, SafetyLevel.BALANCED.decision(screen, true))
+        assertEquals(SafetyLevel.LEGACY_UNATTENDED, SafetyLevel.fromStored("UNATTENDED"))
+        assertEquals(SafetyLevel.UNATTENDED, SafetyLevel.fromStored(SafetyLevel.UNATTENDED.storedValue))
+        assertEquals(ApprovalAction.STOP, SafetyLevel.LEGACY_UNATTENDED.decision(GuardKind.SCREEN, screen, false, localTurn = true))
+        assertEquals(ApprovalAction.GRANTED, SafetyLevel.LEGACY_UNATTENDED.decision(GuardKind.SCREEN, screen, true))
+        assertEquals(ApprovalAction.ASK, SafetyLevel.BALANCED.decision(GuardKind.SCREEN, screen, false))
+        assertEquals(ApprovalAction.GRANTED, SafetyLevel.BALANCED.decision(GuardKind.SCREEN, screen, true))
     }
 
     @Test
-    fun `unattended uses a scoped GUI grant and stops for a new approval`() {
-        assertEquals(ApprovalAction.ALLOW, SafetyLevel.UNATTENDED.decision(RiskAssessment.SAFE, false))
-        assertEquals(ApprovalAction.STOP, SafetyLevel.UNATTENDED.decision(screen, false))
-        assertEquals(ApprovalAction.GRANTED, SafetyLevel.UNATTENDED.decision(screen, true))
-        assertEquals(ApprovalAction.STOP, SafetyLevel.UNATTENDED.decision(screen.copy(target = null), true))
-        assertEquals(ApprovalAction.STOP, SafetyLevel.UNATTENDED.decision(remote, false))
+    fun `a search icon missing accessible text is still a regular tap`() {
+        val pkg = "example.feed"
+        val host = "example.muse"
+        assertTrue(TapWords.blocksTap(SafetyLevel.LEGACY_UNATTENDED, pkg, host, null))
+        assertFalse(TapWords.blocksTap(SafetyLevel.UNATTENDED, pkg, host, null))
+        assertNull(TapWords.classify("Search", null))
+        assertTrue(TapWords.blocksTap(SafetyLevel.UNATTENDED, host, host, "Allow"))
+        assertTrue(TapWords.blocksTap(SafetyLevel.UNATTENDED, "com.android.permissioncontroller", host, "Allow"))
+        assertTrue(TapWords.blocksTap(SafetyLevel.UNATTENDED, null, host, "Search"))
+        assertEquals(RiskClass.MONEY, TapWords.classify("Next", "Pay now"))
     }
 
     @Test
-    fun `unattended does not honor grants for warnings or money`() {
-        assertEquals(ApprovalAction.STOP, SafetyLevel.UNATTENDED.decision(screen.copy(warnings = listOf("warning")), true))
-        assertEquals(ApprovalAction.STOP, SafetyLevel.UNATTENDED.decision(screen.copy(riskClass = RiskClass.MONEY), true))
-        assertEquals(ApprovalAction.STOP, SafetyLevel.UNATTENDED.decision(screen.copy(rememberable = false), true))
+    fun `a local turn may run a first action without a saved grant`() {
+        val level = SafetyLevel.UNATTENDED
+        assertEquals(ApprovalAction.ALLOW, level.decision(GuardKind.SCREEN, RiskAssessment.SAFE, false))
+        for (kind in listOf(GuardKind.SHELL, GuardKind.BROWSER, GuardKind.SCREEN)) {
+            assertEquals(ApprovalAction.ALLOW, level.decision(kind, screen.copy(target = null), false, localTurn = true))
+            assertEquals(ApprovalAction.STOP, level.decision(kind, screen, false))
+        }
     }
 
     @Test
-    fun `cautious asks for software installs and risk while leaving safe actions alone`() {
+    fun `protected operations still require their own authorization`() {
+        val level = SafetyLevel.UNATTENDED
+        for (kind in listOf(GuardKind.DEVICE, GuardKind.COMPUTER, GuardKind.SCHEDULED)) {
+            assertEquals(ApprovalAction.STOP, level.decision(kind, remote, false, localTurn = true))
+        }
+        assertEquals(ApprovalAction.STOP, level.decision(GuardKind.SHELL, screen.copy(warnings = listOf("warning")), true, localTurn = true))
+        assertEquals(ApprovalAction.STOP, level.decision(GuardKind.SCREEN, screen.copy(riskClass = RiskClass.MONEY), true, localTurn = true))
+    }
+
+    @Test
+    fun `software installs use the selected mode`() {
         val install = RiskAssessment(RiskClass.INSTALL, "package install")
-        assertEquals(ApprovalAction.ALLOW, SafetyLevel.BALANCED.decision(install, false))
-        assertEquals(ApprovalAction.ASK, SafetyLevel.CAUTIOUS.decision(install, false))
-        assertEquals(ApprovalAction.STOP, SafetyLevel.UNATTENDED.decision(install, false))
-        assertEquals(ApprovalAction.ASK, SafetyLevel.CAUTIOUS.decision(remote, true))
-        assertEquals(ApprovalAction.ALLOW, SafetyLevel.CAUTIOUS.decision(RiskAssessment.SAFE, false))
+        assertEquals(ApprovalAction.ALLOW, SafetyLevel.BALANCED.decision(GuardKind.SHELL, install, false))
+        assertEquals(ApprovalAction.ASK, SafetyLevel.CAUTIOUS.decision(GuardKind.SHELL, install, false))
+        assertEquals(ApprovalAction.STOP, SafetyLevel.LEGACY_UNATTENDED.decision(GuardKind.SHELL, install, false))
+        assertEquals(ApprovalAction.ALLOW, SafetyLevel.UNATTENDED.decision(GuardKind.SHELL, install, false, localTurn = true))
+        assertEquals(ApprovalAction.ASK, SafetyLevel.CAUTIOUS.decision(GuardKind.DEVICE, remote, true))
+        assertEquals(ApprovalAction.ALLOW, SafetyLevel.CAUTIOUS.decision(GuardKind.SHELL, RiskAssessment.SAFE, false))
     }
 
     @Test

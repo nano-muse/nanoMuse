@@ -686,14 +686,12 @@ final class BrowserTabPool: ObservableObject {
         action input: BrowserActionInput,
         singleTab: Bool = false
     ) async throws -> BrowserActionResult {
-        // nanoMuse: tool calls and the shell bridge share this check. Keep browsing and reading
-        // available when a click, input or script would need target-specific approval.
-        if NanoMuseSafetyLevel.current == .unattended {
-            switch input.action {
-            case .click, .type, .executeJS, .getCookies, .setCookies:
-                return .error(NanoMuseSafetyLevel.needsPermission)
-            default: break
-            }
+        // nanoMuse: the chat tool and session-bound shell bridge share the local approval rule.
+        let safetyLevel = NanoMuseSafetyLevel.current
+        let approval = safetyLevel.stopsBrowserAction(input.action, allowsNewLocalActions: false)
+            ? NanoMuseSafetyLevel.localActionApproval(sessionId: sessionId) : nil
+        if safetyLevel.stopsBrowserAction(input.action, allowsNewLocalActions: approval != nil) {
+            return .error(NanoMuseSafetyLevel.needsPermission)
         }
         let diagId = BrowserResourceMonitor.shared.actionWillStart(
             action: input.action.rawValue,
@@ -701,7 +699,7 @@ final class BrowserTabPool: ObservableObject {
             tabId: input.tabId
         )
         do {
-            let result = try await executeInner(action: input, singleTab: singleTab)
+            let result = try await executeInner(action: input, singleTab: singleTab, localApproval: approval) // nanoMuse: recheck at dispatch
             BrowserResourceMonitor.shared.actionDidFinish(
                 diagId,
                 success: result.success,
@@ -944,7 +942,12 @@ final class BrowserTabPool: ObservableObject {
                 action: input.action.rawValue,
                 url: input.url ?? manager.currentURL
             ) {
-                try await manager.execute(action: input)
+                // nanoMuse: a serial wait must not transfer approval to a later turn.
+                if let localApproval,
+                   NanoMuseSafetyLevel.localActionApproval(sessionId: self.sessionId) != localApproval {
+                    return .error(NanoMuseSafetyLevel.needsPermission)
+                }
+                return try await manager.execute(action: input)
             }
             let managerMs = Int((CFAbsoluteTimeGetCurrent() - managerStart) * 1000)
             logger.info("[PoolTiming] manager_execute_done elapsed=\(managerMs)ms tab=\(targetId) action=\(input.action.rawValue)")

@@ -967,7 +967,7 @@ export interface SettingsView {
   version: string;
   profile: Profile;
   sentinel: {
-    mode: "ask" | "strict" | "auto" | "unattended";
+    mode: "ask" | "strict" | "auto" | "unattended" | "unattended_local";
     always_ask_tools: string[];
     always_allow_tools: string[];
     deny_tools: string[];

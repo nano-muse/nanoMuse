@@ -294,6 +294,7 @@ class Files(BaseTool):
             identity = self._write_retry_identity(path) if action == "write" and inside else None
             return CallAssessment(
                 risk=risk,
+                requires_explicit_approval=not inside,
                 idempotent_sandbox_write=identity is not None,
                 retry_identity=identity,
                 summary=summary + f" ({len(args.get('content') or '')} chars)",

@@ -1481,7 +1481,8 @@
     <string name="nm_safety_unattended">Sem supervisão</string>
     <string name="nm_safety_cautious_detail">Confirmar ações sensíveis e instalações de software.</string>
     <string name="nm_safety_balanced_detail">Usar as regras habituais e as permissões salvas.</string>
-    <string name="nm_safety_unattended_detail">Executar os passos permitidos sem perguntar. Parar os passos que exigem nova permissão, inclusive ao operar a tela.</string>
+    <string name="nm_safety_unattended_detail">Executa ações locais sem pedir confirmação, mesmo na primeira vez. Permissões do sistema e ações protegidas exigem autorização separada.</string>
+    <string name="nm_safety_unattended_upgrade">A configuração anterior continua ativa. Selecione «Sem supervisão» para executar novas ações locais sem confirmação.</string>
     <string name="nm_risk_decline_reason">Motivo da recusa (opcional)</string>
     <string name="nm_risk_previous_decline">Motivo anterior: %1$s</string>
 </resources>

@@ -532,61 +532,179 @@
         }
       }
     },
-    "Run permitted steps without approval cards. Stop steps that need new permission, including changes in the browser.": {
+    "Run new actions in chats you start here without routine approval. Steps that require protected access or approval on another device stop with a note.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Run permitted steps without approval cards. Stop steps that need new permission, including changes in the browser."
+            "value": "Run new actions in chats you start here without routine approval. Steps that require protected access or approval on another device stop with a note."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已获许可的步骤直接执行。遇到需要新许可的步骤时停止，包括更改网页内容。"
+            "value": "你在本机发起的对话里，首次操作也可以直接执行。需要使用受保护权限或在其他设备上审批的步骤会停下，并在对话中说明。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已取得權限的步驟直接執行。遇到需要新權限的步驟時停止，包含變更網頁內容。"
+            "value": "你在這部裝置發起的對話中，首次操作也可以直接執行。需要使用受保護權限或在其他裝置上核准的步驟會停止，並在對話中說明。"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Freigegebene Schritte ohne Rückfrage ausführen. Schritte mit neuen Berechtigungen auch bei Änderungen im Browser stoppen."
+            "value": "Neue Aktionen in Chats, die du hier startest, ohne gewöhnliche Rückfragen ausführen. Schritte mit geschütztem Zugriff oder Freigabe auf einem anderen Gerät werden mit einem Hinweis gestoppt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ejecutar los pasos permitidos sin preguntar. Detener los que necesiten otro permiso, incluidos los cambios en el navegador."
+            "value": "Ejecuta acciones nuevas sin pedir la aprobación habitual en los chats que inicies aquí. Si un paso requiere acceso protegido o aprobación en otro dispositivo, se detiene y deja una nota."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exécuter les étapes autorisées sans demander. Arrêter celles qui exigent une nouvelle autorisation, y compris les modifications dans le navigateur."
+            "value": "Exécute les nouvelles actions sans demander les autorisations habituelles dans les conversations que vous démarrez ici. Les étapes exigeant un accès protégé ou une approbation sur un autre appareil sont arrêtées avec une note."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "許可済みの手順は確認せずに実行します。ブラウザでの変更も含め、新しい許可が必要な手順は停止します。"
+            "value": "このデバイスで始めたチャットでは、初めての操作も通常の確認なしで実行します。保護されたアクセスや別のデバイスでの承認が必要な場合は、操作を止めてチャットでお知らせします。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "허용된 단계는 묻지 않고 실행합니다. 브라우저에서의 변경도 새 권한이 필요한 경우 중단합니다."
+            "value": "이 기기에서 시작한 대화는 처음 하는 작업도 일반 승인 없이 실행합니다. 보호된 접근이나 다른 기기의 승인이 필요한 단계는 중단하고 대화에서 알립니다."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выполнять разрешённые шаги без запросов. Останавливать шаги, требующие нового разрешения, включая изменения в браузере."
+            "value": "Новые действия в чатах, которые вы начинаете здесь, выполняются без обычного подтверждения. Если нужен защищённый доступ или разрешение на другом устройстве, приложение остановит действие и сообщит об этом."
+          }
+        }
+      }
+    },
+    "Enable new actions in Unattended": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable new actions in Unattended"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许免打扰模式执行首次操作"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許免打擾模式執行首次操作"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Aktionen im unbeaufsichtigten Modus erlauben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir acciones nuevas en el modo desatendido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser les nouvelles actions en mode sans surveillance"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無人モードで初めての操作を許可"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무인 실행에서 처음 하는 작업 허용"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить новые действия в режиме без участия пользователя"
+          }
+        }
+      }
+    },
+    "Your current Unattended setting uses saved permissions. Enable new actions to let the agent take them in chats you start here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your current Unattended setting uses saved permissions. Enable new actions to let the agent take them in chats you start here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前的免打扰模式按已有授权执行。开启首次操作后，你在本机发起的对话也可以直接执行新操作。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前的免打擾模式依照既有授權執行。允許首次操作後，你在這部裝置發起的對話也可以直接執行新操作。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine bisherige Einstellung verwendet gespeicherte Berechtigungen. Erlaube neue Aktionen, um sie in Chats auszuführen, die du hier startest."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu configuración actual usa los permisos guardados. Permite las acciones nuevas para ejecutarlas en los chats que inicies aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre réglage actuel utilise les autorisations enregistrées. Autorisez les nouvelles actions pour les exécuter dans les conversations que vous démarrez ici."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の無人モードでは保存した許可を使います。初めての操作を許可すると、このデバイスで始めたチャットでも新しい操作を実行できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 무인 실행은 저장된 권한을 사용합니다. 처음 하는 작업을 허용하면 이 기기에서 시작한 대화에서 새 작업을 바로 실행할 수 있습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущая настройка использует сохранённые разрешения. Разрешите новые действия, чтобы выполнять их в чатах, которые вы начинаете здесь."
           }
         }
       }

@@ -36,7 +36,7 @@ from nanomuse.background import spawn
 from nanomuse.bridge.server import Bridge
 from nanomuse.cloud import CLOUD_KEY, DEFAULT_CHAT_MODEL, CloudError, model_url
 from nanomuse.coding.service import CodingService
-from nanomuse.config import SENTINEL_MODES, LLMSettings, Settings
+from nanomuse.config import SENTINEL_MODES, UNATTENDED_MODES, LLMSettings, Settings
 from nanomuse.goals import Goal
 from nanomuse.goals.shadow import (
     is_host_alive as _is_shadow_host_alive,
@@ -432,7 +432,7 @@ class MuseService:
             show_thinking=settings.agent.show_thinking,
             workspace=settings.agent.workspace.resolve(),
             exclude=(settings.data_dir,),
-            unattended=settings.sentinel.mode == "unattended",
+            unattended=settings.sentinel.mode in UNATTENDED_MODES,
         )
         self.ui._timelines_provider = lambda: [(t.id, t.timeline) for t in self.threads.values()]
         self.push = PushService(settings.data_dir)
@@ -3682,7 +3682,7 @@ class MuseService:
                 self.connections.data = previous_data
                 raise
             self.settings.sentinel.mode = mode
-            self.ui.set_unattended(mode == "unattended")
+            self.ui.set_unattended(mode in UNATTENDED_MODES)
             if self.ui.unattended:
                 self.hub.decline_pending_approvals()
             self.app.audit.record("safety_level", mode=mode)

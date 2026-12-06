@@ -1488,7 +1488,8 @@
     <string name="nm_safety_unattended">Bez nadzoru</string>
     <string name="nm_safety_cautious_detail">Potwierdzaj wrażliwe działania i instalacje oprogramowania.</string>
     <string name="nm_safety_balanced_detail">Stosuj zwykłe reguły i zapisane uprawnienia.</string>
-    <string name="nm_safety_unattended_detail">Wykonuj dozwolone kroki bez pytania. Zatrzymuj kroki wymagające nowego pozwolenia, także podczas obsługi ekranu.</string>
+    <string name="nm_safety_unattended_detail">Wykonuj działania lokalne bez potwierdzenia, także za pierwszym razem. Uprawnienia systemowe i działania chronione wymagają osobnej zgody.</string>
+    <string name="nm_safety_unattended_upgrade">Dotychczasowe ustawienie nadal działa. Wybierz „Bez nadzoru”, aby wykonywać nowe działania lokalne bez potwierdzenia.</string>
     <string name="nm_risk_decline_reason">Powód odmowy (opcjonalnie)</string>
     <string name="nm_risk_previous_decline">Poprzedni powód: %1$s</string>
 </resources>

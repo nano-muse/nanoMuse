@@ -1453,7 +1453,8 @@
     <string name="nm_safety_unattended">免打扰</string>
     <string name="nm_safety_cautious_detail">敏感操作和安装软件前先确认。</string>
     <string name="nm_safety_balanced_detail">沿用常规审批规则和已保存的许可。</string>
-    <string name="nm_safety_unattended_detail">已获许可的步骤直接执行。包括屏幕操作在内，遇到需要新许可的步骤时停止。</string>
+    <string name="nm_safety_unattended_detail">本机操作直接执行，首次遇到也无需确认。系统权限和受保护的操作仍需单独授权。</string>
+    <string name="nm_safety_unattended_upgrade">当前保留旧的免打扰设置。选择「免打扰」，首次遇到的本机操作也会直接执行。</string>
     <string name="nm_risk_decline_reason">拒绝原因（可选）</string>
     <string name="nm_risk_previous_decline">上次拒绝原因：%1$s</string>
 </resources>

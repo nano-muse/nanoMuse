@@ -275,11 +275,12 @@ export function apply(ctx: Context): void {
             const approval = ctx.get('approval')
             if (!approval || !exec.agent || exec.signal.aborted) throw new Error('Approval is not available for this scheduled task.')
             const reason = `Delete scheduled task "${entry.title}" from chat ${entry.sessionId}.`
-            const answer = await approval.request({
+            const request = {
               agent: exec.agent, toolName: 'schedule_delete_any', callId: exec.callId,
               reason, displayReason: { en: reason, zh: `删除对话 ${entry.sessionId} 中的定时任务「${entry.title}」。` },
               signal: exec.signal,
-            })
+            }
+            const answer = await ctx.nanomuseCloud.requestScheduleDeletionApproval(request, () => approval.request(request))
             if (answer !== 'allowed-once') throw new Error('Scheduled-task deletion was not approved.')
             if (!access(entry.sessionId) || exec.signal.aborted) throw new Error('The scheduled-task request is no longer active.')
             const current = (await schedule.catalog()).find((e) => e.id === entry.id && e.status === 'active' && e.sessionId === entry.sessionId)

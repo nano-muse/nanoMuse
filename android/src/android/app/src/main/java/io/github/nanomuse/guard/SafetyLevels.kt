@@ -4,26 +4,42 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
-enum class SafetyLevel {
-    CAUTIOUS, BALANCED, UNATTENDED;
+enum class SafetyLevel(internal val storedValue: String) {
+    CAUTIOUS("CAUTIOUS"),
+    BALANCED("BALANCED"),
+    UNATTENDED("UNATTENDED_V2"),
+    LEGACY_UNATTENDED("UNATTENDED");
 
-    internal fun decision(assessment: RiskAssessment, scopedGrant: Boolean): ApprovalAction {
+    internal val quiet: Boolean get() = this == UNATTENDED || this == LEGACY_UNATTENDED
+
+    internal fun decision(kind: GuardKind, assessment: RiskAssessment, scopedGrant: Boolean, localTurn: Boolean = false): ApprovalAction {
         if (!assessment.needsApproval && assessment.riskClass != RiskClass.INSTALL) return ApprovalAction.ALLOW
         if (this == CAUTIOUS) return ApprovalAction.ASK
         if (this == BALANCED && !assessment.needsApproval) return ApprovalAction.ALLOW
+        if (this == UNATTENDED && localTurn && assessment.warnings.isEmpty() &&
+            assessment.riskClass != RiskClass.MONEY && assessment.riskClass != RiskClass.REMOTE &&
+            (kind == GuardKind.SHELL || kind == GuardKind.BROWSER || kind == GuardKind.SCREEN)
+        ) return ApprovalAction.ALLOW
         val canUseGrant = assessment.rememberable && assessment.warnings.isEmpty() &&
-            (this != UNATTENDED || (!assessment.target.isNullOrBlank() && assessment.riskClass != RiskClass.MONEY))
+            (!quiet || (!assessment.target.isNullOrBlank() && assessment.riskClass != RiskClass.MONEY))
         if (canUseGrant && scopedGrant) return ApprovalAction.GRANTED
-        return if (this == UNATTENDED) ApprovalAction.STOP else ApprovalAction.ASK
+        return if (quiet) ApprovalAction.STOP else ApprovalAction.ASK
     }
 
     companion object {
-        fun fromStored(value: String?): SafetyLevel = entries.firstOrNull { it.name == value } ?: BALANCED
+        fun fromStored(value: String?): SafetyLevel = entries.firstOrNull { it.storedValue == value } ?: BALANCED
     }
 }
 
 internal enum class ApprovalAction { ALLOW, GRANTED, ASK, STOP }
+
+/** Native receipt carried by an in-app composer turn, never by an offload's guest arguments. */
+internal class LocalApprovalScope(@Volatile var enabled: Boolean) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<LocalApprovalScope>
+}
 
 /** App-local preference. Agent tools and device sync cannot select a safety level. */
 object SafetyLevels {
@@ -31,7 +47,8 @@ object SafetyLevels {
     private var prefs: SharedPreferences? = null
     private val selected = MutableStateFlow(SafetyLevel.BALANCED)
     val level = selected.asStateFlow()
-    val unattended: Boolean get() = level.value == SafetyLevel.UNATTENDED
+    val unattended: Boolean get() = level.value.quiet
+    val autoApprovesLocal: Boolean get() = level.value == SafetyLevel.UNATTENDED
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -40,9 +57,9 @@ object SafetyLevels {
     }
 
     fun select(value: SafetyLevel) {
-        prefs?.edit()?.putString(KEY, value.name)?.apply() ?: return
+        prefs?.edit()?.putString(KEY, value.storedValue)?.apply() ?: return
         selected.value = value
     }
 
-    const val NEEDS_PERMISSION = "Unattended mode stopped this step because it requires permission. Do not retry or work around it. Tell the user what was needed in the final reply."
+    const val NEEDS_PERMISSION = "This step requires separate permission and cannot run in Unattended mode. Do not retry it or work around it. Explain the limit in the final reply."
 }

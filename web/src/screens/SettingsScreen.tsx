@@ -57,7 +57,7 @@ import { Toggle } from "../components/Form";
 
 const settingsInput = "w-full rounded-2xl bg-surface-2 px-3.5 py-2.5 outline-none focus:ring-2 focus:ring-accent/40";
 
-const MODES: Array<{ id: "ask" | "strict" | "unattended"; title: string; text: string; icon: ReactNode }> = [
+const MODES: Array<{ id: "ask" | "strict" | "unattended_local"; title: string; text: string; icon: ReactNode }> = [
   {
     id: "ask",
     title: "Balanced",
@@ -71,9 +71,9 @@ const MODES: Array<{ id: "ask" | "strict" | "unattended"; title: string; text: s
     icon: <Shield size={18} />,
   },
   {
-    id: "unattended",
+    id: "unattended_local",
     title: "Unattended",
-    text: "Use existing permissions for tools and screen operation. Steps that need new approval stop and explain why in the chat.",
+    text: "Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Protected steps stop and explain why.",
     icon: <ShieldAlert size={18} />,
   },
 ];
@@ -354,7 +354,10 @@ export function SettingsScreen() {
           {s?.sentinel.mode === "auto" && (
             <p className="text-[12.5px] text-muted">{t("Current setting: Hands-off (from the runtime configuration).")}</p>
           )}
-          {s && s.sentinel.mode !== "unattended" && (
+          {s?.sentinel.mode === "unattended" && (
+            <p className="text-[12.5px] text-muted">{t("Select Unattended again to allow first-use actions.")}</p>
+          )}
+          {s && s.sentinel.mode !== "unattended" && s.sentinel.mode !== "unattended_local" && (
             <div className="text-[12.5px] text-muted leading-relaxed">
               {t("Always asks before: {tools}.", { tools: s.sentinel.always_ask_tools.map((tool) => t(tool)).join(", ") || t("none") })}{" "}
               {s.sentinel.taint_tracking && t("After reading private data, new network destinations need approval.")}
@@ -675,7 +678,7 @@ function SettingsHome({
   const computers = others.filter((d) => d.kind === "computer");
   const coding = others.filter((d) => d.online && d.actions?.includes("coding.sessions"));
   const mode = s?.sentinel.mode;
-  const modeLabel = mode === "ask" ? t("Balanced") : mode === "strict" ? t("Cautious") : mode === "unattended" ? t("Unattended") : mode === "auto" ? t("Hands-off") : "";
+  const modeLabel = mode === "ask" ? t("Balanced") : mode === "strict" ? t("Cautious") : mode === "unattended" || mode === "unattended_local" ? t("Unattended") : mode === "auto" ? t("Hands-off") : "";
   const level = state.profile?.proactivity ?? "default";
   const levelLabel = level === "off" ? t("Off") : level === "low" ? t("Low") : level === "high" ? t("High") : t("Default");
   const themeLabel = themeSetting === "dark" ? t("Dark") : themeSetting === "light" ? t("Light") : t("Follow the system");

@@ -1007,7 +1007,9 @@ class BrowserUseManager(
             evaluateJavascript(guard.describeJs(input.selector, input.coordinateX, input.coordinateY))
         }.getOrNull() ?: return if (unattended) stop() else NmGate()
         val target = io.github.nanomuse.guard.BrowserGuard.Target.parse(described) ?: return if (unattended) stop() else NmGate()
-        if (unattended && (!target.found || (input.action == BrowserAction.CLICK && target.text.isBlank() && target.aria.isBlank()))) return stop()
+        // nanoMuse: a known DOM target can be an icon with no visible label.
+        if (unattended && (!target.found || (!io.github.nanomuse.guard.SafetyLevels.autoApprovesLocal &&
+                input.action == BrowserAction.CLICK && target.text.isBlank() && target.aria.isBlank()))) return stop()
         val verdict = if (input.action == BrowserAction.TYPE) guard.judgeType(target) else guard.judgeClick(target)
         return when (verdict) {
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Proceed -> NmGate()

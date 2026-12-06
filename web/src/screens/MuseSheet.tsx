@@ -1022,13 +1022,14 @@ function PermissionsView({ open }: { open: boolean }) {
     <div className="space-y-4 pb-2">
       <div className="rounded-2xl border border-border p-3.5">
         <div className="flex items-center gap-2 font-medium">
-          <ShieldCheck size={18} className="text-accent" /> {t("Sentinel mode:")} <span className="capitalize">{mode === "ask" ? t("balanced") : mode === "strict" ? t("cautious") : mode === "auto" ? t("hands-off") : mode === "unattended" ? t("Unattended") : mode}</span>
+          <ShieldCheck size={18} className="text-accent" /> {t("Sentinel mode:")} <span className="capitalize">{mode === "ask" ? t("balanced") : mode === "strict" ? t("cautious") : mode === "auto" ? t("hands-off") : mode === "unattended" || mode === "unattended_local" ? t("Unattended") : mode}</span>
         </div>
         <p className="mt-1 text-[12.5px] text-muted">
           {mode === "ask" && t("Safe and moderate actions run freely; anything sensitive (email, shell, purchases) waits for you.")}
           {mode === "strict" && t("Moderate and sensitive actions both wait for your approval.")}
           {mode === "auto" && t("Ordinary actions run automatically. Deny rules still apply; warnings and private data sent to unapproved destinations still need permission.")}
-          {mode === "unattended" && t("Use existing permissions for tools and screen operation. Steps that need new approval stop and explain why in the chat.")}
+          {mode === "unattended" && t("Select Unattended again to allow first-use actions.")}
+          {mode === "unattended_local" && t("Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Protected steps stop and explain why.")}
         </p>
         {data?.tainted && (
           <p className="mt-2 text-[12.5px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">

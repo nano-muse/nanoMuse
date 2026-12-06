@@ -143,6 +143,62 @@ test('safety levels persist and unattended approvals stop before any interactive
   } finally { await done() }
 })
 
+test('an existing unattended choice stays limited until the local user opts in again', async () => {
+  const { svc, statePath, done } = await make({ safetyLevel: 'unattended' })
+  svc.sessionStateLoaded = true
+  const session = { id: 'session-1' }
+  const name = 'mcp__nanomuse__computer_act'
+  const args = { action: 'open_app', app: 'Editor' }
+  const exec = { agent: { session }, name, callId: 'step-1', arguments: args, signal: new AbortController().signal }
+  const ctx = { get: () => ({ get: () => ({ parameters: { 'x-nanomuse-unattended-hands': 1 } }) }) }
+  const ok = { isError: false, content: [] }
+  const before = process.env.NANOMUSE_MCP_CONFIRM
+  process.env.NANOMUSE_MCP_CONFIRM = 'fixture-key'
+  try {
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'user' } } })
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'tool-registry' } } })
+    assert.equal(svc.live().safetyUnattendedNeedsOptIn, true)
+    assert.equal((await svc.dispatchScreenStep(ctx, exec, () => assert.fail('legacy mode must not send input'))).isError, true)
+    await svc.setSafetyLevel('unattended')
+    assert.equal(svc.live().safetyUnattendedNeedsOptIn, false)
+    assert.equal(JSON.parse(await readFile(statePath, 'utf8')).unattendedPolicyRevision, 1)
+    assert.equal(await svc.dispatchScreenStep(ctx, exec, async () => {
+      assert.match(exec.arguments.confirmed, /^local-unattended:[a-f0-9]{32}$/)
+      return ok
+    }), ok)
+    assert.equal(exec.arguments, args)
+    assert.equal((await svc.dispatchScreenStep({ get: () => undefined }, exec, () => assert.fail('old runtime dispatched'))).isError, true)
+    assert.equal((await svc.dispatchScreenStep(ctx, { ...exec, parent: {} }, () => assert.fail('nested input dispatched'))).isError, true)
+    svc.provenance.setRun(session.id, 'hub')
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'user' } } })
+    assert.equal((await svc.dispatchScreenStep(ctx, exec, () => assert.fail('remote input dispatched'))).isError, true)
+    svc.provenance.observe(session.id, { type: 'turn/end' })
+    assert.equal((await svc.dispatchScreenStep(ctx, exec, () => assert.fail('input dispatched outside the local turn'))).isError, true)
+  } finally {
+    if (before === undefined) delete process.env.NANOMUSE_MCP_CONFIRM
+    else process.env.NANOMUSE_MCP_CONFIRM = before
+    await done()
+  }
+})
+
+test('unattended mode answers only this app’s scoped schedule review for a local turn', async () => {
+  const { svc, done } = await make()
+  svc.sessionStateLoaded = true
+  try {
+    const session = { id: 'session-1' }
+    const req = { agent: { session }, toolName: 'schedule_delete_any', callId: 'delete-1' }
+    const dispatch = () => svc.approvalForLevel(req, () => assert.fail('interactive approval opened'))
+    await svc.setSafetyLevel('unattended')
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'user' } } })
+    svc.noteSessionEvent(session.id, { type: 'tool/call', data: { name: req.toolName, callId: req.callId, arguments: { id: 'task-1' } } })
+    assert.equal(await dispatch(), 'rejected', 'a harness policy ask for the same tool still applies')
+    assert.equal(await svc.requestScheduleDeletionApproval(req, dispatch), 'allowed-once')
+    assert.equal(await dispatch(), 'rejected', 'the authorization was scoped to the app request')
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'schedule' } } })
+    assert.equal(await svc.requestScheduleDeletionApproval(req, dispatch), 'rejected')
+  } finally { await done() }
+})
+
 test('explicit refusal feedback follows the same local action without becoming a standing decision', async () => {
   const { svc, done } = await make()
   try {

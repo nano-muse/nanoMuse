@@ -63,7 +63,8 @@ For each call, the first of steps 1 to 4 that matches sets the decision; steps 5
 | `ask` (default) | allow | allow | ask |
 | `strict` | allow | ask | ask |
 | `auto` | allow | allow | allow |
-| `unattended` | allow | allow | stop if a new approval is needed |
+| `unattended_local` | allow | allow | skip routine approval for a locally requested task |
+| `unattended` (previous setting) | allow | allow | stop if a new approval is needed |
 
 5. **Taint**: the conversation is tainted **and** the call has egress to a host not in `egress_allowlist` (or to an unknown destination) → ask, whatever steps 1–4 said (the mode, `always_allow_tools`, `always_ask_tools` or a rule). The approval card shows the destination when it is known.
 6. **Warnings**: a call that carries a warning (`rm -rf`, `sudo`, `curl | sh`, code that reads the environment or deletes files) is never waved through by the mode or by `always_allow_tools`; it asks. Only an explicit `allow` rule can override this.
@@ -84,15 +85,15 @@ after loading a conversation, but do not restore these approval fingerprints.
 ### Unattended mode
 
 In the web app, open **Settings → Safety · Sentinel** and choose **Unattended**.
-The setting is saved on that runtime. Ordinary tools and valid permissions for a
-specific target can proceed. Denied, warned, sensitive screen, and private-data
-transfers that need confirmation stop with a reason in the chat. Pending
-approvals close when you switch to this mode. Questions for missing information
-still appear in the chat and you can answer them as a normal reply.
+Tasks started here can use tools and interact with an application for the first
+time without a routine approval card. Screen input needs a verified application
+window. Protected steps, such as writing outside the workspace, sending private
+data to an unapproved destination or changing a saved skill, still need explicit
+permission and stop with a reason in the chat. Device and background tasks use
+their own authorization. Questions for missing information still appear in the chat.
 
-Screen input on the runtime needs an authorized application and a verified
-application window. Keyboard shortcuts and submissions that need permission stop.
-System permissions and device access rules still apply.
+If you enabled Unattended in an earlier build, select it again to enable
+first-use actions. Switching modes closes pending approval cards.
 
 ## Bounded workspace write retries
 

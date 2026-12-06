@@ -17,7 +17,14 @@ from nanomuse.background import spawn
 from nanomuse.calendar import CalendarFeeds
 from nanomuse.cloud import CLOUD_KEY, DEFAULT_GUI_MODEL, model_url
 from nanomuse.computer.link import ComputerLink
-from nanomuse.config import CHATGPT_PROVIDER, PROTOCOLS, LLMSettings, ReviewSettings, Settings
+from nanomuse.config import (
+    CHATGPT_PROVIDER,
+    PROTOCOLS,
+    UNATTENDED_MODES,
+    LLMSettings,
+    ReviewSettings,
+    Settings,
+)
 from nanomuse.contacts import ContactBook
 from nanomuse.goals import Goal, GoalStore
 from nanomuse.goals.contracts import collect_workspace_evidence
@@ -528,7 +535,7 @@ class NanoMuseApp:
             gui=gui,
             holds=self.holds,
             app_gate=app_gate,
-            unattended=lambda: self.settings.sentinel.mode == "unattended",
+            unattended=lambda: self.settings.sentinel.mode in UNATTENDED_MODES,
         )
 
         def language() -> str:

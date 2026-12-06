@@ -24,6 +24,7 @@ fun SafetyLevelSection() {
             SafetyLevel.CAUTIOUS -> R.string.nm_safety_cautious_detail
             SafetyLevel.BALANCED -> R.string.nm_safety_balanced_detail
             SafetyLevel.UNATTENDED -> R.string.nm_safety_unattended_detail
+            SafetyLevel.LEGACY_UNATTENDED -> R.string.nm_safety_unattended_upgrade
         }),
     ) {
         levels.forEachIndexed { index, (level, title) ->

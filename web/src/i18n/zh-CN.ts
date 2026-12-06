@@ -706,8 +706,9 @@ const zhCN: Record<string, string> = {
   "Add a reason for declining": "补充拒绝原因",
   "Reason for declining (optional)": "拒绝原因（选填）",
   "Approval notes": "审批备注",
-  "Use existing permissions for tools and screen operation. Steps that need new approval stop and explain why in the chat.":
-    "按已有权限使用工具和操作屏幕。需要新增授权的步骤会停下，并在对话里说明原因。",
+  "Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Protected steps stop and explain why.":
+    "你在这里发起的任务会直接使用工具和操作屏幕，首次使用也不弹常规审批。遇到受保护的操作时会停下并说明原因。",
+  "Select Unattended again to allow first-use actions.": "请重新选择「免打扰」，以允许首次操作直接执行。",
   "Current setting: Hands-off (from the runtime configuration).": "当前使用运行时配置中的「放手」模式。",
   "Approve everything automatically except explicit deny rules. For trusted, unattended runs only.":
     "除明确的拒绝规则外一切自动批准。仅用于可信的无人值守运行。",

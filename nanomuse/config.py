@@ -299,15 +299,17 @@ class ReviewSettings(MediaSettings):
         return self
 
 
-SENTINEL_MODES = ("ask", "strict", "auto", "unattended")
+# Keep the original value readable without expanding an existing user's grants.
+UNATTENDED_MODES = ("unattended", "unattended_local")
+SENTINEL_MODES = ("ask", "strict", "auto", *UNATTENDED_MODES)
 
 
 class SentinelSettings(BaseModel):
     # ask    : safe/moderate run freely, sensitive actions need approval (default)
     # strict : moderate *and* sensitive actions need approval
     # auto   : existing CLI policy, with warnings and private-data checks
-    # unattended : run within existing permissions and stop when approval is needed
-    mode: Literal["ask", "strict", "auto", "unattended"] = "ask"
+    # unattended_local : skip discretionary approvals for work requested locally
+    mode: Literal["ask", "strict", "auto", "unattended", "unattended_local"] = "ask"
     always_ask_tools: list[str] = Field(default_factory=lambda: ["send_email", "shell"])
     always_allow_tools: list[str] = Field(default_factory=list)
     deny_tools: list[str] = Field(default_factory=list)
