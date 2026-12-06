@@ -45,12 +45,14 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ Kabar
 
-- `2026-10-21` ⭐ 2.000 bintang di GitHub dan peringkat pertama di daftar Swift GitHub Trending ([Trendshift](https://trendshift.io/repositories/286894): ketiga pada 20 Oktober, pertama pada 21 Oktober), dua puluh enam hari setelah rilis pertama. Terima kasih untuk setiap percobaan, setiap laporan, dan setiap pull request; kami terus berjalan: satu versi setiap beberapa hari, dan [peta jalan](../roadmap.md) menyebutkan apa yang berikutnya.
-- `2026-10-13` ⭐ 1.000 bintang di GitHub, delapan belas hari setelah rilis pertama.
-- `2026-10-09` 🚀 Versi [1.0.0 Keel](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.0) sudah tersedia, untuk ponsel, desktop, dan peramban; dipasang di atas versi sebelumnya dengan data tetap utuh, dan catatan rilisnya memuat setiap perubahan.
-- `2026-10-08` 🤗 Makalah kami masuk [Hugging Face Daily Papers](https://huggingface.co/papers/2610.08699), peringkat ketiga di daftar 8 Oktober; pertanyaan dan komentar silakan disampaikan di halaman makalah.
-- `2026-10-07` 📄 Makalah kami tersedia di [arXiv](https://arxiv.org/abs/2610.08699): *nanoMuse: An Open-Source Personal Agent for Every Device You Own*, oleh Guangyi Liu, Yong Liu, dan Jiangning Zhang (Universitas Zhejiang); sitasinya ada di akhir halaman ini.
-- `2026-09-25` 🎉 nanoMuse dirilis di GitHub di bawah GPL-3.0-or-later: aplikasi Android yang dibangun di atas OpenMinis 1.13; relay, aplikasi desktop, dan aplikasi iPhone menyusul dalam beberapa hari berikutnya.
+- `2026-12-01` 🎉 [MobileForge](https://mobile-forge.github.io/), riset kami tentang adaptasi agen GUI seluler tanpa anotasi, diterima di AAAI 2027!
+- `2026-11-28` 🎤 Kami membagikan arsitektur dan algoritma nanoMuse di [SEE Conf 2026](https://seeconf.antgroup.com/) ([materi presentasi](https://github.com/antgroup/SEEConf/blob/main/2026/%E5%8D%93%E8%B6%8A%20AI%20%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/3.%E5%88%98%E5%B9%BF%E4%B9%89%EF%BC%9AnanoMuse-%20Personal%20Agent%20%E7%9A%84%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E7%AE%97%E6%B3%95%E5%AE%9E%E8%B7%B5.pdf)).
+- `2026-10-21` ⭐ 2.000 bintang di GitHub dan peringkat pertama di daftar Swift GitHub Trending ([Trendshift](https://trendshift.io/repositories/286894)).
+- `2026-10-13` ⭐ 1.000 bintang di GitHub.
+- `2026-10-09` 🚀 [1.0.0 Keel](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.0) tersedia untuk ponsel, desktop, dan web.
+- `2026-10-08` 🤗 Ditampilkan sebagai [HF Daily Paper #2](https://huggingface.co/papers/2610.08699).
+- `2026-10-07` 📄 [Makalah nanoMuse](https://arxiv.org/abs/2610.08699) tersedia di arXiv.
+- `2026-09-25` 🎉 nanoMuse diluncurkan di Android di bawah GPL-3.0-or-later.
 
 Semua versi: [releases](https://github.com/nano-muse/nanoMuse/releases).
 
@@ -182,19 +184,67 @@ Semua orang yang perubahannya sudah masuk ke `main`, dari daftar kontributor Git
 
 ## ⭐️ Sitasi
 
-Jika nanoMuse bermanfaat bagi Anda, silakan kutip makalah ini.
+Jika nanoMuse bermanfaat bagi Anda, silakan mengutip karya kami.
+
+[Riset kami](https://nanomuse.cn/research/).
 
 ```bibtex
-@misc{liu2026nanomuseopensourcepersonalagent,
-      title={nanoMuse: An Open-Source Personal Agent for Every Device You Own}, 
-      author={Guangyi Liu and Yong Liu and Jiangning Zhang},
-      year={2026},
-      eprint={2610.08699},
-      archivePrefix={arXiv},
-      primaryClass={cs.AI},
-      url={https://arxiv.org/abs/2610.08699}, 
+@article{liu2026nanomuse,
+  title={nanoMuse: An Open-Source Personal Agent for Every Device You Own},
+  author={Liu, Guangyi and Liu, Yong and Zhang, Jiangning},
+  journal={arXiv preprint arXiv:2610.08699},
+  year={2026}
 }
 ```
+
+<details>
+<summary>Sitasi riset terkait</summary>
+
+```bibtex
+@article{liu2025llm,
+  title={LLM-Powered GUI Agents in Phone Automation: Surveying Progress and Prospects},
+  author={Liu, Guangyi and Zhao, Pengxiang and Liu, Liang and Guo, Yaxuan and Xiao, Han and Lin, Weifeng and Chai, Yuxiang and Han, Yue and Ren, Shuai and Wang, Hao and others},
+  journal={TMLR 2025},
+  year={2025}
+}
+
+@article{liu2025learnact,
+  title={LearnAct: Few-Shot Mobile GUI Agent with a Unified Demonstration Benchmark},
+  author={Liu, Guangyi and Zhao, Pengxiang and Liu, Liang and Chen, Zhiming and Chai, Yuxiang and Ren, Shuai and Wang, Hao and He, Shibo and Meng, Wenchao},
+  journal={ACL 2026},
+  year={2025}
+}
+
+@article{zhao2025mas,
+  title={MAS-Bench: A Unified Benchmark for Shortcut-Augmented Hybrid Mobile GUI Agents},
+  author={Zhao, Pengxiang and Liu, Guangyi and Liang, Yaozhen and He, Weiqing and Lu, Zhengxi and Huang, Yuehao and Guo, Yaxuan and Zhang, Kexin and Wang, Hao and Liu, Liang and others},
+  journal={ACL 2026},
+  year={2025}
+}
+
+@article{liu2026memguibench,
+  title={MemGUI-Bench: Benchmarking Memory of Mobile GUI Agents in Dynamic Environments},
+  author={Liu, Guangyi and Zhao, Pengxiang and Liang, Yaozhen and Luo, Qinyi and Tang, Shunye and Chai, Yuxiang and Lin, Weifeng and Xiao, Han and Wang, WenHao and Chen, Siheng and others},
+  journal={ACM MM 2026},
+  year={2026}
+}
+
+@article{liu2026memguiagent,
+  title={MemGUI-Agent: An End-to-End Long-Horizon Mobile GUI Agent with Proactive Context Management},
+  author={Liu, Guangyi and Wu, Gao and Liu, Congxiao and Zhao, Pengxiang and Liu, Liang and Li, Mading and Zhang, Qi and Wang, Mengyan and Guo, Liang and Liu, Yong},
+  journal={arXiv preprint arXiv:2606.19926},
+  year={2026}
+}
+
+@article{liu2026mobileforge,
+  title={MobileForge: Annotation-Free Adaptation for Mobile GUI Agents with Hierarchical Feedback-Guided Policy Optimization},
+  author={Liu, Guangyi and Zhao, Pengxiang and Wu, Gao and Yin, Yiwen and Li, Mading and Liu, Liang and Liu, Congxiao and Qi, Zhang and Wang, Mengyan and Guo, Liang and others},
+  journal={arXiv preprint arXiv:2606.19930},
+  year={2026}
+}
+```
+
+</details>
 
 ## Ucapan terima kasih
 

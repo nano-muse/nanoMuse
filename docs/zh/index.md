@@ -52,6 +52,10 @@ hero:
 nanoMuse 提供开源、低成本的个人智能体方案：你可以在自己的设备上运行，选择模型，也可以自行部署中继。项目希望与各地的开发者和使用者一起完善这些功能，让使用者自己掌握智能体。你可以提交 [issue](https://github.com/nano-muse/nanoMuse/issues/new/choose)（问题或建议），也可以提交 [PR](../../CONTRIBUTING.md)（供项目维护者审阅的代码或文档修改）。
 :::
 
+## 研究 {#research}
+
+[nanoMuse Team 的研究](research.md)：GUI 与工具协同、记忆与长程上下文、递归自我改进。
+
 ## 引用 {#citation}
 
 报告《nanoMuse: An Open-Source Personal Agent for Every Device You Own》发布在论文预印本平台 arXiv，编号为 [2610.08699](https://arxiv.org/abs/2610.08699)。报告介绍了个人智能体的概念、Muse 的架构，以及 nanoMuse 的开源实现。如果你的工作使用了 nanoMuse，可以按以下格式引用。

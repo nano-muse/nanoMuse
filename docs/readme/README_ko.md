@@ -45,12 +45,14 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ 소식
 
-- `2026-10-21` ⭐ GitHub 스타 2000개를 넘었고, GitHub Trending의 Swift 목록에서 1위에 올랐습니다([Trendshift](https://trendshift.io/repositories/286894) 기록: 10월 20일 3위, 10월 21일 1위). 첫 공개 후 26일 만입니다. 써 보신 분, 문제를 알려 주신 분, pull request를 보내 주신 분 모두 고맙습니다. 계속 이어갑니다: 며칠에 한 번씩 새 버전을 내고, 다음에 할 일은 [로드맵](../roadmap.md)에 적어 두었습니다.
-- `2026-10-13` ⭐ GitHub 스타 1000개를 넘었습니다. 첫 공개 후 18일 만입니다.
-- `2026-10-09` 🚀 버전 [1.0.0 Keel](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.0)이 나왔습니다. 휴대폰과 데스크톱과 브라우저 모두를 위한 버전입니다; 이전 버전 위에 설치되어 데이터가 그대로 남고, 릴리스 노트에 모든 변경 사항이 적혀 있습니다.
-- `2026-10-08` 🤗 저희 논문이 [Hugging Face Daily Papers](https://huggingface.co/papers/2610.08699)에 올라 10월 8일 목록에서 3위를 차지했습니다; 질문과 의견은 논문 페이지에 남겨 주세요.
-- `2026-10-07` 📄 저희 논문이 [arXiv](https://arxiv.org/abs/2610.08699)에 공개되었습니다: 『nanoMuse: An Open-Source Personal Agent for Every Device You Own』, 저자 Guangyi Liu, Yong Liu, Jiangning Zhang(저장대학교); 인용 정보는 이 페이지 끝에 있습니다.
-- `2026-09-25` 🎉 nanoMuse를 GPL-3.0-or-later로 GitHub에 공개했습니다: OpenMinis 1.13을 바탕으로 한 Android 앱입니다; 릴레이, 데스크톱 앱, iPhone 앱이 그 뒤 며칠에 걸쳐 차례로 더해졌습니다.
+- `2026-12-01` 🎉 라벨링 없이 모바일 GUI 에이전트를 적응시키는 연구 [MobileForge](https://mobile-forge.github.io/)가 AAAI 2027에 채택되었습니다!
+- `2026-11-28` 🎤 [SEE Conf 2026](https://seeconf.antgroup.com/)에서 nanoMuse의 시스템 구조와 알고리즘을 발표했습니다([발표 자료](https://github.com/antgroup/SEEConf/blob/main/2026/%E5%8D%93%E8%B6%8A%20AI%20%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/3.%E5%88%98%E5%B9%BF%E4%B9%89%EF%BC%9AnanoMuse-%20Personal%20Agent%20%E7%9A%84%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E7%AE%97%E6%B3%95%E5%AE%9E%E8%B7%B5.pdf)).
+- `2026-10-21` ⭐ GitHub 스타 2,000개를 달성하고 GitHub Trending의 Swift 목록에서 1위에 올랐습니다([Trendshift](https://trendshift.io/repositories/286894)).
+- `2026-10-13` ⭐ GitHub 스타 1,000개를 달성했습니다.
+- `2026-10-09` 🚀 휴대폰, 데스크톱, 웹용 [1.0.0 Keel](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.0)이 출시되었습니다.
+- `2026-10-08` 🤗 [HF Daily Paper](https://huggingface.co/papers/2610.08699) 2위에 선정되었습니다.
+- `2026-10-07` 📄 [nanoMuse 논문](https://arxiv.org/abs/2610.08699)이 arXiv에 공개되었습니다.
+- `2026-09-25` 🎉 nanoMuse를 Android용으로 GPL-3.0-or-later에 따라 공개했습니다.
 
 모든 버전: [releases](https://github.com/nano-muse/nanoMuse/releases).
 
@@ -182,19 +184,67 @@ VPS 한 대, 한 시간: [docs/self-hosting.md](../self-hosting.md). 세 가지 
 
 ## ⭐️ 인용
 
-nanoMuse가 도움이 되었다면 논문을 인용해 주세요.
+nanoMuse가 도움이 되었다면 저희 연구를 인용해 주세요.
+
+[연구 보기](https://nanomuse.cn/research/).
 
 ```bibtex
-@misc{liu2026nanomuseopensourcepersonalagent,
-      title={nanoMuse: An Open-Source Personal Agent for Every Device You Own}, 
-      author={Guangyi Liu and Yong Liu and Jiangning Zhang},
-      year={2026},
-      eprint={2610.08699},
-      archivePrefix={arXiv},
-      primaryClass={cs.AI},
-      url={https://arxiv.org/abs/2610.08699}, 
+@article{liu2026nanomuse,
+  title={nanoMuse: An Open-Source Personal Agent for Every Device You Own},
+  author={Liu, Guangyi and Liu, Yong and Zhang, Jiangning},
+  journal={arXiv preprint arXiv:2610.08699},
+  year={2026}
 }
 ```
+
+<details>
+<summary>관련 연구 인용</summary>
+
+```bibtex
+@article{liu2025llm,
+  title={LLM-Powered GUI Agents in Phone Automation: Surveying Progress and Prospects},
+  author={Liu, Guangyi and Zhao, Pengxiang and Liu, Liang and Guo, Yaxuan and Xiao, Han and Lin, Weifeng and Chai, Yuxiang and Han, Yue and Ren, Shuai and Wang, Hao and others},
+  journal={TMLR 2025},
+  year={2025}
+}
+
+@article{liu2025learnact,
+  title={LearnAct: Few-Shot Mobile GUI Agent with a Unified Demonstration Benchmark},
+  author={Liu, Guangyi and Zhao, Pengxiang and Liu, Liang and Chen, Zhiming and Chai, Yuxiang and Ren, Shuai and Wang, Hao and He, Shibo and Meng, Wenchao},
+  journal={ACL 2026},
+  year={2025}
+}
+
+@article{zhao2025mas,
+  title={MAS-Bench: A Unified Benchmark for Shortcut-Augmented Hybrid Mobile GUI Agents},
+  author={Zhao, Pengxiang and Liu, Guangyi and Liang, Yaozhen and He, Weiqing and Lu, Zhengxi and Huang, Yuehao and Guo, Yaxuan and Zhang, Kexin and Wang, Hao and Liu, Liang and others},
+  journal={ACL 2026},
+  year={2025}
+}
+
+@article{liu2026memguibench,
+  title={MemGUI-Bench: Benchmarking Memory of Mobile GUI Agents in Dynamic Environments},
+  author={Liu, Guangyi and Zhao, Pengxiang and Liang, Yaozhen and Luo, Qinyi and Tang, Shunye and Chai, Yuxiang and Lin, Weifeng and Xiao, Han and Wang, WenHao and Chen, Siheng and others},
+  journal={ACM MM 2026},
+  year={2026}
+}
+
+@article{liu2026memguiagent,
+  title={MemGUI-Agent: An End-to-End Long-Horizon Mobile GUI Agent with Proactive Context Management},
+  author={Liu, Guangyi and Wu, Gao and Liu, Congxiao and Zhao, Pengxiang and Liu, Liang and Li, Mading and Zhang, Qi and Wang, Mengyan and Guo, Liang and Liu, Yong},
+  journal={arXiv preprint arXiv:2606.19926},
+  year={2026}
+}
+
+@article{liu2026mobileforge,
+  title={MobileForge: Annotation-Free Adaptation for Mobile GUI Agents with Hierarchical Feedback-Guided Policy Optimization},
+  author={Liu, Guangyi and Zhao, Pengxiang and Wu, Gao and Yin, Yiwen and Li, Mading and Liu, Liang and Liu, Congxiao and Qi, Zhang and Wang, Mengyan and Guo, Liang and others},
+  journal={arXiv preprint arXiv:2606.19930},
+  year={2026}
+}
+```
+
+</details>
 
 ## 감사의 말
 
