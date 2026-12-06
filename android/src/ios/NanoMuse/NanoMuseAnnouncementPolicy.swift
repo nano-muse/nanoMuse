@@ -147,7 +147,8 @@ final class NanoMuseAnnouncementDismissals {
         var values = defaults.dictionary(forKey: key) as? [String: Double] ?? [:]
         values[scope.dismissalKey(for: item)] = time
         if values.count > 2000 {
-            values = Dictionary(uniqueKeysWithValues: values.sorted { $0.value > $1.value }.prefix(2000))
+            values = Dictionary(uniqueKeysWithValues: values.sorted { $0.value > $1.value }
+                .prefix(2000).map { ($0.key, $0.value) })
         }
         defaults.set(values, forKey: key)
     }
