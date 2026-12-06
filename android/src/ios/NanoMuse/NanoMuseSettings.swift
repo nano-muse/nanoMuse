@@ -177,6 +177,8 @@ struct NanoMuseSettingsHomeView: View {
         NanoMuseCard {
             NanoMuseLinkRow(title: AppLocalized("About nanoMuse")) { AboutView() }
             NanoMuseRowDivider()
+            NanoMuseLinkRow(title: AppLocalized("Announcements")) { NanoMuseAnnouncementsView() }
+            NanoMuseRowDivider()
             NanoMuseActionRow(title: AppLocalized("Privacy Policy")) {
                 openURL(NanoMuseLinks.privacy)
             }

@@ -39,6 +39,11 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: Announcement parsing and dismissal checks
+        run: |
+          swiftc android/src/ios/NanoMuse/NanoMuseAnnouncementPolicy.swift android/src/ios/MinisTests/Standalone/AnnouncementChecks.swift -o "$RUNNER_TEMP/announcement-checks"
+          "$RUNNER_TEMP/announcement-checks"
+
       - name: Exit diagnostic evidence checks
         run: |
           swiftc android/src/ios/NanoMuse/NanoMuseCrashEvidence.swift \

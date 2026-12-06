@@ -1442,4 +1442,14 @@
     <string name="nm_hands_wireless_repair_sub">Run pairing again if Android cleared paired devices or authorization expired</string>
     <string name="nm_codex_catalogue_fallback">Could not refresh the Codex model list. Showing saved or built-in models.</string>
     <string name="nm_chat_setup_failed">Could not prepare this message. Check that the conversation still exists and the device has free space.</string>
+
+    <!-- Official service announcements. -->
+    <string name="nm_announcements_title">Announcements</string>
+    <string name="nm_announcements_official">Official announcement</string>
+    <string name="nm_announcements_dismiss">Dismiss announcement</string>
+    <string name="nm_announcements_back">Back</string>
+    <string name="nm_announcements_refresh">Refresh</string>
+    <string name="nm_announcements_unavailable">Could not refresh announcements. Try again later.</string>
+    <string name="nm_announcements_empty">No current announcements.</string>
+    <string name="nm_announcements_close">Close</string>
 </resources>

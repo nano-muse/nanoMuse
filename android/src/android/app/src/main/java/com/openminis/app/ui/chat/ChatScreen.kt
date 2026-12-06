@@ -2430,6 +2430,8 @@ fun ChatScreen(
         containerColor = nmChatBackground, // nanoMuse: chat-only canvas
         contentWindowInsets = WindowInsets(0),
         topBar = {
+            // nanoMuse: measured notice height also insets the transcript below the header.
+            Column {
             // nanoMuse: the header is an overlay. The list slides underneath and
             // the scrim melts it away: a soft shade at the top edge dissolving
             // to clear, never a bar.
@@ -3209,6 +3211,11 @@ fun ChatScreen(
                 },
             )
             } // nanoMuse: close the header-fade wrapper
+            // nanoMuse: official service notices stay outside conversation messages.
+            if (nmHome?.isMainChat == true && nmConversationVisible) {
+                io.github.nanomuse.ui.community.AnnouncementBanner()
+            }
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->

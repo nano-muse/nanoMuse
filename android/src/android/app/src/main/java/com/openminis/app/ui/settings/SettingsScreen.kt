@@ -100,6 +100,7 @@ fun SettingsScreen(
     onSystemFilesClick: () -> Unit = {}, // nanoMuse
     onAvatarClick: () -> Unit = {}, // nanoMuse
     onModelsClick: () -> Unit = {}, // nanoMuse: Settings → Models (the four slots: chat, the screen, pictures, clips)
+    onAnnouncementsClick: () -> Unit = {}, // nanoMuse: reopen official service notices.
     onCloudClick: () -> Unit = {}, // nanoMuse: Settings → nanoMuse Cloud (the starter allowance)
     onHandsClick: () -> Unit = {}, // nanoMuse: Settings → Hands (the screen as a hand)
     onDataControlsClick: () -> Unit = {}, // nanoMuse: Settings → Data controls (what nanoMuse Cloud keeps)
@@ -317,6 +318,9 @@ fun SettingsScreen(
 
             // -- About --
             io.github.nanomuse.ui.muse.MuseCard {
+                // nanoMuse: dismissed notices remain available in Settings.
+                io.github.nanomuse.ui.muse.MuseRow(title = stringResource(R.string.nm_announcements_title), icon = Icons.Outlined.Info, onClick = onAnnouncementsClick)
+                io.github.nanomuse.ui.muse.MuseRowDivider()
                 io.github.nanomuse.ui.muse.MuseRow(title = stringResource(R.string.settings_about_minis), icon = Icons.Outlined.Info, onClick = onAboutClick)
                 io.github.nanomuse.ui.muse.MuseRowDivider()
                 io.github.nanomuse.ui.muse.MuseRow(

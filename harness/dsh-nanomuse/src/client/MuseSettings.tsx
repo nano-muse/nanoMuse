@@ -22,6 +22,7 @@ import { settingsBus } from './bus.ts'
 import { IconArchive, IconChevronLeft, IconChevronRight, IconClose, IconCpu, IconDatabase, IconDevices, IconFolder, IconHand, IconHelp, IconImage, IconKey, IconLink, IconLogOut, IconMessage, IconMic, IconPuzzle, IconScale, IconSearch, IconSettings, IconShield, IconSliders, IconSparkle, IconUser, IconVideo, IconWallet } from './icons.tsx'
 import { openShortcutsReference } from './keys.ts'
 import { useLive } from './live.ts'
+import { ANNOUNCEMENTS_SECTION } from './Announcements.tsx'
 import type { RenderSlot } from './MuseSidebar.tsx'
 import { DATA_SECTION, REPO_URL } from './panels.ts'
 import { AppBehaviorRows, ConversationRows, DeveloperRows, HotkeyField } from './Sections.tsx'
@@ -41,7 +42,7 @@ export const HARNESS_SECTION = 'nanomuse-harness'
 const MEDIA_SECTION = 'nanomuse-media'
 /** Settings → Models (0.1.41): the four slots, right after General. */
 const MODELS_SECTION = 'nanomuse-models'
-const PRIMARY: readonly string[] = ['general', MODELS_SECTION, 'nanomuse-connectors', SKILLS_SECTION, COMPUTER_SECTION, MEDIA_SECTION, 'nanomuse-files', 'nanomuse-dictation', WALLET_SECTION, STORAGE_SECTION, 'nanomuse-permissions', CHANNELS_SECTION, 'nanomuse-devices', DATA_SECTION, HELP_SECTION, LEGAL_SECTION]
+const PRIMARY: readonly string[] = ['general', MODELS_SECTION, 'nanomuse-connectors', SKILLS_SECTION, COMPUTER_SECTION, MEDIA_SECTION, 'nanomuse-files', 'nanomuse-dictation', WALLET_SECTION, STORAGE_SECTION, 'nanomuse-permissions', CHANNELS_SECTION, 'nanomuse-devices', DATA_SECTION, ANNOUNCEMENTS_SECTION, HELP_SECTION, LEGAL_SECTION]
 
 export interface SectionRow {
   id: string
@@ -90,6 +91,7 @@ function navIcon(id: string): ReactNode {
     case CHANNELS_SECTION: return h(IconMessage, { size: 16 })
     case HARNESS_SECTION: return h(IconSliders, { size: 16 })
     case HELP_SECTION: return h(IconHelp, { size: 16 })
+    case ANNOUNCEMENTS_SECTION: return h(IconMessage, { size: 16 })
     case LEGAL_SECTION: return h(IconScale, { size: 16 })
     case 'plugins': return h(IconPuzzle, { size: 16 })
     case 'archived-sessions': return h(IconArchive, { size: 16 })

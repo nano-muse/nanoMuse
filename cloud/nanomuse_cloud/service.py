@@ -1857,14 +1857,11 @@ class Cloud:
             )
         if self.s.daily_cap_tokens > 0 and self.db.used_since(caller.account_id, self.s.day_start(t)) >= self.s.daily_cap_tokens:
             raise CloudError(429, "daily_cap", "Today's share of the grant is used up; it resets at midnight")
+        # Removing the personal quota does not disable the operator's pause switch.
+        if not caller.member and not self.controls.on("free_allowance"):
+            raise self._paused_allowance(caller, self.allowance(caller), self.region(caller, place))
         if self.limited(caller):
             a = self.allowance(caller)
-            if not self.controls.on("free_allowance"):
-                # 0.22: the operator paused the free allowance. The same shape as "used up"
-                # (code `allowance_exhausted`, the ways on, the invite link) so every app of
-                # today shows its usual screen; `paused: true` and `reason` tell a newer one
-                # the difference, and the message says it in words.
-                raise self._paused_allowance(caller, a, self.region(caller, place))
             # the one pool: what the ledger has, plus what the requests under way and the
             # clips still being made are expected to cost. A chat (priced after the fact)
             # starts while anything is left beyond that; a picture or a clip only when its

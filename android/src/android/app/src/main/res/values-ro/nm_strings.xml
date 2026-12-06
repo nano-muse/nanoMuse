@@ -1466,4 +1466,14 @@
     <string name="nm_hands_wireless_repair_sub">Refă asocierea dacă Android a șters dispozitivele asociate sau autorizarea a expirat</string>
     <string name="nm_codex_catalogue_fallback">Lista modelelor Codex nu a putut fi actualizată. Sunt afișate modelele salvate sau integrate.</string>
     <string name="nm_chat_setup_failed">Mesajul nu a putut fi pregătit. Verifică dacă mai există conversația și dacă dispozitivul are spațiu liber.</string>
+
+    <!-- Official service announcements. -->
+    <string name="nm_announcements_title">Anunțuri</string>
+    <string name="nm_announcements_official">Anunț oficial</string>
+    <string name="nm_announcements_dismiss">Ascunde anunțul</string>
+    <string name="nm_announcements_back">Înapoi</string>
+    <string name="nm_announcements_refresh">Reîmprospătează</string>
+    <string name="nm_announcements_unavailable">Anunțurile nu au putut fi actualizate. Încearcă din nou mai târziu.</string>
+    <string name="nm_announcements_empty">Nu există anunțuri curente.</string>
+    <string name="nm_announcements_close">Închide</string>
 </resources>

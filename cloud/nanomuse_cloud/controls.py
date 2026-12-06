@@ -3,7 +3,7 @@
 Five switches, each on unless the operator turned it off, kept in the database (not the
 environment) so a flip applies at once and survives a restart:
 
-- ``free_allowance`` — off: every limited account is refused at the model endpoints with a
+- ``free_allowance`` — off: every non-member account is refused at the model endpoints with a
   ``429 allowance_exhausted`` whose body says ``paused: true`` (the apps already draw that
   shape; members keep working, they are on the operator's own bill by choice);
 - ``signups`` — off: an identifier without an account gets ``403 signup_closed`` before a

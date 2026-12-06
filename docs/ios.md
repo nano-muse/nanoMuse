@@ -76,6 +76,12 @@ See [the Hub protocol](hub.md#persistent-device-conversations).
 
 Use the Feed settings to follow public sources on this iPhone. New issues, papers and feed entries can appear in your main chat. Checks run while the app is active or when iOS grants background refresh time. [Public sources and reminder settings](app.md#following-public-sources-over-time)
 
+## Service announcements
+
+Current service announcements appear above the main chat. Tap a notice to read it or close its card. **Settings → Announcements** keeps current notices available after closing them. Closing a card applies to that account and relay on this iPhone; a revised notice can appear again.
+
+The app checks its configured relay on launch and when returning to the foreground, at most once every 15 minutes. The Announcements page also has a refresh button. Notices use Chinese for a Chinese interface and English otherwise. They contain plain text and optional HTTPS links that open only when tapped. They stay outside conversation history and model context, disappear after expiry, and are hidden while the app is locked. A failed check does not interrupt chats.
+
 ## What is nanoMuse here
 
 A goal can have a local deadline chosen at creation or in Goals. The Feed shows one approaching or recently missed deadline with its next unfinished step. Mark the step done there, open the goal, show it again tomorrow, or hide that deadline. The card works offline when you open the Feed. On-device deadline notifications are on by default unless you previously turned them off in Feed settings. System notification permission is still required. Turn off regular check-ins for any goal you want to use deadline notifications for. iPhone schedules just the next eligible local 09:00 alert on the due date (or the day you snoozed it to). The lock screen only says to check the Feed. Completing or changing the goal updates the pending alert when the app runs. If the app stays suspended, iOS can deliver the one already scheduled.

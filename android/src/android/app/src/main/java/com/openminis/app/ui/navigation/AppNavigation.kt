@@ -714,6 +714,10 @@ fun AppNavigation(
                 onSignIn = { navController.safeNavigate(io.github.nanomuse.ui.cloud.ROUTE_CLOUD_SIGN_IN) },
             )
         }
+        // nanoMuse: public notices are displayed inside the existing app-lock gate.
+        composable(io.github.nanomuse.ui.community.ROUTE_ANNOUNCEMENTS) {
+            io.github.nanomuse.ui.community.AnnouncementsScreen(onBack = { navController.safePopBackStack() })
+        }
         // nanoMuse: Settings → App and chat locks.
         composable(io.github.nanomuse.ui.guard.ROUTE_LOCK_SETTINGS) {
             io.github.nanomuse.ui.guard.LockSettingsScreen(onBack = { navController.safePopBackStack() })
@@ -846,6 +850,7 @@ fun AppNavigation(
                 onBackgroundClick = { navController.safeNavigate(Routes.BACKGROUND) },
                 onLogsClick = { navController.safeNavigate(Routes.LOGS) },
                 onAboutClick = { navController.safeNavigate(Routes.ABOUT) },
+                onAnnouncementsClick = { navController.safeNavigate(io.github.nanomuse.ui.community.ROUTE_ANNOUNCEMENTS) }, // nanoMuse: official notices.
                 onMountedFoldersClick = { navController.safeNavigate(Routes.MOUNTED_FOLDERS) },
                 onSharedFoldersClick = { navController.safeNavigate(Routes.SHARED_FOLDERS) },
             )

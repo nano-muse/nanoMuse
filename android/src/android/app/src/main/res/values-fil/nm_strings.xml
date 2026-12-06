@@ -1462,4 +1462,14 @@
     <string name="nm_hands_wireless_repair_sub">Ulitin ang pagpapares kung binura ng Android ang mga nakapares na device o nag-expire ang pahintulot</string>
     <string name="nm_codex_catalogue_fallback">Hindi ma-refresh ang listahan ng mga modelo ng Codex. Ipinapakita ang mga naka-save o built-in na modelo.</string>
     <string name="nm_chat_setup_failed">Hindi maihanda ang mensahe. Tingnan kung nariyan pa ang pag-uusap at kung may libreng espasyo ang device.</string>
+
+    <!-- Official service announcements. -->
+    <string name="nm_announcements_title">Mga anunsyo</string>
+    <string name="nm_announcements_official">Opisyal na anunsyo</string>
+    <string name="nm_announcements_dismiss">Itago ang anunsyo</string>
+    <string name="nm_announcements_back">Bumalik</string>
+    <string name="nm_announcements_refresh">I-refresh</string>
+    <string name="nm_announcements_unavailable">Hindi ma-refresh ang mga anunsyo. Subukan ulit mamaya.</string>
+    <string name="nm_announcements_empty">Walang kasalukuyang anunsyo.</string>
+    <string name="nm_announcements_close">Isara</string>
 </resources>

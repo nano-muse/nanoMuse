@@ -10,6 +10,7 @@ import { GROUPS, useRoute, type Page } from "./lib/router";
 import type { Health, Live } from "./lib/types";
 import { AccountDrawer } from "./pages/AccountDrawer";
 import { Abuse } from "./pages/Abuse";
+import { AnnouncementsPage } from "./pages/Announcements";
 import { Activity } from "./pages/Activity";
 import { AddressDrawer } from "./pages/AddressDrawer";
 import { Cohorts } from "./pages/Cohorts";
@@ -54,6 +55,7 @@ const PAGE_VIEWS: Record<Page, (p: PageProps) => ReactNode> = {
   invites: () => <Invites />,
   places: (p) => <Places {...p} />,
   activity: (p) => <Activity {...p} />,
+  announcements: () => <AnnouncementsPage />,
   demo: (p) => <Demo {...p} />,
   data: (p) => <Data {...p} />,
   turns: (p) => <Turns {...p} />,
@@ -77,6 +79,7 @@ const ICONS: Record<string, string> = {
   people: "M16 19v-1a4 4 0 0 0-8 0v1M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 19v-1a3 3 0 0 0-2-2.8M4 19v-1a3 3 0 0 1 2-2.8",
   invites: "M4 8l8 5 8-5M4 8v10h16V8M4 8l8-4 8 4",
   places: "M12 21s-7-6.5-7-11a7 7 0 1 1 14 0c0 4.5-7 11-7 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  announcements: "M4 5h16v12H8l-4 4zM8 9h8M8 13h5",
   activity: "M3 12h4l3 7 4-14 3 7h4",
   demo: "M4 5h16v12H4zM9 21h6M12 17v4",
   data: "M4 6c0-1.5 3.6-3 8-3s8 1.5 8 3-3.6 3-8 3-8-1.5-8-3zm0 0v12c0 1.5 3.6 3 8 3s8-1.5 8-3V6M4 12c0 1.5 3.6 3 8 3s8-1.5 8-3",

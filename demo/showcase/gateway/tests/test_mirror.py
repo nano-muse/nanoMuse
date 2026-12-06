@@ -11,6 +11,7 @@ import json
 import os
 import sqlite3
 import sys
+import urllib.parse
 from pathlib import Path
 from types import ModuleType
 
@@ -253,3 +254,188 @@ def test_the_windows_feed_moves_only_to_a_complete_set(tmp_path: Path, monkeypat
     assert rs.main() == 0
     assert not (root / "win").is_symlink() and index()["win"] is None
     assert os.readlink(root / "latest") == "v4"
+
+
+def release_assets(files: dict[str, bytes], generation: int = 1) -> dict:
+    return {
+        "tag_name": "v1.0.10",
+        "assets": [
+            {
+                "id": generation * 1000 + index,
+                "name": name,
+                "size": len(data),
+                "updated_at": f"2026-12-06T00:00:0{generation}Z",
+                "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+                "browser_download_url": "https://example.invalid/" + name,
+            }
+            for index, (name, data) in enumerate(files.items())
+        ],
+    }
+
+
+def desktop_assets(content: bytes) -> dict[str, bytes]:
+    version = "1.0.10"
+    files = {
+        f"nanoMuse-Desktop-{version}-{suffix}": content
+        for suffix in (
+            "win-x64.exe",
+            "win-x64.exe.blockmap",
+            "mac-arm64.dmg",
+            "mac-arm64.zip",
+            "mac-x64.dmg",
+            "mac-x64.zip",
+            "linux-x64.AppImage",
+            "linux-x64.deb",
+            "linux-x64.tar.gz",
+        )
+    }
+    files["latest.yml"] = LATEST_YML.format(
+        version=version,
+        name=f"nanoMuse-Desktop-{version}-win-x64.exe",
+        sha512=base64.b64encode(hashlib.sha512(content).digest()).decode(),
+        size=len(content),
+    ).encode()
+    files["SHA256SUMS-desktop.txt"] = "".join(
+        f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files.items()
+    ).encode()
+    return files
+
+
+def mock_assets(rs: ModuleType, monkeypatch, files: dict[str, bytes]) -> list[str]:
+    downloads: list[str] = []
+
+    def fake_urlopen(req, timeout=0):
+        name = urllib.parse.urlsplit(req.full_url).path.removeprefix("/")
+        downloads.append(name)
+        return Body(files[name])
+
+    monkeypatch.setattr(rs.urllib.request, "urlopen", fake_urlopen)
+    return downloads
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="production atomic exchange is Linux-only")
+def test_same_size_replacements_publish_one_verified_desktop_set(tmp_path: Path, monkeypatch):
+    rs = load("release-sync")
+    old, new = desktop_assets(b"OLD!"), desktop_assets(b"NEW!")
+    assert {n: len(d) for n, d in old.items()} == {n: len(d) for n, d in new.items()}
+    downloads = mock_assets(rs, monkeypatch, old)
+    rs.sync_release(release_assets(old), tmp_path)
+    folder = tmp_path / "v1.0.10"
+    assert rs.windows_feed_complete(folder)
+    downloads.clear()
+    rs.sync_release(release_assets(old), tmp_path)
+    assert downloads == [], "unchanged asset identities do not download again"
+
+    # Until the directory exchange every public file belongs to the old build.
+    original_download = rs.download
+
+    def check_old_while_downloading(*args):
+        assert all((folder / name).read_bytes() == data for name, data in old.items())
+        original_download(*args)
+
+    monkeypatch.setattr(rs, "download", check_old_while_downloading)
+    mock_assets(rs, monkeypatch, new)
+    rs.sync_release(release_assets(new, 2), tmp_path)
+    assert all((folder / name).read_bytes() == data for name, data in new.items())
+    assert rs.windows_feed_complete(folder)
+    assert set(rs.manifest(folder)) == set(new)
+    assert not list(tmp_path.glob(".release-stage-*"))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="production atomic exchange is Linux-only")
+def test_legacy_cache_is_hashed_before_adoption_and_same_size_update(tmp_path: Path, monkeypatch):
+    rs = load("release-sync")
+    folder = tmp_path / "v1.0.10"
+    folder.mkdir()
+    (folder / "app.apk").write_bytes(b"OLD!")
+    files = {"app.apk": b"NEW!"}
+    downloads = mock_assets(rs, monkeypatch, files)
+    rs.sync_release(release_assets(files, 2), tmp_path)
+    assert downloads == ["app.apk"]
+    assert (folder / "app.apk").read_bytes() == b"NEW!"
+    before = (folder / "app.apk").stat().st_ino
+    downloads.clear()
+    # A new GitHub asset ID with identical bytes records its new identity, reusing the inode.
+    rs.sync_release(release_assets(files, 3), tmp_path)
+    assert downloads == []
+    assert (folder / "app.apk").stat().st_ino == before
+    assert rs.manifest(folder)["app.apk"]["identity"]["id"] == 3000
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "digest",
+        "checksums",
+        "checksum_coverage",
+        "windows_metadata",
+        "missing",
+        "download",
+        "exchange",
+    ],
+)
+def test_failed_replacement_keeps_every_old_asset(tmp_path: Path, monkeypatch, failure: str):
+    rs = load("release-sync")
+    old, new = desktop_assets(b"OLD!"), desktop_assets(b"NEW!")
+    mock_assets(rs, monkeypatch, old)
+    rs.sync_release(release_assets(old), tmp_path)
+    folder = tmp_path / "v1.0.10"
+    before = (folder / rs.MANIFEST).read_bytes()
+    if failure == "checksums":
+        new["SHA256SUMS-desktop.txt"] = old["SHA256SUMS-desktop.txt"]
+    elif failure == "checksum_coverage":
+        new["SHA256SUMS-desktop.txt"] = new["SHA256SUMS-desktop.txt"].splitlines(keepends=True)[0]
+    elif failure == "windows_metadata":
+        new["latest.yml"] = old["latest.yml"]
+        new["SHA256SUMS-desktop.txt"] = "".join(
+            f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+            for name, data in new.items()
+            if name != "SHA256SUMS-desktop.txt"
+        ).encode()
+    elif failure == "missing":
+        del new["nanoMuse-Desktop-1.0.10-win-x64.exe.blockmap"]
+    rel = release_assets(new, 2)
+    mock_assets(rs, monkeypatch, new)
+    if failure == "digest":
+        rel["assets"][0]["digest"] = "sha256:" + "0" * 64
+    elif failure == "download":
+        monkeypatch.setattr(rs, "download", lambda *args: (_ for _ in ()).throw(OSError("offline")))
+    elif failure == "exchange":
+        monkeypatch.setattr(
+            rs, "publish_directory", lambda *args: (_ for _ in ()).throw(OSError("unsupported"))
+        )
+    listing = rs.sync_release(rel, tmp_path)
+    assert {a["name"] for a in listing} == set(old)
+    assert all((folder / name).read_bytes() == data for name, data in old.items())
+    assert (folder / rs.MANIFEST).read_bytes() == before
+    assert not list(tmp_path.glob(".release-stage-*"))
+
+
+def test_same_tag_windows_feed_is_revalidated(tmp_path: Path):
+    rs = load("release-sync")
+    name = windows_set(tmp_path / "v1.0.10", "1.0.10", b"OLD!")
+    assert rs.windows_feed(tmp_path, ["v1.0.10"]) == "v1.0.10"
+    (tmp_path / "v1.0.10" / name).write_bytes(b"BAD!")
+    assert rs.windows_feed(tmp_path, ["v1.0.10"]) is None
+    assert not (tmp_path / "win").exists()
+
+
+def test_failed_new_release_does_not_replace_latest_or_remove_old_cache(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("WWW_ROOT", str(tmp_path))
+    rs = load("release-sync")
+    root = tmp_path / "dl"
+    windows_set(root / "v1.0.9", "1.0.9", b"OLD!")
+    rs.point(root, "latest", "v1.0.9")
+    rs.point(root, "win", "v1.0.9")
+    monkeypatch.setattr(
+        rs,
+        "releases",
+        lambda: [{"tag_name": "v1.0.10", "assets": []}, {"tag_name": "v1.0.9", "assets": []}],
+    )
+    assert rs.main() == 0
+    assert (root / "v1.0.9").exists()
+    assert not (root / "v1.0.10").exists()
+    assert os.readlink(root / "latest") == "v1.0.9"
+    assert json.loads((root / "index.json").read_text())["releases"][0]["tag"] == "v1.0.9"

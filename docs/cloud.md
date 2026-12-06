@@ -942,3 +942,40 @@ Devices: `GET /v1/devices` lists the account's devices (online or last seen),
 itself; the frames are in [hub.md](hub.md). Conversations: `/v1/sync/state`,
 `/v1/sync/changes` and `/v1/sync/conversations/{cid}`; see the section
 [Conversation sync](#conversation-sync) above.
+
+
+## Official announcements
+
+Android, iOS and desktop builds with announcement support read official notices from
+`GET /v1/announcements` on their configured relay. No account key is sent. Notices appear
+outside chat history, can be dismissed, and remain available in Settings → Announcements.
+Clients check when entering the foreground, at most once every 15 minutes; a failed
+request does not interrupt a conversation. Installing a build with this feature is
+required once. Later content updates do not require an app update.
+
+The Cloud console's **Announcements** page lets an operator preview English and Chinese
+text, publish immediately or schedule a start, set an optional expiry, and withdraw a
+notice by saving it as unpublished. Edits create a new revision. Dismissals are local to
+the relay, account, notice ID and revision, so a changed notice can appear again.
+
+The public response is `{announcements: [...], server_time: <Unix seconds>}`. Each notice
+has `id`, positive `revision`, `published_at`, nullable `expires_at`, `title` and `body`
+maps keyed by `en` and `zh`, and nullable `action: {url, label: {en, zh}}`. Only enabled,
+currently active notices are returned, newest first. Text is plain text, never HTML;
+actions use HTTPS URLs without embedded credentials and open only after a user tap.
+There are at most 20 enabled notices, titles have at most 160 characters, bodies 4,000,
+and action labels 80. The feed is not cached by HTTP intermediaries.
+
+`GET /v1/admin/announcements` lists all notices. Authenticated operators use
+`PUT /v1/admin/announcements/{id}` with the notice fields, `enabled` and
+`expected_revision` (0 when creating). The server increments revisions atomically,
+returns 409 for stale edits, and records changes in the operator audit log. IDs use
+lowercase letters, digits, underscores and hyphens, at most 64 characters. The relay
+stores at most 100 notices. Times are Unix seconds; expiry must follow publication.
+Older clients keep working and simply do not request this endpoint.
+
+Setting `allowance_cny` to 0 in the console removes the personal monetary allowance;
+`signup_tokens=0` and `daily_cap_tokens=0` remove their respective token ceilings.
+Request frequency, concurrent-request limits, account restrictions and service controls
+continue to apply. The free-service pause switch still pauses non-member accounts when
+the personal allowance is unlimited.

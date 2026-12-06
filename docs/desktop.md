@@ -13,6 +13,13 @@ chat, each user message keeps its timestamp and Copy button below its text and
 attachments, aligned to the right. Hover over the message or focus its controls
 with the keyboard to reveal Copy.
 
+Service announcements appear above the chat composer. Open a card to read it or
+dismiss its prompt. **Settings → Announcements** lists current notices, including
+ones you dismissed. Dismissals are saved for this relay and account; a revised
+notice can appear again. The app checks at launch and while in the foreground,
+at most once every 15 minutes unless you press Refresh. Failed checks do not block
+chat. Notices contain plain text, and a linked HTTPS page opens only when clicked.
+
 | | |
 | --- | --- |
 | Windows | `nanoMuse-Desktop-<version>-win-x64.exe` (NSIS; no certificate, so SmartScreen asks for *Run anyway*) |

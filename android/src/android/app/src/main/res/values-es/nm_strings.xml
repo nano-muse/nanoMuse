@@ -1462,4 +1462,14 @@
     <string name="nm_hands_wireless_repair_sub">Vuelve a vincular si Android borró los dispositivos vinculados o caducó la autorización</string>
     <string name="nm_codex_catalogue_fallback">No se pudo actualizar la lista de modelos de Codex. Se muestran los modelos guardados o integrados.</string>
     <string name="nm_chat_setup_failed">No se pudo preparar el mensaje. Comprueba que la conversación exista y que el dispositivo tenga espacio libre.</string>
+
+    <!-- Official service announcements. -->
+    <string name="nm_announcements_title">Avisos</string>
+    <string name="nm_announcements_official">Aviso oficial</string>
+    <string name="nm_announcements_dismiss">Ocultar aviso</string>
+    <string name="nm_announcements_back">Atrás</string>
+    <string name="nm_announcements_refresh">Actualizar</string>
+    <string name="nm_announcements_unavailable">No se pudieron actualizar los avisos. Inténtalo más tarde.</string>
+    <string name="nm_announcements_empty">No hay avisos actuales.</string>
+    <string name="nm_announcements_close">Cerrar</string>
 </resources>
