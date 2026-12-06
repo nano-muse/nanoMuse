@@ -261,6 +261,9 @@ html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-col-top { height: 
    an auto margin takes the free space while there is some and is nothing once the thread is taller
    than the body, so the body scrolls from its first line. */
 /* The standing answers above the chat's approval card for a hands step (ApprovalScopes.ts). */
+.nm-ap-decline { flex-basis: 100%; }
+.nm-ap-decline summary { cursor: pointer; }
+.nm-ap-decline textarea { height: auto; min-height: 56px; resize: vertical; margin: 6px 0; padding: 8px 12px; }
 .nm-ap-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; box-sizing: border-box; width: min(var(--dsh-composer-card-max-width, 712px), 100%); margin: 0 auto 6px; padding: 0 var(--dsh-composer-side-clearance, 16px); }
 .nm-ap-scope-label { font-size: 13px; color: var(--dsw-alias-label-tertiary); margin-right: 2px; }
 [data-conversation-content][data-content-phase="hero"] > [data-conversation-scroll]:has(.nm-remote, .nm-traj) { justify-content: flex-start; }

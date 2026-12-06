@@ -1476,4 +1476,15 @@
     <string name="nm_announcements_unavailable">Anunțurile nu au putut fi actualizate. Încearcă din nou mai târziu.</string>
     <string name="nm_announcements_empty">Nu există anunțuri curente.</string>
     <string name="nm_announcements_close">Închide</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">Nivel de siguranță</string>
+    <string name="nm_safety_cautious">Prudent</string>
+    <string name="nm_safety_balanced">Echilibrat</string>
+    <string name="nm_safety_unattended">Nesupravegheat</string>
+    <string name="nm_safety_cautious_detail">Confirmă acțiunile sensibile și instalarea de software.</string>
+    <string name="nm_safety_balanced_detail">Folosește regulile obișnuite și permisiunile salvate.</string>
+    <string name="nm_safety_unattended_detail">Execută pașii permiși fără a întreba. Oprește pașii care necesită permisiuni noi, inclusiv acțiunile pe ecran.</string>
+    <string name="nm_risk_decline_reason">Motivul refuzului (opțional)</string>
+    <string name="nm_risk_previous_decline">Motivul anterior: %1$s</string>
 </resources>

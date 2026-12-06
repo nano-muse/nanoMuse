@@ -80,6 +80,14 @@ Use the Feed settings to follow public sources on this iPhone. New issues, paper
 
 Current service announcements appear above the main chat. Tap a notice to read it or close its card. **Settings → Announcements** keeps current notices available after closing them. Closing a card applies to that account and relay on this iPhone; a revised notice can appear again.
 
+## Safety level
+
+**Settings → Permissions** offers Cautious, Balanced and Unattended. Unattended
+stops steps that need new permission, including browser changes that cannot be
+verified on the device. The agent can still ask for missing information. When
+you decline a permission sheet, you can add a reason for matching requests on
+this iPhone. Permissions also lets you clear the saved reasons.
+
 The app checks its configured relay on launch and when returning to the foreground, at most once every 15 minutes. The Announcements page also has a refresh button. Notices use Chinese for a Chinese interface and English otherwise. They contain plain text and optional HTTPS links that open only when tapped. They stay outside conversation history and model context, disappear after expiry, and are hidden while the app is locked. A failed check does not interrupt chats.
 
 ## What is nanoMuse here

@@ -1445,4 +1445,15 @@
     <string name="nm_announcements_unavailable">暂时无法刷新公告，请稍后重试。</string>
     <string name="nm_announcements_empty">暂无公告。</string>
     <string name="nm_announcements_close">关闭</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">安全等级</string>
+    <string name="nm_safety_cautious">谨慎</string>
+    <string name="nm_safety_balanced">均衡</string>
+    <string name="nm_safety_unattended">免打扰</string>
+    <string name="nm_safety_cautious_detail">敏感操作和安装软件前先确认。</string>
+    <string name="nm_safety_balanced_detail">沿用常规审批规则和已保存的许可。</string>
+    <string name="nm_safety_unattended_detail">已获许可的步骤直接执行。包括屏幕操作在内，遇到需要新许可的步骤时停止。</string>
+    <string name="nm_risk_decline_reason">拒绝原因（可选）</string>
+    <string name="nm_risk_previous_decline">上次拒绝原因：%1$s</string>
 </resources>

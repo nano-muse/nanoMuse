@@ -1468,4 +1468,15 @@
     <string name="nm_announcements_unavailable">Pengumuman tidak dapat dimuat ulang. Coba lagi nanti.</string>
     <string name="nm_announcements_empty">Belum ada pengumuman.</string>
     <string name="nm_announcements_close">Tutup</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">Tingkat keamanan</string>
+    <string name="nm_safety_cautious">Hati-hati</string>
+    <string name="nm_safety_balanced">Seimbang</string>
+    <string name="nm_safety_unattended">Tanpa pengawasan</string>
+    <string name="nm_safety_cautious_detail">Konfirmasikan tindakan sensitif dan pemasangan perangkat lunak.</string>
+    <string name="nm_safety_balanced_detail">Gunakan aturan dan izin tersimpan seperti biasa.</string>
+    <string name="nm_safety_unattended_detail">Jalankan langkah yang diizinkan tanpa bertanya. Hentikan langkah yang memerlukan izin baru, termasuk operasi layar.</string>
+    <string name="nm_risk_decline_reason">Alasan menolak (opsional)</string>
+    <string name="nm_risk_previous_decline">Alasan sebelumnya: %1$s</string>
 </resources>

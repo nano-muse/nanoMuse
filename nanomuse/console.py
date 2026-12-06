@@ -170,7 +170,7 @@ class ConsoleUI:
         reason = await asyncio.to_thread(
             Prompt.ask, "Reason for the agent (optional)", default="", console=self.console
         )
-        return ApprovalDecision(approved=False, reason=reason)
+        return ApprovalDecision(approved=False, reason=reason.strip()[:400], remember_reason=True)
 
     async def ask_user(self, question: str) -> str:
         self._end_stream()

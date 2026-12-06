@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import sqlite3
 import time
 import uuid
 from contextvars import ContextVar
@@ -27,14 +28,21 @@ from nanomuse.config import SentinelSettings
 from nanomuse.logger import logger
 from nanomuse.schema import STEP_KEY, RiskLevel, ToolCall, ToolResult
 from nanomuse.sentinel.audit import AuditLog, channel_of
-from nanomuse.sentinel.grants import Grant, GrantStore, grant_key, normalize_scope
+from nanomuse.sentinel.grants import (
+    Grant,
+    GrantStore,
+    grant_key,
+    normalize_scope,
+    wire_grant_target,
+)
 from nanomuse.sentinel.policy import Decision, Policy
 from nanomuse.tools.base import BaseTool, CallAssessment, safe_execute
-from nanomuse.ui import UI, ApprovalRequest
+from nanomuse.ui import UI, UNATTENDED_APPROVAL, ApprovalDecision, ApprovalRequest
 from nanomuse.vault import PLACEHOLDER_RE, CredentialVault
 
 if TYPE_CHECKING:
     from nanomuse.llm.base import BaseLLM
+    from nanomuse.memory.store import MemoryStore
     from nanomuse.sentinel.review import SentinelReviewer
 
 
@@ -88,12 +96,14 @@ class Sentinel:
         ui: UI,
         vault: CredentialVault | None = None,
         persistent_approvals_file: Path | None = None,
+        memory: MemoryStore | None = None,
     ):
         self.settings = settings
         self.policy = Policy(settings)
         self.audit = audit
         self.ui = ui
         self.vault = vault
+        self.memory = memory
         # private data was read in these conversations; per conversation, because one agent
         # loop per thread shares this Sentinel and clearing a side chat must not forget
         # what another conversation read
@@ -210,6 +220,43 @@ class Sentinel:
     # ------------------------------------------------------------------ per-app permission
     APP_TOOL = "computer_app"
 
+    @staticmethod
+    def _feedback_key(tool: str, target: str | None, args: dict[str, Any]) -> str:
+        if target:
+            return hashlib.sha256(f"{tool}\0{target}".encode()).hexdigest()
+        return str(wire_grant_target(tool, target, args)["action"])
+
+    def prior_approval_reason(
+        self, tool: str, target: str | None, args: dict[str, Any]
+    ) -> list[str]:
+        if self.memory is None:
+            return []
+        try:
+            item = self.memory.approval_feedback(self._feedback_key(tool, target, args))
+        except sqlite3.Error:
+            logger.warning("Could not read saved approval feedback")
+            return []
+        return (
+            [f"Your earlier reason for declining this permission: {item.content}"] if item else []
+        )
+
+    def remember_decline(self, request: ApprovalRequest, verdict: ApprovalDecision) -> str:
+        reason = verdict.reason.strip()[:400]
+        if self.vault is not None:
+            reason = self.vault.redact(reason)
+        if self.memory is not None and not verdict.approved and verdict.remember_reason and reason:
+            label = grant_key(request.tool, request.target)[:200]
+            if self.vault is not None:
+                label = self.vault.redact(label)
+            try:
+                self.memory.remember_approval_feedback(
+                    self._feedback_key(request.tool, request.target, request.args),
+                    f"{label}: {reason}",
+                )
+            except sqlite3.Error:
+                logger.warning("Could not save approval feedback")
+        return reason
+
     async def allow_app(self, app_id: str, label: str = "", muse: str = "nanoMuse") -> bool:
         """The hands' first action in an application asks: "Let <Muse> use <App>?" — once,
         for this conversation, or always. The answer is a grant under
@@ -217,7 +264,7 @@ class Sentinel:
         like any other, and ``[sentinel] mode = "auto"`` skips it like any other."""
         app_id = app_id.strip()[:120]
         if not app_id:
-            return True
+            return self.settings.mode != "unattended"
         label = label.strip()[:80] or app_id
         key = grant_key(self.APP_TOOL, app_id)
         task = _current_task.get()
@@ -225,6 +272,21 @@ class Sentinel:
         async with self._approval_locks.setdefault((self.APP_TOOL, conversation), asyncio.Lock()):
             if self.settings.mode == "auto":
                 return True
+            if self.settings.mode == "unattended":
+                assessment = CallAssessment(risk=RiskLevel.MODERATE, target=app_id)
+                rule = self.policy.evaluate(self.APP_TOOL, {"app": app_id}, assessment)
+                grant = self.grants.match(key, conversation, target_only=True)
+                if rule.decision != Decision.DENY and grant is not None:
+                    return True
+                self.audit.record(
+                    "app_permission",
+                    tool=self.APP_TOOL,
+                    target=app_id,
+                    decision="deny",
+                    reasons=rule.reasons + [UNATTENDED_APPROVAL],
+                    grant_key=key,
+                )
+                return False
             grant = self.grants.match(key, conversation)
             if grant is not None:
                 return True
@@ -233,7 +295,8 @@ class Sentinel:
                 args={"app": app_id, "name": label},
                 summary=f"Let {muse} use {label}?",
                 risk=RiskLevel.MODERATE,
-                reasons=["the first action in this application"],
+                reasons=["the first action in this application"]
+                + self.prior_approval_reason(self.APP_TOOL, app_id, {}),
                 purpose=task.purpose if task else "",
                 target=app_id,
                 grant_key=key,
@@ -241,6 +304,7 @@ class Sentinel:
             )
             asked_at = time.monotonic()
             verdict = await self.ui.ask_approval(request)
+            decline_reason = self.remember_decline(request, verdict)
             scope = normalize_scope(verdict.scope)
             if verdict.approved and scope in ("conversation", "always"):
                 self.grants.add(self.APP_TOOL, app_id, scope, conversation)
@@ -263,14 +327,14 @@ class Sentinel:
             decision="allow" if verdict.approved else "deny",
             approved=verdict.approved,
             approval_scope=scope if verdict.approved else None,
-            reasons=[] if verdict.approved else [verdict.reason or "user declined"],
+            reasons=[] if verdict.approved else [decline_reason or "user declined"],
             grant_key=key,
             purpose=task.purpose if task else "",
         )
         self.ui.on_sentinel(
             "allow" if verdict.approved else "deny",
             request.summary,
-            [] if verdict.approved else [verdict.reason or "user declined"],
+            [] if verdict.approved else [decline_reason or "user declined"],
         )
         return bool(verdict.approved)
 
@@ -342,6 +406,7 @@ class Sentinel:
                 )
             result_policy = self.policy.evaluate(tool.name, args, assessment, tainted=self.tainted)
             decision, reasons = result_policy.decision, list(result_policy.reasons)
+            unattended = self.settings.mode == "unattended"
             approved: bool | None = None
             scope: str | None = None
             # who settled a question the policy raised: the policy itself (none raised), auto
@@ -352,11 +417,28 @@ class Sentinel:
                 decision = Decision.DENY
                 reasons.append("automatic retry target or eligibility changed")
 
+            if (
+                unattended
+                and decision != Decision.DENY
+                and (
+                    assessment.warnings
+                    or result_policy.tainted_ask
+                    or (
+                        tool.name in {"computer_act", "phone_act"}
+                        and assessment.risk == RiskLevel.SENSITIVE
+                    )
+                )
+            ):
+                decision = Decision.DENY
+                settled_by = "unattended"
+                reasons.append(UNATTENDED_APPROVAL)
+
             if decision == Decision.ASK:
+                reasons.extend(self.prior_approval_reason(tool.name, target, args))
                 grant = (
                     None
                     if assessment.warnings
-                    else self.grants.match(key, task.conversation_id if task else None)
+                    else self.grants.match(key, conversation, target_only=unattended)
                 )
                 # auto mode skips the question, except for a call that carries a warning or
                 # one that would send data private to this conversation out to a host nobody
@@ -373,6 +455,10 @@ class Sentinel:
                     settled_by = "grant"
                     scope = grant.scope
                     reasons.append(f"covered by your '{grant.scope}' permission for {grant.key}")
+                elif unattended:
+                    decision = Decision.DENY
+                    settled_by = "unattended"
+                    reasons.append(UNATTENDED_APPROVAL)
                 else:
                     options = self.grant_options(assessment, target)
                     request = ApprovalRequest(
@@ -426,8 +512,9 @@ class Sentinel:
                         )
                     else:
                         decision = Decision.DENY
+                        decline_reason = self.remember_decline(request, verdict)
                         reasons.append(
-                            f"user declined{': ' + verdict.reason if verdict.reason else ''}"
+                            f"user declined{': ' + decline_reason if decline_reason else ''}"
                         )
 
         # Approval can suspend this call. Recheck immediately before execution so a

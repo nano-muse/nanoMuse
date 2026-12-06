@@ -33,6 +33,7 @@ import io.github.nanomuse.guard.RiskAssessment
 import io.github.nanomuse.guard.RiskClass
 import io.github.nanomuse.guard.RiskDecision
 import io.github.nanomuse.guard.RiskGate
+import io.github.nanomuse.guard.SafetyLevels
 import io.github.nanomuse.guard.RiskRequest
 import io.github.nanomuse.guard.TapWords
 import io.github.nanomuse.status.KeepAwake
@@ -804,6 +805,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
 
     /** Shows the take-over card and waits for Continue; false when Stop was tapped or nobody came. */
     private fun waitForUser(reason: String): Boolean {
+        if (SafetyLevels.unattended) throw ManualStep(reason)
         val latch = CountDownLatch(1)
         userSignal.set(latch)
         progress(HandsRunProgress.Phase.WAITING_USER)
@@ -837,14 +839,15 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         y: Int,
     ): TapGate {
         val shown = TapWords.shown(target, onScreen)
+        if (SafetyLevels.unattended && onScreen.isNullOrBlank()) {
+            return TapGate(denied = SafetyLevels.NEEDS_PERMISSION, shown = shown)
+        }
         val cls = TapWords.classify(target, onScreen) ?: return TapGate(shown = shown)
         val pkg = foregroundPackage(svc)
         val appLabel = HandsApps.labelOf(context, pkg)
         val short = shown.take(40)
         val assessment = RiskAssessment(cls, TapWords.reason(cls, short, appLabel), appLabel?.let { "app:$it" })
         val decidable = cls != RiskClass.MONEY
-        progress(HandsRunProgress.Phase.WAITING_APPROVAL)
-        capsule.approval(context.getString(if (decidable) com.openminis.app.R.string.nm_hands_approval_here else com.openminis.app.R.string.nm_hands_approval_detail, short), decidable)
         val outcome = runBlocking {
             RiskGate.check(
                 sessionId ?: "hands",
@@ -856,6 +859,10 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                 canonicalAction = listOf(
                     action, pkg.orEmpty(), x.toString(), y.toString(), target, onScreen.orEmpty(),
                 ).joinToString("\u0000"),
+                onQuestion = {
+                    progress(HandsRunProgress.Phase.WAITING_APPROVAL)
+                    capsule.approval(context.getString(if (decidable) com.openminis.app.R.string.nm_hands_approval_here else com.openminis.app.R.string.nm_hands_approval_detail, short), decidable)
+                },
             )
         }
         // The user may have opened nanoMuse to answer; put the operated app back in front.
@@ -873,15 +880,13 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
      * a search box, a form or a terminal is an ordinary key.
      */
     private fun approveEnter(svc: MinisAccessibilityService, sessionId: String?, node: AccessibilityNodeInfo?): TapGate {
-        if (node == null) return TapGate()
+        if (node == null) return if (SafetyLevels.unattended) TapGate(denied = SafetyLevels.NEEDS_PERMISSION) else TapGate()
         val hint = listOfNotNull(node.hintText?.toString(), node.contentDescription?.toString()).joinToString(" ")
         val pkg = foregroundPackage(svc)
         if (!TapWords.entersSend(pkg, hint)) return TapGate()
         val appLabel = HandsApps.labelOf(context, pkg)
         val where = appLabel ?: context.getString(com.openminis.app.R.string.nm_hands_this_phone)
         val assessment = RiskAssessment(RiskClass.OUTBOUND, "presses Enter in a message field, which sends it ($where)", appLabel?.let { "app:$it" })
-        progress(HandsRunProgress.Phase.WAITING_APPROVAL)
-        capsule.approval(context.getString(com.openminis.app.R.string.nm_hands_approval_here, context.getString(com.openminis.app.R.string.nm_hands_fx_enter)), decidable = true)
         val outcome = runBlocking {
             RiskGate.check(
                 sessionId ?: "hands",
@@ -891,6 +896,10 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                 pageUrl = appLabel,
                 elementText = context.getString(com.openminis.app.R.string.nm_hands_fx_enter),
                 canonicalAction = "enter-send\u0000${pkg.orEmpty()}\u0000$hint",
+                onQuestion = {
+                    progress(HandsRunProgress.Phase.WAITING_APPROVAL)
+                    capsule.approval(context.getString(com.openminis.app.R.string.nm_hands_approval_here, context.getString(com.openminis.app.R.string.nm_hands_fx_enter)), decidable = true)
+                },
             )
         }
         restoreAfterApproval(svc, pkg)

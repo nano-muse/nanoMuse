@@ -91,6 +91,7 @@ fun OffloadPermissionScreen(
             }
         },
     ) {
+        io.github.nanomuse.ui.guard.SafetyLevelSection() // nanoMuse: how agent requests are handled
         // T-config: master switch for the minis-config CLI surface.
         SettingsSection(
             header = stringResource(R.string.perm_section_config_tool),
@@ -232,6 +233,7 @@ fun OffloadPermissionScreen(
                     OffloadPermissionManager.resetAll()
                     com.openminis.app.config.MinisConfigPermissionStore.setEnabled(true)
                     AppLogger.info("PermissionsScreen", "user confirmed Reset All — all tool permissions cleared, minis-config switch reset to default")
+                    io.github.nanomuse.guard.DeclineNotes.clear() // nanoMuse: remove remembered declines along with permissions
                     showResetConfirm = false
                 }) {
                     Text(stringResource(R.string.perm_reset_confirm))

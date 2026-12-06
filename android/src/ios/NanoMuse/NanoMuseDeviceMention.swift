@@ -127,7 +127,9 @@ enum NanoMuseDeviceMention {
                             case .settledElsewhere: break
                             }
                             guard let allow = outcome.allow else { return }
-                            _ = try? await NanoMuseHub.shared.call(to: device.id, action: "approve", args: ["approval_id": id, "allow": allow], timeout: 30)
+                            var args: [String: Any] = ["approval_id": id, "allow": allow]
+                            if let reason = outcome.declineReason { args["reason"] = reason }
+                            _ = try? await NanoMuseHub.shared.call(to: device.id, action: "approve", args: args, timeout: 30)
                         }
                     case "approval_result":
                         // Decided at the other device, or expired there: the card here goes.

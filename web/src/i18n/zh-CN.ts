@@ -696,12 +696,19 @@ const zhCN: Record<string, string> = {
   "Safety · Sentinel": "安全 · Sentinel",
   "A separate gatekeeper reviews every action. Pick how often it should check in with you.":
     "一个独立的守门人审查每一次操作。选择它多久向你确认一次。",
-  Balanced: "平衡",
+  Balanced: "均衡",
   "Browse, read and write files freely; stop for anything hard to undo: email, purchases, shell commands.":
     "自由浏览、读写文件；遇到难以撤销的操作时停下：邮件、购买、终端命令。",
   Cautious: "谨慎",
   "Also ask before moderate actions like fetching web pages or writing files.": "对抓取网页或写入文件等中等风险操作也先询问。",
   "Hands-off": "放手",
+  Unattended: "免打扰",
+  "Add a reason for declining": "补充拒绝原因",
+  "Reason for declining (optional)": "拒绝原因（选填）",
+  "Approval notes": "审批备注",
+  "Use existing permissions for tools and screen operation. Steps that need new approval stop and explain why in the chat.":
+    "按已有权限使用工具和操作屏幕。需要新增授权的步骤会停下，并在对话里说明原因。",
+  "Current setting: Hands-off (from the runtime configuration).": "当前使用运行时配置中的「放手」模式。",
   "Approve everything automatically except explicit deny rules. For trusted, unattended runs only.":
     "除明确的拒绝规则外一切自动批准。仅用于可信的无人值守运行。",
   "Decides when the Sentinel asks you before a call.": "决定 Sentinel 在调用前何时向你询问。",

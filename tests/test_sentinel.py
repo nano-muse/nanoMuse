@@ -395,6 +395,37 @@ async def test_gate_auto_mode_still_asks_on_warnings(tmp_path: Path):
     assert asks(ui) == 2 and not result.ok
 
 
+async def test_unattended_stops_missing_permission_and_keeps_existing_target(tmp_path: Path):
+    ui = ScopedUI(scope="always")
+    config = SentinelSettings(mode="unattended", always_ask_tools=["sender"])
+    gate = Sentinel(config, AuditLog(tmp_path / "a.jsonl"), ui)
+    assert (await gate.guard(call("echo", text="routine"), Echo())).ok
+    request = call("sender", host="example.com")
+    gate.grants.add("sender", None, "always")
+    blocked = await gate.guard(request, Sender())
+    assert blocked.blocked and "needs approval" in (blocked.error or "")
+    gate.grants.add("sender", "example.com", "always")
+    assert (await gate.guard(request, Sender())).ok
+    await gate.guard(call("reader"), Reader())
+    assert (await gate.guard(request, Sender())).blocked
+    assert asks(ui) == 0
+
+
+async def test_unattended_screen_permissions_stay_bound_to_an_application(tmp_path: Path):
+    ui = ScopedUI(scope="always")
+    config = SentinelSettings(mode="unattended")
+    gate = Sentinel(config, AuditLog(tmp_path / "a.jsonl"), ui)
+    gate.grants.add("computer_app", None, "always")
+    assert not await gate.allow_app("")
+    assert not await gate.allow_app("example.editor")
+    gate.grants.add("computer_app", "example.editor", "always")
+    assert await gate.allow_app("example.editor")
+    assert not await gate.allow_app("example.other")
+    config.deny_tools = ["computer_app"]
+    assert not await gate.allow_app("example.editor")
+    assert asks(ui) == 0
+
+
 async def test_gate_auto_mode_still_asks_on_tainted_egress(tmp_path: Path):
     """Policy step 5 keeps an egress to an unlisted host an ASK once this conversation read
     private data. The gate turned every ASK into ALLOW in auto mode, so the hands-off mode

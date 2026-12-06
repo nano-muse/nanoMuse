@@ -143,6 +143,10 @@ export class TaskRunner {
     return this.byCall.size
   }
 
+  rejectPendingApprovals(): void {
+    for (const pending of this.pendingApprovals.values()) pending.decide('denied')
+  }
+
   /** The runs on, as the session each lives in and the device that asked: the exit's aggregate names the work with them. */
   origins(): { sessionId: string; from: string }[] {
     return [...this.byCall.values()].map((run) => ({ sessionId: String(run.sessionId), from: run.call.from.name || run.call.from.id }))

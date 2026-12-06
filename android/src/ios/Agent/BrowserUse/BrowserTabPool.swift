@@ -686,6 +686,15 @@ final class BrowserTabPool: ObservableObject {
         action input: BrowserActionInput,
         singleTab: Bool = false
     ) async throws -> BrowserActionResult {
+        // nanoMuse: tool calls and the shell bridge share this check. Keep browsing and reading
+        // available when a click, input or script would need target-specific approval.
+        if NanoMuseSafetyLevel.current == .unattended {
+            switch input.action {
+            case .click, .type, .executeJS, .getCookies, .setCookies:
+                return .error(NanoMuseSafetyLevel.needsPermission)
+            default: break
+            }
+        }
         let diagId = BrowserResourceMonitor.shared.actionWillStart(
             action: input.action.rawValue,
             url: input.url,

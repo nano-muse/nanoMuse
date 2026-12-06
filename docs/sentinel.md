@@ -63,6 +63,7 @@ For each call, the first of steps 1 to 4 that matches sets the decision; steps 5
 | `ask` (default) | allow | allow | ask |
 | `strict` | allow | ask | ask |
 | `auto` | allow | allow | allow |
+| `unattended` | allow | allow | stop if a new approval is needed |
 
 5. **Taint**: the conversation is tainted **and** the call has egress to a host not in `egress_allowlist` (or to an unknown destination) → ask, whatever steps 1–4 said (the mode, `always_allow_tools`, `always_ask_tools` or a rule). The approval card shows the destination when it is known.
 6. **Warnings**: a call that carries a warning (`rm -rf`, `sudo`, `curl | sh`, code that reads the environment or deletes files) is never waved through by the mode or by `always_allow_tools`; it asks. Only an explicit `allow` rule can override this.
@@ -80,6 +81,19 @@ after loading a conversation, but do not restore these approval fingerprints.
 
 `auto` still honours `deny_tools`, deny rules, step 5 and step 6. The taint rule holds in every mode: once a conversation has read mail, a calendar, contacts or another private source, a call that would send data to a host outside `egress_allowlist` asks, and `auto` does not turn that question into an allow. It is what `nanomuse daemon`, `--auto` and the app's "Hands-off" setting use, and background goal passes too, which is why a dangerous command or a tainted send in an unattended run turns into a card in the Feed instead of just running. `nanomuse daemon` has nobody at the keyboard: a step that still asks there is declined with a note, and the model goes on with what it can.
 
+### Unattended mode
+
+In the web app, open **Settings → Safety · Sentinel** and choose **Unattended**.
+The setting is saved on that runtime. Ordinary tools and valid permissions for a
+specific target can proceed. Denied, warned, sensitive screen, and private-data
+transfers that need confirmation stop with a reason in the chat. Pending
+approvals close when you switch to this mode. Questions for missing information
+still appear in the chat and you can answer them as a normal reply.
+
+Screen input on the runtime needs an authorized application and a verified
+application window. Keyboard shortcuts and submissions that need permission stop.
+System permissions and device access rules still apply.
+
 ## Bounded workspace write retries
 
 The Python runtime retries a failed `files.write` at most twice (after short pauses of
@@ -96,6 +110,12 @@ an existing file, automatic retry stops. A denied call is never retried. These a
 checks, not isolation from another process changing the workspace during a write.
 
 ## Approvals
+
+When you decline an approval, you can add a short reason. The agent gets that
+reason with the failed step. With memory enabled, the runtime saves it under
+**Memory → Approval notes** and brings it back for a later matching request.
+You can remove it from Memory. The note supplies context to a future decision.
+Automatically skipped approvals create no notes.
 
 When the decision is *ask*, the UI (console, or an approval card in the app) shows the tool, the summarised call, what you asked for that led to it (the *purpose*), the exact arguments, the risk level and the reasons. You can deny, or allow with a scope:
 

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.unit.sp
 import com.openminis.app.R
 import com.openminis.app.ui.theme.ChatColors
+import io.github.nanomuse.guard.DeclineNotes
 import io.github.nanomuse.guard.DeviceCredential
 import io.github.nanomuse.guard.GuardKind
 import io.github.nanomuse.guard.RiskClass
@@ -165,6 +167,10 @@ private fun RiskApprovalCard(request: RiskRequest) {
                     )
                     Spacer(Modifier.height(10.dp))
                     Preview(request, expanded = previewExpanded, onToggle = { previewExpanded = !previewExpanded })
+                    DeclineNotes.reason(request.declineScope)?.let { reason ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(stringResource(R.string.nm_risk_previous_decline, reason), color = ChatColors.secondaryText)
+                    }
                     if (queued > 0) {
                         Spacer(Modifier.height(6.dp))
                         Text(stringResource(R.string.nm_risk_queued, queued), fontSize = 12.sp, color = ChatColors.secondaryText)
@@ -181,6 +187,7 @@ private fun RiskApprovalCard(request: RiskRequest) {
 @Composable
 private fun Decisions(request: RiskRequest) {
     val context = LocalContext.current
+    var declineReason by remember(request.id) { mutableStateOf("") }
     Column {
         Button(
             onClick = { RiskGate.decide(request.id, RiskDecision.ALLOW_ONCE) },
@@ -232,7 +239,17 @@ private fun Decisions(request: RiskRequest) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        GreyPill(stringResource(R.string.nm_risk_deny)) { RiskGate.decide(request.id, RiskDecision.DENY) }
+        if (request.declineScope != null) {
+            OutlinedTextField(
+                value = declineReason,
+                onValueChange = { declineReason = it.take(DeclineNotes.MAX_LENGTH) },
+                label = { Text(stringResource(R.string.nm_risk_decline_reason)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        GreyPill(stringResource(R.string.nm_risk_deny)) { RiskGate.decide(request.id, RiskDecision.DENY, reason = declineReason) }
     }
 }
 

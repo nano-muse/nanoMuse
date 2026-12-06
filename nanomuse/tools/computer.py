@@ -24,6 +24,7 @@ the person keeps the cursor.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ConfigDict
@@ -179,6 +180,7 @@ class ComputerAct(BaseTool):
     hand_over_timeout: float = HAND_OVER_TIMEOUT_S
     # the per-app gate: async (app_id, label) -> bool; None = no per-app asks (tests)
     app_gate: Any = None
+    unattended: Callable[[], bool] | None = None
 
     # ------------------------------------------------------------------ risk
     def assess(self, args: dict[str, Any]) -> CallAssessment:
@@ -317,6 +319,33 @@ class ComputerAct(BaseTool):
                 await self.link.screen()
             except DeviceError as exc:
                 return ToolResult.fail(str(exc))
+        if self.unattended and self.unattended():
+            if action not in {"wait", "open_app"} and (
+                not self.link.in_window_mode() or self.link.window_frame is None
+            ):
+                return ToolResult.fail(
+                    "Unattended screen input needs a verified application window."
+                )
+            if action == "type" and (
+                kwargs.get("submit") or any(ord(c) < 32 for c in str(kwargs.get("text") or ""))
+            ):
+                return ToolResult.fail("Unattended screen input stopped before submitting text.")
+            if action == "key" and tuple(str(k).lower() for k in kwargs.get("keys") or []) not in {
+                ("tab",),
+                ("esc",),
+                ("escape",),
+                ("left",),
+                ("right",),
+                ("up",),
+                ("down",),
+                ("home",),
+                ("end",),
+                ("pageup",),
+                ("pagedown",),
+            }:
+                return ToolResult.fail(
+                    "Unattended screen input stopped at a shortcut that needs approval."
+                )
         if action != "wait":
             refused = await self._app_allowed(wanted if action == "open_app" else "")
             if refused is not None:
@@ -458,13 +487,11 @@ class ComputerAct(BaseTool):
             app_id, label = opening, opening
         else:
             app_id, label = self.link.app_in_front()
-        if not app_id:
-            return None
         if await self.app_gate(app_id, label):
             return None
         return ToolResult.fail(
-            f"the user did not allow the hands in {label}. Do not retry; ask them, or do the "
-            "job another way."
+            f"The hands do not have permission to use {label or 'this application'}. "
+            "Do not retry this screen action."
         )
 
 

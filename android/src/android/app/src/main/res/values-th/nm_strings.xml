@@ -1468,4 +1468,15 @@
     <string name="nm_announcements_unavailable">รีเฟรชประกาศไม่ได้ โปรดลองอีกครั้งภายหลัง</string>
     <string name="nm_announcements_empty">ไม่มีประกาศในขณะนี้</string>
     <string name="nm_announcements_close">ปิด</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">ระดับความปลอดภัย</string>
+    <string name="nm_safety_cautious">ระมัดระวัง</string>
+    <string name="nm_safety_balanced">สมดุล</string>
+    <string name="nm_safety_unattended">ไม่ต้องเฝ้าดู</string>
+    <string name="nm_safety_cautious_detail">ยืนยันการดำเนินการที่ละเอียดอ่อนและการติดตั้งซอฟต์แวร์</string>
+    <string name="nm_safety_balanced_detail">ใช้กฎและสิทธิ์ที่บันทึกไว้ตามปกติ</string>
+    <string name="nm_safety_unattended_detail">ทำขั้นตอนที่ได้รับอนุญาตโดยไม่ถาม หยุดขั้นตอนที่ต้องขอสิทธิ์ใหม่ รวมถึงการควบคุมหน้าจอ</string>
+    <string name="nm_risk_decline_reason">เหตุผลที่ปฏิเสธ (ไม่บังคับ)</string>
+    <string name="nm_risk_previous_decline">เหตุผลก่อนหน้า: %1$s</string>
 </resources>

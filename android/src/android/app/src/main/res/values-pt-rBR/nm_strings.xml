@@ -1473,4 +1473,15 @@
     <string name="nm_announcements_unavailable">Não foi possível atualizar os comunicados. Tente novamente mais tarde.</string>
     <string name="nm_announcements_empty">Nenhum comunicado atual.</string>
     <string name="nm_announcements_close">Fechar</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">Nível de segurança</string>
+    <string name="nm_safety_cautious">Cauteloso</string>
+    <string name="nm_safety_balanced">Equilibrado</string>
+    <string name="nm_safety_unattended">Sem supervisão</string>
+    <string name="nm_safety_cautious_detail">Confirmar ações sensíveis e instalações de software.</string>
+    <string name="nm_safety_balanced_detail">Usar as regras habituais e as permissões salvas.</string>
+    <string name="nm_safety_unattended_detail">Executar os passos permitidos sem perguntar. Parar os passos que exigem nova permissão, inclusive ao operar a tela.</string>
+    <string name="nm_risk_decline_reason">Motivo da recusa (opcional)</string>
+    <string name="nm_risk_previous_decline">Motivo anterior: %1$s</string>
 </resources>

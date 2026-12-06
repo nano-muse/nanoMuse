@@ -683,6 +683,9 @@ private let logger = AppLogger(category: "ConfigOffload")
         // a local `.confirmationDialog` and stacking ConfigConfirmSheet
         // on top of the open Logs sheet would either fail (iOS doesn't
         // allow nested sheets) or queue silently behind it.
+        if !skipConfirmation && NanoMuseSafetyLevel.current == .unattended { // nanoMuse: setting changes still require consent
+            return ["ok": false, "error": "permission_denied", "reason": NanoMuseSafetyLevel.needsPermission]
+        }
         let outcome: PendingConfigChange.Outcome
         if skipConfirmation {
             outcome = .approved(items: resolvedItems)

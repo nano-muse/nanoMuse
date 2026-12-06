@@ -299,8 +299,8 @@ export function ChatScreen({ drafts }: { drafts: Map<string, string> }) {
               event={ev}
               prev={shown[i - 1]}
               name={name}
-              onDecide={(approved, scope) =>
-                decide(ev.id, approved, scope).catch((e: Error) => toast(e.message || t("Could not send decision")))
+              onDecide={(approved, scope, reason) =>
+                decide(ev.id, approved, scope, reason).catch((e: Error) => toast(e.message || t("Could not send decision")))
               }
               onOpenFile={openFile}
               onOpenBrowser={setBrowserView}
@@ -386,7 +386,7 @@ function EventView({
   event: TimelineEvent;
   prev?: TimelineEvent;
   name: string;
-  onDecide: (approved: boolean, scope: string) => void | Promise<void>;
+  onDecide: (approved: boolean, scope: string, reason?: string) => void | Promise<void>;
   onOpenFile: (path: string) => void;
   onOpenBrowser: (id: string) => void;
   files: readonly string[];

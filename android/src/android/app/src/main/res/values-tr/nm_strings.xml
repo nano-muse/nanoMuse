@@ -1472,4 +1472,15 @@
     <string name="nm_announcements_unavailable">Duyurular yenilenemedi. Daha sonra tekrar deneyin.</string>
     <string name="nm_announcements_empty">Güncel duyuru yok.</string>
     <string name="nm_announcements_close">Kapat</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">Güvenlik düzeyi</string>
+    <string name="nm_safety_cautious">Temkinli</string>
+    <string name="nm_safety_balanced">Dengeli</string>
+    <string name="nm_safety_unattended">Gözetimsiz</string>
+    <string name="nm_safety_cautious_detail">Hassas işlemleri ve yazılım kurulumlarını onayla.</string>
+    <string name="nm_safety_balanced_detail">Olağan kuralları ve kayıtlı izinleri kullan.</string>
+    <string name="nm_safety_unattended_detail">İzin verilen adımları sormadan çalıştır. Ekran işlemleri dahil yeni izin gerektiren adımları durdur.</string>
+    <string name="nm_risk_decline_reason">Reddetme nedeni (isteğe bağlı)</string>
+    <string name="nm_risk_previous_decline">Önceki neden: %1$s</string>
 </resources>

@@ -23,7 +23,7 @@ from nanomuse.schema import ToolCall, ToolResult
 from nanomuse.sentinel.grants import wire_grant_target
 from nanomuse.server.events import MAIN_THREAD, EventBus, Timeline, new_id, now_iso
 from nanomuse.tools.browser import BrowserFrame
-from nanomuse.ui import ApprovalDecision, ApprovalRequest
+from nanomuse.ui import UNATTENDED_APPROVAL, ApprovalDecision, ApprovalRequest
 
 current_thread: contextvars.ContextVar[str] = contextvars.ContextVar(
     "nanomuse_thread", default=MAIN_THREAD
@@ -82,10 +82,12 @@ class WebUI:
         show_thinking: bool = False,
         workspace: Path | None = None,
         exclude: tuple[Path, ...] = (),
+        unattended: bool = False,
     ):
         self.bus = bus
         self.get_timeline = get_timeline
         self.approval_timeout = approval_timeout
+        self.unattended = unattended
         self.show_thinking = show_thinking
         self.workspace = workspace
         # directories inside the workspace that are nanoMuse's own (the data dir, when
@@ -538,6 +540,8 @@ class WebUI:
         self.emit({"type": "notice", "level": "warn", "text": message})
 
     async def ask_approval(self, request: ApprovalRequest) -> ApprovalDecision:
+        if self.unattended:
+            return ApprovalDecision(approved=False, reason=UNATTENDED_APPROVAL)
         thread = self.thread()
         approval_id = new_id("ap")
         loop = asyncio.get_running_loop()
@@ -575,13 +579,30 @@ class WebUI:
         self.set_status("working", "", thread)
         return decision
 
+    def set_unattended(self, enabled: bool) -> None:
+        self.unattended = enabled
+        if enabled:
+            for approval_id in list(self.pending_approvals):
+                self.resolve_approval(approval_id, False, reason=UNATTENDED_APPROVAL)
+
     def resolve_approval(
-        self, approval_id: str, approved: bool, scope: str = "once", reason: str = ""
+        self,
+        approval_id: str,
+        approved: bool,
+        scope: str = "once",
+        reason: str = "",
+        *,
+        remember_reason: bool = False,
     ) -> bool:
         fut = self.pending_approvals.get(approval_id)
         if fut is None or fut.done():
             return False
-        decision = ApprovalDecision(approved=approved, scope=scope, reason=reason)  # type: ignore[arg-type]
+        decision = ApprovalDecision(
+            approved=approved,
+            scope=scope,  # type: ignore[arg-type]
+            reason=reason,
+            remember_reason=remember_reason and not approved,
+        )
         for tl_thread, tl in self._all_timelines():
             if tl.get(approval_id) is not None:
                 self.patch(
@@ -590,6 +611,7 @@ class WebUI:
                     status="approved" if approved else "denied",
                     scope=scope if approved else None,
                     decided_ts=now_iso(),
+                    decline_reason=reason if decision.remember_reason and reason else None,
                 )
                 break
         fut.set_result(decision)

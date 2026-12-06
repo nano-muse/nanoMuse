@@ -4,6 +4,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Added local safety levels and an Unattended mode that stops steps requiring new approval while still letting the agent ask for missing information. Added optional reasons for declining approvals and saved them for matching requests.
+
 - Added official announcements on Android, iOS and desktop, with dismissible cards and a settings list, published from the Cloud console without changing chat history.
 
 - Added LogBrew to the connector catalogue for desktop and phones, with OAuth sign-in, so the agent can read errors with their logs, traces and releases.

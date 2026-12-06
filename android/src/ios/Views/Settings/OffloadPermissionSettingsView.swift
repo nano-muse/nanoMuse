@@ -6,9 +6,21 @@ struct OffloadPermissionSettingsView: View {
     @ObservedObject private var correctionConsent = VoiceCorrectionCollectionConsent.shared
     @State private var showClearCorrectionConfirm = false
     @State private var correctionDataCleared = false
+    @AppStorage(NanoMuseSafetyLevel.key) private var safetyLevel = NanoMuseSafetyLevel.balanced // nanoMuse: local approval level
 
     var body: some View {
         List {
+            // nanoMuse: approval behavior on this iPhone.
+            Section {
+                Picker(AppLocalized("Safety level"), selection: $safetyLevel) {
+                    ForEach(NanoMuseSafetyLevel.allCases, id: \.self) { level in
+                        Text(level.title).tag(level)
+                    }
+                }
+                Button(AppLocalized("Clear saved decline reasons")) { NanoMuseDeclineNotes.clear() }
+            } footer: {
+                Text(safetyLevel.detail)
+            }
             Section("Background") {
                 NavigationLink {
                     EnhancedBackgroundSettingsView()
