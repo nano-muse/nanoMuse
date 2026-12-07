@@ -8,7 +8,7 @@
 
 ## 加入开源讨论社区 {#join-a-discussion-group}
 
-- **微信群**：扫描[小助手的二维码](https://nanomuse.cn/community/#wechat)，添加 nanoMuse 小助手的微信，备注 `nanoMuse交流群`，由小助手邀请进群。
+- 加入**微信群**，请先扫描[群二维码](https://nanomuse.cn/community/#wechat)。如果群满了或群二维码已过期，可以扫码添加 [nanoMuse 小助手](https://nanomuse.cn/community/#wechat-assistant)，在好友申请时备注 `nanoMuse交流群`。
 - **小红书群**：进入 [nanoMuse 主页](https://www.xiaohongshu.com/user/profile/64a55d07000000002a03469e)，通过主页展示的群链接加入。
 - **飞书群**：通过[群邀请链接](https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=dd7n6b61-7a74-482d-b62c-abeed7baf4f3)或[群二维码](https://nanomuse.cn/community/#feishu)加入。
 - **Discord**：通过[邀请链接](https://discord.gg/bkTySmm28X)加入。
