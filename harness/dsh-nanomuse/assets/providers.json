@@ -616,6 +616,23 @@
       "verified": "2026-12"
     },
     {
+      "id": "impact-relay",
+      "name": "Impact Relay",
+      "name_zh": "Impact Relay",
+      "protocol": "openai",
+      "base_url": "https://api.impact-relay.com/v1",
+      "key_url": "https://impact-relay.com/api-keys",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "deepseek-v4.1-flash-free"
+      },
+      "note": "A prepaid, pay-per-token OpenAI-compatible gateway with one key for GPT, Claude, Gemini, Grok and other models. Model ids and prices are listed at impact-relay.com/models. Chat only here, on the OpenAI shape: the default model is deepseek-v4.1-flash-free, and any id from that list can be set instead.",
+      "note_zh": "预付费、按 token 计费的 OpenAI 兼容网关，一把 key 用 GPT、Claude、Gemini、Grok 等模型。模型 id 和价格见 impact-relay.com/models。这里只有对话，走 OpenAI 格式：默认模型是 deepseek-v4.1-flash-free，也可以改填这个列表里的任意模型 id。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",

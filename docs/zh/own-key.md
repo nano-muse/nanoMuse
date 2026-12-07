@@ -51,6 +51,7 @@ Android、iPhone 和桌面版都在 设置 → 模型 配置；网页控制台�
 | LLMTR | ● | | | | 海外 | [llmtr.com](https://llmtr.com/dashboard/keys) |
 | WorldRouter | ● | | | | 海外 | [worldrouter.ai](https://www.worldrouter.ai/dashboard/api-keys) |
 | AI/ML API | ● | | | | 海外 | [aimlapi.com](https://aimlapi.com/app/keys) |
+| Impact Relay | ● | | | | 海外 | [impact-relay.com](https://impact-relay.com/api-keys) |
 | Ollama / LM Studio / vLLM（本机） | ● | | | | 都可以 | 不需要 key |
 
 视频一栏只有百炼，是因为 nanoMuse 当前接入的是百炼视频 API（程序调用服务的接口）。其他厂商的视频模型使用各自的任务接口，本轮尚未接入。图片方面，OpenRouter 使用 Image API，例如 `openai/gpt-image-2`；Gemini 使用 `gemini-2.5-flash-image`。
@@ -87,6 +88,7 @@ Android、iPhone 和桌面版都在 设置 → 模型 配置；网页控制台�
 - **LLMTR**。 从 [llmtr.com/dashboard/keys](https://llmtr.com/dashboard/keys) 获取 key，预付费，一把 key 访问多家模型厂商。地址为 `https://llmtr.com/v1`。模型 id 带厂商名，以 `https://llmtr.com/v1/models` 为准（公开，不需要 key），默认是 `qwen/qwen3.8-flash`，也可选列表内其他 id。此处只通过 OpenAI 格式提供对话。
 - **WorldRouter**。 从 [worldrouter.ai/dashboard/api-keys](https://www.worldrouter.ai/dashboard/api-keys) 获取 key，预付费，一把 key 访问 GPT、Claude、Gemini、DeepSeek、GLM 等模型（[文档](https://www.worldrouter.ai/docs)）。地址为 `https://inference-api.worldrouter.ai/v1`。模型 id 见 [worldrouter.ai/models](https://www.worldrouter.ai/models)，默认是 `deepseek-v4-flash`，也可选列表内其他 id。此处只通过 OpenAI 格式提供对话。
 - **AI/ML API**。 从 [aimlapi.com/app/keys](https://aimlapi.com/app/keys) 获取 key，按量计费，一把 key 访问 GPT、Claude、Gemini、DeepSeek、Qwen、GLM 等模型（[文档](https://docs.aimlapi.com)）。地址为 `https://api.aimlapi.com/v1`。模型 id 带厂商名，以 `https://api.aimlapi.com/v1/models` 为准（公开，不需要 key；`type` 为 `openai/chat-completions` 的是对话模型），默认是 `deepseek/deepseek-v4-flash`，也可选列表内其他对话模型 id。此处只通过 OpenAI 格式提供对话。
+- **Impact Relay**。 从 [impact-relay.com/api-keys](https://impact-relay.com/api-keys) 获取 key，预付费，按 token 计费，一把 key 访问 GPT、Claude、Gemini、Grok 等模型（[文档](https://impact-relay.com/docs)）。地址为 `https://api.impact-relay.com/v1`。模型 id 见 [impact-relay.com/models](https://impact-relay.com/models)，默认是 `deepseek-v4.1-flash-free`，也可选列表内其他 id。此处只通过 OpenAI 格式提供对话。
 
 **将 key 填入 nanoMuse**。
 
