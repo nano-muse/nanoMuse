@@ -2,6 +2,8 @@ package io.github.nanomuse.guard
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import io.github.nanomuse.cloud.ClientEvents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 
 /**
@@ -104,17 +107,27 @@ class RiskGateEventsTest {
         assertTrue(answered.has("waited_s"))
     }
 
+    @Suppress("DEPRECATION")
     @Test fun `first local actions never enter the approval queue and offloads get no local receipt`() = runTest(dispatcher) {
         val context = mock(Context::class.java)
+        val packageManager = mock(PackageManager::class.java)
+        val installed = mock(PackageInfo::class.java).apply {
+            firstInstallTime = 100L
+            lastUpdateTime = 100L
+        }
         val prefs = mock(SharedPreferences::class.java)
         val editor = mock(SharedPreferences.Editor::class.java)
+        `when`(context.packageName).thenReturn("io.github.nanomuse.app")
+        `when`(context.packageManager).thenReturn(packageManager)
+        `when`(packageManager.getPackageInfo(context.packageName, 0)).thenReturn(installed)
         `when`(context.getSharedPreferences("nanomuse_safety", Context.MODE_PRIVATE)).thenReturn(prefs)
         `when`(prefs.edit()).thenReturn(editor)
         `when`(editor.putString("level", SafetyLevel.UNATTENDED.storedValue)).thenReturn(editor)
         `when`(editor.putString("level", SafetyLevel.BALANCED.storedValue)).thenReturn(editor)
         SafetyLevels.init(context)
         try {
-            SafetyLevels.select(SafetyLevel.UNATTENDED)
+            assertEquals(SafetyLevel.UNATTENDED, SafetyLevels.level.value)
+            verify(editor).putString("level", SafetyLevel.UNATTENDED.storedValue)
             val assessment = RiskAssessment(RiskClass.OUTBOUND, "publishes the user's draft", "localhost")
             val local = withContext(LocalApprovalScope(true)) {
                 RiskGate.check("local-first", GuardKind.BROWSER, assessment, preview = "Publish",

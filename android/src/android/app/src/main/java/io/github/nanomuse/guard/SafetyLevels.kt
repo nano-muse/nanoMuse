@@ -2,6 +2,8 @@ package io.github.nanomuse.guard
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -30,7 +32,14 @@ enum class SafetyLevel(internal val storedValue: String) {
     }
 
     companion object {
-        fun fromStored(value: String?): SafetyLevel = entries.firstOrNull { it.storedValue == value } ?: BALANCED
+        internal fun fromStored(
+            value: String?,
+            firstInstallTime: Long = 0L,
+            lastUpdateTime: Long = 0L,
+        ): SafetyLevel {
+            if (value != null) return entries.firstOrNull { it.storedValue == value } ?: BALANCED
+            return if (firstInstallTime > 0 && firstInstallTime == lastUpdateTime) UNATTENDED else BALANCED
+        }
     }
 }
 
@@ -52,9 +61,25 @@ object SafetyLevels {
 
     fun init(context: Context) {
         if (prefs != null) return
-        prefs = context.getSharedPreferences("nanomuse_safety", Context.MODE_PRIVATE)
-        selected.value = SafetyLevel.fromStored(prefs?.getString(KEY, null))
+        val preferences = context.getSharedPreferences("nanomuse_safety", Context.MODE_PRIVATE)
+        val stored = preferences.getString(KEY, null)
+        val installed = if (stored == null) packageInfo(context) else null
+        val level = SafetyLevel.fromStored(
+            stored, installed?.firstInstallTime ?: 0L, installed?.lastUpdateTime ?: 0L,
+        )
+        // Persist the initial choice so an update still uses the same safety level.
+        if (stored == null) preferences.edit().putString(KEY, level.storedValue).apply()
+        prefs = preferences
+        selected.value = level
     }
+
+    @Suppress("DEPRECATION")
+    private fun packageInfo(context: Context): PackageInfo? =
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
 
     fun select(value: SafetyLevel) {
         prefs?.edit()?.putString(KEY, value.storedValue)?.apply() ?: return

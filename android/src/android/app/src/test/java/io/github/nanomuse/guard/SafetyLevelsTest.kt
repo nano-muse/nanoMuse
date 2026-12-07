@@ -12,6 +12,17 @@ class SafetyLevelsTest {
     private val screen = RiskAssessment(RiskClass.OUTBOUND, "send action", "app:fixture")
 
     @Test
+    fun `fresh installations default to unattended and keep saved choices`() {
+        assertEquals(SafetyLevel.UNATTENDED, SafetyLevel.fromStored(null, 100L, 100L))
+        assertEquals(SafetyLevel.BALANCED, SafetyLevel.fromStored(null, 100L, 200L))
+        for (level in SafetyLevel.entries) {
+            assertEquals(level, SafetyLevel.fromStored(level.storedValue, 100L, 100L))
+            assertEquals(level, SafetyLevel.fromStored(level.storedValue, 100L, 200L))
+        }
+        assertEquals(SafetyLevel.BALANCED, SafetyLevel.fromStored("unknown", 100L, 100L))
+    }
+
+    @Test
     fun `the previous choice keeps its original permission scope`() {
         assertEquals(SafetyLevel.BALANCED, SafetyLevel.fromStored(null))
         assertEquals(SafetyLevel.BALANCED, SafetyLevel.fromStored("unknown"))

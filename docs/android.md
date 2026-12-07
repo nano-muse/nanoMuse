@@ -3,9 +3,11 @@
 Bundled skills in Settings → Skills can be read, exported and switched off. Their name, content and files are managed by the app, so Edit, Update and Delete are unavailable. To customize one, export it and import a copy with a different name. The bundled `skill-creator` guide uses provider-neutral instructions.
 
 Open **Settings → Permissions → Safety level** to choose Cautious, Balanced or
-Unattended. Tasks you start here can use tools and operate apps for the first
-time without routine approval cards. System permissions and protections still
-apply. If you enabled Unattended in an earlier build, select it again to
+Unattended. Fresh installations start in Unattended. An update keeps your
+previous safety level, and Reset All selects Balanced. In Unattended, tasks
+you start here can use tools and operate apps for the first time without routine
+approval cards. System permissions and protections still apply. If you enabled
+the original Unattended mode in an earlier build, select it again to
 allow first-use actions. The agent can still ask for missing details. You can
 leave a reason when you decline a chat approval, saved on this phone for matching
 requests.
