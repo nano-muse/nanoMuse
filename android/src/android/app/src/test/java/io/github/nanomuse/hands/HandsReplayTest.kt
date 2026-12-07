@@ -25,6 +25,7 @@ class HandsReplayTest {
         val args = JSONObject().put("command", "nanomuse-hands run --task 'check the screen'").toString()
         fun body(run: String, trace: String?) = JSONObject().put("run_id", run).put("trace", trace ?: JSONObject.NULL).toString()
         val path = "/var/minis/attachments/hands/$id/trace.jsonl"
+        assertEquals(id, HandsReplay.receiptId(HandsChatTool.NAME, """{"task":"look"}""", body(id, path)))
         assertEquals(id, HandsReplay.receiptId("shell_execute", args, body(id, path) + "\n (exit code 4)"))
         assertNull(HandsReplay.receiptId("file_read", args, body(id, path)))
         assertNull(HandsReplay.receiptId("shell_execute", """{"command":"ls"}""", body(id, path)))

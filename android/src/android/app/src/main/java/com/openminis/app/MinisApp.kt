@@ -666,6 +666,8 @@ class MinisApp : Application(), ImageLoaderFactory {
         }
         // nanoMuse: remembered approvals + the approval gate's background notification.
         io.github.nanomuse.guard.Grants.init(this)
+        io.github.nanomuse.guard.SafetyLevels.init(this) // nanoMuse: local approval level
+        io.github.nanomuse.guard.DeclineNotes.init(this) // nanoMuse: private reasons entered on approval cards
         io.github.nanomuse.feed.FeedFlow.init(this) // nanoMuse
         io.github.nanomuse.chat.RoutineWakes.init(this) // nanoMuse: which chat rows a routine sent
         io.github.nanomuse.cloud.ClientEvents.init(this) // nanoMuse: what happened around a turn, as codes, to the account's record

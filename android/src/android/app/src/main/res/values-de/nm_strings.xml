@@ -1472,4 +1472,16 @@
     <string name="nm_announcements_unavailable">Mitteilungen konnten nicht aktualisiert werden. Versuche es später erneut.</string>
     <string name="nm_announcements_empty">Keine aktuellen Mitteilungen.</string>
     <string name="nm_announcements_close">Schließen</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">Sicherheitsstufe</string>
+    <string name="nm_safety_cautious">Vorsichtig</string>
+    <string name="nm_safety_balanced">Ausgewogen</string>
+    <string name="nm_safety_unattended">Unbeaufsichtigt</string>
+    <string name="nm_safety_cautious_detail">Sensible Aktionen und Softwareinstallationen bestätigen.</string>
+    <string name="nm_safety_balanced_detail">Die üblichen Regeln und gespeicherten Freigaben verwenden.</string>
+    <string name="nm_safety_unattended_detail">Lokale Aktionen auch beim ersten Mal ohne Rückfrage ausführen. Systemberechtigungen und geschützte Aktionen brauchen eine eigene Freigabe.</string>
+    <string name="nm_safety_unattended_upgrade">Die bisherige Einstellung gilt weiter. Wähle „Unbeaufsichtigt“, um neue lokale Aktionen ohne Rückfrage auszuführen.</string>
+    <string name="nm_risk_decline_reason">Ablehnungsgrund (optional)</string>
+    <string name="nm_risk_previous_decline">Vorheriger Grund: %1$s</string>
 </resources>

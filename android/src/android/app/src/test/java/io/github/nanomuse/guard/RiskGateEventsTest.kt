@@ -1,14 +1,21 @@
 package io.github.nanomuse.guard
 
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import io.github.nanomuse.cloud.ClientEvents
+import io.github.nanomuse.hands.HandsChatTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -18,6 +25,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
 
 /**
  * What the record hears of the gate (relay 0.31, docs/cloud.md "Client events"): the
@@ -97,6 +107,57 @@ class RiskGateEventsTest {
         assertEquals("conversation", answered.getString("scope"))
         assertEquals("other_device", answered.getString("by"))
         assertTrue(answered.has("waited_s"))
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun `first local actions never enter the approval queue and offloads get no local receipt`() = runTest(dispatcher) {
+        val context = mock(Context::class.java)
+        val packageManager = mock(PackageManager::class.java)
+        val installed = mock(PackageInfo::class.java).apply {
+            firstInstallTime = 100L
+            lastUpdateTime = 100L
+        }
+        val prefs = mock(SharedPreferences::class.java)
+        val editor = mock(SharedPreferences.Editor::class.java)
+        `when`(context.packageName).thenReturn("io.github.nanomuse.app")
+        `when`(context.packageManager).thenReturn(packageManager)
+        `when`(packageManager.getPackageInfo(context.packageName, 0)).thenReturn(installed)
+        `when`(context.getSharedPreferences("nanomuse_safety", Context.MODE_PRIVATE)).thenReturn(prefs)
+        `when`(prefs.edit()).thenReturn(editor)
+        `when`(editor.putString("level", SafetyLevel.UNATTENDED.storedValue)).thenReturn(editor)
+        `when`(editor.putString("level", SafetyLevel.BALANCED.storedValue)).thenReturn(editor)
+        SafetyLevels.init(context)
+        try {
+            assertEquals(SafetyLevel.UNATTENDED, SafetyLevels.level.value)
+            verify(editor).putString("level", SafetyLevel.UNATTENDED.storedValue)
+            val assessment = RiskAssessment(RiskClass.OUTBOUND, "publishes the user's draft", "localhost")
+            val local = withContext(LocalApprovalScope(true)) {
+                RiskGate.check("local-first", GuardKind.BROWSER, assessment, preview = "Publish",
+                    onQuestion = { error("A local action requested another confirmation") })
+            }
+            assertTrue(local is GateOutcome.Allowed)
+            val offload = RiskGate.check("local-first", GuardKind.BROWSER, assessment, preview = "Publish")
+            assertTrue(offload is GateOutcome.Denied)
+            assertNull(RiskGate.pending.value)
+            val recorded = events().map { it.getJSONObject("data") }
+            assertEquals(listOf("allow", "deny"), recorded.map { it.getString("decision") })
+            assertTrue(recorded.all { it.getString("policy") == "unattended" })
+            withContext(LocalApprovalScope(true)) {
+                val approvalContext = HandsChatTool.approvalContext(currentCoroutineContext())
+                withContext(approvalContext) {
+                    for (preview in listOf("Tap Send", "Enter to send")) {
+                        val result = RiskGate.check("local-first", GuardKind.SCREEN, assessment, preview,
+                            onQuestion = { error("Hands asked for first-use confirmation") })
+                        assertTrue(result is GateOutcome.Allowed)
+                    }
+                }
+            }
+            val shellHands = RiskGate.check("local-first", GuardKind.SCREEN, assessment, "Tap Send")
+            assertTrue(shellHands is GateOutcome.Denied)
+            assertNull(RiskGate.pending.value)
+        } finally {
+            SafetyLevels.select(SafetyLevel.BALANCED)
+        }
     }
 
     @Test fun `a denial is an answer that did not allow`() = runTest(dispatcher) {
