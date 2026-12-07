@@ -153,7 +153,11 @@ object OffloadPermissionManager {
      * The call is suspended until the UI responds or [SYSTEM_DIALOG_TIMEOUT_MS]
      * elapses.
      */
-    suspend fun requestAndroidPermission(permissions: List<String>): AndroidPermissionResult {
+    suspend fun requestAndroidPermission(
+        permissions: List<String>,
+        userInitiated: Boolean = false, // nanoMuse: direct UI requests can still ask Android.
+    ): AndroidPermissionResult {
+        if (!userInitiated && io.github.nanomuse.guard.SafetyLevels.unattended) return AndroidPermissionResult.DENIED // nanoMuse: missing system consent stays denied without a popup.
         val timed = withTimeoutOrNull(SYSTEM_DIALOG_TIMEOUT_MS) {
             suspendCancellableCoroutine<AndroidPermissionResult> { cont ->
                 androidPermissionContinuation = cont
@@ -237,8 +241,10 @@ object OffloadPermissionManager {
      */
     suspend fun requestSettingsGate(
         request: SettingsGateRequest,
+        userInitiated: Boolean = false, // nanoMuse: direct UI requests can still open Settings.
         check: () -> Boolean,
     ): AndroidPermissionResult {
+        if (!userInitiated && io.github.nanomuse.guard.SafetyLevels.unattended) return AndroidPermissionResult.DENIED // nanoMuse: do not open Settings on the user's behalf.
         val decision = suspendCancellableCoroutine<SettingsGateDecision> { cont ->
             settingsGateContinuation = cont
             _pendingSettingsGate.value = request
@@ -354,7 +360,11 @@ object OffloadPermissionManager {
      * Returns true if allowed.
      */
     suspend fun checkPermission(toolName: String, toolTitle: String, sessionId: String): Boolean {
-        val level = getLevel(toolName)
+        val configured = getLevel(toolName)
+        // nanoMuse: protect personal-data tools in Cautious and keep explicit denials in every mode.
+        val level = if (io.github.nanomuse.guard.SafetyLevels.level.value == io.github.nanomuse.guard.SafetyLevel.CAUTIOUS &&
+            configured == PermissionLevel.BYPASS && toolRegistry.any { it.toolName == toolName && it.category == PermissionCategory.PRIVACY }
+        ) PermissionLevel.ASK_ONCE else configured
         return when (level) {
             PermissionLevel.BYPASS -> true
             PermissionLevel.NOT_ALLOWED -> false
@@ -367,7 +377,7 @@ object OffloadPermissionManager {
 
                 val grants = sessionGrants.getOrPut(sessionId) { mutableSetOf() }
                 if (toolName in grants) return true
-
+                if (io.github.nanomuse.guard.SafetyLevels.unattended) return false // nanoMuse: require the separate tool permission.
                 // Show dialog and wait for response.
                 val info = toolRegistry.find { it.toolName == toolName }
                 val response = suspendCancellableCoroutine<Response> { cont ->
@@ -400,7 +410,12 @@ object OffloadPermissionManager {
     }
 
     /** Called from UI when user responds to the permission dialog. */
-    fun respondToRequest(response: Response) {
+    fun respondToRequest(response: Response, reason: String? = null) { // nanoMuse: manually entered denial reason
+        val request = _pendingRequest.value
+        if (response == Response.DENY_SESSION && request != null) {
+            val scope = io.github.nanomuse.guard.DeclineNotes.scope("offload", request.toolName)
+            io.github.nanomuse.guard.DeclineNotes.remember(scope, reason)
+        }
         _pendingRequest.value = null
         pendingContinuation?.resume(response)
         pendingContinuation = null

@@ -997,17 +997,24 @@ class BrowserUseManager(
 
     // nanoMuse: what a click or type is about to touch, judged before it happens.
     private suspend fun nmGuard(input: BrowserActionInput): NmGate {
+        val unattended = io.github.nanomuse.guard.SafetyLevels.unattended
+        val stop = { NmGate(blocked = BrowserActionResult.error(io.github.nanomuse.guard.SafetyLevels.NEEDS_PERMISSION)) }
+        if (unattended && (input.action == BrowserAction.EXECUTE_JS || input.action == BrowserAction.GET_COOKIES ||
+                input.action == BrowserAction.SET_COOKIES || input.action == BrowserAction.HAND_OVER)) return stop() // nanoMuse: retain the approval boundary for opaque actions
         if (input.action != BrowserAction.CLICK && input.action != BrowserAction.TYPE) return NmGate()
         val guard = io.github.nanomuse.guard.BrowserGuard
         val described = runCatching {
             evaluateJavascript(guard.describeJs(input.selector, input.coordinateX, input.coordinateY))
-        }.getOrNull() ?: return NmGate()
-        val target = io.github.nanomuse.guard.BrowserGuard.Target.parse(described) ?: return NmGate()
+        }.getOrNull() ?: return if (unattended) stop() else NmGate()
+        val target = io.github.nanomuse.guard.BrowserGuard.Target.parse(described) ?: return if (unattended) stop() else NmGate()
+        // nanoMuse: a known DOM target can be an icon with no visible label.
+        if (unattended && (!target.found || (!io.github.nanomuse.guard.SafetyLevels.autoApprovesLocal &&
+                input.action == BrowserAction.CLICK && target.text.isBlank() && target.aria.isBlank()))) return stop()
         val verdict = if (input.action == BrowserAction.TYPE) guard.judgeType(target) else guard.judgeClick(target)
         return when (verdict) {
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Proceed -> NmGate()
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Refuse ->
-                NmGate(blocked = BrowserActionResult.error(verdict.text).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
+                if (unattended) stop() else NmGate(blocked = BrowserActionResult.error(verdict.text).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Ask -> {
                 val outcome = io.github.nanomuse.guard.RiskGate.check(
                     sessionId = sessionIdProvider() ?: "",

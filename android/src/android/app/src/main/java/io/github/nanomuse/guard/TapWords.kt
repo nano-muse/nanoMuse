@@ -81,4 +81,17 @@ object TapWords {
     } + (where?.let { " on $it" } ?: "")
 
     fun looksSecret(text: String): Boolean = secretField.containsMatchIn(text)
+
+    /** App approval controls and system permission surfaces require direct user input. */
+    internal fun isProtectedInputSurface(packageName: String?, hostPackage: String): Boolean =
+        packageName == null || packageName == hostPackage || packageName == "android" ||
+            packageName == "com.android.settings" || packageName == "com.android.systemui" ||
+            packageName.endsWith(".permissioncontroller") || packageName.endsWith(".packageinstaller")
+
+    internal fun blocksTap(level: SafetyLevel, packageName: String?, hostPackage: String, onScreen: String?): Boolean =
+        when (level) {
+            SafetyLevel.UNATTENDED -> isProtectedInputSurface(packageName, hostPackage)
+            SafetyLevel.LEGACY_UNATTENDED -> onScreen.isNullOrBlank()
+            else -> false
+        }
 }

@@ -59,9 +59,12 @@ object Grants {
      * and confirmed with the screen lock, and only for exactly X.
      */
     @Synchronized
-    fun allows(riskClass: RiskClass, target: String?, sessionId: String?): Boolean {
+    fun allows(riskClass: RiskClass, target: String?, sessionId: String?, allowWildcard: Boolean = true): Boolean {
         if (riskClass != RiskClass.MONEY && sessionId != null &&
-            session.any { it.sessionId == sessionId && it.riskClass == riskClass && (it.target == null || it.target == target) }
+            session.any {
+                it.sessionId == sessionId && it.riskClass == riskClass &&
+                    ((allowWildcard && it.target == null) || (it.target != null && it.target == target))
+            }
         ) return true
         if (target == null) return false
         return _always.value.any { it.riskClass == riskClass && it.target == target }

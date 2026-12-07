@@ -1480,4 +1480,16 @@
     <string name="nm_announcements_unavailable">Не удалось обновить объявления. Повторите попытку позже.</string>
     <string name="nm_announcements_empty">Нет текущих объявлений.</string>
     <string name="nm_announcements_close">Закрыть</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">Уровень безопасности</string>
+    <string name="nm_safety_cautious">Осторожный</string>
+    <string name="nm_safety_balanced">Сбалансированный</string>
+    <string name="nm_safety_unattended">Без участия пользователя</string>
+    <string name="nm_safety_cautious_detail">Подтверждать чувствительные действия и установку программ.</string>
+    <string name="nm_safety_balanced_detail">Применять обычные правила и сохранённые разрешения.</string>
+    <string name="nm_safety_unattended_detail">Локальные действия выполняются без подтверждения, даже в первый раз. Для системных разрешений и защищённых действий нужно отдельное согласие.</string>
+    <string name="nm_safety_unattended_upgrade">Старый режим по-прежнему действует. Выберите «Без участия пользователя», чтобы выполнять новые локальные действия без подтверждения.</string>
+    <string name="nm_risk_decline_reason">Причина отказа (необязательно)</string>
+    <string name="nm_risk_previous_decline">Предыдущая причина: %1$s</string>
 </resources>

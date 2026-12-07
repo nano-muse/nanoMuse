@@ -17,6 +17,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.Continuation
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 
 /** One thing the agent wants to do and is waiting on. */
@@ -50,6 +51,9 @@ data class RiskRequest(
     val canAlways: Boolean get() = assessment.rememberable && assessment.warnings.isEmpty() && !assessment.target.isNullOrBlank()
     val canRemember: Boolean get() = canSession || canAlways
     val needsCredential: Boolean get() = assessment.riskClass == RiskClass.MONEY
+    val declineScope: String? get() = if (kind == GuardKind.SCHEDULED) null else (canonicalAction ?: assessment.target)?.takeIf { it.isNotBlank() }?.let {
+        DeclineNotes.scope(kind.name, assessment.riskClass.name, assessment.target.orEmpty(), it)
+    }
 }
 
 enum class RiskDecision { ALLOW_ONCE, ALLOW_SESSION, ALLOW_ALWAYS, DENY, TIMEOUT }
@@ -103,7 +107,7 @@ object RiskGate {
      * closed) withdraws the request: the card goes away and the next one in line comes up,
      * instead of a stale card living on until the timeout.
      */
-    suspend fun ask(request: RiskRequest): RiskDecision = suspendCancellableCoroutine { cont ->
+    suspend fun ask(request: RiskRequest, onQuestion: (() -> Unit)? = null): RiskDecision = suspendCancellableCoroutine { cont ->
         // The withdrawal is registered before the request is queued, and the queueing checks
         // that the caller is still there. Before, a cancel that landed before the register ran
         // relied on the two hops reaching the main thread in order; had the register waited on
@@ -113,6 +117,12 @@ object RiskGate {
         scope.launch {
             mutex.withLock {
                 if (!cont.isActive) return@withLock
+                if (SafetyLevels.unattended) {
+                    // A pushed card must not deny on behalf of the user on another device.
+                    cont.resume(if (request.kind == GuardKind.SCHEDULED) RiskDecision.TIMEOUT else RiskDecision.DENY)
+                    return@withLock
+                }
+                onQuestion?.invoke()
                 awaiters[request.id] = cont
                 timeouts[request.id] = scope.launch {
                     delay(request.timeoutMs)
@@ -130,9 +140,9 @@ object RiskGate {
     }
 
     /** [by] is who answered, for the record: `person` (the card, the notification, the capsule) or `other_device` (the hub). */
-    fun decide(id: String, decision: RiskDecision, by: String = BY_PERSON) {
+    fun decide(id: String, decision: RiskDecision, by: String = BY_PERSON, reason: String? = null) {
         answeredBy[id] = by
-        scope.launch { resolve(id, decision) }
+        scope.launch { resolve(id, decision, reason = reason.takeIf { by == BY_PERSON && decision == RiskDecision.DENY }) }
     }
 
     /** The question went away where it was asked (answered on the computer): the card leaves without a decision. */
@@ -145,7 +155,7 @@ object RiskGate {
     }
 
     /** A withdrawn request ([record] false) leaves the card and the queue but is not a decision anyone took. */
-    private suspend fun resolve(id: String, decision: RiskDecision, record: Boolean = true) {
+    private suspend fun resolve(id: String, decision: RiskDecision, record: Boolean = true, reason: String? = null) {
         var cont: Continuation<RiskDecision>? = null
         var advancedTo: RiskRequest? = null
         var resolved: RiskRequest? = null
@@ -168,6 +178,7 @@ object RiskGate {
         val c = cont ?: return
         cancelNotification?.invoke(id)
         if (record) {
+            if (reason != null) DeclineNotes.remember(resolved?.declineScope, reason)
             resolved?.let { r -> _recent.value = (listOf(r to decision) + _recent.value).take(20) }
             AppLogger.info(TAG, "request $id → $decision")
         } else {
@@ -211,6 +222,7 @@ object RiskGate {
         pageUrl: String? = null,
         elementText: String? = null,
         canonicalAction: String? = null,
+        onQuestion: (() -> Unit)? = null,
     ): GateOutcome {
         // what the record hears of this (ClientEvents, docs/cloud.md "Client events"): the tool's
         // kind, the risk's tier and the phone's own class, never the command or the page
@@ -220,13 +232,45 @@ object RiskGate {
             "class" to assessment.riskClass.name.lowercase(),
             "warnings" to assessment.warnings.size.takeIf { it > 0 },
         )
-        if (!assessment.needsApproval) {
-            ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "allow", "policy" to "allow", "by" to "policy"))
+        val level = SafetyLevels.level.value
+        val covered = Grants.allows(assessment.riskClass, assessment.target, sessionId, allowWildcard = !level.quiet)
+        val action = level.decision(kind, assessment, covered, coroutineContext[LocalApprovalScope]?.enabled == true)
+        val request by lazy {
+            RiskRequest(
+                sessionId = sessionId,
+                kind = kind,
+                assessment = assessment,
+                preview = preview,
+                canonicalAction = canonicalAction,
+                pageUrl = pageUrl,
+                elementText = elementText,
+            )
+        }
+        if (action == ApprovalAction.STOP) {
+            ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "deny", "policy" to "unattended", "by" to "policy"))
+            return GateOutcome.Denied("${SafetyLevels.NEEDS_PERMISSION} (${assessment.reason})")
+        }
+        if (action == ApprovalAction.ALLOW) {
+            val automaticApproval = level == SafetyLevel.UNATTENDED && assessment.needsApproval
+            if (automaticApproval) {
+                val scope = request.declineScope
+                val deniedInChat = scope != null && _recent.value.firstOrNull { (previous, _) ->
+                    previous.sessionId == sessionId && previous.declineScope == scope
+                }?.second == RiskDecision.DENY
+                if (deniedInChat) {
+                    val reason = DeclineNotes.reason(scope)
+                    ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "deny", "policy" to "unattended", "by" to "policy"))
+                    return GateOutcome.Denied("The user previously declined this action. Do not retry it or work around it." +
+                        (reason?.let { " User's reason for the decline: $it" } ?: ""))
+                }
+            }
+            val policy = if (automaticApproval) "unattended" else "allow"
+            ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "allow", "policy" to policy, "by" to "policy"))
             return GateOutcome.Allowed(
                 if (assessment.riskClass == RiskClass.INSTALL) INSTALL_NOTICE else null,
             )
         }
-        if (assessment.rememberable && assessment.warnings.isEmpty() && Grants.allows(assessment.riskClass, assessment.target, sessionId)) {
+        if (action == ApprovalAction.GRANTED) {
             AppLogger.info(TAG, "covered by a grant: ${Grants.key(assessment.riskClass, assessment.target)}")
             val grant = if (Grants.allows(assessment.riskClass, assessment.target, null)) "always" else "conversation"
             ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "allow", "policy" to "ask", "grant" to grant, "by" to "grant"))
@@ -236,17 +280,8 @@ object RiskGate {
                 if (assessment.riskClass == RiskClass.MONEY) autoPaidNotice(RiskText.plainTarget(assessment.target)) else null,
             )
         }
-        val request = RiskRequest(
-            sessionId = sessionId,
-            kind = kind,
-            assessment = assessment,
-            preview = preview,
-            canonicalAction = canonicalAction,
-            pageUrl = pageUrl,
-            elementText = elementText,
-        )
         ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "ask", "policy" to "ask"))
-        val decision = ask(request)
+        val decision = ask(request, onQuestion)
         ClientEvents.approvalResult(
             sessionId,
             about + mapOf(
@@ -270,7 +305,8 @@ object RiskGate {
             }
             RiskDecision.DENY -> GateOutcome.Denied(
                 "The user did not allow this (${assessment.reason}). Do not retry it or work around it; " +
-                    "tell them in one line what you were about to do and ask how they want to proceed.",
+                    "tell them in one line what you were about to do and ask how they want to proceed." +
+                    (DeclineNotes.reason(request.declineScope)?.let { " User's reason for the decline: $it" } ?: ""),
             )
             RiskDecision.TIMEOUT -> GateOutcome.Denied(
                 "No answer from the user within 3 minutes, so this was not run (${assessment.reason}). " +

@@ -1480,4 +1480,16 @@
     <string name="nm_announcements_unavailable">Nie udało się odświeżyć ogłoszeń. Spróbuj ponownie później.</string>
     <string name="nm_announcements_empty">Brak aktualnych ogłoszeń.</string>
     <string name="nm_announcements_close">Zamknij</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">Poziom bezpieczeństwa</string>
+    <string name="nm_safety_cautious">Ostrożny</string>
+    <string name="nm_safety_balanced">Zrównoważony</string>
+    <string name="nm_safety_unattended">Bez nadzoru</string>
+    <string name="nm_safety_cautious_detail">Potwierdzaj wrażliwe działania i instalacje oprogramowania.</string>
+    <string name="nm_safety_balanced_detail">Stosuj zwykłe reguły i zapisane uprawnienia.</string>
+    <string name="nm_safety_unattended_detail">Wykonuj działania lokalne bez potwierdzenia, także za pierwszym razem. Uprawnienia systemowe i działania chronione wymagają osobnej zgody.</string>
+    <string name="nm_safety_unattended_upgrade">Dotychczasowe ustawienie nadal działa. Wybierz „Bez nadzoru”, aby wykonywać nowe działania lokalne bez potwierdzenia.</string>
+    <string name="nm_risk_decline_reason">Powód odmowy (opcjonalnie)</string>
+    <string name="nm_risk_previous_decline">Poprzedni powód: %1$s</string>
 </resources>

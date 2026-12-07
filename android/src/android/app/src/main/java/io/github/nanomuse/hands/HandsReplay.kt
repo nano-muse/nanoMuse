@@ -22,8 +22,9 @@ internal object HandsReplay {
                      val start: HandsAction.Point? = null, val end: HandsAction.Point? = null, val detail: String = "")
     data class Record(val frames: List<Frame>, val partial: Boolean, val outcome: String?, val mode: String?)
 
-    /** True only when a shell segment executes `nanomuse-hands run`, not when text mentions it. */
+    /** A native Hands call or a shell segment that invokes `nanomuse-hands run`. */
     fun isRunCommand(tool: String, args: String): Boolean {
+        if (tool == HandsChatTool.NAME) return true
         if (tool != "shell_execute" || args.length > MAX_LINE || !args.contains("nanomuse-hands")) {
             return false
         }
@@ -39,9 +40,9 @@ internal object HandsReplay {
         }.getOrDefault(false)
     }
 
-    /** Decode the native CLI receipt before the chat truncates long shell output. Paths in it are never opened. */
+    /** Decode the Hands receipt before the chat truncates long output. Paths in it are never opened. */
     fun receiptId(tool: String, args: String, output: String?): String? {
-        if (tool != "shell_execute" || output == null || output.length !in 2..MAX_TRACE ||
+        if (output == null || output.length !in 2..MAX_TRACE ||
             !isRunCommand(tool, args)) return null
         return runCatching {
             val body = JSONObject(output.trimStart())

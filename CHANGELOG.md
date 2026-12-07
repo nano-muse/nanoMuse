@@ -4,6 +4,10 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Added Android safety levels and optional approval decline reasons for matching requests.
+- Set Unattended as the initial safety level on fresh Android installs and kept existing choices on upgrade.
+- Fixed Android chat tasks losing their Unattended approval scope when Hands sends a message. Stopped runs now identify the step that needs permission and report confirmed progress.
+
 - Added official announcements on Android, iOS and desktop, with dismissible cards and a settings list, published from the Cloud console without changing chat history.
 
 - Added LogBrew to the connector catalogue for desktop and phones, with OAuth sign-in, so the agent can read errors with their logs, traces and releases.

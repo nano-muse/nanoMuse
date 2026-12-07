@@ -681,7 +681,7 @@ fun ChatScreen(
         }
         if (hasPerm()) return@ensure true
         var result = com.openminis.app.offload.OffloadPermissionManager
-            .requestAndroidPermission(listOf(perm))
+            .requestAndroidPermission(listOf(perm), userInitiated = true) // nanoMuse: the user tapped the microphone.
         if (result == com.openminis.app.offload.OffloadPermissionManager
                 .AndroidPermissionResult.DENIED &&
             com.openminis.app.offload.OffloadPermissionManager.pollForPermissionGrant(hasPerm)
@@ -702,6 +702,7 @@ fun ChatScreen(
                     positiveLabel = context.getString(R.string.mic_permission_open_settings),
                     negativeLabel = context.getString(R.string.mic_permission_cancel),
                 ),
+                userInitiated = true, // nanoMuse: the user tapped the microphone.
                 check = hasPerm,
             )
         }

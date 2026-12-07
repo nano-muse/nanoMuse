@@ -284,10 +284,11 @@ object Hands {
             append("## Apps without an API — the ladder (nanoMuse)\n")
             append("Most everyday apps here (12306, 微信, 支付宝, 美团, 淘宝, 京东…) have no API. Climb in this order and say which rung you are on before you start: ")
             append("(1) a skill, a CLI or an MCP server; (2) the page fetched with the user's login or `browser_use`; (3) the phone's own screen, last. ")
-            append("A task is rarely all screen: find the number with a command, the button with the screen, and ask before it is pressed.\n")
+            append("A task is rarely all screen. Find the number with a command and the button with the screen. The app checks permission before acting.\n")
             if (on && r.canStart) {
                 val appArgument = if (r.backgroundScreen) "--app \"<app name or package>\"" else "[--app \"<app name>\"]"
-                append("The screen is available: `nanomuse-hands run --task \"<one clear task, with every detail the hands need>\" $appArgument` ")
+                append("Use `hands_run` when it is available. Give it one clear task and the app name or package for a background screen run. ")
+                append("The equivalent CLI is `nanomuse-hands run --task \"<one clear task>\" $appArgument` ")
                 append("(screen model: ${r.model?.label}). It looks at screenshots, never the accessibility tree, and taps, types and swipes. ")
                 if (r.backgroundScreen) {
                     append("A secure floating screen opens automatically with Stop, pause and phone handover; the originating chat shows safe live progress. ")
@@ -296,8 +297,9 @@ object Hands {
                     append("A capsule with Stop shows the user what it does. ")
                     append("It never types passwords, codes or card numbers: for a login or a code it hands the phone to the user and waits. ")
                 }
-                append("Taps that pay, send, post or delete go through the same approval card as the shell and the browser. ")
+                append("Hands uses the Safety level under Settings → Permissions. Background screen controls where Hands operates. ")
                 append("It returns JSON: `outcome` is done (with `answer`), stopped (the user tapped Stop — do not restart it), needs_user (`question` — relay it and wait), infeasible or failed (with `message`); `last_screen` is a picture you can show with `![screen](<last_screen>)`. ")
+                append("CLI exit 4 means the run stopped, could not finish, or needs the user. Read the JSON for the reason. Report verified changes and any outstanding or unverified steps. Count a send only when the app confirms it. Do not retry a stopped or unverified send. ")
                 append("Keep the complete JSON result: do not pipe nanomuse-hands run through head or tail. Save it to a file or parse named fields with jq, preserving ok, outcome, steps, last_screen and the answer, message or question. ")
                 append("Tell the user in one line that you are about to use the screen and which app, then run it; give one task per run, and never a payment as the task. `nanomuse-hands apps` lists the installed apps; `nanomuse-hands status` says what is set up.")
             } else if (on) {

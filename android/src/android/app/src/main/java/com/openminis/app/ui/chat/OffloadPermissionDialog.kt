@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +47,9 @@ import com.openminis.app.ui.components.MinisTextButton
 fun OffloadPermissionDialog() {
     val request by OffloadPermissionManager.pendingRequest.collectAsState()
     val req = request ?: return
+    // nanoMuse: remember only a reason entered by the person who denies the request.
+    val notes = io.github.nanomuse.guard.DeclineNotes
+    var reason by remember(req) { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = {
@@ -78,6 +85,16 @@ fun OffloadPermissionDialog() {
                     req.description,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                notes.reason(notes.scope("offload", req.toolName))?.let {
+                    Text(stringResource(R.string.nm_risk_previous_decline, it), style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it.take(notes.MAX_LENGTH) },
+                    label = { Text(stringResource(R.string.nm_risk_decline_reason)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
             }
         },
         confirmButton = {
@@ -103,7 +120,7 @@ fun OffloadPermissionDialog() {
                 }
                 // Deny in this session — refuse + remember.
                 MinisTextButton(
-                    onClick = { OffloadPermissionManager.respondToRequest(OffloadPermissionManager.Response.DENY_SESSION) },
+                    onClick = { OffloadPermissionManager.respondToRequest(OffloadPermissionManager.Response.DENY_SESSION, reason) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,

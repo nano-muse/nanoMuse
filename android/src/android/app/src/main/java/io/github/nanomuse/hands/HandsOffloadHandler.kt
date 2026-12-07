@@ -7,12 +7,17 @@ import com.openminis.app.sandbox.NativeOffloadRequest
 import com.openminis.app.sandbox.NativeOffloadResult
 import io.github.nanomuse.identity.NanoMuseIdentity
 import io.github.nanomuse.media.MediaOffloadHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.runInterruptible
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * `nanomuse-hands` — the phone's screen as a hand, from the sandbox shell:
@@ -34,7 +39,12 @@ class HandsOffloadHandler(private val context: Context) : NativeOffloadHandler {
             null, "help", "--help", "-h" -> NativeOffloadResult(0, HELP)
             "status" -> ok(status())
             "apps" -> ok(apps())
-            "run" -> run(args, request.sessionId)
+            "run" -> run(
+                task = args.get("task").orEmpty(),
+                appHint = args.get("app"),
+                maxSteps = args.get("max-steps")?.toIntOrNull(),
+                sessionId = request.sessionId,
+            )
             "stop" -> { Hands.stopCurrent("stopped from the shell"); ok(JSONObject().put("ok", true)) }
             else -> NativeOffloadResult(2, "nanomuse-hands: unknown subcommand '${args.positional.first()}'\n$HELP")
         }
@@ -68,9 +78,20 @@ class HandsOffloadHandler(private val context: Context) : NativeOffloadHandler {
             .put("apps", JSONArray().apply { list.forEach { put(JSONObject().put("name", it.label).put("package", it.packageName)) } })
     }
 
-    private fun run(args: MediaOffloadHandler.Args, sessionId: String?): NativeOffloadResult {
-        val task = args.get("task")?.trim().orEmpty()
-        if (task.isEmpty()) return NativeOffloadResult(2, "nanomuse-hands run: --task is required\n")
+    internal suspend fun runInChat(task: String, app: String?, maxSteps: Int?, sessionId: String): NativeOffloadResult {
+        val approvalContext = HandsChatTool.approvalContext(currentCoroutineContext())
+        return runInterruptible(Dispatchers.IO) { run(task, app, maxSteps, sessionId, approvalContext) }
+    }
+
+    private fun run(
+        task: String,
+        appHint: String?,
+        maxSteps: Int?,
+        sessionId: String?,
+        approvalContext: CoroutineContext = EmptyCoroutineContext,
+    ): NativeOffloadResult {
+        val goal = task.trim()
+        if (goal.isEmpty()) return NativeOffloadResult(2, "A screen task is required.\n")
         if (!Hands.enabled(context)) return refused("off", "Operating the screen is switched off in Settings → Hands.")
         // Keep the selected display fixed through validation, execution and cleanup.
         if (!Hands.claim()) return refused("busy", "The hands are already working on something; wait for it to finish or stop it.")
@@ -79,39 +100,32 @@ class HandsOffloadHandler(private val context: Context) : NativeOffloadHandler {
         val operator = HandsOperator(context)
         Hands.attachCurrent(operator, sessionId, runId)
         return try {
-            runClaimed(task, args, sessionId, operator, runId)
+            runClaimed(
+                operator,
+                HandsOperator.Options(
+                    runId = runId,
+                    task = goal,
+                    appHint = appHint?.trim()?.takeIf { it.isNotEmpty() },
+                    maxSteps = maxSteps?.coerceAtLeast(0) ?: HandsOperator.DEFAULT_MAX_STEPS,
+                    sessionId = sessionId,
+                    agentName = NanoMuseIdentity.name(context),
+                    language = Locale.getDefault().getDisplayLanguage(Locale.ENGLISH).ifBlank { "the user's language" },
+                    approvalContext = approvalContext,
+                ),
+            )
         } finally {
             Hands.releaseCurrent(operator)
             Hands.setActive(false)
         }
     }
 
-    private fun runClaimed(
-        task: String,
-        args: MediaOffloadHandler.Args,
-        sessionId: String?,
-        operator: HandsOperator,
-        runId: String,
-    ): NativeOffloadResult {
+    private fun runClaimed(operator: HandsOperator, opts: HandsOperator.Options): NativeOffloadResult {
         val r = Hands.readiness(context)
         if (!r.canStart) return refused("not_ready", r.missing().joinToString("; ") + ".")
-        val appHint = args.get("app")?.trim()?.takeIf { it.isNotEmpty() }
-        if (r.backgroundScreen && appHint == null) {
-            return NativeOffloadResult(2, "nanomuse-hands run: --app is required for a background screen task\n")
+        if (r.backgroundScreen && opts.appHint == null) {
+            return NativeOffloadResult(2, "An app name or package is required for a background screen task.\n")
         }
-        // No cap unless the caller asks for one: the run ends when the task is done, the person
-        // stops it, or the time limit is hit.
-        val maxSteps = args.get("max-steps")?.toIntOrNull()?.coerceAtLeast(0) ?: HandsOperator.DEFAULT_MAX_STEPS
-        val opts = HandsOperator.Options(
-            runId = runId,
-            task = task,
-            appHint = appHint,
-            maxSteps = maxSteps,
-            sessionId = sessionId,
-            agentName = NanoMuseIdentity.name(context),
-            language = Locale.getDefault().getDisplayLanguage(Locale.ENGLISH).ifBlank { "the user's language" },
-        )
-        AppLogger.info(TAG, "run: ${task.take(80)} app=${opts.appHint} maxSteps=$maxSteps")
+        AppLogger.info(TAG, "run: ${opts.task.take(80)} app=${opts.appHint} maxSteps=${opts.maxSteps}")
         val result = operator.run(opts)
         val body = JSONObject()
             .put("ok", result.outcome is HandsOperator.Outcome.Done)
@@ -125,7 +139,7 @@ class HandsOffloadHandler(private val context: Context) : NativeOffloadHandler {
         when (val o = result.outcome) {
             is HandsOperator.Outcome.Done -> body.put("answer", o.answer)
             is HandsOperator.Outcome.Infeasible -> body.put("message", o.message)
-                .put("tell_user", "Say plainly what could not be done and why; do not retry on your own.")
+                .put("tell_user", "Report the confirmed changes and which step stopped, using the reason above. Mark uncertain results as unverified. Do not retry or guess at settings.")
             is HandsOperator.Outcome.Stopped -> body.put("message", o.message)
                 .put("tell_user", "The user stopped it. Say so in one line and do not start it again.")
             is HandsOperator.Outcome.NeedsUser -> body.put("question", o.question)
@@ -164,9 +178,10 @@ Usage:
 
 With Background screen selected, --app requires an exact package name or a unique installed app label from
 nanomuse-hands apps. Stay in one app, do not go Home, and end the run for user handover.
-The screen model sees screenshots only. It never types passwords or codes, and taps that
-pay, send, post or delete wait for the same approval card as the shell and the browser. Off by default:
-Settings → Hands. Exit codes: 0 done · 1 failed · 2 usage · 3 off or not ready · 4 stopped, infeasible or needs the user.
+The screen model uses screenshots and leaves passwords and codes to the user. The app checks
+the safety level before protected actions. Choose it in Settings → Permissions → Safety level.
+Turn Hands on in Settings → Hands (动手操作屏幕).
+Exit codes: 0 done · 1 failed · 2 usage · 3 off or not ready · 4 stopped, infeasible or needs the user.
 """
     }
 }

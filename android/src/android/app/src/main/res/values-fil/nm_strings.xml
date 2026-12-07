@@ -1472,4 +1472,16 @@
     <string name="nm_announcements_unavailable">Hindi ma-refresh ang mga anunsyo. Subukan ulit mamaya.</string>
     <string name="nm_announcements_empty">Walang kasalukuyang anunsyo.</string>
     <string name="nm_announcements_close">Isara</string>
+
+    <!-- Safety level -->
+    <string name="nm_safety_level">Antas ng seguridad</string>
+    <string name="nm_safety_cautious">Maingat</string>
+    <string name="nm_safety_balanced">Balanse</string>
+    <string name="nm_safety_unattended">Walang bantay</string>
+    <string name="nm_safety_cautious_detail">Kumpirmahin ang sensitibong aksyon at pag-install ng software.</string>
+    <string name="nm_safety_balanced_detail">Gamitin ang karaniwang mga tuntunin at naka-save na pahintulot.</string>
+    <string name="nm_safety_unattended_detail">Gawin ang mga lokal na aksyon nang walang kumpirmasyon, kahit sa unang pagkakataon. Hiwalay ang pahintulot para sa system at mga protektadong aksyon.</string>
+    <string name="nm_safety_unattended_upgrade">Aktibo pa rin ang dati mong setting. Piliin ang Walang bantay para gumana rin ang mga bagong lokal na aksyon nang walang kumpirmasyon.</string>
+    <string name="nm_risk_decline_reason">Dahilan ng pagtanggi (opsyonal)</string>
+    <string name="nm_risk_previous_decline">Nakaraang dahilan: %1$s</string>
 </resources>
