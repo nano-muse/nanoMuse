@@ -5,9 +5,11 @@ import android.content.SharedPreferences
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import io.github.nanomuse.cloud.ClientEvents
+import io.github.nanomuse.hands.HandsChatTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -140,6 +142,19 @@ class RiskGateEventsTest {
             val recorded = events().map { it.getJSONObject("data") }
             assertEquals(listOf("allow", "deny"), recorded.map { it.getString("decision") })
             assertTrue(recorded.all { it.getString("policy") == "unattended" })
+            withContext(LocalApprovalScope(true)) {
+                val approvalContext = HandsChatTool.approvalContext(currentCoroutineContext())
+                withContext(approvalContext) {
+                    for (preview in listOf("Tap Send", "Enter to send")) {
+                        val result = RiskGate.check("local-first", GuardKind.SCREEN, assessment, preview,
+                            onQuestion = { error("Hands asked for first-use confirmation") })
+                        assertTrue(result is GateOutcome.Allowed)
+                    }
+                }
+            }
+            val shellHands = RiskGate.check("local-first", GuardKind.SCREEN, assessment, "Tap Send")
+            assertTrue(shellHands is GateOutcome.Denied)
+            assertNull(RiskGate.pending.value)
         } finally {
             SafetyLevels.select(SafetyLevel.BALANCED)
         }

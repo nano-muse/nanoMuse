@@ -1246,7 +1246,9 @@ class ChatViewModel(
                 providerRepository, context,
             ),
             memoryEnabled = _memoryEnabled.value,
-        ))
+        ) + if (io.github.nanomuse.hands.Hands.enabled(context)) { // nanoMuse: use the in-app screen tool for chat tasks.
+            listOf(io.github.nanomuse.hands.HandsChatTool.definition())
+        } else emptyList())
 
     /**
      * Per-session loop detector. Reset alongside [agentHistory] whenever the
@@ -9548,6 +9550,15 @@ class ChatViewModel(
             // bindMounts map and would surface another session's
             // /var/minis/{workspace,attachments,offloads,browser} files.
             ReadImageTool.NAME -> executeReadImageTool(argsJson)
+            io.github.nanomuse.hands.HandsChatTool.NAME -> { // nanoMuse: keep the native chat turn through screen approvals.
+                val session = activeSessionId
+                val progress = observeHandsProgress(session, toolId, toolBlocks, assistantId, currentText)
+                try {
+                    io.github.nanomuse.hands.HandsChatTool.execute(context, session, argsJson)
+                } finally {
+                    progress.cancel()
+                }
+            }
             "shell_execute" -> executeShellCommand(argsJson, toolId, toolBlocks, assistantId, currentText)
             "browser_use" -> executeBrowserUseTool(argsJson)
             "memory_write" -> executeMemoryWriteTool(argsJson)
@@ -9691,6 +9702,42 @@ class ChatViewModel(
             "bash /tmp/.minis-exec-\$\$.sh; rc=\$?; rm -f /tmp/.minis-exec-\$\$.sh; exit \$rc )"
     }
 
+    // nanoMuse: show background Hands progress for both native chat and existing shell calls.
+    private fun observeHandsProgress(
+        dispatchSessionId: String,
+        toolId: String,
+        toolBlocks: MutableList<AssistantBlock>,
+        assistantId: String,
+        currentText: String,
+    ): Job {
+        val preexistingOwner = io.github.nanomuse.hands.HandsRunProgress.state.value
+            ?.takeIf { it.active }
+            ?.owner
+        return viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var acceptedRunId: String? = null
+            io.github.nanomuse.hands.HandsRunProgress.state.collect { snapshot ->
+                if (snapshot == null || !snapshot.background ||
+                    snapshot.sessionId != dispatchSessionId ||
+                    snapshot.owner == preexistingOwner
+                ) {
+                    return@collect
+                }
+                if (acceptedRunId == null) {
+                    if (!snapshot.active) return@collect
+                    acceptedRunId = snapshot.runId
+                }
+                if (snapshot.runId != acceptedRunId) return@collect
+                val idx = toolBlocks.indexOfFirst { it.id == toolId }
+                if (idx >= 0) {
+                    toolBlocks[idx] = toolBlocks[idx].copy(
+                        handsProgress = io.github.nanomuse.hands.HandsRunProgress.describe(context, snapshot),
+                    )
+                    updateAssistantMessage(assistantId, currentText, true, toolBlocks)
+                }
+            }
+        }
+    }
+
     private suspend fun executeShellCommand(
         argsJson: String,
         toolId: String,
@@ -9708,6 +9755,19 @@ class ChatViewModel(
 
             if (command.isBlank()) {
                 return ToolExecutionResult("Error: 'command' is required", false, toolTitle = toolTitle)
+            }
+
+            // nanoMuse: old chat history may still name the shell route. Guide it before any input runs.
+            val isHandsRun = io.github.nanomuse.hands.HandsReplay.isRunCommand("shell_execute", argsJson)
+            if (isHandsRun && io.github.nanomuse.guard.SafetyLevels.autoApprovesLocal &&
+                kotlin.coroutines.coroutineContext[io.github.nanomuse.guard.LocalApprovalScope]?.enabled == true &&
+                io.github.nanomuse.hands.Hands.enabled(context)
+            ) {
+                return ToolExecutionResult(
+                    "The screen task has not started. Call hands_run directly with the same task and app. " +
+                        "This keeps the current chat's Unattended approval scope. There is no separate Hands switch.",
+                    false, toolTitle = toolTitle,
+                )
             }
 
             // nanoMuse: delete / send / pay stop for the user's yes; installs run with a notice.
@@ -9762,11 +9822,6 @@ class ChatViewModel(
             val dispatchSessionId = activeSessionId
             android.util.Log.w("ShellExecDiag",
                 "executeShell dispatch=$dispatchSessionId rawSessionId=$sessionId realSessionId=$realSessionId isDraft=$isDraft cmd=${command.take(120).replace('\n', ' ')}")
-            val isHandsRun = io.github.nanomuse.hands.HandsReplay.isRunCommand(
-                tool = "shell_execute",
-                args = argsJson,
-            )
-
             // [T-bash-on-demand] Detect busybox-ash-incompatible bash syntax and,
             // if found, transparently install + switch to bash. Install time is
             // NOT charged against the command timeout (OnDemandBash has its own
@@ -9801,35 +9856,7 @@ class ChatViewModel(
             }
 
             if (isHandsRun) {
-                val preexistingOwner = io.github.nanomuse.hands.HandsRunProgress.state.value
-                    ?.takeIf { it.active }
-                    ?.owner
-                handsProgressJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    var acceptedRunId: String? = null
-                    io.github.nanomuse.hands.HandsRunProgress.state.collect { snapshot ->
-                        if (snapshot == null || !snapshot.background ||
-                            snapshot.sessionId != dispatchSessionId ||
-                            snapshot.owner == preexistingOwner
-                        ) {
-                            return@collect
-                        }
-                        if (acceptedRunId == null) {
-                            if (!snapshot.active) return@collect
-                            acceptedRunId = snapshot.runId
-                        }
-                        if (snapshot.runId != acceptedRunId) return@collect
-                        val idx = toolBlocks.indexOfFirst { it.id == toolId }
-                        if (idx >= 0) {
-                            toolBlocks[idx] = toolBlocks[idx].copy(
-                                handsProgress = io.github.nanomuse.hands.HandsRunProgress.describe(
-                                    context,
-                                    snapshot,
-                                ),
-                            )
-                            updateAssistantMessage(assistantId, currentText, true, toolBlocks)
-                        }
-                    }
-                }
+                handsProgressJob = observeHandsProgress(dispatchSessionId, toolId, toolBlocks, assistantId, currentText) // nanoMuse
             }
 
             var result = ExecutionCoordinator.execute(

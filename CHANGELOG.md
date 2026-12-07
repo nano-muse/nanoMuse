@@ -7,6 +7,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added local safety levels and optional approval decline reasons for matching requests.
 - Fixed Unattended mode to run first-use actions for locally requested tasks without routine approval cards. Protected steps follow their own permission rules, and the agent can ask for missing information.
 - Set Unattended as the initial safety level on fresh Android installs and kept existing choices on upgrade.
+- Fixed Android Hands losing the local chat's approval scope at Send and Enter. Blocked runs now identify the actual setting and report confirmed progress.
 
 - Added official announcements on Android, iOS and desktop, with dismissible cards and a settings list, published from the Cloud console without changing chat history.
 

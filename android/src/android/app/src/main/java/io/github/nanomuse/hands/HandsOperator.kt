@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -78,6 +79,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         val sessionId: String? = null,
         val agentName: String = "nanoMuse",
         val language: String = "the user's language",
+        val approvalContext: CoroutineContext = EmptyCoroutineContext,
     )
 
     sealed class Outcome(val code: String) {
@@ -112,6 +114,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     private lateinit var display: BackgroundHandsDisplay
     private val inspection = HandsInspection()
     private val inFlightDecision = AtomicReference<Job?>(null)
+    private var approvalContext: CoroutineContext = EmptyCoroutineContext
     private var owner: HandsReplayAccess.Ticket? = null
     @Volatile private var progressToken: HandsRunProgress.Token? = null
     private val progressStep = AtomicInteger(0)
@@ -198,6 +201,12 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
 
     private fun checkRunning(requireBridge: Boolean = true) {
         if (stop.get()) throw RunStopped(stopReason.get() ?: "stopped")
+        approvalContext[Job]?.let { caller ->
+            if (!caller.isActive) throw RunStopped("The chat stopped this screen task.")
+            if (owner?.let { HandsReplayAccess.current(context, it) } != true ||
+                eventSession?.let(SessionAccess::isLocked) == true
+            ) throw RunStopped("The account or chat is locked or changed.")
+        }
         if (!Hands.enabled(context) || Hands.backgroundScreen(context) != background) {
             throw RunStopped("The screen operation setting changed.")
         }
@@ -217,6 +226,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     }
 
     fun run(opts: Options): Result {
+        approvalContext = opts.approvalContext
         memoryTicket = null
         memoryTask = opts.task
         memoryApp = null
@@ -237,7 +247,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         val where = Provenance.Hands(runId)
         val calling = where + (opts.sessionId?.let { Provenance.Session(it) } ?: EmptyCoroutineContext)
         eventSession = opts.sessionId
-        owner = if (background) HandsReplayAccess.ticket(context) else null
+        owner = if (background || approvalContext[Job] != null) HandsReplayAccess.ticket(context) else null
         val traceDir = traceDir(opts.sessionId, runId)
         var lastScreen: String? = null
         var steps = 0
@@ -851,7 +861,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         val short = shown.take(40)
         val assessment = RiskAssessment(cls, TapWords.reason(cls, short, appLabel), appLabel?.let { "app:$it" })
         val decidable = cls != RiskClass.MONEY
-        val outcome = runBlocking {
+        val outcome = runBlocking(approvalContext) {
             RiskGate.check(
                 sessionId ?: "hands",
                 GuardKind.SCREEN,
@@ -895,7 +905,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         val appLabel = HandsApps.labelOf(context, pkg)
         val where = appLabel ?: context.getString(com.openminis.app.R.string.nm_hands_this_phone)
         val assessment = RiskAssessment(RiskClass.OUTBOUND, "presses Enter in a message field, which sends it ($where)", appLabel?.let { "app:$it" })
-        val outcome = runBlocking {
+        val outcome = runBlocking(approvalContext) {
             RiskGate.check(
                 sessionId ?: "hands",
                 GuardKind.SCREEN,

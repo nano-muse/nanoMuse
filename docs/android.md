@@ -12,6 +12,10 @@ allow first-use actions. The agent can still ask for missing details. You can
 leave a reason when you decline a chat approval, saved on this phone for matching
 requests.
 
+Screen tasks started in your chat use its safety level when Hands reaches a
+button such as Send. Background screen selects where Hands operates. The task
+reports what completed and which step needs separate permission, if any.
+
 The model sees every skill enabled for the current conversation, including its name, up to 1024 Unicode characters of its description and its actual `SKILL.md` path. Full instructions stay on disk until needed. Importing or updating a skill preserves its complete source, including license, allowed tools and nested metadata. Quoted and multiline descriptions are parsed as text; nested fields cannot replace top-level names or descriptions. File viewing shows the actual source, and editing a skill keeps its existing directory ID. Names without ASCII letters also receive a stable directory ID.
 
 Fields already discarded by an older import need the original file or URL to restore them. Updating from that source keeps the existing skill's enablement and conversation overrides.

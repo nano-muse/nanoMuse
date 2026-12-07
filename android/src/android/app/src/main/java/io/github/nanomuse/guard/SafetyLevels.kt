@@ -86,5 +86,5 @@ object SafetyLevels {
         selected.value = value
     }
 
-    const val NEEDS_PERMISSION = "This step requires separate permission and cannot run in Unattended mode. Do not retry it or work around it. Explain the limit in the final reply."
+    const val NEEDS_PERMISSION = "This step stopped because it needs separate permission. Unattended (免打扰) is under Settings → Permissions → Safety level. Explain which step stopped and any confirmed progress. Do not retry or work around it."
 }
