@@ -1490,4 +1490,6 @@
     <string name="nm_hands_overlay_preview_sub">เริ่มแบบขยายแสดงหน้าจอเบื้องหลังแบบอ่านอย่างเดียว</string>
     <string name="nm_hands_overlay_chat_only_title">แสดงในแชทเท่านั้น</string>
     <string name="nm_hands_overlay_chat_only_sub">ไม่แสดงหน้าต่างลอยขณะทำงาน จะแสดงเฉพาะเมื่อต้องอนุมัติหรือให้ผู้ใช้รับช่วงต่อ</string>
+    <string name="nm_tts_final_only_title">อ่านเฉพาะคำตอบสุดท้าย</string>
+    <string name="nm_tts_final_only_sub">ข้ามการประกาศเครื่องมือและข้อความระหว่างขั้นตอนเมื่อเปิดอ่านคำตอบ</string>
 </resources>

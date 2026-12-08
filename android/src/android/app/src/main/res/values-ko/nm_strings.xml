@@ -1490,4 +1490,6 @@
     <string name="nm_hands_overlay_preview_sub">읽기 전용 백그라운드 화면 창을 펼친 상태로 시작합니다</string>
     <string name="nm_hands_overlay_chat_only_title">채팅에서만 표시</string>
     <string name="nm_hands_overlay_chat_only_sub">작업 중에는 플로팅 창을 숨기고 승인이나 인계 시에만 표시합니다</string>
+    <string name="nm_tts_final_only_title">최종 답변만 읽기</string>
+    <string name="nm_tts_final_only_sub">답변 읽기가 켜져 있을 때 도구 안내와 중간 설명을 건너뜁니다</string>
 </resources>

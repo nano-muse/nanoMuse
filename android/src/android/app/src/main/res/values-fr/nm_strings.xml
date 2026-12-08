@@ -1495,4 +1495,6 @@
     <string name="nm_hands_overlay_preview_sub">Démarre dépliée avec l\'écran d\'arrière-plan en lecture seule</string>
     <string name="nm_hands_overlay_chat_only_title">Chat uniquement</string>
     <string name="nm_hands_overlay_chat_only_sub">Aucune fenêtre flottante pendant le travail ; s\'affiche uniquement pour une validation ou une reprise</string>
+    <string name="nm_tts_final_only_title">Lire uniquement la réponse finale</string>
+    <string name="nm_tts_final_only_sub">Ignore les annonces d\'outils et les notes intermédiaires lors de la lecture</string>
 </resources>

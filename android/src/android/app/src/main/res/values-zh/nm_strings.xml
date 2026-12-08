@@ -1467,4 +1467,6 @@
     <string name="nm_hands_overlay_preview_sub">默认展开只读后台画面小窗</string>
     <string name="nm_hands_overlay_chat_only_title">仅聊天页显示</string>
     <string name="nm_hands_overlay_chat_only_sub">执行时不显示悬浮窗，仅在需要审批或人工接管时弹出</string>
+    <string name="nm_tts_final_only_title">仅朗读最终回复</string>
+    <string name="nm_tts_final_only_sub">开启朗读回复时，跳过工具播报与中间步骤说明</string>
 </resources>

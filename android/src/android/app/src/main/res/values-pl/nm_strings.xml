@@ -1502,4 +1502,6 @@
     <string name="nm_hands_overlay_preview_sub">Startuje rozwinięta z podglądem ekranu w tle tylko do odczytu</string>
     <string name="nm_hands_overlay_chat_only_title">Tylko w czacie</string>
     <string name="nm_hands_overlay_chat_only_sub">Bez pływającego okna w trakcie pracy; pojawia się tylko przy zgodzie lub przejęciu</string>
+    <string name="nm_tts_final_only_title">Czytaj tylko końcową odpowiedź</string>
+    <string name="nm_tts_final_only_sub">Pomija komunikaty narzędzi i notatki pośrednie podczas czytania odpowiedzi</string>
 </resources>

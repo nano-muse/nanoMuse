@@ -1460,4 +1460,6 @@
     <string name="nm_hands_overlay_preview_sub">預設展開唯讀背景畫面小窗</string>
     <string name="nm_hands_overlay_chat_only_title">僅聊天頁顯示</string>
     <string name="nm_hands_overlay_chat_only_sub">執行時不顯示懸浮視窗，僅在需要審批或人工接管時彈出</string>
+    <string name="nm_tts_final_only_title">僅朗讀最終回覆</string>
+    <string name="nm_tts_final_only_sub">開啟朗讀回覆時，略過工具播報與中間步驟說明</string>
 </resources>

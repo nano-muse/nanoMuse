@@ -1490,4 +1490,6 @@
     <string name="nm_hands_overlay_preview_sub">Bermula terbuka dengan tetingkap skrin latar belakang baca sahaja</string>
     <string name="nm_hands_overlay_chat_only_title">Sembang sahaja</string>
     <string name="nm_hands_overlay_chat_only_sub">Tiada tetingkap terapung semasa bekerja; muncul hanya untuk kelulusan atau serah tugas</string>
+    <string name="nm_tts_final_only_title">Baca jawapan akhir sahaja</string>
+    <string name="nm_tts_final_only_sub">Langkau pengumuman alat dan nota perantaraan apabila Baca balasan dihidupkan</string>
 </resources>

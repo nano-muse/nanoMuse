@@ -5783,14 +5783,18 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                 }
 
                 // Flush any remaining unspoken text (streaming TTS already spoke most sentences)
-                let remainingSpeak: String
-                if streamResult.spokenTextOffset < streamResult.assistantText.count {
-                    let startIdx = streamResult.assistantText.index(streamResult.assistantText.startIndex, offsetBy: streamResult.spokenTextOffset)
-                    remainingSpeak = String(streamResult.assistantText[startIdx...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if NanoMuseVoicePrefs.finalReplyOnly { // nanoMuse: speak only the final reply once the tool loop finishes
+                    nmSpeakFinalReply(streamResult.assistantText)
                 } else {
-                    remainingSpeak = ""
+                    let remainingSpeak: String
+                    if streamResult.spokenTextOffset < streamResult.assistantText.count {
+                        let startIdx = streamResult.assistantText.index(streamResult.assistantText.startIndex, offsetBy: streamResult.spokenTextOffset)
+                        remainingSpeak = String(streamResult.assistantText[startIdx...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    } else {
+                        remainingSpeak = ""
+                    }
+                    if !remainingSpeak.isEmpty { speakQueued(remainingSpeak) }
                 }
-                if !remainingSpeak.isEmpty { speakQueued(remainingSpeak) }
                 let interruptCount = await MainActor.run { messages[msgIdx].streamInterruptCount }
                 let uiBlockCount = await MainActor.run { msgIdx < messages.count ? messages[msgIdx].blocks.count : -1 }
                 logger.info("[BlocksLost] PERSIST final (no-tool) sid=\(sessionId?.prefix(8) ?? "nil") agentParts=\(assistantMessage.parts.count) uiBlocks=\(uiBlockCount)")
@@ -5855,7 +5859,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                 agentHistory[assistantAgentIdx].dbMessageId = raw.id
             }
             // Flush any remaining unspoken text (streaming TTS already spoke most sentences)
-            do {
+            if !NanoMuseVoicePrefs.finalReplyOnly { // nanoMuse: skip intermediate tool-turn text under finalReplyOnly
                 let remainingSpeak: String
                 if streamResult.spokenTextOffset < streamResult.assistantText.count {
                     let startIdx = streamResult.assistantText.index(streamResult.assistantText.startIndex, offsetBy: streamResult.spokenTextOffset)

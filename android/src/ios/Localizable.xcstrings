@@ -109365,6 +109365,64 @@
         }
       }
     },
+    "Read final reply only" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur endgültige Antwort vorlesen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read final reply only"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leer solo la respuesta final"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire uniquement la réponse finale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最終返信のみ読み上げ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최종 답변만 읽기"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Читать только итоговый ответ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅朗读最终回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅朗讀最終回覆"
+          }
+        }
+      }
+    },
     "Read replies" : {
       "comment" : "Voice TTS toggle (compact)",
       "localizations" : {
@@ -160655,6 +160713,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "您想問 nanoMuse 什麼？"
+          }
+        }
+      }
+    },
+    "When Read replies is on, Read final reply only skips tool announcements and in-between notes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn Antworten vorlesen aktiv ist, überspringt Nur endgültige Antwort vorlesen Tool-Ansagen und Zwischenhinweise."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When Read replies is on, Read final reply only skips tool announcements and in-between notes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando Leer respuestas está activo, Leer solo la respuesta final omite avisos de herramientas y notas intermedias."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lorsque Lire les réponses est activé, Lire uniquement la réponse finale ignore les annonces d'outils et les notes intermédiaires."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信の読み上げがオンのとき、最終返信のみ読み上げはツール案内と途中経過を省きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답변 읽어주기가 켜져 있을 때 최종 답변만 읽기는 도구 안내와 중간 설명을 건너뜁니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда включено «Читать ответы», параметр «Читать только итоговый ответ» пропускает озвучку инструментов и промежуточных шагов."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启朗读回复时，仅朗读最终回复会跳过工具播报和中间步骤说明。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟朗讀回覆時，僅朗讀最終回覆會略過工具播報與中間步驟說明。"
           }
         }
       }

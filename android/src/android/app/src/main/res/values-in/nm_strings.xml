@@ -1490,4 +1490,6 @@
     <string name="nm_hands_overlay_preview_sub">Mulai terbuka dengan jendela layar latar belakang baca-saja</string>
     <string name="nm_hands_overlay_chat_only_title">Hanya di chat</string>
     <string name="nm_hands_overlay_chat_only_sub">Tanpa jendela melayang saat bekerja; muncul hanya saat butuh persetujuan atau ambil alih</string>
+    <string name="nm_tts_final_only_title">Baca jawaban akhir saja</string>
+    <string name="nm_tts_final_only_sub">Lewati pengumuman alat dan catatan antara saat Baca balasan aktif</string>
 </resources>

@@ -1494,4 +1494,6 @@
     <string name="nm_hands_overlay_preview_sub">Startet ausgeklappt mit dem schreibgeschützten Hintergrundbildschirm</string>
     <string name="nm_hands_overlay_chat_only_title">Nur im Chat</string>
     <string name="nm_hands_overlay_chat_only_sub">Kein schwebendes Fenster während der Arbeit; erscheint nur bei Freigabe oder Übernahme</string>
+    <string name="nm_tts_final_only_title">Nur endgültige Antwort vorlesen</string>
+    <string name="nm_tts_final_only_sub">Überspringt Tool-Ansagen und Zwischenhinweise beim Vorlesen</string>
 </resources>

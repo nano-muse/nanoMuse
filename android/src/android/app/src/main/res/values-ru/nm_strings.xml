@@ -1502,4 +1502,6 @@
     <string name="nm_hands_overlay_preview_sub">Сразу открывает окно просмотра фонового экрана</string>
     <string name="nm_hands_overlay_chat_only_title">Только в чате</string>
     <string name="nm_hands_overlay_chat_only_sub">Без плавающего окна во время работы; появляется только для подтверждения или передачи управления</string>
+    <string name="nm_tts_final_only_title">Читать только итоговый ответ</string>
+    <string name="nm_tts_final_only_sub">Пропускать озвучку инструментов и промежуточных шагов</string>
 </resources>

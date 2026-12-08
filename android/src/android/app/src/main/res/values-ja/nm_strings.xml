@@ -1490,4 +1490,6 @@
     <string name="nm_hands_overlay_preview_sub">読み取り専用のバックグラウンド画面を最初から表示します</string>
     <string name="nm_hands_overlay_chat_only_title">チャットのみ</string>
     <string name="nm_hands_overlay_chat_only_sub">実行中はフローティング表示せず、承認や引き継ぎ時のみ表示します</string>
+    <string name="nm_tts_final_only_title">最終返信のみ読み上げ</string>
+    <string name="nm_tts_final_only_sub">返信の読み上げがオンのとき、ツール案内や途中経過を省きます</string>
 </resources>

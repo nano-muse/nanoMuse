@@ -352,6 +352,7 @@ final class NanoMuseKeyboardWatcher: ObservableObject {
 
 struct NanoMuseHomeView: View {
     @ObservedObject private var outreach = NanoMuseChatOutreach.shared
+    @ObservedObject private var voiceOutput = VoiceOutputState.shared
     @ObservedObject private var deadlineAlerts = NanoMuseDeadlineNotifications.shared
     @ObservedObject private var deadlineLocks = SessionLockStore.shared
     @StateObject private var main = NanoMuseMainChat()
@@ -836,6 +837,25 @@ struct NanoMuseHomeView: View {
                 Button { chatAction(.model) } label: { Label(AppLocalized("Model"), systemImage: "cpu") }
             }
             Button { chatAction(.thinking) } label: { Label(AppLocalized("Thinking Intensity"), systemImage: "lightbulb") }
+            Toggle(
+                isOn: Binding(
+                    get: { voiceOutput.isEnabled && !voiceOutput.isMuted },
+                    set: { on in
+                        VoiceOutputState.shared.isEnabled = on
+                        VoiceOutputPreferences.isEnabled = on
+                        if on {
+                            VoiceOutputState.shared.isMuted = false
+                        } else {
+                            VoiceOutputPlayer.shared.stopAll()
+                        }
+                    }
+                )
+            ) {
+                Label(
+                    AppLocalized("Read replies"),
+                    systemImage: (voiceOutput.isEnabled && !voiceOutput.isMuted) ? "speaker.wave.2" : "speaker.slash"
+                )
+            }
             Button(role: .destructive) { chatAction(.clearChat) } label: { Label(AppLocalized("Clear Chat"), systemImage: "trash") }
             Divider()
             Button { chatAction(.terminal) } label: { Label(AppLocalized("Open Terminal"), systemImage: "terminal") }

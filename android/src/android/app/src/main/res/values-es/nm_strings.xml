@@ -1494,4 +1494,6 @@
     <string name="nm_hands_overlay_preview_sub">Inicia expandida con la pantalla de solo lectura en segundo plano</string>
     <string name="nm_hands_overlay_chat_only_title">Solo en el chat</string>
     <string name="nm_hands_overlay_chat_only_sub">Sin ventana flotante al trabajar; aparece solo para aprobar o tomar el control</string>
+    <string name="nm_tts_final_only_title">Leer solo la respuesta final</string>
+    <string name="nm_tts_final_only_sub">Omite avisos de herramientas y notas intermedias al leer respuestas</string>
 </resources>

@@ -1498,4 +1498,6 @@
     <string name="nm_hands_overlay_preview_sub">Pornește extinsă cu ecranul din fundal doar în citire</string>
     <string name="nm_hands_overlay_chat_only_title">Doar în chat</string>
     <string name="nm_hands_overlay_chat_only_sub">Fără fereastră plutitoare în timpul lucrului; apare doar pentru aprobare sau preluare</string>
+    <string name="nm_tts_final_only_title">Citește doar răspunsul final</string>
+    <string name="nm_tts_final_only_sub">Omite anunțurile de instrumente și notele intermediare la citirea răspunsurilor</string>
 </resources>

@@ -1494,4 +1494,6 @@
     <string name="nm_hands_overlay_preview_sub">Nagsisimulang nakabukas na may read-only na background screen</string>
     <string name="nm_hands_overlay_chat_only_title">Sa chat lang</string>
     <string name="nm_hands_overlay_chat_only_sub">Walang lumulutang na window habang gumagawa; lalabas lang para sa pag-apruba o pag-takeover</string>
+    <string name="nm_tts_final_only_title">Basahin lang ang huling sagot</string>
+    <string name="nm_tts_final_only_sub">Laktawan ang anunsyo ng tool at mga paalala sa gitna habang nakabukas ang pagbasa</string>
 </resources>

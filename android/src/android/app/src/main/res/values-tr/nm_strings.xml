@@ -1494,4 +1494,6 @@
     <string name="nm_hands_overlay_preview_sub">Salt okunur arka plan ekran penceresiyle açık başlar</string>
     <string name="nm_hands_overlay_chat_only_title">Yalnızca sohbet</string>
     <string name="nm_hands_overlay_chat_only_sub">Çalışırken yüzen pencere yok; yalnızca onay veya devralma gerektiğinde açılır</string>
+    <string name="nm_tts_final_only_title">Yalnızca son yanıtı oku</string>
+    <string name="nm_tts_final_only_sub">Yanıtları oku açıkken araç duyurularını ve ara notları atla</string>
 </resources>
