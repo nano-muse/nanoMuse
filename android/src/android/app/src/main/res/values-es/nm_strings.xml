@@ -1230,7 +1230,7 @@
     <string name="nm_backup_run_started">Copia iniciada desde la shell.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">El modelo está ocupado, %1$d s hasta ahora</string>
+    <string name="nm_wait_busy">Esperando al modelo, %1$d s hasta ahora</string>
     <string name="nm_wait_queued">%1$d por delante de ti, %2$d s hasta ahora</string>
     <string name="nm_wait_next">Eres el siguiente, %1$d s hasta ahora</string>
     <string name="nm_fb_up">Buena respuesta</string>

@@ -213,7 +213,7 @@ The switch is documented in [Alibaba Cloud's thinking guide](https://help.aliyun
 A timeout still does not identify whether the delay was in the network or at the provider.
 
 While a turn has no first token yet, a small line sits under the typing dots (`NmWaitLine`):
-nothing for ten seconds, then *The model is busy, 15 s so far* with *Cancel*; and when
+nothing for ten seconds, then *Waiting for the model, 15 s so far* with *Cancel*; and when
 nanoMuse Cloud has said the request is waiting for one of its provider slots (relay 0.31
 sends a chunk with no `choices` and a `nanomuse: {phase, ahead}` field every five seconds,
 [cloud.md](cloud.md#protocol)), *3 ahead of you* or *You are next* instead, as soon as that

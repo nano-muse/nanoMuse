@@ -1209,7 +1209,7 @@
     <string name="nm_backup_run_started">Backup started from the shell.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">The model is busy, %1$d s so far</string>
+    <string name="nm_wait_busy">Waiting for the model, %1$d s so far</string>
     <string name="nm_wait_queued">%1$d ahead of you, %2$d s so far</string>
     <string name="nm_wait_next">You are next, %1$d s so far</string>
     <!-- The lightest feedback (relay 0.31): two thumbs under a reply, one question after a Stop; codes travel, never the words -->

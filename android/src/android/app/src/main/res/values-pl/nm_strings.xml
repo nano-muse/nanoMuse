@@ -1238,7 +1238,7 @@
     <string name="nm_backup_run_started">Kopia zapasowa uruchomiona z powłoki.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Model jest zajęty, na razie %1$d s</string>
+    <string name="nm_wait_busy">Oczekiwanie na model, na razie %1$d s</string>
     <string name="nm_wait_queued">Przed Tobą: %1$d, na razie %2$d s</string>
     <string name="nm_wait_next">Jesteś następny, na razie %1$d s</string>
     <string name="nm_fb_up">Dobra odpowiedź</string>

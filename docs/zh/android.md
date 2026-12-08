@@ -82,7 +82,7 @@ Shell 进度更新若把较长内容改为较短文字，会保留未被覆盖�
 
 默认思考规则下，Qwen3.8-Max 摘要请求会显式发送 `enable_thinking: false`。如果省略该字段，即使 App 已请求关闭思考，服务商仍会采用自身默认值。详见[阿里云思考模式文档](https://help.aliyun.com/zh/model-studio/deep-thinking)。单凭超时无法判断延迟发生在网络还是服务商。
 
-尚未收到首个 token（模型处理文字的计量单位）时，输入状态圆点下方由 `NmWaitLine` 显示等待信息。前十秒不显示，随后显示如「模型接口比较忙，已等待 15 秒」和「取消」。如果 Cloud 告知请求正在排队，则立即改为「前面还有 3 个」或「下一个就到你」。中继 0.31 每 5 秒发送不含 `choices`、带 `nanomuse: {phase, ahead}` 的数据块，协议见 [cloud.md](cloud.md#protocol)，由 `NmStreamStatus` 及 `OpenAIProvider` 的标记行处理。多工具步骤中，每一步独立计时。
+尚未收到首个 token（模型处理文字的计量单位）时，输入状态圆点下方由 `NmWaitLine` 显示等待信息。前十秒不显示，随后显示如「正在等待模型回复，已等待 15 秒」和「取消」。如果 Cloud 告知请求正在排队，则立即改为「前面还有 3 个」或「下一个就到你」。中继 0.31 每 5 秒发送不含 `choices`、带 `nanomuse: {phase, ahead}` 的数据块，协议见 [cloud.md](cloud.md#protocol)，由 `NmStreamStatus` 及 `OpenAIProvider` 的标记行处理。多工具步骤中，每一步独立计时。
 
 | | |
 | --- | --- |

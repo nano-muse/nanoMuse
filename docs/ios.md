@@ -141,8 +141,8 @@ Ours, in `NanoMuse/`:
   finished messages unless asked for; the typing line reads *〈name〉 is on it*, not *is thinking*.
   Both are one-line edits in upstream's `AssistantBlockView` / `ContentView`, marked `// nanoMuse:`.
 - **The wait under the dots (1.0.8; `NanoMuseStreamStatus.swift`).** While a step has no first
-  token, `NanoMuseWaitLine` under the typing line says nothing for ten seconds, then *The model is
-  busy, 15 s so far* with *Cancel* (the chat's stop); when nanoMuse Cloud has said the request is
+  token, `NanoMuseWaitLine` under the typing line says nothing for ten seconds, then *Waiting for
+  the model, 15 s so far* with *Cancel* (the chat's stop); when nanoMuse Cloud has said the request is
   waiting for one of its provider slots (relay 0.31's `nanomuse: {phase, ahead}` chunks,
   [cloud.md](cloud.md#protocol)), *3 ahead of you* or *You are next* instead. One marked line in
   each OpenAI provider's SSE loop hands the field over; one in `ChatMessageViews` draws the line.

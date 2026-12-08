@@ -1234,7 +1234,7 @@
     <string name="nm_backup_run_started">Backup pornit din shell.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Modelul este ocupat, %1$d s până acum</string>
+    <string name="nm_wait_busy">Se așteaptă modelul, %1$d s până acum</string>
     <string name="nm_wait_queued">%1$d înaintea ta, %2$d s până acum</string>
     <string name="nm_wait_next">Urmezi tu, %1$d s până acum</string>
     <string name="nm_fb_up">Răspuns bun</string>

@@ -26,7 +26,7 @@ private const val QUIET_S = 10
 
 /**
  * A small line under the typing dots while a step of the turn has no first token yet. Nothing
- * for the first ten seconds; then "The model is busy, 15 s so far" with a Cancel; and, when
+ * for the first ten seconds; then "Waiting for the model, 15 s so far" with a Cancel; and, when
  * nanoMuse Cloud has said the request is queued ([NmStreamStatus]), "3 ahead of you" or "You
  * are next" instead, as soon as that is known. The clock starts when the dots appear, so each
  * step of a tool-using turn counts its own wait; a status that arrived before this step's

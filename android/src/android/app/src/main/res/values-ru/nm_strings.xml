@@ -1238,7 +1238,7 @@
     <string name="nm_backup_run_started">Резервное копирование запущено из оболочки.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Модель занята, прошло %1$d с</string>
+    <string name="nm_wait_busy">Ожидание ответа модели, прошло %1$d с</string>
     <string name="nm_wait_queued">Перед вами %1$d, прошло %2$d с</string>
     <string name="nm_wait_next">Вы следующий, прошло %1$d с</string>
     <string name="nm_fb_up">Хороший ответ</string>

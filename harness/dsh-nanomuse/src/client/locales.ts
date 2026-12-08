@@ -1670,7 +1670,7 @@ export const en = {
   huSee: 'See the ways',
   huDismiss: 'Dismiss',
   // The line above the composer while the turn has no first token yet (0.31).
-  wlBusy: 'The model is busy, {seconds} s so far',
+  wlBusy: 'Waiting for the model, {seconds} s so far',
   wlCancel: 'Cancel',
   // The thumbs beside a reply and the question after a Stop (0.31); the answers go to the record as one word each.
   fbUp: 'Good reply',
@@ -3373,7 +3373,7 @@ export const zh: typeof en = {
   huText: '快用完了：还剩 ¥{left}，共 ¥{grant}。邀请朋友（你们各 +¥{bonus}）或换成自己的 key，登录不受影响。',
   huSee: '看看办法',
   huDismiss: '关闭',
-  wlBusy: '模型接口比较忙，已等待 {seconds} 秒',
+  wlBusy: '正在等待模型回复，已等待 {seconds} 秒',
   wlCancel: '取消',
   fbUp: '回答得好',
   fbDown: '回答得不好',

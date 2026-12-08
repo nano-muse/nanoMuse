@@ -140770,66 +140770,6 @@
         }
       }
     },
-    "The model is busy, %lld s so far" : {
-      "comment" : "nanoMuse: the line under the typing dots while the model has not said anything yet",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Modell ist ausgelastet, bisher %lld s"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The model is busy, %lld s so far"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El modelo está ocupado, %lld s hasta ahora"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le modèle est occupé, %lld s pour l’instant"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モデルが混み合っています。%lld 秒経過"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "모델이 혼잡합니다. %lld초 경과"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Модель занята, прошло %lld с"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模型接口比较忙，已等待 %lld 秒"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模型介面比較忙，已等待 %lld 秒"
-          }
-        }
-      }
-    },
     "The model provider is busy right now. Try again in %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -159482,6 +159422,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待其他任務完成..."
+          }
+        }
+      }
+    },
+    "Waiting for the model, %lld s so far" : {
+      "comment" : "nanoMuse: the line under the typing dots while the model has not said anything yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warte auf das Modell, bisher %lld s"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the model, %lld s so far"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando al modelo, %lld s hasta ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente du modèle, %lld s pour l’instant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルの応答を待っています。%lld 秒経過"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 응답을 기다리는 중입니다. %lld초 경과"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ожидание ответа модели, прошло %lld с"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待模型回复，已等待 %lld 秒"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待模型回覆，已等待 %lld 秒"
           }
         }
       }

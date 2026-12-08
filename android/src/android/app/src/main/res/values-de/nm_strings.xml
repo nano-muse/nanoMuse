@@ -1230,7 +1230,7 @@
     <string name="nm_backup_run_started">Backup aus der Shell gestartet.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Das Modell ist ausgelastet, bisher %1$d s</string>
+    <string name="nm_wait_busy">Warte auf das Modell, bisher %1$d s</string>
     <string name="nm_wait_queued">%1$d vor dir, bisher %2$d s</string>
     <string name="nm_wait_next">Du bist als Nächstes dran, bisher %1$d s</string>
     <string name="nm_fb_up">Gute Antwort</string>

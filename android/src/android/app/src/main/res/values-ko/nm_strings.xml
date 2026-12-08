@@ -1226,7 +1226,7 @@
     <string name="nm_backup_run_started">셸에서 백업을 시작했습니다.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">모델이 혼잡합니다. %1$d초 경과</string>
+    <string name="nm_wait_busy">모델 응답을 기다리는 중입니다. %1$d초 경과</string>
     <string name="nm_wait_queued">앞에 %1$d건, %2$d초 경과</string>
     <string name="nm_wait_next">다음은 내 차례입니다. %1$d초 경과</string>
     <string name="nm_fb_up">좋은 답변</string>

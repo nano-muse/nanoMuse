@@ -1196,7 +1196,7 @@
     <string name="nm_backup_run_started">從命令列發起的備份已開始。</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">模型介面比較忙，已等待 %1$d 秒</string>
+    <string name="nm_wait_busy">正在等待模型回覆，已等待 %1$d 秒</string>
     <string name="nm_wait_queued">前面還有 %1$d 個，已等待 %2$d 秒</string>
     <string name="nm_wait_next">下一個就到你，已等待 %1$d 秒</string>
     <string name="nm_fb_up">回答得好</string>

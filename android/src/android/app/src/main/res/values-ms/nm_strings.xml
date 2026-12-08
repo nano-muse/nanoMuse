@@ -1226,7 +1226,7 @@
     <string name="nm_backup_run_started">Sandaran dimulakan dari shell.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Model sedang sibuk, sudah %1$d s</string>
+    <string name="nm_wait_busy">Menunggu respons model, sudah %1$d s</string>
     <string name="nm_wait_queued">%1$d di hadapan anda, sudah %2$d s</string>
     <string name="nm_wait_next">Anda seterusnya, sudah %1$d s</string>
     <string name="nm_fb_up">Jawapan yang baik</string>

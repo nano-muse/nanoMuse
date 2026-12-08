@@ -1226,7 +1226,7 @@
     <string name="nm_backup_run_started">シェルからバックアップを開始しました。</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">モデルが混み合っています。%1$d 秒経過</string>
+    <string name="nm_wait_busy">モデルの応答を待っています。%1$d 秒経過</string>
     <string name="nm_wait_queued">前に %1$d 件、%2$d 秒経過</string>
     <string name="nm_wait_next">次はあなたの番です。%1$d 秒経過</string>
     <string name="nm_fb_up">良い返答</string>
