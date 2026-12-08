@@ -479,3 +479,48 @@ def test_live_writer_concurrent_read_sees_committed_wal_without_blocking(tmp_pat
         assert second["false_completions"] == 1
     finally:
         writer.close()
+
+
+def test_corrupted_integer_fields_degrade_to_skipped_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "goal-shadow.db"
+    ledger = GoalShadowLedger(db_path)
+    try:
+        contract = _contract("g_bad_int")
+        _seed_finished_run(
+            ledger,
+            run_id="r_bad_int",
+            goal_id=contract.goal_id,
+            store_status="done",
+            contract=contract,
+            evidence=[_evidence(contract, "r_bad_int", "def")],
+        )
+        ledger.record_observation_loss(1)
+    finally:
+        ledger.close()
+
+    # Corrupt integer columns directly via SQLite's dynamic typing.
+    raw = sqlite3.connect(db_path)
+    try:
+        raw.execute(
+            "UPDATE shadow_runs SET attempt='bad', started_at='nan' WHERE run_id='r_bad_int'"
+        )
+        raw.execute("UPDATE shadow_diagnostics SET value='corrupt' WHERE key='observation_loss'")
+        raw.commit()
+    finally:
+        raw.close()
+
+    summary = summarize_shadow_runs(db_path)
+    assert summary["total_runs"] == 1
+    assert summary["false_completions"] == 1
+    assert summary["observation_loss"] == 0
+    assert summary["skipped_records"] == 2
+    assert summary["recent_discrepancies"] == []
+
+    _settings_for(tmp_path, monkeypatch, db_path)
+    result = CliRunner().invoke(cli_app, ["goals", "shadow", "--json"])
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["skipped_records"] == 2
+    assert payload["observation_loss"] == 0

@@ -87,8 +87,8 @@ consecutive `unknown` run, the ledger records an `escalate` decision with reason
 verdict counts, done runs whose decision was `replan` (excluding `unknown` verdicts) as false
 completions, unknown verdicts, `file.sha256.v1` and `file.bytes.v1` evidence counts, conflicts,
 ledger-wide `observation_loss`, corrupted snapshot rows and recent done runs that were not
-`verified`. Use `--goal-id` to filter run and conflict counts to one goal (`observation_loss`
-remains ledger-wide), `--limit` to choose how many recent rows to show and `--json` for
+`verified`. Use `--goal-id` to filter run and conflict counts to one goal (conflicts are attributed to the
+goal that first claimed the run, and `observation_loss` remains ledger-wide), `--limit` to choose how many recent rows to show and `--json` for
 machine-readable output. A missing `goal-shadow.db` reports zero counts and does not create the
 file or its directory.
 

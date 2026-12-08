@@ -823,9 +823,11 @@ def open_readonly(path: Path | str) -> sqlite3.Connection:
             "refusing immutable read that would omit committed WAL rows"
         )
     uri = f"{resolved.as_uri()}?mode=ro"
+    # Intentional trade-off: immutable=1 avoids creating -wal/-shm sidecars on an idle DB,
+    # accepting the narrow window where a writer starts a checkpoint right after the check.
     if not wal_exists and not shm_exists:
         uri += "&immutable=1"
-    conn = sqlite3.connect(uri, uri=True, timeout=0.25)
+    conn = sqlite3.connect(uri, uri=True, timeout=1.5)
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA query_only = ON")
@@ -833,6 +835,15 @@ def open_readonly(path: Path | str) -> sqlite3.Connection:
         conn.close()
         raise
     return conn
+
+
+def _parse_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def summarize_shadow_runs(
@@ -904,37 +915,50 @@ def summarize_shadow_runs(
                         if isinstance(kind, str) and kind in evidence_kinds:
                             evidence_kinds[kind] += 1
 
+            row_corrupted = False
             snapshot_raw = row["snapshot_json"] or ""
             if snapshot_raw:
                 try:
                     snapshot = json.loads(snapshot_raw)
                 except (TypeError, ValueError):
-                    skipped_records += 1
+                    row_corrupted = True
                 else:
                     if not isinstance(snapshot, dict):
-                        skipped_records += 1
+                        row_corrupted = True
 
             if (
                 store_status == "done"
                 and verdict != "verified"
                 and len(recent_discrepancies) < limit
             ):
-                recent_discrepancies.append(
-                    {
-                        "run_id": row["run_id"],
-                        "attempt": int(row["attempt"]),
-                        "goal_id": row["goal_id"],
-                        "goal_store_status": store_status,
-                        "state": row["state"],
-                        "verdict": verdict,
-                        "decision": decision,
-                        "decision_reason": row["decision_reason"],
-                        "started_at": int(row["started_at"]),
-                        "finished_at": (
-                            int(row["finished_at"]) if row["finished_at"] is not None else None
-                        ),
-                    }
-                )
+                attempt_val = _parse_int(row["attempt"])
+                started_val = _parse_int(row["started_at"])
+                finished_raw = row["finished_at"]
+                finished_val = _parse_int(finished_raw) if finished_raw is not None else None
+                if (
+                    attempt_val is None
+                    or started_val is None
+                    or (finished_raw is not None and finished_val is None)
+                ):
+                    row_corrupted = True
+                else:
+                    recent_discrepancies.append(
+                        {
+                            "run_id": row["run_id"],
+                            "attempt": attempt_val,
+                            "goal_id": row["goal_id"],
+                            "goal_store_status": store_status,
+                            "state": row["state"],
+                            "verdict": verdict,
+                            "decision": decision,
+                            "decision_reason": row["decision_reason"],
+                            "started_at": started_val,
+                            "finished_at": finished_val,
+                        }
+                    )
+
+            if row_corrupted:
+                skipped_records += 1
 
         conflicts = 0
         if "shadow_conflicts" in tables:
@@ -956,7 +980,12 @@ def summarize_shadow_runs(
             loss_row = conn.execute(
                 "SELECT value FROM shadow_diagnostics WHERE key='observation_loss'"
             ).fetchone()
-            observation_loss = int(loss_row["value"]) if loss_row else 0
+            if loss_row is not None:
+                parsed_loss = _parse_int(loss_row["value"])
+                if parsed_loss is None:
+                    skipped_records += 1
+                else:
+                    observation_loss = parsed_loss
 
         conn.execute("COMMIT")
         return {
