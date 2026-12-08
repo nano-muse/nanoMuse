@@ -1496,4 +1496,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Sin ventana flotante al trabajar; aparece solo para aprobar o tomar el control</string>
     <string name="nm_tts_final_only_title">Leer solo la respuesta final</string>
     <string name="nm_tts_final_only_sub">Omite avisos de herramientas y notas intermedias al leer respuestas</string>
+    <string name="nm_table_fullscreen_title">Tabla</string>
+    <string name="nm_table_fullscreen_open">Ver tabla en pantalla completa</string>
+    <string name="nm_table_landscape">Cambiar a horizontal</string>
+    <string name="nm_table_portrait">Cambiar a vertical</string>
+    <string name="nm_table_close">Cerrar</string>
+    <string name="nm_table_copy">Copiar</string>
+    <string name="nm_composer_expand">Expandir editor</string>
+    <string name="nm_composer_collapse">Contraer editor</string>
+    <string name="nm_composer_send">Enviar</string>
+    <string name="nm_composer_enqueue">Añadir a la cola</string>
 </resources>

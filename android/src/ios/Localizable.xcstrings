@@ -166202,6 +166202,84 @@
           }
         }
       }
+    },
+    "Collapse editor" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Editor einklappen" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Collapse editor" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Contraer editor" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Réduire l'éditeur" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "入力欄を縮小" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "편집기 접기" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Свернуть редактор" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "收起编辑器" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "收合編輯器" } }
+      }
+    },
+    "Expand editor" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Editor erweitern" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Expand editor" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Expandir editor" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Agrandir l'éditeur" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "入力欄を全画面表示" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "편집기 펼치기" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Развернуть редактор" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "全屏编辑" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "全螢幕編輯" } }
+      }
+    },
+    "Switch to landscape" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Ins Querformat wechseln" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch to landscape" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Cambiar a horizontal" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Passer en paysage" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "横向きに切り替え" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "가로 모드로 전환" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Переключить в альбомный режим" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "切换为横屏" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "切換為橫向" } }
+      }
+    },
+    "Switch to portrait" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Ins Hochformat wechseln" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch to portrait" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Cambiar a vertical" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Passer en portrait" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "縦向きに切り替え" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "세로 모드로 전환" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Переключить в портретный режим" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "切换为竖屏" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "切換為直向" } }
+      }
+    },
+    "Table" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Tabelle" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Table" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Tabla" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Tableau" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "表" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "표" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Таблица" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "表格" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "表格" } }
+      }
+    },
+    "View table full screen" : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Tabelle im Vollbild anzeigen" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "View table full screen" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Ver tabla en pantalla completa" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Afficher le tableau en plein écran" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "表を全画面表示" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "표 전체 화면 보기" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Открыть таблицу на весь экран" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "全屏查看表格" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "全螢幕檢視表格" } }
+      }
     }
   },
   "version" : "1.0"

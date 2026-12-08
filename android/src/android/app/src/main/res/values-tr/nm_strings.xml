@@ -1496,4 +1496,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Çalışırken yüzen pencere yok; yalnızca onay veya devralma gerektiğinde açılır</string>
     <string name="nm_tts_final_only_title">Yalnızca son yanıtı oku</string>
     <string name="nm_tts_final_only_sub">Yanıtları oku açıkken araç duyurularını ve ara notları atla</string>
+    <string name="nm_table_fullscreen_title">Tablo</string>
+    <string name="nm_table_fullscreen_open">Tabloyu tam ekran görüntüle</string>
+    <string name="nm_table_landscape">Yatay moda geç</string>
+    <string name="nm_table_portrait">Dikey moda geç</string>
+    <string name="nm_table_close">Kapat</string>
+    <string name="nm_table_copy">Kopyala</string>
+    <string name="nm_composer_expand">Düzenleyiciyi genişlet</string>
+    <string name="nm_composer_collapse">Düzenleyiciyi daralt</string>
+    <string name="nm_composer_send">Gönder</string>
+    <string name="nm_composer_enqueue">Sıraya ekle</string>
 </resources>

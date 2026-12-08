@@ -1462,4 +1462,14 @@
     <string name="nm_hands_overlay_chat_only_sub">執行時不顯示懸浮視窗，僅在需要審批或人工接管時彈出</string>
     <string name="nm_tts_final_only_title">僅朗讀最終回覆</string>
     <string name="nm_tts_final_only_sub">開啟朗讀回覆時，略過工具播報與中間步驟說明</string>
+    <string name="nm_table_fullscreen_title">表格</string>
+    <string name="nm_table_fullscreen_open">全螢幕檢視表格</string>
+    <string name="nm_table_landscape">切換為橫向</string>
+    <string name="nm_table_portrait">切換為直向</string>
+    <string name="nm_table_close">關閉</string>
+    <string name="nm_table_copy">複製</string>
+    <string name="nm_composer_expand">全螢幕編輯</string>
+    <string name="nm_composer_collapse">收合編輯器</string>
+    <string name="nm_composer_send">傳送</string>
+    <string name="nm_composer_enqueue">加入佇列</string>
 </resources>

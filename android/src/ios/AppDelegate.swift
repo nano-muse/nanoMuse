@@ -69,6 +69,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         config.delegateClass = SceneDelegate.self
         return config
     }
+
+    // nanoMuse: honor temporary orientation lock while viewing wide tables full screen.
+    func application(
+        _ application: UIApplication,
+        supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        NanoMuseOrientationLock.mask ?? .allButUpsideDown
+    }
 }
 
 /// Receives Home Screen Quick Action events in a scene-based SwiftUI

@@ -74,6 +74,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Added a full-screen viewer with a portrait/landscape rotation toggle for wide Markdown tables and a full-screen expand editor button for multi-line or long chat prompts.
 - Added a **Read replies** toggle to the chat overflow menu (working in text mode as well as voice mode) and enabled **Read final reply only** by default under Settings → Appearance so TTS skips tool announcements and intermediate notes unless turned off.
 - Added three background-screen overlay modes under Settings → Hands → Background window: Compact pill (default, starts collapsed with Expand and Stop), Live preview (starts expanded), and Chat only (hides the overlay while working and pops up only for approval or handover).
 - Unified Android side-chat headers with the main chat's avatar disc and name pill, and increased the expanded header height when "Show model in header" is enabled so the second model row and thinking pill are no longer clipped.
@@ -87,6 +88,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
 
+- Added a full-screen viewer with a portrait/landscape rotation toggle for wide Markdown tables and a full-screen expand editor button for multi-line or long chat prompts.
 - Added a **Read replies** toggle to the main chat overflow menu and enabled **Read final reply only** by default under Settings → Appearance so TTS skips tool announcements and intermediate notes unless turned off.
 - Kept ChatGPT OAuth chat models such as `gpt-6.2-sol` selectable under Settings → Models → Chat when external model metadata omits text output, and included `gpt-6.2-sol` and `gpt-6.2-astra` in the built-in Codex OAuth list.
 - Enlarged the touch target and z-order of the top corner round buttons (including the `...` menu) on iPhone so taps on the left half or edge open the menu reliably instead of falling through to scroll-to-top.

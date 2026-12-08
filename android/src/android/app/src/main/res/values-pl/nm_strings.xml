@@ -1504,4 +1504,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Bez pływającego okna w trakcie pracy; pojawia się tylko przy zgodzie lub przejęciu</string>
     <string name="nm_tts_final_only_title">Czytaj tylko końcową odpowiedź</string>
     <string name="nm_tts_final_only_sub">Pomija komunikaty narzędzi i notatki pośrednie podczas czytania odpowiedzi</string>
+    <string name="nm_table_fullscreen_title">Tabela</string>
+    <string name="nm_table_fullscreen_open">Wyświetl tabelę na pełnym ekranie</string>
+    <string name="nm_table_landscape">Przełącz na układ poziomy</string>
+    <string name="nm_table_portrait">Przełącz na układ pionowy</string>
+    <string name="nm_table_close">Zamknij</string>
+    <string name="nm_table_copy">Kopiuj</string>
+    <string name="nm_composer_expand">Rozwiń edytor</string>
+    <string name="nm_composer_collapse">Zwiń edytor</string>
+    <string name="nm_composer_send">Wyślij</string>
+    <string name="nm_composer_enqueue">Dodaj do kolejki</string>
 </resources>

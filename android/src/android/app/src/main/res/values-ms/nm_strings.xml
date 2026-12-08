@@ -1492,4 +1492,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Tiada tetingkap terapung semasa bekerja; muncul hanya untuk kelulusan atau serah tugas</string>
     <string name="nm_tts_final_only_title">Baca jawapan akhir sahaja</string>
     <string name="nm_tts_final_only_sub">Langkau pengumuman alat dan nota perantaraan apabila Baca balasan dihidupkan</string>
+    <string name="nm_table_fullscreen_title">Jadual</string>
+    <string name="nm_table_fullscreen_open">Lihat jadual skrin penuh</string>
+    <string name="nm_table_landscape">Tukar ke landskap</string>
+    <string name="nm_table_portrait">Tukar ke potret</string>
+    <string name="nm_table_close">Tutup</string>
+    <string name="nm_table_copy">Salin</string>
+    <string name="nm_composer_expand">Kembangkan editor</string>
+    <string name="nm_composer_collapse">Runtuhkan editor</string>
+    <string name="nm_composer_send">Hantar</string>
+    <string name="nm_composer_enqueue">Tambah ke baris gilir</string>
 </resources>

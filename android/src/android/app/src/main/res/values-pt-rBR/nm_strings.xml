@@ -1497,4 +1497,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Sem janela flutuante durante o trabalho; aparece apenas para aprovação ou retomada</string>
     <string name="nm_tts_final_only_title">Ler apenas a resposta final</string>
     <string name="nm_tts_final_only_sub">Ignora anúncios de ferramentas e notas intermediárias ao ler respostas</string>
+    <string name="nm_table_fullscreen_title">Tabela</string>
+    <string name="nm_table_fullscreen_open">Ver tabela em tela cheia</string>
+    <string name="nm_table_landscape">Mudar para paisagem</string>
+    <string name="nm_table_portrait">Mudar para retrato</string>
+    <string name="nm_table_close">Fechar</string>
+    <string name="nm_table_copy">Copiar</string>
+    <string name="nm_composer_expand">Expandir editor</string>
+    <string name="nm_composer_collapse">Recolher editor</string>
+    <string name="nm_composer_send">Enviar</string>
+    <string name="nm_composer_enqueue">Adicionar à fila</string>
 </resources>

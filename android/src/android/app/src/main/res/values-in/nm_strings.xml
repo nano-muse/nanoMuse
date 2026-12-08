@@ -1492,4 +1492,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Tanpa jendela melayang saat bekerja; muncul hanya saat butuh persetujuan atau ambil alih</string>
     <string name="nm_tts_final_only_title">Baca jawaban akhir saja</string>
     <string name="nm_tts_final_only_sub">Lewati pengumuman alat dan catatan antara saat Baca balasan aktif</string>
+    <string name="nm_table_fullscreen_title">Tabel</string>
+    <string name="nm_table_fullscreen_open">Lihat tabel layar penuh</string>
+    <string name="nm_table_landscape">Ubah ke lanskap</string>
+    <string name="nm_table_portrait">Ubah ke potret</string>
+    <string name="nm_table_close">Tutup</string>
+    <string name="nm_table_copy">Salin</string>
+    <string name="nm_composer_expand">Perluas editor</string>
+    <string name="nm_composer_collapse">Ciutkan editor</string>
+    <string name="nm_composer_send">Kirim</string>
+    <string name="nm_composer_enqueue">Tambahkan ke antrean</string>
 </resources>

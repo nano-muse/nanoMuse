@@ -1492,4 +1492,14 @@
     <string name="nm_hands_overlay_chat_only_sub">実行中はフローティング表示せず、承認や引き継ぎ時のみ表示します</string>
     <string name="nm_tts_final_only_title">最終返信のみ読み上げ</string>
     <string name="nm_tts_final_only_sub">返信の読み上げがオンのとき、ツール案内や途中経過を省きます</string>
+    <string name="nm_table_fullscreen_title">表</string>
+    <string name="nm_table_fullscreen_open">表を全画面表示</string>
+    <string name="nm_table_landscape">横向きに切り替え</string>
+    <string name="nm_table_portrait">縦向きに切り替え</string>
+    <string name="nm_table_close">閉じる</string>
+    <string name="nm_table_copy">コピー</string>
+    <string name="nm_composer_expand">入力欄を全画面表示</string>
+    <string name="nm_composer_collapse">入力欄を縮小</string>
+    <string name="nm_composer_send">送信</string>
+    <string name="nm_composer_enqueue">キューに追加</string>
 </resources>

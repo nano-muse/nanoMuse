@@ -2653,6 +2653,7 @@ final class TableAttachment: NSTextAttachment {
             DispatchQueue.main.async(execute: applyClamped)
         }
 
+        NanoMuseTableViewerBus.attachExpandButton(to: wrapper, scrollView: scrollView, attachment: self) // nanoMuse: fullscreen wide-table viewer
         return wrapper
     }
 

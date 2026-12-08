@@ -1504,4 +1504,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Без плавающего окна во время работы; появляется только для подтверждения или передачи управления</string>
     <string name="nm_tts_final_only_title">Читать только итоговый ответ</string>
     <string name="nm_tts_final_only_sub">Пропускать озвучку инструментов и промежуточных шагов</string>
+    <string name="nm_table_fullscreen_title">Таблица</string>
+    <string name="nm_table_fullscreen_open">Открыть таблицу на весь экран</string>
+    <string name="nm_table_landscape">Переключить в альбомный режим</string>
+    <string name="nm_table_portrait">Переключить в портретный режим</string>
+    <string name="nm_table_close">Закрыть</string>
+    <string name="nm_table_copy">Копировать</string>
+    <string name="nm_composer_expand">Развернуть редактор</string>
+    <string name="nm_composer_collapse">Свернуть редактор</string>
+    <string name="nm_composer_send">Отправить</string>
+    <string name="nm_composer_enqueue">Добавить в очередь</string>
 </resources>

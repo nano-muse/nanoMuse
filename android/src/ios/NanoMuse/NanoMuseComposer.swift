@@ -36,6 +36,9 @@ struct NanoMuseComposerPill<Field: View>: View {
     var onSend: () -> Void
     var onEnqueue: () -> Void
     var onStop: () -> Void
+    /// Shows a compact expand button above the trailing action when the prompt spans multiple lines.
+    var showExpand: Bool = false
+    var onExpand: (() -> Void)? = nil
     @ViewBuilder var field: () -> Field
 
     @State private var showAttachMenu = false
@@ -52,7 +55,20 @@ struct NanoMuseComposerPill<Field: View>: View {
             // the row stays bottom-aligned, so a longer text keeps them level with its last line.
             field()
                 .padding(.vertical, max(4, (glyph - NanoMuseComposerWatch.fieldFloor) / 2))
-            trailingButton
+            VStack(spacing: 2) {
+                if showExpand, let onExpand {
+                    Button(action: onExpand) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: glyph, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(AppLocalized("Expand editor")))
+                }
+                trailingButton
+            }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)

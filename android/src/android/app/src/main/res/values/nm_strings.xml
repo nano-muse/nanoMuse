@@ -1476,4 +1476,14 @@
     <string name="nm_hands_overlay_chat_only_sub">No floating window while working; pops up only for approval or handover</string>
     <string name="nm_tts_final_only_title">Read final reply only</string>
     <string name="nm_tts_final_only_sub">Skip tool announcements and in-between notes when Read replies is on</string>
+    <string name="nm_table_fullscreen_title">Table</string>
+    <string name="nm_table_fullscreen_open">View table full screen</string>
+    <string name="nm_table_landscape">Switch to landscape</string>
+    <string name="nm_table_portrait">Switch to portrait</string>
+    <string name="nm_table_close">Close</string>
+    <string name="nm_table_copy">Copy</string>
+    <string name="nm_composer_expand">Expand editor</string>
+    <string name="nm_composer_collapse">Collapse editor</string>
+    <string name="nm_composer_send">Send</string>
+    <string name="nm_composer_enqueue">Add to queue</string>
 </resources>

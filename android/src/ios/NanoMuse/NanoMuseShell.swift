@@ -137,6 +137,7 @@ struct NanoMuseRoot: View {
         }
         // The card for a step another device's Muse asks about, over the shell and the upstream layout alike.
         .nanoMuseRemoteApprovalPresenter()
+        .nanoMuseTableViewerPresenter()
         .onAppear {
             NanoMuseDeadlineNotifications.shared.start()
             NanoMuseProfileSync.shared.start()

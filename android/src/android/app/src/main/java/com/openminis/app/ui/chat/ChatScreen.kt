@@ -5814,6 +5814,8 @@ fun ChatScreen(
                     // nanoMuse: the text field, declared once and placed either
                     // on its own row (upstream layout) or between the buttons
                     // (the pill — see nmPill above).
+                    var nmFullscreenComposer by remember { mutableStateOf(false) } // nanoMuse: expanded long-prompt editor
+                    val nmShowExpandComposer = inputText.contains('\n') || inputText.length >= 60
                     val nmTextField: @Composable (Modifier) -> Unit = { nmFieldModifier ->
                     // Text field (iOS: placeholder "Message nanoMuse", no border)
                     run {
@@ -5892,6 +5894,7 @@ fun ChatScreen(
                             }
                             true
                         }
+                        Box(modifier = nmFieldModifier) { // nanoMuse: host field + optional expand trigger
                         BasicTextField(
                             value = inputFieldValue,
                             onValueChange = { tfv ->
@@ -6033,7 +6036,8 @@ fun ChatScreen(
                                     caret = value.selection.end,
                                 )
                             },
-                            modifier = nmFieldModifier // nanoMuse: fillMaxWidth on its own row, weight(1f) in the pill
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .heightIn(min = 25.dp)
                                 .focusRequester(inputFocusRequester)
                                 .onFocusChanged {
@@ -6260,14 +6264,57 @@ fun ChatScreen(
                                     // right than every other composer
                                     // element.
                                     contentPadding = PaddingValues(
-                                        horizontal = 12.dp,
-                                        vertical = 7.dp,
+                                        start = 12.dp,
+                                        top = 7.dp,
+                                        end = if (nmShowExpandComposer) 30.dp else 12.dp,
+                                        bottom = 7.dp,
                                     ),
                                 )
                             },
                         )
+                        if (nmShowExpandComposer) { // nanoMuse: expand button for multi-line / long prompts
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 4.dp, end = 2.dp)
+                                    .size(26.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { nmFullscreenComposer = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Filled.OpenInFull,
+                                    contentDescription = stringResource(R.string.nm_composer_expand),
+                                    tint = ChatColors.secondaryText,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                        } // nanoMuse: end Box(nmFieldModifier)
                     }
                     } // nmTextField
+                    if (nmFullscreenComposer) { // nanoMuse: full-screen composer modal preserving draft & caret
+                        io.github.nanomuse.ui.chat.FullscreenComposerDialog(
+                            value = inputFieldValue,
+                            onValueChange = { tfv ->
+                                inputFieldValue = tfv
+                                if (inputText != tfv.text) {
+                                    viewModel.setInputText(tfv.text)
+                                    viewModel.updateSlashMenuState(tfv.text)
+                                }
+                                viewModel.updateMentionMenuState(
+                                    text = tfv.text,
+                                    caret = tfv.selection.end,
+                                )
+                            },
+                            placeholder = stringResource(R.string.nm_composer_placeholder),
+                            canSend = inputText.isNotBlank() || attachments.isNotEmpty(),
+                            isStreaming = isStreaming,
+                            fontScale = chatInputFontScale,
+                            onCollapse = { nmFullscreenComposer = false },
+                            onSend = { performSendOrEnqueue(inputText) },
+                        )
+                    }
                     if (com.openminis.app.ui.chat.voice.VoiceModePrefs.isVoiceActive) {
                         com.openminis.app.ui.chat.voice.InlineVoiceInputPanel(
                             providerRepository = providerRepository,

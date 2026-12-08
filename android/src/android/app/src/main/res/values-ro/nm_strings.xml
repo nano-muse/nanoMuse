@@ -1500,4 +1500,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Fără fereastră plutitoare în timpul lucrului; apare doar pentru aprobare sau preluare</string>
     <string name="nm_tts_final_only_title">Citește doar răspunsul final</string>
     <string name="nm_tts_final_only_sub">Omite anunțurile de instrumente și notele intermediare la citirea răspunsurilor</string>
+    <string name="nm_table_fullscreen_title">Tabel</string>
+    <string name="nm_table_fullscreen_open">Vezi tabelul pe tot ecranul</string>
+    <string name="nm_table_landscape">Comută în modul peisaj</string>
+    <string name="nm_table_portrait">Comută în modul portret</string>
+    <string name="nm_table_close">Închide</string>
+    <string name="nm_table_copy">Copiază</string>
+    <string name="nm_composer_expand">Extinde editorul</string>
+    <string name="nm_composer_collapse">Restrânge editorul</string>
+    <string name="nm_composer_send">Trimite</string>
+    <string name="nm_composer_enqueue">Adaugă în coadă</string>
 </resources>

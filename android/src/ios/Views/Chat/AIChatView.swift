@@ -335,6 +335,7 @@ struct AIChatView: View {
     @State private var showAttachmentMenu = false
     @State private var isDropTargeted = false
     @State private var showCamera = false
+    @State private var nmShowFullscreenComposer = false // nanoMuse: expanded long-prompt editor
     @State private var showPhotoPicker = false
     @State private var showDocumentPicker = false
     @State private var showMoveToSheet = false
@@ -3607,9 +3608,21 @@ struct AIChatView: View {
                 onMic: { nmEnterVoice() }, // nanoMuse:
                 onSend: { performSend() }, // nanoMuse:
                 onEnqueue: { performEnqueue() }, // nanoMuse:
-                onStop: { vm.cancel() } // nanoMuse:
+                onStop: { vm.cancel() }, // nanoMuse:
+                showExpand: NanoMuseComposerField.overflows(vm.inputText, lines: 2), // nanoMuse:
+                onExpand: { nmShowFullscreenComposer = true } // nanoMuse:
             ) { // nanoMuse:
                 nmPillField // nanoMuse:
+            } // nanoMuse:
+            .fullScreenCover(isPresented: $nmShowFullscreenComposer) { // nanoMuse:
+                NanoMuseFullscreenComposerView(
+                    text: inputTextBinding,
+                    isProcessing: vm.isProcessing,
+                    canSend: canSend,
+                    canEnqueue: canEnqueue,
+                    onSend: { performSend() },
+                    onEnqueue: { performEnqueue() }
+                )
             } // nanoMuse:
         } // nanoMuse:
     } // nanoMuse:

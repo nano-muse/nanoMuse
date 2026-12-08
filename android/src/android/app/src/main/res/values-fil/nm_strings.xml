@@ -1496,4 +1496,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Walang lumulutang na window habang gumagawa; lalabas lang para sa pag-apruba o pag-takeover</string>
     <string name="nm_tts_final_only_title">Basahin lang ang huling sagot</string>
     <string name="nm_tts_final_only_sub">Laktawan ang anunsyo ng tool at mga paalala sa gitna habang nakabukas ang pagbasa</string>
+    <string name="nm_table_fullscreen_title">Talahanayan</string>
+    <string name="nm_table_fullscreen_open">Tingnan ang talahanayan nang full screen</string>
+    <string name="nm_table_landscape">Lumipat sa landscape</string>
+    <string name="nm_table_portrait">Lumipat sa portrait</string>
+    <string name="nm_table_close">Isara</string>
+    <string name="nm_table_copy">Kopyahin</string>
+    <string name="nm_composer_expand">Palawakin ang editor</string>
+    <string name="nm_composer_collapse">Paliitin ang editor</string>
+    <string name="nm_composer_send">Ipadala</string>
+    <string name="nm_composer_enqueue">Idagdag sa pila</string>
 </resources>

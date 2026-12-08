@@ -1496,4 +1496,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Kein schwebendes Fenster während der Arbeit; erscheint nur bei Freigabe oder Übernahme</string>
     <string name="nm_tts_final_only_title">Nur endgültige Antwort vorlesen</string>
     <string name="nm_tts_final_only_sub">Überspringt Tool-Ansagen und Zwischenhinweise beim Vorlesen</string>
+    <string name="nm_table_fullscreen_title">Tabelle</string>
+    <string name="nm_table_fullscreen_open">Tabelle im Vollbild anzeigen</string>
+    <string name="nm_table_landscape">Ins Querformat wechseln</string>
+    <string name="nm_table_portrait">Ins Hochformat wechseln</string>
+    <string name="nm_table_close">Schließen</string>
+    <string name="nm_table_copy">Kopieren</string>
+    <string name="nm_composer_expand">Editor erweitern</string>
+    <string name="nm_composer_collapse">Editor einklappen</string>
+    <string name="nm_composer_send">Senden</string>
+    <string name="nm_composer_enqueue">In die Warteschlange</string>
 </resources>

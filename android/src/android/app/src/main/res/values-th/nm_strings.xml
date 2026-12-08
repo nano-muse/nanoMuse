@@ -1492,4 +1492,14 @@
     <string name="nm_hands_overlay_chat_only_sub">ไม่แสดงหน้าต่างลอยขณะทำงาน จะแสดงเฉพาะเมื่อต้องอนุมัติหรือให้ผู้ใช้รับช่วงต่อ</string>
     <string name="nm_tts_final_only_title">อ่านเฉพาะคำตอบสุดท้าย</string>
     <string name="nm_tts_final_only_sub">ข้ามการประกาศเครื่องมือและข้อความระหว่างขั้นตอนเมื่อเปิดอ่านคำตอบ</string>
+    <string name="nm_table_fullscreen_title">ตาราง</string>
+    <string name="nm_table_fullscreen_open">ดูตารางแบบเต็มหน้าจอ</string>
+    <string name="nm_table_landscape">สลับเป็นแนวนอน</string>
+    <string name="nm_table_portrait">สลับเป็นแนวตั้ง</string>
+    <string name="nm_table_close">ปิด</string>
+    <string name="nm_table_copy">คัดลอก</string>
+    <string name="nm_composer_expand">ขยายกล่องข้อความ</string>
+    <string name="nm_composer_collapse">ย่อกล่องข้อความ</string>
+    <string name="nm_composer_send">ส่ง</string>
+    <string name="nm_composer_enqueue">เพิ่มลงคิว</string>
 </resources>

@@ -1497,4 +1497,14 @@
     <string name="nm_hands_overlay_chat_only_sub">Aucune fenêtre flottante pendant le travail ; s\'affiche uniquement pour une validation ou une reprise</string>
     <string name="nm_tts_final_only_title">Lire uniquement la réponse finale</string>
     <string name="nm_tts_final_only_sub">Ignore les annonces d\'outils et les notes intermédiaires lors de la lecture</string>
+    <string name="nm_table_fullscreen_title">Tableau</string>
+    <string name="nm_table_fullscreen_open">Afficher le tableau en plein écran</string>
+    <string name="nm_table_landscape">Passer en paysage</string>
+    <string name="nm_table_portrait">Passer en portrait</string>
+    <string name="nm_table_close">Fermer</string>
+    <string name="nm_table_copy">Copier</string>
+    <string name="nm_composer_expand">Agrandir l\'éditeur</string>
+    <string name="nm_composer_collapse">Réduire l\'éditeur</string>
+    <string name="nm_composer_send">Envoyer</string>
+    <string name="nm_composer_enqueue">Ajouter à la file</string>
 </resources>
