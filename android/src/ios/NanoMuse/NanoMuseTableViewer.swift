@@ -45,6 +45,21 @@ struct NanoMuseTableSnapshot: Identifiable {
         (headers.isEmpty ? 0 : 1) + rows.count
     }
 
+    private static func plainText(from nodes: [InlineNode]) -> String {
+        nodes.map { node -> String in
+            switch node {
+            case .text(let t): return t
+            case .code(let c): return c
+            case .emphasis(let ch), .strong(let ch), .strikethrough(let ch): return plainText(from: ch)
+            case .link(_, let ch), .image(_, let ch): return plainText(from: ch)
+            case .softBreak: return " "
+            case .lineBreak: return "\n"
+            case .html(let h): return h
+            case .inlineMath(let latex): return latex
+            }
+        }.joined()
+    }
+
     static func from(_ attachment: TableAttachment) -> NanoMuseTableSnapshot? {
         let colCount = max(attachment.alignments.count, attachment.rows.map { $0.cells.count }.max() ?? 0)
         guard colCount > 0, !attachment.rows.isEmpty else { return nil }
@@ -55,7 +70,7 @@ struct NanoMuseTableSnapshot: Identifiable {
         }
         let matrix: [[String]] = attachment.rows.map { row in
             (0..<colCount).map { idx in
-                idx < row.cells.count ? clean(row.cells[idx].content.plainText) : ""
+                idx < row.cells.count ? clean(plainText(from: row.cells[idx].content)) : ""
             }
         }
         let headers = matrix.first ?? []
@@ -95,31 +110,33 @@ final class NanoMuseTableViewerBus: ObservableObject {
 
     /// Pins a compact top-right expand button on `wrapper` (outside `scrollView`) so it stays
     /// reachable even while scrolling a wide table horizontally.
-    static func attachExpandButton(to wrapper: UIView, scrollView: UIScrollView, attachment: TableAttachment) {
-        let button = UIButton(type: .system)
-        let config = UIImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-        button.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right", withConfiguration: config), for: .normal)
-        button.tintColor = UIColor.label.withAlphaComponent(0.78)
-        button.backgroundColor = UIColor.secondarySystemBackground.withAlphaComponent(0.88)
-        button.layer.cornerRadius = 7
-        button.layer.borderWidth = 0.5
-        button.layer.borderColor = UIColor.separator.cgColor
-        button.accessibilityLabel = AppLocalized("View table full screen")
-        button.addAction(UIAction { [weak attachment] _ in
-            guard let attachment, let snapshot = NanoMuseTableSnapshot.from(attachment) else { return }
-            NanoMuseTableViewerBus.shared.active = snapshot
-        }, for: .touchUpInside)
+    nonisolated static func attachExpandButton(to wrapper: UIView, scrollView: UIScrollView, attachment: TableAttachment) {
+        MainActor.assumeIsolated {
+            let button = UIButton(type: .system)
+            let config = UIImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+            button.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right", withConfiguration: config), for: .normal)
+            button.tintColor = UIColor.label.withAlphaComponent(0.78)
+            button.backgroundColor = UIColor.secondarySystemBackground.withAlphaComponent(0.88)
+            button.layer.cornerRadius = 7
+            button.layer.borderWidth = 0.5
+            button.layer.borderColor = UIColor.separator.cgColor
+            button.accessibilityLabel = AppLocalized("View table full screen")
+            button.addAction(UIAction { [weak attachment] _ in
+                guard let attachment, let snapshot = NanoMuseTableSnapshot.from(attachment) else { return }
+                NanoMuseTableViewerBus.shared.active = snapshot
+            }, for: .touchUpInside)
 
-        let btnSize: CGFloat = 28
-        let inset: CGFloat = 6
-        button.frame = CGRect(
-            x: max(inset, wrapper.bounds.width - btnSize - inset),
-            y: scrollView.frame.minY + inset,
-            width: btnSize,
-            height: btnSize
-        )
-        button.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
-        wrapper.addSubview(button)
+            let btnSize: CGFloat = 28
+            let inset: CGFloat = 6
+            button.frame = CGRect(
+                x: max(inset, wrapper.bounds.width - btnSize - inset),
+                y: scrollView.frame.minY + inset,
+                width: btnSize,
+                height: btnSize
+            )
+            button.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
+            wrapper.addSubview(button)
+        }
     }
 }
 
