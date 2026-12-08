@@ -114,7 +114,8 @@ struct NanoMuseRoundDisc: View {
             }
         }
         .frame(width: size, height: size)
-        .contentShape(Circle())
+        .frame(minWidth: max(size, 48), minHeight: max(size, 48))
+        .contentShape(Rectangle())
     }
 }
 
@@ -228,14 +229,14 @@ struct NanoMuseMuseHeader<Leading: View, Trailing: View>: View {
                 .padding(.top, disc == nil ? 0 : -nmPillOverlap)
                 .zIndex(1)
             }
-            .frame(maxWidth: .infinity)
             HStack(alignment: .top) {
                 leading()
                 Spacer(minLength: 0)
                 trailing()
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
+            .padding(.horizontal, 14)
+            .padding(.top, 4)
+            .zIndex(2)
         }
         .padding(.top, 6)
         .padding(.bottom, 4)

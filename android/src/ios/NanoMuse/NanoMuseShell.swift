@@ -851,6 +851,7 @@ struct NanoMuseHomeView: View {
         } label: {
             NanoMuseRoundDisc(symbol: "ellipsis")
         }
+        .contentShape(Rectangle())
         .accessibilityLabel(Text(AppLocalized("More")))
     }
 
@@ -1191,6 +1192,7 @@ struct NanoMuseRoomMenu<Items: View>: View {
         } label: {
             NanoMuseRoundDisc(symbol: "ellipsis")
         }
+        .contentShape(Rectangle())
         .accessibilityLabel(Text(AppLocalized("More")))
     }
 }

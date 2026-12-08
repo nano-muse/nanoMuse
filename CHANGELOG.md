@@ -74,6 +74,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Kept ChatGPT OAuth chat models such as `gpt-6.2-sol` selectable under Settings → Models → Chat when external model metadata omits text output.
 - Checked Android background input acceptance for the selected display and app, and stopped for manual takeover when input was rejected instead of reporting a successful click. For #1012.
 
 - Enabled Feed preparation from new chat messages and goal deadline notifications by default while preserving saved off choices, memory exclusions and system notification permissions. Older check-in-only chat references stayed out of model preparation.
@@ -83,6 +84,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
 
+- Kept ChatGPT OAuth chat models such as `gpt-6.2-sol` selectable under Settings → Models → Chat when external model metadata omits text output, and included `gpt-6.2-sol` and `gpt-6.2-astra` in the built-in Codex OAuth list.
+- Enlarged the touch target and z-order of the top corner round buttons (including the `...` menu) on iPhone so taps on the left half or edge open the menu reliably instead of falling through to scroll-to-top.
 - Applied approved iPhone interface-language changes from minis-config immediately, normalized supported regional language codes, and rejected unsupported choices without resetting the current language.
 - Enabled Feed preparation from new chat messages and goal deadline notifications by default while preserving saved off choices, memory exclusions and system notification permissions. Older check-in-only chat references stayed out of model preparation.
 
