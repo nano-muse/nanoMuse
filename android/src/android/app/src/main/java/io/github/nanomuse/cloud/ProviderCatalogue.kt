@@ -178,7 +178,7 @@ object ProviderCatalogue {
         return lead + home.filter { it !in lead } + away
     }
 
-    /** The vendors whose plan can sign in here without a key (ChatGPT, Claude, Kimi, OpenRouter), in the card's order. */
+    /** The vendors whose plan can sign in here without a key (ChatGPT, Claude, Gemini, Kimi, OpenRouter), in the card's order. */
     fun signIns(list: List<CatalogueProvider>, mainland: Boolean): List<CatalogueProvider> =
         ordered(list, mainland).filter { it.signIn != null }
 

@@ -77,8 +77,11 @@ class ProviderCatalogueTest {
         assertTrue(global.indexOf("anthropic") < global.indexOf("bailian")) // Bailian signs up on the mainland only: after the rest
         assertEquals(cn.toSet(), global.toSet())
 
-        // the sign-ins: ChatGPT, Claude, Kimi, OpenRouter, in the card's order
-        assertEquals(setOf("openai", "anthropic", "moonshot", "openrouter"), ProviderCatalogue.signIns(shipped, false).map { it.id }.toSet())
+        // the sign-ins: ChatGPT, Claude, Gemini, Kimi, OpenRouter, in the card's order
+        assertEquals(setOf("openai", "anthropic", "gemini", "moonshot", "openrouter"), ProviderCatalogue.signIns(shipped, false).map { it.id }.toSet())
+        val gemini = shipped.first { it.id == "gemini" }
+        assertEquals(ProviderCatalogue.AUTH_GEMINI, gemini.signIn)
+        assertEquals(setOf("chat", "vision"), gemini.capabilitiesFor(ProviderCatalogue.AUTH_GEMINI))
     }
 
     @Test fun `which vendor a configured provider is - by host first, then by type, and unknown hosts are nobody's`() {
