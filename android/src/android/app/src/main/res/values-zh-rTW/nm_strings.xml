@@ -1450,4 +1450,14 @@
     <string name="nm_safety_unattended_upgrade">目前保留舊的免打擾設定。選擇「免打擾」即可直接執行首次遇到的本機操作。</string>
     <string name="nm_risk_decline_reason">拒絕原因（選填）</string>
     <string name="nm_risk_previous_decline">上次拒絕原因：%1$s</string>
+    <string name="nm_hands_capsule_expand">展開</string>
+    <string name="nm_hands_capsule_collapse">收合</string>
+    <string name="nm_hands_overlay_section">背景懸浮視窗</string>
+    <string name="nm_hands_overlay_footer">選擇背景操作螢幕時在其他應用程式上方的顯示方式。無論哪種模式，都可以隨時在聊天頁檢視進度或停止任務。</string>
+    <string name="nm_hands_overlay_compact_title">迷你懸浮膠囊</string>
+    <string name="nm_hands_overlay_compact_sub">預設收合為精簡膠囊，可隨時點擊展開或停止</string>
+    <string name="nm_hands_overlay_preview_title">即時畫面小窗</string>
+    <string name="nm_hands_overlay_preview_sub">預設展開唯讀背景畫面小窗</string>
+    <string name="nm_hands_overlay_chat_only_title">僅聊天頁顯示</string>
+    <string name="nm_hands_overlay_chat_only_sub">執行時不顯示懸浮視窗，僅在需要審批或人工接管時彈出</string>
 </resources>

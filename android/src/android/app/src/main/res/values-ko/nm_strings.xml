@@ -1480,4 +1480,14 @@
     <string name="nm_safety_unattended_upgrade">이전 무인 실행 설정이 적용 중입니다. 새 작업도 확인 없이 실행하려면 「무인 실행」을 선택하세요.</string>
     <string name="nm_risk_decline_reason">거부 사유(선택)</string>
     <string name="nm_risk_previous_decline">이전 사유: %1$s</string>
+    <string name="nm_hands_capsule_expand">펼치기</string>
+    <string name="nm_hands_capsule_collapse">접기</string>
+    <string name="nm_hands_overlay_section">백그라운드 창</string>
+    <string name="nm_hands_overlay_footer">백그라운드 화면 작업이 다른 앱 위에 표시되는 방식을 선택합니다. 어떤 모드에서도 채팅에서 진행 상황을 보거나 중지할 수 있습니다.</string>
+    <string name="nm_hands_overlay_compact_title">미니 캡슐</string>
+    <string name="nm_hands_overlay_compact_sub">펼치기와 중지 버튼이 있는 작은 캡슐로 시작합니다</string>
+    <string name="nm_hands_overlay_preview_title">실시간 미리보기</string>
+    <string name="nm_hands_overlay_preview_sub">읽기 전용 백그라운드 화면 창을 펼친 상태로 시작합니다</string>
+    <string name="nm_hands_overlay_chat_only_title">채팅에서만 표시</string>
+    <string name="nm_hands_overlay_chat_only_sub">작업 중에는 플로팅 창을 숨기고 승인이나 인계 시에만 표시합니다</string>
 </resources>

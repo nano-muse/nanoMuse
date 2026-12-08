@@ -1485,4 +1485,14 @@
     <string name="nm_safety_unattended_upgrade">A configuração anterior continua ativa. Selecione «Sem supervisão» para executar novas ações locais sem confirmação.</string>
     <string name="nm_risk_decline_reason">Motivo da recusa (opcional)</string>
     <string name="nm_risk_previous_decline">Motivo anterior: %1$s</string>
+    <string name="nm_hands_capsule_expand">Expandir</string>
+    <string name="nm_hands_capsule_collapse">Recolher</string>
+    <string name="nm_hands_overlay_section">Janela em segundo plano</string>
+    <string name="nm_hands_overlay_footer">Escolha como a execução em segundo plano aparece sobre outros apps. Você sempre pode acompanhar ou parar pelo chat.</string>
+    <string name="nm_hands_overlay_compact_title">Cápsula compacta</string>
+    <string name="nm_hands_overlay_compact_sub">Inicia recolhida como uma pequena cápsula com Expandir e Parar</string>
+    <string name="nm_hands_overlay_preview_title">Prévia ao vivo</string>
+    <string name="nm_hands_overlay_preview_sub">Inicia expandida com a tela em segundo plano somente leitura</string>
+    <string name="nm_hands_overlay_chat_only_title">Somente no chat</string>
+    <string name="nm_hands_overlay_chat_only_sub">Sem janela flutuante durante o trabalho; aparece apenas para aprovação ou retomada</string>
 </resources>

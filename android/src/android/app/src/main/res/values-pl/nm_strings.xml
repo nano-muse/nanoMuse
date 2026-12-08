@@ -1492,4 +1492,14 @@
     <string name="nm_safety_unattended_upgrade">Dotychczasowe ustawienie nadal działa. Wybierz „Bez nadzoru”, aby wykonywać nowe działania lokalne bez potwierdzenia.</string>
     <string name="nm_risk_decline_reason">Powód odmowy (opcjonalnie)</string>
     <string name="nm_risk_previous_decline">Poprzedni powód: %1$s</string>
+    <string name="nm_hands_capsule_expand">Rozwiń</string>
+    <string name="nm_hands_capsule_collapse">Ukryj</string>
+    <string name="nm_hands_overlay_section">Okno w tle</string>
+    <string name="nm_hands_overlay_footer">Wybierz, jak zadanie na ekranie w tle wyświetla się nad innymi aplikacjami. Postęp i przycisk Zatrzymaj są zawsze dostępne w czacie.</string>
+    <string name="nm_hands_overlay_compact_title">Kompaktowa kapsuła</string>
+    <string name="nm_hands_overlay_compact_sub">Startuje zwinięta jako mała kapsuła z Rozwiń i Zatrzymaj</string>
+    <string name="nm_hands_overlay_preview_title">Podgląd na żywo</string>
+    <string name="nm_hands_overlay_preview_sub">Startuje rozwinięta z podglądem ekranu w tle tylko do odczytu</string>
+    <string name="nm_hands_overlay_chat_only_title">Tylko w czacie</string>
+    <string name="nm_hands_overlay_chat_only_sub">Bez pływającego okna w trakcie pracy; pojawia się tylko przy zgodzie lub przejęciu</string>
 </resources>

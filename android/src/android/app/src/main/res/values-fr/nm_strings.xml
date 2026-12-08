@@ -1485,4 +1485,14 @@
     <string name="nm_safety_unattended_upgrade">Votre ancien réglage reste actif. Sélectionnez « Sans surveillance » pour exécuter les nouvelles actions locales sans confirmation.</string>
     <string name="nm_risk_decline_reason">Motif du refus (facultatif)</string>
     <string name="nm_risk_previous_decline">Motif précédent : %1$s</string>
+    <string name="nm_hands_capsule_expand">Déplier</string>
+    <string name="nm_hands_capsule_collapse">Masquer</string>
+    <string name="nm_hands_overlay_section">Fenêtre en arrière-plan</string>
+    <string name="nm_hands_overlay_footer">Choisissez comment une tâche en arrière-plan s\'affiche au-dessus des autres applis. Vous pouvez toujours suivre ou arrêter la tâche dans le chat.</string>
+    <string name="nm_hands_overlay_compact_title">Pilule compacte</string>
+    <string name="nm_hands_overlay_compact_sub">Démarre repliée en petite pilule avec Déplier et Arrêter</string>
+    <string name="nm_hands_overlay_preview_title">Aperçu en direct</string>
+    <string name="nm_hands_overlay_preview_sub">Démarre dépliée avec l\'écran d\'arrière-plan en lecture seule</string>
+    <string name="nm_hands_overlay_chat_only_title">Chat uniquement</string>
+    <string name="nm_hands_overlay_chat_only_sub">Aucune fenêtre flottante pendant le travail ; s\'affiche uniquement pour une validation ou une reprise</string>
 </resources>

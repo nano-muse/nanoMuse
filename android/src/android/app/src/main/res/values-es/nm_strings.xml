@@ -1484,4 +1484,14 @@
     <string name="nm_safety_unattended_upgrade">Tu ajuste anterior sigue activo. Selecciona «Desatendido» para ejecutar nuevas acciones locales sin confirmar.</string>
     <string name="nm_risk_decline_reason">Motivo del rechazo (opcional)</string>
     <string name="nm_risk_previous_decline">Motivo anterior: %1$s</string>
+    <string name="nm_hands_capsule_expand">Expandir</string>
+    <string name="nm_hands_capsule_collapse">Ocultar</string>
+    <string name="nm_hands_overlay_section">Ventana en segundo plano</string>
+    <string name="nm_hands_overlay_footer">Elige cómo se muestra una tarea en segundo plano sobre otras apps. Siempre puedes ver el progreso o detenerla desde el chat.</string>
+    <string name="nm_hands_overlay_compact_title">Cápsula compacta</string>
+    <string name="nm_hands_overlay_compact_sub">Inicia contraída como una pequeña cápsula con Expandir y Detener</string>
+    <string name="nm_hands_overlay_preview_title">Vista previa en vivo</string>
+    <string name="nm_hands_overlay_preview_sub">Inicia expandida con la pantalla de solo lectura en segundo plano</string>
+    <string name="nm_hands_overlay_chat_only_title">Solo en el chat</string>
+    <string name="nm_hands_overlay_chat_only_sub">Sin ventana flotante al trabajar; aparece solo para aprobar o tomar el control</string>
 </resources>

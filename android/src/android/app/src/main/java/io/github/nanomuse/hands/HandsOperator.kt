@@ -130,7 +130,11 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             MinisAccessibilityService.getInstance() != null &&
             (!requireBridge || (if (::display.isInitialized) display.driverReady() else HandsDisplayHost.isReady()))
     }
-    private val capsule = HandsCapsule(context, showStage = !background)
+    private val capsule = HandsCapsule(
+        context,
+        showStage = !background,
+        overlayMode = Hands.backgroundOverlayMode(context),
+    )
     private var memoryTicket: HandsRunMemory.Ticket? = null
     private var memoryTask = ""
     private var memoryApp: String? = null

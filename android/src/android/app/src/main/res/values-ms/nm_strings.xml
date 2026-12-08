@@ -1480,4 +1480,14 @@
     <string name="nm_safety_unattended_upgrade">Tetapan lama masih berkuat kuasa. Pilih Tanpa pengawasan untuk menjalankan tindakan setempat yang baharu tanpa pengesahan.</string>
     <string name="nm_risk_decline_reason">Sebab penolakan (pilihan)</string>
     <string name="nm_risk_previous_decline">Sebab sebelumnya: %1$s</string>
+    <string name="nm_hands_capsule_expand">Kembangkan</string>
+    <string name="nm_hands_capsule_collapse">Sembunyi</string>
+    <string name="nm_hands_overlay_section">Tetingkap latar belakang</string>
+    <string name="nm_hands_overlay_footer">Pilih cara tugasan skrin latar belakang dipaparkan di atas aplikasi lain. Anda sentiasa boleh memantau atau menghentikannya daripada sembang.</string>
+    <string name="nm_hands_overlay_compact_title">Kapsul ringkas</string>
+    <string name="nm_hands_overlay_compact_sub">Bermula terlipat sebagai kapsul kecil dengan Kembangkan dan Henti</string>
+    <string name="nm_hands_overlay_preview_title">Pratonton langsung</string>
+    <string name="nm_hands_overlay_preview_sub">Bermula terbuka dengan tetingkap skrin latar belakang baca sahaja</string>
+    <string name="nm_hands_overlay_chat_only_title">Sembang sahaja</string>
+    <string name="nm_hands_overlay_chat_only_sub">Tiada tetingkap terapung semasa bekerja; muncul hanya untuk kelulusan atau serah tugas</string>
 </resources>

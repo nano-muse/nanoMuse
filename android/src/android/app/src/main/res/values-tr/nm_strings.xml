@@ -1484,4 +1484,14 @@
     <string name="nm_safety_unattended_upgrade">Önceki ayarınız hâlâ geçerli. Yeni yerel işlemleri onay istemeden çalıştırmak için «Gözetimsiz» seçeneğini seçin.</string>
     <string name="nm_risk_decline_reason">Reddetme nedeni (isteğe bağlı)</string>
     <string name="nm_risk_previous_decline">Önceki neden: %1$s</string>
+    <string name="nm_hands_capsule_expand">Genişlet</string>
+    <string name="nm_hands_capsule_collapse">Gizle</string>
+    <string name="nm_hands_overlay_section">Arka plan penceresi</string>
+    <string name="nm_hands_overlay_footer">Arka plan ekran çalışmasının diğer uygulamaların üzerinde nasıl görüneceğini seçin. İlerlemeyi her zaman sohbetten izleyebilir veya durdurabilirsiniz.</string>
+    <string name="nm_hands_overlay_compact_title">Kompakt kapsül</string>
+    <string name="nm_hands_overlay_compact_sub">Genişlet ve Durdur düğmeleriyle küçük bir kapsül olarak başlar</string>
+    <string name="nm_hands_overlay_preview_title">Canlı önizleme</string>
+    <string name="nm_hands_overlay_preview_sub">Salt okunur arka plan ekran penceresiyle açık başlar</string>
+    <string name="nm_hands_overlay_chat_only_title">Yalnızca sohbet</string>
+    <string name="nm_hands_overlay_chat_only_sub">Çalışırken yüzen pencere yok; yalnızca onay veya devralma gerektiğinde açılır</string>
 </resources>

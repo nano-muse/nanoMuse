@@ -1484,4 +1484,14 @@
     <string name="nm_safety_unattended_upgrade">Aktibo pa rin ang dati mong setting. Piliin ang Walang bantay para gumana rin ang mga bagong lokal na aksyon nang walang kumpirmasyon.</string>
     <string name="nm_risk_decline_reason">Dahilan ng pagtanggi (opsyonal)</string>
     <string name="nm_risk_previous_decline">Nakaraang dahilan: %1$s</string>
+    <string name="nm_hands_capsule_expand">Palawakin</string>
+    <string name="nm_hands_capsule_collapse">Itago</string>
+    <string name="nm_hands_overlay_section">Window sa background</string>
+    <string name="nm_hands_overlay_footer">Piliin kung paano lalabas ang gawain sa background sa ibabaw ng ibang app. Maaari mong tingnan o ihinto ito sa chat anumang oras.</string>
+    <string name="nm_hands_overlay_compact_title">Compact na kapsula</string>
+    <string name="nm_hands_overlay_compact_sub">Nagsisimulang nakatiklop bilang maliit na kapsula na may Palawakin at Ihinto</string>
+    <string name="nm_hands_overlay_preview_title">Live na preview</string>
+    <string name="nm_hands_overlay_preview_sub">Nagsisimulang nakabukas na may read-only na background screen</string>
+    <string name="nm_hands_overlay_chat_only_title">Sa chat lang</string>
+    <string name="nm_hands_overlay_chat_only_sub">Walang lumulutang na window habang gumagawa; lalabas lang para sa pag-apruba o pag-takeover</string>
 </resources>

@@ -1484,4 +1484,14 @@
     <string name="nm_safety_unattended_upgrade">Die bisherige Einstellung gilt weiter. Wähle „Unbeaufsichtigt“, um neue lokale Aktionen ohne Rückfrage auszuführen.</string>
     <string name="nm_risk_decline_reason">Ablehnungsgrund (optional)</string>
     <string name="nm_risk_previous_decline">Vorheriger Grund: %1$s</string>
+    <string name="nm_hands_capsule_expand">Aufklappen</string>
+    <string name="nm_hands_capsule_collapse">Ausblenden</string>
+    <string name="nm_hands_overlay_section">Hintergrundfenster</string>
+    <string name="nm_hands_overlay_footer">Wähle, wie ein Hintergrundlauf über anderen Apps erscheint. Fortschritt und Stopp bleiben jederzeit im Chat verfügbar.</string>
+    <string name="nm_hands_overlay_compact_title">Kompakte Kapsel</string>
+    <string name="nm_hands_overlay_compact_sub">Startet eingeklappt als kleine Kapsel mit Aufklappen und Stopp</string>
+    <string name="nm_hands_overlay_preview_title">Live-Vorschau</string>
+    <string name="nm_hands_overlay_preview_sub">Startet ausgeklappt mit dem schreibgeschützten Hintergrundbildschirm</string>
+    <string name="nm_hands_overlay_chat_only_title">Nur im Chat</string>
+    <string name="nm_hands_overlay_chat_only_sub">Kein schwebendes Fenster während der Arbeit; erscheint nur bei Freigabe oder Übernahme</string>
 </resources>

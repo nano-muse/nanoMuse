@@ -1464,4 +1464,14 @@
     <string name="nm_safety_unattended_upgrade">Your previous Unattended setting is still in effect. Select Unattended to run new local actions without confirmation.</string>
     <string name="nm_risk_decline_reason">Reason for declining (optional)</string>
     <string name="nm_risk_previous_decline">Previous reason: %1$s</string>
+    <string name="nm_hands_capsule_expand">Expand</string>
+    <string name="nm_hands_capsule_collapse">Hide</string>
+    <string name="nm_hands_overlay_section">Background window</string>
+    <string name="nm_hands_overlay_footer">Choose how a background screen run appears over other apps. You can always check progress or stop the run from chat.</string>
+    <string name="nm_hands_overlay_compact_title">Compact pill</string>
+    <string name="nm_hands_overlay_compact_sub">Starts collapsed as a small pill with Expand and Stop</string>
+    <string name="nm_hands_overlay_preview_title">Live preview</string>
+    <string name="nm_hands_overlay_preview_sub">Starts expanded with the read-only background screen</string>
+    <string name="nm_hands_overlay_chat_only_title">Chat only</string>
+    <string name="nm_hands_overlay_chat_only_sub">No floating window while working; pops up only for approval or handover</string>
 </resources>

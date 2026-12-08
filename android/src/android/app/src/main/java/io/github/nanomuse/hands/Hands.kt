@@ -38,11 +38,27 @@ object Hands {
     private const val PREFS = "nanomuse"
     private const val KEY_ENABLED = "hands.enabled"
     private const val KEY_BACKGROUND = "hands.background_screen"
+    private const val KEY_BACKGROUND_OVERLAY = "hands.background_overlay"
     private const val KEY_MODEL = "hands.model_entry"
     const val DEEP_LINK = "minis://settings/hands"
     const val MIN_SDK = Build.VERSION_CODES.R
     const val BACKGROUND_MIN_SDK = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     const val BACKGROUND_MIN_SHIZUKU = 13
+
+    /** How background screen runs appear over other apps when Background Screen is enabled. */
+    enum class BackgroundOverlayMode(val id: String) {
+        /** Default: starts collapsed as a compact floating pill with Expand and Stop. */
+        COMPACT("compact"),
+        /** Starts expanded with the live read-only screen preview window. */
+        PREVIEW("preview"),
+        /** No floating window while working; pops up only for approval or manual handover. */
+        CHAT_ONLY("chat_only");
+
+        companion object {
+            fun fromId(raw: String?): BackgroundOverlayMode =
+                values().firstOrNull { it.id == raw } ?: COMPACT
+        }
+    }
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -57,6 +73,14 @@ object Hands {
     @Synchronized
     fun setBackgroundScreen(context: Context, on: Boolean) {
         if (!active.value) prefs(context).edit().putBoolean(KEY_BACKGROUND, on).apply()
+    }
+
+    fun backgroundOverlayMode(context: Context): BackgroundOverlayMode =
+        BackgroundOverlayMode.fromId(prefs(context).getString(KEY_BACKGROUND_OVERLAY, null))
+
+    @Synchronized
+    fun setBackgroundOverlayMode(context: Context, mode: BackgroundOverlayMode) {
+        if (!active.value) prefs(context).edit().putString(KEY_BACKGROUND_OVERLAY, mode.id).apply()
     }
 
     /** The switch as a flow: the current value, then every change, wherever it is made. */

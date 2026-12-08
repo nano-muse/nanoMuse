@@ -1488,4 +1488,14 @@
     <string name="nm_safety_unattended_upgrade">Setarea anterioară este încă activă. Alege „Nesupravegheat” pentru a executa noile acțiuni locale fără confirmare.</string>
     <string name="nm_risk_decline_reason">Motivul refuzului (opțional)</string>
     <string name="nm_risk_previous_decline">Motivul anterior: %1$s</string>
+    <string name="nm_hands_capsule_expand">Extinde</string>
+    <string name="nm_hands_capsule_collapse">Ascunde</string>
+    <string name="nm_hands_overlay_section">Fereastră în fundal</string>
+    <string name="nm_hands_overlay_footer">Alege cum apare o rulare pe ecranul din fundal peste alte aplicații. Poți urmări sau opri oricând rularea din chat.</string>
+    <string name="nm_hands_overlay_compact_title">Capsulă compactă</string>
+    <string name="nm_hands_overlay_compact_sub">Pornește restrânsă ca o capsulă mică cu Extinde și Oprește</string>
+    <string name="nm_hands_overlay_preview_title">Previzualizare live</string>
+    <string name="nm_hands_overlay_preview_sub">Pornește extinsă cu ecranul din fundal doar în citire</string>
+    <string name="nm_hands_overlay_chat_only_title">Doar în chat</string>
+    <string name="nm_hands_overlay_chat_only_sub">Fără fereastră plutitoare în timpul lucrului; apare doar pentru aprobare sau preluare</string>
 </resources>

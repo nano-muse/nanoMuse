@@ -1492,4 +1492,14 @@
     <string name="nm_safety_unattended_upgrade">Старый режим по-прежнему действует. Выберите «Без участия пользователя», чтобы выполнять новые локальные действия без подтверждения.</string>
     <string name="nm_risk_decline_reason">Причина отказа (необязательно)</string>
     <string name="nm_risk_previous_decline">Предыдущая причина: %1$s</string>
+    <string name="nm_hands_capsule_expand">Развернуть</string>
+    <string name="nm_hands_capsule_collapse">Свернуть</string>
+    <string name="nm_hands_overlay_section">Фоновое окно</string>
+    <string name="nm_hands_overlay_footer">Выберите, как фоновая задача отображается поверх других приложений. Прогресс и остановка всегда доступны в чате.</string>
+    <string name="nm_hands_overlay_compact_title">Компактная капсула</string>
+    <string name="nm_hands_overlay_compact_sub">Свёрнута в небольшую капсулу с кнопками Развернуть и Стоп</string>
+    <string name="nm_hands_overlay_preview_title">Живой предпросмотр</string>
+    <string name="nm_hands_overlay_preview_sub">Сразу открывает окно просмотра фонового экрана</string>
+    <string name="nm_hands_overlay_chat_only_title">Только в чате</string>
+    <string name="nm_hands_overlay_chat_only_sub">Без плавающего окна во время работы; появляется только для подтверждения или передачи управления</string>
 </resources>

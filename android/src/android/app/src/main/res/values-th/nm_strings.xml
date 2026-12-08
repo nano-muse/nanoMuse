@@ -1480,4 +1480,14 @@
     <string name="nm_safety_unattended_upgrade">ยังใช้การตั้งค่าเดิมอยู่ เลือก «ไม่ต้องเฝ้าดู» เพื่อเริ่มทำงานใหม่บนเครื่องโดยไม่ถามยืนยัน</string>
     <string name="nm_risk_decline_reason">เหตุผลที่ปฏิเสธ (ไม่บังคับ)</string>
     <string name="nm_risk_previous_decline">เหตุผลก่อนหน้า: %1$s</string>
+    <string name="nm_hands_capsule_expand">ขยาย</string>
+    <string name="nm_hands_capsule_collapse">ซ่อน</string>
+    <string name="nm_hands_overlay_section">หน้าต่างเบื้องหลัง</string>
+    <string name="nm_hands_overlay_footer">เลือกวิธีแสดงงานหน้าจอเบื้องหลังเหนือแอปอื่น คุณสามารถดูความคืบหน้าหรือหยุดงานจากหน้าแชทได้เสมอ</string>
+    <string name="nm_hands_overlay_compact_title">แคปซูลขนาดเล็ก</string>
+    <string name="nm_hands_overlay_compact_sub">เริ่มแบบย่อเป็นแคปซูลเล็กพร้อมปุ่มขยายและหยุด</string>
+    <string name="nm_hands_overlay_preview_title">ตัวอย่างหน้าจอสด</string>
+    <string name="nm_hands_overlay_preview_sub">เริ่มแบบขยายแสดงหน้าจอเบื้องหลังแบบอ่านอย่างเดียว</string>
+    <string name="nm_hands_overlay_chat_only_title">แสดงในแชทเท่านั้น</string>
+    <string name="nm_hands_overlay_chat_only_sub">ไม่แสดงหน้าต่างลอยขณะทำงาน จะแสดงเฉพาะเมื่อต้องอนุมัติหรือให้ผู้ใช้รับช่วงต่อ</string>
 </resources>

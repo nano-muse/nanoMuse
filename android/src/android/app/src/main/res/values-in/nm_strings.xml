@@ -1480,4 +1480,14 @@
     <string name="nm_safety_unattended_upgrade">Setelan sebelumnya masih berlaku. Pilih Tanpa pengawasan agar tindakan lokal baru berjalan tanpa konfirmasi.</string>
     <string name="nm_risk_decline_reason">Alasan menolak (opsional)</string>
     <string name="nm_risk_previous_decline">Alasan sebelumnya: %1$s</string>
+    <string name="nm_hands_capsule_expand">Bentangkan</string>
+    <string name="nm_hands_capsule_collapse">Sembunyikan</string>
+    <string name="nm_hands_overlay_section">Jendela latar belakang</string>
+    <string name="nm_hands_overlay_footer">Pilih tampilan tugas layar latar belakang di atas aplikasi lain. Anda selalu dapat memantau atau menghentikan tugas dari chat.</string>
+    <string name="nm_hands_overlay_compact_title">Kapsul ringkas</string>
+    <string name="nm_hands_overlay_compact_sub">Mulai terlipat sebagai kapsul kecil dengan Bentangkan dan Hentikan</string>
+    <string name="nm_hands_overlay_preview_title">Pratinjau langsung</string>
+    <string name="nm_hands_overlay_preview_sub">Mulai terbuka dengan jendela layar latar belakang baca-saja</string>
+    <string name="nm_hands_overlay_chat_only_title">Hanya di chat</string>
+    <string name="nm_hands_overlay_chat_only_sub">Tanpa jendela melayang saat bekerja; muncul hanya saat butuh persetujuan atau ambil alih</string>
 </resources>

@@ -1480,4 +1480,14 @@
     <string name="nm_safety_unattended_upgrade">以前の無人設定が有効です。初めてのローカル操作も確認なしで実行するには「無人」を選び直してください。</string>
     <string name="nm_risk_decline_reason">拒否の理由（任意）</string>
     <string name="nm_risk_previous_decline">前回の理由：%1$s</string>
+    <string name="nm_hands_capsule_expand">展開</string>
+    <string name="nm_hands_capsule_collapse">閉じる</string>
+    <string name="nm_hands_overlay_section">バックグラウンドウィンドウ</string>
+    <string name="nm_hands_overlay_footer">バックグラウンド画面操作時の他アプリ上での表示方法を選びます。どの設定でもチャットから進捗確認や停止ができます。</string>
+    <string name="nm_hands_overlay_compact_title">ミニカプセル</string>
+    <string name="nm_hands_overlay_compact_sub">展開と停止だけを備えた小さなカプセルで開始します</string>
+    <string name="nm_hands_overlay_preview_title">ライブプレビュー</string>
+    <string name="nm_hands_overlay_preview_sub">読み取り専用のバックグラウンド画面を最初から表示します</string>
+    <string name="nm_hands_overlay_chat_only_title">チャットのみ</string>
+    <string name="nm_hands_overlay_chat_only_sub">実行中はフローティング表示せず、承認や引き継ぎ時のみ表示します</string>
 </resources>

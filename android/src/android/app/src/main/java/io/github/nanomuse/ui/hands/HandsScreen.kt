@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Accessibility
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,6 +84,7 @@ fun HandsScreen(
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     val readiness = remember(tick, config, shizuku, localBridge) { Hands.readiness(context) }
+    val overlayMode = remember(tick) { Hands.backgroundOverlayMode(context) }
     val visionEntries = remember(config) { Hands.visionEntries(context) }
 
     SettingsScaffold(title = stringResource(R.string.nm_hands_title), onBack = onBack) {
@@ -132,6 +135,54 @@ fun HandsScreen(
                     showDivider = false,
                     titleColor = MaterialTheme.colorScheme.error,
                 )
+            }
+        }
+
+        if (readiness.backgroundScreen) {
+            SettingsSection(
+                header = stringResource(R.string.nm_hands_overlay_section),
+                footer = stringResource(R.string.nm_hands_overlay_footer),
+            ) {
+                val modes = listOf(
+                    Triple(
+                        Hands.BackgroundOverlayMode.COMPACT,
+                        R.string.nm_hands_overlay_compact_title,
+                        R.string.nm_hands_overlay_compact_sub,
+                    ),
+                    Triple(
+                        Hands.BackgroundOverlayMode.PREVIEW,
+                        R.string.nm_hands_overlay_preview_title,
+                        R.string.nm_hands_overlay_preview_sub,
+                    ),
+                    Triple(
+                        Hands.BackgroundOverlayMode.CHAT_ONLY,
+                        R.string.nm_hands_overlay_chat_only_title,
+                        R.string.nm_hands_overlay_chat_only_sub,
+                    ),
+                )
+                modes.forEachIndexed { idx, (mode, titleRes, subRes) ->
+                    val selected = overlayMode == mode
+                    SettingsRow(
+                        title = stringResource(titleRes),
+                        subtitle = stringResource(subRes),
+                        onClick = if (active) null else ({
+                            Hands.setBackgroundOverlayMode(context, mode)
+                            tick++
+                        }),
+                        showChevron = false,
+                        showDivider = idx < modes.size - 1,
+                        minHeight = 64.dp,
+                        trailing = {
+                            if (selected) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MuseTones.action,
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
 

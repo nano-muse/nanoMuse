@@ -16,6 +16,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -55,11 +57,19 @@ import java.util.concurrent.TimeUnit
  * The [stage] — the glow along the edges and the ring at the point about to be tapped — is a
  * second, full-screen window that never takes a touch, added first so the capsule stays on top.
  */
-class HandsCapsule(private val context: Context, showStage: Boolean = true) {
+class HandsCapsule(
+    private val context: Context,
+    showStage: Boolean = true,
+    private val overlayMode: Hands.BackgroundOverlayMode = Hands.BackgroundOverlayMode.COMPACT,
+) {
     private val main = Handler(Looper.getMainLooper())
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val backgroundPreview = !showStage
+    private var previewExpanded = overlayMode == Hands.BackgroundOverlayMode.PREVIEW
     private var root: LinearLayout? = null
+    private var headerPill: LinearLayout? = null
+    private var textsBox: LinearLayout? = null
+    private var decisionsRow: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var titleView: TextView? = null
     private var detailView: TextView? = null
@@ -86,9 +96,70 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
     private fun collapsePreview() {
         pane?.expanded(false)
         controls?.visibility = View.GONE
-        togglePreview?.setText(R.string.nm_hands_preview_show)
+        togglePreview?.setText(R.string.nm_hands_capsule_expand)
     }
 
+    private fun backgroundExpandedWidth(): Int =
+        minOf(context.resources.displayMetrics.widthPixels - dp(24), dp(220))
+
+    /**
+     * Switches the background overlay between its slim floating pill (`!expanded && !cardMode`)
+     * and the full-width live preview or approval/handover card.
+     */
+    private fun applyBackgroundLayout(cardMode: Boolean) {
+        if (!backgroundPreview) return
+        val showPreview = !cardMode && previewExpanded
+        val compact = !cardMode && !previewExpanded
+        pane?.expanded(showPreview)
+        controls?.visibility = if (showPreview) View.VISIBLE else View.GONE
+        decisionsRow?.visibility = if (cardMode) View.VISIBLE else View.GONE
+        detailView?.visibility = if (compact) View.GONE else View.VISIBLE
+        ring?.visibility = if (compact) View.VISIBLE else View.GONE
+        togglePreview?.visibility = if (cardMode) View.GONE else View.VISIBLE
+        togglePreview?.setText(if (showPreview) R.string.nm_hands_capsule_collapse else R.string.nm_hands_capsule_expand)
+        headerPill?.setPadding(
+            dp(if (compact) 8 else 8),
+            dp(if (compact) 5 else 7),
+            dp(if (compact) 6 else 10),
+            dp(if (compact) 5 else 7),
+        )
+        textsBox?.layoutParams = if (compact) {
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(6)
+                marginEnd = dp(4)
+            }
+        } else {
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(4)
+                marginEnd = dp(6)
+            }
+        }
+        titleView?.maxWidth = if (compact) dp(104) else Int.MAX_VALUE
+        (root?.background as? GradientDrawable)?.cornerRadius = dp(if (compact) 22 else 18).toFloat()
+        val p = params ?: return
+        val v = root ?: return
+        val desiredWidth = if (compact) WindowManager.LayoutParams.WRAP_CONTENT else backgroundExpandedWidth()
+        if (p.width != desiredWidth) {
+            p.width = desiredWidth
+            runCatching { wm.updateViewLayout(v, p) }
+        }
+    }
+
+    /** Removes the floating window without marking the run ended (used by CHAT_ONLY mode while working). */
+    private fun detachWindowOnly() {
+        windowAnimator?.cancel()
+        windowAnimator = null
+        collapsePreview()
+        pane = null; controls = null; togglePreview = null; pauseButton = null; phoneButton = null
+        headerPill = null; textsBox = null; decisionsRow = null
+        val v = root
+        root = null; params = null; titleView = null; detailView = null; continueBtn = null; openBtn = null; allowBtn = null; denyBtn = null
+        ring?.turning(false); ring = null
+        bars?.stop(); bars = null
+        if (v != null) {
+            runCatching { wm.removeView(v) }
+        }
+    }
 
     /** What the hands draw on the screen while they work. */
     val stage = if (showStage) HandsStage(context) else null
@@ -102,8 +173,11 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt()
 
-    /** A background task must expose Stop before it launches its app. */
+    /** A background task must expose Stop before it launches its app (or verify overlay permission for chat-only mode). */
     fun showBeforeBackgroundRun(): Boolean {
+        if (backgroundPreview && overlayMode == Hands.BackgroundOverlayMode.CHAT_ONLY) {
+            return Settings.canDrawOverlays(context)
+        }
         val shown = java.util.concurrent.FutureTask {
             working(0, context.getString(R.string.nm_hands_looking))
             root?.parent != null
@@ -114,16 +188,19 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
 
     /** Shows (or updates) the working state. */
     fun working(step: Int, detail: String) = onMain {
+        workingTitle = if (step > 0) context.getString(R.string.nm_hands_step, step)
+        else context.getString(R.string.nm_hands_background_screen)
+        if (backgroundPreview && overlayMode == Hands.BackgroundOverlayMode.CHAT_ONLY) {
+            detachWindowOnly()
+            return@onMain
+        }
         ensure()
         stage?.mood(HandsStage.Mood.WORKING)
-        togglePreview?.visibility = View.VISIBLE
         pauseButton?.isEnabled = true
         pauseButton?.visibility = View.VISIBLE
         phoneButton?.isEnabled = canHandOff()
         ring?.turning(!paused)
         bars?.visibility = if (paused) View.GONE else View.VISIBLE
-        workingTitle = if (step > 0) context.getString(R.string.nm_hands_step, step)
-        else context.getString(R.string.nm_hands_background_screen)
         titleView?.text = if (paused) context.getString(R.string.nm_goal_status_paused) else workingTitle
         detailView?.text = detail
         continueBtn?.visibility = View.GONE
@@ -131,14 +208,14 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
         allowBtn?.visibility = View.GONE
         denyBtn?.visibility = View.GONE
         if (backgroundPreview) {
-            pane?.expanded(true)
-            controls?.visibility = View.VISIBLE
+            applyBackgroundLayout(cardMode = false)
         }
     }
 
     /** The hands wait for the user to do something on the phone. */
     fun takeOver(reason: String) = onMain {
         ensure()
+        if (backgroundPreview) applyBackgroundLayout(cardMode = true)
         stage?.mood(HandsStage.Mood.WAITING)
         stage?.clear()
         ring?.turning(false)
@@ -171,6 +248,7 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
     fun approval(what: String, decidable: Boolean = false) = onMain {
         ensure()
         collapsePreview()
+        if (backgroundPreview) applyBackgroundLayout(cardMode = true)
         togglePreview?.visibility = View.GONE
         pauseButton?.isEnabled = false
         stage?.mood(HandsStage.Mood.WAITING)
@@ -190,6 +268,7 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
         windowAnimator = null
         collapsePreview()
         pane = null; controls = null; togglePreview = null; pauseButton = null; phoneButton = null
+        headerPill = null; textsBox = null; decisionsRow = null
         val v = root
         root = null; params = null; titleView = null; detailView = null; continueBtn = null; openBtn = null; allowBtn = null; denyBtn = null
         ring?.turning(false); ring = null
@@ -353,13 +432,21 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
         }
         val texts = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10); marginEnd = dp(8) }
+            layoutParams = if (backgroundPreview) {
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(6)
+                    marginEnd = dp(4)
+                }
+            } else {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10); marginEnd = dp(8) }
+            }
         }
         val title = TextView(context).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (backgroundPreview) 12.5f else 13.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         val detail = TextView(context).apply {
             setTextColor(0xCCFFFFFF.toInt())
@@ -371,17 +458,31 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
         val open = button(context.getString(R.string.nm_hands_open), ACCENT) { onOpenApp?.invoke() }.apply { visibility = View.GONE }
         val allow = button(context.getString(R.string.nm_hands_allow_once), ACCENT) { onAllow?.invoke() }.apply { visibility = View.GONE }
         val deny = button(context.getString(R.string.nm_hands_deny), STOP_RED) { onDeny?.invoke() }.apply { visibility = View.GONE }
-        val stop = button(context.getString(R.string.nm_hands_stop), STOP_RED) { onStop?.invoke() }
+        val stop = if (backgroundPreview) {
+            compactButton(context.getString(R.string.nm_hands_stop), STOP_RED) { onStop?.invoke() }
+        } else {
+            button(context.getString(R.string.nm_hands_stop), STOP_RED) { onStop?.invoke() }
+        }
+        val compactRing = if (backgroundPreview) {
+            RingView(context).apply {
+                val s = dp(16)
+                layoutParams = LinearLayout.LayoutParams(s, s)
+            }
+        } else null
         if (!backgroundPreview) {
             pill.addView(faceBox)
             pill.addView(barsView)
+        } else if (compactRing != null) {
+            pill.background = null
+            pill.elevation = 0f
+            pill.addView(compactRing)
         }
         pill.addView(texts)
         val panelRoot = if (backgroundPreview) {
             val container = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
+                    cornerRadius = dp(if (previewExpanded) 18 else 22).toFloat()
                     setColor(INK)
                     setStroke(dp(1), EDGE)
                 }
@@ -393,8 +494,20 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
             val decisions = LinearLayout(context).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(6), 0, dp(6), dp(6))
+                visibility = View.GONE
             }
-            val actions = LinearLayout(context).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+            val actions = LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(4), dp(6), dp(6))
+                visibility = View.GONE
+            }
+            val toggle = compactButton(
+                context.getString(if (previewExpanded) R.string.nm_hands_capsule_collapse else R.string.nm_hands_capsule_expand),
+                SUBTLE_BTN,
+            ) {
+                previewExpanded = !previewExpanded
+                applyBackgroundLayout(cardMode = false)
+            }
             val pause = button(context.getString(R.string.nm_hands_preview_pause), ACCENT) {
                 if (previewAllowed()) {
                     paused = togglePause()
@@ -409,9 +522,13 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
             }.apply { filterTouchesWhenObscured = true }
             pane = preview
             controls = actions
-            togglePreview = null
+            headerPill = pill
+            textsBox = texts
+            decisionsRow = decisions
+            togglePreview = toggle
             pauseButton = pause
             phoneButton = phone
+            pill.addView(toggle)
             pill.addView(stop)
             decisions.addView(cont)
             decisions.addView(open)
@@ -437,9 +554,14 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
         val dm = context.resources.displayMetrics
-        val backgroundWidth = minOf(dm.widthPixels - dp(24), dp(220))
+        val backgroundWidth = backgroundExpandedWidth()
+        val initialWidth = when {
+            !backgroundPreview -> minOf((dm.widthPixels * 0.94f).toInt(), dp(420))
+            previewExpanded -> backgroundWidth
+            else -> WindowManager.LayoutParams.WRAP_CONTENT
+        }
         val params = WindowManager.LayoutParams(
-            if (backgroundPreview) backgroundWidth else minOf((dm.widthPixels * 0.94f).toInt(), dp(420)),
+            initialWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -472,9 +594,15 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
             .setDuration(320L).setInterpolator(DecelerateInterpolator(1.6f)).start()
         root = panelRoot; this.params = params; titleView = title; detailView = detail; continueBtn = cont; openBtn = open; allowBtn = allow; denyBtn = deny
         if (backgroundPreview) {
-            ring = null
+            compactRing?.turning(!paused)
+            ring = compactRing
             bars = null
-            installBackgroundDrag(preview = checkNotNull(pane), window = panelRoot, params = params)
+            installBackgroundDrag(
+                handles = listOfNotNull(pane, pill, texts, compactRing),
+                window = panelRoot,
+                params = params,
+            )
+            applyBackgroundLayout(cardMode = false)
         } else {
             ringView.turning(true)
             barsView.start()
@@ -484,12 +612,12 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
     }
 
     /**
-     * The background display is a small screen, not a second top capsule. Dragging its picture
-     * moves the whole secure window; release projects the gesture and snaps to Mika's nearest
-     * safe corner. Buttons stay ordinary taps because the preview alone is the drag handle.
+     * Dragging either the compact pill header or the live preview moves the whole secure window;
+     * release projects the gesture and snaps to Mika's nearest safe corner. Buttons stay ordinary
+     * taps because only non-button regions carry this touch listener.
      */
     private fun installBackgroundDrag(
-        preview: View,
+        handles: List<View>,
         window: View,
         params: WindowManager.LayoutParams,
     ) {
@@ -555,7 +683,7 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
             val (x, y) = bounds().position(corner)
             place(x, y, animate = false)
         }
-        preview.setOnTouchListener { _, event ->
+        val listener = View.OnTouchListener { _, event ->
             val tracked = MotionEvent.obtain(event).apply { setLocation(event.rawX, event.rawY) }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -601,6 +729,7 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
             tracked.recycle()
             true
         }
+        handles.forEach { it.setOnTouchListener(listener) }
     }
 
     private fun navigationBarHeight(): Int {
@@ -616,6 +745,17 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
         setPadding(dp(12), dp(7), dp(12), dp(7))
         background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(color) }
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun compactButton(text: String, color: Int, onClick: () -> Unit): TextView = TextView(context).apply {
+        this.text = text
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setPadding(dp(9), dp(4), dp(9), dp(4))
+        background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(color) }
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
         setOnClickListener { onClick() }
     }
 
@@ -763,6 +903,8 @@ class HandsCapsule(private val context: Context, showStage: Boolean = true) {
         private const val EDGE = 0x1AFFFFFF
         /** Stop: a low-saturation red, not an alarm. */
         private const val STOP_RED = 0xFF9B3B3B.toInt()
+        /** Subtle translucent action button inside the compact background pill. */
+        private const val SUBTLE_BTN = 0x33FFFFFF
         /** One breath: 2.4 s in, 2.4 s out — the rhythm of every working light on every client. */
         private const val BREATH_MS = 4800L
         /** Each bar 0.6 s behind the last, as a share of the breath. */
