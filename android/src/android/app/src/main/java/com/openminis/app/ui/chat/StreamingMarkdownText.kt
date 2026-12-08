@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.OpenInFull // nanoMuse
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleFilled
@@ -2850,7 +2851,7 @@ private fun RenderTable(block: MdBlock.Table) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = androidx.compose.material.icons.Icons.Filled.OpenInFull,
+                imageVector = Icons.Filled.OpenInFull,
                 contentDescription = stringResource(R.string.nm_table_fullscreen_open),
                 tint = colors.text.copy(alpha = 0.78f),
                 modifier = Modifier.size(15.dp),

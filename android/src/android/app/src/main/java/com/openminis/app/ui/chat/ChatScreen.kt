@@ -118,6 +118,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.OpenInFull // nanoMuse
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -6283,7 +6284,7 @@ fun ChatScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = androidx.compose.material.icons.Icons.Filled.OpenInFull,
+                                    imageVector = Icons.Filled.OpenInFull,
                                     contentDescription = stringResource(R.string.nm_composer_expand),
                                     tint = ChatColors.secondaryText,
                                     modifier = Modifier.size(15.dp),
