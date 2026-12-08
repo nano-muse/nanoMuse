@@ -74,6 +74,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Unified Android side-chat headers with the main chat's avatar disc and name pill, and increased the expanded header height when "Show model in header" is enabled so the second model row and thinking pill are no longer clipped.
 - Kept ChatGPT OAuth chat models such as `gpt-6.2-sol` selectable under Settings → Models → Chat when external model metadata omits text output.
 - Checked Android background input acceptance for the selected display and app, and stopped for manual takeover when input was rejected instead of reporting a successful click. For #1012.
 

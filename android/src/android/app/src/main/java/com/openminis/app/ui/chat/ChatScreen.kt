@@ -584,9 +584,9 @@ fun ChatScreen(
     val nmRemoteRows by io.github.nanomuse.sync.ConversationSync.remoteRows.collectAsState()
     val nmContinueAsk by viewModel.nmContinueAsk.collectAsState() // nanoMuse: "continue?" card replaces the banner while shown
     // nanoMuse: Muse's header carries only the name; the model rows under it are a
-    // Setting (Appearance → Home), off by default on the main chat of the home shell.
+    // Setting (Appearance → Home), off by default in the home shell (main and side chats).
     val nmHeaderModelShown by io.github.nanomuse.ui.chat.rememberHeaderModelShown()
-    val nmHideModelRows = nmHome != null && nmHome.isMainChat && !nmHeaderModelShown
+    val nmHideModelRows = nmHome != null && !nmHeaderModelShown
     val nmAvatarSize by io.github.nanomuse.ui.avatar.rememberAvatarSize() // nanoMuse: Settings → Appearance → Avatar size
     // nanoMuse: only the chat canvas and its fades follow the local background choice.
     val nmChatBackground = io.github.nanomuse.ui.chat.rememberChatBackgroundColor()
@@ -2487,26 +2487,12 @@ fun ChatScreen(
                             // state and the app-wide "needs you" gates; tapping
                             // it opens Settings → Soul (name / icon / style).
                             val nmMood = io.github.nanomuse.ui.avatar.rememberAgentMood(isStreaming, error)
-                            // nanoMuse: side chats inside the home shell show
-                            // their title where the face would be (Muse puts
-                            // the face only on the main chat); the main chat
-                            // gets the big face on its disc.
+                            // nanoMuse: both main and side chats inside the home shell
+                            // share the Muse avatar disc + name pill header; side chats
+                            // put the chat's title on the pill instead of the agent name.
                             val nmSideChat = nmHome != null && !nmHome.isMainChat
-                            val nmMainChat = nmHome != null && nmHome.isMainChat
-                            if (nmSideChat) {
-                                Text(
-                                    text = sessionTitle?.trim()?.ifEmpty { null }
-                                        ?: stringResource(R.string.nm_drawer_untitled),
-                                    fontSize = 17.sp,
-                                    lineHeight = 21.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ChatColors.primaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = noFontPad,
-                                    modifier = Modifier.padding(bottom = 1.dp),
-                                )
-                            } else if (nmMainChat) {
+                            val nmMuseHeader = nmHome != null
+                            if (nmMuseHeader) {
                                 // nanoMuse: the disc follows Settings → Appearance → Avatar size;
                                 // "hidden" leaves the name tag alone. Tapping the face opens the
                                 // agent's profile page, as in Muse.
@@ -2528,27 +2514,24 @@ fun ChatScreen(
                                 contentDescription = stringResource(R.string.nm_avatar_content_description),
                                 onClick = { io.github.nanomuse.ui.header.openAgentProfile(context) },
                             )
-                            if (!nmSideChat && !nmMainChat) Spacer(Modifier.height(2.dp))
-                            // nanoMuse: the pill is the agent's name (Muse's
-                            // header), never the session title — that one
-                            // stays in the session list and in the chat
-                            // menu's "Rename chat" (showChatTitlePill is
-                            // therefore unused here; the pref is kept for
-                            // minis-config compatibility).
-                            // SoulStore.cachedMetadata is the same source the
-                            // input placeholder uses, so a rename in the first
-                            // conversation or in Settings → Soul shows here live.
-                            // Tap: Settings → Soul, same as the face above.
+                            if (!nmMuseHeader) Spacer(Modifier.height(2.dp))
+                            // nanoMuse: on the main chat the pill is the agent's name;
+                            // on side chats it shows the chat title so each conversation
+                            // stays recognizable under the same Muse face.
                             val topBarSoul by com.openminis.app.agent.SoulStore
                                 .cachedMetadata.collectAsState()
                             val displayTitle = topBarSoul.name.trim().ifEmpty { stringResource(R.string.app_name) }
+                            val nmPillTitle = if (nmSideChat) {
+                                sessionTitle?.trim()?.ifEmpty { null }
+                                    ?: stringResource(R.string.nm_drawer_untitled)
+                            } else {
+                                displayTitle
+                            }
                             // nanoMuse: while the agent works or waits, the
                             // status line says what it is doing (Muse's
                             // "Generating options" / "正在等待批准").
                             val nmStatusLine = io.github.nanomuse.ui.header.rememberNanoMuseStatusLine(isStreaming, nmMood, replying = nmReplying, request = nmRequestBrief)
-                            // nanoMuse: no name pill on side chats — their
-                            // title took the slot above.
-                            if (nmMainChat) {
+                            if (nmMuseHeader) {
                                 // nanoMuse: Muse's name tag hangs off the chin
                                 // of the face and carries the status as its
                                 // second line; two lines are always reserved so
@@ -2560,13 +2543,13 @@ fun ChatScreen(
                                     contentAlignment = Alignment.TopCenter,
                                 ) {
                                     io.github.nanomuse.ui.home.MuseNamePill(
-                                        name = displayTitle,
+                                        name = nmPillTitle,
                                         statusLine = nmStatusLine,
                                         statusColor = if (nmMood == io.github.nanomuse.ui.avatar.AgentMood.WAITING) ChatColors.sendButton else ChatColors.secondaryText,
                                         onClick = { io.github.nanomuse.ui.header.openAgentProfile(context) },
                                     )
                                 }
-                            } else if (!nmSideChat) Text(
+                            } else Text(
                                 text = displayTitle,
                                 fontSize = 16.sp,
                                 lineHeight = 19.sp,
@@ -2586,9 +2569,9 @@ fun ChatScreen(
                                     .padding(horizontal = 12.dp, vertical = 3.dp),
                             )
                             // nanoMuse: outside the home shell the status line
-                            // takes the model rows' slot; on the main chat it
+                            // takes the model rows' slot; inside the home shell it
                             // is inside the name tag, so the rows stay put.
-                            if (nmStatusLine != null && !nmMainChat) io.github.nanomuse.ui.header.NanoMuseStatusLine(nmStatusLine, nmMood)
+                            if (nmStatusLine != null && !nmMuseHeader) io.github.nanomuse.ui.header.NanoMuseStatusLine(nmStatusLine, nmMood)
                             // nanoMuse: no model rows under the name unless the Setting asks for them.
                             else if (!nmHideModelRows)
                             // Model picker subtitle: green dot + group +
@@ -3205,10 +3188,9 @@ fun ChatScreen(
                 // title less.
                 expandedHeight = when {
                     nmHome == null -> 108.dp
-                    // nanoMuse: disc (per the Avatar size setting; 10dp spacer when hidden)
-                    // + the two-line name tag area, + the model rows when on.
-                    nmHome.isMainChat -> (nmAvatarSize.disc ?: 10.dp) + 55.dp + (if (nmHideModelRows) 0.dp else 20.dp)
-                    else -> 72.dp
+                    // nanoMuse: both main and side chats show the face disc (10dp spacer when hidden)
+                    // + the two-line name tag area, + both model and thinking rows when shown.
+                    else -> (nmAvatarSize.disc ?: 10.dp) + 55.dp + (if (nmHideModelRows) 0.dp else 46.dp)
                 },
             )
             } // nanoMuse: close the header-fade wrapper
