@@ -156,6 +156,16 @@ ChatGPT 使用 OpenAI 自家 Codex 的授权流程。网页入口为 连接 →�
 
 **套餐授权的限制**。 OpenAI 条款规定 ChatGPT 套餐用于其自家 Codex。其他 App 曾被停止这类访问，例如 2026 年 1 月的 OpenCode。若套餐登录无法继续使用，可改用 API key。
 
+**Google Gemini OAuth（企业版 / 自配 Google Cloud 客户端）**。 Google 已于 2026 年 6 月 18 日关停个人消费者 Gemini CLI OAuth，且 Google 桌面端 OAuth 要求同时提供 client secret，因此 nanoMuse 公开仓库不内置任何 Google 客户端密钥。个人 Google 账号推荐直接使用 Google AI Studio API key（[aistudio.google.com/apikey](https://aistudio.google.com/apikey)）。使用 Gemini Code Assist Enterprise 或自建 Google Cloud OAuth 桌面端客户端的用户，可通过运行时登录：
+
+```bash
+export NANOMUSE_GEMINI_OAUTH_CLIENT_ID="your-client-id.apps.googleusercontent.com"
+export NANOMUSE_GEMINI_OAUTH_CLIENT_SECRET="your-client-secret"
+nanomuse gemini login
+```
+
+完成后在 `config.toml` 中设置 `[llm] provider = "gemini_oauth"`，或运行 `nanomuse gemini proxy` 为桌面端提供本机回环 OpenAI 兼容入口。自行编译 Android 时可在 `android/src/android/app/provider-customization.properties` 填写 `GEMINI_OAUTH_CLIENT_ID` 与 `GEMINI_OAUTH_CLIENT_SECRET`，iOS 可在 `Info.plist` 填写 `GeminiOAuthClientID` 与 `GeminiOAuthClientSecret`；公开构建默认留空并隐藏该 OAuth 入口。
+
 ## 无法连接服务商时 {#when-the-provider-cannot-be-reached}
 
 部分网络无法访问 `chatgpt.com`，可能表现为 DNS 无法解析、连接超时、TLS 加密连接失败，或本应收到 JSON 却返回 HTML 拦截页。部分地区会被 OpenAI 直接拒绝，返回 HTTP 403 `unsupported_country_region_territory`。手机聊天会用卡片说明「这个网络连不上 chatgpt.com」或「OpenAI 不向这个地区提供服务」，并列出可尝试的方法：手机 VPN、设置 → 网络 中的 App 代理，或换用其他服务商的 key。卡片提供「重试」，原始连接错误保留在「详情」供报告问题。

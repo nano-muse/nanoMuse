@@ -99,6 +99,7 @@ object ProviderCatalogue {
     const val AUTH_KEY = "key"
     const val AUTH_CHATGPT = "oauth-chatgpt"
     const val AUTH_CLAUDE = "oauth-claude"
+    const val AUTH_GEMINI = "oauth-gemini"
     const val AUTH_OPENROUTER = "oauth-openrouter"
     const val AUTH_KIMI = "device-kimi"
 

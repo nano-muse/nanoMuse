@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-from nanomuse.config import CHATGPT_PROVIDER, LLMSettings, resolve_provider
+from nanomuse.config import CHATGPT_PROVIDER, GEMINI_OAUTH_PROVIDER, LLMSettings, resolve_provider
 from nanomuse.llm.base import BaseLLM
 from nanomuse.llm.openai_chat import OpenAIChatLLM
 from nanomuse.llm.openai_responses import OpenAIResponsesLLM
@@ -25,6 +25,10 @@ def create_llm(settings: LLMSettings, data_dir: Path | None = None) -> BaseLLM:
         from nanomuse.llm.codex import CodexLLM
 
         llm: BaseLLM = CodexLLM(settings, data_dir=data_dir)
+    elif protocol == GEMINI_OAUTH_PROVIDER:
+        from nanomuse.llm.gemini_backend import GeminiOAuthLLM
+
+        llm = GeminiOAuthLLM(settings, data_dir=data_dir)
     else:
         if base_url != settings.base_url:
             settings = settings.model_copy(update={"base_url": base_url})
@@ -73,6 +77,10 @@ def llm_ready(
         from nanomuse.llm.chatgpt import TokenStore
 
         return data_dir is not None and TokenStore.in_dir(data_dir).load() is not None
+    if protocol == GEMINI_OAUTH_PROVIDER:
+        from nanomuse.llm.gemini_oauth import TokenStore as GeminiTokenStore
+
+        return data_dir is not None and GeminiTokenStore.in_dir(data_dir).load() is not None
     if is_local_endpoint(base_url):
         return True
     key = settings.api_key

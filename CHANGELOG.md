@@ -36,6 +36,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added secret-free Google Gemini OAuth (`nanomuse gemini login|status|logout|proxy`, `[llm] provider = "gemini_oauth"`, and gated Android/iOS `GeminiSignIn` / `NanoMuseGeminiSignIn` credential resolvers with zero embedded secrets), supporting Google Cloud / Gemini Code Assist Enterprise and user-supplied Google Cloud Desktop OAuth clients while documenting Google's June 18, 2026 consumer Gemini CLI OAuth shutdown.
 - Added `SOUL.md`, `USER.md`, `MEMORY.md`, `IDENTITY.md`, and `AGENTS.md` living-document support under `<data_dir>/docs/`, injecting non-empty docs into the system prompt with single-home routing guidance and adding the `profile_doc` tool (with `.bak` backups and secret rejection).
 - Fixed ChatGPT sign-in streaming tool calls dropping function arguments when Responses SSE events identify calls by `item_id` or `output_index` instead of `call_id`, or deliver complete arguments only in `.done` events.
 - Kept goal file evidence unknown when its path changed during collection or the artifact had multiple hardlinks.

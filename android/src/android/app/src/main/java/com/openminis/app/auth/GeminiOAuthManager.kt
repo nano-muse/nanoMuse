@@ -42,16 +42,21 @@ class GeminiOAuthManager(context: Context, instanceId: String) : OAuthManager(co
 
     override val authURL = "https://accounts.google.com/o/oauth2/v2/auth"
     override val tokenURL = "https://oauth2.googleapis.com/token"
-    override val clientId = "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com"
-    // Placeholder. Google OAuth requires a client secret alongside the
-    // client id; supply your own from Google Cloud Console to use this
-    // sign-in. API-key providers are unaffected.
-    override val clientSecret = "GOCSPX-xxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    // nanoMuse: secret-free Gemini OAuth — credentials come from build-time customization
+    // or user-supplied Google Cloud OAuth Desktop client settings (zero secrets in repo).
+    override val clientId: String
+        get() = io.github.nanomuse.cloud.GeminiSignIn.clientId(context)
+    override val clientSecret: String
+        get() = io.github.nanomuse.cloud.GeminiSignIn.clientSecret(context)
     override val callbackPort = 8085
     override val redirectPath = "/oauth2callback"
     override val scopes = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile"
 
     override fun buildAuthorizationUrl(): String {
+        // nanoMuse: fail fast when no Google Cloud OAuth client credentials are configured.
+        if (!io.github.nanomuse.cloud.GeminiSignIn.isAvailable(context)) {
+            throw IllegalStateException(io.github.nanomuse.cloud.GeminiSignIn.MISSING)
+        }
         val (_, challenge) = generateHexPKCE()
         val state = generateState()
         return "$authURL?" + listOf(
@@ -115,10 +120,11 @@ class GeminiOAuthManager(context: Context, instanceId: String) : OAuthManager(co
             conn.setRequestProperty("User-Agent", USER_AGENT)
             conn.setRequestProperty("Content-Type", "application/json")
             conn.doOutput = true
-            conn.outputStream.write("{}".toByteArray())
+            conn.outputStream.write("""{"metadata":{"ideType":"GEMINI_CLI","pluginType":"GEMINI"}}""".toByteArray())
             val response = if (conn.responseCode == 200) conn.inputStream.bufferedReader().readText() else null
             conn.disconnect()
-            response?.let { JSONObject(it).optString("gcpProjectId").ifEmpty { null } }
+            // nanoMuse: handle cloudaicompanionProject / project / projectId / gcpProjectId
+            response?.let { io.github.nanomuse.cloud.GeminiSignIn.extractProjectId(JSONObject(it)) }
         } catch (e: Exception) {
             Log.d(TAG, "loadCodeAssist failed: ${e.message}")
             null
@@ -144,7 +150,7 @@ class GeminiOAuthManager(context: Context, instanceId: String) : OAuthManager(co
                 if (opName.isNotEmpty()) {
                     pollOperation(token, opName)
                 } else {
-                    json.optString("gcpProjectId").ifEmpty { null }
+                    io.github.nanomuse.cloud.GeminiSignIn.extractProjectId(json)
                 }
             } else null
         } catch (e: Exception) {
@@ -165,7 +171,7 @@ class GeminiOAuthManager(context: Context, instanceId: String) : OAuthManager(co
                 if (body != null) {
                     val json = JSONObject(body)
                     if (json.optBoolean("done")) {
-                        return json.optJSONObject("response")?.optString("gcpProjectId")?.ifEmpty { null }
+                        return json.optJSONObject("response")?.let { io.github.nanomuse.cloud.GeminiSignIn.extractProjectId(it) }
                     }
                 }
             } catch (_: Exception) {}

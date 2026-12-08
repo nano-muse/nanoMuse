@@ -52,7 +52,7 @@ export function parseCatalogue(raw: unknown): ProviderEntry[] {
         if (typeof v === 'string' && v) defaults[k] = v
       }
     }
-    const isAuth = (a: string): a is Auth => ['key', 'oauth-chatgpt', 'oauth-claude', 'oauth-openrouter', 'device-kimi', 'none'].includes(a)
+    const isAuth = (a: string): a is Auth => ['key', 'oauth-chatgpt', 'oauth-claude', 'oauth-gemini', 'oauth-openrouter', 'device-kimi', 'none'].includes(a)
     const isCap = (x: string): x is Capability => (CAPABILITIES as readonly string[]).includes(x)
     const authCapabilities: ProviderEntry['auth_capabilities'] = {}
     if (r.auth_capabilities && typeof r.auth_capabilities === 'object') {

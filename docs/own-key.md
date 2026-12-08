@@ -303,6 +303,28 @@ kind of redirect; the Kimi sign-in uses a device code and does not need it.
 own Codex; other apps have had this access cut off before (OpenCode, January
 2026). If it stops working, an API key does.
 
+**Google Gemini OAuth (Enterprise / BYO Google Cloud client).** Google ended
+consumer Gemini CLI OAuth on June 18, 2026, and Google Desktop OAuth requires a
+client secret alongside PKCE, so nanoMuse ships no embedded Google client secret.
+Personal Google accounts should use a Google AI Studio API key
+([aistudio.google.com/apikey](https://aistudio.google.com/apikey)). Organizations
+using Gemini Code Assist Enterprise or users with their own Google Cloud OAuth
+Desktop client can sign in via the runtime:
+
+```bash
+export NANOMUSE_GEMINI_OAUTH_CLIENT_ID="your-client-id.apps.googleusercontent.com"
+export NANOMUSE_GEMINI_OAUTH_CLIENT_SECRET="your-client-secret"
+nanomuse gemini login
+```
+
+Set `[llm] provider = "gemini_oauth"` in `config.toml` (or run
+`nanomuse gemini proxy` to expose a loopback OpenAI-compatible endpoint for
+Desktop). Custom Android builds can supply `GEMINI_OAUTH_CLIENT_ID` and
+`GEMINI_OAUTH_CLIENT_SECRET` in `android/src/android/app/provider-customization.properties`,
+and custom iOS builds can provide `GeminiOAuthClientID` and
+`GeminiOAuthClientSecret` in `Info.plist`; public builds leave them empty and
+hide the OAuth button.
+
 ## When the provider cannot be reached
 
 Some networks do not get to `chatgpt.com` at all (the name does not resolve,

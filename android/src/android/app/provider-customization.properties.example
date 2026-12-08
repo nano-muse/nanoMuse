@@ -13,3 +13,9 @@
 # the same endpoint declare the same identifier, e.g.
 # https://github.com/Wei-Shaw/claude-relay-service
 ANTHROPIC_OAUTH_IDENTIFIER_PROMPT=
+
+# Optional Google Cloud Desktop OAuth client for Gemini Code Assist Enterprise sign-in.
+# Leave empty for public builds (personal Google accounts should use an AI Studio API key
+# since Google ended consumer Gemini CLI OAuth on June 18, 2026).
+GEMINI_OAUTH_CLIENT_ID=
+GEMINI_OAUTH_CLIENT_SECRET=

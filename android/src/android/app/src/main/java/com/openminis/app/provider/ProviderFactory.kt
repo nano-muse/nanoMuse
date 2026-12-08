@@ -40,8 +40,24 @@ object ProviderFactory {
                 else AnthropicProvider(apiKey, model, isOAuth = isOAuth)
             }
             ProviderType.gemini -> {
-                if (basePath != null) GeminiProvider(apiKey, model, basePath)
-                else GeminiProvider(apiKey, model)
+                // nanoMuse: route Gemini OAuth instances through Bearer token + optional Cloud Code Assist
+                if (instance.credentialType == ProviderCredential.oauth && context != null) {
+                    val oauthManager = com.openminis.app.auth.GeminiOAuthManager(context, instance.id)
+                    GeminiProvider(
+                        apiKey = "",
+                        model = model,
+                        basePath = basePath ?: "https://generativelanguage.googleapis.com/v1beta",
+                        oauthTokenProvider = {
+                            oauthManager.validAccessToken()
+                                ?: throw com.openminis.app.data.model.LLMError.InvalidApiKey()
+                        },
+                        gcpProjectId = oauthManager.gcpProjectId,
+                    )
+                } else if (basePath != null) {
+                    GeminiProvider(apiKey, model, basePath)
+                } else {
+                    GeminiProvider(apiKey, model)
+                }
             }
             // [T-android-provider-type-parity] openAIResponses shares this
             // branch: on iOS it is "OpenAI with forceResponsesAPI = true", and

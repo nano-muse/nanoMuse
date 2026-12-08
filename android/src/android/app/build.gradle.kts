@@ -70,6 +70,19 @@ android {
             "\"${customizationValue("ANTHROPIC_OAUTH_IDENTIFIER_PROMPT")}\""
         )
 
+        // nanoMuse: optional build-time Google Cloud Desktop OAuth credentials for
+        // Gemini Code Assist Enterprise sign-in. Empty in public builds (zero secrets in repo).
+        buildConfigField(
+            "String",
+            "GEMINI_OAUTH_CLIENT_ID",
+            "\"${customizationValue("GEMINI_OAUTH_CLIENT_ID")}\""
+        )
+        buildConfigField(
+            "String",
+            "GEMINI_OAUTH_CLIENT_SECRET",
+            "\"${customizationValue("GEMINI_OAUTH_CLIENT_SECRET")}\""
+        )
+
         ndk {
             // nanoMuse: `-Pnm.abi=x86_64` builds a chat-only test APK for the x86_64 emulator
             // (the proot / rclone / VAD payloads are arm64-only, so the sandbox stays off there).

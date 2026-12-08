@@ -2,7 +2,7 @@
   "version": 1,
   "updated": "2026-10",
   "capabilities": ["chat", "vision", "image", "video"],
-  "auth_kinds": ["key", "none", "oauth-chatgpt", "oauth-claude", "oauth-openrouter", "device-kimi"],
+  "auth_kinds": ["key", "none", "oauth-chatgpt", "oauth-claude", "oauth-gemini", "oauth-openrouter", "device-kimi"],
   "providers": [
     {
       "id": "bailian",
@@ -288,7 +288,10 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
       "key_url": "https://aistudio.google.com/apikey",
       "key_hint": "AIza…",
-      "auth": ["key"],
+      "auth": ["key", "oauth-gemini"],
+      "auth_capabilities": {
+        "oauth-gemini": ["chat", "vision"]
+      },
       "regions": ["global"],
       "capabilities": ["chat", "vision", "image"],
       "defaults": {
@@ -296,8 +299,8 @@
         "hands": "gemini-3.8-flash",
         "image": "gemini-2.5-flash-image"
       },
-      "note": "Google's OpenAI-compatible layer. Gemini models read pictures. Pictures through /images/generations work with gemini-2.5-flash-image and gemini-3-pro-image-preview only; the newer 3.1 image models are not served there. Veo video is not on the compatible layer, so clips are left out.",
-      "note_zh": "Google 的 OpenAI 兼容层。Gemini 模型能看图。走 /images/generations 画图只支持 gemini-2.5-flash-image 和 gemini-3-pro-image-preview，更新的 3.1 出图模型不在兼容层上。Veo 视频不走兼容层，所以不列视频。",
+      "note": "Google's OpenAI-compatible layer for API keys (recommended for personal Google accounts). Gemini models read pictures; /images/generations works with gemini-2.5-flash-image and gemini-3-pro-image-preview only. Veo video is not on the compatible layer. OAuth sign-in (`oauth-gemini`) is available for Google Cloud / Gemini Code Assist Enterprise or user-supplied Google Cloud OAuth client credentials (chat and vision only; Google ended consumer Gemini CLI OAuth on June 18, 2026).",
+      "note_zh": "API key 走 Google 的 OpenAI 兼容层（个人 Google 账号推荐）。Gemini 模型能看图；/images/generations 画图仅支持 gemini-2.5-flash-image 和 gemini-3-pro-image-preview，Veo 视频不走兼容层。OAuth 登录（`oauth-gemini`）支持 Google Cloud / Gemini Code Assist Enterprise 或自配 Google Cloud OAuth 客户端凭据（仅支持对话与看图；Google 已于 2026 年 6 月 18 日关停个人消费者 Gemini CLI OAuth）。",
       "verified": "2026-10",
       "reasoning": {
         "doc": "https://ai.google.dev/gemini-api/docs/openai",
