@@ -35,6 +35,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Kept goal file evidence unknown when its path changed during collection or the artifact had multiple hardlinks.
 - Added host-confirmed evaluation contracts in goals storage (managed with `nanomuse goals contract show`, `set` and `clear` without giving the agent tool write access) and default read-only workspace artifact collectors for the shadow goal observer. For #979.
+- Added `nanomuse goals shadow` to report shadow ledger runs, verdicts, false completions, evidence kinds, conflicts and recent discrepancies from `goal-shadow.db` with read-only SQLite access that creates no file when the database is absent. For #979.
 - Treated unboxed `python_execute` calls and sandboxes without network isolation as network egress for Sentinel taint tracking, and caught comma-separated imports, `from` imports, `Path` deletions and `..` workspace path traversals in `code_reach`.
 - Passed Hub `notify` text and title out of band to `osascript`, PowerShell and `notify-send` instead of interpolating them into command scripts, preventing AppleScript, PowerShell and option injection.
 - Enabled changed-plan reviews, local context for selected-source reviews and follow-up notifications by default while preserving saved off choices. Public-source updates could sync by default when account conversation sync was already enabled, without copying older updates or private-source messages.
