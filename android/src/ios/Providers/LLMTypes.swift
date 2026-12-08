@@ -255,6 +255,18 @@ struct LLMModel: Equatable, Hashable, Identifiable, Sendable, Codable {
     // MARK: - OpenAI Models
 
     // nanoMuse: GPT-6 series models on ChatGPT / Codex OAuth (#475)
+    static let gpt62Sol = LLMModel(
+        id: "gpt-6.2-sol",
+        displayName: "GPT-6.2 Sol",
+        provider: "OpenAI"
+    )
+
+    static let gpt62Astra = LLMModel(
+        id: "gpt-6.2-astra",
+        displayName: "GPT-6.2 Astra",
+        provider: "OpenAI"
+    )
+
     static let gpt61Sol = LLMModel(
         id: "gpt-6.1-sol",
         displayName: "GPT-6.1 Sol",
@@ -459,7 +471,7 @@ struct LLMModel: Equatable, Hashable, Identifiable, Sendable, Codable {
     /// carry more. Re-probe before adding anything back; do not restore an id
     /// from documentation alone.
     static let allOpenAICodexOAuth: [LLMModel] = [
-        .gpt61Sol, .gpt6Sol, .gpt6Luna, .gpt6Astra, // nanoMuse: GPT-6 series (#475)
+        .gpt62Sol, .gpt62Astra, .gpt61Sol, .gpt6Sol, .gpt6Luna, .gpt6Astra, // nanoMuse: GPT-6 series (#475)
         .gpt56Sol, .gpt56Terra, .gpt56Luna,
         .gpt55, .gpt54, .gpt54Mini,
         // gptImage2 is kept: it is an image endpoint, not a Codex chat model,

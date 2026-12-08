@@ -5,6 +5,7 @@ import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.data.model.ThinkingLevel
+import com.openminis.app.provider.openai.OpenAIModelsApi
 import com.openminis.app.provider.openai.OpenAIProvider
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -13,6 +14,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -450,5 +452,30 @@ class OpenAIProviderTest {
         // No declaration: untouched (pre-existing behavior).
         assertEquals("xhigh", provider.clampEffort("xhigh", null))
         assertEquals("xhigh", provider.clampEffort("xhigh", emptyList()))
+    }
+
+    // nanoMuse: keep Codex OAuth chat models text-capable when external metadata drops "text".
+    @Test
+    fun `ensureCodexChatTextOutput preserves text output on gpt-6_2-sol without altering image models`() {
+        val sol = LLMModel(
+            id = "gpt-6.2-sol",
+            displayName = "GPT-6.2 Sol",
+            provider = "OpenAI",
+            supportsReasoning = true,
+            inputModalities = listOf("text", "image"),
+            outputModalities = listOf("image", "audio"),
+        )
+        val image = LLMModel(
+            id = "gpt-image-2",
+            displayName = "GPT Image 2",
+            provider = "OpenAI",
+            inputModalities = listOf("text", "image"),
+            outputModalities = listOf("image"),
+        )
+        val out = OpenAIModelsApi.ensureCodexChatTextOutput(listOf(sol, image))
+        assertTrue(out[0].isTextOutput)
+        assertEquals(listOf("text", "image", "audio"), out[0].outputModalities)
+        assertFalse(out[1].isTextOutput)
+        assertEquals(listOf("image"), out[1].outputModalities)
     }
 }

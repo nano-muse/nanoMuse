@@ -327,10 +327,12 @@ enum NanoMuseModelSlots {
     /// Whether a model of a provider of one's own can hold a conversation: it writes text and
     /// is not one of the picture or video models the same key lists.
     static func chats(_ entry: ModelEntry) -> Bool {
-        let modalities = entry.model.modalityOverride ?? entry.model.capabilities.supportedModalities
-        if !modalities.contains(.textOutput) && (modalities.contains(.imageOutput) || modalities.contains(.videoOutput)) { return false }
-        if NanoMuseImageGen.drawsNatively(entry.model.id) || NanoMuseVideoGen.looksLikeVideoModel(entry.model.id) { return false }
         let id = entry.model.id.lowercased()
+        let modalities = entry.model.modalityOverride ?? entry.model.capabilities.supportedModalities
+        let inst = ProviderConfigStore.shared.instance(for: entry.providerInstanceId)
+        let codexOAuthChat = inst?.providerType == .openAI && inst?.credentialType == .oauth && !id.hasPrefix("gpt-image-")
+        if !codexOAuthChat && !modalities.contains(.textOutput) && (modalities.contains(.imageOutput) || modalities.contains(.videoOutput)) { return false }
+        if NanoMuseImageGen.drawsNatively(entry.model.id) || NanoMuseVideoGen.looksLikeVideoModel(entry.model.id) { return false }
         return !["embed", "whisper", "tts", "rerank", "moderation"].contains { id.contains($0) }
     }
 
