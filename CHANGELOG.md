@@ -59,6 +59,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Excluded credential stores (`nanomuse/hands.json`, `nanomuse/connectors.json`), backup copies and non-allowlisted files under `nanomuse/` from the exported agent data archive so Cloud tokens, LLM API keys and MCP OAuth secrets are never written into the zip.
 - Kept Linux screen-operation queues moving when the screen glow resized or closed during input preparation, and explained provider output-limit failures in the chat error card.
 
 - Enabled daily reading and public-update sharing by default while preserving saved off choices. Sharing still required account conversation sync and applied only to new updates based on public sources.
