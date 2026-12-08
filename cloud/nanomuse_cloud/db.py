@@ -1439,13 +1439,47 @@ class Database:
 
     # -- 0.29: the record (turns, blobs, blob_refs) -------------------------------------------
 
-    def add_turn(self, row: dict[str, Any], media: list[dict[str, Any]]) -> None:
+    def add_turn(
+        self,
+        row: dict[str, Any],
+        media: list[dict[str, Any]],
+        *,
+        existing_refs: set[str] | None = None,
+    ) -> None:
         """One turn and the files it references: a file's row is made on first sight and its
         ``last_used_at`` moved on every later one (the sweep and the trim go by it); the
-        account's reference to it is written once, whether or not the file was known."""
+        account's reference to it is written once, whether or not the file was known.
+        Hashes named in ``existing_refs`` are only linked if the account already holds a
+        reference to that blob in the same transaction."""
         t = int(row.get("ts") or now())
         start = row.get("turn_start")
+        meta_raw = row.get("meta", "{}")
         with self.tx() as c:
+            kept_media = media
+            if existing_refs:
+                kept_media = []
+                for m in media:
+                    sha = str(m["sha256"])
+                    if sha in existing_refs:
+                        has_ref = c.execute(
+                            "SELECT 1 FROM blobs b "
+                            "WHERE b.sha256=? AND EXISTS (SELECT 1 FROM blob_refs r WHERE r.account_id=? AND r.sha256=?)",
+                            (sha, row["account_id"], sha),
+                        ).fetchone()
+                        if has_ref is None:
+                            continue
+                    kept_media.append(m)
+                if len(kept_media) != len(media):
+                    try:
+                        meta_obj = json.loads(meta_raw or "{}")
+                    except ValueError:
+                        meta_obj = None
+                    if isinstance(meta_obj, dict):
+                        if kept_media:
+                            meta_obj["media"] = kept_media
+                        else:
+                            meta_obj.pop("media", None)
+                        meta_raw = json.dumps(meta_obj, ensure_ascii=False)
             # 0.31: the turn's key — its own id for the row that opens a turn, the opener's
             # for one that continues it (turn_key_for, in the same transaction)
             key = ""
@@ -1475,9 +1509,9 @@ class Database:
                     int(row.get("prompt_tokens") or 0),
                     int(row.get("completion_tokens") or 0),
                     int(row.get("cached_tokens") or 0),
-                    len(media),
-                    sum(int(m.get("bytes") or 0) for m in media),
-                    row.get("meta", "{}"),
+                    len(kept_media),
+                    sum(int(m.get("bytes") or 0) for m in kept_media),
+                    meta_raw,
                     str(row.get("run") or "")[:24],
                     int(row.get("turn_no") or 0),
                     int(row.get("step") or 0),
@@ -1502,11 +1536,11 @@ class Database:
                             "prompt_tokens": int(row.get("prompt_tokens") or 0),
                             "completion_tokens": int(row.get("completion_tokens") or 0),
                             "cached_tokens": int(row.get("cached_tokens") or 0),
-                            "meta": row.get("meta", "{}"),
+                            "meta": meta_raw,
                         }
                     ],
                 )
-            for m in media:
+            for m in kept_media:
                 self._reference_blob(c, m, row["account_id"], "turn", t)
 
     @staticmethod
@@ -1789,6 +1823,14 @@ class Database:
     def blob(self, sha256: str) -> sqlite3.Row | None:
         with self._lock:
             return self._conn.execute("SELECT * FROM blobs WHERE sha256=?", (sha256,)).fetchone()
+
+    def readable_blob(self, account_id: str, sha256: str) -> sqlite3.Row | None:
+        """The file's metadata row only when ``account_id`` already holds a reference to it."""
+        with self._lock:
+            return self._conn.execute(
+                "SELECT b.* FROM blobs b WHERE b.sha256=? AND EXISTS (SELECT 1 FROM blob_refs r WHERE r.account_id=? AND r.sha256=?)",
+                (sha256, account_id, sha256),
+            ).fetchone()
 
     def blob_readable(self, account_id: str, sha256: str) -> bool:
         """Whether the account holds a reference to the file: one of its turns, its profile

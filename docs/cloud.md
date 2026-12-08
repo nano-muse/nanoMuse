@@ -291,7 +291,9 @@ record independently. A failed write does not block that account's later turns.
 with `before` and `before_id`; `conversation=` for one chat), `GET
 /v1/turns/{id}`, and the files at `GET /v1/blobs/{sha256}`; a file opens
 only for an account that holds a reference to it (one of its turns, its
-profile's clips, an upload of its own); knowing a hash opens nothing. The
+profile's clips, an upload of its own); knowing a hash opens nothing. Naming a
+`blob:sha256:` hash in a chat message only attaches a file the account already
+holds; another account's hash neither grants access nor prevents deletion. The
 person's view leaves the address out. The operator: `GET /v1/admin/turns`,
 the export as JSON lines (`/v1/admin/turns/export`, account ids included:
 this is the account's data, not the training set, which stays

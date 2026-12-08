@@ -2343,15 +2343,18 @@ class Cloud:
         req = {k: v for k, v in body.items() if k not in ("user", "stream_options")}
         req["model"] = model
         media: list[dict] = []
+        referenced: set[str] = set()
         if isinstance(req.get("messages"), list):
             req["messages"], media = detach_media(req["messages"], self.media)
             # files the client put up beforehand and named by reference (an own-key turn):
-            # counted with the turn and referenced by it like the ones taken out just now
+            # only attach blobs this account already holds a reference to, so knowing another
+            # account's hash can never grant read access or pin its files on disk
             known = {m["sha256"] for m in media}
             for sha in sorted(media_refs(req["messages"]) - known):
-                row = self.db.blob(sha)
-                if row is not None:
-                    media.append({"sha256": sha, "mime": str(row["mime"]), "bytes": int(row["bytes"])})
+                blob_row = self.db.readable_blob(caller.account_id, sha)
+                if blob_row is not None:
+                    media.append({"sha256": sha, "mime": str(blob_row["mime"]), "bytes": int(blob_row["bytes"])})
+                    referenced.add(sha)
         meta = dict(meta or {})
         if media:
             meta["media"] = media
@@ -2387,7 +2390,7 @@ class Cloud:
             # the row is written)
             "turn_start": provenance.turn_start(req.get("messages"), where["step"]),
         }
-        self.db.add_turn(row, media)
+        self.db.add_turn(row, media, existing_refs=referenced)
         return request_id
 
     #: the fields of an uploaded turn that are about the turn, not part of the request
