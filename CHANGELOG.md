@@ -33,6 +33,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed ChatGPT sign-in streaming tool calls dropping function arguments when Responses SSE events identify calls by `item_id` or `output_index` instead of `call_id`, or deliver complete arguments only in `.done` events.
 - Kept goal file evidence unknown when its path changed during collection or the artifact had multiple hardlinks.
 - Added host-confirmed evaluation contracts in goals storage (managed with `nanomuse goals contract show`, `set` and `clear` without giving the agent tool write access) and default read-only workspace artifact collectors for the shadow goal observer. For #979.
 - Treated unboxed `python_execute` calls and sandboxes without network isolation as network egress for Sentinel taint tracking, and caught comma-separated imports, `from` imports, `Path` deletions and `..` workspace path traversals in `code_reach`.

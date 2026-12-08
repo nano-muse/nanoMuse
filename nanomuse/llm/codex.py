@@ -234,6 +234,7 @@ class ToolCallBuffer:
     call_id: str
     name: str
     arguments: str = ""
+    streamed_arguments: str = ""
     announced: bool = False
 
 
@@ -248,6 +249,8 @@ class StreamState:
     content: list[str] = field(default_factory=list)
     reasoning: list[str] = field(default_factory=list)
     calls: dict[str, ToolCallBuffer] = field(default_factory=dict)
+    calls_by_item_id: dict[str, str] = field(default_factory=dict)
+    calls_by_output_index: dict[int, str] = field(default_factory=dict)
     finish_reason: str | None = None
     usage: dict[str, int] = field(default_factory=dict)
     error: dict[str, Any] | None = None
@@ -261,6 +264,65 @@ class StreamState:
             "model": self.model,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
         }
+
+    def _register_call(
+        self, buf: ToolCallBuffer, item: dict[str, Any], event: dict[str, Any]
+    ) -> None:
+        self.calls[buf.call_id] = buf
+        if item_id := str(item.get("id") or ""):
+            self.calls_by_item_id[item_id] = buf.call_id
+        output_index = event.get("output_index")
+        if isinstance(output_index, int) and not isinstance(output_index, bool):
+            self.calls_by_output_index[output_index] = buf.call_id
+
+    def _resolve_call(
+        self, event: dict[str, Any], item: dict[str, Any] | None = None
+    ) -> ToolCallBuffer | None:
+        for key in (
+            str(event.get("call_id") or ""),
+            str(item.get("call_id") or "") if item else "",
+        ):
+            if key and (buf := self.calls.get(key)) is not None:
+                return buf
+        for item_id in (
+            str(event.get("item_id") or ""),
+            str(item.get("id") or "") if item else "",
+        ):
+            if not item_id:
+                continue
+            if (mapped := self.calls_by_item_id.get(item_id)) and (
+                buf := self.calls.get(mapped)
+            ) is not None:
+                return buf
+            if (buf := self.calls.get(item_id)) is not None:
+                return buf
+        output_index = event.get("output_index")
+        if isinstance(output_index, int) and not isinstance(output_index, bool):
+            if (mapped := self.calls_by_output_index.get(output_index)) and (
+                buf := self.calls.get(mapped)
+            ) is not None:
+                return buf
+        return None
+
+    def _flush_missing_arguments(
+        self, known: ToolCallBuffer, final_args: str
+    ) -> list[dict[str, Any]]:
+        known.arguments = final_args
+        if not final_args or known.streamed_arguments == final_args:
+            return []
+        if final_args.startswith(known.streamed_arguments):
+            missing = final_args[len(known.streamed_arguments) :]
+            known.streamed_arguments = final_args
+            return [
+                self._chunk(
+                    {
+                        "tool_calls": [
+                            {"index": known.index, "function": {"arguments": missing}},
+                        ]
+                    }
+                )
+            ]
+        return []
 
     def feed(self, event: dict[str, Any]) -> list[dict[str, Any]]:
         """One SSE event → zero or more Chat Completions chunks."""
@@ -279,16 +341,20 @@ class StreamState:
             return [self._chunk({"reasoning_content": text})]
         if kind == "response.output_item.added":
             item = _obj(event.get("item"))
-            if item.get("type") == "function_call" and item.get("call_id"):
-                call_id = str(item["call_id"])
+            if item.get("type") == "function_call":
+                call_id = str(item.get("call_id") or item.get("id") or "")
+                if not call_id:
+                    return []
+                initial_args = str(item.get("arguments") or "")
                 buf: ToolCallBuffer = ToolCallBuffer(
                     index=len(self.calls),
                     call_id=call_id,
                     name=str(item.get("name") or ""),
-                    arguments=str(item.get("arguments") or ""),
+                    arguments=initial_args,
+                    streamed_arguments=initial_args,
                     announced=True,
                 )
-                self.calls[call_id] = buf
+                self._register_call(buf, item, event)
                 return [
                     self._chunk(
                         {
@@ -305,12 +371,12 @@ class StreamState:
                 ]
             return []
         if kind == "response.function_call_arguments.delta":
-            call_id = str(event.get("call_id") or "")
-            known = self.calls.get(call_id)
+            known = self._resolve_call(event)
             delta = str(event.get("delta") or "")
             if known is None or not delta:
                 return []
             known.arguments += delta
+            known.streamed_arguments += delta
             return [
                 self._chunk(
                     {
@@ -321,26 +387,29 @@ class StreamState:
                 )
             ]
         if kind == "response.function_call_arguments.done":
-            call_id = str(event.get("call_id") or "")
-            known = self.calls.get(call_id)
+            known = self._resolve_call(event)
             if known is not None and event.get("arguments") is not None:
-                known.arguments = str(event["arguments"])
+                return self._flush_missing_arguments(known, str(event["arguments"]))
             return []
         if kind == "response.output_item.done":
             item = _obj(event.get("item"))
-            if item.get("type") == "function_call" and item.get("call_id"):
-                call_id = str(item["call_id"])
-                known = self.calls.get(call_id)
+            if item.get("type") == "function_call":
+                known = self._resolve_call(event, item)
                 if known is None:
+                    call_id = str(item.get("call_id") or item.get("id") or "")
+                    if not call_id:
+                        return []
                     # never announced (no `added` event): one chunk with the whole call
+                    whole_args = str(item.get("arguments") or "")
                     whole = ToolCallBuffer(
                         index=len(self.calls),
                         call_id=call_id,
                         name=str(item.get("name") or ""),
-                        arguments=str(item.get("arguments") or ""),
+                        arguments=whole_args,
+                        streamed_arguments=whole_args,
                         announced=True,
                     )
-                    self.calls[call_id] = whole
+                    self._register_call(whole, item, event)
                     return [
                         self._chunk(
                             {
@@ -359,7 +428,7 @@ class StreamState:
                         )
                     ]
                 if item.get("arguments") is not None:
-                    known.arguments = str(item["arguments"])
+                    return self._flush_missing_arguments(known, str(item["arguments"]))
             return []
         if kind in ("response.completed", "response.incomplete"):
             response = _obj(event.get("response"))

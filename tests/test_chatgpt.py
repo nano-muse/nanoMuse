@@ -437,6 +437,94 @@ async def test_the_responses_stream_becomes_chat_completions_chunks():
     assert done["choices"][0]["finish_reason"] == "tool_calls"
 
 
+@pytest.mark.asyncio
+async def test_responses_stream_maps_function_call_arguments_by_item_id_and_done():
+    """OpenAI Responses SSE sends `item_id` + `output_index` (no `call_id`) on argument deltas,
+    and some streams only provide full arguments on `.done`."""
+    events = [
+        {
+            "type": "response.output_item.added",
+            "output_index": 0,
+            "item": {
+                "id": "fc_001",
+                "type": "function_call",
+                "call_id": "call_skill_1",
+                "name": "skill",
+                "arguments": "",
+            },
+        },
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_001",
+            "output_index": 0,
+            "delta": '{"name":',
+        },
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_001",
+            "output_index": 0,
+            "delta": '"nanomuse-desktop"}',
+        },
+        {
+            "type": "response.function_call_arguments.done",
+            "item_id": "fc_001",
+            "output_index": 0,
+            "arguments": '{"name":"nanomuse-desktop"}',
+        },
+        {
+            "type": "response.output_item.added",
+            "output_index": 1,
+            "item": {
+                "id": "fc_002",
+                "type": "function_call",
+                "call_id": "call_skill_2",
+                "name": "skill",
+                "arguments": "",
+            },
+        },
+        {
+            "type": "response.output_item.done",
+            "output_index": 1,
+            "item": {
+                "id": "fc_002",
+                "type": "function_call",
+                "call_id": "call_skill_2",
+                "name": "skill",
+                "arguments": '{"name":"skill-creator"}',
+            },
+        },
+        {
+            "type": "response.completed",
+            "response": {"usage": {"input_tokens": 12, "output_tokens": 8, "total_tokens": 20}},
+        },
+    ]
+
+    async def lines():
+        for line in sse(events).decode().split("\n"):
+            yield line
+
+    state = StreamState(model="gpt-6.2-sol")
+    chunks: list[dict[str, Any]] = []
+    async for event in sse_events(lines()):
+        chunks.extend(state.feed(event))
+
+    streamed_args: dict[int, str] = {}
+    for chunk in chunks:
+        for tc in chunk["choices"][0]["delta"].get("tool_calls") or []:
+            idx = tc["index"]
+            streamed_args[idx] = streamed_args.get(idx, "") + tc["function"].get("arguments", "")
+
+    assert streamed_args == {
+        0: '{"name":"nanomuse-desktop"}',
+        1: '{"name":"skill-creator"}',
+    }
+    done = state.completion()
+    assert [c["function"]["arguments"] for c in done["choices"][0]["message"]["tool_calls"]] == [
+        '{"name":"nanomuse-desktop"}',
+        '{"name":"skill-creator"}',
+    ]
+
+
 def test_a_cut_off_answer_and_an_upstream_failure():
     state = StreamState(model="m")
     state.feed({"type": "response.output_text.delta", "delta": "half"})
