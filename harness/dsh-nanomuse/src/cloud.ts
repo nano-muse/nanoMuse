@@ -47,6 +47,7 @@ import { brief, REMOTE_ACTIONS, run as runAction, type RemoteAction } from './ac
 import { CODING_ACTIONS, CodingService, codingBrief, GATED_CODING_ACTIONS } from './coding.ts'
 import { helloLlm, HubClient, HubError, type Caller, type HubDevice, type IncomingCall } from './hub.ts'
 import { ProfileStore, type Profile } from './profile.ts'
+import { DocsSync, type LocalDocsAdapter } from './docs-sync.ts'
 import { cloudOffFailure, relayFailure, transportFailure, type RelayRefusal } from './refusals.ts'
 import { Relay, RelayError, type Account, type Estimate, type Invite, type ProfileWrite, type RelayModel, type SignIn } from './relay.ts'
 import { homeWorkspace } from './home.ts'
@@ -739,6 +740,7 @@ export default class NanomuseCloud extends Service {
 
   readonly relay: Relay
   readonly profile: ProfileStore
+  readonly docsSync: DocsSync
   readonly hub: HubClient
   private state: State = {}
   /** Own rows observed in a registered adapter, so a startup gap is never a deletion. */
@@ -861,6 +863,13 @@ export default class NanomuseCloud extends Service {
       log: (level, text) => this.ctx.logger[level](text),
     })
     this.profile = new ProfileStore(this.dir(), this.relay)
+    this.docsSync = new DocsSync(
+      this.relay,
+      () => this.ctx.get('nanomuseRooms') as LocalDocsAdapter | undefined,
+      () => this.state.deviceId ?? '',
+      () => this.token(),
+      (level, text) => this.ctx.logger[level](text),
+    )
     this.motion = new AvatarMotion({
       dir: join(this.dir(), 'avatar', 'motion'),
       endpoint: async (viaCloud) => {
@@ -1003,6 +1012,7 @@ export default class NanomuseCloud extends Service {
     this.hub.onState(() => this.broadcast())
     this.hub.onDevices(() => this.broadcast())
     this.hub.onProfile(() => void this.pullProfile().catch((error: unknown) => this.ctx.logger.warn('nanomuse: profile pull failed: %s', message(error))))
+    this.hub.onDocs((rev, names, device) => this.docsSync.onHubFrame(rev, names, device))
     this.hub.onUnauthorized(() => void this.serialize(() => this.forget()).catch(() => undefined))
     this.hub.handle('info', async () => ({
       name: this.deviceName(),
@@ -3074,6 +3084,8 @@ export default class NanomuseCloud extends Service {
     this.state = { ...this.state, account: signIn.account, models }
     await this.writeState()
     await this.profile.pull(signIn.apiKey, true).catch((error: unknown) => this.ctx.logger.warn('nanomuse: profile pull failed: %s', message(error)))
+    if (switched) this.docsSync.reset()
+    void this.docsSync.syncAll(signIn.apiKey).catch((error: unknown) => this.ctx.logger.warn('nanomuse: docs sync failed: %s', message(error)))
     if (this.sync) {
       await this.sync.accountChanged(signIn.account.id, false)
     } else {
@@ -3646,6 +3658,7 @@ export default class NanomuseCloud extends Service {
         await this.writeState()
         await this.writeHands().catch((error: unknown) => this.ctx.logger.warn('nanomuse cloud: hands model not written: %s', message(error)))
         await this.profile.pull(token).catch((error: unknown) => this.ctx.logger.warn('nanomuse: profile pull failed: %s', message(error)))
+        void this.docsSync.syncAll(token).catch((error: unknown) => this.ctx.logger.warn('nanomuse: docs sync failed: %s', message(error)))
         if (!this.hub.connected) this.hub.start()
       } catch (error: unknown) {
         if (error instanceof RelayError && error.status === 401) {
@@ -3903,6 +3916,7 @@ export default class NanomuseCloud extends Service {
     await this.writeState()
     await this.writeHands().catch(() => rm(join(this.dir(), 'hands.json'), { force: true }).catch(() => undefined))
     await this.profile.reset()
+    this.docsSync.reset()
     await this.finishAccountChange()
     this.broadcast()
   }

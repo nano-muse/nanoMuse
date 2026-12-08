@@ -46,6 +46,17 @@ enum class SystemFiles(
                 file(context).parentFile?.mkdirs()
                 file(context).writeText(text)
                 com.openminis.app.agent.SoulStore.refreshCache(context)
+                io.github.nanomuse.sync.DocsSync.changed("soul")
+            }
+            USER -> {
+                file(context).parentFile?.mkdirs()
+                file(context).writeText(text)
+                io.github.nanomuse.sync.DocsSync.changed("user")
+            }
+            MEMORY -> {
+                file(context).parentFile?.mkdirs()
+                file(context).writeText(text)
+                io.github.nanomuse.sync.DocsSync.changed("memory")
             }
             else -> {
                 file(context).parentFile?.mkdirs()
@@ -172,6 +183,7 @@ object MemoryImport {
         return runCatching {
             file.parentFile?.mkdirs()
             file.writeText(updated)
+            io.github.nanomuse.sync.DocsSync.changed("memory")
         }.isSuccess
     }
 }

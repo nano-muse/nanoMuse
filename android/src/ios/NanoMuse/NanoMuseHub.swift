@@ -368,6 +368,9 @@ final class NanoMuseHub: ObservableObject {
         case "profile":
             // Another device of the account wrote the agent's look.
             NanoMuseProfileSync.shared.onHubFrame(frame)
+        case "docs":
+            // Another device of the account updated SOUL.md, USER.md, or GLOBAL.md.
+            NanoMuseDocsSync.shared.onHubFrame(frame)
         case "sync":
             // C7: another device pushed conversations; pull from our cursor.
             NanoMuseSync.shared.onHubFrame(frame)

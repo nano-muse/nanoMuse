@@ -74,6 +74,8 @@ enum NanoMuseSystemFile: String, CaseIterable, Identifiable {
         default:
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? text.write(to: url, atomically: true, encoding: .utf8)
+            if self == .user { NanoMuseDocsSync.shared.changed("user") }
+            else if self == .memory { NanoMuseDocsSync.shared.changed("memory") }
         }
     }
 

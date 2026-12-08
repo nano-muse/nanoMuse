@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -134,6 +135,17 @@ class PersonaDocStore:
 
     def __init__(self, data_dir: Path) -> None:
         self.root = Path(data_dir) / "docs"
+        self._listeners: list[Callable[[str], None]] = []
+
+    def on_change(self, callback: Callable[[str], None]) -> Callable[[], None]:
+        """Subscribe to local document writes (used by nanoMuse Cloud docs sync)."""
+        self._listeners.append(callback)
+
+        def _unsubscribe() -> None:
+            if callback in self._listeners:
+                self._listeners.remove(callback)
+
+        return _unsubscribe
 
     def path_for(self, name: str) -> Path:
         key = normalize_doc_name(name)
@@ -158,7 +170,14 @@ class PersonaDocStore:
             sha256=doc_sha256(content),
         )
 
-    def write(self, name: str, content: str, *, mode: str = "replace") -> PersonaDoc:
+    def write(
+        self,
+        name: str,
+        content: str,
+        *,
+        mode: str = "replace",
+        notify: bool = True,
+    ) -> PersonaDoc:
         key = normalize_doc_name(name)
         normalized = content.replace("\r\n", "\n").strip()
         if contains_secret(normalized):
@@ -179,7 +198,14 @@ class PersonaDocStore:
         if p.is_file() and existing.strip() and existing != next_text:
             p.with_suffix(p.suffix + ".bak").write_text(existing, encoding="utf-8")
         p.write_text(next_text, encoding="utf-8")
-        return self.get(key)
+        doc = self.get(key)
+        if notify:
+            for cb in list(self._listeners):
+                try:
+                    cb(key)
+                except Exception:  # noqa: BLE001
+                    pass
+        return doc
 
     def list_docs(self) -> dict[str, PersonaDoc]:
         return {name: self.get(name) for name in DOC_NAMES}

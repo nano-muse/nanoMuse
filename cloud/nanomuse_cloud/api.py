@@ -966,6 +966,51 @@ def create_app(
         cloud.delete_profile(caller)
         return Response(status_code=204)
 
+    @app.get("/v1/me/docs")
+    async def me_docs(
+        since_rev: int = 0,
+        meta: bool = False,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Synced living Markdown documents (SOUL.md, USER.md, MEMORY.md, IDENTITY.md, AGENTS.md)."""
+        return cloud.docs(caller, since_rev=since_rev, meta_only=meta)
+
+    @app.put("/v1/me/docs/{name}")
+    async def me_put_doc(
+        name: str,
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Upsert one synced living document with optional optimistic CAS on ``base_rev``."""
+        body = await _json(request)
+        device = str(body.get("device", "") or "")
+        base_rev_raw = body.get("base_rev")
+        if base_rev_raw is not None and not isinstance(base_rev_raw, int):
+            raise CloudError(400, "bad_request", "base_rev must be an integer")
+        content = body.get("content")
+        if not isinstance(content, str):
+            raise CloudError(400, "bad_request", "content must be a string")
+        out = cloud.put_doc(
+            caller,
+            name,
+            content,
+            device=device,
+            base_rev=base_rev_raw,
+        )
+        if out.get("changed"):
+            hub = getattr(app.state, "hub", None)
+            if hub is not None:
+                await hub.broadcast_docs(caller.account_id, int(out["rev"]), [str(out["name"])], device[:80])
+        return out
+
+    @app.delete("/v1/me/docs")
+    async def me_delete_all_docs(caller: Caller = Depends(caller_dep)) -> dict:
+        return cloud.delete_docs(caller)
+
+    @app.delete("/v1/me/docs/{name}")
+    async def me_delete_doc(name: str, caller: Caller = Depends(caller_dep)) -> dict:
+        return cloud.delete_docs(caller, name)
+
     @app.delete("/v1/me/samples")
     async def me_delete_samples(caller: Caller = Depends(caller_dep)) -> dict:
         """Data controls' delete: the training turns and (0.29) the record, files included."""

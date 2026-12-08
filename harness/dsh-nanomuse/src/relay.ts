@@ -44,6 +44,7 @@ export class RelayError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly detail?: Record<string, unknown>,
   ) {
     super(message)
     this.name = 'RelayError'
@@ -218,19 +219,38 @@ export interface RelayProfile {
   clips?: Record<string, ProfileClip>
 }
 
+/** One synced living document stored on the relay (`GET`/`PUT /v1/me/docs`). */
+export interface RelayDoc {
+  name: string
+  rev: number
+  content?: string
+  sha256: string
+  updatedAt: number
+  device: string
+}
+
+export interface RelayDocsResponse {
+  rev: number
+  docs: RelayDoc[]
+}
+
 const JSON_HEADERS = { 'content-type': 'application/json' }
 
 async function fail(res: Response): Promise<never> {
   let code = `http_${res.status}`
   let message = `${res.status} ${res.statusText}`.trim()
+  let detail: Record<string, unknown> | undefined
   try {
-    const body = (await res.json()) as { error?: { code?: string; message?: string } }
-    if (body.error?.code) code = body.error.code
-    if (body.error?.message) message = body.error.message
+    const body = (await res.json()) as { error?: Record<string, unknown> }
+    if (body.error && typeof body.error === 'object') {
+      detail = body.error
+      if (typeof body.error.code === 'string' && body.error.code) code = body.error.code
+      if (typeof body.error.message === 'string' && body.error.message) message = body.error.message
+    }
   } catch {
     // not JSON — the status line is the message
   }
-  throw new RelayError(res.status, code, message)
+  throw new RelayError(res.status, code, message, detail)
 }
 
 /** `{mood: {sha256, mime, bytes}}` as the relay sends it; entries that are not a hex SHA-256 are left out. */
@@ -611,6 +631,60 @@ export class Relay {
       connectors: readSharedConnectors(body.connectors),
       ...(face ? { face: Object.fromEntries(Object.entries(face).filter(([, v]) => typeof v === 'string')) as Record<string, string> } : {}),
       ...(clips ? { clips } : {}),
+    }
+  }
+
+  /** Fetch synced living documents changed after `sinceRev` (`GET /v1/me/docs`). */
+  async docs(apiKey: string, sinceRev = 0, meta = false, signal?: AbortSignal): Promise<RelayDocsResponse> {
+    const query = `since_rev=${Math.max(0, Math.floor(sinceRev))}&meta=${meta ? 'true' : 'false'}`
+    const res = await this.fetchImpl(`${this.origin}/v1/me/docs?${query}`, {
+      operation: 'Relay.docs',
+      headers: this.auth(apiKey),
+      signal: signal ?? null,
+    })
+    if (!res.ok) await fail(res)
+    const body = (await res.json()) as { rev?: unknown; docs?: Record<string, unknown>[] }
+    const docs: RelayDoc[] = (Array.isArray(body.docs) ? body.docs : []).map((d) => ({
+      name: String(d.name ?? ''),
+      rev: Number(d.rev ?? 0),
+      ...(typeof d.content === 'string' ? { content: d.content } : {}),
+      sha256: String(d.sha256 ?? ''),
+      updatedAt: Number(d.updated_at ?? 0),
+      device: String(d.device ?? ''),
+    }))
+    return { rev: Number(body.rev ?? 0), docs }
+  }
+
+  /** Upsert one synced living document (`PUT /v1/me/docs/{name}`). Throws `RelayError(409, 'doc_conflict')` on CAS mismatch. */
+  async putDoc(
+    apiKey: string,
+    name: string,
+    content: string,
+    device: string,
+    baseRev?: number,
+    signal?: AbortSignal,
+  ): Promise<RelayDoc & { changed: boolean }> {
+    const res = await this.fetchImpl(`${this.origin}/v1/me/docs/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      operation: 'Relay.putDoc',
+      headers: { ...this.auth(apiKey), ...JSON_HEADERS },
+      body: JSON.stringify({
+        content,
+        device,
+        ...(typeof baseRev === 'number' ? { base_rev: baseRev } : {}),
+      }),
+      signal: signal ?? null,
+    })
+    if (!res.ok) await fail(res)
+    const d = (await res.json()) as Record<string, unknown>
+    return {
+      name: String(d.name ?? name),
+      rev: Number(d.rev ?? 0),
+      content: typeof d.content === 'string' ? d.content : content,
+      sha256: String(d.sha256 ?? ''),
+      updatedAt: Number(d.updated_at ?? 0),
+      device: String(d.device ?? device),
+      changed: Boolean(d.changed),
     }
   }
 

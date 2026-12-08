@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 from nanomuse.cloud import CLOUD_KEY, CloudClient, CloudError, model_url
 from nanomuse.hub import actions
 from nanomuse.hub.client import TASK_CALL_TIMEOUT_S, HubClient, HubError, IncomingCall
+from nanomuse.hub.docs_sync import DocsSync
 from nanomuse.hub.profile import ProfileSync
 from nanomuse.hub.turns import LiveTurn, TurnEndpoint
 from nanomuse.llm import session as llm_session
@@ -101,6 +102,8 @@ class HubService:
         self._devices_seen: dict[str, bool] | None = None
         # the agent's name and look, shared with the account's other devices
         self.profile = ProfileSync(self)
+        # the agent's living Markdown docs (SOUL/USER/MEMORY/IDENTITY/AGENTS), synced across devices
+        self.docs = DocsSync(self)
         self._ensure_identity()
         # every call to the relay says which device it came from and which run it was in;
         # what happens around turns (and turns on the person's own key) goes up through
@@ -176,6 +179,7 @@ class HubService:
         if self.signed_in:
             # the look the account's other devices wear, when it moved while we were away
             self.profile.pull_soon()
+            self.docs.pull_soon()
         telemetry.start()
 
     def _model_has_no_key(self) -> bool:
@@ -242,6 +246,7 @@ class HubService:
         in that order, so that nothing is still talking to the relay when its client goes."""
         await self.leave()
         await self.profile.stop()
+        await self.docs.stop()
         await telemetry.stop()
         await self.cloud.close()
 
@@ -262,6 +267,7 @@ class HubService:
             on_devices=self._on_devices,
             on_state=self._hub_state_changed,
             on_profile=self.profile.on_frame,
+            on_docs=self.docs.on_frame,
             on_sync=self.svc.sync.on_frame,
             llm=self.llm_ids,
         )
@@ -435,6 +441,7 @@ class HubService:
         self.publish()
         # the account's name and look, if another device set them first
         self.profile.pull_soon()
+        self.docs.pull_soon()
         # the account's conversations (a different account starts from cursor 0)
         self.svc.sync.account_changed(str(account.get("id") or ""))
         # ``created`` rides along: a brand-new account is offered a password and the
@@ -557,6 +564,7 @@ class HubService:
             cloud.pop(key, None)
         self.data["cloud"] = cloud
         self.profile.forget()
+        self.docs.forget()
         self.svc.sync.signed_out()
         self._save()
         if was_model:

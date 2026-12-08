@@ -167,6 +167,18 @@ CREATE TABLE IF NOT EXISTS profiles (
     face          TEXT NOT NULL DEFAULT '',    -- JSON {mood: base64 WebP} when avatar = "face"
     connectors    TEXT NOT NULL DEFAULT '[]'   -- 0.17: which device connected which service (never a credential)
 );
+-- Account-synced living Markdown documents (SOUL.md, USER.md, MEMORY.md, IDENTITY.md, AGENTS.md).
+-- Separate from profiles so frequent doc updates never churn 1.0.10 clients' /v1/me/profile polling.
+CREATE TABLE IF NOT EXISTS account_docs (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    name          TEXT NOT NULL,               -- soul | user | memory | identity | agents
+    rev           INTEGER NOT NULL DEFAULT 0,  -- monotonic per-account revision across all docs
+    content       TEXT NOT NULL DEFAULT '',
+    sha256        TEXT NOT NULL DEFAULT '',
+    updated_at    INTEGER NOT NULL,
+    device        TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (account_id, name)
+);
 -- 0.11: what each chat model under the operator's key answered when asked (catalog.py):
 -- whether it answers at all, whether it saw the magenta square. Operator data, no person's.
 CREATE TABLE IF NOT EXISTS model_probes (
@@ -1255,6 +1267,7 @@ class Database:
             c.execute("DELETE FROM video_tasks WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM devices WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM profiles WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM account_docs WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_messages WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_conversations WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_cursors WHERE account_id=?", (account_id,))
@@ -3171,6 +3184,111 @@ class Database:
     def delete_profile(self, account_id: str) -> None:
         with self.tx() as c:
             c.execute("DELETE FROM profiles WHERE account_id=?", (account_id,))
+
+    # -- account living docs (SOUL.md, USER.md, MEMORY.md, IDENTITY.md, AGENTS.md) ---
+
+    def account_docs(self, account_id: str, since_rev: int = 0) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT name, rev, content, sha256, updated_at, device "
+                "FROM account_docs WHERE account_id=? AND rev > ? ORDER BY rev ASC, name ASC",
+                (account_id, max(0, int(since_rev))),
+            ).fetchall()
+
+    def account_docs_max_rev(self, account_id: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_docs WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            return int(row["r"]) if row else 0
+
+    def account_doc(self, account_id: str, name: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT name, rev, content, sha256, updated_at, device FROM account_docs WHERE account_id=? AND name=?",
+                (account_id, name),
+            ).fetchone()
+
+    def put_account_doc(
+        self,
+        account_id: str,
+        name: str,
+        content: str,
+        sha256: str,
+        device: str,
+        base_rev: int | None = None,
+    ) -> tuple[str, dict]:
+        """Atomically upsert one account doc with optional optimistic CAS on ``base_rev``.
+
+        Returns ``("ok", doc_dict)``, ``("unchanged", doc_dict)``, or ``("conflict", current_doc_dict)``.
+        """
+        with self.tx() as c:
+            cur = c.execute(
+                "SELECT name, rev, content, sha256, updated_at, device FROM account_docs WHERE account_id=? AND name=?",
+                (account_id, name),
+            ).fetchone()
+            cur_rev = int(cur["rev"]) if cur else 0
+            if cur is not None and str(cur["sha256"]) == sha256:
+                return "unchanged", {
+                    "name": name,
+                    "rev": cur_rev,
+                    "content": str(cur["content"]),
+                    "sha256": str(cur["sha256"]),
+                    "updated_at": int(cur["updated_at"]),
+                    "device": str(cur["device"]),
+                }
+            if base_rev is not None and int(base_rev) != cur_rev:
+                current = (
+                    {
+                        "name": name,
+                        "rev": cur_rev,
+                        "content": str(cur["content"]),
+                        "sha256": str(cur["sha256"]),
+                        "updated_at": int(cur["updated_at"]),
+                        "device": str(cur["device"]),
+                    }
+                    if cur is not None
+                    else {
+                        "name": name,
+                        "rev": 0,
+                        "content": "",
+                        "sha256": "",
+                        "updated_at": 0,
+                        "device": "",
+                    }
+                )
+                return "conflict", current
+            max_row = c.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_docs WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            new_rev = (int(max_row["r"]) if max_row else 0) + 1
+            ts = now()
+            c.execute(
+                """INSERT INTO account_docs(account_id, name, rev, content, sha256, updated_at, device)
+                   VALUES (?,?,?,?,?,?,?)
+                   ON CONFLICT(account_id, name) DO UPDATE SET
+                     rev=excluded.rev, content=excluded.content, sha256=excluded.sha256,
+                     updated_at=excluded.updated_at, device=excluded.device""",
+                (account_id, name, new_rev, content, sha256, ts, device),
+            )
+            return "ok", {
+                "name": name,
+                "rev": new_rev,
+                "content": content,
+                "sha256": sha256,
+                "updated_at": ts,
+                "device": device,
+            }
+
+    def delete_account_docs(self, account_id: str, name: str | None = None) -> int:
+        with self.tx() as c:
+            if name is None:
+                cur = c.execute("DELETE FROM account_docs WHERE account_id=?", (account_id,))
+            else:
+                cur = c.execute("DELETE FROM account_docs WHERE account_id=? AND name=?", (account_id, name))
+            return int(cur.rowcount)
 
     # -- video tasks (the provider's async API, relayed) --------------------------
 

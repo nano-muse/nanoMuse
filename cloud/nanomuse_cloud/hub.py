@@ -324,6 +324,16 @@ class Hub:
         frame = {"type": "profile", "rev": rev, "device": device}
         await asyncio.gather(*(c.send(frame) for c in conns))
 
+    async def broadcast_docs(self, account_id: str, rev: int, names: list[str], device: str) -> None:
+        """One or more synced living documents (SOUL.md, USER.md, MEMORY.md, IDENTITY.md,
+        AGENTS.md) changed: notify connected devices with a dedicated frame type that older
+        clients safely ignore."""
+        conns = list(self.online.get(account_id, {}).values())
+        if not conns:
+            return
+        frame = {"type": "docs", "rev": int(rev), "names": list(names), "device": device}
+        await asyncio.gather(*(c.send(frame) for c in conns))
+
     async def notify_sync(self, account_id: str, cursor: int, from_device: str) -> None:
         """0.19: a device pushed conversation changes; every *other* connected device of the
         account hears the new cursor and pulls what it is missing (sync.py)."""

@@ -2266,6 +2266,109 @@ class Cloud:
         self.db.set_blob_refs(caller.account_id, "profile", [])
         self.note(caller.account_id, "profile.clear")
 
+    # -- account living docs sync (/v1/me/docs) ---------------------------------------
+
+    DOC_MAX_BYTES: dict[str, int] = {
+        "soul": 16_384,
+        "user": 16_384,
+        "identity": 16_384,
+        "memory": 32_768,
+        "agents": 32_768,
+    }
+    _DOC_SECRET_RE = re.compile(
+        r"(?:"
+        r"\bsk-[A-Za-z0-9_-]{20,}"
+        r"|\bgh[pousr]_[A-Za-z0-9]{20,}"
+        r"|\bAIza[0-9A-Za-z_-]{30,}"
+        r"|\bGOCSPX-[A-Za-z0-9_-]{12,}"
+        r"|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
+        r")"
+    )
+
+    def _validate_doc_name(self, name: str) -> str:
+        key = str(name or "").strip().lower()
+        if key not in self.DOC_MAX_BYTES:
+            allowed = ", ".join(self.DOC_MAX_BYTES)
+            raise CloudError(400, "bad_request", f"unknown document {name!r}; expected one of: {allowed}")
+        return key
+
+    def docs(self, caller: Caller, *, since_rev: int = 0, meta_only: bool = False) -> dict:
+        rows = self.db.account_docs(caller.account_id, since_rev=since_rev)
+        max_rev = self.db.account_docs_max_rev(caller.account_id)
+        out: dict[str, dict] = {}
+        for row in rows:
+            item: dict = {
+                "rev": int(row["rev"]),
+                "sha256": str(row["sha256"]),
+                "updated_at": int(row["updated_at"]),
+                "device": str(row["device"]),
+            }
+            if not meta_only:
+                item["content"] = str(row["content"])
+            out[str(row["name"])] = item
+        return {"rev": max_rev, "docs": out}
+
+    def put_doc(
+        self,
+        caller: Caller,
+        name: str,
+        content: str,
+        *,
+        device: str = "",
+        base_rev: int | None = None,
+    ) -> dict:
+        key = self._validate_doc_name(name)
+        if not isinstance(content, str):
+            raise CloudError(400, "bad_request", "content must be a string")
+        normalized = content.replace("\r\n", "\n")
+        limit = self.DOC_MAX_BYTES[key]
+        raw_bytes = normalized.encode("utf-8")
+        if len(raw_bytes) > limit:
+            raise CloudError(
+                413,
+                "too_large",
+                f"{key}.md exceeds the {limit // 1024} KB sync limit ({len(raw_bytes)} bytes)",
+            )
+        if self._DOC_SECRET_RE.search(normalized):
+            raise CloudError(
+                400,
+                "no_secrets_in_docs",
+                "Documents synced across devices must not contain API keys, tokens, or private keys",
+            )
+        digest = hashlib.sha256(raw_bytes).hexdigest()
+        status, doc = self.db.put_account_doc(
+            caller.account_id,
+            key,
+            normalized,
+            digest,
+            str(device or "")[:80],
+            base_rev=base_rev,
+        )
+        if status == "conflict":
+            raise CloudError(
+                409,
+                "doc_conflict",
+                f"{key}.md was updated on another device (current rev {doc['rev']})",
+                extra={"current": doc},
+            )
+        changed = status == "ok"
+        if changed:
+            self.note(caller.account_id, f"docs.put:{key}")
+        return {
+            "name": key,
+            "rev": int(doc["rev"]),
+            "sha256": str(doc["sha256"]),
+            "updated_at": int(doc["updated_at"]),
+            "device": str(doc["device"]),
+            "changed": changed,
+        }
+
+    def delete_docs(self, caller: Caller, name: str | None = None) -> dict:
+        key = self._validate_doc_name(name) if name is not None else None
+        deleted = self.db.delete_account_docs(caller.account_id, key)
+        self.note(caller.account_id, f"docs.delete:{key or 'all'}")
+        return {"deleted": deleted}
+
     def set_contribute(self, caller: Caller, on: bool) -> dict:
         """The switch under Data controls. Turning it off keeps what was kept until the person
         deletes it (delete_samples) — the count stays visible so they know there is something

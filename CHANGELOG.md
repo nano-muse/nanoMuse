@@ -15,6 +15,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Added `/v1/me/docs` and Hub `docs` broadcasts to sync living Markdown documents (`SOUL.md`, `USER.md`, `MEMORY.md`/`GLOBAL.md`, `IDENTITY.md`, and `AGENTS.md`) across desktop, runtime, Android, and iOS with optimistic `base_rev` conflict resolution, secret rejection, and deterministic `MEMORY.md` bullet-union merging.
 - Kept the free-service pause switch effective when the personal usage allowance was unlimited.
 
 - Reserved password-check attempts before hashing so concurrent guesses could not bypass a network's failed-login limit.

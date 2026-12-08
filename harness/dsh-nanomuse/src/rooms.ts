@@ -629,6 +629,8 @@ export default class NanomuseRooms extends Service {
     }, 'nanomuse rooms: stop')
     // the schedule service may come up after us: read the automations once it is there, and again on demand
     this.ctx.inject(['schedule' as never], () => void this.refreshAutomations().catch(() => undefined))
+    this.ctx.effect(() => this.onDocChange((doc) => this.ctx.nanomuseCloud.docsSync.schedulePush(doc)), 'nanomuse rooms: docs sync push')
+    void this.ctx.nanomuseCloud.docsSync.syncAll().catch((error: unknown) => this.warn('docs sync', error))
   }
 
   // ---- the view --------------------------------------------------------------------

@@ -171,6 +171,7 @@ class NanoMuseApp:
                 shots_dir=settings.agent.workspace / "screenshots",
                 on_event=getattr(ui, "on_hands", None),
             )
+        self.docs = PersonaDocStore(settings.data_dir)
         self.tools = self._build_tools()
         self.agent = MuseAgent(
             settings=settings,
@@ -448,7 +449,7 @@ class NanoMuseApp:
                 Remember(store=self.memory),
                 Recall(store=self.memory),
                 Forget(store=self.memory),
-                ProfileDoc(docs=PersonaDocStore(s.data_dir)),
+                ProfileDoc(docs=self.docs),
             )
         if s.connectors.email.enabled:
             tools.add(

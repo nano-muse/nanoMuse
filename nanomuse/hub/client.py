@@ -95,6 +95,8 @@ OnDevices = Callable[[list[dict[str, Any]]], None]
 OnState = Callable[[str, str], None]
 # the account's profile (name and look) changed on the relay: the frame, with its rev
 OnProfile = Callable[[dict[str, Any]], None]
+# the account's living documents (SOUL/USER/MEMORY/IDENTITY/AGENTS) changed on the relay
+OnDocs = Callable[[dict[str, Any]], None]
 # another device pushed conversations (contract C7): the frame, with the relay's cursor;
 # or said it is working on one (C9): the `working` frame
 OnSync = Callable[[dict[str, Any]], None]
@@ -113,6 +115,7 @@ class HubClient:
         on_devices: OnDevices | None = None,
         on_state: OnState | None = None,
         on_profile: OnProfile | None = None,
+        on_docs: OnDocs | None = None,
         on_sync: OnSync | None = None,
         llm: Callable[[], tuple[str, str]] | None = None,
     ):
@@ -129,6 +132,7 @@ class HubClient:
         self.on_devices = on_devices
         self.on_state = on_state
         self.on_profile = on_profile
+        self.on_docs = on_docs
         self.on_sync = on_sync
         self.devices: list[dict[str, Any]] = []
         self.connected = asyncio.Event()
@@ -339,6 +343,12 @@ class HubClient:
                     self.on_profile(frame)
                 except Exception:  # noqa: BLE001
                     logger.exception("hub on_profile")
+        elif kind == "docs":
+            if self.on_docs is not None:
+                try:
+                    self.on_docs(frame)
+                except Exception:  # noqa: BLE001
+                    logger.exception("hub on_docs")
         elif kind in ("sync", "working"):
             # another device pushed conversations (contract C7): the engine pulls; or a turn
             # started or ended there (C9 `working`): the engine notes who is working

@@ -132,6 +132,7 @@ object NanoMuseCloud {
         val status: Int = 0,
         val retryAfterS: Int? = null,
         val paused: Boolean = false,
+        val currentDoc: JSONObject? = null,
     ) : IOException(message)
 
     /** One line of the usage breakdown: a kind (chat, image, video, realtime) or a model. */
@@ -473,6 +474,19 @@ object NanoMuseCloud {
         return callBlocking(context, "PUT", "/v1/me/profile", body, token = key)
     }
 
+    /** Synced living Markdown documents changed after [sinceRev] (`GET /v1/me/docs`). Blocking. */
+    fun docs(context: Context, sinceRev: Int = 0, meta: Boolean = false): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val path = "/v1/me/docs?since_rev=${sinceRev.coerceAtLeast(0)}&meta=${if (meta) "true" else "false"}"
+        return callBlocking(context, "GET", path, null, token = key)
+    }
+
+    /** Upsert one synced living document (`PUT /v1/me/docs/{name}`). Blocking. */
+    fun putDoc(context: Context, name: String, body: JSONObject): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        return callBlocking(context, "PUT", "/v1/me/docs/$name", body, token = key)
+    }
+
     // ── the record (relay 0.29): files by hash, turns run on a key of one's own ──────────
     // Blocking, for the workers that run no coroutine ([OwnTurns], [AvatarMotion]).
 
@@ -766,10 +780,12 @@ object NanoMuseCloud {
             // not past the old one's would be read as "nothing new" and its name and face
             // never worn here
             ProfileSync.forget(context)
+            io.github.nanomuse.sync.DocsSync.forget(context)
         }
         _signedIn.value = true
         io.github.nanomuse.hub.Hub.restart(context) // the new key joins the hub
         ProfileSync.pullSoon(context) // the name and look the account's other devices wear
+        io.github.nanomuse.sync.DocsSync.pullSoon(context) // living docs (SOUL/USER/MEMORY)
         io.github.nanomuse.sync.ConversationSync.signedIn(context) // the account's conversations (contract C7)
         return account(context)!!
     }
@@ -1228,6 +1244,7 @@ object NanoMuseCloud {
             .remove(KEY_MENU_IDS).remove(KEY_CATALOG_IDS).remove(KEY_RECOMMENDED).remove(KEY_SIGHTED).remove(KEY_CHAT_IDS).remove(KEY_GUI_IDS).remove(KEY_MODELS_AT)
             .apply()
         ProfileSync.forget(context)
+        io.github.nanomuse.sync.DocsSync.forget(context)
         io.github.nanomuse.sync.ConversationSync.forget(context) // the next account starts with its own ids and cursor
     }
 
@@ -1282,6 +1299,7 @@ object NanoMuseCloud {
                 // relay 0.22: when to come back, and whether an operator's switch is the reason
                 retryAfterS = err?.optDouble("retry_after", 0.0)?.takeIf { it > 0 }?.let { kotlin.math.ceil(it).toInt() },
                 paused = err?.optBoolean("paused", false) == true,
+                currentDoc = err?.optJSONObject("current"),
             )
         }
     }

@@ -100,6 +100,16 @@ struct NanoMuseCloudAccount: Codable, Equatable, Sendable {
     }
 }
 
+/// Snapshot returned inside a `409 doc_conflict` error for `/v1/me/docs/{name}`.
+struct NanoMuseCloudDocSnapshot: Sendable {
+    let name: String
+    let rev: Int
+    let content: String
+    let sha256: String
+    let updatedAt: Double
+    let device: String
+}
+
 /// The relay's stable error codes (`docs/cloud.md`), or `unreachable` / `http_<status>`.
 struct NanoMuseCloudError: LocalizedError, Sendable {
     let code: String
@@ -109,6 +119,8 @@ struct NanoMuseCloudError: LocalizedError, Sendable {
     var retryAfterS: Int? = nil
     /// Relay 0.22: the refusal is one of the operator's switches, not use (`paused: true` beside `allowance_exhausted`).
     var paused: Bool = false
+    /// Relay `409 doc_conflict`: the current server document snapshot.
+    var currentDoc: NanoMuseCloudDocSnapshot? = nil
 
     var errorDescription: String? { NanoMuseCloud.describe(self) }
 }
@@ -421,10 +433,12 @@ enum NanoMuseCloud {
             await NanoMuseAccountData.shared.enter(account: after)
             // the profile cursors were `before`'s; `after` starts from the relay's answer
             NanoMuseProfileSync.shared.forget()
+            NanoMuseDocsSync.shared.forget()
         }
         await MainActor.run { NanoMuseHub.shared.restart() } // the new key joins the hub
         NanoMuseSync.shared.accountChanged() // C10: another account's conversations are not this one's to show or push
         NanoMuseProfileSync.shared.pull() // C8: the account's name and face land now, not at the next cold start
+        NanoMuseDocsSync.shared.pull() // living docs (SOUL/USER/MEMORY)
         return parsed
     }
 
@@ -672,6 +686,7 @@ enum NanoMuseCloud {
         NanoMuseAllowance.shared.forget() // the pinned card, the heads-up and the guidance were this account's
         // another account's devices and their connections are not ours to list
         NanoMuseProfileSync.shared.forget()
+        NanoMuseDocsSync.shared.forget()
         NanoMuseSync.shared.accountChanged() // C10: signed out — the presence of the account that left goes too
     }
 
@@ -729,6 +744,36 @@ enum NanoMuseCloud {
         let message = (err?["message"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)"
         let retry = (err?["retry_after"] as? NSNumber).map { $0.doubleValue }.flatMap { $0 > 0 ? Int(ceil($0)) : nil }
         let paused = (err?["paused"] as? Bool) ?? ((err?["paused"] as? NSNumber)?.boolValue ?? false)
-        throw CloudError(code: code, message: message, status: status, retryAfterS: retry, paused: paused)
+        var currentDoc: NanoMuseCloudDocSnapshot? = nil
+        if let cur = err?["current"] as? [String: Any] {
+            currentDoc = NanoMuseCloudDocSnapshot(
+                name: cur["name"] as? String ?? "",
+                rev: (cur["rev"] as? Int) ?? Int((cur["rev"] as? Double) ?? 0),
+                content: cur["content"] as? String ?? "",
+                sha256: cur["sha256"] as? String ?? "",
+                updatedAt: (cur["updated_at"] as? Double) ?? Double((cur["updated_at"] as? Int) ?? 0),
+                device: cur["device"] as? String ?? ""
+            )
+        }
+        throw CloudError(code: code, message: message, status: status, retryAfterS: retry, paused: paused, currentDoc: currentDoc)
+    }
+
+    /// Fetch synced living Markdown documents changed after `sinceRev` (`GET /v1/me/docs`).
+    static func docs(sinceRev: Int = 0, meta: Bool = false) async throws -> [String: Any] {
+        guard let key = apiKey, !key.isEmpty else {
+            throw CloudError(code: "bad_key", message: "Not signed in", status: 401)
+        }
+        let path = "/v1/me/docs?since_rev=\(max(0, sinceRev))&meta=\(meta ? "true" : "false")"
+        return try await call("GET", path, body: nil, token: key)
+    }
+
+    /// Upsert one synced living document (`PUT /v1/me/docs/{name}`).
+    static func putDoc(_ name: String, content: String, device: String, baseRev: Int?) async throws -> [String: Any] {
+        guard let key = apiKey, !key.isEmpty else {
+            throw CloudError(code: "bad_key", message: "Not signed in", status: 401)
+        }
+        var payload: [String: Any] = ["content": content, "device": device]
+        if let baseRev { payload["base_rev"] = baseRev }
+        return try await call("PUT", "/v1/me/docs/\(name)", body: payload, token: key)
     }
 }

@@ -90,6 +90,8 @@ class MemoryRepository(private val memoryDir: File) {
                 runCatching { File(memoryDir, "$fileName.bak").writeText(existing) }
             }
             file.writeText(next)
+            // nanoMuse: push curated USER.md / GLOBAL.md edits to nanoMuse Cloud living-docs sync
+            io.github.nanomuse.sync.DocsSync.changed(if (fileName == "USER.md") "user" else "memory")
             Log.i(TAG, "Memory written to $fileName (${next.length} chars, replace=$replace)")
             "Memory saved to $fileName (${next.length} chars)"
         } catch (e: Exception) {
