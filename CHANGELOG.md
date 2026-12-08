@@ -79,12 +79,13 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Canceled in-flight screen-model calls and hid the floating capsule immediately on Stop in foreground Android Hands runs too, and ran model calls on `Dispatchers.IO` with a bounded wall-clock wait so a stalled call fails cleanly instead of hanging the run thread. For #1032.
 - Changed the `SOUL.md` length indicator to a soft warning that no longer blocks saving or silently drops the personality body from the system prompt; enabled proactive evolution of `SOUL.md`, `USER.md`, and `GLOBAL.md` via `memory_write` (`target: daily|global|user`), always injecting a `USER.md` routing hint and writing first-conversation user address to `USER.md`.
 - Added a full-screen viewer with a portrait/landscape rotation toggle for wide Markdown tables and a full-screen expand editor button for multi-line or long chat prompts.
 - Added a **Read replies** toggle to the chat overflow menu (working in text mode as well as voice mode) and enabled **Read final reply only** by default under Settings → Appearance so TTS skips tool announcements and intermediate notes unless turned off.
 - Added three background-screen overlay modes under Settings → Hands → Background window: Compact pill (default, starts collapsed with Expand and Stop), Live preview (starts expanded), and Chat only (hides the overlay while working and pops up only for approval or handover).
 - Unified Android side-chat headers with the main chat's avatar disc and name pill, and increased the expanded header height when "Show model in header" is enabled so the second model row and thinking pill are no longer clipped.
-- Kept ChatGPT OAuth chat models such as `gpt-6.2-sol` selectable under Settings → Models → Chat when external model metadata omits text output.
+- Kept ChatGPT OAuth chat models such as `gpt-6.2-sol` selectable under Settings → Models → Chat when external model metadata omits text output. For #1029.
 - Checked Android background input acceptance for the selected display and app, and stopped for manual takeover when input was rejected instead of reporting a successful click. For #1012.
 
 - Enabled Feed preparation from new chat messages and goal deadline notifications by default while preserving saved off choices, memory exclusions and system notification permissions. Older check-in-only chat references stayed out of model preparation.

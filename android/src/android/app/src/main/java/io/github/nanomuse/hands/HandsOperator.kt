@@ -45,7 +45,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import org.json.JSONObject
@@ -106,14 +105,15 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
 
     private val stop = AtomicBoolean(false)
     private val stopReason = AtomicReference<String?>(null)
+    private val stopSignal = CountDownLatch(1)
     private val phoneRequested = AtomicBoolean(false)
     private val phoneDecision = CountDownLatch(1)
     private val userSignal = AtomicReference<CountDownLatch?>(null)
     private val background = Hands.backgroundScreen(context)
-    private val backgroundModelJob = if (background) Job() else null
+    private val runModelJob = Job()
     private lateinit var display: BackgroundHandsDisplay
     private val inspection = HandsInspection()
-    private val inFlightDecision = AtomicReference<Job?>(null)
+    private val inFlightDecision = AtomicReference<HandsDecisionHandle?>(null)
     private var approvalContext: CoroutineContext = EmptyCoroutineContext
     private var owner: HandsReplayAccess.Ticket? = null
     @Volatile private var progressToken: HandsRunProgress.Token? = null
@@ -158,10 +158,12 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     override fun requestStop(reason: String) {
         stopReason.compareAndSet(null, reason)
         stop.set(true)
+        stopSignal.countDown()
         progress(HandsRunProgress.Phase.STOPPING)
         phoneDecision.countDown()
-        if (background) capsule.hide()
-        backgroundModelJob?.cancel()
+        capsule.hide()
+        runModelJob.cancel()
+        inFlightDecision.get()?.cancel()
         ownPendingRequest()?.let { RiskGate.decide(it.id, RiskDecision.DENY) }
         userSignal.get()?.countDown()
     }
@@ -171,7 +173,8 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     private fun requestPhone() {
         if (!::display.isInitialized || !display.canHandOff || !canInspect() || !phoneRequested.compareAndSet(false, true)) return
         phoneDecision.countDown()
-        backgroundModelJob?.cancel()
+        runModelJob.cancel()
+        inFlightDecision.get()?.cancel()
         ownPendingRequest()?.let { RiskGate.decide(it.id, RiskDecision.DENY) }
     }
 
@@ -329,7 +332,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                 if (needsConnection.get()) {
                     progress(HandsRunProgress.Phase.CONNECTING)
                     val connected = try {
-                        HandsWireless.hasIdentity(context) && runBlocking(checkNotNull(backgroundModelJob)) {
+                        HandsWireless.hasIdentity(context) && runBlocking(runModelJob) {
                             HandsWireless.reconnect(context)
                         }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -438,17 +441,19 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                     steps--
                     continue
                 }
-                val decisionJob = if (background) Job(backgroundModelJob) else null
-                if (decisionJob != null) {
-                    inFlightDecision.set(decisionJob)
-                    if (!inspection.current(checkNotNull(observation))) decisionJob.cancel()
-                }
                 val reply = try {
                     checkRunning()
-                    runBlocking(calling + (decisionJob ?: EmptyCoroutineContext)) {
-                        withTimeout(MODEL_TIMEOUT_MS) {
-                            provider.sendMessage(messages, system, maxTokens = 1024, temperature = 0.0, thinkingLevel = ThinkingLevel.OFF).text
-                        }
+                    HandsModelCall.await(
+                        parentJob = runModelJob,
+                        callingContext = calling,
+                        timeoutMs = MODEL_TIMEOUT_MS,
+                        shouldCancel = {
+                            stop.get() || (background && !inspection.current(checkNotNull(observation)))
+                        },
+                        onAttach = { handle -> inFlightDecision.set(handle) },
+                        onDetach = { handle -> inFlightDecision.compareAndSet(handle, null) },
+                    ) {
+                        provider.sendMessage(messages, system, maxTokens = 1024, temperature = 0.0, thinkingLevel = ThinkingLevel.OFF).text
                     }
                 } catch (t: Throwable) {
                     checkRunning()
@@ -460,11 +465,9 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                     AppLogger.warning(TAG, "model call failed: ${t.message}")
                     if (modelErrors >= 3) return finish(Outcome.Failed("the screen model failed three times: ${t.message}"), steps, runId, lastScreen, traceDir, log, model.label)
                     steps--
-                    Thread.sleep(1500)
+                    stopSignal.await(1500, TimeUnit.MILLISECONDS)
+                    checkRunning()
                     continue
-                } finally {
-                    inFlightDecision.compareAndSet(decisionJob, null)
-                    decisionJob?.cancel()
                 }
                 val thoughtMs = System.currentTimeMillis() - thinkingFrom
                 checkRunning()
@@ -698,7 +701,10 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                         if (background) {
                             phoneDecision.await(action.seconds.toLong(), TimeUnit.SECONDS)
                             checkRunning()
-                        } else Thread.sleep(action.seconds * 1000L)
+                        } else {
+                            stopSignal.await(action.seconds.toLong(), TimeUnit.SECONDS)
+                            checkRunning()
+                        }
                         lastResult = "waited ${action.seconds}s."
                     }
                 }
@@ -724,7 +730,8 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             try {
                 accessMonitor?.cancel()
                 if (listening) runCatching { context.unregisterReceiver(screenOff) }
-                backgroundModelJob?.cancel()
+                runModelJob.cancel()
+                inFlightDecision.get()?.cancel()
                 if (::display.isInitialized) runCatching { display.close() }.onFailure { AppLogger.warning(TAG, "closing background display: ${it.message}") }
                 capsule.hide()
                 SessionActivityTracker.setCameraSuppressActive(false)
