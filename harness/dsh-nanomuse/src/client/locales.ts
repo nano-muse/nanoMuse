@@ -1167,6 +1167,7 @@ export const en = {
   pfDocUntouched: 'Not edited yet',
   pfEdit: 'Edit',
   pfDocOpen: 'Open',
+  pfUserDocSub: 'About you & preferences',
   pfMemoryCount: '{n} thing(s) remembered',
   // the document editor
   libDocument: 'Document',
@@ -1186,6 +1187,7 @@ export const en = {
   edSaving: 'Saving…',
   edSaved: 'Saved',
   edUnsaved: 'Unsaved changes',
+  edSoulLongHint: 'SOUL.md is getting long ({n} chars). It still saves, though keeping it concise leaves more context for each chat.',
   // a task's detail
   taskRunning: 'Running',
   taskFailed: 'Failed',
@@ -2874,6 +2876,7 @@ export const zh: typeof en = {
   pfDocUntouched: '还没编辑过',
   pfEdit: '编辑',
   pfDocOpen: '打开',
+  pfUserDocSub: '关于你与偏好',
   pfMemoryCount: '记住了 {n} 件事',
   // the document editor
   libDocument: '文档',
@@ -2893,6 +2896,7 @@ export const zh: typeof en = {
   edSaving: '保存中…',
   edSaved: '已保存',
   edUnsaved: '有未保存的修改',
+  edSoulLongHint: 'SOUL.md 当前较长（{n} 字）。仍会正常保存，保持精简可为对话留出更多上下文。',
   // a task's detail
   taskRunning: '进行中',
   taskFailed: '失败',

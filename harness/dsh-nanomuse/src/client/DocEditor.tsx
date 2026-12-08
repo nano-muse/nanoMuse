@@ -23,7 +23,8 @@ export interface DocEditorProps {
   toggleSidebar(): void
 }
 
-const OWN_NAMES: Record<DocName, string> = { identity: 'IDENTITY.md', soul: 'SOUL.md', memory: 'MEMORY.md' }
+const OWN_NAMES: Record<DocName, string> = { identity: 'IDENTITY.md', soul: 'SOUL.md', user: 'USER.md', memory: 'MEMORY.md' }
+const SOUL_SOFT_LIMIT = 4000
 
 export function makeDocEditor(t: Translate, toggleSidebar: () => void) {
   return function DocEditor(): ReactNode {
@@ -37,6 +38,7 @@ export function makeDocEditor(t: Translate, toggleSidebar: () => void) {
 function Editor({ t, toggleSidebar, doc }: DocEditorProps & { doc: OpenDoc }): ReactNode {
   const rooms = useRooms()
   const [text, setText] = useState<string | null>(null)
+  const [charCount, setCharCount] = useState(0)
   const [source, setSource] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const [saved, setSaved] = useState<'idle' | 'dirty' | 'saving' | 'saved'>('idle')
@@ -57,7 +59,7 @@ function Editor({ t, toggleSidebar, doc }: DocEditorProps & { doc: OpenDoc }): R
           if (!res.ok) throw new Error(json.error?.message ?? `${res.status}`)
           return json.text ?? ''
         })
-    load.then((value) => { if (alive) { latest.current = value; setText(value) } }).catch((err: unknown) => { if (alive) setError(failureText(t, err)) })
+    load.then((value) => { if (alive) { latest.current = value; setCharCount(value.length); setText(value) } }).catch((err: unknown) => { if (alive) setError(failureText(t, err)) })
     return () => { alive = false }
   }, [doc])
 
@@ -81,6 +83,7 @@ function Editor({ t, toggleSidebar, doc }: DocEditorProps & { doc: OpenDoc }): R
 
   const changed = (value: string) => {
     latest.current = value
+    setCharCount(value.length)
     setSaved('dirty')
     if (timer.current) window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => { void persist(latest.current) }, SAVE_AFTER_MS)
@@ -148,6 +151,9 @@ function Editor({ t, toggleSidebar, doc }: DocEditorProps & { doc: OpenDoc }): R
       h(MoreButton, { label: t('more'), items: menu }),
       h('button', { type: 'button', className: 'nm-icon-btn', title: t('close'), 'aria-label': t('close'), onClick: close }, h(IconClose, { size: 18 }))),
     error ? h('div', { className: 'nm-doc-error', role: 'alert' }, error) : null,
+    doc.kind === 'own' && doc.doc === 'soul' && charCount > SOUL_SOFT_LIMIT
+      ? h('div', { className: 'nm-doc-warn', role: 'status' }, t('edSoulLongHint', { n: charCount }))
+      : null,
     text === null
       ? h('div', { className: 'nm-doc-loading' }, t('loading'))
       : source

@@ -483,6 +483,7 @@ html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-doc-bar { padding-
 .nm-doc-state { margin-left: auto; font-size: 12px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
 .nm-doc-state.nm-dirty { color: var(--dsw-alias-state-warn-primary, #d98c1f); }
 .nm-doc-error { font-size: 12.5px; color: var(--dsw-alias-state-error-primary, #d2453d); padding: 10px 24px 0; }
+.nm-doc-warn { font-size: 12.5px; color: var(--dsw-alias-state-warning-primary, #b26a00); padding: 10px 24px 0; }
 .nm-doc-loading { flex: 1; display: flex; align-items: center; justify-content: center; }
 .nm-doc-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .nm-doc-body { max-width: 760px; width: 100%; margin: 0 auto; padding: 36px 48px 120px; box-sizing: border-box; outline: none; font-size: 15px; line-height: 1.7; }

@@ -23,6 +23,7 @@ from nanomuse.llm.base import BaseLLM
 from nanomuse.llm.vision import keep_newest_images
 from nanomuse.logger import logger
 from nanomuse.memory import MemoryItem, MemoryStore
+from nanomuse.persona_docs import PersonaDocStore
 from nanomuse.runtime import device
 from nanomuse.schema import (
     AgentState,
@@ -403,6 +404,12 @@ class MuseAgent:
             if a.instructions.strip()
             else ""
         )
+        has_profile_doc = any(t.name == "profile_doc" for t in self.tools)
+        docs_text = PersonaDocStore(self.settings.data_dir).render_prompt_sections(
+            include_routing=has_profile_doc
+        )
+        if docs_text:
+            extra += f"\n{docs_text}\n"
         addendum = (self.prompt_addendum() if self.prompt_addendum is not None else "").strip()
         if addendum:
             extra += f"\n## This conversation\n{addendum}\n"

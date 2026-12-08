@@ -268,7 +268,7 @@ export function MuseSidebar(props: MuseSidebarProps): ReactNode {
   const busy = typeof useSessions === 'function' ? useSessions((state) => state.ids.some((id) => state.byId[id]?.running === true)) : false
   const faceOnRail = collapsed || active !== null
   const openRecent = (doc: RecentDoc) => {
-    win.openDoc(doc.key.startsWith('own:') ? { kind: 'own', doc: doc.key.slice(4) as 'identity' | 'soul' | 'memory' } : { kind: 'library', id: doc.key.slice(4) })
+    win.openDoc(doc.key.startsWith('own:') ? { kind: 'own', doc: doc.key.slice(4) as 'identity' | 'soul' | 'user' | 'memory' } : { kind: 'library', id: doc.key.slice(4) })
     win.touchRecent(doc.key, doc.name)
   }
   const rail = h('nav', { className: 'nm-rail', 'aria-label': t('railLabel') },

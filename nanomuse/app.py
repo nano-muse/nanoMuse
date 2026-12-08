@@ -32,6 +32,7 @@ from nanomuse.llm import BaseLLM, catalogue, create_llm
 from nanomuse.llm.catalogue import Provider
 from nanomuse.logger import logger, setup_logging
 from nanomuse.memory import Embedder, MemoryIndex, MemoryStore
+from nanomuse.persona_docs import PersonaDocStore
 from nanomuse.phone import PhoneLink
 from nanomuse.phone.operator import AUTO_LANGUAGE, COMPUTER, PhoneOperator
 from nanomuse.reminders import ReminderStore
@@ -50,6 +51,7 @@ from nanomuse.tools import (
     Forget,
     Goals,
     MCPManager,
+    ProfileDoc,
     PythonExecute,
     ReadEmails,
     Recall,
@@ -443,7 +445,10 @@ class NanoMuseApp:
         )
         if self.memory is not None:
             tools.add(
-                Remember(store=self.memory), Recall(store=self.memory), Forget(store=self.memory)
+                Remember(store=self.memory),
+                Recall(store=self.memory),
+                Forget(store=self.memory),
+                ProfileDoc(docs=PersonaDocStore(s.data_dir)),
             )
         if s.connectors.email.enabled:
             tools.add(

@@ -34,6 +34,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added `SOUL.md`, `USER.md`, `MEMORY.md`, `IDENTITY.md`, and `AGENTS.md` living-document support under `<data_dir>/docs/`, injecting non-empty docs into the system prompt with single-home routing guidance and adding the `profile_doc` tool (with `.bak` backups and secret rejection).
 - Fixed ChatGPT sign-in streaming tool calls dropping function arguments when Responses SSE events identify calls by `item_id` or `output_index` instead of `call_id`, or deliver complete arguments only in `.done` events.
 - Kept goal file evidence unknown when its path changed during collection or the artifact had multiple hardlinks.
 - Added host-confirmed evaluation contracts in goals storage (managed with `nanomuse goals contract show`, `set` and `clear` without giving the agent tool write access) and default read-only workspace artifact collectors for the shadow goal observer. For #979.
@@ -61,6 +62,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Added `USER.md` alongside `IDENTITY.md`, `SOUL.md`, and `MEMORY.md`, exposed `profile_doc_update` and `forget` tools with single-home routing guidance so living documents evolve proactively, and showed a non-blocking length hint on long `SOUL.md` files.
 - Kept Linux screen-operation queues moving when the screen glow resized or closed during input preparation, and explained provider output-limit failures in the chat error card.
 
 - Enabled daily reading and public-update sharing by default while preserving saved off choices. Sharing still required account conversation sync and applied only to new updates based on public sources.
