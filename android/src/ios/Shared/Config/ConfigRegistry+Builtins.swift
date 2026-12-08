@@ -285,12 +285,7 @@ extension ConfigRegistry {
             reader: { .string(currentFile().body) },
             writer: { v in
                 guard case .string(let s) = v else { throw ConfigError.typeMismatch(expected: "string") }
-                switch SoulStore.isOverLimit(s) {
-                case .ok:
-                    break
-                case .overLimit(let count, let cap):
-                    throw ConfigError.invalidValue("Over limit: \(count) tokens exceeds cap of \(cap). Trim the body — each CJK character and each Latin word counts as one token.")
-                }
+                // nanoMuse: long SOUL.md is allowed (soft warning in UI, never blocks save).
                 var file = currentFile()
                 file.body = s
                 do {

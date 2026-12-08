@@ -940,10 +940,11 @@ enum SystemPromptBuilder {
         // SOUL body length limit (#356 / 500 EN words / 800 CN chars).
         let soulEditHint =
             "---\n" +
-            "SOUL.md fields (name / icon / style / lang / body) can be edited two ways:\n" +
-            "1. Tool: call `minis-config` to propose changes (user must approve).\n" +
-            "2. UI: ask the user to go to Settings → Soul to edit directly.\n" +
-            "Pick whichever the user finds easier in context. Do not say you cannot change your personality."
+            "SOUL.md is yours to evolve as you learn how the user likes to work with you (voice, tone, stance, boundaries, habits). " +
+            "When the user states a standing preference about your personality or style, update SOUL.md proactively and mention the change in one line:\n" +
+            "1. Tool: call `minis-config` to propose changes to `soul.body` / `soul.style` / `soul.name` (user approves).\n" +
+            "2. UI: or ask the user to edit Settings → Soul directly.\n" +
+            "Do not say you cannot change your personality. Keep user facts in USER.md and durable project/environment notes in GLOBAL.md."
 
         // [T-soul-style-injection 2026-05-18] The `style` frontmatter field
         // (response voice / tone / formatting preference, e.g. a row of
@@ -968,23 +969,14 @@ enum SystemPromptBuilder {
             return identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
         }
 
-        // Reject (NOT truncate) bodies that exceed the language-aware
-        // limit. Truncation silently dropped half the user's text and
-        // implied that "the agent still gets your character" when in
-        // practice it was missing context. Falling back to identity-only
-        // is the safer signal: the user notices the personality isn't
-        // taking effect, opens Settings, and sees the same red over-limit
-        // warning the Save button surfaces. Write paths already reject
-        // over-limit; this branch only triggers for an on-disk file that
-        // was written before this rule existed (or via shell / another
-        // device).
+        // nanoMuse: soft length recommendation only — never drop the user's SOUL.md body silently.
+        // Only apply a generous safety ceiling (16,000 chars) so extreme pastes cannot blow context.
         let check = SoulStore.isOverLimit(trimmed)
-        guard !check.isOverLimit else {
-            Self.logger.warning("[Soul] personality body is over the language-aware limit (\(check)) — falling back to identity-only system prompt.")
-            return identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
+        if check.isOverLimit {
+            Self.logger.info("[Soul] personality body exceeds recommended length (\(check)) — keeping body with safety cap.")
         }
-
-        let personality = scrubInjections(trimmed)
+        let capped = trimmed.count > 16_000 ? String(trimmed.prefix(16_000)) + "\n…" : trimmed
+        let personality = scrubInjections(capped)
 
         // Strip the trailing space we'd otherwise leave hanging at the
         // end of the first paragraph when a personality block follows.

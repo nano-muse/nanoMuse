@@ -113,7 +113,7 @@ struct SoulSettingsView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(AppLocalized("Save")) { save() }
-                    .disabled(!isDirty || isBodyOverLimit)
+                    .disabled(!isDirty) // nanoMuse: warn on long SOUL.md without blocking save
             }
         }
         .onAppear(perform: reload)
@@ -264,7 +264,7 @@ struct SoulSettingsView: View {
         return HStack(spacing: 6) {
             if check.isOverLimit {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.orange) // nanoMuse: soft length warning, never blocks save
             }
             switch check {
             case .ok:
@@ -272,7 +272,7 @@ struct SoulSettingsView: View {
                     .foregroundStyle(.secondary)
             case .overLimit(let count, let cap):
                 Text(AppLocalized("Over limit: \(count) / \(cap) tokens. Each CJK character and each Latin word counts as one."))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.orange) // nanoMuse: soft warning
             }
         }
         .font(.footnote)

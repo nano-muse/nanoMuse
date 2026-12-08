@@ -74,6 +74,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Changed the `SOUL.md` length indicator to a soft warning that no longer blocks saving or silently drops the personality body from the system prompt; enabled proactive evolution of `SOUL.md`, `USER.md`, and `GLOBAL.md` via `memory_write` (`target: daily|global|user`), always injecting a `USER.md` routing hint and writing first-conversation user address to `USER.md`.
 - Added a full-screen viewer with a portrait/landscape rotation toggle for wide Markdown tables and a full-screen expand editor button for multi-line or long chat prompts.
 - Added a **Read replies** toggle to the chat overflow menu (working in text mode as well as voice mode) and enabled **Read final reply only** by default under Settings → Appearance so TTS skips tool announcements and intermediate notes unless turned off.
 - Added three background-screen overlay modes under Settings → Hands → Background window: Compact pill (default, starts collapsed with Expand and Stop), Live preview (starts expanded), and Chat only (hides the overlay while working and pops up only for approval or handover).
@@ -88,6 +89,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
 
+- Changed the `SOUL.md` length indicator to a soft warning that no longer blocks saving or silently drops the personality body from the system prompt; enabled proactive evolution of `SOUL.md`, `USER.md`, and `GLOBAL.md` via `memory_write` (`target: daily|global|user`), always injecting a `USER.md` routing hint and writing first-conversation user address to `USER.md`.
 - Added a full-screen viewer with a portrait/landscape rotation toggle for wide Markdown tables and a full-screen expand editor button for multi-line or long chat prompts.
 - Added a **Read replies** toggle to the main chat overflow menu and enabled **Read final reply only** by default under Settings → Appearance so TTS skips tool announcements and intermediate notes unless turned off.
 - Kept ChatGPT OAuth chat models such as `gpt-6.2-sol` selectable under Settings → Models → Chat when external model metadata omits text output, and included `gpt-6.2-sol` and `gpt-6.2-astra` in the built-in Codex OAuth list.

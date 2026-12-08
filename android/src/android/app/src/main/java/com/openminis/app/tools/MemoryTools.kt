@@ -22,11 +22,25 @@ object MemoryTools {
                 put("type", "string")
                 put("description", "The memory content to write. Use concise Markdown with a short heading (## Topic) and context about what was done/learned.")
             })
+            // nanoMuse: single-home routing across daily logs, GLOBAL.md, and USER.md
+            put("target", JSONObject().apply {
+                put("type", "string")
+                put("description", "Where to store the note: 'daily' (default, today's YYYY-MM-DD.md session log), 'global' (GLOBAL.md for durable facts, projects, decisions, environment conventions), or 'user' (USER.md for durable user profile, address, timezone, and communication preferences). Store each fact in ONE place only.")
+                put("enum", JSONArray().apply {
+                    put("daily")
+                    put("global")
+                    put("user")
+                })
+            })
+            put("replace", JSONObject().apply {
+                put("type", "boolean")
+                put("description", "Only for target='global' or 'user': set true to replace the whole file with a pruned/updated version (a .bak backup is kept automatically). Defaults to false (append).")
+            })
         }
 
         return JSONObject().apply {
             put("name", "memory_write")
-            put("description", "Write a memory entry to today's daily log (YYYY-MM-DD.md). Memories persist across all sessions. Each entry is prepended with a timestamp. Save: user preferences, recurring patterns, key facts, project conventions, reusable knowledge. Avoid saving passwords, API keys, tokens, or secrets unless the user explicitly confirms after being warned. Keep entries concise and general-purpose. GLOBAL.md is read-only (user-maintained via Settings).")
+            put("description", "Save persistent memory across sessions. Route each fact to ONE home: target='user' for durable user profile/preferences (USER.md), target='global' for durable projects/decisions/conventions (GLOBAL.md), target='daily' (default) for today's working notes (YYYY-MM-DD.md). Never store passwords, API keys, tokens, or secrets. Mention updates to USER.md or GLOBAL.md in one short line.")
             put("input_schema", JSONObject().apply {
                 put("type", "object")
                 put("properties", properties)
@@ -107,12 +121,14 @@ object MemoryTools {
         return try {
             val obj = JSONObject(inputJson)
             val content = obj.optString("content", "")
+            val target = obj.optString("target", "daily")
+            val replace = obj.optBoolean("replace", false)
             val toolTitle = obj.optString("tool_title", "memory_write")
 
             if (content.isBlank()) {
                 ToolResult("Error: Missing required 'content' parameter", false, toolTitle)
             } else {
-                val result = repository.writeMemory(content)
+                val result = repository.writeTargetMemory(target, content, replace) // nanoMuse: support daily/global/user targets
                 val success = result.startsWith("Memory saved")
                 ToolResult(result, success, toolTitle)
             }

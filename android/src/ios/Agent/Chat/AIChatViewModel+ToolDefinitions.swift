@@ -135,13 +135,15 @@ extension AIChatViewModel {
         if includeMemoryTools {
             tools.append(AgentToolDefinition(
                 name: "memory_write",
-                description: "Write a memory entry to today's daily log (YYYY-MM-DD.md). Memories persist across all sessions. Each entry is prepended with a timestamp. Save: user preferences, recurring patterns, key facts, project conventions, reusable knowledge. Avoid saving passwords, API keys, tokens, or secrets unless the user explicitly confirms after being warned. Keep entries concise and general-purpose. GLOBAL.md is read-only (user-maintained via Settings).",
+                description: "Save persistent memory across sessions. Route each fact to ONE home: target='user' for durable user profile/preferences (USER.md), target='global' for durable projects/decisions/conventions (GLOBAL.md), target='daily' (default) for today's working notes (YYYY-MM-DD.md). Never store passwords, API keys, tokens, or secrets. Mention updates to USER.md or GLOBAL.md in one short line.", // nanoMuse: single-home routing across daily/global/user
                 parameters: [
                     "tool_title": AgentToolParam(type: .string, description: "A concise 5-10 word summary of what this tool call does, shown to the user (e.g. 'Save user preference for Python', 'Note today's project context'). Use the same language as the user."),
                     "content": AgentToolParam(type: .string, description: "The memory content to write. Use concise Markdown with a short heading (## Topic) and context about what was done/learned."),
+                    "target": AgentToolParam(type: .string, description: "Where to store the note: 'daily' (default, today's YYYY-MM-DD.md), 'global' (GLOBAL.md for durable projects/decisions/conventions), or 'user' (USER.md for durable user profile and communication preferences).", enumValues: ["daily", "global", "user"]), // nanoMuse:
+                    "replace": AgentToolParam(type: .boolean, description: "Only for target='global' or 'user': set true to replace the whole file with a pruned/updated version (a .bak backup is kept automatically). Defaults to false."), // nanoMuse:
                 ],
                 required: ["tool_title", "content"],
-                propertyOrdering: ["tool_title", "content"]
+                propertyOrdering: ["tool_title", "content", "target", "replace"]
             ))
             tools.append(AgentToolDefinition(
                 name: "memory_get",

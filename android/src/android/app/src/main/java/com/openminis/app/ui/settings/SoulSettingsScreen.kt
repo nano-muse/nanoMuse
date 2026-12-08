@@ -237,7 +237,7 @@ fun SoulSettingsScreen(onBack: () -> Unit) {
             // (long) prompt editor to the bottom.
             MinisTextButton(
                 onClick = save,
-                enabled = loaded && isDirty && !bodyLimitCheck.isOverLimit,
+                enabled = loaded && isDirty, // nanoMuse: warn on long SOUL.md without blocking save
             ) { Text(stringResource(R.string.soul_save)) }
         },
     ) {
