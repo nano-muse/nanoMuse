@@ -402,7 +402,11 @@ def test_cli_reports_unreadable_database_cleanly(
 
 
 def test_special_chars_in_db_path_are_uri_encoded(tmp_path: Path) -> None:
-    db_path = tmp_path / "ledger?copy#1 with space.db"
+    import os
+
+    # '?' is invalid in Windows filenames; '#' and '%' still require URI encoding on Windows.
+    name = "ledger#1%20with space.db" if os.name == "nt" else "ledger?copy#1 with space.db"
+    db_path = tmp_path / name
     ledger = GoalShadowLedger(db_path)
     try:
         contract = _contract("g_uri")
