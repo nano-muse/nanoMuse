@@ -6,7 +6,7 @@
 #                                                     desktop's in-app update, from the
 #                                                     release or the download mirror)
 #   macOS    nanoMuse-Desktop-<v>-mac-arm64.dmg / -x64.dmg  (+ .zip)
-#   Linux    nanoMuse-Desktop-<v>-linux-x64.AppImage / .deb / .tar.gz
+#   Linux    nanoMuse-Desktop-<v>-linux-x64.AppImage / .deb / .tar.gz, -linux-arm64.deb
 #
 # Each platform builds the bundle (harness/dsh-nanomuse: pnpm build, test, pack), stages dsh
 # next to it with npm (scripts/prepare-dsh.mjs, the platform's own native prebuilds), builds
@@ -91,7 +91,8 @@ jobs:
           FULL: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
         run: |
           LINUX='{"os":"ubuntu-22.04","label":"linux-x64"}'
-          ALL="[{\"os\":\"windows-latest\",\"label\":\"windows-x64\"},{\"os\":\"macos-latest\",\"label\":\"macos-arm64\"},{\"os\":\"macos-15-intel\",\"label\":\"macos-x64\"},$LINUX]"
+          LINUX_ARM64='{"os":"ubuntu-24.04-arm","label":"linux-arm64"}'
+          ALL="[{\"os\":\"windows-latest\",\"label\":\"windows-x64\"},{\"os\":\"macos-latest\",\"label\":\"macos-arm64\"},{\"os\":\"macos-15-intel\",\"label\":\"macos-x64\"},$LINUX,$LINUX_ARM64]"
           if [ "$FULL" = "true" ]; then echo "matrix=$ALL" >> "$GITHUB_OUTPUT"; else echo "matrix=[$LINUX]" >> "$GITHUB_OUTPUT"; fi
 
   build:
@@ -131,13 +132,17 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('harness/dsh-nanomuse/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('harness/dsh-nanomuse/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-${{ runner.arch }}-
       - name: Linux packages the runtime and the installers need
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xdotool libfuse2 rpm
+          if [ "${{ matrix.label }}" = "linux-arm64" ]; then
+            sudo apt-get install -y --no-install-recommends xdotool
+          else
+            sudo apt-get install -y --no-install-recommends xdotool libfuse2 rpm
+          fi
       - name: The bundle
         working-directory: harness/dsh-nanomuse
         shell: bash
@@ -192,7 +197,11 @@ jobs:
           npm ci
           npm run typecheck
           npm test
-          npm run dist
+          if [ "${{ matrix.label }}" = "linux-arm64" ]; then
+            npm run dist:linux-arm64
+          else
+            npm run dist
+          fi
       - name: The helper that holds the hands' permissions (macOS, nanoMuse Computer Use.app, Swift)
         if: runner.os == 'macOS'
         shell: bash
@@ -225,7 +234,7 @@ jobs:
           case "${{ runner.os }}" in
             macOS) node scripts/smoke.mjs --app "$(ls -d dist/mac*/ | head -1)" ;;
             Windows) node scripts/smoke.mjs --app dist/win-unpacked ;;
-            *) node scripts/smoke.mjs --app dist/linux-unpacked ;;
+            *) node scripts/smoke.mjs --app "$(ls -d dist/linux*-unpacked | head -1)" ;;
           esac
       # The unpacked app is complete whatever the installer does; the installer is what
       # people get. electron-builder's NSIS target used to leave the face's clips out of it
@@ -315,6 +324,7 @@ jobs:
             "nanoMuse-Desktop-$VERSION-linux-x64.AppImage"
             "nanoMuse-Desktop-$VERSION-linux-x64.deb"
             "nanoMuse-Desktop-$VERSION-linux-x64.tar.gz"
+            "nanoMuse-Desktop-$VERSION-linux-arm64.deb"
           )
           for asset in "${required[@]}"; do
             test -f "packages/$asset" || {

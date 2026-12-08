@@ -205,6 +205,8 @@ test('the installer for this computer is picked from the release', () => {
   assert.equal(pickAsset(assets, 'linux', 'x64')?.name, 'nanoMuse-Desktop-0.1.34-linux-x64.deb', 'the .deb is the one the docs prefer')
   assert.equal(pickAsset(assets, 'linux', 'x64', true)?.name, 'nanoMuse-Desktop-0.1.34-linux-x64.AppImage', 'an AppImage install stays an AppImage')
   assert.equal(pickAsset(assets, 'linux', 'arm64'), undefined)
+  const withArmDeb = [...assets, { name: 'nanoMuse-Desktop-0.1.34-linux-arm64.deb', url: 'https://x/arm64.deb', size: 1 }]
+  assert.equal(pickAsset(withArmDeb, 'linux', 'arm64')?.name, 'nanoMuse-Desktop-0.1.34-linux-arm64.deb')
 })
 
 test('the update check reads the nanomuse.cn index first, GitHub second, and never throws (C2)', async () => {

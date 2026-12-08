@@ -2,7 +2,7 @@
 
 nanoMuse 桌面版将智能体放进一个独立窗口，基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）构建。DeepSeek Harness 是负责组织模型、工具和任务执行的框架。nanoMuse 通过插件加入账号、形象、手（Hands，查看和操作本机屏幕的能力），以及 Reach（访问账号下其他设备的能力），见 [harness.md](harness.md)。逐屏布局说明见 [desktop-muse.md](desktop-muse.md)。
 
-桌面版支持 Windows 10+、macOS 12+ 和 Linux x64。各平台都提供安装包，内含 harness、nanoMuse 插件包和手的运行时，无需先安装其他组件。运行时是实际执行屏幕操作等任务的本地程序。
+桌面版支持 Windows 10+、macOS 12+ 和 Linux（x64 与 arm64）。各平台都提供安装包，内含 harness、nanoMuse 插件包和手的运行时，无需先安装其他组件。运行时是实际执行屏幕操作等任务的本地程序。
 
 设备授权卡片会跟随所选的浅色或深色外观。每条用户消息的时间和「复制」按钮位于文字与附件下方，靠右排列。将鼠标移到消息上，或用键盘聚焦消息控件，即可显示「复制」。
 
@@ -12,7 +12,7 @@ nanoMuse 桌面版将智能体放进一个独立窗口，基于 [DeepSeek Harnes
 | --- | --- |
 | Windows | `nanoMuse-Desktop-<version>-win-x64.exe`，使用 NSIS 安装程序。由于没有证书，SmartScreen 会要求选择「仍要运行」 |
 | macOS | `nanoMuse-Desktop-<version>-mac-arm64.dmg` / `-mac-x64.dmg`，另有 `.zip`。未经正式签名和公证的版本使用 ad-hoc 临时签名，需要在系统设置 → 隐私与安全性中选择一次「仍要打开」 |
-| Linux | 优先使用 `nanoMuse-Desktop-<version>-linux-x64.deb`，也有 `.AppImage` / `.tar.gz`，见 [Linux 注意事项](#linux-notes) |
+| Linux | 优先使用 `nanoMuse-Desktop-<version>-linux-x64.deb` 或 `-linux-arm64.deb`，x64 另有 `.AppImage` / `.tar.gz`，见 [Linux 注意事项](#linux-notes) |
 
 每次发布都会提供这些安装包，由 `.github/workflows/desktop-app.yml` 构建，并附带 `SHA256SUMS-desktop.txt` 校验清单。Windows 还提供 electron-updater 读取的更新信息：`latest.yml` 记录安装包名称和 SHA-512 校验值，另有安装包的 `.exe.blockmap`。CI（自动构建和检查流程）会在发布前直接用 electron-updater 检查：必须在 `latest.yml` 中找到候选版本，能从测试更新源下载并验证安装包，文件内容与校验值不符时必须拒绝，检查代码为 `harness/desktop/scripts/update-feed-check.mjs`。
 
@@ -320,7 +320,7 @@ macOS runner 通过 `harness/desktop/mac/computer-use/build.sh` 构建 *nanoMuse
 
 ## Linux 注意事项 {#linux-notes}
 
-- **Debian、Ubuntu 及衍生版优先使用 `.deb`**。它安装 `/opt/nanoMuse/nanomuse-desktop`、图标和桌面入口，系统启动器可以识别。安装命令为 `sudo apt install ./nanoMuse-Desktop-<version>-linux-x64.deb`。
+- **Debian、Ubuntu 及衍生版优先使用 `.deb`**。它安装 `/opt/nanoMuse/nanomuse-desktop`、图标和桌面入口，系统启动器可以识别。x64 安装命令为 `sudo apt install ./nanoMuse-Desktop-<version>-linux-x64.deb`，ARM64（如树莓派、Ubuntu/Debian ARM64）为 `sudo apt install ./nanoMuse-Desktop-<version>-linux-arm64.deb`。由于 `@computer-use/nut-js` 仅提供 Linux x64 预编译二进制，ARM64 Linux 下的屏幕操作会自动回退到内置 Python 运行时的 X11 `pyautogui`/`xdotool` 与 `mss` 驱动。
 - **AppImage 依赖 FUSE**，它会在启动时挂载自己。缺少 `libfuse2`，或容器、企业系统禁止 `fusermount` 时，日志可能显示 `fusermount: mount failed: Operation not permitted` 或 `Cannot mount AppImage, please check your FUSE setup`。把 AppImage 放在这个版本专用的文件夹中，进入该目录运行一次 `./nanoMuse-Desktop-<version>-linux-x64.AppImage --appimage-extract`。以后从同一目录运行 `./squashfs-root/AppRun`，在退出应用前保留整个目录。使用临时解包模式时，第二次启动可能会移除第一个窗口仍在使用的文件。也可以下载 **`.tar.gz`**，解压后运行其中的 `./nanomuse-desktop`。
 - **点击图标没有反应**。应用只运行一个实例，第二次点击启动器会要求已有实例显示窗口。0.1.36 及以前，关闭窗口后留在托盘的实例可能不响应，0.1.37 起已能重新开窗。若旧实例仍在运行，从托盘「退出」，或运行 `pkill -f /opt/nanoMuse/nanomuse-desktop`，再点击。只有设置 → 通用 → 应用行为的菜单栏开关开启时，关闭窗口才会留在托盘；关闭该开关后，关窗口即退出。两种情况下均可在窗口按 **Ctrl+Q**，或帮助 → 退出；Alt 显示菜单栏。
 - **Ubuntu 20.04 看不到托盘图标**。GNOME 3.36 的 appindicator v33 不接受 Electron 44 包含对象路径的总线注册名，因此退回 GNOME Shell 不显示的 XEmbed 托盘。应用仍在运行，只是图标不可见。Ubuntu 22.04+ 可以显示。20.04 可用 Ctrl+Q，或关闭菜单栏选项，让关窗口就退出。

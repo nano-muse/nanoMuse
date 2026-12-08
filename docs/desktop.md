@@ -4,7 +4,7 @@ The computer's Muse, in a window: nanoMuse built on
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`), laid out
 screen by screen in [desktop-muse.md](desktop-muse.md), with the account, the face,
 Hands on this computer's screen and Reach to every other device of the account as
-plugins ([harness.md](harness.md)). Windows 10+, macOS 12+ and Linux x64; one
+plugins ([harness.md](harness.md)). Windows 10+, macOS 12+, and Linux (x64 and arm64); one
 installer each, nothing to install first: the harness, the nanoMuse bundle and the
 runtime for the hands are inside.
 
@@ -24,7 +24,7 @@ chat. Notices contain plain text, and a linked HTTPS page opens only when clicke
 | --- | --- |
 | Windows | `nanoMuse-Desktop-<version>-win-x64.exe` (NSIS; no certificate, so SmartScreen asks for *Run anyway*) |
 | macOS | `nanoMuse-Desktop-<version>-mac-arm64.dmg` / `-mac-x64.dmg` (and `.zip`); ad-hoc signed unless a release was signed and notarized, then *Open Anyway* once in System Settings → Privacy & Security |
-| Linux | `nanoMuse-Desktop-<version>-linux-x64.deb` (preferred) / `.AppImage` / `.tar.gz`; see [Linux notes](#linux-notes) |
+| Linux | `nanoMuse-Desktop-<version>-linux-x64.deb` / `-linux-arm64.deb` (preferred), plus x64 `.AppImage` / `.tar.gz`; see [Linux notes](#linux-notes) |
 
 Every release carries them (`.github/workflows/desktop-app.yml`; `SHA256SUMS-desktop.txt`
 beside them). Windows releases also carry the update metadata electron-updater reads: `latest.yml`,
@@ -813,7 +813,11 @@ warning in the iOS app fails its build: the helper is nanoMuse code.
 
 - **The `.deb` is the one to prefer** (Debian, Ubuntu and their derivatives): it installs
   `/opt/nanoMuse/nanomuse-desktop`, the icon set and the desktop entry, and the launcher
-  finds it. `sudo apt install ./nanoMuse-Desktop-<version>-linux-x64.deb`.
+  finds it. `sudo apt install ./nanoMuse-Desktop-<version>-linux-x64.deb` on x64, or
+  `sudo apt install ./nanoMuse-Desktop-<version>-linux-arm64.deb` on ARM64 Linux (such as
+  Raspberry Pi OS, Ubuntu ARM64, or Debian ARM64). On Linux arm64, screen operation falls
+  back to the bundled Python runtime's X11 `pyautogui`/`xdotool` and `mss` driver because
+  `@computer-use/nut-js` ships x64 Linux prebuilds only.
 - **The AppImage needs FUSE.** It mounts itself at start; when the machine has no
   `libfuse2`, or `fusermount` is not permitted (containers, some corporate images; the log
   says `fusermount: mount failed: Operation not permitted` / `Cannot mount AppImage, please

@@ -500,3 +500,72 @@ def test_failed_new_release_does_not_replace_latest_or_remove_old_cache(
     assert not (root / "v1.0.10").exists()
     assert os.readlink(root / "latest") == "v1.0.9"
     assert json.loads((root / "index.json").read_text())["releases"][0]["tag"] == "v1.0.9"
+
+
+def test_desktop_v1011_requires_linux_arm64_deb(tmp_path: Path, monkeypatch):
+    rs = load("release-sync")
+    version = "1.0.11"
+    content = b"NEW!"
+    base_suffixes = [
+        "win-x64.exe",
+        "win-x64.exe.blockmap",
+        "mac-arm64.dmg",
+        "mac-arm64.zip",
+        "mac-x64.dmg",
+        "mac-x64.zip",
+        "linux-x64.AppImage",
+        "linux-x64.deb",
+        "linux-x64.tar.gz",
+    ]
+    incomplete = {f"nanoMuse-Desktop-{version}-{s}": content for s in base_suffixes}
+    incomplete["latest.yml"] = LATEST_YML.format(
+        version=version,
+        name=f"nanoMuse-Desktop-{version}-win-x64.exe",
+        sha512=base64.b64encode(hashlib.sha512(content).digest()).decode(),
+        size=len(content),
+    ).encode()
+    incomplete["SHA256SUMS-desktop.txt"] = "".join(
+        f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in incomplete.items()
+    ).encode()
+
+    rel_missing = {
+        "tag_name": f"v{version}",
+        "assets": [
+            {
+                "id": 100 + i,
+                "name": name,
+                "size": len(data),
+                "updated_at": "2026-12-08T00:00:00Z",
+                "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+                "browser_download_url": "https://example.invalid/" + name,
+            }
+            for i, (name, data) in enumerate(incomplete.items())
+        ],
+    }
+    mock_assets(rs, monkeypatch, incomplete)
+    assert rs.sync_release(rel_missing, tmp_path) == []
+
+    complete = dict(incomplete)
+    complete[f"nanoMuse-Desktop-{version}-linux-arm64.deb"] = content
+    complete["SHA256SUMS-desktop.txt"] = "".join(
+        f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+        for name, data in complete.items()
+        if name != "SHA256SUMS-desktop.txt"
+    ).encode()
+    rel_complete = {
+        "tag_name": f"v{version}",
+        "assets": [
+            {
+                "id": 200 + i,
+                "name": name,
+                "size": len(data),
+                "updated_at": "2026-12-08T00:00:01Z",
+                "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+                "browser_download_url": "https://example.invalid/" + name,
+            }
+            for i, (name, data) in enumerate(complete.items())
+        ],
+    }
+    mock_assets(rs, monkeypatch, complete)
+    published = rs.sync_release(rel_complete, tmp_path)
+    assert f"nanoMuse-Desktop-{version}-linux-arm64.deb" in {a["name"] for a in published}

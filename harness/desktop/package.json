@@ -17,6 +17,7 @@
     "start": "tsc -p tsconfig.json && electron .",
     "smoke": "node scripts/smoke.mjs",
     "dist": "tsc -p tsconfig.json && electron-builder --config electron-builder.yml --publish never",
+    "dist:linux-arm64": "tsc -p tsconfig.json && node scripts/dist-linux-arm64.mjs",
     "dist:dir": "tsc -p tsconfig.json && electron-builder --config electron-builder.yml --dir",
     "check:update-feed": "node scripts/update-feed-check.mjs"
   },

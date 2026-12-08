@@ -4,6 +4,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Added native Linux ARM64 `.deb` desktop packaging (`nanoMuse-Desktop-<version>-linux-arm64.deb`) on `ubuntu-24.04-arm`, wired into desktop release artifacts and the release mirror sync script.
 - Changed the 10-second first-token wait line on Android, iOS and desktop to say "Waiting for the model" instead of "The model is busy" when no relay queue status is reported, avoiding misleading busy messages on slow reasoning or own-key models.
 - Added Android safety levels and optional approval decline reasons for matching requests.
 - Set Unattended as the initial safety level on fresh Android installs and kept existing choices on upgrade.
