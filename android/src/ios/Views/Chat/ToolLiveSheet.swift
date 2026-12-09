@@ -2430,28 +2430,42 @@ private struct ToolStatusBar: View {
     var leadingInset: CGFloat = 0
     var nmShell = false // nanoMuse: the Muse shell's bar (NanoMuseToolBar.swift)
 
+    private func openSheet() { // nanoMuse: resign any active keyboard and open the live sheet on the first tap
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+        )
+        withAnimation { expanded = true }
+    }
+
     var body: some View {
         HStack(spacing: 2) {
-            if nmShell { NanoMuseToolGlyph(block: block).padding(.trailing, 4) } // nanoMuse: the kind of step, where the thumbnail stood
-            statusIcon
+            // nanoMuse: cover glyph, status icon, title and spacer in one full-height button so
+            // tapping anywhere across the bar opens the live sheet on the first try.
+            Button(action: openSheet) {
+                HStack(spacing: 2) {
+                    if nmShell { NanoMuseToolGlyph(block: block).padding(.trailing, 4) } // nanoMuse: the kind of step, where the thumbnail stood
+                    statusIcon
 
-            // [T-step-timestamp v2 aa8b1128] Inline HH:mm:ss prefix removed
-            // — see ToolLiveSheet.sheetNavBar for the new "start +
-            // elapsed" display, surfaced only inside the tapped-open
-            // detail sheet so the always-visible status bar stays clean.
+                    // [T-step-timestamp v2 aa8b1128] Inline HH:mm:ss prefix removed
+                    // — see ToolLiveSheet.sheetNavBar for the new "start +
+                    // elapsed" display, surfaced only inside the tapped-open
+                    // detail sheet so the always-visible status bar stays clean.
 
-            Text(displayTitle)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(ChatColors.secondaryText)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                    Text(displayTitle)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(ChatColors.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer(minLength: 1)
+                }
+                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                 .contentShape(Rectangle())
-                .onTapGesture { withAnimation { expanded = true } }
-
-            Spacer(minLength: 1)
+            }
+            .buttonStyle(.plain)
 
             if toolBlocks.count > 1 {
-                HStack(spacing: 2) {
+                HStack(spacing: 0) {
                     Button {
                         let prev = (selectedIdx ?? displayedIdx) - 1
                         if prev >= 0 { withAnimation { selectedIdx = prev } }
@@ -2459,14 +2473,20 @@ private struct ToolStatusBar: View {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(displayedIdx > 0 ? ChatColors.primaryText : ChatColors.tertiaryText)
-                            .frame(width: 20, height: 20)
+                            .frame(width: 26, height: 38) // nanoMuse: full bar-height hit target
                             .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .disabled(displayedIdx <= 0)
 
-                    Text("\(displayedIdx + 1)/\(toolBlocks.count)")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(ChatColors.secondaryText)
+                    Button(action: openSheet) { // nanoMuse: tapping the step counter also opens the live sheet
+                        Text("\(displayedIdx + 1)/\(toolBlocks.count)")
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(ChatColors.secondaryText)
+                            .frame(minHeight: 38)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
 
                     Button {
                         let next = (selectedIdx ?? displayedIdx) + 1
@@ -2475,16 +2495,16 @@ private struct ToolStatusBar: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(displayedIdx < toolBlocks.count - 1 ? ChatColors.primaryText : ChatColors.tertiaryText)
-                            .frame(width: 20, height: 20)
+                            .frame(width: 26, height: 38) // nanoMuse: full bar-height hit target
                             .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .disabled(displayedIdx >= toolBlocks.count - 1)
                 }
             }
         }
         .padding(.leading, leadingInset > 0 ? leadingInset : 12)
         .padding(.trailing, 12)
-        .padding(.vertical, 5)
         .frame(minHeight: 38)
         .frame(maxWidth: .infinity)
         .modifier(NanoMuseToolStatusSurface(nmShell: nmShell)) // nanoMuse: the composer's fill in the shell, upstream's surface otherwise

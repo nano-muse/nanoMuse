@@ -95,6 +95,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
 
+- Removed blank grey chat bubbles between tool steps on iPhone by ignoring whitespace-only text separators in snapshots, rendering, height estimation, streaming flushes and feedback detection.
+- Expanded the bottom tool status bar on iPhone into a full-height button across its icon, title, spacer and step counter, dismissing any open keyboard so the live tool sheet opens on the first tap.
 - Changed the `SOUL.md` length indicator to a soft warning that no longer blocks saving or silently drops the personality body from the system prompt; enabled proactive evolution of `SOUL.md`, `USER.md`, and `GLOBAL.md` via `memory_write` (`target: daily|global|user`), always injecting a `USER.md` routing hint and writing first-conversation user address to `USER.md`.
 - Added a full-screen viewer with a portrait/landscape rotation toggle for wide Markdown tables and a full-screen expand editor button for multi-line or long chat prompts.
 - Added a **Read replies** toggle to the main chat overflow menu and enabled **Read final reply only** by default under Settings → Appearance so TTS skips tool announcements and intermediate notes unless turned off.
