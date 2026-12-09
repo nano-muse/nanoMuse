@@ -39,7 +39,6 @@ final class NanoMuseProviderSync: ObservableObject {
 
     private static let pushDelayNs: UInt64 = 800_000_000
     private static let maxModels = 200
-    private static let safeSlugRegex = try? NSRegularExpression(pattern: "^[a-z0-9][a-z0-9._:-]{1,63}$")
 
     private var applying = false
     private var syncing = false
@@ -655,6 +654,17 @@ final class NanoMuseProviderSync: ObservableObject {
         return "\(scheme)://\(host)\(port)\(path)"
     }
 
+    nonisolated static func isValidSlug(_ slug: String) -> Bool {
+        let bytes = Array(slug.utf8)
+        guard bytes.count >= 2 && bytes.count <= 64 else { return false }
+        let first = bytes[0]
+        let firstOk = (first >= 0x61 && first <= 0x7A) || (first >= 0x30 && first <= 0x39)
+        guard firstOk else { return false }
+        return bytes.allSatisfy { b in
+            (b >= 0x61 && b <= 0x7A) || (b >= 0x30 && b <= 0x39) || b == 0x2E || b == 0x5F || b == 0x3A || b == 0x2D
+        }
+    }
+
     nonisolated static func canonicalSyncId(
         provider: String,
         protocolName: String,
@@ -664,12 +674,7 @@ final class NanoMuseProviderSync: ObservableObject {
         let slug = provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let norm = normalizeBaseURLForId(baseURL)
         let host = hostnameOf(baseURL)
-        let validSlug: Bool = {
-            guard !slug.isEmpty, slug != "custom", let rx = safeSlugRegex else { return false }
-            let range = NSRange(location: 0, length: (slug as NSString).length)
-            return rx.firstMatch(in: slug, range: range) != nil
-        }()
-        if validSlug {
+        if slug != "custom" && isValidSlug(slug) {
             if norm.isEmpty { return slug }
             if officialURLs.isEmpty || (!host.isEmpty && officialURLs.contains(where: { hostnameOf($0) == host })) {
                 return slug
