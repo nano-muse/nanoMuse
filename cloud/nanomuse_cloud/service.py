@@ -446,6 +446,7 @@ class Cloud:
             # command line; a relay built here is refused for every other way of starting one.
             raise RuntimeError("CLOUD_SECRET is not set; a relay that sends codes (CODE_SENDER != log) must have one")
         self.crypto = IdentifierCrypto(settings.identifier_key)
+        self.provider_crypto = IdentifierCrypto(settings.provider_sync_key)
         # 0.22: the operator's switches and thresholds (settings table, applied at once)
         self.controls = Controls(self.db, settings)
         # 0.29: the record's files — next to the database unless MEDIA_DIR says otherwise;
@@ -2368,6 +2369,190 @@ class Cloud:
         deleted = self.db.delete_account_docs(caller.account_id, key)
         self.note(caller.account_id, f"docs.delete:{key or 'all'}")
         return {"deleted": deleted}
+
+    # -- own-key API provider sync (AES-256-GCM encrypted at rest) ----------------
+
+    _PROVIDER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._:-]{1,63}$")
+    _PROVIDER_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+    _PROVIDER_PROTOCOLS = ("openai", "openai-responses", "anthropic", "gemini")
+    _PROVIDER_CAPS = ("chat", "vision", "image", "video")
+    _PROVIDER_MAX_LIVE = 64
+    _PROVIDER_MAX_MODELS = 200
+
+    @staticmethod
+    def _is_loopback_host(host: str) -> bool:
+        h = host.strip().lower().strip("[]")
+        if not h:
+            return True
+        if h in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or h.endswith(".localhost"):
+            return True
+        return h.startswith("127.")
+
+    def _validate_provider_id(self, provider_id: str) -> str:
+        pid = str(provider_id or "").strip().lower()
+        if not self._PROVIDER_ID_RE.match(pid):
+            raise CloudError(400, "bad_provider_id", "Invalid provider sync id")
+        return pid
+
+    def _provider_aad(self, account_id: str, provider_id: str) -> str:
+        return f"{account_id}:provider:{provider_id}"
+
+    def _canonical_provider_payload(self, body: dict) -> dict:
+        protocol = str(body.get("protocol") or "openai").strip().lower()
+        if protocol not in self._PROVIDER_PROTOCOLS:
+            raise CloudError(400, "bad_protocol", f"Unsupported protocol {protocol!r}")
+        provider_slug = str(body.get("provider") or "custom").strip().lower()
+        if not self._PROVIDER_SLUG_RE.match(provider_slug):
+            provider_slug = "custom"
+        base_url = str(body.get("base_url") or "").strip().rstrip("/")
+        if not base_url or len(base_url) > 512 or not (base_url.startswith("http://") or base_url.startswith("https://")):
+            raise CloudError(400, "bad_url", "base_url must start with http:// or https://")
+        parsed = urlsplit(base_url)
+        if parsed.username or parsed.password or "@" in (parsed.netloc or ""):
+            raise CloudError(400, "url_userinfo", "base_url must not contain credentials")
+        if self._is_loopback_host(parsed.hostname or ""):
+            raise CloudError(400, "local_url", "Local loopback endpoints cannot be synced across devices")
+        api_key = str(body.get("api_key") or "").strip()
+        if len(api_key) > 4096:
+            raise CloudError(400, "bad_api_key", "api_key is too long")
+        if api_key and re.search(r"\s", api_key):
+            raise CloudError(400, "bad_api_key", "api_key must not contain whitespace")
+        label = str(body.get("label") or "").strip()[:120]
+        raw_models = body.get("models")
+        models: list[str] = []
+        if isinstance(raw_models, list):
+            seen_models: set[str] = set()
+            for item in raw_models:
+                if not isinstance(item, str):
+                    continue
+                m = item.strip()[:160]
+                if m and m not in seen_models:
+                    seen_models.add(m)
+                    models.append(m)
+                    if len(models) >= self._PROVIDER_MAX_MODELS:
+                        break
+        raw_caps = body.get("capabilities")
+        capabilities: list[str] = []
+        if isinstance(raw_caps, list):
+            for c in raw_caps:
+                if isinstance(c, str) and c in self._PROVIDER_CAPS and c not in capabilities:
+                    capabilities.append(c)
+        append_v1 = bool(body["append_v1"]) if "append_v1" in body and body["append_v1"] is not None else base_url.lower().endswith("/v1")
+        custom_ua = str(body.get("custom_user_agent") or "").strip()[:200]
+        return {
+            "provider": provider_slug,
+            "label": label,
+            "protocol": protocol,
+            "base_url": base_url,
+            "append_v1": append_v1,
+            "api_key": api_key,
+            "models": models,
+            "custom_models": bool(body.get("custom_models", False)),
+            "capabilities": capabilities,
+            "custom_user_agent": custom_ua,
+            "azure_mode": bool(body.get("azure_mode", False)),
+            "enabled": bool(body.get("enabled", True)),
+        }
+
+    def providers_state(self, caller: Caller, *, since_rev: int = 0) -> dict:
+        enabled = self.db.providers_sync_enabled(caller.account_id)
+        max_rev = self.db.account_providers_max_rev(caller.account_id)
+        if not enabled:
+            return {"enabled": False, "rev": max_rev, "count": 0, "providers": []}
+        rows = self.db.account_providers(caller.account_id, since_rev=since_rev)
+        items: list[dict] = []
+        for row in rows:
+            pid = str(row["provider_id"])
+            deleted = bool(row["deleted"])
+            entry: dict = {
+                "id": pid,
+                "rev": int(row["rev"]),
+                "updated_at": int(row["updated_at"]),
+                "device": str(row["device"]),
+                "deleted": deleted,
+            }
+            if not deleted:
+                raw = self.provider_crypto.decrypt(self._provider_aad(caller.account_id, pid), str(row["payload_enc"]))
+                if raw is None:
+                    continue
+                try:
+                    data = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(data, dict):
+                    entry.update(data)
+            items.append(entry)
+        return {
+            "enabled": True,
+            "rev": max_rev,
+            "count": self.db.account_providers_live_count(caller.account_id),
+            "providers": items,
+        }
+
+    def set_providers_sync_enabled(self, caller: Caller, enabled: bool) -> dict:
+        prev = self.db.providers_sync_enabled(caller.account_id)
+        rev = self.db.set_providers_sync_enabled(caller.account_id, enabled)
+        if prev != enabled:
+            self.note(caller.account_id, "providers.on" if enabled else "providers.off")
+        return {
+            "enabled": bool(enabled),
+            "rev": rev,
+            "count": self.db.account_providers_live_count(caller.account_id) if enabled else 0,
+        }
+
+    def put_provider(self, caller: Caller, provider_id: str, body: dict, *, device: str = "") -> dict:
+        pid = self._validate_provider_id(provider_id)
+        if not self.db.providers_sync_enabled(caller.account_id):
+            raise CloudError(409, "providers_sync_off", "Custom API provider sync is off for this account")
+        deleted = bool(body.get("deleted", False))
+        clean_device = str(device or "")[:80]
+        if deleted:
+            status, meta = self.db.put_account_provider(
+                caller.account_id,
+                pid,
+                payload_enc="",
+                mac="",
+                deleted=True,
+                device=clean_device,
+                max_live=self._PROVIDER_MAX_LIVE,
+            )
+        else:
+            canonical = self._canonical_provider_payload(body)
+            serialized = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            mac = hmac.new(
+                self.s.provider_sync_key,
+                f"{caller.account_id}:{pid}:{serialized}".encode(),
+                hashlib.sha256,
+            ).hexdigest()
+            payload_enc = self.provider_crypto.encrypt(self._provider_aad(caller.account_id, pid), serialized)
+            status, meta = self.db.put_account_provider(
+                caller.account_id,
+                pid,
+                payload_enc=payload_enc,
+                mac=mac,
+                deleted=False,
+                device=clean_device,
+                max_live=self._PROVIDER_MAX_LIVE,
+            )
+        if status == "limit":
+            raise CloudError(409, "provider_limit", f"At most {self._PROVIDER_MAX_LIVE} synced API providers per account")
+        changed = status == "ok"
+        if changed:
+            self.note(caller.account_id, "providers.delete" if deleted else "providers.put")
+        return {**meta, "changed": changed}
+
+    def delete_provider_sync(self, caller: Caller, provider_id: str, *, device: str = "") -> dict:
+        return self.put_provider(caller, provider_id, {"deleted": True}, device=device)
+
+    def wipe_providers(self, caller: Caller) -> dict:
+        deleted = self.db.wipe_account_providers(caller.account_id)
+        self.note(caller.account_id, "providers.wipe")
+        return {
+            "deleted": deleted,
+            "enabled": self.db.providers_sync_enabled(caller.account_id),
+            "rev": self.db.account_providers_max_rev(caller.account_id),
+            "count": 0,
+        }
 
     def set_contribute(self, caller: Caller, on: bool) -> dict:
         """The switch under Data controls. Turning it off keeps what was kept until the person

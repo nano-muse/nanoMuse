@@ -152,6 +152,7 @@ The relay is the code in [`cloud/`](../cloud/README.md). It stores:
   credential itself stays on the device that holds it; the relay refuses an
   entry that carries anything named like one. Never a key or a setting.
 - the agent's living Markdown documents (`/v1/me/docs`): `SOUL.md` (body only on mobile so local icon frontmatter stays on the device), `USER.md`, `MEMORY.md` (`GLOBAL.md` on mobile), `IDENTITY.md`, and `AGENTS.md`. Each document is versioned with an optimistic `base_rev`, capped at 16 KB (or 32 KB for `memory` and `agents`), and checked against obvious API keys or private keys (`400 no_secrets_in_docs`). When one device saves a change, the Hub broadcasts `{"type": "docs", "rev", "names", "device"}` so other signed-in devices pull it; conflicting `memory` updates merge deterministically by bullet union. Deleting the account deletes all stored documents.
+- the account's **synced own-key API providers** (`/v1/me/providers`, *Sync API providers between my devices*, on by default under Data controls): API-key-based catalogue vendors and custom OpenAI/Anthropic/Gemini-compatible endpoints (label, protocol, base URL, `append_v1`, API key, model list, capabilities, custom User-Agent, Azure mode, enabled flag). Every payload is encrypted at rest with AES-256-GCM using a domain-separated key bound to the account and provider ID (`aad = "<account_id>:provider:<provider_id>"`); local loopback URLs (`localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`, `*.localhost`), OAuth/device-code subscriptions, and `nanoMuse Cloud` itself are never synced. Changes broadcast `{"type": "providers", "rev", "ids", "device", "enabled"?}` over the Hub. Turning the switch off, calling `DELETE /v1/me/providers`, or deleting the account immediately deletes every encrypted provider row from the relay while leaving local device configurations intact.
 - since relay 0.19, the **synced conversations** (*Sync conversations between
   my devices*, on by default): the text of the account's chats (each
   conversation's title, kind and which device started it, each message's role,
@@ -864,6 +865,11 @@ GET  /v1/me/docs            Bearer  ?since_rev=0&meta=false   → {rev, docs: [{
 PUT  /v1/me/docs/{name}     Bearer  {content, base_rev?, device?} → {name, rev, sha256, updated_at, device, changed}; 400 bad_doc_name, no_secrets_in_docs; 409 doc_conflict (with current); 413 too_large
 DELETE /v1/me/docs          Bearer                            → {deleted}; deletes all synced documents
 DELETE /v1/me/docs/{name}   Bearer                            → {deleted}
+GET  /v1/me/providers       Bearer  ?since_rev=0              → {enabled, rev, count, providers: [{id, rev, updated_at, device, deleted, provider?, label?, protocol?, base_url?, append_v1?, api_key?, models?, custom_models?, capabilities?, custom_user_agent?, azure_mode?, enabled?}]}
+PUT  /v1/me/providers/state Bearer  {enabled, device?}        → {enabled, rev, count}; false deletes every stored provider entry immediately
+PUT  /v1/me/providers/{id}  Bearer  {provider, label, protocol, base_url, api_key, ...} → {id, rev, updated_at, device, deleted, changed}; AES-256-GCM at rest; 400 local_url, url_userinfo, bad_api_key; 409 providers_sync_off, provider_limit
+DELETE /v1/me/providers     Bearer                            → {deleted, enabled, rev, count}; wipes all synced providers while keeping the switch unchanged
+DELETE /v1/me/providers/{id} Bearer                           → {id, rev, updated_at, device, deleted, changed}; tombstones one provider across devices
 GET  /v1/me/sessions        Bearer                            → {sessions: [{prefix, device, via, created_at, last_used_at, expires_at, current}]}
 DELETE /v1/me/sessions/{prefix}  Bearer                       → 204; 404 no_session
 GET  /v1/me/events          Bearer  ?limit=50                 → {events: [{ts, kind, detail}]}

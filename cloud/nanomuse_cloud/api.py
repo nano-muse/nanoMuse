@@ -1011,6 +1011,74 @@ def create_app(
     async def me_delete_doc(name: str, caller: Caller = Depends(caller_dep)) -> dict:
         return cloud.delete_docs(caller, name)
 
+    @app.get("/v1/me/providers")
+    async def me_providers(
+        since_rev: int = 0,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Account-synced own-key API providers (AES-256-GCM encrypted at rest)."""
+        return cloud.providers_state(caller, since_rev=since_rev)
+
+    @app.put("/v1/me/providers/state")
+    async def me_put_providers_state(
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Toggle account-wide API provider sync; false immediately deletes all stored entries."""
+        body = await _json(request)
+        if not isinstance(body.get("enabled"), bool):
+            raise CloudError(400, "bad_request", "enabled must be a boolean")
+        device = str(body.get("device") or request.headers.get("x-nanomuse-device") or "")[:80]
+        out = cloud.set_providers_sync_enabled(caller, bool(body["enabled"]))
+        hub = getattr(app.state, "hub", None)
+        if hub is not None:
+            await hub.broadcast_providers(caller.account_id, int(out["rev"]), [], device, enabled=bool(out["enabled"]))
+        return out
+
+    @app.put("/v1/me/providers/{provider_id}")
+    async def me_put_provider(
+        provider_id: str,
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Upsert or tombstone one synced own-key API provider."""
+        body = await _json(request)
+        device = str(body.get("device") or request.headers.get("x-nanomuse-device") or "")[:80]
+        out = cloud.put_provider(caller, provider_id, body, device=device)
+        if out.get("changed"):
+            hub = getattr(app.state, "hub", None)
+            if hub is not None:
+                await hub.broadcast_providers(caller.account_id, int(out["rev"]), [str(out["id"])], device)
+        return out
+
+    @app.delete("/v1/me/providers")
+    async def me_wipe_providers(
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Delete all synced API providers from the relay while leaving the switch unchanged."""
+        device = str(request.headers.get("x-nanomuse-device") or "")[:80]
+        out = cloud.wipe_providers(caller)
+        hub = getattr(app.state, "hub", None)
+        if hub is not None:
+            await hub.broadcast_providers(caller.account_id, int(out["rev"]), [], device)
+        return out
+
+    @app.delete("/v1/me/providers/{provider_id}")
+    async def me_delete_provider(
+        provider_id: str,
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Tombstone one synced API provider so other devices remove it."""
+        device = str(request.headers.get("x-nanomuse-device") or "")[:80]
+        out = cloud.delete_provider_sync(caller, provider_id, device=device)
+        if out.get("changed"):
+            hub = getattr(app.state, "hub", None)
+            if hub is not None:
+                await hub.broadcast_providers(caller.account_id, int(out["rev"]), [str(out["id"])], device)
+        return out
+
     @app.delete("/v1/me/samples")
     async def me_delete_samples(caller: Caller = Depends(caller_dep)) -> dict:
         """Data controls' delete: the training turns and (0.29) the record, files included."""

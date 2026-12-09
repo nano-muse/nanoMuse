@@ -954,3 +954,9 @@ class Settings:
         """32 bytes for AES-GCM over the stored phone numbers / addresses,
         derived from the same secret so one value keeps the whole database."""
         return hashlib.sha256(b"nanomuse-cloud/identifier:" + self.hmac_key).digest()
+
+    @property
+    def provider_sync_key(self) -> bytes:
+        """32 bytes for AES-256-GCM over synced own-key API provider payloads,
+        domain-separated from identifier_key."""
+        return hashlib.sha256(b"nanomuse-cloud/provider-sync:" + self.hmac_key).digest()

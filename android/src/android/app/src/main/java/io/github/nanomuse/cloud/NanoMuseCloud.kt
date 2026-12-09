@@ -487,6 +487,56 @@ object NanoMuseCloud {
         return callBlocking(context, "PUT", "/v1/me/docs/$name", body, token = key)
     }
 
+    /** Synced own-key API providers changed after [sinceRev] (`GET /v1/me/providers`). Blocking. */
+    fun providers(context: Context, sinceRev: Int = 0): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val path = "/v1/me/providers?since_rev=${sinceRev.coerceAtLeast(0)}"
+        return callBlocking(context, "GET", path, null, token = key)
+    }
+
+    /** Toggle account-wide API provider sync (`PUT /v1/me/providers/state`). Blocking. */
+    fun setProvidersSyncEnabled(context: Context, enabled: Boolean, device: String): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val body = JSONObject().put("enabled", enabled).put("device", device.take(80))
+        val req = request(context, "PUT", "/v1/me/providers/state", body, key).newBuilder()
+            .header(CloudHeaders.DEVICE, device.take(80))
+            .build()
+        val r = try { http.newCall(req).execute() } catch (e: IOException) { throw CloudException("unreachable", e.message ?: "unreachable") }
+        return read(r)
+    }
+
+    /** Upsert one synced API provider (`PUT /v1/me/providers/{id}`). Blocking. */
+    fun putProvider(context: Context, providerId: String, body: JSONObject, device: String): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val encoded = java.net.URLEncoder.encode(providerId, "UTF-8")
+        val req = request(context, "PUT", "/v1/me/providers/$encoded", body, key).newBuilder()
+            .header(CloudHeaders.DEVICE, device.take(80))
+            .build()
+        val r = try { http.newCall(req).execute() } catch (e: IOException) { throw CloudException("unreachable", e.message ?: "unreachable") }
+        return read(r)
+    }
+
+    /** Tombstone one synced API provider (`DELETE /v1/me/providers/{id}`). Blocking. */
+    fun deleteSyncedProvider(context: Context, providerId: String, device: String): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val encoded = java.net.URLEncoder.encode(providerId, "UTF-8")
+        val req = request(context, "DELETE", "/v1/me/providers/$encoded", null, key).newBuilder()
+            .header(CloudHeaders.DEVICE, device.take(80))
+            .build()
+        val r = try { http.newCall(req).execute() } catch (e: IOException) { throw CloudException("unreachable", e.message ?: "unreachable") }
+        return read(r)
+    }
+
+    /** Wipe all synced API providers from the relay (`DELETE /v1/me/providers`). Blocking. */
+    fun wipeSyncedProviders(context: Context, device: String): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val req = request(context, "DELETE", "/v1/me/providers", null, key).newBuilder()
+            .header(CloudHeaders.DEVICE, device.take(80))
+            .build()
+        val r = try { http.newCall(req).execute() } catch (e: IOException) { throw CloudException("unreachable", e.message ?: "unreachable") }
+        return read(r)
+    }
+
     // ── the record (relay 0.29): files by hash, turns run on a key of one's own ──────────
     // Blocking, for the workers that run no coroutine ([OwnTurns], [AvatarMotion]).
 
@@ -781,11 +831,13 @@ object NanoMuseCloud {
             // never worn here
             ProfileSync.forget(context)
             io.github.nanomuse.sync.DocsSync.forget(context)
+            io.github.nanomuse.sync.ProviderSync.forget(context)
         }
         _signedIn.value = true
         io.github.nanomuse.hub.Hub.restart(context) // the new key joins the hub
         ProfileSync.pullSoon(context) // the name and look the account's other devices wear
         io.github.nanomuse.sync.DocsSync.pullSoon(context) // living docs (SOUL/USER/MEMORY)
+        io.github.nanomuse.sync.ProviderSync.pullSoon(context) // own-key API providers
         io.github.nanomuse.sync.ConversationSync.signedIn(context) // the account's conversations (contract C7)
         return account(context)!!
     }
@@ -1245,6 +1297,7 @@ object NanoMuseCloud {
             .apply()
         ProfileSync.forget(context)
         io.github.nanomuse.sync.DocsSync.forget(context)
+        io.github.nanomuse.sync.ProviderSync.forget(context)
         io.github.nanomuse.sync.ConversationSync.forget(context) // the next account starts with its own ids and cursor
     }
 

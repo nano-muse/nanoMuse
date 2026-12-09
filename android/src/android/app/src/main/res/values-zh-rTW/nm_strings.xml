@@ -1474,4 +1474,16 @@
     <string name="nm_composer_collapse">收合編輯器</string>
     <string name="nm_composer_send">傳送</string>
     <string name="nm_composer_enqueue">加入佇列</string>
+    <string name="nm_psync_title">在我的裝置之間同步 API 服務商</string>
+    <string name="nm_psync_caption">你的 API 服務商位址、模型清單與金鑰會以 AES-256-GCM 加密儲存在 nanoMuse Cloud，以便所有登入裝置共用。本機迴圈位址與 OAuth 登入僅留在本機。</string>
+    <string name="nm_psync_sign_in">登入後即可同步。</string>
+    <string name="nm_psync_kept">目前已同步 %1$d 個。</string>
+    <string name="nm_psync_on_toast">已開啟，正在同步你的 API 服務商。</string>
+    <string name="nm_psync_off_toast">已關閉，已同步的 API 服務商已從 nanoMuse Cloud 刪除。</string>
+    <string name="nm_psync_off_confirm">關閉後會立即從 nanoMuse Cloud 刪除所有已同步的 API 服務商，每台裝置本機的設定保留。</string>
+    <string name="nm_psync_turn_off">關閉</string>
+    <string name="nm_psync_delete">刪除已同步的 API 服務商</string>
+    <string name="nm_psync_delete_sub">從 nanoMuse Cloud 刪除已加密的 API 服務商副本，每台裝置本機設定保留，同步開關維持開啟。</string>
+    <string name="nm_psync_delete_confirm">已同步的 API 服務商與加密金鑰將從 nanoMuse Cloud 刪除，你裝置上的本機設定維持不變。</string>
+    <string name="nm_psync_deleted">已刪除已同步的 API 服務商。</string>
 </resources>

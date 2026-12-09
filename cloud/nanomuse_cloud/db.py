@@ -179,6 +179,19 @@ CREATE TABLE IF NOT EXISTS account_docs (
     device        TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (account_id, name)
 );
+-- Account-synced own-key API providers (AES-256-GCM encrypted payload per provider_id).
+-- Separate from profiles so secrets stay isolated, encrypted at rest, and deleted when turned off.
+CREATE TABLE IF NOT EXISTS account_providers (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    provider_id   TEXT NOT NULL,               -- canonical sync_id (catalogue id or custom-...)
+    rev           INTEGER NOT NULL DEFAULT 0,  -- monotonic per-account revision across providers
+    deleted       INTEGER NOT NULL DEFAULT 0,
+    updated_at    INTEGER NOT NULL,
+    device        TEXT NOT NULL DEFAULT '',
+    mac           TEXT NOT NULL DEFAULT '',    -- keyed HMAC over canonical plaintext for idempotent writes
+    payload_enc   TEXT NOT NULL DEFAULT '',    -- AES-256-GCM encrypted JSON blob (empty on tombstone)
+    PRIMARY KEY (account_id, provider_id)
+);
 -- 0.11: what each chat model under the operator's key answered when asked (catalog.py):
 -- whether it answers at all, whether it saw the magenta square. Operator data, no person's.
 CREATE TABLE IF NOT EXISTS model_probes (
@@ -657,6 +670,8 @@ class Database:
         add("profiles", "connectors", "TEXT NOT NULL DEFAULT '[]'")
         # 0.19: conversation sync is on unless the person turned it off (sync.py)
         add("accounts", "sync_enabled", "INTEGER NOT NULL DEFAULT 1")
+        # Own-key API provider sync is on unless turned off in Data controls
+        add("accounts", "providers_sync_enabled", "INTEGER NOT NULL DEFAULT 1")
         # the invite bonus is paid at the invitee's first charged request, not at sign-up;
         # the column says when. Every invited account from before was paid at sign-up, so
         # it is marked settled once, when the column is added, and nobody is paid twice.
@@ -1268,6 +1283,7 @@ class Database:
             c.execute("DELETE FROM devices WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM profiles WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM account_docs WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM account_providers WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_messages WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_conversations WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_cursors WHERE account_id=?", (account_id,))
@@ -3330,6 +3346,123 @@ class Database:
                 cur = c.execute("DELETE FROM account_docs WHERE account_id=?", (account_id,))
             else:
                 cur = c.execute("DELETE FROM account_docs WHERE account_id=? AND name=?", (account_id, name))
+            return int(cur.rowcount)
+
+    # -- account own-key API providers (AES-256-GCM encrypted at rest) ------------
+
+    def providers_sync_enabled(self, account_id: str) -> bool:
+        with self._lock:
+            row = self._conn.execute("SELECT providers_sync_enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
+            return bool(row["providers_sync_enabled"]) if row is not None else False
+
+    def set_providers_sync_enabled(self, account_id: str, enabled: bool) -> int:
+        with self.tx() as c:
+            c.execute("UPDATE accounts SET providers_sync_enabled=? WHERE id=?", (1 if enabled else 0, account_id))
+            max_row = c.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_providers WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            rev = int(max_row["r"]) if max_row else 0
+            if not enabled:
+                c.execute("DELETE FROM account_providers WHERE account_id=?", (account_id,))
+            return rev
+
+    def account_providers(self, account_id: str, since_rev: int = 0) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT provider_id, rev, deleted, updated_at, device, payload_enc "
+                "FROM account_providers WHERE account_id=? AND rev > ? ORDER BY rev ASC, provider_id ASC",
+                (account_id, max(0, int(since_rev))),
+            ).fetchall()
+
+    def account_providers_max_rev(self, account_id: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_providers WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            return int(row["r"]) if row else 0
+
+    def account_providers_live_count(self, account_id: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM account_providers WHERE account_id=? AND deleted=0",
+                (account_id,),
+            ).fetchone()
+            return int(row["n"]) if row else 0
+
+    def put_account_provider(
+        self,
+        account_id: str,
+        provider_id: str,
+        *,
+        payload_enc: str,
+        mac: str,
+        deleted: bool,
+        device: str,
+        max_live: int = 64,
+    ) -> tuple[str, dict]:
+        """Atomically upsert or tombstone one synced API provider.
+
+        Returns ``("ok", meta)``, ``("unchanged", meta)``, or ``("limit", {})``.
+        """
+        with self.tx() as c:
+            cur = c.execute(
+                "SELECT rev, deleted, updated_at, device, mac FROM account_providers WHERE account_id=? AND provider_id=?",
+                (account_id, provider_id),
+            ).fetchone()
+            if cur is not None:
+                if bool(cur["deleted"]) == deleted and (deleted or str(cur["mac"]) == mac):
+                    return "unchanged", {
+                        "id": provider_id,
+                        "rev": int(cur["rev"]),
+                        "deleted": bool(cur["deleted"]),
+                        "updated_at": int(cur["updated_at"]),
+                        "device": str(cur["device"]),
+                    }
+            if not deleted and (cur is None or bool(cur["deleted"])):
+                live = int(
+                    c.execute(
+                        "SELECT COUNT(*) FROM account_providers WHERE account_id=? AND deleted=0",
+                        (account_id,),
+                    ).fetchone()[0]
+                )
+                if live >= max_live:
+                    return "limit", {}
+            max_row = c.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_providers WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            new_rev = (int(max_row["r"]) if max_row else 0) + 1
+            ts = now()
+            c.execute(
+                """INSERT INTO account_providers(account_id, provider_id, rev, deleted, updated_at, device, mac, payload_enc)
+                   VALUES (?,?,?,?,?,?,?,?)
+                   ON CONFLICT(account_id, provider_id) DO UPDATE SET
+                     rev=excluded.rev, deleted=excluded.deleted, updated_at=excluded.updated_at,
+                     device=excluded.device, mac=excluded.mac, payload_enc=excluded.payload_enc""",
+                (
+                    account_id,
+                    provider_id,
+                    new_rev,
+                    1 if deleted else 0,
+                    ts,
+                    device,
+                    "" if deleted else mac,
+                    "" if deleted else payload_enc,
+                ),
+            )
+            return "ok", {
+                "id": provider_id,
+                "rev": new_rev,
+                "deleted": deleted,
+                "updated_at": ts,
+                "device": device,
+            }
+
+    def wipe_account_providers(self, account_id: str) -> int:
+        with self.tx() as c:
+            cur = c.execute("DELETE FROM account_providers WHERE account_id=?", (account_id,))
             return int(cur.rowcount)
 
     # -- video tasks (the provider's async API, relayed) --------------------------

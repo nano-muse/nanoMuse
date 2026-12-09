@@ -1504,4 +1504,16 @@
     <string name="nm_composer_enqueue">Tambahkan ke antrean</string>
     <string name="nm_voice_input_button_title">Tombol input suara bawaan</string>
     <string name="nm_voice_input_button_sub">Nonaktif secara default; gunakan dikte papan ketik untuk mengubah suara menjadi teks, atau aktifkan untuk menampilkan panel suara bawaan</string>
+    <string name="nm_psync_title">Sinkronkan penyedia API antar perangkat saya</string>
+    <string name="nm_psync_caption">Endpoint API, model, dan kunci Anda dienkripsi dengan AES-256-GCM di nanoMuse Cloud agar setiap perangkat yang masuk dapat menggunakannya. Alamat loopback lokal dan login OAuth tetap di perangkat ini.</string>
+    <string name="nm_psync_sign_in">Masuk untuk menyinkronkan.</string>
+    <string name="nm_psync_kept">%1$d tersinkronisasi sejauh ini.</string>
+    <string name="nm_psync_on_toast">Aktif. Penyedia API Anda sedang disinkronkan.</string>
+    <string name="nm_psync_off_toast">Nonaktif. Penyedia API tersinkronisasi telah dihapus dari nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">Menonaktifkan ini langsung menghapus semua penyedia API tersinkronisasi dari nanoMuse Cloud. Konfigurasi di tiap perangkat tetap ada.</string>
+    <string name="nm_psync_turn_off">Matikan</string>
+    <string name="nm_psync_delete">Hapus penyedia API tersinkronisasi</string>
+    <string name="nm_psync_delete_sub">Menghapus salinan terenkripsi dari nanoMuse Cloud. Setiap perangkat tetap menyimpan konfigurasinya; sinkronisasi tetap aktif.</string>
+    <string name="nm_psync_delete_confirm">Penyedia API tersinkronisasi dan kunci terenkripsi akan dihapus dari nanoMuse Cloud. Konfigurasi di perangkat Anda tetap tidak berubah.</string>
+    <string name="nm_psync_deleted">Penyedia API tersinkronisasi dihapus.</string>
 </resources>

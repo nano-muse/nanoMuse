@@ -1504,4 +1504,16 @@
     <string name="nm_composer_enqueue">キューに追加</string>
     <string name="nm_voice_input_button_title">内蔵音声入力ボタン</string>
     <string name="nm_voice_input_button_sub">初期設定ではオフです。キーボードの音声入力を使うか、オンにして入力欄から内蔵音声パネルを開けます</string>
+    <string name="nm_psync_title">デバイス間で API プロバイダーを同期</string>
+    <string name="nm_psync_caption">API エンドポイント、モデル一覧、キーは AES-256-GCM で暗号化して nanoMuse Cloud に保存され、ログイン中の全デバイスで共有されます。ローカルのループバックアドレスと OAuth ログインはこの端末に残ります。</string>
+    <string name="nm_psync_sign_in">同期するにはサインインしてください。</string>
+    <string name="nm_psync_kept">現在 %1$d 件を同期中です。</string>
+    <string name="nm_psync_on_toast">オンにしました。API プロバイダーを同期しています。</string>
+    <string name="nm_psync_off_toast">オフにしました。同期済みの API プロバイダーを nanoMuse Cloud から削除しました。</string>
+    <string name="nm_psync_off_confirm">オフにすると、nanoMuse Cloud 上の同期済み API プロバイダーは直ちに削除されます。各デバイスのローカル設定は残ります。</string>
+    <string name="nm_psync_turn_off">オフにする</string>
+    <string name="nm_psync_delete">同期済みの API プロバイダーを削除</string>
+    <string name="nm_psync_delete_sub">nanoMuse Cloud から暗号化コピーを削除します。各デバイスの設定は保持され、同期はオンのままです。</string>
+    <string name="nm_psync_delete_confirm">同期済みの API プロバイダーと暗号化キーを nanoMuse Cloud から削除します。各デバイスの設定はそのまま残ります。</string>
+    <string name="nm_psync_deleted">同期済みの API プロバイダーを削除しました。</string>
 </resources>

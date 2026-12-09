@@ -1509,4 +1509,16 @@
     <string name="nm_composer_enqueue">Ajouter à la file</string>
     <string name="nm_voice_input_button_title">Bouton de saisie vocale intégré</string>
     <string name="nm_voice_input_button_sub">Désactivé par défaut ; utilisez la dictée du clavier pour transcrire votre voix ou activez-le pour ouvrir le panneau vocal intégré</string>
+    <string name="nm_psync_title">Synchroniser les fournisseurs API entre mes appareils</string>
+    <string name="nm_psync_caption">Vos adresses API, modèles et clés sont chiffrés au repos en AES-256-GCM sur nanoMuse Cloud afin que chaque appareil connecté les partage. Les adresses locales et connexions OAuth restent sur cet appareil.</string>
+    <string name="nm_psync_sign_in">Connectez-vous pour synchroniser.</string>
+    <string name="nm_psync_kept">%1$d synchronisés pour le moment.</string>
+    <string name="nm_psync_on_toast">Activé. Vos fournisseurs API sont en cours de synchronisation.</string>
+    <string name="nm_psync_off_toast">Désactivé. Les fournisseurs synchronisés ont été supprimés de nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">La désactivation supprime immédiatement tous les fournisseurs synchronisés de nanoMuse Cloud. Les configurations locales sont conservées.</string>
+    <string name="nm_psync_turn_off">Désactiver</string>
+    <string name="nm_psync_delete">Supprimer les fournisseurs API synchronisés</string>
+    <string name="nm_psync_delete_sub">Supprime les copies chiffrées de nanoMuse Cloud. Chaque appareil conserve sa configuration; la synchronisation reste active.</string>
+    <string name="nm_psync_delete_confirm">Les fournisseurs API synchronisés et les clés chiffrées seront supprimés de nanoMuse Cloud. Les paramètres de vos appareils restent intacts.</string>
+    <string name="nm_psync_deleted">Fournisseurs API synchronisés supprimés.</string>
 </resources>

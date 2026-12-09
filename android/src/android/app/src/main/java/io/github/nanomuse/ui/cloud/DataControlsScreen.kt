@@ -191,6 +191,8 @@ fun DataControlsScreen(
             // the conversations synced between the account's devices (contract C7)
             MuseGap(height = 20.dp)
             SyncConversationsCard(signedIn = signedIn, onSignIn = onSignIn)
+            MuseGap(height = 20.dp)
+            SyncProvidersCard(signedIn = signedIn, onSignIn = onSignIn)
             Spacer(Modifier.height(24.dp))
         }
     }

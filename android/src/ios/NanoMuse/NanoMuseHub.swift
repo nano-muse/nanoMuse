@@ -371,6 +371,9 @@ final class NanoMuseHub: ObservableObject {
         case "docs":
             // Another device of the account updated SOUL.md, USER.md, or GLOBAL.md.
             NanoMuseDocsSync.shared.onHubFrame(frame)
+        case "providers":
+            // Another device of the account updated synced own-key API providers.
+            NanoMuseProviderSync.shared.onHubFrame(frame)
         case "sync":
             // C7: another device pushed conversations; pull from our cursor.
             NanoMuseSync.shared.onHubFrame(frame)

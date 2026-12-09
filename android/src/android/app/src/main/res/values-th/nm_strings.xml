@@ -1504,4 +1504,16 @@
     <string name="nm_composer_enqueue">เพิ่มลงคิว</string>
     <string name="nm_voice_input_button_title">ปุ่มป้อนข้อมูลด้วยเสียงในตัว</string>
     <string name="nm_voice_input_button_sub">ปิดไว้เป็นค่าเริ่มต้น ใช้การป้อนด้วยเสียงของแป้นพิมพ์ หรือเปิดเพื่อให้แสดงแผงเสียงในตัวในช่องข้อความ</string>
+    <string name="nm_psync_title">ซิงก์ผู้ให้บริการ API ระหว่างอุปกรณ์ของฉัน</string>
+    <string name="nm_psync_caption">ที่อยู่ API รายชื่อโมเดล และคีย์ของคุณจะถูกเข้ารหัสด้วย AES-256-GCM บน nanoMuse Cloud เพื่อให้ทุกอุปกรณ์ที่ลงชื่อเข้าใช้ใช้งานร่วมกันได้ ที่อยู่ loopback ในเครื่องและการเข้าสู่ระบบผ่าน OAuth จะอยู่เฉพาะในอุปกรณ์นี้</string>
+    <string name="nm_psync_sign_in">ลงชื่อเข้าใช้เพื่อซิงก์</string>
+    <string name="nm_psync_kept">ซิงก์แล้ว %1$d รายการ</string>
+    <string name="nm_psync_on_toast">เปิดแล้ว กำลังซิงก์ผู้ให้บริการ API ของคุณ</string>
+    <string name="nm_psync_off_toast">ปิดแล้ว ลบผู้ให้บริการ API ที่ซิงก์ออกจาก nanoMuse Cloud แล้ว</string>
+    <string name="nm_psync_off_confirm">การปิดจะลบผู้ให้บริการ API ที่ซิงก์ทั้งหมดออกจาก nanoMuse Cloud ทันที การตั้งค่าในแต่ละอุปกรณ์จะยังคงอยู่</string>
+    <string name="nm_psync_turn_off">ปิด</string>
+    <string name="nm_psync_delete">ลบผู้ให้บริการ API ที่ซิงก์</string>
+    <string name="nm_psync_delete_sub">ลบสำเนาที่เข้ารหัสออกจาก nanoMuse Cloud แต่ละอุปกรณ์จะคงการตั้งค่าที่มีอยู่ไว้ และการซิงก์จะยังคงเปิดอยู่</string>
+    <string name="nm_psync_delete_confirm">ผู้ให้บริการ API ที่ซิงก์และคีย์ที่เข้ารหัสจะถูกลบออกจาก nanoMuse Cloud การตั้งค่าบนอุปกรณ์ของคุณจะยังคงเดิม</string>
+    <string name="nm_psync_deleted">ลบผู้ให้บริการ API ที่ซิงก์แล้ว</string>
 </resources>

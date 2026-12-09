@@ -1,6 +1,655 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Sync API providers between my devices": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync API providers between my devices"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在我的设备之间同步 API 服务商"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在我的裝置之間同步 API 服務商"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API-Anbieter zwischen meinen Geräten synchronisieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronizar proveedores de API entre mis dispositivos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchroniser les fournisseurs API entre mes appareils"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス間で API プロバイダーを同期"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 기기 간 API 공급자 동기화"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхронизировать API-провайдеров между устройствами"
+          }
+        }
+      }
+    },
+    "%d API providers synced on nanoMuse Cloud.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d API providers synced on nanoMuse Cloud."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在 nanoMuse Cloud 同步 %d 个 API 服务商。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在 nanoMuse Cloud 同步 %d 個 API 服務商。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d API-Anbieter in nanoMuse Cloud synchronisiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d proveedores de API sincronizados en nanoMuse Cloud."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d fournisseurs API synchronisés sur nanoMuse Cloud."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nanoMuse Cloud で %d 件の API プロバイダーを同期中です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nanoMuse Cloud에 %d개의 API 공급자가 동기화되어 있습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В nanoMuse Cloud синхронизировано API-провайдеров: %d."
+          }
+        }
+      }
+    },
+    "Your API provider endpoints, models and keys are encrypted at rest with AES-256-GCM on nanoMuse Cloud so every signed-in device shares them. Local loopback addresses and OAuth sign-ins stay on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your API provider endpoints, models and keys are encrypted at rest with AES-256-GCM on nanoMuse Cloud so every signed-in device shares them. Local loopback addresses and OAuth sign-ins stay on this device."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 API 服务商地址、模型列表与密钥会以 AES-256-GCM 加密保存在 nanoMuse Cloud，以便所有登录设备共享。本机回环地址与 OAuth 登录仅留在本机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 API 服務商位址、模型清單與金鑰會以 AES-256-GCM 加密儲存在 nanoMuse Cloud，以便所有登入裝置共用。本機迴圈位址與 OAuth 登入僅留在本機。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine API-Endpunkte, Modelle und Schlüssel werden mit AES-256-GCM verschlüsselt in nanoMuse Cloud gespeichert, damit alle angemeldeten Geräte sie teilen. Lokale Loopback-Adressen und OAuth-Anmeldungen bleiben auf diesem Gerät."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus direcciones de API, modelos y claves se cifran en reposo con AES-256-GCM en nanoMuse Cloud para compartirlos en todos tus dispositivos. Las direcciones locales y los inicios con OAuth permanecen en este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos adresses API, modèles et clés sont chiffrés au repos en AES-256-GCM sur nanoMuse Cloud afin que chaque appareil connecté les partage. Les adresses locales et connexions OAuth restent sur cet appareil."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API エンドポイント、モデル一覧、キーは AES-256-GCM で暗号化して nanoMuse Cloud に保存され、ログイン中の全デバイスで共有されます。ローカルのループバックアドレスと OAuth ログインはこの端末に残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API 엔드포인트, 모델 목록 및 키는 AES-256-GCM으로 암호화되어 nanoMuse Cloud에 저장되며 로그인한 모든 기기에서 공유됩니다. 로컬 루프백 주소와 OAuth 로그인은 이 기기에만 남습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адреса API, списки моделей и ключи хранятся в nanoMuse Cloud в зашифрованном виде (AES-256-GCM), чтобы ими могли пользоваться все ваши устройства. Локальные адреса loopback и входы через OAuth остаются на этом устройстве."
+          }
+        }
+      }
+    },
+    "Turn off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausschalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactiver"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끄기"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключить"
+          }
+        }
+      }
+    },
+    "Turning this off immediately deletes all synced API providers from nanoMuse Cloud. Providers configured on each device stay.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turning this off immediately deletes all synced API providers from nanoMuse Cloud. Providers configured on each device stay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭后会立即从 nanoMuse Cloud 删除所有已同步的 API 服务商，每台设备本地的配置保留。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉後會立即從 nanoMuse Cloud 刪除所有已同步的 API 服務商，每台裝置本機的設定保留。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Ausschalten werden alle synchronisierten API-Anbieter sofort aus nanoMuse Cloud gelöscht. Lokale Konfigurationen bleiben erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al desactivarlo se eliminan de inmediato todos los proveedores sincronizados de nanoMuse Cloud. Los configurados en cada dispositivo se conservan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La désactivation supprime immédiatement tous les fournisseurs synchronisés de nanoMuse Cloud. Les configurations locales sont conservées."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフにすると、nanoMuse Cloud 上の同期済み API プロバイダーは直ちに削除されます。各デバイスのローカル設定は残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끄면 nanoMuse Cloud에 저장된 모든 동기화 API 공급자가 즉시 삭제됩니다. 각 기기의 로컬 설정은 유지됩니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При выключении все синхронизированные API-провайдеры немедленно удаляются из nanoMuse Cloud. Локальные настройки на устройствах сохраняются."
+          }
+        }
+      }
+    },
+    "Delete synced API providers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete synced API providers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除已同步的 API 服务商"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除已同步的 API 服務商"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchronisierte API-Anbieter löschen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar proveedores de API sincronizados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer les fournisseurs API synchronisés"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期済みの API プロバイダーを削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화된 API 공급자 삭제"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить синхронизированных API-провайдеров"
+          }
+        }
+      }
+    },
+    "Synced API providers deleted.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced API providers deleted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除已同步的 API 服务商。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已刪除已同步的 API 服務商。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchronisierte API-Anbieter gelöscht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proveedores de API sincronizados eliminados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fournisseurs API synchronisés supprimés."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期済みの API プロバイダーを削除しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화된 API 공급자를 삭제했습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхронизированные API-провайдеры удалены."
+          }
+        }
+      }
+    },
+    "The synced API providers and encrypted keys are removed from nanoMuse Cloud. Providers configured on your devices stay as they are.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The synced API providers and encrypted keys are removed from nanoMuse Cloud. Providers configured on your devices stay as they are."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同步的 API 服务商与加密密钥将从 nanoMuse Cloud 删除，你设备上的本地配置保持不变。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同步的 API 服務商與加密金鑰將從 nanoMuse Cloud 刪除，你裝置上的本機設定維持不變。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die synchronisierten API-Anbieter und verschlüsselten Schlüssel werden aus nanoMuse Cloud entfernt. Die lokalen Einstellungen bleiben unverändert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los proveedores de API sincronizados y las claves cifradas se eliminarán de nanoMuse Cloud. Los configurados en tus dispositivos se conservan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les fournisseurs API synchronisés et les clés chiffrées seront supprimés de nanoMuse Cloud. Les paramètres de vos appareils restent intacts."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期済みの API プロバイダーと暗号化キーを nanoMuse Cloud から削除します。各デバイスの設定はそのまま残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동기화된 API 공급자와 암호화된 키가 nanoMuse Cloud에서 삭제됩니다. 각 기기의 설정은 그대로 유지됩니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхронизированные API-провайдеры и зашифрованные ключи будут удалены из nanoMuse Cloud. Настройки на ваших устройствах останутся без изменений."
+          }
+        }
+      }
+    },
+    "Removes encrypted API provider copies from nanoMuse Cloud. Each device keeps what it already has; sync stays on.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes encrypted API provider copies from nanoMuse Cloud. Each device keeps what it already has; sync stays on."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 nanoMuse Cloud 删除已加密的 API 服务商副本，每台设备本地配置保留，同步开关保持开启。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從 nanoMuse Cloud 刪除已加密的 API 服務商副本，每台裝置本機設定保留，同步開關維持開啟。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernt verschlüsselte Kopien aus nanoMuse Cloud. Lokale Anbieter bleiben erhalten; die Synchronisierung bleibt aktiv."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina las copias cifradas de nanoMuse Cloud. Cada dispositivo conserva lo que ya tiene; la sincronización sigue activa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprime les copies chiffrées de nanoMuse Cloud. Chaque appareil conserve sa configuration; la synchronisation reste active."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nanoMuse Cloud から暗号化コピーを削除します。各デバイスの設定は保持され、同期はオンのままです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nanoMuse Cloud에서 암호화된 사본을 삭제합니다. 각 기기의 설정은 유지되며 동기화는 켜진 상태로 남습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удаляет зашифрованные копии из nanoMuse Cloud. Локальные настройки на устройствах сохраняются; синхронизация остаётся включённой."
+          }
+        }
+      }
+    },
+    "On. Your API providers are being synced.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On. Your API providers are being synced."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启，正在同步你的 API 服务商。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已開啟，正在同步你的 API 服務商。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein. Deine API-Anbieter werden synchronisiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activado. Se están sincronizando tus proveedores de API."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activé. Vos fournisseurs API sont en cours de synchronisation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにしました。API プロバイダーを同期しています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜짐. API 공급자를 동기화하는 중입니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включено. Ваши API-провайдеры синхронизируются."
+          }
+        }
+      }
+    },
+    "Off. Synced API providers have been deleted from nanoMuse Cloud.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off. Synced API providers have been deleted from nanoMuse Cloud."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭，已同步的 API 服务商已从 nanoMuse Cloud 删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已關閉，已同步的 API 服務商已從 nanoMuse Cloud 刪除。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus. Synchronisierte API-Anbieter wurden aus nanoMuse Cloud gelöscht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivado. Se eliminaron los proveedores sincronizados de nanoMuse Cloud."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactivé. Les fournisseurs synchronisés ont été supprimés de nanoMuse Cloud."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフにしました。同期済みの API プロバイダーを nanoMuse Cloud から削除しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "꺼짐. 동기화된 API 공급자가 nanoMuse Cloud에서 삭제되었습니다."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключено. Синхронизированные API-провайдеры удалены из nanoMuse Cloud."
+          }
+        }
+      }
+    },
     "Reason for declining (optional)": {
       "extractionState": "manual",
       "localizations": {

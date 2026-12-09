@@ -109,6 +109,8 @@ class HubClient(
     private val onProfile: (JSONObject) -> Unit = {},
     /** the account's living documents (SOUL/USER/MEMORY) changed on the relay */
     private val onDocs: (JSONObject) -> Unit = {},
+    /** the account's synced own-key API providers changed on the relay */
+    private val onProviders: (JSONObject) -> Unit = {},
     /** another device pushed conversations: `{"type": "sync", "what", "cursor", "from"}` (contract C7) */
     private val onSync: (JSONObject) -> Unit = {},
     /** a turn started or ended on another device: `{"type": "working", "cid", "from", "device_name", "working", "at"}` (contract C9) */
@@ -266,6 +268,7 @@ class HubClient(
             }
             "profile" -> runCatching { onProfile(frame) }
             "docs" -> runCatching { onDocs(frame) }
+            "providers" -> runCatching { onProviders(frame) }
             "sync" -> runCatching { onSync(frame) }
             "working" -> runCatching { onWorking(frame) }
             "call" -> {

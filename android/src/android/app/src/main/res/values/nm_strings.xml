@@ -1488,4 +1488,16 @@
     <string name="nm_composer_collapse">Collapse editor</string>
     <string name="nm_composer_send">Send</string>
     <string name="nm_composer_enqueue">Add to queue</string>
+    <string name="nm_psync_title">Sync API providers between my devices</string>
+    <string name="nm_psync_caption">Your API provider endpoints, models and keys are encrypted at rest with AES-256-GCM on nanoMuse Cloud so every signed-in device shares them. Local loopback addresses and OAuth sign-ins stay on this device.</string>
+    <string name="nm_psync_sign_in">Sign in to sync.</string>
+    <string name="nm_psync_kept">%1$d synced so far.</string>
+    <string name="nm_psync_on_toast">On. Your API providers are being synced.</string>
+    <string name="nm_psync_off_toast">Off. Synced API providers have been deleted from nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">Turning this off immediately deletes all synced API providers from nanoMuse Cloud. Providers configured on each device stay.</string>
+    <string name="nm_psync_turn_off">Turn off</string>
+    <string name="nm_psync_delete">Delete synced API providers</string>
+    <string name="nm_psync_delete_sub">Removes encrypted API provider copies from nanoMuse Cloud. Each device keeps what it already has; sync stays on.</string>
+    <string name="nm_psync_delete_confirm">The synced API providers and encrypted keys are removed from nanoMuse Cloud. Providers configured on your devices stay as they are.</string>
+    <string name="nm_psync_deleted">Synced API providers deleted.</string>
 </resources>

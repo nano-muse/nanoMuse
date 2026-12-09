@@ -17,6 +17,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Added multi-device sync for own-key and custom API providers across Cloud (`/v1/me/providers` with AES-256-GCM encryption at rest and Hub `providers` broadcasts), Desktop, Android, and iOS, with an independent Data controls switch and one-tap cloud deletion; local loopback URLs, OAuth sign-ins, and nanoMuse Cloud itself stay local.
 - Removed the default per-account conversation (2,000) and message (20,000) caps from conversation sync (`limits.conversations` and `limits.messages` now default to `null`) and updated the admin console's Data & Sync view to display Unlimited when no cap is set.
 - Added `/v1/me/docs` and Hub `docs` broadcasts to sync living Markdown documents (`SOUL.md`, `USER.md`, `MEMORY.md`/`GLOBAL.md`, `IDENTITY.md`, and `AGENTS.md`) across desktop, runtime, Android, and iOS with optimistic `base_rev` conflict resolution, secret rejection, and deterministic `MEMORY.md` bullet-union merging.
 - Required the caller's account to already hold a reference before attaching `blob:sha256:` hashes named in recorded chat turns, preventing another account from claiming read access to or blocking deletion of private media blobs.

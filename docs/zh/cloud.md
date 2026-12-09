@@ -324,6 +324,11 @@ GET  /v1/me/docs            Bearer  ?since_rev=0&meta=false   → {rev, docs: [{
 PUT  /v1/me/docs/{name}     Bearer  {content, base_rev?, device?} → {name, rev, sha256, updated_at, device, changed}; 400 bad_doc_name, no_secrets_in_docs; 409 doc_conflict (with current); 413 too_large
 DELETE /v1/me/docs          Bearer                            → {deleted}; deletes all synced documents
 DELETE /v1/me/docs/{name}   Bearer                            → {deleted}
+GET  /v1/me/providers       Bearer  ?since_rev=0              → {enabled, rev, count, providers: [{id, rev, updated_at, device, deleted, provider?, label?, protocol?, base_url?, append_v1?, api_key?, models?, custom_models?, capabilities?, custom_user_agent?, azure_mode?, enabled?}]}
+PUT  /v1/me/providers/state Bearer  {enabled, device?}        → {enabled, rev, count}；关闭后立即删除云端全部已加密服务商条目
+PUT  /v1/me/providers/{id}  Bearer  {provider, label, protocol, base_url, api_key, ...} → {id, rev, updated_at, device, deleted, changed}；落盘 AES-256-GCM 加密；400 local_url, url_userinfo, bad_api_key；409 providers_sync_off, provider_limit
+DELETE /v1/me/providers     Bearer                            → {deleted, enabled, rev, count}；清空云端全部已同步服务商并保留开关状态
+DELETE /v1/me/providers/{id} Bearer                           → {id, rev, updated_at, device, deleted, changed}；写入墓碑以同步删除其他设备上的对应服务商
 GET  /v1/me/sessions        Bearer                            → {sessions: [{prefix, device, via, created_at, last_used_at, expires_at, current}]}
 DELETE /v1/me/sessions/{prefix}  Bearer                       → 204; 404 no_session
 GET  /v1/me/events          Bearer  ?limit=50                 → {events: [{ts, kind, detail}]}

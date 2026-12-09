@@ -1512,4 +1512,16 @@
     <string name="nm_composer_enqueue">Adaugă în coadă</string>
     <string name="nm_voice_input_button_title">Buton integrat de introducere vocală</string>
     <string name="nm_voice_input_button_sub">Dezactivat implicit; folosește dictarea tastaturii pentru voce în text sau activează-l pentru a deschide panoul vocal integrat</string>
+    <string name="nm_psync_title">Sincronizează furnizorii API între dispozitivele mele</string>
+    <string name="nm_psync_caption">Adresele API, modelele și cheile tale sunt criptate cu AES-256-GCM în nanoMuse Cloud pentru a fi partajate între toate dispozitivele conectate. Adresele locale loopback și conectările OAuth rămân pe acest dispozitiv.</string>
+    <string name="nm_psync_sign_in">Conectează-te pentru a sincroniza.</string>
+    <string name="nm_psync_kept">%1$d sincronizați până acum.</string>
+    <string name="nm_psync_on_toast">Activat. Furnizorii tăi API sunt în curs de sincronizare.</string>
+    <string name="nm_psync_off_toast">Dezactivat. Furnizorii API sincronizați au fost șterși din nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">Dezactivarea șterge imediat toți furnizorii API sincronizați din nanoMuse Cloud. Configurările locale de pe fiecare dispozitiv rămân.</string>
+    <string name="nm_psync_turn_off">Dezactivează</string>
+    <string name="nm_psync_delete">Șterge furnizorii API sincronizați</string>
+    <string name="nm_psync_delete_sub">Elimină copiile criptate din nanoMuse Cloud. Fiecare dispozitiv păstrează ce are deja; sincronizarea rămâne activă.</string>
+    <string name="nm_psync_delete_confirm">Furnizorii API sincronizați și cheile criptate vor fi șterși din nanoMuse Cloud. Configurările de pe dispozitivele tale rămân neschimbate.</string>
+    <string name="nm_psync_deleted">Furnizorii API sincronizați au fost șterși.</string>
 </resources>

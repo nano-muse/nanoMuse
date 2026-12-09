@@ -204,6 +204,11 @@ export interface OwnProvider {
    * keeps these chat models instead of merging the endpoint's full `/models` list back in.
    */
   customModels?: boolean
+  /**
+   * Canonical identifier for nanoMuse Cloud multi-device API provider sync (`/v1/me/providers/{id}`).
+   * Stored in `cloud.json` alongside metadata; never contains credentials.
+   */
+  syncId?: string
 }
 
 export interface OwnModel {

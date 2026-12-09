@@ -1508,4 +1508,16 @@
     <string name="nm_composer_enqueue">Idagdag sa pila</string>
     <string name="nm_voice_input_button_title">Built-in na voice input button</string>
     <string name="nm_voice_input_button_sub">Naka-off bilang default; gamitin ang dictation ng keyboard o i-on ito upang ipakita ang built-in na voice panel</string>
+    <string name="nm_psync_title">I-sync ang mga API provider sa aking mga device</string>
+    <string name="nm_psync_caption">Naka-encrypt sa AES-256-GCM sa nanoMuse Cloud ang iyong mga API endpoint, modelo, at key para magamit sa lahat ng naka-sign in na device. Mananatili sa device na ito ang lokal na loopback at OAuth sign-in.</string>
+    <string name="nm_psync_sign_in">Mag-sign in para mag-sync.</string>
+    <string name="nm_psync_kept">%1$d ang naka-sync sa ngayon.</string>
+    <string name="nm_psync_on_toast">Naka-on. Sini-sync na ang iyong mga API provider.</string>
+    <string name="nm_psync_off_toast">Naka-off. Nabura na sa nanoMuse Cloud ang mga naka-sync na API provider.</string>
+    <string name="nm_psync_off_confirm">Agad nitong buburahin ang lahat ng naka-sync na API provider sa nanoMuse Cloud. Mananatili ang mga naka-set sa bawat device.</string>
+    <string name="nm_psync_turn_off">I-off</string>
+    <string name="nm_psync_delete">Burahin ang naka-sync na mga API provider</string>
+    <string name="nm_psync_delete_sub">Tatanggalin ang mga naka-encrypt na kopya sa nanoMuse Cloud. Mananatili ang nasa bawat device; mananatiling naka-on ang sync.</string>
+    <string name="nm_psync_delete_confirm">Tatanggalin sa nanoMuse Cloud ang mga naka-sync na API provider at naka-encrypt na key. Mananatili ang naka-set sa iyong mga device.</string>
+    <string name="nm_psync_deleted">Nabura na ang naka-sync na mga API provider.</string>
 </resources>

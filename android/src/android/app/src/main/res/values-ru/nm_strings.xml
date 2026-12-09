@@ -1516,4 +1516,16 @@
     <string name="nm_composer_enqueue">Добавить в очередь</string>
     <string name="nm_voice_input_button_title">Встроенная кнопка голосового ввода</string>
     <string name="nm_voice_input_button_sub">По умолчанию выключена: используйте диктовку клавиатуры для ввода голосом или включите, чтобы открыть встроенную голосовую панель</string>
+    <string name="nm_psync_title">Синхронизировать API-провайдеров между устройствами</string>
+    <string name="nm_psync_caption">Адреса API, списки моделей и ключи хранятся в nanoMuse Cloud в зашифрованном виде (AES-256-GCM), чтобы ими могли пользоваться все ваши устройства. Локальные адреса loopback и входы через OAuth остаются на этом устройстве.</string>
+    <string name="nm_psync_sign_in">Войдите, чтобы включить синхронизацию.</string>
+    <string name="nm_psync_kept">Сейчас синхронизировано: %1$d.</string>
+    <string name="nm_psync_on_toast">Включено. Ваши API-провайдеры синхронизируются.</string>
+    <string name="nm_psync_off_toast">Выключено. Синхронизированные API-провайдеры удалены из nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">При выключении все синхронизированные API-провайдеры немедленно удаляются из nanoMuse Cloud. Локальные настройки на устройствах сохраняются.</string>
+    <string name="nm_psync_turn_off">Выключить</string>
+    <string name="nm_psync_delete">Удалить синхронизированных API-провайдеров</string>
+    <string name="nm_psync_delete_sub">Удаляет зашифрованные копии из nanoMuse Cloud. Локальные настройки на устройствах сохраняются; синхронизация остаётся включённой.</string>
+    <string name="nm_psync_delete_confirm">Синхронизированные API-провайдеры и зашифрованные ключи будут удалены из nanoMuse Cloud. Настройки на ваших устройствах останутся без изменений.</string>
+    <string name="nm_psync_deleted">Синхронизированные API-провайдеры удалены.</string>
 </resources>

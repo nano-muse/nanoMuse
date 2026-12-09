@@ -1504,4 +1504,16 @@
     <string name="nm_composer_enqueue">대기열에 추가</string>
     <string name="nm_voice_input_button_title">내장 음성 입력 버튼</string>
     <string name="nm_voice_input_button_sub">기본적으로 꺼져 있습니다. 키보드 음성 입력을 사용하거나 켜서 입력창에서 내장 음성 패널을 여세요</string>
+    <string name="nm_psync_title">내 기기 간 API 공급자 동기화</string>
+    <string name="nm_psync_caption">API 엔드포인트, 모델 목록 및 키는 AES-256-GCM으로 암호화되어 nanoMuse Cloud에 저장되며 로그인한 모든 기기에서 공유됩니다. 로컬 루프백 주소와 OAuth 로그인은 이 기기에만 남습니다.</string>
+    <string name="nm_psync_sign_in">동기화하려면 로그인하세요.</string>
+    <string name="nm_psync_kept">현재 %1$d개가 동기화되어 있습니다.</string>
+    <string name="nm_psync_on_toast">켜짐. API 공급자를 동기화하는 중입니다.</string>
+    <string name="nm_psync_off_toast">꺼짐. 동기화된 API 공급자가 nanoMuse Cloud에서 삭제되었습니다.</string>
+    <string name="nm_psync_off_confirm">끄면 nanoMuse Cloud에 저장된 모든 동기화 API 공급자가 즉시 삭제됩니다. 각 기기의 로컬 설정은 유지됩니다.</string>
+    <string name="nm_psync_turn_off">끄기</string>
+    <string name="nm_psync_delete">동기화된 API 공급자 삭제</string>
+    <string name="nm_psync_delete_sub">nanoMuse Cloud에서 암호화된 사본을 삭제합니다. 각 기기의 설정은 유지되며 동기화는 켜진 상태로 남습니다.</string>
+    <string name="nm_psync_delete_confirm">동기화된 API 공급자와 암호화된 키가 nanoMuse Cloud에서 삭제됩니다. 각 기기의 설정은 그대로 유지됩니다.</string>
+    <string name="nm_psync_deleted">동기화된 API 공급자를 삭제했습니다.</string>
 </resources>

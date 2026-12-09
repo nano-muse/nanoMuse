@@ -832,6 +832,7 @@ final class ProviderConfigStore: ObservableObject {
             Task { await refreshModels(for: instance) }
         }
         save()
+        NanoMuseProviderSync.shared.changed(instance.id) // nanoMuse: sync own-key API providers across devices
     }
 
     /// Sync voice-template instances' model entries with the current template.
@@ -933,6 +934,7 @@ final class ProviderConfigStore: ObservableObject {
         }
         config.instances[idx] = updated
         save()
+        NanoMuseProviderSync.shared.changed(updated.id) // nanoMuse: sync own-key API providers across devices
     }
 
     /// Persist the probed image-generation endpoint for an instance under `.auto` mode.
@@ -966,6 +968,7 @@ final class ProviderConfigStore: ObservableObject {
     }
 
     func removeInstance(_ instanceId: String) {
+        let removedInstance = config.instances.first { $0.id == instanceId } // nanoMuse: capture before removal for sync tombstone
         // Collect entry UUIDs to remove from groups before deleting entries
         let removedEntryIds = Set(config.modelEntries.filter { $0.providerInstanceId == instanceId }.map(\.id))
         // Capture groups that go empty as a side effect of this removal so we
@@ -1013,6 +1016,7 @@ final class ProviderConfigStore: ObservableObject {
         ProviderKeychainHelper.deleteOAuthString(instanceId: instanceId, account: "oauth-gcp-project")
         ProviderKeychainHelper.deleteOAuthString(instanceId: instanceId, account: "manual-oauth-token")
         save()
+        NanoMuseProviderSync.shared.removed(instanceId, snapshot: removedInstance) // nanoMuse: tombstone synced API provider
         // [T-icloud-provider-sync-consistency] Explicit V3 delete tombstones —
         // emitV3MarkDirty no longer diff-infers deletions, so the instance, its
         // cascaded entries, and any groups emptied by the removal must each
@@ -1490,6 +1494,9 @@ final class ProviderConfigStore: ObservableObject {
                            userModifiedAt: Date())
         config.modelEntries.append(e)
         save()
+        if entry.isCustom {
+            NanoMuseProviderSync.shared.changed(entry.providerInstanceId) // nanoMuse: sync custom model list updates
+        }
         return true
     }
 
@@ -3061,6 +3068,7 @@ enum ProviderKeychainHelper {
         AppLogger(category: "Keychain").info("write apiKey instanceId=\(instanceId.prefix(8)) keyLen=\(key.count) addStatus=\(addStatus) caller=\(caller)")
         // Refresh credential-derived UI (provider list "configured" dot, etc).
         notifyAuthChanged(instanceId: instanceId)
+        Task { @MainActor in NanoMuseProviderSync.shared.changed(instanceId) } // nanoMuse: sync API key changes across devices
     }
 
     static func loadAPIKey(instanceId: String, caller: String = #function) -> String? {

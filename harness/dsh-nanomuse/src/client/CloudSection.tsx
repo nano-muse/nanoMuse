@@ -96,6 +96,66 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
     error ? h('div', { style: errorStyle }, error) : null)
 }
 
+/** `GET nanomuse/cloud/providers/sync/state`: account-wide own-key API provider sync status. */
+export interface ProviderSyncView {
+  enabled: boolean
+  count: number
+  rev: number
+  unsupported: boolean
+}
+
+/**
+ * Data controls, second card: *Sync API providers between my devices*, on by default while
+ * signed in. Off deletes all encrypted copies from the relay immediately; *Delete synced API
+ * providers* wipes the relay copy while keeping the switch and each device's local config.
+ * Hidden quietly on older relays that do not implement `/v1/me/providers`.
+ */
+export function ProviderSyncControls({ t }: { t: Translate }): ReactNode {
+  const [view, setView] = useState<ProviderSyncView | undefined>()
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<string | undefined>()
+  const [error, setError] = useState<string | undefined>()
+  useEffect(() => {
+    let alive = true
+    call<ProviderSyncView>('providers/sync/state')
+      .then((v) => { if (alive) setView(v) })
+      .catch(() => { if (alive) setView(undefined) })
+    return () => { alive = false }
+  }, [t])
+  if (!view || view.unsupported) return null
+  const run = async (work: () => Promise<ProviderSyncView>, said?: string) => {
+    setBusy(true)
+    setError(undefined)
+    setNotice(undefined)
+    try {
+      setView(await work())
+      if (said) setNotice(said)
+    } catch (err: unknown) {
+      setError(failureText(t, err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const stored = view.count > 0
+  const flip = (on: boolean) => {
+    if (!on && stored && !window.confirm(t('providerSyncOffConfirm'))) return
+    void run(() => call<ProviderSyncView>('providers/sync/state', { enabled: on }))
+  }
+  const wipe = () => {
+    if (!window.confirm(t('providerSyncDeleteConfirm'))) return
+    void run(() => call<ProviderSyncView>('providers/sync/delete', {}), t('providerSyncDeleted'))
+  }
+  const keptText = stored ? (view.count === 1 ? t('providerSyncKeptOne') : t('providerSyncKept', { n: view.count })) : ''
+  return h('div', { 'data-testid': 'nm-provider-sync-controls' },
+    h('div', { style: { ...row, justifyContent: 'space-between' } },
+      h('span', null, t('providerSyncSwitch')),
+      h(Switch, { checked: view.enabled === true, onChange: flip, disabled: busy, label: t('providerSyncSwitch') })),
+    h('div', { style: muted }, t('providerSyncWhy'), keptText ? ` ${keptText}` : ''),
+    stored ? h('div', { style: { marginTop: 6 } }, h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: wipe }, t('providerSyncDelete'))) : null,
+    notice ? h('div', { style: muted }, notice) : null,
+    error ? h('div', { style: errorStyle }, error) : null)
+}
+
 /** Build the section component around the translator the plugin bound. */
 /**
  * @param part - `account`: the account page (who is signed in, the models, the look, the
@@ -193,6 +253,7 @@ export function makeCloudSection(t: Translate, part: 'account' | 'data' = 'accou
             h('div', { style: muted }, t('dataPrivacyText'), ' ',
               h('a', { href: a.contribute?.privacyUrl || PRIVACY_URL, target: '_blank', rel: 'noopener noreferrer' }, t('dataPrivacy')))),
           h(SyncControls, { t }),
+          h(ProviderSyncControls, { t }),
           dataControls,
           error ? h('div', { style: errorStyle }, error) : null,
           h('h3', { style: heading }, t('dataLocalTitle')),

@@ -1508,4 +1508,16 @@
     <string name="nm_composer_enqueue">Sıraya ekle</string>
     <string name="nm_voice_input_button_title">Yerleşik sesli giriş düğmesi</string>
     <string name="nm_voice_input_button_sub">Varsayılan olarak kapalıdır; sesle yazmak için klavye diktesini kullanın veya yerleşik ses panelini açmak için etkinleştirin</string>
+    <string name="nm_psync_title">API sağlayıcılarını cihazlarım arasında eşitle</string>
+    <string name="nm_psync_caption">API uç noktalarınız, modelleriniz ve anahtarlarınız oturum açmış tüm cihazların paylaşabilmesi için nanoMuse Cloud üzerinde AES-256-GCM ile şifrelenerek saklanır. Yerel loopback adresleri ve OAuth oturumları bu cihazda kalır.</string>
+    <string name="nm_psync_sign_in">Eşitlemek için oturum açın.</string>
+    <string name="nm_psync_kept">Şu ana kadar %1$d eşitlendi.</string>
+    <string name="nm_psync_on_toast">Açık. API sağlayıcılarınız eşitleniyor.</string>
+    <string name="nm_psync_off_toast">Kapalı. Eşitlenen API sağlayıcıları nanoMuse Cloud üzerinden silindi.</string>
+    <string name="nm_psync_off_confirm">Kapatıldığında eşitlenen tüm API sağlayıcıları nanoMuse Cloud üzerinden hemen silinir. Her cihazdaki yerel ayarlar korunur.</string>
+    <string name="nm_psync_turn_off">Kapat</string>
+    <string name="nm_psync_delete">Eşitlenen API sağlayıcılarını sil</string>
+    <string name="nm_psync_delete_sub">Şifrelenmiş kopyaları nanoMuse Cloud üzerinden kaldırır. Her cihaz mevcut ayarlarını korur; eşitleme açık kalır.</string>
+    <string name="nm_psync_delete_confirm">Eşitlenen API sağlayıcıları ve şifrelenmiş anahtarlar nanoMuse Cloud üzerinden kaldırılacak. Cihazlarınızdaki ayarlar olduğu gibi kalır.</string>
+    <string name="nm_psync_deleted">Eşitlenen API sağlayıcıları silindi.</string>
 </resources>

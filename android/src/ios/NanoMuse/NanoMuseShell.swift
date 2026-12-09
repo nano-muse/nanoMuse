@@ -142,6 +142,7 @@ struct NanoMuseRoot: View {
             NanoMuseDeadlineNotifications.shared.start()
             NanoMuseProfileSync.shared.start()
             NanoMuseDocsSync.shared.start()
+            NanoMuseProviderSync.shared.start()
             NanoMuseAccountData.shared.start() // C12: whose chat is whose; the reinstall sweep
             NanoMuseSync.shared.start() // C7: conversations between the account's devices
             NanoMuseClientEvents.start() // what happened around a turn, as codes, to the account's record (relay 0.31)
@@ -158,6 +159,7 @@ struct NanoMuseRoot: View {
             NanoMuseUpdateCheck.shared.checkIfStale()
             NanoMuseAnnouncements.shared.refreshIfStale()
             NanoMuseDocsSync.shared.pull()
+            NanoMuseProviderSync.shared.pull()
         }
         .task {
             hasSessions = !NanoMuseSync.shared.visible(await ChatStore.shared.listSessions()).isEmpty // C12: another account's chats do not count

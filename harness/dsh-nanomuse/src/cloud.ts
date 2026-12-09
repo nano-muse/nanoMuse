@@ -50,8 +50,9 @@ import { CODING_ACTIONS, CodingService, codingBrief, GATED_CODING_ACTIONS } from
 import { helloLlm, HubClient, HubError, type Caller, type HubDevice, type IncomingCall } from './hub.ts'
 import { ProfileStore, type Profile } from './profile.ts'
 import { DocsSync, type LocalDocsAdapter } from './docs-sync.ts'
+import { canonicalSyncId, isLoopbackUrl, ProviderSync, type LocalProviderEntry } from './provider-sync.ts'
 import { cloudOffFailure, relayFailure, transportFailure, type RelayRefusal } from './refusals.ts'
-import { Relay, RelayError, type Account, type Estimate, type Invite, type ProfileWrite, type RelayModel, type SignIn } from './relay.ts'
+import { Relay, RelayError, type Account, type Estimate, type Invite, type ProfileWrite, type RelayModel, type RelayProviderRecord, type SignIn } from './relay.ts'
 import { homeWorkspace } from './home.ts'
 import { TaskRunner, textOf } from './task.ts'
 import { PersistentTaskEndpoint } from './persistent-task-endpoint.ts'
@@ -591,6 +592,7 @@ function ownProvidersOf(raw: Record<string, unknown>): Record<string, OwnProvide
       // kept, or the next start's refresh would write the row as a hand-declared route
       ...(p.catalogRoute === true ? { catalogRoute: true } : {}),
       ...(p.customModels === true ? { customModels: true } : {}),
+      ...(typeof p.syncId === 'string' && p.syncId ? { syncId: p.syncId } : {}),
     }
   }
   return out
@@ -781,6 +783,7 @@ export default class NanomuseCloud extends Service {
   readonly relay: Relay
   readonly profile: ProfileStore
   readonly docsSync: DocsSync
+  readonly providerSync: ProviderSync
   readonly hub: HubClient
   private state: State = {}
   /** Own rows observed in a registered adapter, so a startup gap is never a deletion. */
@@ -910,6 +913,19 @@ export default class NanomuseCloud extends Service {
       () => this.ctx.get('nanomuseRooms') as LocalDocsAdapter | undefined,
       () => this.state.deviceId ?? '',
       () => this.token(),
+      (level, text) => this.ctx.logger[level](text),
+    )
+    this.providerSync = new ProviderSync(
+      this.relay,
+      {
+        listSyncable: () => this.listSyncableProviders(),
+        resolveByLocalId: (localId) => this.resolveSyncableProvider(localId),
+        applyRemote: (record) => this.applyRemoteProvider(record),
+        removeRemote: (syncId) => this.removeRemoteProvider(syncId),
+      },
+      () => this.state.deviceId ?? '',
+      () => this.token(),
+      () => this.broadcast(),
       (level, text) => this.ctx.logger[level](text),
     )
     this.motion = new AvatarMotion({
@@ -1051,10 +1067,16 @@ export default class NanomuseCloud extends Service {
     await this.motion.init().catch((error: unknown) => this.ctx.logger.warn('nanomuse: avatar clips not read: %s', message(error)))
     await this.ownClip.init().catch((error: unknown) => this.ctx.logger.warn('nanomuse: own clip not read: %s', message(error)))
     this.profile.onChange(() => void this.animateNewFace().catch((error: unknown) => this.ctx.logger.warn('nanomuse: avatar motion: %s', message(error))))
-    this.hub.onState(() => this.broadcast())
+    this.hub.onState(() => {
+      if (this.hub.connected) {
+        void this.providerSync.pull(false).catch((error: unknown) => this.ctx.logger.warn('nanomuse: provider sync pull failed: %s', message(error)))
+      }
+      this.broadcast()
+    })
     this.hub.onDevices(() => this.broadcast())
     this.hub.onProfile(() => void this.pullProfile().catch((error: unknown) => this.ctx.logger.warn('nanomuse: profile pull failed: %s', message(error))))
     this.hub.onDocs((rev, names, device) => this.docsSync.onHubFrame(rev, names, device))
+    this.hub.onProviders((rev, ids, device, enabled) => this.providerSync.onHubFrame(rev, ids, device, enabled))
     this.hub.onUnauthorized(() => void this.serialize(() => this.forget()).catch(() => undefined))
     this.hub.handle('info', async () => ({
       name: this.deviceName(),
@@ -2327,6 +2349,7 @@ export default class NanomuseCloud extends Service {
       at: Date.now(),
       ...(catalogRoute ? { catalogRoute } : {}),
       ...(keepCatalogOnly ? { customModels: true } : {}),
+      ...(existing?.syncId ? { syncId: existing.syncId } : !isLoopbackUrl(baseURL) ? { syncId: canonicalSyncId(id, entry.protocol, baseURL, this.officialUrlsFor(id)) } : {}),
     }
     await this.writeOwnAdapterRow(row, ownProviderRow(row, entry.reasoning))
     this.state = { ...this.state, providers: { ...this.state.providers, [rowId]: row } }
@@ -2335,6 +2358,7 @@ export default class NanomuseCloud extends Service {
     await this.alignTrimmedChatSelection(this.state.providers ?? {})
     await this.writeHands()
     this.broadcast()
+    if (!this.providerSync.isApplying) this.providerSync.schedulePush(rowId)
     return row
   }
 
@@ -2355,11 +2379,12 @@ export default class NanomuseCloud extends Service {
     if (!row || id === CHATGPT_PROVIDER) throw new RelayError(404, 'not_found', 'No such row')
     const entry = this.catalogue.find((p) => p.id === row.provider)
     const name = label.trim().slice(0, 80) || (row.provider === 'custom' ? hostNameOf(row.baseURL) : lang.toLowerCase().startsWith('zh') ? entry?.name_zh : entry?.name) || id
-    const renamed: OwnProvider = { ...row, label: name }
+    const renamed: OwnProvider = { ...row, label: name, at: Date.now() }
     await this.writeOwnAdapterRow(renamed, ownProviderRow(renamed, entry?.reasoning))
     this.state = { ...this.state, providers: { ...this.state.providers, [id]: renamed } }
     await this.writeState()
     this.broadcast()
+    if (!this.providerSync.isApplying) this.providerSync.schedulePush(id)
     return renamed
   }
 
@@ -2431,10 +2456,16 @@ export default class NanomuseCloud extends Service {
         ...row,
         models: [...nextChat, ...row.models.filter((m) => m.kind !== 'chat')],
         customModels: true,
+        at: Date.now(),
       }
       this.seenOwnRows.set(id, nextProviders[id])
     }
     if (!nextProviders) return false
+    const editedIds = Object.keys(nextProviders).filter((id) => nextProviders![id] !== providers[id])
+    const removedSyncIds = removed
+      .map((id) => providers[id])
+      .filter((row): row is OwnProvider => row !== undefined && !isLoopbackUrl(row.baseURL))
+      .map((row) => this.syncIdForRow(row))
     this.state = { ...this.state, providers: nextProviders }
     for (const id of removed) {
       if (this.state.handsProvider === id) {
@@ -2463,6 +2494,12 @@ export default class NanomuseCloud extends Service {
       await this.writeHands()
     }).catch((error: unknown) => this.ctx.logger.warn('nanomuse: model choices not aligned: %s', message(error)))
     void this.writeState().catch((error: unknown) => this.ctx.logger.warn('nanomuse: state write failed: %s', message(error)))
+    if (!this.providerSync.isApplying) {
+      for (const id of editedIds) this.providerSync.schedulePush(id)
+      for (const syncId of removedSyncIds) {
+        void this.providerSync.pushDeleted(syncId).catch((error: unknown) => this.ctx.logger.warn('nanomuse: provider sync delete failed: %s', message(error)))
+      }
+    }
     return true
   }
 
@@ -2633,9 +2670,180 @@ export default class NanomuseCloud extends Service {
     }
     const row = this.state.providers?.[id]
     if (!row) throw new RelayError(404, 'not_found', 'No such row')
+    const syncId = !isLoopbackUrl(row.baseURL) ? this.syncIdForRow(row) : ''
     const cloudModelsOn = await this.dropOwnRow(id, row)
     this.broadcast()
+    if (syncId && !this.providerSync.isApplying) {
+      void this.providerSync.pushDeleted(syncId).catch((error: unknown) => this.ctx.logger.warn('nanomuse: provider sync delete failed: %s', message(error)))
+    }
     return { cloudModelsOn }
+  }
+
+  // ---- own-key provider multi-device sync (/v1/me/providers) --------------------------
+
+  private officialUrlsFor(providerSlug: string): string[] {
+    const entry = this.catalogue.find((p) => p.id === providerSlug)
+    if (!entry) return []
+    return [entry.base_url, entry.base_url_global].filter((u): u is string => Boolean(u))
+  }
+
+  private syncIdForRow(row: OwnProvider): string {
+    return row.syncId || canonicalSyncId(row.provider, row.protocol, row.baseURL, this.officialUrlsFor(row.provider))
+  }
+
+  private async toSyncEntry(localId: string, row: OwnProvider): Promise<LocalProviderEntry | undefined> {
+    if (localId === CHATGPT_PROVIDER || localId === PROVIDER_ID) return undefined
+    if (row.provider === CHATGPT_PROVIDER || row.provider === PROVIDER_ID) return undefined
+    if (!row.baseURL || isLoopbackUrl(row.baseURL) || hasUserinfo(row.baseURL)) return undefined
+    const apiKey = row.keyRef ? (await this.credential(row.keyRef)).trim() : ''
+    const entry = this.catalogue.find((p) => p.id === row.provider)
+    if (!apiKey && !entry?.auth.includes('none')) return undefined
+    const baseUrl = row.baseURL.trim().replace(/\/+$/, '')
+    const chatModels = row.models.filter((m) => m.kind === 'chat').map((m) => m.id).slice(0, 200)
+    return {
+      localId,
+      syncId: this.syncIdForRow(row),
+      updatedAt: row.at,
+      payload: {
+        provider: row.provider,
+        label: row.label,
+        protocol: row.protocol,
+        baseUrl,
+        appendV1: baseUrl.toLowerCase().endsWith('/v1'),
+        apiKey,
+        models: chatModels,
+        customModels: Boolean(row.customModels),
+        capabilities: row.capabilities,
+        enabled: true,
+      },
+    }
+  }
+
+  private async listSyncableProviders(): Promise<LocalProviderEntry[]> {
+    this.reconcileOwnRows()
+    const out: LocalProviderEntry[] = []
+    const seen = new Set<string>()
+    for (const [id, row] of Object.entries(this.state.providers ?? {})) {
+      const entry = await this.toSyncEntry(id, row)
+      if (!entry || seen.has(entry.syncId)) continue
+      seen.add(entry.syncId)
+      out.push(entry)
+    }
+    return out
+  }
+
+  private async resolveSyncableProvider(localId: string): Promise<LocalProviderEntry | undefined> {
+    const row = this.state.providers?.[localId]
+    return row ? this.toSyncEntry(localId, row) : undefined
+  }
+
+  private applyRemoteProvider(record: RelayProviderRecord): Promise<void> {
+    return this.serialize(async () => {
+      if (record.deleted || !record.baseUrl || isLoopbackUrl(record.baseUrl) || hasUserinfo(record.baseUrl)) return
+      const existingEntry = Object.entries(this.state.providers ?? {}).find(
+        ([id, row]) =>
+          id !== CHATGPT_PROVIDER &&
+          id !== PROVIDER_ID &&
+          (row.syncId === record.id || id === record.id || this.syncIdForRow(row) === record.id),
+      )
+      const existing = existingEntry?.[1]
+      if (record.enabled === false && !existing) return
+      const providerSlug = (record.provider ?? 'custom').trim().toLowerCase()
+      const catEntry = this.catalogue.find((p) => p.id === providerSlug) ?? this.catalogue.find((p) => p.id === 'custom')
+      const resolvedProvider = catEntry && catEntry.id === providerSlug ? providerSlug : 'custom'
+      const protocol = record.protocol === 'anthropic' || record.protocol === 'gemini' || record.protocol === 'openai-responses' ? record.protocol : 'openai'
+      let baseURL = record.baseUrl.trim().replace(/\/+$/, '')
+      if ((protocol === 'openai' || protocol === 'openai-responses') && record.appendV1 && !/\/v\d+(?:beta)?$/i.test(baseURL)) {
+        baseURL = `${baseURL}/v1`
+      }
+      const rowId = existing?.id
+        ?? (resolvedProvider !== 'custom' && record.id === resolvedProvider && !this.state.providers?.[resolvedProvider]
+          ? resolvedProvider
+          : this.freeCustomRowId())
+      const apiKey = (record.apiKey ?? '').trim()
+      if (!apiKey && !catEntry?.auth.includes('none')) return
+      const keyRef = apiKey ? (existing?.keyRef || keyRefFor(rowId)) : ''
+      if (keyRef && apiKey) await this.ctx.credentials.set(credentialRef(keyRef), apiKey)
+      const rawCaps = (record.capabilities ?? []).filter((c): c is Capability => (CAPABILITIES as readonly string[]).includes(c))
+      const capabilities: Capability[] = rawCaps.length
+        ? CAPABILITIES.filter((c) => c === 'chat' || rawCaps.includes(c))
+        : catEntry?.capabilities.length
+          ? [...catEntry.capabilities]
+          : ['chat']
+      const effectiveEntry: ProviderEntry = catEntry
+        ? { ...catEntry, protocol, capabilities }
+        : {
+            id: resolvedProvider,
+            name: record.label || hostNameOf(baseURL),
+            name_zh: record.label || hostNameOf(baseURL),
+            protocol,
+            base_url: baseURL,
+            key_url: '',
+            key_hint: '',
+            auth: ['key', 'none'],
+            auth_capabilities: {},
+            regions: ['cn', 'global'],
+            capabilities,
+            user_capabilities: true,
+            defaults: {},
+            note: '',
+            note_zh: '',
+            verified: '',
+          }
+      const catalogRoute = Boolean(catEntry?.id === resolvedProvider && catEntry?.session_header)
+      const remoteModels = typedModelIds(record.models ?? [])
+      let models: OwnModel[]
+      if (remoteModels.length > 0) {
+        models = modelsOf(effectiveEntry, remoteModels)
+      } else if (catalogRoute) {
+        const served = await this.catalogRouteModels(resolvedProvider)
+        models = modelsOf(effectiveEntry, served)
+      } else {
+        const listed = await listModelRows(protocol, baseURL, apiKey, fetch, 5000).catch(() => [])
+        models = modelsOf(effectiveEntry, listed)
+      }
+      if (effectiveEntry.user_capabilities) {
+        models = models.map((m) => ({ ...m, vision: capabilities.includes('vision') }))
+      }
+      const customModels = Boolean(record.customModels) || !models.some((m) => m.kind === 'chat')
+      const label = (record.label ?? '').trim() || existing?.label || (resolvedProvider === 'custom' ? hostNameOf(baseURL) : catEntry?.name ?? rowId)
+      const row: OwnProvider = {
+        id: rowId,
+        provider: resolvedProvider,
+        label,
+        protocol,
+        baseURL,
+        keyRef,
+        capabilities,
+        models,
+        at: Math.max(record.updatedAt * 1000, Date.now()),
+        syncId: record.id,
+        ...(catalogRoute ? { catalogRoute: true } : {}),
+        ...(customModels ? { customModels: true } : {}),
+      }
+      await this.writeOwnAdapterRow(row, ownProviderRow(row, catEntry?.reasoning))
+      this.state = { ...this.state, providers: { ...this.state.providers, [rowId]: row } }
+      await this.writeState()
+      await this.adoptOwnDefault(rowId, row)
+      await this.alignTrimmedChatSelection(this.state.providers ?? {})
+      await this.writeHands()
+      this.broadcast()
+    })
+  }
+
+  private removeRemoteProvider(syncId: string): Promise<void> {
+    return this.serialize(async () => {
+      const match = Object.entries(this.state.providers ?? {}).find(
+        ([id, row]) =>
+          id !== CHATGPT_PROVIDER &&
+          id !== PROVIDER_ID &&
+          (row.syncId === syncId || id === syncId || this.syncIdForRow(row) === syncId),
+      )
+      if (!match) return
+      const [id, row] = match
+      await this.dropOwnRow(id, row)
+      this.broadcast()
+    })
   }
 
   /** Removes the row and what pointed at it; true when the account's models had to come back on. */
@@ -3241,8 +3449,12 @@ export default class NanomuseCloud extends Service {
     this.state = { ...this.state, account: signIn.account, models }
     await this.writeState()
     await this.profile.pull(signIn.apiKey, true).catch((error: unknown) => this.ctx.logger.warn('nanomuse: profile pull failed: %s', message(error)))
-    if (switched) this.docsSync.reset()
+    if (switched) {
+      this.docsSync.reset()
+      this.providerSync.reset()
+    }
     void this.docsSync.syncAll(signIn.apiKey).catch((error: unknown) => this.ctx.logger.warn('nanomuse: docs sync failed: %s', message(error)))
+    void this.providerSync.syncAll(signIn.apiKey).catch((error: unknown) => this.ctx.logger.warn('nanomuse: provider sync failed: %s', message(error)))
     if (this.sync) {
       await this.sync.accountChanged(signIn.account.id, false)
     } else {
@@ -3816,6 +4028,7 @@ export default class NanomuseCloud extends Service {
         await this.writeHands().catch((error: unknown) => this.ctx.logger.warn('nanomuse cloud: hands model not written: %s', message(error)))
         await this.profile.pull(token).catch((error: unknown) => this.ctx.logger.warn('nanomuse: profile pull failed: %s', message(error)))
         void this.docsSync.syncAll(token).catch((error: unknown) => this.ctx.logger.warn('nanomuse: docs sync failed: %s', message(error)))
+        void this.providerSync.syncAll(token).catch((error: unknown) => this.ctx.logger.warn('nanomuse: provider sync failed: %s', message(error)))
         if (!this.hub.connected) this.hub.start()
       } catch (error: unknown) {
         if (error instanceof RelayError && error.status === 401) {
@@ -4122,6 +4335,7 @@ export default class NanomuseCloud extends Service {
     await this.writeHands().catch(() => rm(join(this.dir(), 'hands.json'), { force: true }).catch(() => undefined))
     await this.profile.reset()
     this.docsSync.reset()
+    this.providerSync.reset()
     await this.finishAccountChange()
     this.broadcast()
   }
@@ -5147,6 +5361,16 @@ export default class NanomuseCloud extends Service {
       if (req.method === 'POST' && route === '/providers/remove') {
         const body = await json(req)
         return send(res, 200, await this.serialize(() => this.removeProvider(String(body.id ?? ''))))
+      }
+      if (req.method === 'GET' && route === '/providers/sync/state') {
+        return send(res, 200, await this.providerSync.refreshState())
+      }
+      if (req.method === 'POST' && route === '/providers/sync/state') {
+        const body = await json(req)
+        return send(res, 200, await this.providerSync.setEnabled(body.enabled !== false))
+      }
+      if (req.method === 'POST' && route === '/providers/sync/delete') {
+        return send(res, 200, await this.providerSync.deleteRemote())
       }
       if (req.method === 'POST' && route === '/chatgpt/login') return send(res, 200, { url: await this.chatGptLogin() })
       if (req.method === 'POST' && route === '/chatgpt/cancel') {

@@ -23,6 +23,8 @@ struct NanoMuseDataControlsView: View {
         Form {
             // C7: the conversations shared between the account's devices (NanoMuseSyncSettings.swift).
             NanoMuseSyncSection()
+            // Own-key API providers synced across devices (NanoMuseProviderSyncSettings.swift).
+            NanoMuseProviderSyncSection()
             if !NanoMuseCloud.isSignedIn {
                 Section {
                     Text(AppLocalized("Sign in to nanoMuse Cloud to use it."))

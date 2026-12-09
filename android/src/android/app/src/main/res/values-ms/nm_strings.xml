@@ -1504,4 +1504,16 @@
     <string name="nm_composer_enqueue">Tambah ke baris gilir</string>
     <string name="nm_voice_input_button_title">Butang input suara terbina dalam</string>
     <string name="nm_voice_input_button_sub">Dimatikan secara lalai; gunakan imlak papan kekunci untuk suara ke teks atau hidupkan untuk membuka panel suara terbina dalam</string>
+    <string name="nm_psync_title">Segerakkan penyedia API antara peranti saya</string>
+    <string name="nm_psync_caption">Titik akhir API, model dan kunci anda disulitkan dengan AES-256-GCM di nanoMuse Cloud supaya semua peranti yang dilog masuk berkongsinya. Alamat gelung balik tempatan dan log masuk OAuth kekal pada peranti ini.</string>
+    <string name="nm_psync_sign_in">Log masuk untuk menyegerak.</string>
+    <string name="nm_psync_kept">%1$d disegerakkan setakat ini.</string>
+    <string name="nm_psync_on_toast">Hidup. Penyedia API anda sedang disegerakkan.</string>
+    <string name="nm_psync_off_toast">Mati. Penyedia API yang disegerakkan telah dipadam dari nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">Mematikan ini akan memadam semua penyedia API yang disegerakkan dari nanoMuse Cloud serta-merta. Tetapan tempatan pada setiap peranti kekal.</string>
+    <string name="nm_psync_turn_off">Matikan</string>
+    <string name="nm_psync_delete">Padam penyedia API yang disegerakkan</string>
+    <string name="nm_psync_delete_sub">Memadam salinan tersulit dari nanoMuse Cloud. Setiap peranti mengekalkan tetapan sedia ada; penyegerakan kekal hidup.</string>
+    <string name="nm_psync_delete_confirm">Penyedia API yang disegerakkan dan kunci tersulit akan dipadam dari nanoMuse Cloud. Tetapan pada peranti anda kekal tidak berubah.</string>
+    <string name="nm_psync_deleted">Penyedia API yang disegerakkan telah dipadam.</string>
 </resources>

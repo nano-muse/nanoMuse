@@ -164,6 +164,7 @@ export class HubClient {
     devices: new Set<Listener>(),
     profile: new Set<(rev: number, device: string) => void>(),
     docs: new Set<(rev: number, names: string[], device: string) => void>(),
+    providers: new Set<(rev: number, ids: string[], device: string, enabled?: boolean) => void>(),
     sync: new Set<(cursor: number, device: string) => void>(),
     working: new Set<(frame: HubWorking) => void>(),
     unauthorized: new Set<Listener>(),
@@ -233,6 +234,12 @@ export class HubClient {
   onDocs(listener: (rev: number, names: string[], device: string) => void): () => void {
     this.listeners.docs.add(listener)
     return () => this.listeners.docs.delete(listener)
+  }
+
+  /** The account's synced own-key API providers changed on another device. */
+  onProviders(listener: (rev: number, ids: string[], device: string, enabled?: boolean) => void): () => void {
+    this.listeners.providers.add(listener)
+    return () => this.listeners.providers.delete(listener)
   }
 
   /** Another device pushed conversations (contract C7): pull from `cursor`. */
@@ -438,6 +445,12 @@ export class HubClient {
       case 'docs': {
         const names = Array.isArray(frame.names) ? frame.names.filter((n): n is string => typeof n === 'string') : []
         for (const listener of this.listeners.docs) listener(Number(frame.rev ?? 0), names, String(frame.device ?? ''))
+        return
+      }
+      case 'providers': {
+        const ids = Array.isArray(frame.ids) ? frame.ids.filter((id): id is string => typeof id === 'string') : []
+        const enabled = typeof frame.enabled === 'boolean' ? frame.enabled : undefined
+        for (const listener of this.listeners.providers) listener(Number(frame.rev ?? 0), ids, String(frame.device ?? ''), enabled)
         return
       }
       case 'sync':
