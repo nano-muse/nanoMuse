@@ -1510,4 +1510,6 @@
     <string name="nm_composer_collapse">Restrânge editorul</string>
     <string name="nm_composer_send">Trimite</string>
     <string name="nm_composer_enqueue">Adaugă în coadă</string>
+    <string name="nm_voice_input_button_title">Buton integrat de introducere vocală</string>
+    <string name="nm_voice_input_button_sub">Dezactivat implicit; folosește dictarea tastaturii pentru voce în text sau activează-l pentru a deschide panoul vocal integrat</string>
 </resources>

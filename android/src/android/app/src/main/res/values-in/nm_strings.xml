@@ -1502,4 +1502,6 @@
     <string name="nm_composer_collapse">Ciutkan editor</string>
     <string name="nm_composer_send">Kirim</string>
     <string name="nm_composer_enqueue">Tambahkan ke antrean</string>
+    <string name="nm_voice_input_button_title">Tombol input suara bawaan</string>
+    <string name="nm_voice_input_button_sub">Nonaktif secara default; gunakan dikte papan ketik untuk mengubah suara menjadi teks, atau aktifkan untuk menampilkan panel suara bawaan</string>
 </resources>

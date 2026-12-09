@@ -1506,4 +1506,6 @@
     <string name="nm_composer_collapse">Contraer editor</string>
     <string name="nm_composer_send">Enviar</string>
     <string name="nm_composer_enqueue">Añadir a la cola</string>
+    <string name="nm_voice_input_button_title">Botón de entrada de voz integrado</string>
+    <string name="nm_voice_input_button_sub">Desactivado por defecto; usa el dictado del teclado para convertir voz en texto o actívalo para abrir el panel de voz integrado</string>
 </resources>

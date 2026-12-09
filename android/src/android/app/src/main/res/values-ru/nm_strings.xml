@@ -1514,4 +1514,6 @@
     <string name="nm_composer_collapse">Свернуть редактор</string>
     <string name="nm_composer_send">Отправить</string>
     <string name="nm_composer_enqueue">Добавить в очередь</string>
+    <string name="nm_voice_input_button_title">Встроенная кнопка голосового ввода</string>
+    <string name="nm_voice_input_button_sub">По умолчанию выключена: используйте диктовку клавиатуры для ввода голосом или включите, чтобы открыть встроенную голосовую панель</string>
 </resources>

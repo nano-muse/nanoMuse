@@ -1507,4 +1507,6 @@
     <string name="nm_composer_collapse">Réduire l\'éditeur</string>
     <string name="nm_composer_send">Envoyer</string>
     <string name="nm_composer_enqueue">Ajouter à la file</string>
+    <string name="nm_voice_input_button_title">Bouton de saisie vocale intégré</string>
+    <string name="nm_voice_input_button_sub">Désactivé par défaut ; utilisez la dictée du clavier pour transcrire votre voix ou activez-le pour ouvrir le panneau vocal intégré</string>
 </resources>

@@ -1502,4 +1502,6 @@
     <string name="nm_composer_collapse">入力欄を縮小</string>
     <string name="nm_composer_send">送信</string>
     <string name="nm_composer_enqueue">キューに追加</string>
+    <string name="nm_voice_input_button_title">内蔵音声入力ボタン</string>
+    <string name="nm_voice_input_button_sub">初期設定ではオフです。キーボードの音声入力を使うか、オンにして入力欄から内蔵音声パネルを開けます</string>
 </resources>

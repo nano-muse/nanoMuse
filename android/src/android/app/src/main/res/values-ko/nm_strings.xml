@@ -1502,4 +1502,6 @@
     <string name="nm_composer_collapse">편집기 접기</string>
     <string name="nm_composer_send">보내기</string>
     <string name="nm_composer_enqueue">대기열에 추가</string>
+    <string name="nm_voice_input_button_title">내장 음성 입력 버튼</string>
+    <string name="nm_voice_input_button_sub">기본적으로 꺼져 있습니다. 키보드 음성 입력을 사용하거나 켜서 입력창에서 내장 음성 패널을 여세요</string>
 </resources>

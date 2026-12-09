@@ -1507,4 +1507,6 @@
     <string name="nm_composer_collapse">Recolher editor</string>
     <string name="nm_composer_send">Enviar</string>
     <string name="nm_composer_enqueue">Adicionar à fila</string>
+    <string name="nm_voice_input_button_title">Botão de entrada de voz integrado</string>
+    <string name="nm_voice_input_button_sub">Desativado por padrão; use o ditado do teclado para converter voz em texto ou ative para abrir o painel de voz integrado</string>
 </resources>

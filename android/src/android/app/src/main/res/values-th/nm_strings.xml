@@ -1502,4 +1502,6 @@
     <string name="nm_composer_collapse">ย่อกล่องข้อความ</string>
     <string name="nm_composer_send">ส่ง</string>
     <string name="nm_composer_enqueue">เพิ่มลงคิว</string>
+    <string name="nm_voice_input_button_title">ปุ่มป้อนข้อมูลด้วยเสียงในตัว</string>
+    <string name="nm_voice_input_button_sub">ปิดไว้เป็นค่าเริ่มต้น ใช้การป้อนด้วยเสียงของแป้นพิมพ์ หรือเปิดเพื่อให้แสดงแผงเสียงในตัวในช่องข้อความ</string>
 </resources>

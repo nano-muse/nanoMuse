@@ -1514,4 +1514,6 @@
     <string name="nm_composer_collapse">Zwiń edytor</string>
     <string name="nm_composer_send">Wyślij</string>
     <string name="nm_composer_enqueue">Dodaj do kolejki</string>
+    <string name="nm_voice_input_button_title">Wbudowany przycisk wprowadzania głosowego</string>
+    <string name="nm_voice_input_button_sub">Domyślnie wyłączony; używaj dyktowania z klawiatury lub włącz, aby otwierać wbudowany panel głosowy</string>
 </resources>

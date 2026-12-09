@@ -1506,4 +1506,6 @@
     <string name="nm_composer_collapse">Editor einklappen</string>
     <string name="nm_composer_send">Senden</string>
     <string name="nm_composer_enqueue">In die Warteschlange</string>
+    <string name="nm_voice_input_button_title">Eingebaute Spracheingabe-Taste</string>
+    <string name="nm_voice_input_button_sub">Standardmäßig aus; nutze das Tastatur-Diktat für Sprache-zu-Text oder schalte dies ein, um das eingebaute Sprachpanel zu öffnen</string>
 </resources>

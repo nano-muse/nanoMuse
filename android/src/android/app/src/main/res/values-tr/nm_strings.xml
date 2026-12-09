@@ -1506,4 +1506,6 @@
     <string name="nm_composer_collapse">Düzenleyiciyi daralt</string>
     <string name="nm_composer_send">Gönder</string>
     <string name="nm_composer_enqueue">Sıraya ekle</string>
+    <string name="nm_voice_input_button_title">Yerleşik sesli giriş düğmesi</string>
+    <string name="nm_voice_input_button_sub">Varsayılan olarak kapalıdır; sesle yazmak için klavye diktesini kullanın veya yerleşik ses panelini açmak için etkinleştirin</string>
 </resources>

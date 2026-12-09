@@ -1502,4 +1502,6 @@
     <string name="nm_composer_collapse">Runtuhkan editor</string>
     <string name="nm_composer_send">Hantar</string>
     <string name="nm_composer_enqueue">Tambah ke baris gilir</string>
+    <string name="nm_voice_input_button_title">Butang input suara terbina dalam</string>
+    <string name="nm_voice_input_button_sub">Dimatikan secara lalai; gunakan imlak papan kekunci untuk suara ke teks atau hidupkan untuk membuka panel suara terbina dalam</string>
 </resources>

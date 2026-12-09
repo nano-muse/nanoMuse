@@ -1506,4 +1506,6 @@
     <string name="nm_composer_collapse">Paliitin ang editor</string>
     <string name="nm_composer_send">Ipadala</string>
     <string name="nm_composer_enqueue">Idagdag sa pila</string>
+    <string name="nm_voice_input_button_title">Built-in na voice input button</string>
+    <string name="nm_voice_input_button_sub">Naka-off bilang default; gamitin ang dictation ng keyboard o i-on ito upang ipakita ang built-in na voice panel</string>
 </resources>
