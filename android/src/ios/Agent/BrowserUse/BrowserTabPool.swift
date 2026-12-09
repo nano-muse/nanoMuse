@@ -721,7 +721,8 @@ final class BrowserTabPool: ObservableObject {
 
     private func executeInner(
         action input: BrowserActionInput,
-        singleTab: Bool
+        singleTab: Bool,
+        localApproval: UUID? // nanoMuse:
     ) async throws -> BrowserActionResult {
         let poolStart = CFAbsoluteTimeGetCurrent()
         logger.info("[PoolTiming] enter action=\(input.action.rawValue) tab_id=\(input.tabId.map(String.init) ?? "nil") singleTab=\(singleTab)")
