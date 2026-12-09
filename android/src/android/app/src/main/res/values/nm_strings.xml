@@ -1212,6 +1212,9 @@
     <string name="nm_wait_busy">Waiting for the model, %1$d s so far</string>
     <string name="nm_wait_queued">%1$d ahead of you, %2$d s so far</string>
     <string name="nm_wait_next">You are next, %1$d s so far</string>
+    <string name="nm_wait_retrying">Model busy, retrying automatically (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model busy, retrying in %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_wait_relay_retrying">Model busy, retrying automatically (%1$d s)…</string>
     <!-- The lightest feedback (relay 0.31): two thumbs under a reply, one question after a Stop; codes travel, never the words -->
     <string name="nm_fb_up">Good reply</string>
     <string name="nm_fb_down">Not a good reply</string>

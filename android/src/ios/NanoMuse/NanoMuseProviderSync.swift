@@ -144,7 +144,7 @@ final class NanoMuseProviderSync: ObservableObject {
     func refreshState() async {
         guard NanoMuseCloud.isSignedIn else { return }
         lastError = nil
-        _ = await pullProviders(force: false, expectedAccount: who)
+        _ = await pullProviders(force: unsupported, expectedAccount: who)
     }
 
     func setEnabled(_ on: Bool) async {
@@ -154,6 +154,7 @@ final class NanoMuseProviderSync: ObservableObject {
         do {
             let reply = try await NanoMuseCloud.setProvidersSyncEnabled(on, device: NanoMuseHub.shared.deviceId)
             guard who == accountKey else { return }
+            unsupported = false
             let nextEnabled = (reply["enabled"] as? Bool) ?? on
             let nextCount = Self.intValue(reply["count"])
             let nextRev = Self.intValue(reply["rev"])
@@ -183,6 +184,7 @@ final class NanoMuseProviderSync: ObservableObject {
         do {
             let reply = try await NanoMuseCloud.wipeSyncedProviders(device: NanoMuseHub.shared.deviceId)
             guard who == accountKey else { return }
+            unsupported = false
             let nextEnabled = (reply["enabled"] as? Bool) ?? enabled
             let nextRev = Self.intValue(reply["rev"])
             let defaults = UserDefaults.standard
@@ -233,6 +235,7 @@ final class NanoMuseProviderSync: ObservableObject {
             return false
         }
         guard who == expectedAccount else { return false }
+        unsupported = false
         let remoteEnabled = (reply["enabled"] as? Bool) ?? true
         let remoteRev = Self.intValue(reply["rev"])
         let remoteCount = Self.intValue(reply["count"])

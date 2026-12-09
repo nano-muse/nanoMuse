@@ -454,8 +454,8 @@ class ChatViewModel(
         /// Max per-tool-call retained `accumulated` JSON snapshots from
         /// `ToolInputDelta`. Drained on preflight failure for diagnosis.
         private const val TOOL_INPUT_CHUNK_RING_MAX = 10
-        /** Auto-retry backoff schedule (seconds). Mirrors iOS retryDelays, scaled to task spec: 1s → 2s → 4s. */
-        private val AUTO_RETRY_DELAYS_SEC = intArrayOf(1, 2, 4)
+        /** Auto-retry backoff schedule (seconds): generous patience before surfacing a failure. */
+        val AUTO_RETRY_DELAYS_SEC = intArrayOf(2, 4, 8, 12, 16)
 
         /**
          * Factory for use with `viewModel(factory = ...)`. Binds the ChatViewModel
@@ -8639,15 +8639,18 @@ class ChatViewModel(
                     if (e is CancellationException && e.cause == null) throw e  // real job cancellation
                     val actual = unwrapFlowException(e)
                     val isRateLimit = actual is com.openminis.app.data.model.LLMError.RateLimited
+                    val isPermanentQuota = (actual as? com.openminis.app.data.model.LLMError.RateLimited)?.isPermanentQuota == true
                     val is5xx = actual is com.openminis.app.data.model.LLMError.ProviderError &&
                         actual.detail.contains(Regex("[5][0-9]{2}"))
-                    // Auto-retry on transient network/5xx/transient errors on the SAME provider
-                    // before considering a fallback (mirrors iOS streamWithAutoRetry).
-                    // Rate limits are provider-level signals that should trigger fallback immediately,
-                    // not retry on the same provider.
+                    val isTransientProviderMsg = actual is com.openminis.app.data.model.LLMError.ProviderError &&
+                        io.github.nanomuse.cloud.RelayRefusal.isTransientErrorText(actual.detail)
+                    // Auto-retry transient network / 5xx / busy / non-quota 429 errors on the SAME provider
+                    // before considering a fallback or interrupting the user's session.
                     val isTransient = actual is com.openminis.app.data.model.LLMError.NetworkError ||
                         actual is com.openminis.app.data.model.LLMError.TransientError ||
-                        is5xx
+                        (isRateLimit && !isPermanentQuota) ||
+                        is5xx ||
+                        isTransientProviderMsg
                     // nanoMuse: one server-overflow retry is allowed only after local work
                     // measurably shrinks the same request. No blind resend of identical history.
                     var recoveredContext = false
@@ -8658,15 +8661,20 @@ class ChatViewModel(
                         recoveredContext = measureRawTokens() < before
                     }
                     if ((isTransient || recoveredContext) && retryAttempt < AUTO_RETRY_DELAYS_SEC.size) {
-                        val delaySec = if (recoveredContext) 0 else AUTO_RETRY_DELAYS_SEC[retryAttempt]
+                        val hintedRetryAfter = when (actual) {
+                            is com.openminis.app.data.model.LLMError.TransientError -> actual.retryAfterS
+                            is com.openminis.app.data.model.LLMError.RateLimited -> actual.retryAfterS
+                            else -> null
+                        }
+                        val baseDelaySec = if (recoveredContext) 0 else AUTO_RETRY_DELAYS_SEC[retryAttempt]
+                        val delaySec = if (recoveredContext) 0 else maxOf(baseDelaySec, (hintedRetryAfter ?: 0).coerceAtMost(30))
                         retryAttempt += 1
                         val errDesc = actual.message ?: actual.javaClass.simpleName
                         Log.w(TAG, "🔁 Transient error on ${currentProvider.model.displayName}, retry $retryAttempt/${AUTO_RETRY_DELAYS_SEC.size} in ${delaySec}s: $errDesc")
                         withContext(Dispatchers.Main) {
                             _autoRetryAttempt.value = retryAttempt
-                            // Show the error inline on the streaming assistant message during countdown.
-                            // Keeps isStreaming=true so the UI doesn't tear down the streaming state.
-                            setTransientInlineError("$errDesc — retrying ($retryAttempt/${AUTO_RETRY_DELAYS_SEC.size})…")
+                            // Keep streaming UI calm via NmWaitLine instead of flashing a red error banner.
+                            clearInlineError()
                         }
                         try {
                             for (remaining in delaySec downTo 1) {
@@ -8736,7 +8744,7 @@ class ChatViewModel(
                     // makes the intent explicit and avoids a one-frame
                     // flash of the stale banner.
                     withContext(Dispatchers.Main) { clearInlineError() }
-                    val shouldFallback = isRateLimit || is5xx ||
+                    val shouldFallback = isRateLimit || is5xx || isTransient ||
                         fallbackStrategy == com.openminis.app.data.model.FallbackStrategy.always
                     val nextCandidate = if (shouldFallback) remainingFallbacks.removeFirstOrNull() else null
                     val next = nextCandidate?.provider

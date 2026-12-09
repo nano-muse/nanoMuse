@@ -4239,8 +4239,26 @@ export default class NanomuseCloud extends Service {
     const providers = (row?.value as { providers?: Record<string, unknown> } | undefined)?.providers ?? {}
     const ours = providers[PROVIDER_ID]
     if (!ours || typeof ours !== 'object') return
-    if ((ours as { baseURL?: unknown }).baseURL === base) return
-    await this.ctx.settings.update(LLM_ROW, { providers: { [PROVIDER_ID]: { ...(ours as Record<string, unknown>), baseURL: base } } })
+    const cur = ours as { baseURL?: unknown; retryPolicy?: unknown }
+    const hasCloudRetry =
+      Boolean(cur.retryPolicy) &&
+      typeof cur.retryPolicy === 'object' &&
+      Array.isArray((cur.retryPolicy as { retryableCodes?: unknown }).retryableCodes) &&
+      ((cur.retryPolicy as { retryableCodes: unknown[] }).retryableCodes).includes('nanomuse/busy')
+    if (cur.baseURL === base && hasCloudRetry) return
+    await this.ctx.settings.update(LLM_ROW, {
+      providers: {
+        [PROVIDER_ID]: {
+          ...(ours as Record<string, unknown>),
+          baseURL: base,
+          retryPolicy: {
+            ...CLOUD_RETRY_POLICY,
+            retryableCodes: [...CLOUD_RETRY_POLICY.retryableCodes],
+            backoff: { ...CLOUD_RETRY_POLICY.backoff },
+          },
+        },
+      },
+    })
   }
 
   /** Whether the row written earlier reaches the relay through today's door (or, without one, directly). */
@@ -5490,6 +5508,26 @@ export default class NanomuseCloud extends Service {
  * the record says which device a turn came from; the adapter sends a provider's headers as
  * they are, so the device is named here once rather than per request.
  */
+export const CLOUD_RETRY_POLICY = {
+  mode: 'normal',
+  maxRetries: 5,
+  retryableCodes: [
+    'EMPTY_RESPONSE',
+    'RATE_LIMIT',
+    'SERVER',
+    'TIMEOUT',
+    'TRANSPORT',
+    'nanomuse/busy',
+    'nanomuse/relay_down',
+    'nanomuse/unreachable',
+  ],
+  backoff: {
+    initialDelayMs: 1500,
+    maxDelayMs: 30_000,
+    jitterRatio: 0.15,
+  },
+} as const
+
 export function providerRowFor(openaiBase: string, models: RelayModel[], deviceId = ''): Record<string, unknown> {
   const chat = models.filter((m) => modelFor(m).includes('chat'))
   return {
@@ -5498,6 +5536,11 @@ export function providerRowFor(openaiBase: string, models: RelayModel[], deviceI
     baseURL: openaiBase,
     apiKeyEnv: TOKEN_REF,
     ...(deviceId ? { headers: { 'x-nanomuse-device': deviceId } } : {}),
+    retryPolicy: {
+      ...CLOUD_RETRY_POLICY,
+      retryableCodes: [...CLOUD_RETRY_POLICY.retryableCodes],
+      backoff: { ...CLOUD_RETRY_POLICY.backoff },
+    },
     ...IMAGE_BUDGET,
     models: chat.map((m) => ({
       id: m.id,

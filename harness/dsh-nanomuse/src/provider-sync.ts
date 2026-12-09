@@ -217,10 +217,9 @@ export class ProviderSync {
   /** Refresh status from the relay (and apply any delta since `sinceRev`) for Data Controls. */
   refreshState(tokenOverride?: string): Promise<ProviderSyncView> {
     return this.enqueue(async () => {
-      if (this.unsupported) return this.view()
       const tok = tokenOverride ?? (await this.token())
       if (!tok) return this.view()
-      await this.pullLocked(tok, false)
+      await this.pullLocked(tok, this.unsupported)
       return this.view()
     })
   }
@@ -232,6 +231,7 @@ export class ProviderSync {
       if (!tok) return this.view()
       try {
         const res = await this.relay.setProvidersSyncEnabled(tok, enabled, this.deviceId())
+        this.unsupported = false
         this.state.enabled = res.enabled
         this.state.count = res.count
         if (res.rev > this.state.sinceRev) this.state.sinceRev = res.rev
@@ -267,6 +267,7 @@ export class ProviderSync {
       if (!tok) return this.view()
       try {
         const res = await this.relay.wipeProvidersSync(tok, this.deviceId())
+        this.unsupported = false
         this.state.enabled = res.enabled
         this.state.count = 0
         if (res.rev > this.state.sinceRev) this.state.sinceRev = res.rev
@@ -377,6 +378,8 @@ export class ProviderSync {
       }
       throw error
     }
+    const wasUnsupported = this.unsupported
+    this.unsupported = false
     const prevEnabled = this.state.enabled
     const prevCount = this.state.count
     this.state.enabled = res.enabled
@@ -385,13 +388,13 @@ export class ProviderSync {
     if (!res.enabled) {
       this.state.revs = {}
       this.state.hashes = {}
-      if (prevEnabled !== res.enabled || prevCount !== res.count) this.onChange()
+      if (wasUnsupported || prevEnabled !== res.enabled || prevCount !== res.count) this.onChange()
       return true
     }
 
     const localRows = await this.local.listSyncable()
     const localBySyncId = new Map<string, LocalProviderEntry>(localRows.map((e) => [e.syncId, e]))
-    let changed = prevEnabled !== res.enabled || prevCount !== res.count
+    let changed = wasUnsupported || prevEnabled !== res.enabled || prevCount !== res.count
 
     for (const remote of res.providers) {
       const knownRev = this.state.revs[remote.id] ?? 0

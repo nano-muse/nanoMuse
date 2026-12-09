@@ -634,7 +634,10 @@ final class GeminiProvider: LLMProvider {
             throw LLMError.invalidAPIKey(detail: "Gemini HTTP \(http.statusCode): \(String(body.prefix(200)))")
         }
         if http.statusCode == 429 {
-            throw LLMError.rateLimited
+            if NanoMuseRelayRefusal.isPermanentQuota(body) {
+                throw LLMError.rateLimited
+            }
+            throw LLMError.transientError(message: "Gemini API error 429: \(body.prefix(200))")
         }
         let transientStatusCodes: Set<Int> = [500, 502, 503, 504, 529]
         if transientStatusCodes.contains(http.statusCode) {
@@ -652,7 +655,11 @@ final class GeminiProvider: LLMProvider {
         }
 
         if http.statusCode == 429 {
-            throw LLMError.rateLimited
+            let bodyStr = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            if NanoMuseRelayRefusal.isPermanentQuota(bodyStr) {
+                throw LLMError.rateLimited
+            }
+            throw LLMError.transientError(message: "Gemini API error 429: \(bodyStr.prefix(200))")
         }
 
         guard (200..<300).contains(http.statusCode) else {

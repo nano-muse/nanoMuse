@@ -507,7 +507,7 @@ async def test_chat_bursts_are_queued_and_transient_refusals_are_retried(stack):
     assert all(r.status_code == 200 for r in rs)
     assert up.state.chat_active_max == 2
     health = (await client.get("/v1/admin/health", headers={"X-Admin-Token": "admin"})).json()
-    assert health["chat_upstream"] == {"active": 0, "waiting": 0, "limit": 2, "retries": 2}
+    assert health["chat_upstream"] == {"active": 0, "waiting": 0, "limit": 2, "retries": 3}
 
 
 async def test_stream_retries_only_before_output_starts(stack):
@@ -546,8 +546,11 @@ async def test_stream_refused_upstream_is_not_charged(stack):
         body = (await r.aread()).decode()
     lines = [ln for ln in body.split("\n") if ln.startswith("data:")]
     assert lines[-1] == "data: [DONE]"
-    err = json.loads(lines[0][5:])["error"]
+    payloads = [json.loads(ln[5:]) for ln in lines[:-1]]
+    assert any(p.get("nanomuse", {}).get("phase") == "retrying" for p in payloads)
+    err = next(p["error"] for p in payloads if "error" in p)
     assert err["code"] == "upstream_500" and err["upstream"] == "upstream exploded"
+    assert err["retryable"] is True and err["status"] == 500
     me = (await client.get("/v1/me", headers=headers)).json()
     assert me["tokens"]["used"] == 0  # nothing was generated, nothing is owed
     assert not [row for row in me["recent"] if row["kind"] == "chat"]

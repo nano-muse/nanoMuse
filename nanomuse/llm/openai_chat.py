@@ -14,9 +14,8 @@ import openai
 from openai import NOT_GIVEN, AsyncOpenAI
 from tenacity import (
     AsyncRetrying,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
-    wait_exponential,
 )
 
 from nanomuse.config import LLMSettings
@@ -31,6 +30,7 @@ from nanomuse.llm.base import (
     says_no_tools,
     split_think,
 )
+from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.session import cache_key, client_headers, new_fallback, session_id
 from nanomuse.llm.vision import content_parts, has_images, model_takes_images, without_images
 from nanomuse.logger import logger
@@ -166,9 +166,9 @@ class OpenAIChatLLM(BaseLLM):
         on_reasoning_delta: DeltaCallback | None = None,
     ) -> LLMResponse:
         async for attempt in AsyncRetrying(
-            retry=retry_if_exception_type(_RETRYABLE),
+            retry=retry_if_exception(is_retryable_llm_error),
             stop=stop_after_attempt(max(1, self.settings.max_retries + 1)),
-            wait=wait_exponential(multiplier=2, min=2, max=60),
+            wait=wait_with_retry_after(min_s=2.0, max_s=30.0, multiplier=2.0),
             reraise=True,
         ):
             with attempt:
@@ -290,6 +290,8 @@ class OpenAIChatLLM(BaseLLM):
         ]
         content = "".join(content_parts).strip() or None
         reasoning = "".join(reasoning_parts).strip() or think.reasoning
+        if content is None and not tool_calls and reasoning is None and finish_reason is None:
+            raise EmptyCompletion("the endpoint ended the stream with no content")
         return LLMResponse(
             content=content,
             tool_calls=tool_calls,

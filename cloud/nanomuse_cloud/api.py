@@ -483,7 +483,17 @@ def content_check_refusal(raw: bytes | str) -> bool:
     return any(mark in text for mark in CONTENT_CHECK_MARKS)
 
 
-def relay_error_body(status: int, raw: bytes) -> dict:
+def _parse_retry_after(header_value: str | None) -> int | None:
+    if not header_value:
+        return None
+    raw = header_value.strip()
+    if raw.isdigit():
+        secs = int(raw)
+        return max(1, min(secs, 30)) if secs > 0 else None
+    return None
+
+
+def relay_error_body(status: int, raw: bytes, *, retry_after: int | None = None) -> dict:
     """What the app is told when the provider says no. A 400 is about the request and
     the provider's own words are the useful ones — except a content check, which gets a
     plain sentence; everything else is the relay's problem (its key, its quota, the
@@ -513,6 +523,11 @@ def relay_error_body(status: int, raw: bytes) -> dict:
     else:
         message, code = "The model provider is having trouble; try again in a moment", f"upstream_{status}"
     err: dict = {"message": message, "type": "upstream", "code": code}
+    if status == 429 or status >= 500:
+        err["status"] = status
+        err["retryable"] = True
+        ra = retry_after if (retry_after is not None and retry_after > 0) else (5 if status == 429 else 3)
+        err["retry_after"] = max(1, min(int(ra), 30))
     if upstream and (status != 400 or code == "content_rejected"):
         err["upstream"] = upstream
     return {"error": err}
@@ -1454,9 +1469,15 @@ def create_app(
     def chat_retryable(status: int) -> bool:
         return status == 429 or status >= 500
 
-    async def chat_retry_pause(attempt: int, status: int) -> None:
-        log.warning("chat upstream HTTP %s; retry %s/%s", status, attempt + 1, chat_retry_limit)
-        await asyncio.sleep(max(0.0, settings.chat_retry_base_s) * (2**attempt))
+    async def chat_retry_pause(attempt: int, status: int | str, retry_after: int | None = None) -> None:
+        base = max(0.0, settings.chat_retry_base_s)
+        delay = base * (2**attempt)
+        if retry_after is not None and retry_after > 0:
+            delay = min(float(retry_after), 15.0) if base > 0 else 0.0
+        else:
+            delay = min(delay, 15.0)
+        log.warning("chat upstream %s; retry %s/%s (wait %.1fs)", status, attempt + 1, chat_retry_limit, delay)
+        await asyncio.sleep(delay)
 
     # 0.28: what each chat request looked like and how it went (analytics.py) — timings,
     # the way it ended, its shape; never its words. The live page reads the meter, the
@@ -1561,10 +1582,17 @@ def create_app(
             meter.slot(call)
             attempt = 0
             while True:
-                r = await chat_http.post(url, headers=headers, content=payload)
+                try:
+                    r = await chat_http.post(url, headers=headers, content=payload)
+                except httpx.HTTPError as exc:
+                    if attempt >= chat_retry_limit:
+                        raise
+                    await chat_retry_pause(attempt, type(exc).__name__)
+                    attempt += 1
+                    continue
                 if not chat_retryable(r.status_code) or attempt >= chat_retry_limit:
                     return r, attempt
-                await chat_retry_pause(attempt, r.status_code)
+                await chat_retry_pause(attempt, r.status_code, _parse_retry_after(r.headers.get("retry-after")))
                 attempt += 1
 
     @app.post("/v1/chat/completions")
@@ -1750,7 +1778,8 @@ def create_app(
                     # the turn's own: the app drops "ahead of you" and waits for the model
                     yield status_chunk(spec.id, "working", started)
                 while True:
-                    retry_status = 0
+                    retry_status: int | str = 0
+                    retry_after_hint: int | None = None
                     # the provider's first bytes, with a comment line (which every SSE parser
                     # skips) every KEEPALIVE_TICK seconds until they come: a busy endpoint takes
                     # a minute and more over a 12k-token prompt, longer than idle lines live
@@ -1766,10 +1795,20 @@ def create_app(
                     except BaseException:
                         opening.cancel()
                         raise
-                    r = opening.result()
+                    try:
+                        r = opening.result()
+                    except httpx.HTTPError as exc:
+                        if attempt < chat_retry_limit:
+                            yield status_chunk(spec.id, "retrying", started)
+                            await chat_retry_pause(attempt, type(exc).__name__)
+                            attempt += 1
+                            call.retries = attempt
+                            continue
+                        raise
                     try:
                         if r.status_code >= 400:
                             raw = await r.aread()
+                            retry_after_hint = _parse_retry_after(r.headers.get("retry-after"))
                             if chat_retryable(r.status_code) and attempt < chat_retry_limit:
                                 retry_status = r.status_code
                             else:
@@ -1777,7 +1816,7 @@ def create_app(
                                 cloud.note(caller.account_id, event_kind, upstream_detail("chat", r.status_code, spec.id, raw))
                                 status = "content_rejected" if event_kind == "content.rejected" else "upstream_error"
                                 detail = str(r.status_code)
-                                err = relay_error_body(r.status_code, raw)
+                                err = relay_error_body(r.status_code, raw, retry_after=retry_after_hint)
                                 # The 200 has left; count the embedded stream error here.
                                 cloud.db.daily_add("error", str(err["error"]["code"]))
                                 yield f"data: {dumps(err)}\n\n".encode()
@@ -1832,15 +1871,20 @@ def create_app(
                                 elif line.startswith((":", "event:", "id:", "retry:")):
                                     yield (line + "\n").encode()
                             if not has_output:
-                                raise CloudError(502, "upstream", "The model provider returned an empty reply")
-                            if not done_marker and not assembler.finish_reason:
+                                if attempt < chat_retry_limit and not generated_parts and not called:
+                                    retry_status = "empty_stream"
+                                else:
+                                    raise CloudError(502, "upstream", "The model provider returned an empty reply")
+                            elif not done_marker and not assembler.finish_reason:
                                 raise CloudError(502, "upstream", "The model provider stopped before finishing its reply")
-                            status = "ok"
-                            yield b"data: [DONE]\n\n"
-                            return
+                            else:
+                                status = "ok"
+                                yield b"data: [DONE]\n\n"
+                                return
                     finally:
                         await r.aclose()
-                    await chat_retry_pause(attempt, retry_status)
+                    yield status_chunk(spec.id, "retrying", started)
+                    await chat_retry_pause(attempt, retry_status, retry_after_hint)
                     attempt += 1
                     call.retries = attempt
             except (httpx.HTTPError, CloudError) as e:
@@ -1851,7 +1895,7 @@ def create_app(
                     status, detail, message = _broken_status(e), type(e).__name__, "The model provider stopped answering"
                 cloud.note(caller.account_id, "upstream.error", f"chat stream broke {spec.id}: {detail}")
                 cloud.db.daily_add("error", "upstream")
-                err = {"error": {"message": message, "type": "nanomuse_cloud", "code": "upstream"}}
+                err = {"error": {"message": message, "type": "nanomuse_cloud", "code": "upstream", "status": 502, "retryable": True, "retry_after": 3}}
                 yield f"data: {dumps(err)}\n\n".encode()
                 yield b"data: [DONE]\n\n"
             finally:
@@ -3080,9 +3124,14 @@ def create_app(
         # 400s about the request itself, which are the caller's to see.
         status = 400 if r.status_code == 400 else 502
         log.warning("upstream HTTP %s: %s", r.status_code, r.text[:300])
-        body = relay_error_body(r.status_code, r.content)
+        retry_after = _parse_retry_after(r.headers.get("retry-after"))
+        body = relay_error_body(r.status_code, r.content, retry_after=retry_after)
         if request is not None:
             request.state.error_code = str(body["error"]["code"])
-        return JSONResponse(status_code=status, content=body)
+        hdrs = {}
+        ra = body["error"].get("retry_after")
+        if isinstance(ra, int) and ra > 0 and (r.status_code == 429 or r.status_code >= 500):
+            hdrs["Retry-After"] = str(ra)
+        return JSONResponse(status_code=status, content=body, headers=hdrs)
 
     return app

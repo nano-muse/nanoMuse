@@ -564,8 +564,8 @@ class Settings:
     # Zero disables either guard for an operator whose upstream already queues for itself.
     chat_concurrency: int = field(default_factory=lambda: _int("CHAT_CONCURRENCY", 12))
     chat_model_concurrency: dict[str, int] = field(init=False, default_factory=dict)
-    chat_retries: int = field(default_factory=lambda: _int("CHAT_RETRIES", 2))
-    chat_retry_base_s: float = field(default_factory=lambda: float(_env("CHAT_RETRY_BASE_S", "0.5")))
+    chat_retries: int = field(default_factory=lambda: _int("CHAT_RETRIES", 3))
+    chat_retry_base_s: float = field(default_factory=lambda: float(_env("CHAT_RETRY_BASE_S", "1.0")))
     # 0.28: how long the per-request telemetry rows (`calls`: timings, how a request ended,
     # its shape — never its words) are kept for the console's live page and drill-downs.
     calls_keep_days: int = field(default_factory=lambda: _int("CALLS_KEEP_DAYS", 90))

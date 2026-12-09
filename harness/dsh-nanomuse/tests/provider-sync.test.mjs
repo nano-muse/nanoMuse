@@ -316,5 +316,26 @@ describe('ProviderSync', () => {
     assert.equal(pulls, 1)
     sync2.onHubFrame(8, [], 'phone-1', false)
     assert.equal(sync2.view().enabled, false)
+
+    // refreshState re-probes after an earlier 404 so upgrading the relay clears unsupported
+    let upgraded = false
+    const upgradingSync = new ProviderSync(
+      {
+        ...relay,
+        async providers() {
+          if (!upgraded) throw new RelayError(404, 'not_found', 'Not Found')
+          return { enabled: true, rev: 1, count: 0, providers: [] }
+        },
+      },
+      local,
+      () => 'mac-1',
+      async () => 'nm_tok',
+    )
+    await upgradingSync.syncAll()
+    assert.equal(upgradingSync.view().unsupported, true)
+    upgraded = true
+    const refreshed = await upgradingSync.refreshState()
+    assert.equal(refreshed.unsupported, false)
+    assert.equal(refreshed.enabled, true)
   })
 })

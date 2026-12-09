@@ -54,7 +54,11 @@ def _upstream_data(r: httpx.Response, *, task_query: bool = False) -> dict:
     except ValueError:
         data = None
     if r.status_code == 429:
-        raise CloudError(429, "provider_busy", "The media provider is busy; try again later")
+        retry_after = 15
+        raw_ra = r.headers.get("retry-after", "").strip()
+        if raw_ra.isdigit():
+            retry_after = max(2, min(int(raw_ra), 60))
+        raise CloudError(429, "provider_busy", "The media provider is busy; try again later", {"retry_after": retry_after})
     if r.status_code in (400, 403, 422):
         info = data.get("error", data) if isinstance(data, dict) else {}
         code = info.get("code") if isinstance(info, dict) else None

@@ -578,6 +578,8 @@ fun ChatScreen(
     val messages by viewModel.uiMessages.collectAsState()
     val hasOlderMessages by viewModel.hasOlderMessages.collectAsState()
     val isStreaming by viewModel.isStreaming.collectAsState()
+    val autoRetryAttempt by viewModel.autoRetryAttempt.collectAsState()
+    val autoRetryCountdown by viewModel.autoRetryCountdown.collectAsState()
     // nanoMuse: the screen stays on while the agent drives the browser or another app's screen.
     io.github.nanomuse.status.KeepAwake.Effect(isStreaming)
     val canResume by viewModel.canResume.collectAsState()
@@ -4470,7 +4472,12 @@ fun ChatScreen(
                             // nanoMuse: under the dots, how long this step has waited and how many are ahead at the relay
                             is FlatChatItem.AssistantTyping -> Column {
                                 TypingIndicator()
-                                io.github.nanomuse.ui.chat.NmWaitLine(onCancel = { viewModel.cancelStream() })
+                                io.github.nanomuse.ui.chat.NmWaitLine(
+                                    onCancel = { viewModel.cancelStream() },
+                                    retryAttempt = autoRetryAttempt,
+                                    retryMax = ChatViewModel.AUTO_RETRY_DELAYS_SEC.size,
+                                    retryCountdown = autoRetryCountdown,
+                                )
                             }
                             // nanoMuse: a provider that could not be reached (or refused the
                             // region, or whose sign-in ran out) is a card, not the socket's text

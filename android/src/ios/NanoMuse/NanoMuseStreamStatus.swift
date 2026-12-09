@@ -32,6 +32,11 @@ final class NanoMuseStreamStatus: ObservableObject {
         func queued(now: Date, since: Date) -> Bool {
             phase == "queued" && at >= since && now.timeIntervalSince(at) <= NanoMuseStreamStatus.staleSeconds
         }
+
+        /// True for a relay "retrying" status that came after `since` and is not yet stale at `now`.
+        func retrying(now: Date, since: Date) -> Bool {
+            phase == "retrying" && at >= since && now.timeIntervalSince(at) <= NanoMuseStreamStatus.staleSeconds
+        }
     }
 
     /// The last status any stream received, for the line under the dots.
@@ -60,6 +65,9 @@ final class NanoMuseStreamStatus: ObservableObject {
 /// and is ignored. `onCancel` is the chat's stop.
 struct NanoMuseWaitLine: View {
     let onCancel: (() -> Void)?
+    var retryAttempt: Int = 0
+    var retryMax: Int = 0
+    var retryCountdown: Int = 0
 
     /// The typing dots have bounced this long before the line under them says anything.
     private static let quietSeconds = 10
@@ -90,6 +98,15 @@ struct NanoMuseWaitLine: View {
 
     private var line: String? {
         let waited = max(0, Int(now.timeIntervalSince(shownAt)))
+        if retryAttempt > 0, retryMax > 0 {
+            if retryCountdown > 0 {
+                return String(format: AppLocalized("Model busy, retrying in %d s (%d/%d)…"), retryCountdown, retryAttempt, retryMax)
+            }
+            return String(format: AppLocalized("Model busy, retrying automatically (%d/%d)…"), retryAttempt, retryMax)
+        }
+        if let latest = status.latest, latest.retrying(now: now, since: shownAt) {
+            return String(format: AppLocalized("Model busy, retrying automatically (%d s)…"), waited)
+        }
         if let queued = status.latest, queued.queued(now: now, since: shownAt) {
             if queued.ahead > 0 { return AppLocalized("\(queued.ahead) ahead of you, \(waited) s so far") }
             return AppLocalized("You are next, \(waited) s so far")

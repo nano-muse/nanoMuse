@@ -26,6 +26,10 @@ object NmStreamStatus {
         /** True for a "queued" that came after [since] and is not yet stale at [now]. */
         fun queuedFor(now: Long, since: Long): Boolean =
             phase == "queued" && at >= since && now - at <= STALE_MS
+
+        /** True for a relay "retrying" status that came after [since] and is not yet stale. */
+        fun retryingFor(now: Long, since: Long): Boolean =
+            phase == "retrying" && at >= since && now - at <= STALE_MS
     }
 
     /** A queued status the relay has not refreshed for this long says nothing any more. */

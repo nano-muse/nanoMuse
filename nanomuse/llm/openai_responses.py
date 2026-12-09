@@ -15,9 +15,8 @@ import openai
 from openai import AsyncOpenAI
 from tenacity import (
     AsyncRetrying,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
-    wait_exponential,
 )
 
 from nanomuse.config import LLMSettings
@@ -32,7 +31,8 @@ from nanomuse.llm.base import (
     says_no_tools,
     split_think,
 )
-from nanomuse.llm.openai_chat import PartialStreamError
+from nanomuse.llm.openai_chat import EmptyCompletion, PartialStreamError
+from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.session import cache_key, client_headers, new_fallback, session_id
 from nanomuse.llm.vision import content_parts, has_images, model_takes_images, without_images
 from nanomuse.logger import logger
@@ -279,9 +279,9 @@ class OpenAIResponsesLLM(BaseLLM):
         on_reasoning_delta: DeltaCallback | None = None,
     ) -> LLMResponse:
         async for attempt in AsyncRetrying(
-            retry=retry_if_exception_type(_RETRYABLE),
+            retry=retry_if_exception(is_retryable_llm_error),
             stop=stop_after_attempt(max(1, self.settings.max_retries + 1)),
-            wait=wait_exponential(multiplier=2, min=2, max=60),
+            wait=wait_with_retry_after(min_s=2.0, max_s=30.0, multiplier=2.0),
             reraise=True,
         ):
             with attempt:
@@ -394,7 +394,10 @@ class OpenAIResponsesLLM(BaseLLM):
                 parsed.content = "".join(streamed).strip() or None
             parsed.reasoning = parsed.reasoning or think.reasoning
             return parsed
-        return LLMResponse(content="".join(streamed).strip() or None, reasoning=think.reasoning)
+        content = "".join(streamed).strip() or None
+        if content is None and think.reasoning is None:
+            raise EmptyCompletion("the responses stream ended without a final response")
+        return LLMResponse(content=content, reasoning=think.reasoning)
 
 
 __all__ = ["OpenAIResponsesLLM"]

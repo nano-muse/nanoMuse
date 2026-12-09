@@ -243,12 +243,12 @@ final class OpenAIAgentProvider: AgentProvider {
                         guard let data = payload.data(using: .utf8),
                               let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
 
-                        // Check for error in SSE stream (OpenRouter / proxy providers)
+                        // Check for error in SSE stream (OpenRouter / nanoMuse Cloud / proxy providers)
                         if let error = event["error"] as? [String: Any] {
                             let message = error["message"] as? String ?? "Unknown streaming error"
-                            let code = error["code"] as? Int
-                            logger.error("SSE stream error: \(message)")
-                            throw LLMError.providerError(message: "[\(code ?? -1)] \(message)")
+                            let statusInt = (error["status"] as? Int) ?? (error["code"] as? Int) ?? 0
+                            logger.error("SSE stream error (status=\(statusInt)): \(message)")
+                            throw self.provider.mapHTTPError(statusCode: statusInt, body: payload)
                         }
                         if let status = event["nanomuse"] as? [String: Any] { NanoMuseStreamStatus.note(status) } // nanoMuse: the relay's "queued, N ahead" before the model speaks (docs/cloud.md)
 

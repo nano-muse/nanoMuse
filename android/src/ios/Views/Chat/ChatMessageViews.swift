@@ -542,9 +542,14 @@ struct ChatMessageRow: View {
 
             // Typing indicator — "request out, nothing back yet", evaluated per
             // ROUND. See `ChatMessage.shouldShowTypingIndicator`.
-            if isActiveMessage && message.shouldShowTypingIndicator {
+            if isActiveMessage && (message.shouldShowTypingIndicator || autoRetryAttempt > 0) {
                 TypingIndicator()
-                NanoMuseWaitLine(onCancel: onStop) // nanoMuse: under the dots, how long this step has waited and how many are ahead at the relay
+                NanoMuseWaitLine(
+                    onCancel: onStop,
+                    retryAttempt: autoRetryAttempt,
+                    retryMax: AIChatViewModel.retryDelays.count,
+                    retryCountdown: autoRetryCountdown
+                ) // nanoMuse: under the dots, how long this step has waited and how many are ahead at the relay
             }
 
             // Inline error + retry

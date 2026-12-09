@@ -20,10 +20,13 @@ from typing import Any
 
 import httpx
 from loguru import logger
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt
 
 from nanomuse import __version__
 from nanomuse.config import DEFAULT_DATA_DIR, LLMSettings
 from nanomuse.llm.base import BaseLLM, DeltaCallback, begin_call, end_call
+from nanomuse.llm.openai_chat import PartialStreamError
+from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.chatgpt import (
     DEFAULT_MODEL,
     ORIGINATOR,
@@ -683,23 +686,60 @@ class CodexLLM(BaseLLM):
         # a turn on the person's own sign-in: counted in its turn and, when the runtime is
         # signed in to nanoMuse Cloud, sent up to the account's record afterwards
         call = begin_call(None)
-        state = StreamState(model=self.model)
         try:
-            async for event in self.client.events(codex_body):
-                for chunk in state.feed(event):
-                    delta = chunk["choices"][0]["delta"]
-                    if on_delta and delta.get("content"):
-                        on_delta(str(delta["content"]))
-                    if on_reasoning_delta and delta.get("reasoning_content"):
-                        on_reasoning_delta(str(delta["reasoning_content"]))
-                if state.done:
+            async for attempt in AsyncRetrying(
+                retry=retry_if_exception(is_retryable_llm_error),
+                stop=stop_after_attempt(max(1, self.settings.max_retries + 1)),
+                wait=wait_with_retry_after(min_s=2.0, max_s=30.0, multiplier=2.0),
+                reraise=True,
+            ):
+                with attempt:
+                    if attempt.retry_state.attempt_number > 1:
+                        logger.warning(
+                            "ChatGPT LLM retry {}/{}",
+                            attempt.retry_state.attempt_number - 1,
+                            self.settings.max_retries,
+                        )
+                    state = StreamState(model=self.model)
+                    shown_output = False
+                    try:
+                        async for event in self.client.events(codex_body):
+                            for chunk in state.feed(event):
+                                delta = chunk["choices"][0]["delta"]
+                                if on_delta and delta.get("content"):
+                                    shown_output = True
+                                    on_delta(str(delta["content"]))
+                                if on_reasoning_delta and delta.get("reasoning_content"):
+                                    shown_output = True
+                                    on_reasoning_delta(str(delta["reasoning_content"]))
+                            if state.done:
+                                break
+                    except Exception as exc:
+                        if shown_output:
+                            raise PartialStreamError(
+                                "the model stream failed after visible text was shown; it was not retried"
+                            ) from exc
+                        raise
+                    if state.error:
+                        err_msg = str(state.error.get("message") or "request failed")
+                        err_code = str(state.error.get("code") or "upstream")
+                        err_status = 429 if "rate" in err_code.lower() or "busy" in err_code.lower() else 502
+                        exc_obj = UpstreamError(err_status, err_msg, code=err_code)
+                        if shown_output:
+                            raise PartialStreamError(
+                                "the model stream failed after visible text was shown; it was not retried"
+                            ) from exc_obj
+                        raise exc_obj
                     break
+        except PartialStreamError as exc:
+            cause = exc.__cause__
+            if isinstance(cause, (UpstreamError, ChatGPTError)):
+                raise RuntimeError(f"ChatGPT: {cause.message}") from exc
+            raise
         except UpstreamError as exc:
             raise RuntimeError(f"ChatGPT: {exc.message}") from exc
         except ChatGPTError as exc:
             raise RuntimeError(f"ChatGPT: {exc.message}") from exc
-        if state.error:
-            raise RuntimeError(f"ChatGPT: {state.error['message']}")
         response = LLMResponse(
             content="".join(state.content).strip() or None,
             tool_calls=[

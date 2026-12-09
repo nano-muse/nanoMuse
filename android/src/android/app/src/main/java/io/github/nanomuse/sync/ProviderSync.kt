@@ -175,7 +175,7 @@ object ProviderSync {
         val ctx = context.applicationContext
         app = ctx
         if (!NanoMuseCloud.isSignedIn(ctx)) return@withContext
-        pullBlocking(ctx, force = false)
+        pullBlocking(ctx, force = _unsupported.value)
     }
 
     suspend fun setEnabled(context: Context, on: Boolean) = withContext(Dispatchers.IO) {
@@ -190,6 +190,7 @@ object ProviderSync {
             }
             throw e
         }
+        _unsupported.value = false
         val nextEnabled = res.optBoolean("enabled", on)
         val nextCount = res.optInt("count", 0)
         val nextRev = res.optInt("rev", 0)
@@ -219,6 +220,7 @@ object ProviderSync {
             }
             throw e
         }
+        _unsupported.value = false
         val nextEnabled = res.optBoolean("enabled", _enabled.value)
         val nextRev = res.optInt("rev", 0)
         val p = prefs(ctx)
@@ -273,6 +275,7 @@ object ProviderSync {
             }
             throw e
         }
+        _unsupported.value = false
         val remoteEnabled = reply.optBoolean("enabled", true)
         val remoteRev = reply.optInt("rev", 0)
         val remoteCount = reply.optInt("count", 0)

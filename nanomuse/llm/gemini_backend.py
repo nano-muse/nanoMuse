@@ -14,9 +14,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from loguru import logger
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt
 
 from nanomuse.config import LLMSettings
 from nanomuse.llm.base import BaseLLM, DeltaCallback
+from nanomuse.llm.openai_chat import PartialStreamError
+from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.gemini_oauth import (
     CLI_USER_AGENT,
     CLOUD_CODE_BASE,
@@ -329,12 +333,47 @@ class GeminiOAuthLLM(BaseLLM):
         on_reasoning_delta: DeltaCallback | None = None,
         max_tokens: int | None = None,
     ) -> LLMResponse:
-        return await self.client.complete(
-            self.model,
-            messages,
-            tools=tools if tool_choice != "none" else None,
-            max_tokens=max_tokens or self.settings.max_tokens,
-            temperature=self.settings.temperature,
-            on_delta=on_delta,
-            on_reasoning_delta=on_reasoning_delta,
-        )
+        async for attempt in AsyncRetrying(
+            retry=retry_if_exception(is_retryable_llm_error),
+            stop=stop_after_attempt(max(1, self.settings.max_retries + 1)),
+            wait=wait_with_retry_after(min_s=2.0, max_s=30.0, multiplier=2.0),
+            reraise=True,
+        ):
+            with attempt:
+                if attempt.retry_state.attempt_number > 1:
+                    logger.warning(
+                        "Gemini OAuth LLM retry {}/{}",
+                        attempt.retry_state.attempt_number - 1,
+                        self.settings.max_retries,
+                    )
+                shown_output = False
+
+                def _delta(piece: str) -> None:
+                    nonlocal shown_output
+                    shown_output = True
+                    if on_delta is not None:
+                        on_delta(piece)
+
+                def _reasoning(piece: str) -> None:
+                    nonlocal shown_output
+                    shown_output = True
+                    if on_reasoning_delta is not None:
+                        on_reasoning_delta(piece)
+
+                try:
+                    return await self.client.complete(
+                        self.model,
+                        messages,
+                        tools=tools if tool_choice != "none" else None,
+                        max_tokens=max_tokens or self.settings.max_tokens,
+                        temperature=self.settings.temperature,
+                        on_delta=_delta if on_delta is not None else None,
+                        on_reasoning_delta=_reasoning if on_reasoning_delta is not None else None,
+                    )
+                except Exception as exc:
+                    if shown_output:
+                        raise PartialStreamError(
+                            "the model stream failed after visible text was shown; it was not retried"
+                        ) from exc
+                    raise
+        raise RuntimeError("unreachable")  # pragma: no cover

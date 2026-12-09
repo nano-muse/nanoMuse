@@ -95,9 +95,68 @@ enum NanoMuseRelayRefusal {
     static let relayCodes: Set<String> = [
         "allowance_exhausted", "out_of_tokens", "daily_cap", "too_large", "content_rejected", "bad_key",
         "account_deleted", "account_disabled", "not_invited", "signup_closed", "rate_limited",
-        "too_many_in_flight", "provider_busy", "locked", "model_not_offered", "service_paused", "sync_paused",
-        "hub_paused", "upstream",
+        "too_many_in_flight", "provider_busy", "upstream_busy", "overloaded", "overloaded_error",
+        "locked", "model_not_offered", "service_paused", "sync_paused", "hub_paused",
+        "upstream", "server_error", "service_unavailable",
     ]
+
+    /// Refusal codes that must never be retried because waiting will not resolve them.
+    static let permanentQuotaCodes: Set<String> = [
+        "allowance_exhausted", "out_of_tokens", "daily_cap", "insufficient_quota",
+        "billing_hard_limit_reached", "locked", "account_disabled", "account_deleted",
+        "bad_key", "content_rejected", "service_paused", "model_not_offered",
+    ]
+
+    /// Error codes that explicitly signify transient upstream saturation or failure.
+    static let transientCodes: Set<String> = [
+        "upstream_busy", "provider_busy", "rate_limited", "too_many_in_flight",
+        "rate_limit_exceeded", "rate_limit", "overloaded", "overloaded_error",
+        "api_error", "server_error", "service_unavailable", "internal_error", "upstream",
+    ]
+
+    private static let permanentQuotaMarks = [
+        "allowance_exhausted", "allowance_paused", "daily_cap", "out_of_tokens",
+        "insufficient_quota", "billing_hard_limit", "exceeded your current quota",
+        "quota exceeded", "content_rejected",
+    ]
+
+    private static let transientTextMarks = [
+        "provider is busy", "upstream_busy", "provider_busy", "try again in a moment",
+        "try again later", "too many requests", "rate limit", "rate_limit",
+        "overloaded", "temporarily unavailable", "service unavailable",
+        "bad gateway", "gateway timeout", "internal server error",
+    ]
+
+    static func isPermanentQuota(_ body: String?) -> Bool {
+        if let err = errorObject(body) {
+            if let paused = err["paused"] as? Bool, paused { return true }
+            if let paused = (err["paused"] as? NSNumber)?.boolValue, paused { return true }
+            if let code = (err["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               permanentQuotaCodes.contains(code) {
+                return true
+            }
+        }
+        guard let lower = body?.lowercased() else { return false }
+        return permanentQuotaMarks.contains { lower.contains($0) }
+    }
+
+    static func isTransientError(status: Int, body: String?) -> Bool {
+        if isPermanentQuota(body) || contentCheck(body) { return false }
+        if [429, 500, 502, 503, 504, 529].contains(status) { return true }
+        if let err = errorObject(body) {
+            if let retryable = err["retryable"] as? Bool, retryable { return true }
+            if let code = (err["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               transientCodes.contains(code) || code.hasPrefix("upstream_5") {
+                return true
+            }
+            if let type = (err["type"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               type == "upstream" || type == "overloaded_error" || type == "rate_limit_error" || type == "api_error" {
+                return true
+            }
+        }
+        guard let lower = body?.lowercased() else { return false }
+        return transientTextMarks.contains { lower.contains($0) }
+    }
 
     /// How a provider's content check says no, in its own body or in the relay's sentence: the relay's
     /// code, the relay's own words, and Bailian's `DataInspectionFailed` / `data_inspection_failed` with
@@ -131,9 +190,12 @@ enum NanoMuseRelayRefusal {
         if status == 413 || code == "too_large" { return .tooLarge }
         if status == 401 { return .signedOut }
         if status == 403 { return .disabled }
-        if status == 429 { return .busy }
+        if status == 429 || code == "upstream_busy" || code == "provider_busy" ||
+            code == "rate_limited" || code == "too_many_in_flight" ||
+            code == "overloaded" || code == "overloaded_error" { return .busy }
         if status == 404 && code == "model_not_offered" { return .model }
-        if status >= 500 { return .relayDown }
+        if status >= 500 || code == "upstream" || code.hasPrefix("upstream_5") ||
+            code == "server_error" || code == "service_unavailable" { return .relayDown }
         return .other
     }
 
@@ -158,7 +220,8 @@ enum NanoMuseRelayRefusal {
     static func parse(status: Int, body: String?, fromRelay: Bool = false) -> Refusal? {
         let err = errorObject(body)
         let code = (err?["code"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        let relays = (err?["type"] as? String) == relayType || (code.map { relayCodes.contains($0) } ?? false)
+        let errType = (err?["type"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let relays = errType == relayType || errType == "upstream" || (code.map { relayCodes.contains($0) } ?? false)
         let isContentCheck = status == 400 && contentCheck(body)
         if !relays && !isContentCheck && !(fromRelay && (status == 413 || status >= 500 || status == 401)) { return nil }
         let paused = (err?["paused"] as? Bool) ?? ((err?["paused"] as? NSNumber)?.boolValue ?? false)
@@ -246,6 +309,13 @@ final class NanoMuseRelaySignal: @unchecked Sendable {
         last = (refusal, facts, Date())
         lock.unlock()
         return true
+    }
+
+    /// Inspect the last refusal without consuming it (e.g., to read `retryAfterS` before auto-retry).
+    func peek(maxAge: TimeInterval = 30) -> NanoMuseRelayRefusal.Refusal? {
+        lock.lock(); defer { lock.unlock() }
+        guard let n = last, Date().timeIntervalSince(n.at) <= maxAge else { return nil }
+        return n.refusal
     }
 
     /// The refusal behind the error the chat is about to show, if there is a fresh one; consumed.

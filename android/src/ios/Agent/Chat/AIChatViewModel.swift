@@ -5508,27 +5508,86 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     }
                     msgIdx = resynced
                     do {
-                        let retryStream = try await streamWithAutoRetry(
-                            provider: provider,
-                            messages: applyRequestImageBudget(effectiveAgentHistory()),
-                            systemPrompt: userSystemPrompt,
-                            tools: tools,
-                            maxTokens: dynamicMaxTokens(provider: provider, model: activeModel, lastContextTokens: turnUsage.latestContextTokens),
-                            chatMessage: messages[msgIdx]
-                        )
-                        let retryResult = try await processStreamEvents(
-                            stream: retryStream,
-                            msgIdx: msgIdx,
-                            provider: provider
-                        )
-                        // If the retried stream is also empty, the provider is persistently
-                        // failing (e.g. Anthropic overloaded).  Trigger group fallback.
-                        if isEmptyResponse(retryResult) {
-                            logger.error("🔁STREAM autoRetry also returned empty — triggering group fallback")
-                            throw LLMError.providerError(message: "Server is overloaded")
+                        // Retry BOTH stream open AND SSE event processing (covers HTTP 200 inline
+                        // SSE `upstream_busy` / `provider_busy` frames and mid-stream drops).
+                        var recoveredResult: StreamResult?
+                        var retryProvider = provider
+                        var lastRetryError: Error = streamError
+                        for retryIndex in 0..<Self.retryDelays.count {
+                            let baseDelay = Self.retryDelays[retryIndex]
+                            let hinted = NanoMuseRelaySignal.shared.peek()?.retryAfterS ?? 0
+                            let delaySec = max(baseDelay, min(hinted, 30))
+                            await MainActor.run {
+                                self.autoRetryAttempt = retryIndex + 1
+                                if msgIdx < messages.count {
+                                    messages[msgIdx].error = nil
+                                }
+                            }
+                            for remaining in stride(from: delaySec, through: 1, by: -1) {
+                                await MainActor.run { self.autoRetryCountdown = remaining }
+                                try await Task.sleep(nanoseconds: 1_000_000_000)
+                                try Task.checkCancellation()
+                            }
+                            await MainActor.run { self.autoRetryCountdown = 0 }
+                            guard let resyncedLoop = messages.firstIndex(where: { $0.id == runMsgId }) else {
+                                throw lastRetryError
+                            }
+                            msgIdx = resyncedLoop
+                            if let entry = resolveCurrentEntry() {
+                                let freshProvider = await makeAgentProvider(for: entry)
+                                if freshProvider.model.id != retryProvider.model.id {
+                                    retryProvider = freshProvider
+                                }
+                            }
+                            var thinkLvl = sessionId.flatMap { ProviderConfigStore.shared.inferenceConfig(for: $0)?.thinkingLevel } ?? .off
+                            if let entry = resolveCurrentEntry() {
+                                thinkLvl = min(thinkLvl, entry.effectiveMaxThinkingLevel)
+                            }
+                            do {
+                                let retryStream = try await retryProvider.streamAgentMessage(
+                                    messages: applyRequestImageBudget(effectiveAgentHistory()),
+                                    systemPrompt: userSystemPrompt,
+                                    tools: tools,
+                                    maxTokens: dynamicMaxTokens(provider: retryProvider, model: activeModel, lastContextTokens: turnUsage.latestContextTokens),
+                                    thinkingLevel: thinkLvl
+                                )
+                                let retryResult = try await processStreamEvents(
+                                    stream: retryStream,
+                                    msgIdx: msgIdx,
+                                    provider: retryProvider
+                                )
+                                if isEmptyResponse(retryResult) {
+                                    throw LLMError.transientError(message: "Server returned an empty response (overloaded or upstream error)")
+                                }
+                                recoveredResult = retryResult
+                                break
+                            } catch let attemptError as LLMError where attemptError.isRetryable {
+                                lastRetryError = attemptError
+                                logger.error("🔁STREAM mid-stream retry \(retryIndex + 1)/\(Self.retryDelays.count) failed: \(attemptError.localizedDescription)")
+                                if let resyncedErr = messages.firstIndex(where: { $0.id == runMsgId }) {
+                                    msgIdx = resyncedErr
+                                    await MainActor.run {
+                                        guard msgIdx < messages.count else { return }
+                                        Self.clearUncommittedStreamTail(messages[msgIdx], committedBlockCount: committedBlockCount)
+                                        messages[msgIdx].streamInterruptCount += 1
+                                    }
+                                }
+                                continue
+                            }
                         }
-                        streamResult = retryResult
+                        await MainActor.run {
+                            self.autoRetryAttempt = 0
+                            self.autoRetryCountdown = 0
+                        }
+                        guard let finalRetryResult = recoveredResult else {
+                            throw lastRetryError
+                        }
+                        streamResult = finalRetryResult
                     } catch let retryError as LLMError where retryError.isFallbackable || retryError.isRetryable {
+                        await MainActor.run {
+                            self.autoRetryAttempt = 0
+                            self.autoRetryCountdown = 0
+                        }
                         // Auto-retry exhausted or still empty — attempt group fallback.
                         logger.error("🔀STREAM retries exhausted, attempting group fallback: \(retryError.localizedDescription)")
                         if let eid = activeEntryId, let entry = ProviderConfigStore.shared.entry(for: eid) {

@@ -613,7 +613,8 @@ final class OpenAIProvider: LLMProvider {
                             // provider's refusal in a data: line, as OpenRouter does) ends the turn with that
                             // error and its card, not with an empty reply; the status is unknown here (0)
                             if let inline = event["error"] as? [String: Any], !inline.isEmpty {
-                                throw self.mapHTTPError(statusCode: 0, body: payload)
+                                let statusInt = (inline["status"] as? Int) ?? (inline["code"] as? Int) ?? 0
+                                throw self.mapHTTPError(statusCode: statusInt, body: payload)
                             }
                             if let status = event["nanomuse"] as? [String: Any] { NanoMuseStreamStatus.note(status) } // nanoMuse: the relay's "queued, N ahead" before the model speaks (docs/cloud.md)
                             if let choices = event["choices"] as? [[String: Any]],
@@ -2084,22 +2085,37 @@ final class OpenAIProvider: LLMProvider {
         // 403, a 401 and a 429 whose bodies the mapping below drops; keep them for the chat's card.
         NanoMuseReachSignal.shared.noteHTTPError(status: statusCode, body: body, host: isOAuth ? "chatgpt.com" : (NanoMuseProxy.hostOf(customBaseURL ?? "") ?? "api.openai.com"), oauth: isOAuth, retryAfter: retryAfter)
         if statusCode == 401 || statusCode == 403 { return .invalidAPIKey(detail: "HTTP \(statusCode): \(String(body.prefix(200)))") }
-        if statusCode == 429 { return .rateLimited }
 
-        // Transient server errors: retry same model, do not trigger group fallback.
+        let extractedMessage: String = {
+            if let data = body.data(using: .utf8),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = json["error"] as? [String: Any],
+               let message = error["message"] as? String, !message.isEmpty {
+                return statusCode > 0 ? "[\(statusCode)] \(message)" : message
+            }
+            return statusCode > 0 ? "HTTP \(statusCode): \(body.prefix(500))" : String(body.prefix(500))
+        }()
+
+        if statusCode == 429 {
+            if NanoMuseRelayRefusal.isPermanentQuota(body) {
+                return .rateLimited
+            }
+            return .transientError(message: extractedMessage)
+        }
+
+        if NanoMuseRelayRefusal.contentCheck(body) {
+            return .providerError(message: extractedMessage)
+        }
+
+        // Transient server or inline SSE busy errors: retry same model before giving up.
         let transientStatusCodes: Set<Int> = [500, 502, 503, 504, 529]
-        if transientStatusCodes.contains(statusCode) {
-            return .transientError(message: "HTTP \(statusCode): \(body.prefix(200))")
+        if transientStatusCodes.contains(statusCode) || NanoMuseRelayRefusal.isTransientError(status: statusCode, body: body) {
+            if statusCode == 503 && (body.contains("no_available_providers") || body.contains("model_not_found")) {
+                return .providerError(message: extractedMessage)
+            }
+            return .transientError(message: extractedMessage)
         }
 
-        // Try to extract error message from JSON body
-        if let data = body.data(using: .utf8),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let error = json["error"] as? [String: Any],
-           let message = error["message"] as? String {
-            return .providerError(message: "[\(statusCode)] \(message)")
-        }
-
-        return .providerError(message: "HTTP \(statusCode): \(body.prefix(500))")
+        return .providerError(message: extractedMessage)
     }
 }

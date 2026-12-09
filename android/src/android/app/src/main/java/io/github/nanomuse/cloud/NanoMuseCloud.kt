@@ -921,7 +921,7 @@ object NanoMuseCloud {
             // relay 0.22: the operator paused the free allowance — not used up, the same card, another lead
             "allowance_exhausted" -> if (e.paused) context.getString(R.string.nm_cloud_err_allowance_paused) else allowanceSentence(context)
             "rate_limited", "too_many_in_flight" -> context.getString(R.string.nm_cloud_err_rate_limited)
-            "provider_busy" -> e.retryAfterS?.takeIf { it > 0 }
+            "provider_busy", "upstream_busy", "overloaded", "overloaded_error" -> e.retryAfterS?.takeIf { it > 0 }
                 ?.let { context.getString(R.string.nm_cloud_err_provider_busy_wait, io.github.nanomuse.ui.chat.duration(context, it)) }
                 ?: context.getString(R.string.nm_cloud_err_provider_busy)
             "too_large" -> context.getString(R.string.nm_cloud_err_too_large)

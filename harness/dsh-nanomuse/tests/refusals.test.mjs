@@ -259,3 +259,14 @@ test('an invalid output budget is distinct from a full conversation and transpor
   assert.equal(providerFailureKind('INVALID_REQUEST', 'The maximum context length is 128000 tokens; messages and max_tokens exceed it.'), 'too_large')
   assert.equal(providerFailureKind('PI_AI_ERROR', 'Unsupported max_tokens parameter'), 'other')
 })
+
+test('inline SSE upstream_busy without HTTP status is classified as retryable busy with bounded retry_after', () => {
+  const inline = JSON.stringify({ error: { message: 'The model provider is busy; try again in a moment', type: 'upstream', code: 'upstream_busy', retry_after: 120 } })
+  const parsed = parseRelayFailure(inline, 'PI_AI_ERROR')
+  assert.equal(parsed?.kind, 'busy')
+  assert.equal(parsed?.code, 'upstream_busy')
+  assert.equal(parsed?.retryAfterMs, 30_000)
+  const out = relayFailure({ message: 'The model provider is busy; try again in a moment', code: 'PI_AI_ERROR' })
+  assert.equal(out?.failure.code, 'nanomuse/busy')
+  assert.equal(providerFailureKind('PI_AI_ERROR', 'The model provider is busy; try again in a moment'), 'busy')
+})

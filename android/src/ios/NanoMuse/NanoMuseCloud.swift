@@ -536,7 +536,7 @@ enum NanoMuseCloud {
             return AppLocalized("The model provider's content check declined this request. Try different words, or start a new chat if it keeps happening: the words it objects to can be earlier in the conversation.")
         case "too_many_in_flight":
             return AppLocalized("Too many requests at once. Try again shortly.")
-        case "provider_busy":
+        case "provider_busy", "upstream_busy", "overloaded", "overloaded_error":
             if let s = cloud.retryAfterS, s > 0 {
                 return String(format: AppLocalized("The model provider is busy right now. Try again in %@."), NanoMuseProviderReach.duration(s))
             }

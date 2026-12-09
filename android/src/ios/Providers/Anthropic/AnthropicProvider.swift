@@ -495,12 +495,18 @@ final class AnthropicProvider: LLMProvider {
             return .invalidAPIKey(detail: detail)
         }
         if description.contains("429") || description.lowercased().contains("rate") {
-            return .rateLimited
+            let detailedMessage = Self.extractMessageFromBody(capturedBody)
+                ?? Self.extractAPIErrorMessage(from: description)
+            if NanoMuseRelayRefusal.isPermanentQuota(capturedBody ?? description) {
+                return .rateLimited
+            }
+            return .transientError(message: detailedMessage)
         }
 
-        // Transient server errors (5xx): retry same model, do not trigger group fallback.
+        // Transient server errors (5xx) or inline overloaded_error: retry same model.
         let transientCodes = ["500", "502", "503", "504", "529"]
-        if transientCodes.contains(where: { description.contains($0) }) {
+        if transientCodes.contains(where: { description.contains($0) }) ||
+            NanoMuseRelayRefusal.isTransientError(status: 0, body: capturedBody ?? description) {
             let detailedMessage = Self.extractMessageFromBody(capturedBody)
                 ?? Self.extractAPIErrorMessage(from: description)
             return .transientError(message: detailedMessage)
