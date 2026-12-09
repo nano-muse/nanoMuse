@@ -90,7 +90,11 @@ time without a routine approval card. Screen input needs a verified application
 window. Protected steps, such as writing outside the workspace, sending private
 data to an unapproved destination or changing a saved skill, still need explicit
 permission and stop with a reason in the chat. Device and background tasks use
-their own authorization. Questions for missing information still appear in the chat.
+their own authorization. Essential user cooperation, such as handing over the
+browser or screen for account sign-in, 2FA, or CAPTCHA, and questions for
+missing required information still reach you in a local chat; if you already
+provided non-payment login credentials upfront in that chat, the agent can use
+them directly without interrupting.
 
 If you enabled Unattended in an earlier build, select it again to enable
 first-use actions. Switching modes closes pending approval cards.

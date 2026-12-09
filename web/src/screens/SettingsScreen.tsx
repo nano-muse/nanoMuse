@@ -73,7 +73,7 @@ const MODES: Array<{ id: "ask" | "strict" | "unattended_local"; title: string; t
   {
     id: "unattended_local",
     title: "Unattended",
-    text: "Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Protected steps stop and explain why.",
+    text: "Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Essential hand-overs such as browser sign-in and missing details still ask you. Protected steps stop and explain why.",
     icon: <ShieldAlert size={18} />,
   },
 ];

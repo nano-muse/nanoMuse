@@ -91,13 +91,23 @@ object BrowserGuard {
         """.trimIndent()
     }
 
-    fun judgeType(t: Target): Verdict {
+    fun judgeType(
+        t: Target,
+        textToType: String? = null,
+        allowUserProvidedLogin: Boolean = false,
+    ): Verdict {
         if (!t.found) return Verdict.Proceed
         val looksSecret = t.type == "password" ||
             t.autocomplete in setOf("one-time-code", "current-password", "new-password", "cc-csc") ||
             listOf(t.name, t.id, t.placeholder, t.aria, t.label).any { secretField.containsMatchIn(it) } ||
             (t.inputMode == "numeric" && t.maxLength in 4..8 && listOf(t.placeholder, t.aria, t.label).any { Regex("code|码", RegexOption.IGNORE_CASE).containsMatchIn(it) })
         if (!looksSecret) return Verdict.Proceed
+        val looksPaymentSecret = t.autocomplete in setOf("cc-csc", "cc-number", "cc-exp") ||
+            listOf(t.name, t.id, t.placeholder, t.aria, t.label).any { TapWords.looksPaymentSecret(it) }
+        if (allowUserProvidedLogin && !looksPaymentSecret && !textToType.isNullOrBlank()) {
+            AppLogger.info(TAG, "allowing user-provided login credential in local unattended turn on ${t.host}")
+            return Verdict.Proceed
+        }
         AppLogger.info(TAG, "refused typing into a secret field on ${t.host}")
         return Verdict.Refuse(
             "$HANDOFF_PREFIX Refused: that field looks like a password or verification code, and the agent never types " +

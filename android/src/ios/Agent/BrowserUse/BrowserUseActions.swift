@@ -25,6 +25,8 @@ enum BrowserAction: String, CaseIterable {
     case setCookies = "set_cookies"
     case scrollAndCollect = "scroll_and_collect"
     case waitForDomStable = "wait_for_dom_stable"
+    // nanoMuse: hand the browser to the user for sign-in, verification, payment, or CAPTCHA
+    case handOver = "hand_over"
 }
 
 // MARK: - Browser Action Input
@@ -62,6 +64,8 @@ struct BrowserActionInput {
     /// keys: name, value (required), and optional domain, path, secure,
     /// http_only, expires (Unix seconds).
     var cookies: [[String: Any]]? = nil
+    /// For `hand_over`: what the user should do on the page (nanoMuse).
+    var reason: String? = nil
 
     enum ScrollDirection: String {
         case up, down
@@ -106,7 +110,8 @@ struct BrowserActionInput {
             viewportHeight: dict["viewport_height"] as? Int,
             viewportReset: dict["reset"] as? Bool,
             fullPage: dict["full_page"] as? Bool,
-            cookies: Self.parseCookies(dict["cookies"])
+            cookies: Self.parseCookies(dict["cookies"]),
+            reason: dict["reason"] as? String // nanoMuse:
         )
     }
 

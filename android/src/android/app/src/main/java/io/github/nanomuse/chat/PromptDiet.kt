@@ -39,8 +39,8 @@ object PromptDiet {
             "When a page needs the person themselves — a login, a password, a verification code, a " +
             "payment, a CAPTCHA — call hand_over with a short 'reason' in their language (e.g. '登录携程', " +
             "'Sign in to GitHub'): the page opens for them in this app, with their session, and the call " +
-            "returns when they are done; then continue on the page as it is. Never type credentials and " +
-            "never end your turn by telling them to log in themselves."
+            "returns when they are done; then continue on the page as it is. Never type credentials unless " +
+            "the user already provided non-payment login info in this chat, and never end your turn by telling them to log in themselves."
 
     /** Shorter descriptions for the parameters whose upstream text runs to a paragraph. */
     private val BROWSER_PARAMS = mapOf(

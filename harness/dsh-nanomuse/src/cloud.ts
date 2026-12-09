@@ -1317,8 +1317,8 @@ export default class NanomuseCloud extends Service {
           const sessionId = context.agent?.session.id
           const lines = this.noNewApprovals()
             ? [this.allowsUnattendedFirstUse(String(sessionId ?? ''))
-              ? 'Unattended mode runs eligible first-use actions in this chat without approval cards. For screen input, select the intended application with computer_target and inspect it before acting. Report steps the protection rules block. Do not retry a blocked action through another tool.'
-              : 'Unattended mode runs steps that already have permission and skips approval requests. Report any skipped work. Do not retry a blocked action through another tool.']
+              ? 'Unattended mode skips routine approval cards for eligible first-use actions in this local chat, so handle routine decisions yourself without interrupting. Do not be rigid when the user is genuinely required: still use hand_over when a screen or browser needs account sign-in, 2FA, or CAPTCHA, and use ask_user_question for missing required information they have not given you. If the user already provided non-payment account credentials or choices upfront in this chat, proceed directly without interrupting (never save credentials, and keep payment and protected-action boundaries intact). For screen input, select the intended application with computer_target and inspect it before acting. Report steps the protection rules block. Do not retry a blocked action through another tool.'
+              : 'Unattended mode runs steps that already have permission and skips routine approval requests. In a local chat you may still use hand_over or ask_user_question when required user input or sign-in is missing. Report any skipped work. Do not retry a blocked action through another tool.']
             : []
           if (sessionId) {
             const feedback = this.currentApprovalRefusals().filter((entry) => entry.sessionId === sessionId).slice(-8)
@@ -1356,21 +1356,7 @@ export default class NanomuseCloud extends Service {
         const sessionId = exec.agent?.session.id ?? ''
         // The agent hands the screen to the person (C1): a hold until they say Done, then a fresh look.
         if (exec.name === 'mcp__nanomuse__computer_act' && handOverOf(exec.arguments)) {
-          if (this.noNewApprovals()) return unattendedRefusal(UNATTENDED_APPROVAL)
-          const reason = handOverOf(exec.arguments) ?? ''
-          this.began(exec.callId, exec.name, exec.arguments, sessionId)
-          this.acted({ kind: 'hold', label: reason, text: reason, x: -1, y: -1, x2: -1, y2: -1, dy: 0, at: Date.now() }, sessionId, exec.callId)
-          const startedAt = Date.now()
-          try {
-            const hold = this.holdDesk.begin(sessionId, 'computer', 'agent', reason)
-            const how = await this.holdDesk.wait(sessionId)
-            if (how !== 'done') this.holdDesk.done(hold.id)
-            this.noteHandsStep(sessionId, 'hand_over', how === 'done' ? 'handed_over' : 'stopped', Date.now() - startedAt)
-            const text = how === 'done' ? 'The person finished and handed the screen back.' : how === 'timeout' ? 'Nobody came back within ten minutes; the screen is yours again.' : 'The hand-over was cancelled.'
-            return { isError: false, value: text, content: [{ type: 'text', text }] } as Awaited<ReturnType<typeof next>>
-          } finally {
-            this.ended(exec.callId)
-          }
+          return await this.handleScreenHandOver(sessionId, exec, handOverOf(exec.arguments) ?? '') as Awaited<ReturnType<typeof next>>
         }
         // While the person has the screen, the hands wait rather than fail.
         if (this.holdDesk.on(sessionId)) await this.holdDesk.wait(sessionId)
@@ -4469,6 +4455,26 @@ export default class NanomuseCloud extends Service {
     this.stage = { ...this.stage, action, sessionId: sessionId || this.stage.sessionId }
     this.trajectory.acted(sessionId, callId, action)
     this.broadcast()
+  }
+
+  /** Hand the screen over to the user; allowed in local unattended chats, refused in unattended background/remote runs. */
+  private async handleScreenHandOver(sessionId: string, exec: ToolDispatchExecution, reason: string): Promise<ToolExecutionResult> {
+    if (this.noNewApprovals() && !this.provenance.directUserTurn(sessionId)) {
+      return unattendedRefusal('This background or remote run cannot hand over the screen while unattended. Report what the user needs to sign in to or complete on the screen.')
+    }
+    this.began(exec.callId, exec.name, exec.arguments, sessionId)
+    this.acted({ kind: 'hold', label: reason, text: reason, x: -1, y: -1, x2: -1, y2: -1, dy: 0, at: Date.now() }, sessionId, exec.callId)
+    const startedAt = Date.now()
+    try {
+      const hold = this.holdDesk.begin(sessionId, 'computer', 'agent', reason)
+      const how = await this.holdDesk.wait(sessionId)
+      if (how !== 'done') this.holdDesk.done(hold.id)
+      this.noteHandsStep(sessionId, 'hand_over', how === 'done' ? 'handed_over' : 'stopped', Date.now() - startedAt)
+      const text = how === 'done' ? 'The person finished and handed the screen back.' : how === 'timeout' ? 'Nobody came back within ten minutes; the screen is yours again.' : 'The hand-over was cancelled.'
+      return { isError: false, value: text, content: [{ type: 'text', text }] }
+    } finally {
+      this.ended(exec.callId)
+    }
   }
 
   /** Pass the local no-prompt mode to a runtime that can check the input's destination. */

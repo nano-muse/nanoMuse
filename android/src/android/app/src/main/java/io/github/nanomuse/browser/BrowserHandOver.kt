@@ -55,10 +55,16 @@ object BrowserHandOver {
 
 /** The `hand_over` action of `browser_use`, run by the chat instead of the tab pool. */
 internal suspend fun ChatViewModel.nmBrowserHandOver(input: BrowserActionInput, argsJson: String): ToolExecutionResult {
-    if (io.github.nanomuse.guard.SafetyLevels.unattended) {
-        return ToolExecutionResult(io.github.nanomuse.guard.SafetyLevels.NEEDS_PERMISSION, false)
-    }
     val reason = runCatching { JSONObject(argsJson).optString("reason", "") }.getOrDefault("").ifBlank { input.text.orEmpty() }.trim()
+    val what = reason.ifBlank { "what the page asked of them" }
+    val localTurn = kotlin.coroutines.coroutineContext[io.github.nanomuse.guard.LocalApprovalScope]?.enabled == true
+    if (io.github.nanomuse.guard.SafetyLevels.unattended && !localTurn) {
+        return ToolExecutionResult(
+            "This background or remote run needs the user to complete a manual step in the browser ($what). " +
+                "Stop here and tell the user what to sign in to or finish when they return.",
+            false,
+        )
+    }
     val selected = browserTabPool.selectedTabId.value
     val url = input.url?.takeIf { it.isNotBlank() }
         ?: browserTabPool.tabs.value.firstOrNull { it.id == selected }?.manager?.currentURL?.value.orEmpty()
@@ -67,11 +73,10 @@ internal suspend fun ChatViewModel.nmBrowserHandOver(input: BrowserActionInput, 
         openBrowserSheetForUrl(url)
     }
     val done = BrowserHandOver.wait(reason, url)
-    val what = reason.ifBlank { "what the page asked of them" }
     return if (done) {
         ToolExecutionResult(
             "The person finished the hand-over ($what) and gave the browser back. Continue from the page " +
-                "as it is now — take a screenshot or read it first; do not ask for or type any credentials.",
+                "as it is now — take a screenshot or read it first; do not ask for credentials.",
             true,
         )
     } else {

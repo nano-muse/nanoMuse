@@ -26,9 +26,11 @@ ordinary screen input in a verified application window. The harness, system
 and remote device permission rules still apply. With the standard Linux and
 Windows screen backends, it can open an app and inspect the screen. Input stops
 when the runtime cannot verify the window. If you enabled Unattended in an
-earlier build, enable first-use actions under Safety level. The agent can still
-ask for missing information. You can leave a reason when you decline a chat
-approval.
+earlier build, enable first-use actions under Safety level. Essential hand-overs
+in a local chat (such as screen or browser sign-in) and questions for missing
+information still reach you; if you already provided non-payment login credentials
+upfront in that chat, the agent can proceed without interrupting. You can leave a
+reason when you decline a chat approval.
 
 | | |
 | --- | --- |

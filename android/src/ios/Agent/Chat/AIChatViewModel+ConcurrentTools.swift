@@ -547,10 +547,14 @@ extension AIChatViewModel {
         case "browser_use":
             var browserResult: BrowserActionResult
             if let input = BrowserActionInput.parse(from: argsJson) {
-                do {
-                    browserResult = try await browserTabPool.execute(action: input)
-                } catch {
-                    browserResult = .error(error.localizedDescription)
+                if input.action == .handOver { // nanoMuse: hand the browser to the user for login or verification
+                    browserResult = await nmBrowserHandOver(input: input)
+                } else {
+                    do {
+                        browserResult = try await browserTabPool.execute(action: input)
+                    } catch {
+                        browserResult = .error(error.localizedDescription)
+                    }
                 }
             } else {
                 browserResult = .error("Invalid browser_use input. Required: 'action' parameter.")

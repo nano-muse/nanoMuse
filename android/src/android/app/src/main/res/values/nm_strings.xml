@@ -1460,7 +1460,7 @@
     <string name="nm_safety_unattended">Unattended</string>
     <string name="nm_safety_cautious_detail">Confirm sensitive steps and software installs.</string>
     <string name="nm_safety_balanced_detail">Use the usual approval rules and saved permissions.</string>
-    <string name="nm_safety_unattended_detail">Run local actions without confirmation, including the first time. System permissions and protected actions still require separate approval.</string>
+    <string name="nm_safety_unattended_detail">Run local actions without routine confirmation, including the first time. Essential hand-overs such as browser sign-in and missing details still ask you. System permissions and protected actions still require separate approval.</string>
     <string name="nm_safety_unattended_upgrade">Your previous Unattended setting is still in effect. Select Unattended to run new local actions without confirmation.</string>
     <string name="nm_risk_decline_reason">Reason for declining (optional)</string>
     <string name="nm_risk_previous_decline">Previous reason: %1$s</string>

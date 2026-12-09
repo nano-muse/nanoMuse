@@ -6228,7 +6228,10 @@ class ChatViewModel(
 
             try {
                 // nanoMuse: merge only wholly local prompts into a quiet turn.
-                withContext(io.github.nanomuse.guard.LocalApprovalScope(queued.all { it.localApproval })) {
+                withContext(io.github.nanomuse.guard.LocalApprovalScope(
+                    queued.all { it.localApproval },
+                    io.github.nanomuse.guard.SafetyLevels.userProvidedMatcher { _messages.value.asSequence().filter { it.role == "user" }.map { it.content }.toList() },
+                )) {
                     runAgentLoop(
                         provider = provider,
                         systemPrompt = systemPrompt,
@@ -7033,7 +7036,10 @@ class ChatViewModel(
 
             // Start agent loop with fallback. _isStreaming was set synchronously at top.
             streamLaunched = true
-            streamJob = launch(Dispatchers.IO + io.github.nanomuse.guard.LocalApprovalScope(localApproval)) { // nanoMuse: same native origin through the tool calls.
+            streamJob = launch(Dispatchers.IO + io.github.nanomuse.guard.LocalApprovalScope(
+                localApproval,
+                io.github.nanomuse.guard.SafetyLevels.userProvidedMatcher { _messages.value.asSequence().filter { it.role == "user" }.map { it.content }.toList() },
+            )) { // nanoMuse: same native origin through the tool calls.
                 AppLogger.info(TAG_STREAM, "send streamJob ENTER sid=$activeSessionId")
                 try {
                     // [T-STALL-DIAG] Snapshot BEFORE the (possibly blocking)

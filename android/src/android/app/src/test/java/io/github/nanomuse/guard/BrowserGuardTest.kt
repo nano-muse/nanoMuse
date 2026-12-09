@@ -21,6 +21,37 @@ class BrowserGuardTest {
         assertTrue(r.text.startsWith(BrowserGuard.HANDOFF_PREFIX))
     }
 
+    @Test fun `user-provided login password proceeds in local unattended mode while payment secrets stay refused`() {
+        assertTrue(
+            BrowserGuard.judgeType(
+                target(type = "password", name = "login_password"),
+                textToType = "DemoPass#1",
+                allowUserProvidedLogin = true,
+            ) is BrowserGuard.Verdict.Proceed,
+        )
+        assertTrue(
+            BrowserGuard.judgeType(
+                target(type = "password", name = "login_password"),
+                textToType = "DemoPass#1",
+                allowUserProvidedLogin = false,
+            ) is BrowserGuard.Verdict.Refuse,
+        )
+        assertTrue(
+            BrowserGuard.judgeType(
+                target(autocomplete = "cc-csc", placeholder = "CVV"),
+                textToType = "1234",
+                allowUserProvidedLogin = true,
+            ) is BrowserGuard.Verdict.Refuse,
+        )
+        assertTrue(
+            BrowserGuard.judgeType(
+                target(type = "password", placeholder = "请输入支付密码"),
+                textToType = "888888",
+                allowUserProvidedLogin = true,
+            ) is BrowserGuard.Verdict.Refuse,
+        )
+    }
+
     @Test fun `ordinary fields are typed into`() {
         assertTrue(BrowserGuard.judgeType(target(type = "text", name = "q", placeholder = "Search")) is BrowserGuard.Verdict.Proceed)
         assertTrue(BrowserGuard.judgeType(target(type = "email", name = "email")) is BrowserGuard.Verdict.Proceed)

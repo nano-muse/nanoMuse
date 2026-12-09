@@ -1476,7 +1476,7 @@
     <string name="nm_safety_unattended">無人</string>
     <string name="nm_safety_cautious_detail">機密性の高い操作やソフトウェアのインストールの前に確認します。</string>
     <string name="nm_safety_balanced_detail">通常の承認ルールと保存済みの許可を使用します。</string>
-    <string name="nm_safety_unattended_detail">ローカル操作は初回から確認なしで実行します。システム権限や保護された操作には個別の許可が必要です。</string>
+    <string name="nm_safety_unattended_detail">ローカルの通常操作は初回から確認なしで実行します。ブラウザでのログイン引き継ぎや不足情報の確認など、あなたの操作が必要な場面では引き続きお知らせします。システム権限や保護された操作には個別の許可が必要です。</string>
     <string name="nm_safety_unattended_upgrade">以前の無人設定が有効です。初めてのローカル操作も確認なしで実行するには「無人」を選び直してください。</string>
     <string name="nm_risk_decline_reason">拒否の理由（任意）</string>
     <string name="nm_risk_previous_decline">前回の理由：%1$s</string>

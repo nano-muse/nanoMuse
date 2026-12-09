@@ -1000,7 +1000,7 @@ class BrowserUseManager(
         val unattended = io.github.nanomuse.guard.SafetyLevels.unattended
         val stop = { NmGate(blocked = BrowserActionResult.error(io.github.nanomuse.guard.SafetyLevels.NEEDS_PERMISSION)) }
         if (unattended && (input.action == BrowserAction.EXECUTE_JS || input.action == BrowserAction.GET_COOKIES ||
-                input.action == BrowserAction.SET_COOKIES || input.action == BrowserAction.HAND_OVER)) return stop() // nanoMuse: retain the approval boundary for opaque actions
+                input.action == BrowserAction.SET_COOKIES)) return stop() // nanoMuse: retain the approval boundary for opaque actions
         if (input.action != BrowserAction.CLICK && input.action != BrowserAction.TYPE) return NmGate()
         val guard = io.github.nanomuse.guard.BrowserGuard
         val described = runCatching {
@@ -1010,11 +1010,25 @@ class BrowserUseManager(
         // nanoMuse: a known DOM target can be an icon with no visible label.
         if (unattended && (!target.found || (!io.github.nanomuse.guard.SafetyLevels.autoApprovesLocal &&
                 input.action == BrowserAction.CLICK && target.text.isBlank() && target.aria.isBlank()))) return stop()
-        val verdict = if (input.action == BrowserAction.TYPE) guard.judgeType(target) else guard.judgeClick(target)
+        val localScope = kotlin.coroutines.coroutineContext[io.github.nanomuse.guard.LocalApprovalScope]
+        val localTurn = localScope?.enabled == true
+        val allowUserProvidedLogin = io.github.nanomuse.guard.SafetyLevels.autoApprovesLocal &&
+            localScope?.explicitlyProvided(input.text) == true
+        val verdict = if (input.action == BrowserAction.TYPE) {
+            guard.judgeType(target, input.text, allowUserProvidedLogin)
+        } else {
+            guard.judgeClick(target)
+        }
         return when (verdict) {
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Proceed -> NmGate()
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Refuse ->
-                if (unattended) stop() else NmGate(blocked = BrowserActionResult.error(verdict.text).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
+                if (unattended && !localTurn) {
+                    NmGate(blocked = BrowserActionResult.error(
+                        "This background or remote run reached a password or verification field that needs the user. Stop here and ask the user to sign in when they return.",
+                    ).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
+                } else {
+                    NmGate(blocked = BrowserActionResult.error(verdict.text).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
+                }
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Ask -> {
                 val outcome = io.github.nanomuse.guard.RiskGate.check(
                     sessionId = sessionIdProvider() ?: "",

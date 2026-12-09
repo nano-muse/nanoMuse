@@ -1476,7 +1476,7 @@
     <string name="nm_safety_unattended">Tanpa pengawasan</string>
     <string name="nm_safety_cautious_detail">Sahkan tindakan sensitif dan pemasangan perisian.</string>
     <string name="nm_safety_balanced_detail">Gunakan peraturan biasa dan kebenaran yang disimpan.</string>
-    <string name="nm_safety_unattended_detail">Jalankan tindakan setempat tanpa pengesahan, termasuk kali pertama. Keizinan sistem dan tindakan terlindung masih memerlukan kelulusan berasingan.</string>
+    <string name="nm_safety_unattended_detail">Jalankan tindakan setempat tanpa pengesahan rutin, termasuk kali pertama. Langkah penting seperti log masuk pelayar dan butiran yang tiada masih akan meminta anda. Keizinan sistem dan tindakan terlindung masih memerlukan kelulusan berasingan.</string>
     <string name="nm_safety_unattended_upgrade">Tetapan lama masih berkuat kuasa. Pilih Tanpa pengawasan untuk menjalankan tindakan setempat yang baharu tanpa pengesahan.</string>
     <string name="nm_risk_decline_reason">Sebab penolakan (pilihan)</string>
     <string name="nm_risk_previous_decline">Sebab sebelumnya: %1$s</string>

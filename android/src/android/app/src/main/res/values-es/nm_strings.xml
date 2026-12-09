@@ -1480,7 +1480,7 @@
     <string name="nm_safety_unattended">Desatendido</string>
     <string name="nm_safety_cautious_detail">Confirmar acciones delicadas e instalaciones.</string>
     <string name="nm_safety_balanced_detail">Usar las reglas habituales y los permisos guardados.</string>
-    <string name="nm_safety_unattended_detail">Ejecuta las acciones locales sin confirmar, incluso la primera vez. Los permisos del sistema y las acciones protegidas requieren autorización por separado.</string>
+    <string name="nm_safety_unattended_detail">Ejecuta acciones locales sin confirmaciones habituales, incluso la primera vez. Los pasos esenciales como iniciar sesión en el navegador o dar datos faltantes seguirán pidiendo tu ayuda. Los permisos del sistema y las acciones protegidas requieren autorización por separado.</string>
     <string name="nm_safety_unattended_upgrade">Tu ajuste anterior sigue activo. Selecciona «Desatendido» para ejecutar nuevas acciones locales sin confirmar.</string>
     <string name="nm_risk_decline_reason">Motivo del rechazo (opcional)</string>
     <string name="nm_risk_previous_decline">Motivo anterior: %1$s</string>

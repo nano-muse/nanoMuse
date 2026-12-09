@@ -1029,7 +1029,7 @@ function PermissionsView({ open }: { open: boolean }) {
           {mode === "strict" && t("Moderate and sensitive actions both wait for your approval.")}
           {mode === "auto" && t("Ordinary actions run automatically. Deny rules still apply; warnings and private data sent to unapproved destinations still need permission.")}
           {mode === "unattended" && t("Select Unattended again to allow first-use actions.")}
-          {mode === "unattended_local" && t("Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Protected steps stop and explain why.")}
+          {mode === "unattended_local" && t("Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Essential hand-overs such as browser sign-in and missing details still ask you. Protected steps stop and explain why.")}
         </p>
         {data?.tainted && (
           <p className="mt-2 text-[12.5px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">

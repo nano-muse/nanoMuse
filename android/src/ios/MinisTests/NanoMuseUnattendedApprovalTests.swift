@@ -33,6 +33,17 @@ final class NanoMuseUnattendedApprovalTests: XCTestCase {
             XCTAssertTrue(level.stopsBrowserAction(action, allowsNewLocalActions: true))
             XCTAssertFalse(NanoMuseSafetyLevel.balanced.stopsBrowserAction(action, allowsNewLocalActions: false))
         }
+        XCTAssertFalse(level.stopsBrowserAction(.handOver, allowsNewLocalActions: false))
+        XCTAssertFalse(level.stopsBrowserAction(.handOver, allowsNewLocalActions: true))
+    }
+
+    func testUnattendedPromptAllowsEssentialHandOverAndUserProvidedCredentials() throws {
+        let localPrompt = try XCTUnwrap(
+            NanoMuseSafetyLevel.promptParagraph(level: .unattended, allowsNewLocalActions: true, isDirectLocalTurn: true)
+        )
+        XCTAssertTrue(localPrompt.contains("hand_over"))
+        XCTAssertTrue(localPrompt.contains("non-payment account login credentials"))
+        XCTAssertNil(NanoMuseSafetyLevel.promptParagraph(level: .balanced))
     }
 
     func testUnattendedSettingsAreLimitedToNormalInterfacePreferences() {

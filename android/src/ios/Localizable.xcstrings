@@ -1181,61 +1181,120 @@
         }
       }
     },
-    "Run new actions in chats you start here without routine approval. Steps that require protected access or approval on another device stop with a note.": {
+    "Run new actions in chats you start here without routine approval. Essential hand-overs such as browser sign-in and missing details still ask you. Steps that require protected access or approval on another device stop with a note.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Run new actions in chats you start here without routine approval. Steps that require protected access or approval on another device stop with a note."
+            "value": "Run new actions in chats you start here without routine approval. Essential hand-overs such as browser sign-in and missing details still ask you. Steps that require protected access or approval on another device stop with a note."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你在本机发起的对话里，首次操作也可以直接执行。需要使用受保护权限或在其他设备上审批的步骤会停下，并在对话中说明。"
+            "value": "你在本机发起的对话里，首次操作也可以直接执行。遇到浏览器登录接管或缺少必要信息等必须由你配合的步骤仍会提示你。需要使用受保护权限或在其他设备上审批的步骤会停下，并在对话中说明。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "你在這部裝置發起的對話中，首次操作也可以直接執行。需要使用受保護權限或在其他裝置上核准的步驟會停止，並在對話中說明。"
+            "value": "你在這部裝置發起的對話中，首次操作也可以直接執行。遇到瀏覽器登入接管或缺少必要資訊等必須由你配合的步驟仍會提示你。需要使用受保護權限或在其他裝置上核准的步驟會停止，並在對話中說明。"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Neue Aktionen in Chats, die du hier startest, ohne gewöhnliche Rückfragen ausführen. Schritte mit geschütztem Zugriff oder Freigabe auf einem anderen Gerät werden mit einem Hinweis gestoppt."
+            "value": "Neue Aktionen in Chats, die du hier startest, ohne gewöhnliche Rückfragen ausführen. Notwendige Übergaben wie Browser-Anmeldungen und fehlende Angaben fragen dich weiterhin. Schritte mit geschütztem Zugriff oder Freigabe auf einem anderen Gerät werden mit einem Hinweis gestoppt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ejecuta acciones nuevas sin pedir la aprobación habitual en los chats que inicies aquí. Si un paso requiere acceso protegido o aprobación en otro dispositivo, se detiene y deja una nota."
+            "value": "Ejecuta acciones nuevas sin pedir la aprobación habitual en los chats que inicies aquí. Los pasos esenciales como iniciar sesión en el navegador o dar datos faltantes seguirán pidiendo tu ayuda. Si un paso requiere acceso protegido o aprobación en otro dispositivo, se detiene y deja una nota."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exécute les nouvelles actions sans demander les autorisations habituelles dans les conversations que vous démarrez ici. Les étapes exigeant un accès protégé ou une approbation sur un autre appareil sont arrêtées avec une note."
+            "value": "Exécute les nouvelles actions sans demander les autorisations habituelles dans les conversations que vous démarrez ici. Les relais essentiels comme la connexion dans le navigateur ou les informations manquantes vous sont toujours demandés. Les étapes exigeant un accès protégé ou une approbation sur un autre appareil sont arrêtées avec une note."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このデバイスで始めたチャットでは、初めての操作も通常の確認なしで実行します。保護されたアクセスや別のデバイスでの承認が必要な場合は、操作を止めてチャットでお知らせします。"
+            "value": "このデバイスで始めたチャットでは、初めての操作も通常の確認なしで実行します。ブラウザでのログイン引き継ぎや不足情報の確認など、あなたの操作が必要な場面では引き続きお知らせします。保護されたアクセスや別のデバイスでの承認が必要な場合は、操作を止めてチャットでお知らせします。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 기기에서 시작한 대화는 처음 하는 작업도 일반 승인 없이 실행합니다. 보호된 접근이나 다른 기기의 승인이 필요한 단계는 중단하고 대화에서 알립니다."
+            "value": "이 기기에서 시작한 대화는 처음 하는 작업도 일반 승인 없이 실행합니다. 브라우저 로그인 넘겨주기나 필수 정보 확인처럼 사용자가 직접 처리해야 하는 단계는 계속 알려 드립니다. 보호된 접근이나 다른 기기의 승인이 필요한 단계는 중단하고 대화에서 알립니다."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Новые действия в чатах, которые вы начинаете здесь, выполняются без обычного подтверждения. Если нужен защищённый доступ или разрешение на другом устройстве, приложение остановит действие и сообщит об этом."
+            "value": "Новые действия в чатах, которые вы начинаете здесь, выполняются без обычного подтверждения. Обязательные шаги вроде входа в браузере или уточнения недостающих данных по-прежнему запрашиваются у вас. Если нужен защищённый доступ или разрешение на другом устройстве, приложение остановит действие и сообщит об этом."
+          }
+        }
+      }
+    },
+    "Your turn in the browser": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your turn in the browser"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在浏览器中完成操作"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在瀏覽器中完成操作"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist im Browser dran"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu turno en el navegador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À vous dans le navigateur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザで操作してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "브라우저에서 직접 진행해 주세요"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша очередь в браузере"
           }
         }
       }

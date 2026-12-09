@@ -57,8 +57,20 @@ enum NanoMuseSafetyLevel: String, CaseIterable {
         switch self {
         case .cautious: return AppLocalized("Ask before accessing personal data or approving a step on another device.")
         case .balanced: return AppLocalized("Use the usual approval rules and saved permissions.")
-        case .unattended: return AppLocalized("Run new actions in chats you start here without routine approval. Steps that require protected access or approval on another device stop with a note.")
+        case .unattended: return AppLocalized("Run new actions in chats you start here without routine approval. Essential hand-overs such as browser sign-in and missing details still ask you. Steps that require protected access or approval on another device stop with a note.")
         }
+    }
+
+    static func promptParagraph(
+        level: Self = current,
+        allowsNewLocalActions: Bool = allowsNewLocalActions(in: .standard),
+        isDirectLocalTurn: Bool = true
+    ) -> String? {
+        guard level == .unattended else { return nil }
+        if allowsNewLocalActions && isDirectLocalTurn {
+            return "## Safety level (nanoMuse)\nThe active safety level is Unattended (免打扰). Eligible new actions in this local chat run without routine approval prompts, so make routine decisions yourself without interrupting. Do not be rigid when the user is genuinely required: still call browser_use hand_over when a page needs account sign-in, 2FA, CAPTCHA, or payment confirmation, and ask briefly for missing required information the user has not provided. If the user already explicitly gave non-payment account login credentials in this chat, you may use them directly without interrupting (never save credentials, and keep payment and protected-action boundaries intact)."
+        }
+        return "## Safety level (nanoMuse)\nThe active safety level is Unattended (免打扰). Routine approval prompts are skipped and protected or non-local steps stop with a note. In a local chat you may still use browser_use hand_over or ask briefly when essential user input or sign-in is missing."
     }
 }
 

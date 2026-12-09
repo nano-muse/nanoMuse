@@ -194,6 +194,18 @@ class Sentinel:
         self._sensitive_calls.pop(conversation_id or "", None)
         self._sensitive_unknown_calls.pop(conversation_id or "", None)
 
+    def allows_interactive_handoff(self) -> bool:
+        """Whether ``hand_over`` may pause for the user in the current turn.
+
+        Unattended mode suppresses routine permission cards, not essential user-only steps
+        (such as account sign-in, 2FA, or CAPTCHA) during a local interactive chat.
+        Background, scheduled, and remote hub runs stay non-blocking while unattended.
+        """
+        if self.settings.mode not in UNATTENDED_MODES:
+            return True
+        task = _current_task.get()
+        return task is None or task.run == "person"
+
     # ------------------------------------------------------------------ grants
     def forget_approvals(self) -> None:
         self.grants.clear()

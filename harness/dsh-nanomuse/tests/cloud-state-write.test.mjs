@@ -199,6 +199,37 @@ test('unattended mode answers only this app’s scoped schedule review for a loc
   } finally { await done() }
 })
 
+test('unattended mode allows screen hand-over in a local chat and blocks it in background/remote runs', async () => {
+  const { svc, done } = await make()
+  svc.sessionStateLoaded = true
+  try {
+    const sessionId = 'session-handover'
+    const exec = {
+      agent: { session: { id: sessionId } },
+      name: 'mcp__nanomuse__computer_act',
+      callId: 'hand-over-1',
+      arguments: { action: 'hand_over', reason: 'Sign in to account' },
+      signal: new AbortController().signal,
+    }
+    await svc.setSafetyLevel('unattended')
+    svc.provenance.observe(sessionId, { type: 'user/message', data: { source: { kind: 'user' } } })
+    const waiting = svc.handleScreenHandOver(sessionId, exec, 'Sign in to account')
+    const [hold] = svc.holdDesk.list()
+    assert.ok(hold)
+    assert.equal(hold.reason, 'Sign in to account')
+    svc.holdDesk.done(hold.id)
+    const handed = await waiting
+    assert.equal(handed.isError, false)
+    assert.match(handed.content[0].text, /handed the screen back/)
+
+    svc.provenance.setRun(sessionId, 'hub')
+    svc.provenance.observe(sessionId, { type: 'user/message', data: { source: { kind: 'user' } } })
+    const remote = await svc.handleScreenHandOver(sessionId, exec, 'Sign in to account')
+    assert.equal(remote.isError, true)
+    assert.match(remote.content[0].text, /background or remote run/)
+  } finally { await done() }
+})
+
 test('explicit refusal feedback follows the same local action without becoming a standing decision', async () => {
   const { svc, done } = await make()
   try {

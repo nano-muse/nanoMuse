@@ -1476,7 +1476,7 @@
     <string name="nm_safety_unattended">ไม่ต้องเฝ้าดู</string>
     <string name="nm_safety_cautious_detail">ยืนยันการดำเนินการที่ละเอียดอ่อนและการติดตั้งซอฟต์แวร์</string>
     <string name="nm_safety_balanced_detail">ใช้กฎและสิทธิ์ที่บันทึกไว้ตามปกติ</string>
-    <string name="nm_safety_unattended_detail">ทำงานบนเครื่องโดยไม่ถามยืนยัน แม้ทำเป็นครั้งแรก สิทธิ์ระบบและการดำเนินการที่ได้รับการปกป้องยังต้องได้รับอนุญาตแยกต่างหาก</string>
+    <string name="nm_safety_unattended_detail">ทำงานทั่วไปบนเครื่องโดยไม่ถามยืนยัน แม้ทำเป็นครั้งแรก ขั้นตอนจำเป็นอย่างการลงชื่อเข้าใช้ในเบราว์เซอร์หรือข้อมูลที่ขาดยังจะถามคุณ สิทธิ์ระบบและการดำเนินการที่ได้รับการปกป้องยังต้องได้รับอนุญาตแยกต่างหาก</string>
     <string name="nm_safety_unattended_upgrade">ยังใช้การตั้งค่าเดิมอยู่ เลือก «ไม่ต้องเฝ้าดู» เพื่อเริ่มทำงานใหม่บนเครื่องโดยไม่ถามยืนยัน</string>
     <string name="nm_risk_decline_reason">เหตุผลที่ปฏิเสธ (ไม่บังคับ)</string>
     <string name="nm_risk_previous_decline">เหตุผลก่อนหน้า: %1$s</string>

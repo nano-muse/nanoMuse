@@ -568,7 +568,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
 
     @Published var isProcessing = false {
         didSet {
-            if !isProcessing { directLocalAgentTurn = nil } // nanoMuse: revoke on Stop as well as completion
+            if !isProcessing { // nanoMuse: revoke on Stop as well as completion
+                directLocalAgentTurn = nil
+                NanoMuseBrowserHandOver.shared.cancel(sessionKey: nmSessionKey)
+            }
             _deinitSnapshot = "isProcessing=\(isProcessing) session=\(sessionId ?? "nil") draft=\(draftId ?? "nil")"
             if isProcessing && !oldValue {
                 // Agent loop starting — defer iCloud sync sends until completion

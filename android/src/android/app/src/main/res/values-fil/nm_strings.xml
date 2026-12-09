@@ -1480,7 +1480,7 @@
     <string name="nm_safety_unattended">Walang bantay</string>
     <string name="nm_safety_cautious_detail">Kumpirmahin ang sensitibong aksyon at pag-install ng software.</string>
     <string name="nm_safety_balanced_detail">Gamitin ang karaniwang mga tuntunin at naka-save na pahintulot.</string>
-    <string name="nm_safety_unattended_detail">Gawin ang mga lokal na aksyon nang walang kumpirmasyon, kahit sa unang pagkakataon. Hiwalay ang pahintulot para sa system at mga protektadong aksyon.</string>
+    <string name="nm_safety_unattended_detail">Gawin ang mga lokal na aksyon nang walang karaniwang kumpirmasyon, kahit sa unang pagkakataon. Hihingi pa rin ng tulong para sa mahahalagang hakbang tulad ng pag-sign in sa browser at kulang na detalye. Hiwalay pa rin ang pahintulot para sa system at mga protektadong aksyon.</string>
     <string name="nm_safety_unattended_upgrade">Aktibo pa rin ang dati mong setting. Piliin ang Walang bantay para gumana rin ang mga bagong lokal na aksyon nang walang kumpirmasyon.</string>
     <string name="nm_risk_decline_reason">Dahilan ng pagtanggi (opsyonal)</string>
     <string name="nm_risk_previous_decline">Nakaraang dahilan: %1$s</string>

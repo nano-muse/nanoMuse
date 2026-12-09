@@ -8,9 +8,12 @@ previous safety level, and Reset All selects Balanced. In Unattended, tasks
 you start here can use tools and operate apps for the first time without routine
 approval cards. System permissions and protections still apply. If you enabled
 the original Unattended mode in an earlier build, select it again to
-allow first-use actions. The agent can still ask for missing details. You can
-leave a reason when you decline a chat approval, saved on this phone for matching
-requests.
+allow first-use actions. Essential hand-overs in a local chat (such as browser or
+screen sign-in, verification codes, and CAPTCHA) and questions for missing details
+still reach you; if you already provided non-payment account login credentials in
+that chat, the agent can enter them directly without interrupting while keeping
+payment fields protected. You can leave a reason when you decline a chat approval,
+saved on this phone for matching requests.
 
 Screen tasks started in your chat use its safety level when Hands reaches a
 button such as Send. Background screen selects where Hands operates. The task

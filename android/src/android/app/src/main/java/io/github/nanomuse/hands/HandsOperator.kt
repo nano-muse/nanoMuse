@@ -29,6 +29,7 @@ import io.github.nanomuse.guard.AppAccess
 import io.github.nanomuse.guard.SessionAccess
 import io.github.nanomuse.guard.GateOutcome
 import io.github.nanomuse.guard.GuardKind
+import io.github.nanomuse.guard.LocalApprovalScope
 import io.github.nanomuse.guard.RiskAssessment
 import io.github.nanomuse.guard.RiskClass
 import io.github.nanomuse.guard.RiskDecision
@@ -143,6 +144,9 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     @Volatile private var gateSession: String? = null
     /** The chat the run came from, for the record's events (null for a run without one). */
     @Volatile private var eventSession: String? = null
+
+    private val isLocalTurn: Boolean get() = approvalContext[LocalApprovalScope]?.enabled == true
+    private var lastTypedUserCredential = false
 
     /**
      * The approval card waiting on this run, if the one on top is ours: a tap or an Enter the
@@ -560,6 +564,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                 }
 
                 // ── act ──
+                if (action !is HandsAction.KeyboardEnter) lastTypedUserCredential = false
                 when (action) {
                     is HandsAction.Status -> {
                         trace(traceDir, steps, parsed.thought, reply, "finished", lastScreen)
@@ -639,8 +644,19 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                     HandsAction.KeyboardEnter -> {
                         // Enter in a messenger's field *is* the send button: the same card a tap on “Send” gets.
                         val field = focusedField(svc)
-                        if ((background || SafetyLevels.autoApprovesLocal) && field != null && secretField(field)) {
-                            throw ManualStep(context.getString(R.string.nm_hands_background_secret))
+                        val allowProvidedSubmit = lastTypedUserCredential && !background &&
+                            SafetyLevels.autoApprovesLocal && isLocalTurn &&
+                            field != null && !paymentSecretField(field)
+                        lastTypedUserCredential = false
+                        if (field != null && secretField(field) && !allowProvidedSubmit) {
+                            if (background) throw ManualStep(context.getString(R.string.nm_hands_background_secret))
+                            if (SafetyLevels.autoApprovesLocal) {
+                                val cont = waitForUser(context.getString(com.openminis.app.R.string.nm_hands_secret_field))
+                                if (!cont) return finish(Outcome.Stopped(stopReason.get() ?: "stopped"), steps, runId, lastScreen, traceDir, log, model.label)
+                                lastResult = "that field is a password or code field; the user handled it and says to continue."
+                                Thread.sleep(TAP_SETTLE_MS)
+                                continue
+                            }
                         }
                         val gate = approveEnter(svc, opts.sessionId, field)
                         if (gate.denied != null) {
@@ -829,7 +845,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
 
     /** Shows the take-over card and waits for Continue; false when Stop was tapped or nobody came. */
     private fun waitForUser(reason: String): Boolean {
-        if (SafetyLevels.unattended) throw ManualStep(reason)
+        if (SafetyLevels.unattended && !isLocalTurn) throw ManualStep(reason)
         val latch = CountDownLatch(1)
         userSignal.set(latch)
         progress(HandsRunProgress.Phase.WAITING_USER)
@@ -1033,9 +1049,13 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
 
     /** Types into the field with the cursor; [HANDOFF] when that field is a secret. */
     private fun typeText(svc: MinisAccessibilityService, action: HandsAction.InputText): String {
-        if (TapWords.looksSecret(action.field)) return HANDOFF
+        val allowUserProvided = !background && SafetyLevels.autoApprovesLocal &&
+            approvalContext[LocalApprovalScope]?.explicitlyProvided(action.text) == true
+        val fieldLooksSecret = TapWords.looksSecret(action.field)
+        if (fieldLooksSecret && (!allowUserProvided || TapWords.looksPaymentSecret(action.field))) return HANDOFF
         val node = focusedField(svc) ?: return "no text field has the cursor; tap the field first, then type in the next turn."
-        if (secretField(node)) return HANDOFF
+        val nodeIsSecret = secretField(node)
+        if (nodeIsSecret && (!allowUserProvided || paymentSecretField(node))) return HANDOFF
         if (SafetyLevels.autoApprovesLocal && TapWords.isProtectedInputSurface(node.packageName?.toString(), context.packageName)) {
             throw ManualStep(SafetyLevels.NEEDS_PERMISSION)
         }
@@ -1044,7 +1064,13 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             return "the focused field changed; look at the screen again before typing."
         }
         val ok = svc.setNodeText(node, action.text)
-        return if (ok) "typed “${action.text.take(60)}” into the field." else "the field did not accept text (ACTION_SET_TEXT failed); tap it and try again."
+        lastTypedUserCredential = ok && (fieldLooksSecret || nodeIsSecret)
+        val typedDesc = if (fieldLooksSecret || nodeIsSecret) {
+            "typed the user-provided credential into the field."
+        } else {
+            "typed “${action.text.take(60)}” into the field."
+        }
+        return if (ok) typedDesc else "the field did not accept text (ACTION_SET_TEXT failed); tap it and try again."
     }
 
     private fun pressEnter(node: AccessibilityNodeInfo?): String {
@@ -1059,6 +1085,11 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         if (node.isPassword || BackgroundHandsDisplay.isPasswordInput(node.inputType)) return true
         val hint = listOfNotNull(node.hintText?.toString(), node.contentDescription?.toString()).joinToString(" ")
         return hint.isNotBlank() && TapWords.looksSecret(hint)
+    }
+
+    private fun paymentSecretField(node: AccessibilityNodeInfo): Boolean {
+        val hint = listOfNotNull(node.hintText?.toString(), node.contentDescription?.toString()).joinToString(" ")
+        return hint.isNotBlank() && TapWords.looksPaymentSecret(hint)
     }
 
     // ── the eyes ───────────────────────────────────────────────────────────

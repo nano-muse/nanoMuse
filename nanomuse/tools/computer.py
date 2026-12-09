@@ -181,6 +181,7 @@ class ComputerAct(BaseTool):
     # the per-app gate: async (app_id, label) -> bool; None = no per-app asks (tests)
     app_gate: Any = None
     unattended: Callable[[], bool] | None = None
+    can_hand_over: Callable[[], bool] | None = None
 
     # ------------------------------------------------------------------ risk
     def assess(self, args: dict[str, Any]) -> CallAssessment:
@@ -305,8 +306,15 @@ class ComputerAct(BaseTool):
     async def _execute(self, kwargs: dict[str, Any], *, unattended: bool) -> ToolResult:
         action = str(kwargs.get("action") or "")
         if action == "hand_over":
-            if unattended:
-                return ToolResult.fail("Unattended mode stopped before handing over the screen.")
+            allow_handoff = self.holds is not None and (
+                not unattended
+                or (self.can_hand_over() if self.can_hand_over is not None else False)
+            )
+            if unattended and not allow_handoff:
+                return ToolResult.fail(
+                    "Unattended mode cannot hand over the screen without an interactive local "
+                    "session. Report what the user needs to sign in to or complete on the screen."
+                )
             return await hand_over(
                 self.holds,
                 self.link,

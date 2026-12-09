@@ -542,6 +542,7 @@ class NanoMuseApp:
             holds=self.holds,
             app_gate=app_gate,
             unattended=lambda: self.settings.sentinel.mode in UNATTENDED_MODES,
+            can_hand_over=self.sentinel.allows_interactive_handoff,
         )
 
         def language() -> str:

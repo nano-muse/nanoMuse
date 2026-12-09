@@ -1480,7 +1480,7 @@
     <string name="nm_safety_unattended">Gözetimsiz</string>
     <string name="nm_safety_cautious_detail">Hassas işlemleri ve yazılım kurulumlarını onayla.</string>
     <string name="nm_safety_balanced_detail">Olağan kuralları ve kayıtlı izinleri kullan.</string>
-    <string name="nm_safety_unattended_detail">Yerel işlemleri ilk seferde de onay istemeden gerçekleştirir. Sistem izinleri ve korumalı işlemler için ayrı onay gerekir.</string>
+    <string name="nm_safety_unattended_detail">Yerel rutin işlemleri ilk seferde de onay istemeden gerçekleştirir. Tarayıcıda oturum açma veya eksik bilgi gibi zorunlu adımlar size sorulmaya devam eder. Sistem izinleri ve korumalı işlemler için ayrı onay gerekir.</string>
     <string name="nm_safety_unattended_upgrade">Önceki ayarınız hâlâ geçerli. Yeni yerel işlemleri onay istemeden çalıştırmak için «Gözetimsiz» seçeneğini seçin.</string>
     <string name="nm_risk_decline_reason">Reddetme nedeni (isteğe bağlı)</string>
     <string name="nm_risk_previous_decline">Önceki neden: %1$s</string>

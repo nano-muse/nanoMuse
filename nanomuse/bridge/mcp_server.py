@@ -209,7 +209,7 @@ async def call(tool: BaseTool, args: dict[str, Any]) -> ToolResult:
             return ToolResult.fail("Invalid local unattended screen ticket.")
         action = clean.get("action")
         wanted = str(clean.get("app") or "").strip()
-        if action == "hand_over":
+        if action == "hand_over" and tool.holds is None:
             return ToolResult.fail("Unattended mode cannot hand over the screen.")
         if (
             action not in ("computer_target", "open_app", "wait")

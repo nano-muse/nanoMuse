@@ -7,7 +7,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added native Linux ARM64 `.deb` desktop packaging (`nanoMuse-Desktop-<version>-linux-arm64.deb`) on `ubuntu-24.04-arm`, wired into desktop release artifacts and the release mirror sync script.
 - Changed the 10-second first-token wait line on Android, iOS and desktop to say "Waiting for the model" instead of "The model is busy" when no relay queue status is reported, avoiding misleading busy messages on slow reasoning or own-key models.
 - Added local safety levels (Cautious, Balanced, Unattended) and optional approval decline reasons across Android, iOS, desktop, web and runtime.
-- Fixed Unattended mode to run first-use actions for locally requested tasks without routine approval cards while keeping protected steps under their own permission rules and allowing the agent to ask for missing information.
+- Fixed Unattended mode to run first-use actions for locally requested tasks without routine approval cards while keeping protected steps under their own permission rules, allowing essential local hand-overs (such as browser or screen sign-in, 2FA, and CAPTCHA) and missing-info prompts, and letting the agent proceed directly when the user already provided non-payment login credentials in chat. Also added browser `hand_over` support on iOS.
 - Set Unattended as the initial safety level on fresh Android installs and kept existing choices on upgrade.
 - Fixed Android chat tasks losing their Unattended approval scope when Hands sends a message. Stopped runs now identify the step that needs permission and report confirmed progress.
 

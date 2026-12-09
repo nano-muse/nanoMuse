@@ -1476,7 +1476,7 @@
     <string name="nm_safety_unattended">Tanpa pengawasan</string>
     <string name="nm_safety_cautious_detail">Konfirmasikan tindakan sensitif dan pemasangan perangkat lunak.</string>
     <string name="nm_safety_balanced_detail">Gunakan aturan dan izin tersimpan seperti biasa.</string>
-    <string name="nm_safety_unattended_detail">Jalankan tindakan lokal tanpa konfirmasi, termasuk saat pertama kali. Izin sistem dan tindakan yang dilindungi tetap memerlukan persetujuan terpisah.</string>
+    <string name="nm_safety_unattended_detail">Jalankan tindakan lokal tanpa konfirmasi rutin, termasuk saat pertama kali. Langkah penting seperti masuk di browser dan informasi yang kurang tetap akan menanyakan Anda. Izin sistem dan tindakan yang dilindungi tetap memerlukan persetujuan terpisah.</string>
     <string name="nm_safety_unattended_upgrade">Setelan sebelumnya masih berlaku. Pilih Tanpa pengawasan agar tindakan lokal baru berjalan tanpa konfirmasi.</string>
     <string name="nm_risk_decline_reason">Alasan menolak (opsional)</string>
     <string name="nm_risk_previous_decline">Alasan sebelumnya: %1$s</string>
