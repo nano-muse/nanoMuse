@@ -83,6 +83,15 @@ contract but no evidence collector record `unknown` and `collect_evidence`. On t
 consecutive `unknown` run, the ledger records an `escalate` decision with reason
 `verification_budget_exhausted`; it does not initiate an approval or change goal state.
 
+`nanomuse goals shadow` reads the ledger without creating or changing it. It reports run and
+verdict counts, done runs whose decision was `replan` (excluding `unknown` verdicts) as false
+completions, unknown verdicts, `file.sha256.v1` and `file.bytes.v1` evidence counts, conflicts,
+ledger-wide `observation_loss`, corrupted snapshot rows and recent done runs that were not
+`verified`. Use `--goal-id` to filter run and conflict counts to one goal (conflicts are attributed to the
+goal that first claimed the run, and `observation_loss` remains ledger-wide), `--limit` to choose how many recent rows to show and `--json` for
+machine-readable output. A missing `goal-shadow.db` reports zero counts and does not create the
+file or its directory.
+
 `NanoMuseApp` loads host-confirmed contracts from `GoalStore` (`goals.db` table
 `goal_contracts`, managed through `nanomuse goals contract show | set | clear`) and
 collects read-only workspace artifact evidence via the built-in host collectors

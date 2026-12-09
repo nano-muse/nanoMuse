@@ -545,6 +545,81 @@ def goals_delete(goal_id: str, config: ConfigOpt = None) -> None:
     console.print("deleted" if ok else f"[red]no goal {goal_id}[/red]")
 
 
+@goals_app.command("shadow")
+def goals_shadow(
+    config: ConfigOpt = None,
+    goal_id: Annotated[
+        str | None, typer.Option("--goal-id", help="Only runs for this goal")
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, help="Recent discrepancies to show")] = 20,
+    json_output: Annotated[bool, typer.Option("--json", help="Print JSON")] = False,
+) -> None:
+    """Summarize the read-only goal shadow ledger without changing it."""
+    from nanomuse.goals.shadow import summarize_shadow_runs
+
+    s = _settings(config)
+    db_path = s.goal_shadow_db
+    try:
+        summary = summarize_shadow_runs(db_path, goal_id=goal_id, limit=limit)
+    except (sqlite3.Error, OSError) as exc:
+        console.print(
+            f"[red]cannot read shadow ledger {rich_escape(str(db_path))}: "
+            f"{rich_escape(str(exc))}[/red]"
+        )
+        raise typer.Exit(1) from None
+
+    if json_output:
+        console.print_json(json.dumps(summary, ensure_ascii=False))
+        return
+
+    if not summary["exists"]:
+        console.print(f"No shadow ledger at {rich_escape(str(db_path))}. Nothing was created.")
+        return
+
+    table = Table(title="Goal shadow")
+    table.add_column("Metric")
+    table.add_column("Value", justify="right")
+    table.add_row("Ledger", rich_escape(str(db_path)))
+    table.add_row("Runs", str(summary["total_runs"]))
+    verdicts = ", ".join(
+        f"{rich_escape(kind)} {count}" for kind, count in sorted(summary["by_verdict"].items())
+    )
+    table.add_row("By verdict", verdicts or "-")
+    table.add_row("False completions (done + replan)", str(summary["false_completions"]))
+    table.add_row("Unknown verdict runs", str(summary["unknown_runs"]))
+    kinds = ", ".join(
+        f"{rich_escape(kind)} {count}" for kind, count in summary["evidence_kinds"].items()
+    )
+    table.add_row("Evidence kinds", kinds)
+    table.add_row("Conflicts", str(summary["conflicts"]))
+    table.add_row("Observation loss", str(summary["observation_loss"]))
+    table.add_row("Skipped records", str(summary["skipped_records"]))
+    console.print(table)
+
+    if summary["total_runs"] == 0:
+        console.print("No shadow runs recorded.")
+        return
+    if not summary["recent_discrepancies"]:
+        console.print("No recent done runs need review.")
+        return
+
+    recent = Table(title="Recent discrepancies")
+    recent.add_column("Run")
+    recent.add_column("Attempt", justify="right")
+    recent.add_column("Verdict")
+    recent.add_column("Decision")
+    recent.add_column("Reason")
+    for item in summary["recent_discrepancies"]:
+        recent.add_row(
+            rich_escape(str(item["run_id"])),
+            str(item["attempt"]),
+            rich_escape(str(item["verdict"])),
+            rich_escape(str(item["decision"])),
+            rich_escape(str(item["decision_reason"])),
+        )
+    console.print(recent)
+
+
 @goals_contract_app.command("show")
 def goals_contract_show(goal_id: str, config: ConfigOpt = None) -> None:
     """Show the host-confirmed evaluation contract for a goal."""

@@ -787,6 +787,223 @@ class GoalShadowLedger:
         self._conn.close()
 
 
+_EVIDENCE_KINDS = ("file.sha256.v1", "file.bytes.v1")
+
+
+def _empty_shadow_summary(*, exists: bool) -> dict[str, Any]:
+    return {
+        "exists": exists,
+        "total_runs": 0,
+        "by_verdict": {},
+        "false_completions": 0,
+        "unknown_runs": 0,
+        "evidence_kinds": {kind: 0 for kind in _EVIDENCE_KINDS},
+        "conflicts": 0,
+        "observation_loss": 0,
+        "skipped_records": 0,
+        "recent_discrepancies": [],
+    }
+
+
+def open_readonly(path: Path | str) -> sqlite3.Connection:
+    """Open an existing ledger strictly read-only without creating files or directories.
+
+    ``GoalShadowLedger.__init__`` creates the parent directory, switches to WAL and runs a
+    write transaction. Diagnostics must not do any of that, so they use this helper and
+    close the connection themselves.
+    """
+    resolved = Path(path).resolve()
+    wal = resolved.with_name(f"{resolved.name}-wal")
+    shm = resolved.with_name(f"{resolved.name}-shm")
+    wal_exists = wal.is_file()
+    shm_exists = shm.is_file()
+    if wal_exists and not shm_exists:
+        raise sqlite3.OperationalError(
+            "shadow ledger has an uncheckpointed -wal file without -shm; "
+            "refusing immutable read that would omit committed WAL rows"
+        )
+    uri = f"{resolved.as_uri()}?mode=ro"
+    # Intentional trade-off: immutable=1 avoids creating -wal/-shm sidecars on an idle DB,
+    # accepting the narrow window where a writer starts a checkpoint right after the check.
+    if not wal_exists and not shm_exists:
+        uri += "&immutable=1"
+    conn = sqlite3.connect(uri, uri=True, timeout=1.5)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
+    except sqlite3.Error:
+        conn.close()
+        raise
+    return conn
+
+
+def _parse_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def summarize_shadow_runs(
+    db_path: Path | str,
+    *,
+    goal_id: str | None = None,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """Return read-only counts and recent discrepancies from ``goal-shadow.db``.
+
+    A missing database returns a zeroed summary and creates nothing. Existing databases
+    are opened with ``mode=ro`` and ``query_only``; missing tables and corrupted snapshot
+    detail degrade to zero or a skipped record instead of failing the report.
+    """
+    path = Path(db_path)
+    if not path.is_file():
+        return _empty_shadow_summary(exists=False)
+
+    limit = max(1, int(limit))
+    conn = open_readonly(path)
+    try:
+        conn.execute("BEGIN")
+        tables = {
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        if "shadow_runs" not in tables:
+            conn.execute("COMMIT")
+            return _empty_shadow_summary(exists=True)
+
+        query = """
+            SELECT run_id, attempt, goal_id, goal_store_status, state, verdict, decision,
+                   decision_reason, started_at, finished_at, evidence_json, snapshot_json
+            FROM shadow_runs
+        """
+        params: tuple[Any, ...] = ()
+        if goal_id is not None:
+            query += " WHERE goal_id=?"
+            params = (goal_id,)
+        query += " ORDER BY finish_seq DESC, seq DESC"
+        rows = conn.execute(query, params).fetchall()
+
+        by_verdict: dict[str, int] = {}
+        false_completions = 0
+        unknown_runs = 0
+        evidence_kinds = {kind: 0 for kind in _EVIDENCE_KINDS}
+        skipped_records = 0
+        recent_discrepancies: list[dict[str, Any]] = []
+
+        for row in rows:
+            verdict = row["verdict"] or ""
+            decision = row["decision"] or ""
+            store_status = row["goal_store_status"] or ""
+            if verdict:
+                by_verdict[verdict] = by_verdict.get(verdict, 0) + 1
+            if verdict == "unknown":
+                unknown_runs += 1
+            if store_status == "done" and decision == "replan" and verdict != "unknown":
+                false_completions += 1
+
+            try:
+                evidence_list = json.loads(row["evidence_json"] or "[]")
+            except (TypeError, ValueError):
+                evidence_list = []
+            if isinstance(evidence_list, list):
+                for item in evidence_list:
+                    if isinstance(item, dict):
+                        kind = item.get("collector")
+                        if isinstance(kind, str) and kind in evidence_kinds:
+                            evidence_kinds[kind] += 1
+
+            row_corrupted = False
+            snapshot_raw = row["snapshot_json"] or ""
+            if snapshot_raw:
+                try:
+                    snapshot = json.loads(snapshot_raw)
+                except (TypeError, ValueError):
+                    row_corrupted = True
+                else:
+                    if not isinstance(snapshot, dict):
+                        row_corrupted = True
+
+            if (
+                store_status == "done"
+                and verdict != "verified"
+                and len(recent_discrepancies) < limit
+            ):
+                attempt_val = _parse_int(row["attempt"])
+                started_val = _parse_int(row["started_at"])
+                finished_raw = row["finished_at"]
+                finished_val = _parse_int(finished_raw) if finished_raw is not None else None
+                if (
+                    attempt_val is None
+                    or started_val is None
+                    or (finished_raw is not None and finished_val is None)
+                ):
+                    row_corrupted = True
+                else:
+                    recent_discrepancies.append(
+                        {
+                            "run_id": row["run_id"],
+                            "attempt": attempt_val,
+                            "goal_id": row["goal_id"],
+                            "goal_store_status": store_status,
+                            "state": row["state"],
+                            "verdict": verdict,
+                            "decision": decision,
+                            "decision_reason": row["decision_reason"],
+                            "started_at": started_val,
+                            "finished_at": finished_val,
+                        }
+                    )
+
+            if row_corrupted:
+                skipped_records += 1
+
+        conflicts = 0
+        if "shadow_conflicts" in tables:
+            if goal_id is None:
+                conflict_row = conn.execute("SELECT COUNT(*) AS n FROM shadow_conflicts").fetchone()
+                conflicts = int(conflict_row["n"]) if conflict_row else 0
+            else:
+                conflict_row = conn.execute(
+                    """
+                    SELECT COUNT(*) AS n FROM shadow_conflicts
+                    WHERE run_id IN (SELECT run_id FROM shadow_runs WHERE goal_id=?)
+                    """,
+                    (goal_id,),
+                ).fetchone()
+                conflicts = int(conflict_row["n"]) if conflict_row else 0
+
+        observation_loss = 0
+        if "shadow_diagnostics" in tables:
+            loss_row = conn.execute(
+                "SELECT value FROM shadow_diagnostics WHERE key='observation_loss'"
+            ).fetchone()
+            if loss_row is not None:
+                parsed_loss = _parse_int(loss_row["value"])
+                if parsed_loss is None:
+                    skipped_records += 1
+                else:
+                    observation_loss = parsed_loss
+
+        conn.execute("COMMIT")
+        return {
+            "exists": True,
+            "total_runs": len(rows),
+            "by_verdict": by_verdict,
+            "false_completions": false_completions,
+            "unknown_runs": unknown_runs,
+            "evidence_kinds": evidence_kinds,
+            "conflicts": conflicts,
+            "observation_loss": observation_loss,
+            "skipped_records": skipped_records,
+            "recent_discrepancies": recent_discrepancies,
+        }
+    finally:
+        conn.close()
+
+
 class ShadowGoalObserver:
     """Default-off, fail-isolated facade over :class:`GoalShadowLedger`."""
 
@@ -883,6 +1100,8 @@ __all__ = [
     "ShadowGoalObserver",
     "ShadowRunRecord",
     "is_host_alive",
+    "open_readonly",
     "register_live_host",
+    "summarize_shadow_runs",
     "unregister_live_host",
 ]
