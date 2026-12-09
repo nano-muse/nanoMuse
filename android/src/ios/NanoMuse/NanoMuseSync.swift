@@ -872,10 +872,10 @@ final class NanoMuseSync: ObservableObject {
                     let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                     var ok = uploadedShas.contains(sha)
                     if !ok {
-                        if (try? await NanoMuseCloud.hasBlob(sha)) == true {
+                        if (try? await NanoMuseRelayMedia.hasBlob(sha)) == true {
                             ok = true
                             uploadedShas.insert(sha)
-                        } else if (try? await NanoMuseCloud.putBlob(sha, mime: mime, data: data)) != nil {
+                        } else if (try? await NanoMuseRelayMedia.putBlob(sha, mime: mime, data: data)) != nil {
                             ok = true
                             uploadedShas.insert(sha)
                         }
@@ -1122,7 +1122,7 @@ final class NanoMuseSync: ObservableObject {
         for att in pending.attachments ?? [] {
             var saved: (ref: MediaRef, size: Int, mime: String)?
             if downloadMedia, let sha = att.sha256, !sha.isEmpty,
-               let blob = try? await NanoMuseCloud.getBlob(sha),
+               let blob = try? await NanoMuseRelayMedia.getBlob(sha),
                !blob.data.isEmpty, blob.data.count <= Self.maxSyncMediaBytes {
                 let mime = (att.mime.isEmpty || att.mime == "application/octet-stream") ? blob.mime : att.mime
                 let ref = await ChatStore.shared.saveMedia(
