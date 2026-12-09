@@ -209,7 +209,14 @@ export function makeCloudSection(t: Translate, part: 'account' | 'data' = 'accou
     // a key saved or removed, a model picked: the status (ready, the models) is read again, quietly
     const refreshStatus = useCallback(() => { void call<CloudStatus>('status').then(apply).catch(() => undefined) }, [apply])
     const [notice, setNotice] = useState<string | undefined>()
-    const setContribute = (on: boolean) => void run(async () => { setNotice(undefined); apply(await call<CloudStatus>('data/contribute', { on })) })
+    const setContribute = (on: boolean) => {
+      if (!on && !window.confirm(t('dataOffConfirm'))) return
+      void run(async () => {
+        setNotice(undefined)
+        apply(await call<CloudStatus>('data/contribute', { on }))
+        refreshStatus()
+      })
+    }
     const deleteSamples = () => {
       if (!window.confirm(t('dataDeleteConfirm'))) return
       void run(async () => {
@@ -241,17 +248,7 @@ export function makeCloudSection(t: Translate, part: 'account' | 'data' = 'accou
               h(Switch, { checked: a.contribute.on, onChange: setContribute, disabled: busy, label: t('dataImprove') })),
             h('div', { style: muted },
               t('dataWhy'), ' ',
-              a.contribute.defaultOn === undefined ? '' : t(a.contribute.defaultOn ? 'dataDefaultOn' : 'dataDefaultOff'), ' ',
-              a.contribute.samples > 0 ? t('dataKept', { n: a.contribute.samples }) : '', ' ',
               h('a', { href: a.contribute.privacyUrl || PRIVACY_URL, target: '_blank', rel: 'noopener noreferrer' }, t('dataPrivacy'))),
-            // the record's figures (relay 0.29): what is held of this account, own-key turns among it
-            a.contribute.record?.on
-              ? h('div', { style: muted }, a.contribute.record.turns > 0
-                  ? t('dataRecordHeld', { n: a.contribute.record.turns, own: a.contribute.record.own, files: a.contribute.record.files })
-                  : t('dataRecordEmpty'), ' ',
-                  a.contribute.record.keepDays > 0 ? t('dataRecordKeepDays', { days: a.contribute.record.keepDays }) : t('dataRecordKeepForever'))
-              : null,
-            // the record (relay 0.29) is kept whether or not any training turn is: the delete is always there
             h('div', { style: { marginTop: 6 } }, h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: deleteSamples }, t('dataDelete'))),
             notice ? h('div', { style: muted }, notice) : null)
         : h('div', { style: muted }, t('dataOlderRelay'))

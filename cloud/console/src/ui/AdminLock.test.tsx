@@ -29,7 +29,7 @@ beforeEach(() => {
   entered.mockReset();
   locked.mockReset();
   setLockedHandler(locked);
-  act(() => { screen = create(<AdminLock expired={false} onEnter={entered} />); });
+  act(() => { screen = create(<AdminLock expired={false} onEnter={entered} initialMode="token" />); });
   act(() => { input().props.onChange({ target: { value: "  candidate  " } }); });
 });
 
@@ -97,6 +97,23 @@ describe("admin console entry", () => {
     await act(async () => { finish(new Response("{}", { status: 200 })); });
     expect(token.get()).toBe("newer-session");
     expect(entered).not.toHaveBeenCalled();
+  });
+
+  it("signs in with username and password in account mode", async () => {
+    act(() => screen!.unmount());
+    act(() => { screen = create(<AdminLock expired={false} onEnter={entered} initialMode="account" />); });
+    const inputs = screen!.root.findAllByType("input");
+    act(() => {
+      inputs[0].props.onChange({ target: { value: "boss" } });
+      inputs[1].props.onChange({ target: { value: "SuperPassword123!" } });
+    });
+    const signInBtn = screen!.root.findAllByType("button").find((n) => n.props.children === en.lock.signIn)!;
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ token: "nm_adm_live", admin: { id: "a1", username: "boss", display_name: "Boss", role: "super_admin", permissions: ["admins.manage"], must_change_password: false, via: "session" } }), { status: 200 }),
+    );
+    await act(async () => { await signInBtn.props.onClick(); });
+    expect(token.get()).toBe("nm_adm_live");
+    expect(entered).toHaveBeenCalledOnce();
   });
 
 });

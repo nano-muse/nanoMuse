@@ -455,6 +455,47 @@ CREATE TABLE IF NOT EXISTS deletions (
     scope         TEXT NOT NULL                  -- samples (Data controls' delete) | account
 );
 CREATE INDEX IF NOT EXISTS deletions_ts ON deletions(ts);
+-- Multi-admin accounts, bearer sessions and audit log for fine-grained RBAC in the admin console.
+CREATE TABLE IF NOT EXISTS admin_users (
+    id                   TEXT PRIMARY KEY,
+    username             TEXT NOT NULL UNIQUE,
+    display_name         TEXT NOT NULL DEFAULT '',
+    password_hash        TEXT NOT NULL,
+    role                 TEXT NOT NULL DEFAULT 'analyst',
+    permissions          TEXT NOT NULL DEFAULT '[]',
+    disabled             INTEGER NOT NULL DEFAULT 0,
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    failed_logins        INTEGER NOT NULL DEFAULT 0,
+    locked_until         INTEGER,
+    created_at           INTEGER NOT NULL,
+    updated_at           INTEGER NOT NULL,
+    last_login_at        INTEGER,
+    last_login_ip        TEXT NOT NULL DEFAULT '',
+    created_by           TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    token_hash           TEXT PRIMARY KEY,
+    admin_id             TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+    created_at           INTEGER NOT NULL,
+    last_seen_at         INTEGER NOT NULL,
+    expires_at           INTEGER NOT NULL,
+    ip                   TEXT NOT NULL DEFAULT '',
+    ua                   TEXT NOT NULL DEFAULT '',
+    revoked_at           INTEGER
+);
+CREATE INDEX IF NOT EXISTS admin_sessions_admin ON admin_sessions(admin_id);
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts                   INTEGER NOT NULL,
+    actor_id             TEXT NOT NULL DEFAULT '',
+    actor_username       TEXT NOT NULL DEFAULT '',
+    actor_role           TEXT NOT NULL DEFAULT '',
+    ip                   TEXT NOT NULL DEFAULT '',
+    action               TEXT NOT NULL,
+    target               TEXT NOT NULL DEFAULT '',
+    detail               TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS admin_audit_ts ON admin_audit_logs(ts);
 """
 
 # How long a deleted account's key hashes are remembered. Long enough for every device of the
@@ -2668,7 +2709,7 @@ class Database:
             return self._conn.execute(
                 "SELECT k.*, a.disabled AS account_disabled, a.granted, a.used, a.channel, a.hint, a.created_at AS account_created_at, "
                 "a.id_hash, a.unlimited AS account_unlimited, a.password_hash, a.password_set_at, "
-                "a.invite_code, a.invites, a.grant_uy, a.contribute_bonus_at, a.contribute "
+                "a.invite_code, a.invites, a.grant_uy, a.allowance_uy, a.contribute_bonus_at, a.contribute "
                 "FROM api_keys k JOIN accounts a ON a.id=k.account_id WHERE k.key_hash=?",
                 (key_hash,),
             ).fetchone()

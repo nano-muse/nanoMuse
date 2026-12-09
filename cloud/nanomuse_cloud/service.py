@@ -284,6 +284,7 @@ class Caller:
     # added (and, for accounts from before 0.9, the co-creation bonus of the time). What is
     # spent is the ledger's sum, read when needed.
     grant_uy: int = 0
+    allowance_uy: int = 0
     contribute_bonus_at: int | None = None
     # Data controls: "Help improve nanoMuse's AI models" is on for this account — only then
     # does the relay keep the text of what was said (service.keep_sample says exactly what).
@@ -1361,6 +1362,7 @@ class Cloud:
                 invite_code=row["invite_code"] or "",
                 invites=int(row["invites"] or 0),
                 grant_uy=int(row["grant_uy"] or 0),
+                allowance_uy=int(row["allowance_uy"] or 0),
                 contribute_bonus_at=int(row["contribute_bonus_at"]) if row["contribute_bonus_at"] else None,
                 contribute=bool(row["contribute"]),
             )
@@ -1468,7 +1470,11 @@ class Cloud:
     # when ALLOWANCE_CNY is 0.
 
     def limited(self, caller: Caller) -> bool:
-        return not caller.member and self.s.allowance_cny > 0
+        if caller.member:
+            return False
+        if self.s.allowance_cny > 0:
+            return True
+        return not caller.contribute and self.s.non_contribute_allowance_cny > 0
 
     def allowance(self, caller: Caller, spent_uy: int | None = None) -> dict:
         """The numbers behind every allowance view: spent, the pool, what is left, and
@@ -1476,7 +1482,12 @@ class Cloud:
         if spent_uy is None:
             spent_uy = self.db.spent_since(caller.account_id, 0)
         limited = self.limited(caller)
-        grant = caller.grant_uy if limited else 0
+        if not limited:
+            grant = 0
+        elif self.s.allowance_cny <= 0 and not caller.contribute and caller.allowance_uy <= 0:
+            grant = caller.grant_uy + self.s.non_contribute_allowance_uy
+        else:
+            grant = caller.grant_uy
         left = max(0, grant - spent_uy) if limited else None
         return {
             "limited": limited,
@@ -1647,7 +1658,11 @@ class Cloud:
                 "today": self.s.uy_to_cny(spent_today_uy),
                 "today_usd": self.s.cny_to_usd(self.s.uy_to_cny(spent_today_uy)),
                 # how the pool grows, for the account page
-                "allowance_cny": self.s.allowance_cny,
+                "allowance_cny": (
+                    self.s.allowance_cny
+                    if self.s.allowance_cny > 0
+                    else (self.s.non_contribute_allowance_cny if not caller.contribute else 0.0)
+                ),
                 "invite_bonus_cny": self.s.invite_bonus_cny,
                 "invitee_bonus_cny": self.s.invite_bonus_cny,
                 # 0.5 names, kept for the apps of the time: there is no co-creation bonus any more
@@ -3599,9 +3614,13 @@ class Cloud:
         for k in ("credit_uy", "credit_used_uy", "clips_bonus"):
             d.pop(k, None)
         grant = int(d.pop("grant_uy", 0) or 0)
-        d["grant_cny"] = self.s.uy_to_cny(grant)
+        allowance_uy = int(d.get("allowance_uy") or 0)
         member = bool(d.get("member"))
-        d["left_cny"] = None if member or self.s.allowance_cny <= 0 else round(max(0.0, d["grant_cny"] - spent_cny), 4)
+        contribute = bool(d.get("contribute"))
+        limited = not member and (self.s.allowance_cny > 0 or (not contribute and self.s.non_contribute_allowance_cny > 0))
+        eff_grant = grant + (self.s.non_contribute_allowance_uy if limited and self.s.allowance_cny <= 0 and allowance_uy <= 0 else 0)
+        d["grant_cny"] = self.s.uy_to_cny(eff_grant if limited else grant)
+        d["left_cny"] = None if not limited else round(max(0.0, d["grant_cny"] - spent_cny), 4)
         d["invites"] = int(d.get("invites") or 0)
         d["contribute_bonus_at"] = int(d["contribute_bonus_at"]) if d.get("contribute_bonus_at") else None
 

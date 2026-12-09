@@ -646,6 +646,9 @@ class Settings:
     # a value set there is kept in the database and wins over the environment
     # until it is cleared — what is here is the starting point.
     allowance_cny: float = field(default_factory=lambda: float(_env("ALLOWANCE_CNY", "10")))
+    # When ALLOWANCE_CNY=0 (unlimited while "Help improve nanoMuse" is on), accounts that
+    # turn "Help improve nanoMuse" off revert to this standard free allowance (CNY).
+    non_contribute_allowance_cny: float = field(default_factory=lambda: float(_env("NON_CONTRIBUTE_ALLOWANCE_CNY", "10")))
     invite_bonus_cny: float = field(default_factory=lambda: float(_env("INVITE_BONUS_CNY", "5")))
     # Minimum cumulative successful provider spend (in micro-yuan) by an invited account
     # before its invite bonus is settled; default 200 micro-yuan refuses single-line
@@ -937,6 +940,10 @@ class Settings:
     @property
     def allowance_uy(self) -> int:
         return self.cny_to_uy(self.allowance_cny)
+
+    @property
+    def non_contribute_allowance_uy(self) -> int:
+        return self.cny_to_uy(self.non_contribute_allowance_cny)
 
     def cny_to_usd(self, cny: float) -> float:
         return round(cny / self.usd_cny, 4) if self.usd_cny > 0 else 0.0

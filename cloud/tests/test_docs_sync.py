@@ -103,10 +103,17 @@ async def test_docs_reject_secrets_oversize_and_unknown_name():
     assert r_secret.status_code == 400
     assert r_secret.json()["error"]["code"] == "no_secrets_in_docs"
 
-    r_big = await client.put(
+    r_long_soul = await client.put(
         "/v1/me/docs/soul",
         headers=auth(key),
         json={"content": "a" * 17_000},
+    )
+    assert r_long_soul.status_code == 200
+
+    r_big = await client.put(
+        "/v1/me/docs/soul",
+        headers=auth(key),
+        json={"content": "a" * 66_000},
     )
     assert r_big.status_code == 413
     assert r_big.json()["error"]["code"] == "too_large"
