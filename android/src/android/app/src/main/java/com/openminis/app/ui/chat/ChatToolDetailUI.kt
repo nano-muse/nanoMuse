@@ -1112,7 +1112,7 @@ internal fun ToolDetailSheet(
                     }
 
                     // ── Screen Operation (hands_run): live or final screenshot + step status ──
-                    block.toolName == "hands_run" -> {
+                    "hands_run" -> {
                         val liveHands by io.github.nanomuse.hands.HandsRunProgress.state.collectAsState()
                         val activeHands = if (isLive) liveHands?.takeIf { it.active } else null
                         val screenPath = activeHands?.previewPath ?: block.imageFilePath
@@ -1154,7 +1154,7 @@ internal fun ToolDetailSheet(
                                         .fillMaxWidth()
                                         .height(200.dp)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(ChatColors.inputBackground),
+                                        .background(ChatColors.inputBg),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1183,7 +1183,7 @@ internal fun ToolDetailSheet(
                                 )
                             }
                             if (isLive) {
-                                TextButton(onClick = { io.github.nanomuse.hands.Hands.stopCurrent("Stopped from chat") }) {
+                                androidx.compose.material3.TextButton(onClick = { io.github.nanomuse.hands.Hands.stopCurrent("Stopped from chat") }) {
                                     Text(
                                         text = stringResource(R.string.nm_hands_stop_run),
                                         color = MaterialTheme.colorScheme.error,

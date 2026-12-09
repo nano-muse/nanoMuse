@@ -1516,4 +1516,16 @@
     <string name="nm_psync_delete_sub">ลบสำเนาที่เข้ารหัสออกจาก nanoMuse Cloud แต่ละอุปกรณ์จะคงการตั้งค่าที่มีอยู่ไว้ และการซิงก์จะยังคงเปิดอยู่</string>
     <string name="nm_psync_delete_confirm">ผู้ให้บริการ API ที่ซิงก์และคีย์ที่เข้ารหัสจะถูกลบออกจาก nanoMuse Cloud การตั้งค่าบนอุปกรณ์ของคุณจะยังคงเดิม</string>
     <string name="nm_psync_deleted">ลบผู้ให้บริการ API ที่ซิงก์แล้ว</string>
+
+    <string name="nm_data_deleted_simple">ลบข้อมูลที่บันทึกไว้แล้ว</string>
+    <string name="nm_data_keep_on">เปิดไว้ต่อไป</string>
+    <string name="nm_data_off_action">ปิด</string>
+    <string name="nm_data_off_confirm">การปิดตัวเลือกนี้จะเปลี่ยนบัญชีของคุณจากโควตาฟรีไม่จำกัดเป็นโควตาฟรีแบบจำกัดตามมาตรฐาน คุณสามารถเปิดอีกครั้งได้ทุกเมื่อ ต้องการปิดหรือไม่?</string>
+    <string name="nm_data_off_title">ปิด “ช่วยปรับปรุง nanoMuse” หรือไม่?</string>
+    <string name="nm_hands_overlay_scale_title">ขนาดหน้าต่างตัวอย่างแบบลอย</string>
+    <string name="nm_sync_media_sub">เปิดไว้เป็นค่าเริ่มต้น ซิงก์รูปภาพ ภาพหน้าจอ และไฟล์เสียงหรือวิดีโอในแชตระหว่างอุปกรณ์ ปิดเพื่อซิงก์เฉพาะข้อความและชื่อไฟล์</string>
+    <string name="nm_sync_media_title">ซิงก์รูปภาพและไฟล์สื่อ</string>
+    <string name="nm_wait_relay_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d วินาที)…</string>
+    <string name="nm_wait_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">โมเดลไม่ว่าง จะลองใหม่อัตโนมัติใน %3$d วินาที (%1$d/%2$d)…</string>
 </resources>

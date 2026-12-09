@@ -1520,4 +1520,16 @@
     <string name="nm_psync_delete_sub">Şifrelenmiş kopyaları nanoMuse Cloud üzerinden kaldırır. Her cihaz mevcut ayarlarını korur; eşitleme açık kalır.</string>
     <string name="nm_psync_delete_confirm">Eşitlenen API sağlayıcıları ve şifrelenmiş anahtarlar nanoMuse Cloud üzerinden kaldırılacak. Cihazlarınızdaki ayarlar olduğu gibi kalır.</string>
     <string name="nm_psync_deleted">Eşitlenen API sağlayıcıları silindi.</string>
+
+    <string name="nm_data_deleted_simple">Kaydedilen kayıtlar silindi.</string>
+    <string name="nm_data_keep_on">Açık tut</string>
+    <string name="nm_data_off_action">Kapat</string>
+    <string name="nm_data_off_confirm">Bunu kapatmak hesabınızı sınırsız ücretsiz kotadan standart sınırlı ücretsiz kotaya geçirir. İstediğiniz zaman yeniden açabilirsiniz. Yine de kapatılsın mı?</string>
+    <string name="nm_data_off_title">“nanoMuse geliştirilmesine yardımcı ol” kapatılsın mı?</string>
+    <string name="nm_hands_overlay_scale_title">Kayan önizleme boyutu</string>
+    <string name="nm_sync_media_sub">Varsayılan olarak açıktır. Sohbetlerdeki fotoğrafları, ekran görüntülerini ve ses ya da video dosyalarını cihazlar arasında eşitler. Yalnızca metin ve dosya adlarını eşitlemek için kapatın.</string>
+    <string name="nm_sync_media_title">Görselleri ve medyayı eşitle</string>
+    <string name="nm_wait_relay_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d sn)…</string>
+    <string name="nm_wait_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model meşgul, %3$d sn sonra yeniden deneniyor (%1$d/%2$d)…</string>
 </resources>

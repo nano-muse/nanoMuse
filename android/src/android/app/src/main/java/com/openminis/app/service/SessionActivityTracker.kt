@@ -309,7 +309,6 @@ object SessionActivityTracker {
         _lastToolName.value = null
         _lastToolTitle.value = null
         _lastToolStatus.value = null
-        _sessionTools.value = _sessionTools.value + (sessionId to SessionToolActivity())
     }
 
     /**

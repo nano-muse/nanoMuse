@@ -3510,11 +3510,7 @@ class OpenAIProvider private constructor(
             errCode in io.github.nanomuse.cloud.RelayRefusal.PERMANENT_QUOTA_CODES ||
             io.github.nanomuse.cloud.RelayRefusal.isPermanentQuotaText(body)
         if (statusCode == 429) {
-            return if (isPermanentQuota) {
-                LLMError.RateLimited(retryAfterS = retryAfterS, isPermanentQuota = true)
-            } else {
-                LLMError.TransientError(message, retryAfterS = retryAfterS)
-            }
+            return LLMError.RateLimited(retryAfterS = retryAfterS, isPermanentQuota = isPermanentQuota)
         }
 
         if (io.github.nanomuse.cloud.RelayRefusal.contentCheck(body) || errCode == "content_rejected") {

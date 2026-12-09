@@ -1520,4 +1520,16 @@
     <string name="nm_psync_delete_sub">Elimina las copias cifradas de nanoMuse Cloud. Cada dispositivo conserva lo que ya tiene; la sincronización sigue activa.</string>
     <string name="nm_psync_delete_confirm">Los proveedores de API sincronizados y las claves cifradas se eliminarán de nanoMuse Cloud. Los configurados en tus dispositivos se conservan.</string>
     <string name="nm_psync_deleted">Proveedores de API sincronizados eliminados.</string>
+
+    <string name="nm_data_deleted_simple">Se eliminaron los registros guardados.</string>
+    <string name="nm_data_keep_on">Mantener activado</string>
+    <string name="nm_data_off_action">Desactivar</string>
+    <string name="nm_data_off_confirm">Al desactivar esta opción, tu cuenta pasará de cuota gratuita ilimitada a la cuota gratuita limitada estándar. Puedes volver a activarla en cualquier momento. ¿Deseas desactivarla?</string>
+    <string name="nm_data_off_title">¿Desactivar «Ayudar a mejorar nanoMuse»?</string>
+    <string name="nm_hands_overlay_scale_title">Tamaño de la vista previa flotante</string>
+    <string name="nm_sync_media_sub">Activado por defecto. Sincroniza fotos, capturas y archivos de audio y vídeo de tus chats entre dispositivos. Desactívalo para sincronizar solo texto y nombres de archivo.</string>
+    <string name="nm_sync_media_title">Sincronizar imágenes y archivos multimedia</string>
+    <string name="nm_wait_relay_retrying">Modelo ocupado, reintentando automáticamente (%1$d s)…</string>
+    <string name="nm_wait_retrying">Modelo ocupado, reintentando automáticamente (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Modelo ocupado, reintentando en %3$d s (%1$d/%2$d)…</string>
 </resources>

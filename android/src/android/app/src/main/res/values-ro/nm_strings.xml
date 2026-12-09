@@ -1524,4 +1524,16 @@
     <string name="nm_psync_delete_sub">Elimină copiile criptate din nanoMuse Cloud. Fiecare dispozitiv păstrează ce are deja; sincronizarea rămâne activă.</string>
     <string name="nm_psync_delete_confirm">Furnizorii API sincronizați și cheile criptate vor fi șterși din nanoMuse Cloud. Configurările de pe dispozitivele tale rămân neschimbate.</string>
     <string name="nm_psync_deleted">Furnizorii API sincronizați au fost șterși.</string>
+
+    <string name="nm_data_deleted_simple">Înregistrările salvate au fost șterse.</string>
+    <string name="nm_data_keep_on">Păstrează activat</string>
+    <string name="nm_data_off_action">Dezactivează</string>
+    <string name="nm_data_off_confirm">Dezactivarea trece contul de la cota gratuită nelimitată la cota gratuită limitată standard. O poți reactiva oricând. Dezactivezi oricum?</string>
+    <string name="nm_data_off_title">Dezactivezi „Ajută la îmbunătățirea nanoMuse”?</string>
+    <string name="nm_hands_overlay_scale_title">Dimensiunea previzualizării flotante</string>
+    <string name="nm_sync_media_sub">Activat implicit. Sincronizează fotografiile, capturile de ecran și fișierele audio și video din conversații între dispozitive. Dezactivează pentru a sincroniza doar textul și numele fișierelor.</string>
+    <string name="nm_sync_media_title">Sincronizează imagini și fișiere media</string>
+    <string name="nm_wait_relay_retrying">Model ocupat, se reîncearcă automat (%1$d s)…</string>
+    <string name="nm_wait_retrying">Model ocupat, se reîncearcă automat (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model ocupat, se reîncearcă în %3$d s (%1$d/%2$d)…</string>
 </resources>

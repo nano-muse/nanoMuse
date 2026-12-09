@@ -1516,4 +1516,16 @@
     <string name="nm_psync_delete_sub">Menghapus salinan terenkripsi dari nanoMuse Cloud. Setiap perangkat tetap menyimpan konfigurasinya; sinkronisasi tetap aktif.</string>
     <string name="nm_psync_delete_confirm">Penyedia API tersinkronisasi dan kunci terenkripsi akan dihapus dari nanoMuse Cloud. Konfigurasi di perangkat Anda tetap tidak berubah.</string>
     <string name="nm_psync_deleted">Penyedia API tersinkronisasi dihapus.</string>
+
+    <string name="nm_data_deleted_simple">Catatan tersimpan dihapus.</string>
+    <string name="nm_data_keep_on">Tetap aktif</string>
+    <string name="nm_data_off_action">Nonaktifkan</string>
+    <string name="nm_data_off_confirm">Menonaktifkan ini mengalihkan akun Anda dari kuota gratis tanpa batas ke kuota gratis terbatas standar. Anda dapat mengaktifkannya kembali kapan saja. Tetap nonaktifkan?</string>
+    <string name="nm_data_off_title">Nonaktifkan “Bantu tingkatkan nanoMuse”?</string>
+    <string name="nm_hands_overlay_scale_title">Ukuran pratinjau mengambang</string>
+    <string name="nm_sync_media_sub">Aktif secara default. Menyinkronkan foto, tangkapan layar, serta media audio dan video di obrolan antarperangkat. Nonaktifkan untuk menyinkronkan teks dan nama file saja.</string>
+    <string name="nm_sync_media_title">Sinkronkan gambar dan media</string>
+    <string name="nm_wait_relay_retrying">Model sibuk, mencoba ulang otomatis (%1$d dtk)…</string>
+    <string name="nm_wait_retrying">Model sibuk, mencoba ulang otomatis (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model sibuk, mencoba ulang dalam %3$d dtk (%1$d/%2$d)…</string>
 </resources>

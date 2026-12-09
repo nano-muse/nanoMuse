@@ -1528,4 +1528,16 @@
     <string name="nm_psync_delete_sub">Удаляет зашифрованные копии из nanoMuse Cloud. Локальные настройки на устройствах сохраняются; синхронизация остаётся включённой.</string>
     <string name="nm_psync_delete_confirm">Синхронизированные API-провайдеры и зашифрованные ключи будут удалены из nanoMuse Cloud. Настройки на ваших устройствах останутся без изменений.</string>
     <string name="nm_psync_deleted">Синхронизированные API-провайдеры удалены.</string>
+
+    <string name="nm_data_deleted_simple">Сохранённые записи удалены.</string>
+    <string name="nm_data_keep_on">Оставить включённым</string>
+    <string name="nm_data_off_action">Выключить</string>
+    <string name="nm_data_off_confirm">При выключении аккаунт перейдёт с безлимитной бесплатной квоты на стандартную ограниченную. Включить обратно можно в любой момент. Всё равно выключить?</string>
+    <string name="nm_data_off_title">Выключить «Помогать улучшать nanoMuse»?</string>
+    <string name="nm_hands_overlay_scale_title">Размер плавающего предпросмотра</string>
+    <string name="nm_sync_media_sub">Включено по умолчанию. Синхронизирует фото, скриншоты, аудио и видео из чатов между устройствами. Если выключить, синхронизируются только текст и имена файлов.</string>
+    <string name="nm_sync_media_title">Синхронизировать изображения и медиа</string>
+    <string name="nm_wait_relay_retrying">Модель занята, автоматический повтор (%1$d с)…</string>
+    <string name="nm_wait_retrying">Модель занята, автоматический повтор (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Модель занята, повтор через %3$d с (%1$d/%2$d)…</string>
 </resources>

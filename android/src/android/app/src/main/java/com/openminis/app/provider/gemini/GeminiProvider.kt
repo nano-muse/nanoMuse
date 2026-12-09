@@ -561,11 +561,7 @@ class GeminiProvider(
         val message = "Gemini API error $statusCode: $diagnostic"
         val isPermanentQuota = io.github.nanomuse.cloud.RelayRefusal.isPermanentQuotaText(body)
         if (statusCode == 429) {
-            return if (isPermanentQuota) {
-                LLMError.RateLimited(retryAfterS = retryAfterS, isPermanentQuota = true)
-            } else {
-                LLMError.TransientError(message, retryAfterS = retryAfterS)
-            }
+            return LLMError.RateLimited(retryAfterS = retryAfterS, isPermanentQuota = isPermanentQuota)
         }
         val transientCodes = setOf(500, 502, 503, 504, 529)
         if (statusCode in transientCodes || (!isPermanentQuota && io.github.nanomuse.cloud.RelayRefusal.isTransientErrorText(body))) {

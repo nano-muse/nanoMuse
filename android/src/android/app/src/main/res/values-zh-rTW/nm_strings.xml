@@ -1486,4 +1486,16 @@
     <string name="nm_psync_delete_sub">從 nanoMuse Cloud 刪除已加密的 API 服務商副本，每台裝置本機設定保留，同步開關維持開啟。</string>
     <string name="nm_psync_delete_confirm">已同步的 API 服務商與加密金鑰將從 nanoMuse Cloud 刪除，你裝置上的本機設定維持不變。</string>
     <string name="nm_psync_deleted">已刪除已同步的 API 服務商。</string>
+
+    <string name="nm_data_deleted_simple">已刪除儲存的記錄。</string>
+    <string name="nm_data_keep_on">保持開啟</string>
+    <string name="nm_data_off_action">仍要關閉</string>
+    <string name="nm_data_off_confirm">關閉後，你的帳號將從不限量免費額度切換為標準有限免費額度，隨時可以重新開啟。確定要關閉嗎？</string>
+    <string name="nm_data_off_title">關閉「幫助改進 nanoMuse」？</string>
+    <string name="nm_hands_overlay_scale_title">懸浮預覽視窗大小</string>
+    <string name="nm_sync_media_sub">預設開啟，在多端同步對話中的圖片、截圖與音視訊檔案。關閉後僅同步文字與檔案名稱。</string>
+    <string name="nm_sync_media_title">同步圖片與媒體檔案</string>
+    <string name="nm_wait_relay_retrying">模型繁忙，正在自動重試（%1$d 秒）…</string>
+    <string name="nm_wait_retrying">模型繁忙，正在自動重試（%1$d/%2$d）…</string>
+    <string name="nm_wait_retrying_countdown">模型繁忙，%3$d 秒後自動重試（%1$d/%2$d）…</string>
 </resources>

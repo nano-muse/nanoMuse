@@ -1516,4 +1516,16 @@
     <string name="nm_psync_delete_sub">nanoMuse Cloud에서 암호화된 사본을 삭제합니다. 각 기기의 설정은 유지되며 동기화는 켜진 상태로 남습니다.</string>
     <string name="nm_psync_delete_confirm">동기화된 API 공급자와 암호화된 키가 nanoMuse Cloud에서 삭제됩니다. 각 기기의 설정은 그대로 유지됩니다.</string>
     <string name="nm_psync_deleted">동기화된 API 공급자를 삭제했습니다.</string>
+
+    <string name="nm_data_deleted_simple">저장된 기록을 삭제했습니다.</string>
+    <string name="nm_data_keep_on">계속 켜 두기</string>
+    <string name="nm_data_off_action">끄기</string>
+    <string name="nm_data_off_confirm">이 설정을 끄면 계정이 무제한 무료 한도에서 표준 제한 무료 한도로 전환됩니다. 언제든지 다시 켤 수 있습니다. 그래도 끄시겠습니까?</string>
+    <string name="nm_data_off_title">“nanoMuse 개선에 도움 주기”를 끌까요?</string>
+    <string name="nm_hands_overlay_scale_title">플로팅 미리보기 크기</string>
+    <string name="nm_sync_media_sub">기본으로 켜져 있습니다. 대화의 사진, 스크린샷 및 오디오·비디오 미디어를 기기 간에 동기화합니다. 끄면 텍스트와 파일 이름만 동기화됩니다.</string>
+    <string name="nm_sync_media_title">이미지 및 미디어 동기화</string>
+    <string name="nm_wait_relay_retrying">모델이 혼잡해 자동으로 다시 시도 중입니다 (%1$d초)…</string>
+    <string name="nm_wait_retrying">모델이 혼잡해 자동으로 다시 시도 중입니다 (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">모델이 혼잡해 %3$d초 후 자동 재시도합니다 (%1$d/%2$d)…</string>
 </resources>

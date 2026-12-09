@@ -1520,4 +1520,16 @@
     <string name="nm_psync_delete_sub">Entfernt verschlüsselte Kopien aus nanoMuse Cloud. Lokale Anbieter bleiben erhalten; die Synchronisierung bleibt aktiv.</string>
     <string name="nm_psync_delete_confirm">Die synchronisierten API-Anbieter und verschlüsselten Schlüssel werden aus nanoMuse Cloud entfernt. Die lokalen Einstellungen bleiben unverändert.</string>
     <string name="nm_psync_deleted">Synchronisierte API-Anbieter gelöscht.</string>
+
+    <string name="nm_data_deleted_simple">Gespeicherte Aufzeichnungen gelöscht.</string>
+    <string name="nm_data_keep_on">Aktiviert lassen</string>
+    <string name="nm_data_off_action">Ausschalten</string>
+    <string name="nm_data_off_confirm">Wenn du dies ausschaltest, wechselt dein Konto vom unbegrenzten Kontingent zum standardmäßigen begrenzten kostenlosen Kontingent. Du kannst es jederzeit wieder einschalten. Trotzdem ausschalten?</string>
+    <string name="nm_data_off_title">„Hilf mit, nanoMuse zu verbessern“ ausschalten?</string>
+    <string name="nm_hands_overlay_scale_title">Größe der schwebenden Vorschau</string>
+    <string name="nm_sync_media_sub">Standardmäßig aktiviert. Synchronisiert Fotos, Screenshots sowie Audio- und Videodateien in deinen Chats geräteübergreifend. Wenn deaktiviert, werden nur Text und Dateinamen synchronisiert.</string>
+    <string name="nm_sync_media_title">Bilder und Medien synchronisieren</string>
+    <string name="nm_wait_relay_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d s)…</string>
+    <string name="nm_wait_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Modell ausgelastet, Neuversuch in %3$d s (%1$d/%2$d)…</string>
 </resources>

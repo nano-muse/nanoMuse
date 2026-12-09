@@ -1516,4 +1516,16 @@
     <string name="nm_psync_delete_sub">Memadam salinan tersulit dari nanoMuse Cloud. Setiap peranti mengekalkan tetapan sedia ada; penyegerakan kekal hidup.</string>
     <string name="nm_psync_delete_confirm">Penyedia API yang disegerakkan dan kunci tersulit akan dipadam dari nanoMuse Cloud. Tetapan pada peranti anda kekal tidak berubah.</string>
     <string name="nm_psync_deleted">Penyedia API yang disegerakkan telah dipadam.</string>
+
+    <string name="nm_data_deleted_simple">Rekod tersimpan dipadamkan.</string>
+    <string name="nm_data_keep_on">Kekalkan aktif</string>
+    <string name="nm_data_off_action">Matikan</string>
+    <string name="nm_data_off_confirm">Mematikan pilihan ini menukar akaun anda daripada kuota percuma tanpa had kepada kuota percuma terhad standard. Anda boleh menghidupkannya semula bila-bila masa. Matikan juga?</string>
+    <string name="nm_data_off_title">Matikan “Bantu tingkatkan nanoMuse”?</string>
+    <string name="nm_hands_overlay_scale_title">Saiz pratonton terapung</string>
+    <string name="nm_sync_media_sub">Aktif secara lalai. Menyegerakkan foto, tangkapan skrin, serta media audio dan video dalam sembang merentas peranti. Matikan untuk menyegerakkan teks dan nama fail sahaja.</string>
+    <string name="nm_sync_media_title">Segerakkan imej dan media</string>
+    <string name="nm_wait_relay_retrying">Model sibuk, cuba semula secara automatik (%1$d s)…</string>
+    <string name="nm_wait_retrying">Model sibuk, cuba semula secara automatik (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model sibuk, cuba semula dalam %3$d s (%1$d/%2$d)…</string>
 </resources>

@@ -49,7 +49,7 @@ class TranscriptTest {
         val out = items("s")
         assertEquals(id, out[0].messageId)
         assertEquals("what is this?", out[0].text)
-        assertEquals(listOf(Attachment("photo.png", "image/png", 0)), out[0].attachments)
+        assertEquals(listOf(Attachment("photo.png", "image/png", 0, localPath = "a/photo.png")), out[0].attachments)
         assertTrue(out[1].attachments.isEmpty())
     }
 

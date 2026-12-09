@@ -1520,4 +1520,16 @@
     <string name="nm_psync_delete_sub">Tatanggalin ang mga naka-encrypt na kopya sa nanoMuse Cloud. Mananatili ang nasa bawat device; mananatiling naka-on ang sync.</string>
     <string name="nm_psync_delete_confirm">Tatanggalin sa nanoMuse Cloud ang mga naka-sync na API provider at naka-encrypt na key. Mananatili ang naka-set sa iyong mga device.</string>
     <string name="nm_psync_deleted">Nabura na ang naka-sync na mga API provider.</string>
+
+    <string name="nm_data_deleted_simple">Nabura ang mga naka-save na tala.</string>
+    <string name="nm_data_keep_on">Panatilihing naka-on</string>
+    <string name="nm_data_off_action">I-off</string>
+    <string name="nm_data_off_confirm">Kapag ini-off ito, lilipat ang iyong account mula sa walang limitasyong libreng allowance patungo sa karaniwang limitadong libreng allowance. Maaari mo itong i-on muli anumang oras. I-off pa rin?</string>
+    <string name="nm_data_off_title">I-off ang “Tumulong na pagbutihin ang nanoMuse”?</string>
+    <string name="nm_hands_overlay_scale_title">Laki ng lumulutang na preview</string>
+    <string name="nm_sync_media_sub">Naka-on bilang default. Sini-sync ang mga larawan, screenshot, at audio o video media sa iyong mga chat sa mga device. I-off upang text at mga pangalan ng file lang ang i-sync.</string>
+    <string name="nm_sync_media_title">I-sync ang mga larawan at media</string>
+    <string name="nm_wait_relay_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d s)…</string>
+    <string name="nm_wait_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Abala ang modelo, susubok muli sa %3$d s (%1$d/%2$d)…</string>
 </resources>

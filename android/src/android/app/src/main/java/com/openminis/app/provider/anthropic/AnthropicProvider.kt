@@ -1066,11 +1066,7 @@ class AnthropicProvider(
         val isPermanentQuota = io.github.nanomuse.cloud.RelayRefusal.isPermanentQuotaText(body) ||
             errCode in io.github.nanomuse.cloud.RelayRefusal.PERMANENT_QUOTA_CODES
         if (statusCode == 429) {
-            return if (isPermanentQuota) {
-                LLMError.RateLimited(retryAfterS = retryAfterS, isPermanentQuota = true)
-            } else {
-                LLMError.TransientError(message, retryAfterS = retryAfterS)
-            }
+            return LLMError.RateLimited(retryAfterS = retryAfterS, isPermanentQuota = isPermanentQuota)
         }
 
         val transientTypes = setOf("overloaded_error", "rate_limit_error", "api_error")

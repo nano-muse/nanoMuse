@@ -1516,4 +1516,16 @@
     <string name="nm_psync_delete_sub">nanoMuse Cloud から暗号化コピーを削除します。各デバイスの設定は保持され、同期はオンのままです。</string>
     <string name="nm_psync_delete_confirm">同期済みの API プロバイダーと暗号化キーを nanoMuse Cloud から削除します。各デバイスの設定はそのまま残ります。</string>
     <string name="nm_psync_deleted">同期済みの API プロバイダーを削除しました。</string>
+
+    <string name="nm_data_deleted_simple">保存済みの記録を削除しました。</string>
+    <string name="nm_data_keep_on">オンのままにする</string>
+    <string name="nm_data_off_action">オフにする</string>
+    <string name="nm_data_off_confirm">オフにすると、アカウントは無制限の無料枠から標準の制限付き無料枠に切り替わります。いつでも再度オンにできます。オフにしますか？</string>
+    <string name="nm_data_off_title">「nanoMuseの改善に協力」をオフにしますか？</string>
+    <string name="nm_hands_overlay_scale_title">フローティングプレビューのサイズ</string>
+    <string name="nm_sync_media_sub">デフォルトでオンです。チャット内の写真、スクリーンショット、音声・動画ファイルをデバイス間で同期します。オフにするとテキストとファイル名のみ同期します。</string>
+    <string name="nm_sync_media_title">画像とメディアを同期</string>
+    <string name="nm_wait_relay_retrying">モデルが混雑しています。自動で再試行中（%1$d 秒）…</string>
+    <string name="nm_wait_retrying">モデルが混雑しています。自動で再試行中（%1$d/%2$d）…</string>
+    <string name="nm_wait_retrying_countdown">モデルが混雑しています。%3$d 秒後に自動再試行（%1$d/%2$d）…</string>
 </resources>
