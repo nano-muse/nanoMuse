@@ -127,13 +127,39 @@ export function redactProxyUserinfo(data: Buffer): Buffer {
 }
 
 /**
+ * Top-level files and folders under `$DSH_HOME/nanomuse/` safe to include in
+ * "download your agent data". Credential stores (`hands.json`, `connectors.json`)
+ * and any future secret files added beside them are left out by default.
+ */
+const NANOMUSE_EXPORT_ALLOWED = new Set([
+  'avatar',
+  'cloud.json',
+  'coding',
+  'faces',
+  'firstrun.json',
+  'hub-turns.json',
+  'nudges.json',
+  'profile.json',
+  'rooms.json',
+  'skills.json',
+  'sync-remote.json',
+])
+
+export function skipNanomuseExportEntry(name: string, rel: string): boolean {
+  const lower = name.toLowerCase()
+  if (lower.endsWith('.tmp') || lower.endsWith('.bak')) return true
+  const top = rel.split(/[\\/]/, 1)[0]?.toLowerCase() ?? lower
+  return !NANOMUSE_EXPORT_ALLOWED.has(top)
+}
+
+/**
  * The files under one export root, by name, for the zip. Links and special files are
  * left out rather than followed (a link in the workspace must not pull another folder
  * into the export), so are files over `EXPORT_MAX_FILE_BYTES`; a root that is not there
  * is nothing. The count and size are what one zip holds; past them the export fails
  * rather than writes a zip no tool can open.
  */
-export async function scanExportRoot(root: string, under: string, budget: ExportBudget, skip: (name: string) => boolean = () => false): Promise<ExportSource[]> {
+export async function scanExportRoot(root: string, under: string, budget: ExportBudget, skip: (name: string, rel: string) => boolean = () => false): Promise<ExportSource[]> {
   const base = resolve(root)
   const rootInfo = await lstat(base).catch(() => null)
   if (!rootInfo || rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return []
@@ -146,10 +172,10 @@ export async function scanExportRoot(root: string, under: string, budget: Export
       return
     }
     for (const name of names) {
-      if (skip(name)) continue
       const full = resolve(folder, name)
       const rel = relative(base, full)
       if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue
+      if (skip(name, rel)) continue
       const info = await lstat(full).catch(() => null)
       if (!info || info.isSymbolicLink()) continue
       if (info.isDirectory()) {
@@ -165,6 +191,22 @@ export async function scanExportRoot(root: string, under: string, budget: Export
     }
   }
   await add(base, under)
+  return entries
+}
+
+/** Assemble the zip entries for "download your agent data" from one dsh home directory. */
+export async function collectExportEntries(home: string, budget: ExportBudget = { files: 0, bytes: 0 }): Promise<ExportSource[]> {
+  const entries: ExportSource[] = [
+    ...await scanExportRoot(join(home, 'nanomuse'), 'nanomuse/', budget, skipNanomuseExportEntry),
+    ...await scanExportRoot(join(home, 'sessions'), 'sessions/', budget),
+  ]
+  const prefs = join(home, 'desktop.json')
+  const prefsInfo = await lstat(prefs).catch(() => null)
+  if (prefsInfo?.isFile()) {
+    // the proxy address may carry a password: the export never does
+    entries.push({ name: 'desktop.json', data: redactProxyUserinfo(await readFile(prefs)), at: prefsInfo.mtime })
+  }
+  entries.push({ name: 'README.txt', at: new Date(), data: Buffer.from(['Your nanoMuse data, exported ' + new Date().toISOString(), '', 'nanomuse/cloud.json    the account snapshot (no sign-in token)', 'nanomuse/profile.json  the agent’s name and look; faces/ its pictures', 'nanomuse/rooms.json    feed, ideas, goals, the library index and memory', 'sessions/              the chats, as DeepSeek Harness keeps them (zstd-compressed JSON lines)', ''].join('\n')) })
   return entries
 }
 
@@ -1252,18 +1294,7 @@ export default class NanomuseRooms extends Service {
     const folder = await downloadsDir()
     const out = join(folder, `nanoMuse-data-${stamp}.zip`)
     await mkdir(folder, { recursive: true })
-    const budget: ExportBudget = { files: 0, bytes: 0 }
-    const entries: ExportSource[] = [
-      ...await scanExportRoot(join(home, 'nanomuse'), 'nanomuse/', budget, (name) => name.endsWith('.tmp')),
-      ...await scanExportRoot(join(home, 'sessions'), 'sessions/', budget),
-    ]
-    const prefs = join(home, 'desktop.json')
-    const prefsInfo = await lstat(prefs).catch(() => null)
-    if (prefsInfo?.isFile()) {
-      // the proxy address may carry a password: the export never does
-      entries.push({ name: 'desktop.json', data: redactProxyUserinfo(await readFile(prefs)), at: prefsInfo.mtime })
-    }
-    entries.push({ name: 'README.txt', at: new Date(), data: Buffer.from(['Your nanoMuse data, exported ' + new Date().toISOString(), '', 'nanomuse/cloud.json    the account snapshot (no sign-in token)', 'nanomuse/profile.json  the agent’s name and look; faces/ its pictures', 'nanomuse/rooms.json    feed, ideas, goals, the library index and memory', 'sessions/              the chats, as DeepSeek Harness keeps them (zstd-compressed JSON lines)', ''].join('\n'))})
+    const entries = await collectExportEntries(home, { files: 0, bytes: 0 })
     await writeZipFile(out, entries)
     const sc = this.ctx.get('sessionController')
     if (sc) await sc.openWorkspacePath({ path: out, action: 'reveal' }, new AbortController().signal).catch(() => undefined)

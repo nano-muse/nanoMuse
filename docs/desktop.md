@@ -466,9 +466,11 @@ On Windows, the Computer use checks in Settings can start a runtime through a re
 copy is kept as `desktop.json.bak`: a save that fails (a full disk, a crash) leaves the
 last good settings, and a damaged file is replaced from the copy at the next start. Both
 are readable by the owner alone, as the proxy address may carry a password. *Download your
-agent data* writes its zip one file at a time, leaves out links and anything over 64 MB,
-and removes a password from the proxy address in the `desktop.json` it packs. It stops
-instead of producing an invalid zip if the export exceeds 65,000 files or 3 GiB.
+agent data* writes its zip one file at a time, leaves out links, anything over 64 MB,
+and credential stores (`nanomuse/hands.json`, `nanomuse/connectors.json`, backup copies,
+and unknown files under `nanomuse/`), and removes a password from the proxy address in
+the `desktop.json` it packs. It stops instead of producing an invalid zip if the export
+exceeds 65,000 files or 3 GiB.
 
 Settings → Plugins saves the selected bundles in `profiles/nanomuse/package.json`.
 Startup preserves that list and its order, including plugins you enabled and those you
