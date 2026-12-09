@@ -63,6 +63,42 @@ final class NanoMuseLogicTests: XCTestCase {
         )
     }
 
+    func testBlankTextSeparatorsBetweenToolStepsAreSkipped() {
+        XCTAssertFalse(NanoMuseSteps.hasVisibleText(""))
+        XCTAssertFalse(NanoMuseSteps.hasVisibleText(" \n\t\r\n "))
+        XCTAssertTrue(NanoMuseSteps.hasVisibleText(" \nHello"))
+
+        let finishedBlocks = [
+            AssistantBlock(kind: .text, content: "\n"),
+            AssistantBlock(kind: .shellTool(command: "ls"), content: "ok"),
+            AssistantBlock(kind: .text, content: "  \n\n  "),
+            AssistantBlock(kind: .shellTool(command: "pwd"), content: "/"),
+            AssistantBlock(kind: .text, content: "All done."),
+            AssistantBlock(kind: .text, content: "\n"),
+        ]
+        XCTAssertEqual(
+            NanoMuseSteps.visibleBlocks(finishedBlocks, active: false, showSteps: true).map(\.content),
+            ["ok", "/", "All done."],
+            "finished chats with steps visible drop blank whitespace-only text separators"
+        )
+        XCTAssertEqual(
+            NanoMuseSteps.visibleBlocks(finishedBlocks, active: false, showSteps: false).map(\.content),
+            ["All done."],
+            "finished chats with steps hidden keep only visible text replies"
+        )
+
+        let activeWithStreamingTail = [
+            AssistantBlock(kind: .text, content: "\n"),
+            AssistantBlock(kind: .shellTool(command: "ls"), content: "ok"),
+            AssistantBlock(kind: .text, content: ""),
+        ]
+        XCTAssertEqual(
+            NanoMuseSteps.visibleBlocks(activeWithStreamingTail, active: true, showSteps: true).map(\.kind),
+            [.shellTool(command: "ls"), .text],
+            "an active turn drops finalized blank separators while keeping its trailing streaming text slot"
+        )
+    }
+
     // MARK: - Fences
 
     func testFencesFindTheLastBlockAndStripIt() {

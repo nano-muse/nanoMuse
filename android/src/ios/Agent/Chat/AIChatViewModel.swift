@@ -6332,22 +6332,25 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
         parsedMarkdown: MarkdownContent?,
         cacheAttributedString shouldCacheAttributedString: Bool
     ) {
-        let wasEmpty = block.content.isEmpty
+        let wasBlank = !NanoMuseSteps.hasVisibleText(block.content) // nanoMuse: wait for visible text before caching or reconfiguring
+        let hasVisible = NanoMuseSteps.hasVisibleText(text) // nanoMuse:
         block.content = text
-        if let parsedMarkdown {
-            block.cachedMarkdown = parsedMarkdown
-        } else if block.cachedMarkdown == nil {
-            block.cachedMarkdown = MarkdownContent(prepareMarkdownForRender(text))
+        if hasVisible { // nanoMuse: avoid caching markdown or attributed text for whitespace-only tool separators
+            if let parsedMarkdown {
+                block.cachedMarkdown = parsedMarkdown
+            } else if block.cachedMarkdown == nil {
+                block.cachedMarkdown = MarkdownContent(prepareMarkdownForRender(text))
+            }
+            if shouldCacheAttributedString {
+                cacheAttributedString(for: block)
+            }
         }
-        if shouldCacheAttributedString {
-            cacheAttributedString(for: block)
-        }
-        // When content transitions from empty to non-empty, signal the collection
+        // When content transitions from blank to visible, signal the collection
         // view to reconfigure the cell. UIHostingConfiguration doesn't always
         // trigger preferredLayoutAttributesFitting when the SwiftUI body changes
         // from emitting nothing (EmptyView) to emitting content — the cell can
         // stay at ~0 height indefinitely without this explicit nudge.
-        if wasEmpty && !text.isEmpty,
+        if wasBlank && hasVisible,
            let message = messages.first(where: { $0.blocks.contains(where: { $0.id == block.id }) }) {
             let prefix = String(text.prefix(30))
             let blockIdx = message.blocks.firstIndex(where: { $0.id == block.id }) ?? -1

@@ -472,7 +472,7 @@ extension AIChatViewModel {
                     // This is the FINAL flush before a tool block — must bypass
                     // streamingUIUpdatesSuspended to prevent "swallowed text" when
                     // the user is scrolling during streaming.
-                    if let textIdx, !assistantText.isEmpty {
+                    if let textIdx, NanoMuseSteps.hasVisibleText(assistantText) { // nanoMuse: skip whitespace-only text separators before a tool call
                         lastTextDeltaFlushedLength = assistantText.count
                         let prepared = prepareMarkdownForRender(assistantText)
                         let parsed = MarkdownContent(prepared)
@@ -480,7 +480,7 @@ extension AIChatViewModel {
                             guard msgIdx < messages.count, textIdx < messages[msgIdx].blocks.count else { return }
                             // Write content directly, bypassing suspend check
                             let block = messages[msgIdx].blocks[textIdx]
-                            let wasEmpty = block.content.isEmpty
+                            let wasBlank = !NanoMuseSteps.hasVisibleText(block.content) // nanoMuse:
                             block.content = assistantText
                             block.cachedMarkdown = parsed
                             cacheAttributedString(for: block)
@@ -492,7 +492,7 @@ extension AIChatViewModel {
                             // `transitionSuspended`: that one exists solely to
                             // keep publishes out of a hosting-subgraph teardown.
                             publishUnlessTransitioning()
-                            if wasEmpty {
+                            if wasBlank {
                                 blockContentFilledSignal.send((
                                     messageId: messages[msgIdx].id,
                                     blockId: block.id

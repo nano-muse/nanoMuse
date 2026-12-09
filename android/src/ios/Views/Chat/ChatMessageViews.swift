@@ -215,7 +215,7 @@ struct ChatMessageRow: View {
     /// All text block contents joined, for "Copy All".
     private var fullReplyText: String {
         message.blocks
-            .filter { if case .text = $0.kind { return true }; return false }
+            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
             .map(\.content)
             .joined(separator: "\n\n")
     }

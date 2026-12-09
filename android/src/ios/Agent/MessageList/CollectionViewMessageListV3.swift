@@ -361,7 +361,7 @@ private struct BridgedAssistantBlockV3: View {
                 .contextMenu {
                     Button {
                         let text = message.blocks
-                            .filter { if case .text = $0.kind { return true }; return false }
+                            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
@@ -369,7 +369,7 @@ private struct BridgedAssistantBlockV3: View {
                     }
                     Button {
                         let text = message.blocks
-                            .filter { if case .text = $0.kind { return true }; return false }
+                            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
@@ -519,7 +519,7 @@ private struct BridgedAssistantFooterV3: View {
                 .contextMenu {
                     Button {
                         let text = message.blocks
-                            .filter { if case .text = $0.kind { return true }; return false }
+                            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
@@ -527,7 +527,7 @@ private struct BridgedAssistantFooterV3: View {
                     }
                     Button {
                         let text = message.blocks
-                            .filter { if case .text = $0.kind { return true }; return false }
+                            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
@@ -2871,7 +2871,9 @@ extension CollectionViewMessageListV3 {
                             // Use TextKit layout for accurate height pre-calculation.
                             // Results are cached by NSAttributedString identity to avoid
                             // redundant TextKit layout on repeated snapshots.
-                            if let attrStr = block.cachedAttributedString {
+                            if !NanoMuseSteps.hasVisibleText(block.content) { // nanoMuse: whitespace-only text blocks render EmptyView and occupy 0pt
+                                layout.setEstimatedHeight(0, at: i)
+                            } else if let attrStr = block.cachedAttributedString {
                                 let textWidth = max(cvWidth - 32, 100)
                                 let key = ObjectIdentifier(attrStr)
                                 let height: CGFloat
@@ -3730,6 +3732,9 @@ extension CollectionViewMessageListV3 {
                       let block = msg.blocks.first(where: { $0.id == blockId }) else { return 44 }
                 switch block.kind {
                 case .text:
+                    if !NanoMuseSteps.hasVisibleText(block.content) { // nanoMuse: whitespace-only text blocks render EmptyView
+                        return 0
+                    }
                     if let attrStr = block.cachedAttributedString {
                         let textWidth = max(width - 32, 100)
                         // [T-ios-longreply-boundingRect-watchdog] CTFramesetter instead

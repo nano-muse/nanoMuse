@@ -30,7 +30,8 @@ struct NanoMuseChatCardsHost: View {
     /// The newest reply, when it is finished and has words: the two thumbs go under it.
     private var repliedMessageId: String? {
         guard !vm.isProcessing, let last = vm.messages.last, last.role == .assistant, last.error == nil else { return nil }
-        guard !last.content.isEmpty || last.blocks.contains(where: { $0.kind == .text && !$0.content.isEmpty }) else { return nil }
+        guard NanoMuseSteps.hasVisibleText(last.content)
+            || last.blocks.contains(where: { $0.kind == .text && NanoMuseSteps.hasVisibleText($0.content) }) else { return nil }
         return last.id.uuidString
     }
 
