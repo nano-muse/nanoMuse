@@ -602,6 +602,7 @@ fun ChatScreen(
     val nmTtsMuted by com.openminis.app.speech.VoiceOutputState.isMuted.collectAsState()
     val nmReadReplies = nmTtsEnabled && !nmTtsMuted
     val nmTtsFinalOnly by io.github.nanomuse.speech.rememberFinalReplyOnly()
+    val nmShowVoiceInput by io.github.nanomuse.speech.rememberShowVoiceInputButton() // nanoMuse: off by default so keyboard dictation is preferred
     val nmReplyTts = remember { com.openminis.app.speech.ReadAloudPlayer(context) }
     DisposableEffect(nmReplyTts) { onDispose { nmReplyTts.shutdown() } }
     val nmLastAssistantId = messages.lastOrNull { it.role == "assistant" }?.id
@@ -6683,11 +6684,13 @@ fun ChatScreen(
                         // RECOVERABLE states, explained inside the panel with a
                         // link to the relevant settings rather than by silently
                         // removing the control.
-                        // nanoMuse: in the pill the mic gives way to the send
-                        // arrow once there is something to send (or a stop
-                        // square while the agent answers), as on Muse.
-                        val nmPillBusy = nmPill && (inputText.isNotBlank() || attachments.isNotEmpty() || isStreaming)
-                        if (com.openminis.app.speech.SpeechRecognitionManager.hasMicrophoneHardware && !nmPillBusy) {
+                        // nanoMuse: built-in online voice recognition is off by default so
+                        // users use keyboard dictation instead; in the pill the mic gives way
+                        // to send/stop whenever hidden or when there is something to send.
+                        val nmVoiceToggleAllowed = io.github.nanomuse.speech.NanoMuseSpeechPrefs
+                            .shouldShowComposerMic(nmShowVoiceInput, com.openminis.app.ui.chat.voice.VoiceModePrefs.isVoiceActive)
+                        val nmPillBusy = nmPill && (inputText.isNotBlank() || attachments.isNotEmpty() || isStreaming || !nmVoiceToggleAllowed)
+                        if (com.openminis.app.speech.SpeechRecognitionManager.hasMicrophoneHardware && nmVoiceToggleAllowed && !nmPillBusy) {
                             MicButton(
                                 isRecording = !com.openminis.app.ui.chat.voice.VoiceModePrefs.isVoiceActive &&
                                     (sttState == com.openminis.app.speech.RecognitionState.RECORDING ||

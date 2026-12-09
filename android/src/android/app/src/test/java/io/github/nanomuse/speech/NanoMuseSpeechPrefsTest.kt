@@ -3,6 +3,8 @@ package io.github.nanomuse.speech
 import com.openminis.app.ui.chat.AssistantBlock
 import com.openminis.app.ui.chat.ToolBlockStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NanoMuseSpeechPrefsTest {
@@ -52,5 +54,13 @@ class NanoMuseSpeechPrefsTest {
             "",
             NanoMuseSpeechPrefs.extractFinalReplyText(blocks, "Running command..."),
         )
+    }
+
+    @Test
+    fun `built-in voice input button defaults off but remains escapable while active`() {
+        assertFalse(NanoMuseSpeechPrefs.DEFAULT_SHOW_VOICE_INPUT)
+        assertFalse(NanoMuseSpeechPrefs.shouldShowComposerMic(showVoiceInputButton = false, isVoiceActive = false))
+        assertTrue(NanoMuseSpeechPrefs.shouldShowComposerMic(showVoiceInputButton = false, isVoiceActive = true))
+        assertTrue(NanoMuseSpeechPrefs.shouldShowComposerMic(showVoiceInputButton = true, isVoiceActive = false))
     }
 }

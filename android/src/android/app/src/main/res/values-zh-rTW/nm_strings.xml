@@ -1462,6 +1462,8 @@
     <string name="nm_hands_overlay_chat_only_sub">執行時不顯示懸浮視窗，僅在需要審批或人工接管時彈出</string>
     <string name="nm_tts_final_only_title">僅朗讀最終回覆</string>
     <string name="nm_tts_final_only_sub">開啟朗讀回覆時，略過工具播報與中間步驟說明</string>
+    <string name="nm_voice_input_button_title">顯示內建語音輸入按鈕</string>
+    <string name="nm_voice_input_button_sub">預設關閉，建議直接使用手機輸入法語音轉文字；開啟後可在輸入框右側開啟內建語音面板</string>
     <string name="nm_table_fullscreen_title">表格</string>
     <string name="nm_table_fullscreen_open">全螢幕檢視表格</string>
     <string name="nm_table_landscape">切換為橫向</string>

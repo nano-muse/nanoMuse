@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Face // nanoMuse
+import androidx.compose.material.icons.outlined.Mic // nanoMuse
 import androidx.compose.material.icons.outlined.RecordVoiceOver // nanoMuse
 import androidx.compose.material.icons.outlined.VisibilityOff // nanoMuse
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -295,6 +296,7 @@ fun AppearanceScreen(
     var headerModel by remember { mutableStateOf(prefs.getBoolean(KEY_NM_HEADER_MODEL, false)) } // nanoMuse
     var showSteps by remember { mutableStateOf(prefs.getBoolean(KEY_NM_SHOW_STEPS, true)) } // nanoMuse: on by default
     var finalReplyOnly by remember { mutableStateOf(io.github.nanomuse.speech.NanoMuseSpeechPrefs.finalReplyOnly(context)) } // nanoMuse: on by default
+    var showVoiceInput by remember { mutableStateOf(io.github.nanomuse.speech.NanoMuseSpeechPrefs.showVoiceInputButton(context)) } // nanoMuse: off by default
     var avatarSize by remember { mutableStateOf(io.github.nanomuse.ui.avatar.AvatarSize.current(context)) } // nanoMuse
 
     val fontsModified = chatInputLevel != 0 || messageLevel != 0 || appBaseLevel != 0
@@ -352,6 +354,18 @@ fun AppearanceScreen(
                 onCheckedChange = {
                     finalReplyOnly = it
                     io.github.nanomuse.speech.NanoMuseSpeechPrefs.setFinalReplyOnly(context, it)
+                },
+                showDivider = true,
+            )
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Mic,
+                iconColor = tileOrange,
+                title = stringResource(R.string.nm_voice_input_button_title),
+                subtitle = stringResource(R.string.nm_voice_input_button_sub),
+                checked = showVoiceInput,
+                onCheckedChange = {
+                    showVoiceInput = it
+                    io.github.nanomuse.speech.NanoMuseSpeechPrefs.setShowVoiceInputButton(context, it)
                 },
                 showDivider = false,
             )

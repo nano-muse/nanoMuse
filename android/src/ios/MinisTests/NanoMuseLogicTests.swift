@@ -831,4 +831,21 @@ final class NanoMuseLogicTests: XCTestCase {
         XCTAssertEqual(NanoMuseUpdateCheck.parseGitHubLatest(["tag_name": "v1.0.0", "html_url": "https://example.invalid/tag"]), NanoMuseUpdateCheck.Found(version: "v1.0.0", page: "https://example.invalid/tag"))
         XCTAssertNil(NanoMuseUpdateCheck.parseGitHubLatest(["message": "Not Found"]))
     }
+
+    // MARK: - Voice preferences
+
+    func testVoiceInputButtonDefaultsOffAndStaysVisibleWhileActive() {
+        let suite = "NanoMuseLogicTests.voice.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertFalse(NanoMuseVoicePrefs.defaultShowVoiceInput)
+        XCTAssertFalse(NanoMuseVoicePrefs.showVoiceInputButton(defaults: defaults))
+        XCTAssertFalse(NanoMuseVoicePrefs.shouldShowComposerMic(showButton: false, isVoiceActive: false))
+        XCTAssertTrue(NanoMuseVoicePrefs.shouldShowComposerMic(showButton: false, isVoiceActive: true))
+        XCTAssertTrue(NanoMuseVoicePrefs.shouldShowComposerMic(showButton: true, isVoiceActive: false))
+
+        defaults.set(true, forKey: NanoMuseVoicePrefs.showVoiceInputKey)
+        XCTAssertTrue(NanoMuseVoicePrefs.showVoiceInputButton(defaults: defaults))
+    }
 }

@@ -166988,6 +166988,34 @@
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "全屏查看表格" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "全螢幕檢視表格" } }
       }
+    },
+    "Built-in voice input button" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Eingebaute Spracheingabe-Taste" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Built-in voice input button" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Botón de entrada de voz integrado" } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Bouton de saisie vocale intégré" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "内蔵音声入力ボタン" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "내장 음성 입력 버튼" } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Встроенная кнопка голосового ввода" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "显示内置语音输入按钮" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "顯示內建語音輸入按鈕" } }
+      }
+    },
+    "Built-in voice input button is off by default; use your keyboard dictation for faster voice-to-text, or turn it on to show the built-in voice panel button." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Die eingebaute Spracheingabe-Taste ist standardmäßig aus; nutze das Tastatur-Diktat für schnelleres Sprache-zu-Text oder aktiviere sie für das eingebaute Sprachpanel." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Built-in voice input button is off by default; use your keyboard dictation for faster voice-to-text, or turn it on to show the built-in voice panel button." } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "El botón de entrada de voz integrado está desactivado por defecto; usa el dictado del teclado para convertir voz en texto más rápido, o actívalo para mostrar el panel de voz integrado." } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Le bouton de saisie vocale intégré est désactivé par défaut ; utilisez la dictée du clavier pour une transcription plus rapide, ou activez-le pour afficher le panneau vocal intégré." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "内蔵音声入力ボタンは初期状態でオフです。キーボードの音声入力を使うと素早く文字起こしできます。オンにすると入力欄の右側に内蔵音声パネルのボタンを表示します。" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "내장 음성 입력 버튼은 기본적으로 꺼져 있습니다. 더 빠른 받아쓰기를 위해 키보드 음성 입력을 사용하거나, 켜서 내장 음성 패널 버튼을 표시할 수 있습니다." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Встроенная кнопка голосового ввода выключена по умолчанию: используйте диктовку клавиатуры для быстрого преобразования речи в текст или включите её, чтобы показать встроенную голосовую панель." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "内置语音输入按钮默认关闭，建议直接使用手机输入法语音转文字；开启后可在输入框右侧打开内置语音面板。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "內建語音輸入按鈕預設關閉，建議直接使用手機輸入法語音轉文字；開啟後可在輸入框右側開啟內建語音面板。" } }
+      }
     }
   },
   "version" : "1.0"

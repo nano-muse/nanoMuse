@@ -36,6 +36,9 @@ struct NanoMuseComposerPill<Field: View>: View {
     var onSend: () -> Void
     var onEnqueue: () -> Void
     var onStop: () -> Void
+    /// Shows the built-in voice panel mic glyph when the composer is empty. Defaults off so
+    /// keyboard dictation is preferred instead of the built-in online recognizer.
+    var showMicButton: Bool = NanoMuseVoicePrefs.defaultShowVoiceInput
     /// Shows a compact expand button above the trailing action when the prompt spans multiple lines.
     var showExpand: Bool = false
     var onExpand: (() -> Void)? = nil
@@ -151,7 +154,7 @@ struct NanoMuseComposerPill<Field: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Stop generating", comment: "VoiceOver label for the stop button"))
-        } else if hasContent {
+        } else if hasContent || !showMicButton {
             Button(action: onSend) {
                 inkDisc("arrow.up", enabled: canSend)
             }

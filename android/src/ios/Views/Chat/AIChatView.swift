@@ -371,6 +371,7 @@ struct AIChatView: View {
     // new `String(localized:)` result through to `updateUIView`, which
     // already syncs the placeholder UILabel via its viewWithTag(999) path.
     @AppStorage("appLanguage") private var observedAppLanguage: String = ""
+    @AppStorage(NanoMuseVoicePrefs.showVoiceInputKey) private var nmShowVoiceInput: Bool = NanoMuseVoicePrefs.defaultShowVoiceInput // nanoMuse:
     @State private var isForcePulling = false
     @State private var forcePullToast: String?
     @State private var compactConfirmMessageId: UUID?
@@ -3244,7 +3245,9 @@ struct AIChatView: View {
                 readAloudToolbarToggle
                 Spacer()
             }
-            micButtonContainer
+            if NanoMuseVoicePrefs.shouldShowComposerMic(showButton: nmShowVoiceInput, isVoiceActive: voiceInputActive) { // nanoMuse:
+                micButtonContainer
+            } // nanoMuse:
             sendButton
         }
         return AnyView(row)
@@ -3609,6 +3612,7 @@ struct AIChatView: View {
                 onSend: { performSend() }, // nanoMuse:
                 onEnqueue: { performEnqueue() }, // nanoMuse:
                 onStop: { vm.cancel() }, // nanoMuse:
+                showMicButton: nmShowVoiceInput, // nanoMuse:
                 showExpand: NanoMuseComposerField.overflows(vm.inputText, lines: 2), // nanoMuse:
                 onExpand: { nmShowFullscreenComposer = true } // nanoMuse:
             ) { // nanoMuse:

@@ -19,6 +19,8 @@ import com.openminis.app.ui.settings.getAppearancePrefs
 object NanoMuseSpeechPrefs {
     const val KEY_FINAL_REPLY_ONLY = "nm.tts.final_only"
     const val DEFAULT_FINAL_REPLY_ONLY = true
+    const val KEY_SHOW_VOICE_INPUT = "nm.voice.show_input_button"
+    const val DEFAULT_SHOW_VOICE_INPUT = false
 
     fun finalReplyOnly(context: Context): Boolean =
         getAppearancePrefs(context).getBoolean(KEY_FINAL_REPLY_ONLY, DEFAULT_FINAL_REPLY_ONLY)
@@ -26,6 +28,21 @@ object NanoMuseSpeechPrefs {
     fun setFinalReplyOnly(context: Context, on: Boolean) {
         getAppearancePrefs(context).edit().putBoolean(KEY_FINAL_REPLY_ONLY, on).apply()
     }
+
+    fun showVoiceInputButton(context: Context): Boolean =
+        getAppearancePrefs(context).getBoolean(KEY_SHOW_VOICE_INPUT, DEFAULT_SHOW_VOICE_INPUT)
+
+    fun setShowVoiceInputButton(context: Context, on: Boolean) {
+        getAppearancePrefs(context).edit().putBoolean(KEY_SHOW_VOICE_INPUT, on).apply()
+    }
+
+    /**
+     * Built-in online voice recognition is hidden by default so people use their keyboard's
+     * native dictation instead. Keep the toggle reachable while already inside the voice panel
+     * so toggling the setting off never traps the user out of text mode.
+     */
+    fun shouldShowComposerMic(showVoiceInputButton: Boolean, isVoiceActive: Boolean): Boolean =
+        showVoiceInputButton || isVoiceActive
 
     /**
      * Extracts the spoken text for a completed assistant turn when [finalReplyOnly] is on:
@@ -55,6 +72,26 @@ fun rememberFinalReplyOnly(): State<Boolean> {
                 state.value = p.getBoolean(
                     NanoMuseSpeechPrefs.KEY_FINAL_REPLY_ONLY,
                     NanoMuseSpeechPrefs.DEFAULT_FINAL_REPLY_ONLY,
+                )
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return state
+}
+
+@Composable
+fun rememberShowVoiceInputButton(): State<Boolean> {
+    val context = LocalContext.current
+    val state = remember { mutableStateOf(NanoMuseSpeechPrefs.showVoiceInputButton(context)) }
+    DisposableEffect(Unit) {
+        val prefs = getAppearancePrefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key == NanoMuseSpeechPrefs.KEY_SHOW_VOICE_INPUT) {
+                state.value = p.getBoolean(
+                    NanoMuseSpeechPrefs.KEY_SHOW_VOICE_INPUT,
+                    NanoMuseSpeechPrefs.DEFAULT_SHOW_VOICE_INPUT,
                 )
             }
         }

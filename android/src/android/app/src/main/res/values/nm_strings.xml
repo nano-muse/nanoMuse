@@ -1476,6 +1476,8 @@
     <string name="nm_hands_overlay_chat_only_sub">No floating window while working; pops up only for approval or handover</string>
     <string name="nm_tts_final_only_title">Read final reply only</string>
     <string name="nm_tts_final_only_sub">Skip tool announcements and in-between notes when Read replies is on</string>
+    <string name="nm_voice_input_button_title">Built-in voice input button</string>
+    <string name="nm_voice_input_button_sub">Off by default; use your keyboard dictation for faster voice-to-text, or turn on to show the built-in voice panel button</string>
     <string name="nm_table_fullscreen_title">Table</string>
     <string name="nm_table_fullscreen_open">View table full screen</string>
     <string name="nm_table_landscape">Switch to landscape</string>

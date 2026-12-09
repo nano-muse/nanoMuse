@@ -83,6 +83,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Hid the built-in online voice input button by default on Android so users can rely on keyboard dictation directly, with an opt-in **Built-in voice input button** toggle under Settings → Appearance.
 - Canceled in-flight screen-model calls and hid the floating capsule immediately on Stop in foreground Android Hands runs too, and ran model calls on `Dispatchers.IO` with a bounded wall-clock wait so a stalled call fails cleanly instead of hanging the run thread. For #1032.
 - Changed the `SOUL.md` length indicator to a soft warning that no longer blocks saving or silently drops the personality body from the system prompt; enabled proactive evolution of `SOUL.md`, `USER.md`, and `GLOBAL.md` via `memory_write` (`target: daily|global|user`), always injecting a `USER.md` routing hint and writing first-conversation user address to `USER.md`.
 - Added a full-screen viewer with a portrait/landscape rotation toggle for wide Markdown tables and a full-screen expand editor button for multi-line or long chat prompts.
@@ -99,6 +100,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added 16 KiB ELF alignment to locally built native libraries and blocked APK builds that retain incompatible 64-bit libraries, including stale cached PRoot and rclone artifacts.
 ### iOS
 
+- Hid the built-in online voice input button by default on iPhone so users can rely on keyboard dictation directly, with an opt-in **Built-in voice input button** toggle under Settings → Appearance.
+- Added a **Details** sheet to inline chat error banners on iPhone (matching Android) so truncated provider error messages can be viewed in full and copied with one tap.
 - Removed blank grey chat bubbles between tool steps on iPhone by ignoring whitespace-only text separators in snapshots, rendering, height estimation, streaming flushes and feedback detection.
 - Expanded the bottom tool status bar on iPhone into a full-height button across its icon, title, spacer and step counter, dismissing any open keyboard so the live tool sheet opens on the first tap.
 - Changed the `SOUL.md` length indicator to a soft warning that no longer blocks saving or silently drops the personality body from the system prompt; enabled proactive evolution of `SOUL.md`, `USER.md`, and `GLOBAL.md` via `memory_write` (`target: daily|global|user`), always injecting a `USER.md` routing hint and writing first-conversation user address to `USER.md`.

@@ -13,6 +13,8 @@ import Foundation
 enum NanoMuseVoicePrefs {
     static let finalOnlyKey = "nanomuse.tts.finalOnly"
     static let defaultFinalOnly = true
+    static let showVoiceInputKey = "nanomuse.voice.showInputButton"
+    static let defaultShowVoiceInput = false
 
     /// Read-safe from any actor/thread (UserDefaults is thread-safe).
     static var finalReplyOnly: Bool {
@@ -25,6 +27,24 @@ enum NanoMuseVoicePrefs {
         set {
             UserDefaults.standard.set(newValue, forKey: finalOnlyKey)
         }
+    }
+
+    static var showVoiceInputButton: Bool {
+        get {
+            guard UserDefaults.standard.object(forKey: showVoiceInputKey) != nil else {
+                return defaultShowVoiceInput
+            }
+            return UserDefaults.standard.bool(forKey: showVoiceInputKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: showVoiceInputKey)
+        }
+    }
+
+    /// Built-in online voice recognition is off by default so keyboard dictation is preferred.
+    /// Keep the toggle available while already inside voice mode so turning it off cannot trap the user.
+    static func shouldShowComposerMic(showButton: Bool, isVoiceActive: Bool) -> Bool {
+        showButton || isVoiceActive
     }
 }
 
