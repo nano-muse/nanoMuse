@@ -233,8 +233,18 @@ export function Data({ days }: PageProps) {
             <Kpis>
               <Kpi flat label={T.da.syOn} value={fmt(s.accounts_enabled)} sub={T.da.syOnSub(s.accounts_disabled)} />
               <Kpi flat label={T.da.syWith} value={fmt(s.accounts_with_data)} />
-              <Kpi flat label={T.da.syConvs} value={fmt(s.conversations)} sub={`${T.g.limit} ${fmt(s.limits.conversations)}`} />
-              <Kpi flat label={T.da.syMsgs} value={fmt(s.messages)} sub={T.da.syMsgsSub(s.limits.messages)} />
+              <Kpi
+                flat
+                label={T.da.syConvs}
+                value={fmt(s.conversations)}
+                sub={s.limits.conversations != null && s.limits.conversations > 0 ? `${T.g.limit} ${fmt(s.limits.conversations)}` : T.g.unlimited}
+              />
+              <Kpi
+                flat
+                label={T.da.syMsgs}
+                value={fmt(s.messages)}
+                sub={s.limits.messages != null && s.limits.messages > 0 ? T.da.syMsgsSub(s.limits.messages) : T.g.unlimited}
+              />
               <Kpi flat label={T.da.syBytes} value={bytes(s.bytes)} />
               <Kpi flat label={T.g.day} value={dateOf(nowS())} small />
             </Kpis>

@@ -271,6 +271,30 @@ async def test_turning_sync_off_deletes_and_refuses_until_on_again():
     assert (await client.put("/v1/sync/state", json={}, headers=auth(key))).status_code == 400
 
 
+async def test_conversation_sync_has_no_count_caps_by_default():
+    app, client, sender, up, cloud, settings = make()
+    key = await signed_in(client, sender)
+    assert LIMITS["messages"] is None and LIMITS["conversations"] is None
+    st = (await client.get("/v1/sync/state", headers=auth(key))).json()
+    assert st["limits"] == {"messages": None, "text_bytes": LIMITS["text_bytes"], "conversations": None}
+    admin = (await client.get("/v1/admin/sync", headers={"X-Admin-Token": "admin"})).json()
+    assert admin["limits"] == {"messages": None, "text_bytes": LIMITS["text_bytes"], "conversations": None}
+    cids = [uid() for _ in range(5)]
+    r = await client.post(
+        "/v1/sync/changes",
+        json={
+            "device": "a",
+            "conversations": [conv(c, created_at=1000 + i) for i, c in enumerate(cids)],
+            "messages": [msg(uid(), c, created_at=2000 + i) for i, c in enumerate(cids)],
+        },
+        headers=auth(key),
+    )
+    assert r.status_code == 200
+    assert r.json()["accepted"] == 10 and r.json()["rejected"] == []
+    st = (await client.get("/v1/sync/state", headers=auth(key))).json()
+    assert st["counts"] == {"conversations": 5, "messages": 5}
+
+
 async def test_retention_drops_the_oldest_conversations_messages():
     app, client, sender, up, cloud, settings = make()
     key = await signed_in(client, sender)

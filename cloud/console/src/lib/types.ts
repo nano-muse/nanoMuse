@@ -856,7 +856,7 @@ export interface Sync {
   conversations: number;
   messages: number;
   bytes: number;
-  limits: { messages: number; text_bytes: number; conversations: number };
+  limits: { messages: number | null; text_bytes: number; conversations: number | null };
 }
 
 export interface Health {

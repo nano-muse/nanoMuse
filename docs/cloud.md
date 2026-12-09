@@ -534,11 +534,12 @@ device is answering, the others show *kwai is working…* under the last message
 a `working` note that goes through the relay's memory and the hub, is never
 stored, and dies after ten minutes if the device never says it is done.
 
-The relay keeps at most 20 000 messages per account (the oldest conversations'
-messages go first, their titles stay), 2 000 live side conversations (relay
-0.23: a new one past that is refused with `conversation_limit` and stays on
-the device; deleting one frees a place) and 16 384 bytes per message (longer
-text is cut and marked `truncated`). Turning the switch off on any device tells
+The relay imposes no per-account cap on synced conversations or messages by
+default (`limits.conversations` and `limits.messages` are `null`), while
+keeping a 16 384-byte per-message text limit (longer text is cut and marked
+`truncated`). If an operator explicitly configures a positive limit, the oldest
+conversations' messages are trimmed first (their titles stay) and new side
+conversations past the cap are refused with `conversation_limit`. Turning the switch off on any device tells
 the relay, which deletes everything stored and refuses the other devices with
 `sync_off` until the switch is turned on again; their switches follow.
 *Delete synced conversations* on the same page empties the store and leaves the
