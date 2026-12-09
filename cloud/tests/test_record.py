@@ -742,3 +742,92 @@ def test_pace_counts_within_a_sliding_window():
     for i in range(30):
         assert pace.allow(f"k{i}")
     assert len(pace._seen) <= 10
+
+
+async def test_chat_cannot_claim_or_pin_another_accounts_blob_by_hash(tmp_path):
+    app, client, sender, up, cloud = relay(tmp_path)
+    victim = await sign_up(client, sender, identifier="blob-victim@example.com")
+    other = await sign_up(client, sender, identifier="blob-other@example.com", device="mac")
+    hv = {"Authorization": f"Bearer {victim['api_key']}"}
+    ho = {"Authorization": f"Bearer {other['api_key']}"}
+
+    # Victim uploads a private picture and verifies it is private.
+    r = await client.put(f"/v1/blobs/{PNG_SHA}", headers={**hv, "Content-Type": "image/png"}, content=PNG_1PX)
+    assert r.status_code == 200
+    assert (await client.head(f"/v1/blobs/{PNG_SHA}", headers=ho)).status_code == 404
+    assert (await client.get(f"/v1/blobs/{PNG_SHA}", headers=ho)).status_code == 404
+
+    # Another account names the victim's hash in chat messages (both text and image_url).
+    ref = BLOB_PREFIX + PNG_SHA
+    for messages in (
+        [{"role": "user", "content": ref}],
+        [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": ref}}]}],
+    ):
+        resp = await client.post("/v1/chat/completions", headers=ho, json={"model": "qwen3.8-27b", "messages": messages})
+        assert resp.status_code == 200
+    await settled(app)
+
+    # Naming the hash grants no read access, no existence oracle, and no media attachment.
+    assert (await client.head(f"/v1/blobs/{PNG_SHA}", headers=ho)).status_code == 404
+    assert (await client.get(f"/v1/blobs/{PNG_SHA}", headers=ho)).status_code == 404
+    other_turns = (await client.get("/v1/turns", headers=ho)).json()["turns"]
+    assert len(other_turns) == 2
+    assert all(t["media"] == 0 and t["media_bytes"] == 0 and "media" not in t["meta"] for t in other_turns)
+    other_me = (await client.get("/v1/me", headers=ho)).json()
+    assert other_me["contribute"]["record"]["files"] == 0
+
+    # Victim deleting its data removes the blob from disk; the other account did not pin it.
+    deleted = await client.delete("/v1/me/samples", headers=hv)
+    assert deleted.status_code == 200 and deleted.json()["files"] == 1
+    assert not cloud.media.has(PNG_SHA)
+    assert cloud.db.blob(PNG_SHA) is None
+
+
+async def test_add_turn_drops_stale_existing_blob_ref_atomically(tmp_path):
+    from nanomuse_cloud.record import pack
+
+    app, client, sender, up, cloud = relay(tmp_path)
+    victim = await sign_up(client, sender, identifier="tx-victim@example.com")
+    other = await sign_up(client, sender, identifier="tx-other@example.com")
+    hv = {"Authorization": f"Bearer {victim['api_key']}"}
+    ho = {"Authorization": f"Bearer {other['api_key']}"}
+
+    assert (await client.put(f"/v1/blobs/{PNG_SHA}", headers={**hv, "Content-Type": "image/png"}, content=PNG_1PX)).status_code == 200
+
+    # Even if add_turn is called directly with an existing_refs entry the account does not hold,
+    # it drops the unreadable ref inside the transaction and keeps turn counts/meta consistent.
+    cloud.db.add_turn(
+        {
+            "id": "tx-drop-1",
+            "account_id": other["account"]["id"],
+            "ts": 1792800000,
+            "model": "qwen3.8-27b",
+            "source": "cloud",
+            "status": "ok",
+            "request": pack({"model": "qwen3.8-27b", "messages": [{"role": "user", "content": BLOB_PREFIX + PNG_SHA}]}),
+            "response": pack({"message": {"role": "assistant", "content": "hi"}}),
+            "meta": json.dumps({"media": [{"sha256": PNG_SHA, "mime": "image/png", "bytes": len(PNG_1PX)}]}),
+        },
+        [{"sha256": PNG_SHA, "mime": "image/png", "bytes": len(PNG_1PX)}],
+        existing_refs={PNG_SHA},
+    )
+
+    assert not cloud.db.blob_readable(other["account"]["id"], PNG_SHA)
+    assert (await client.get(f"/v1/blobs/{PNG_SHA}", headers=ho)).status_code == 404
+    saved = cloud.db.turn("tx-drop-1")
+    assert saved is not None
+    assert saved["media"] == 0 and saved["media_bytes"] == 0
+    assert "media" not in json.loads(saved["meta"])
+
+    # When the account genuinely owns the blob, referencing it in chat still attaches to the turn.
+    resp = await client.post(
+        "/v1/chat/completions",
+        headers=hv,
+        json={"model": "qwen3.8-27b", "messages": [{"role": "user", "content": BLOB_PREFIX + PNG_SHA}]},
+    )
+    assert resp.status_code == 200
+    await settled(app)
+    victim_turns = (await client.get("/v1/turns", headers=hv)).json()["turns"]
+    assert len(victim_turns) == 1
+    assert victim_turns[0]["media"] == 1 and victim_turns[0]["media_bytes"] == len(PNG_1PX)
+    assert (await client.get(f"/v1/blobs/{PNG_SHA}", headers=hv)).status_code == 200

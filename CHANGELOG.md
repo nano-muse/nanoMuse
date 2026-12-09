@@ -14,6 +14,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Required the caller's account to already hold a reference before attaching `blob:sha256:` hashes named in recorded chat turns, preventing another account from claiming read access to or blocking deletion of private media blobs.
 - Kept the free-service pause switch effective when the personal usage allowance was unlimited.
 
 - Reserved password-check attempts before hashing so concurrent guesses could not bypass a network's failed-login limit.
