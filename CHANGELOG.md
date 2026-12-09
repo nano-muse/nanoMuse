@@ -17,6 +17,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### Cloud
 
 - Added `/v1/me/docs` and Hub `docs` broadcasts to sync living Markdown documents (`SOUL.md`, `USER.md`, `MEMORY.md`/`GLOBAL.md`, `IDENTITY.md`, and `AGENTS.md`) across desktop, runtime, Android, and iOS with optimistic `base_rev` conflict resolution, secret rejection, and deterministic `MEMORY.md` bullet-union merging.
+- Required the caller's account to already hold a reference before attaching `blob:sha256:` hashes named in recorded chat turns, preventing another account from claiming read access to or blocking deletion of private media blobs.
 - Kept the free-service pause switch effective when the personal usage allowance was unlimited.
 
 - Reserved password-check attempts before hashing so concurrent guesses could not bypass a network's failed-login limit.
@@ -41,6 +42,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed ChatGPT sign-in streaming tool calls dropping function arguments when Responses SSE events identify calls by `item_id` or `output_index` instead of `call_id`, or deliver complete arguments only in `.done` events.
 - Kept goal file evidence unknown when its path changed during collection or the artifact had multiple hardlinks.
 - Added host-confirmed evaluation contracts in goals storage (managed with `nanomuse goals contract show`, `set` and `clear` without giving the agent tool write access) and default read-only workspace artifact collectors for the shadow goal observer. For #979.
+- Added `nanomuse goals shadow` to report shadow ledger runs, verdicts, false completions, evidence kinds, conflicts and recent discrepancies from `goal-shadow.db` with read-only SQLite access that creates no file when the database is absent. For #979.
 - Treated unboxed `python_execute` calls and sandboxes without network isolation as network egress for Sentinel taint tracking, and caught comma-separated imports, `from` imports, `Path` deletions and `..` workspace path traversals in `code_reach`.
 - Passed Hub `notify` text and title out of band to `osascript`, PowerShell and `notify-send` instead of interpolating them into command scripts, preventing AppleScript, PowerShell and option injection.
 - Enabled changed-plan reviews, local context for selected-source reviews and follow-up notifications by default while preserving saved off choices. Public-source updates could sync by default when account conversation sync was already enabled, without copying older updates or private-source messages.
@@ -66,6 +68,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### Desktop
 
 - Added `USER.md` alongside `IDENTITY.md`, `SOUL.md`, and `MEMORY.md`, exposed `profile_doc_update` and `forget` tools with single-home routing guidance so living documents evolve proactively, and showed a non-blocking length hint on long `SOUL.md` files.
+- Excluded credential stores (`nanomuse/hands.json`, `nanomuse/connectors.json`), backup copies and non-allowlisted files under `nanomuse/` from the exported agent data archive so Cloud tokens, LLM API keys and MCP OAuth secrets are never written into the zip.
 - Kept Linux screen-operation queues moving when the screen glow resized or closed during input preparation, and explained provider output-limit failures in the chat error card.
 
 - Enabled daily reading and public-update sharing by default while preserving saved off choices. Sharing still required account conversation sync and applied only to new updates based on public sources.

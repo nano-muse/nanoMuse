@@ -132,6 +132,68 @@ test('exported proxy settings remove URL userinfo', async () => {
   assert.deepEqual(JSON.parse(redactProxyUserinfo(Buffer.from('"http://alice:secret@proxy.example"')).toString()), {})
 })
 
+test('agent data export excludes secret stores, backups and unknown nanomuse files', async () => {
+  const { collectExportEntries, writeZipFile } = await import('../lib/rooms.js')
+  const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = await mkdtemp(join(tmpdir(), 'nm-export-secrets-'))
+  try {
+    const nm = join(dir, 'nanomuse')
+    await mkdir(join(nm, 'faces'), { recursive: true })
+    await mkdir(join(nm, 'avatar', 'motion'), { recursive: true })
+    await mkdir(join(nm, 'coding'), { recursive: true })
+    await mkdir(join(dir, 'sessions'), { recursive: true })
+
+    // Safe state files and folders that should be exported.
+    await writeFile(join(nm, 'cloud.json'), '{"account":{"id":"acct-1"}}\n')
+    await writeFile(join(nm, 'profile.json'), '{"name":"Muse"}\n')
+    await writeFile(join(nm, 'rooms.json'), '{"goals":[]}\n')
+    await writeFile(join(nm, 'skills.json'), '{}\n')
+    await writeFile(join(nm, 'faces', 'calm.png'), 'png')
+    await writeFile(join(nm, 'avatar', 'motion', 'calm.mp4'), 'mp4')
+    await writeFile(join(nm, 'avatar', 'motion', 'calm.mp4.tmp'), 'partial')
+    await writeFile(join(nm, 'coding', 'runs.json'), '[]\n')
+    await writeFile(join(dir, 'sessions', 's1.jsonl.zst'), 'chat')
+    await writeFile(join(dir, 'desktop.json'), JSON.stringify({ proxy: 'http://alice:proxy-secret@proxy.example:8080', menuBar: true }))
+
+    // Secret stores, backup/temp copies and unknown files that must never be exported.
+    await writeFile(join(nm, 'hands.json'), JSON.stringify({ provider: 'openai', model: 'm', api_key: 'nm-cloud-secret-token' }))
+    await writeFile(join(nm, 'connectors.json'), JSON.stringify({ connections: [{ id: 'gh', auth: { accessToken: 'oauth-access-secret', refreshToken: 'oauth-refresh-secret' } }], registrations: { k: { clientSecret: 'oauth-client-secret' } } }))
+    await writeFile(join(nm, 'cloud.json.bak'), '{"backup":true}\n')
+    await writeFile(join(nm, 'rooms.json.tmp'), '{"partial":true}\n')
+    await writeFile(join(nm, 'future-tokens.json'), '{"token":"never-export"}\n')
+
+    const entries = await collectExportEntries(dir, { files: 0, bytes: 0 })
+    const names = entries.map((e) => e.name).sort()
+    assert.deepEqual(names, [
+      'README.txt',
+      'desktop.json',
+      'nanomuse/avatar/motion/calm.mp4',
+      'nanomuse/cloud.json',
+      'nanomuse/coding/runs.json',
+      'nanomuse/faces/calm.png',
+      'nanomuse/profile.json',
+      'nanomuse/rooms.json',
+      'nanomuse/skills.json',
+      'sessions/s1.jsonl.zst',
+    ])
+
+    const zipPath = join(dir, 'export.zip')
+    await writeZipFile(zipPath, entries)
+    const desktopEntry = entries.find((e) => e.name === 'desktop.json')
+    assert.ok(desktopEntry?.data)
+    assert.equal(JSON.parse(desktopEntry.data.toString('utf8')).proxy, 'http://proxy.example:8080')
+    for (const secret of ['nm-cloud-secret-token', 'oauth-access-secret', 'oauth-refresh-secret', 'oauth-client-secret', 'proxy-secret', 'never-export']) {
+      for (const entry of entries) {
+        if (entry.data) assert.equal(entry.data.toString('utf8').includes(secret), false, `exported data leaked ${secret}`)
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('a file name a person typed or brought in becomes one safe path segment (#689)', async () => {
   const { safeStem } = await import('../lib/rooms.js')
   assert.equal(safeStem('notes.md'), 'notes')
