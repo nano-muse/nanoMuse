@@ -168,7 +168,7 @@ extension AIChatViewModel {
             browserTabPool.ensureTabForUI()
         }
         if let tid = input.tabId, browserTabPool.tabs.contains(where: { $0.id == tid }) {
-            browserTabPool.activeTabId = tid
+            browserTabPool.selectedTabId = tid
         }
         if !targetURL.isEmpty,
            browserTabPool.activeManager?.currentURL != targetURL {
