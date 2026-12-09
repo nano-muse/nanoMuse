@@ -13,7 +13,7 @@ object HandsPrompt {
         append("## Task\n").append(task.trim()).append("\n\n")
         append("## How each turn works\n")
         append("You get the current screenshot (earlier screens are only described) and the result of your last action. Reply in exactly this form and nothing else:\n")
-        append("Thought: one or two sentences — what the screen shows, whether the last action worked, what you do now.\n")
+        append("Thought: one concise sentence in $language — what the screen shows and what you do next (never include passwords or verification codes).\n")
         append("Action: {\"action_type\": \"...\", ...}\n\n")
         append("## Actions\n")
         append("Coordinates are on a 0–999 grid laid over the screenshot: x from the left edge (0) to the right (999), y from the top (0) to the bottom (999).\n")

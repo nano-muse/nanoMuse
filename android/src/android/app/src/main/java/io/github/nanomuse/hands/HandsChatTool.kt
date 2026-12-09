@@ -42,8 +42,11 @@ internal object HandsChatTool {
         if (sessionId.isBlank()) return ToolExecutionResult("The chat is unavailable.", false, toolTitle = title)
         val result = try {
             HandsOffloadHandler(context).runInChat(
-                task, args.optString("app").takeIf { it.isNotBlank() },
-                args.optInt("max_steps").takeIf { it > 0 }, sessionId,
+                task = task,
+                app = args.optString("app").takeIf { it.isNotBlank() },
+                maxSteps = args.optInt("max_steps").takeIf { it > 0 },
+                sessionId = sessionId,
+                toolTitle = title.trim().takeIf { it.isNotEmpty() },
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -51,8 +54,20 @@ internal object HandsChatTool {
             return ToolExecutionResult("The screen task stopped. Check the app before retrying any action that may already have run.", false, toolTitle = title)
         }
         val (output, _) = EnvVarRedactor.redactIfEnabled(result.output)
-        return ToolExecutionResult(output, result.exitCode == 0, toolTitle = title)
+        val imagePath = resolveLastScreenFile(context, sessionId, result.output)
+        return ToolExecutionResult(output, result.exitCode == 0, imageFilePath = imagePath, toolTitle = title)
     }
+
+    private fun resolveLastScreenFile(context: Context, sessionId: String, rawOutput: String): String? = runCatching {
+        val body = JSONObject(rawOutput.trimStart())
+        val lastScreen = body.optString("last_screen", "").trim()
+        val prefix = "minis://attachments/hands/"
+        if (!lastScreen.startsWith(prefix)) return@runCatching null
+        val rel = lastScreen.removePrefix(prefix)
+        if (rel.contains("..")) return@runCatching null
+        val file = java.io.File(context.filesDir, "minis-sessions/$sessionId/attachments/hands/$rel")
+        if (file.isFile) file.absolutePath else null
+    }.getOrNull()
 
     /** Only the app's running coroutine can contribute these elements. */
     fun approvalContext(caller: CoroutineContext): CoroutineContext =

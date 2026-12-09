@@ -73,6 +73,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     data class Options(
         val runId: String,
         val task: String,
+        val toolTitle: String? = null,
         val appHint: String? = null,
         /** A cap on steps for callers that want one; 0 (the default) means the run goes on until the task is done, the person stops it, or the time limit. */
         val maxSteps: Int = DEFAULT_MAX_STEPS,
@@ -138,7 +139,11 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     )
     private var memoryTicket: HandsRunMemory.Ticket? = null
     private var memoryTask = ""
+    private var memoryTitle: String? = null
     private var memoryApp: String? = null
+    private var memoryAppLabel: String? = null
+    @Volatile private var lastStepSummary: String? = null
+    @Volatile private var lastScreenFilePath: String? = null
 
     /** The session this run's approval cards are filed under; see [ownPendingRequest]. */
     @Volatile private var gateSession: String? = null
@@ -205,9 +210,11 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         step: Int = progressStep.get(),
         action: HandsRunProgress.Action? = null,
         appLabel: String? = null,
+        summary: String? = null,
+        previewPath: String? = null,
     ) {
         progressStep.set(step)
-        progressToken?.let { HandsRunProgress.update(it, phase, step, action, appLabel) }
+        progressToken?.let { HandsRunProgress.update(it, phase, step, action, appLabel, summary, previewPath) }
     }
 
     private fun checkRunning(requireBridge: Boolean = true) {
@@ -240,7 +247,11 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         approvalContext = opts.approvalContext
         memoryTicket = null
         memoryTask = opts.task
+        memoryTitle = opts.toolTitle?.trim()?.takeIf { it.isNotEmpty() }
         memoryApp = null
+        memoryAppLabel = opts.appHint?.trim()?.takeIf { it.isNotEmpty() }
+        lastStepSummary = memoryTitle
+        lastScreenFilePath = null
         val runId = opts.runId
         progressStep.set(0)
         progressEnd = HandsRunProgress.Phase.FAILED
@@ -248,7 +259,8 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             sessionId = opts.sessionId,
             runId = runId,
             background = background,
-            appLabel = null,
+            appLabel = memoryAppLabel,
+            summary = memoryTitle,
         )
         if (stop.get()) progress(HandsRunProgress.Phase.STOPPING)
         val log = mutableListOf<String>()
@@ -260,6 +272,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         eventSession = opts.sessionId
         owner = if (background || approvalContext[Job] != null) HandsReplayAccess.ticket(context) else null
         val traceDir = traceDir(opts.sessionId, runId)
+        writeMeta(traceDir, memoryTitle, opts.task, memoryAppLabel)
         var lastScreen: String? = null
         var steps = 0
         val model = Hands.screenModel(context)
@@ -289,6 +302,10 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             if (model == null) return finish(Outcome.Failed("no model that can see pictures is configured"), steps, runId, lastScreen, traceDir, log, null)
             checkRunning(requireBridge = false)
             val app = opts.appHint?.takeIf { it.isNotBlank() }?.let(::resolveApp)
+            if (app != null) {
+                memoryAppLabel = app.label
+                writeMeta(traceDir, memoryTitle, opts.task, app.label)
+            }
             if (background) {
                 if (app == null) {
                     return finish(Outcome.Infeasible("Choose one installed app for --app, using its package name or a unique exact app name."), steps, runId, lastScreen, traceDir, log, model.label)
@@ -395,9 +412,13 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                     continue
                 }
                 steps++
-                progress(HandsRunProgress.Phase.LOOKING, step = steps)
+                val stepCarryDetail = lastStepSummary
+                    ?: memoryTitle
+                    ?: app?.label?.let { context.getString(R.string.nm_hands_fx_open, it) }
+                    ?: context.getString(R.string.nm_hands_status_working)
+                progress(HandsRunProgress.Phase.LOOKING, step = steps, summary = stepCarryDetail)
                 if (!background) KeepAwake.a11yTouched()
-                capsule.working(steps, context.getString(com.openminis.app.R.string.nm_hands_looking))
+                capsule.working(steps, stepCarryDetail)
 
                 // ── look ──
                 val shot = screenshot(svc) ?: return finish(Outcome.Failed("could not take a screenshot"), steps, runId, lastScreen, traceDir, log, model.label)
@@ -422,6 +443,10 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                     throw ManualStep(context.getString(R.string.nm_hands_background_protected))
                 }
                 lastScreen = save(traceDir, steps, jpeg, runId)
+                lastScreenFilePath = traceDir?.let { File(it, "step-$steps.jpg").takeIf(File::isFile)?.absolutePath }
+                if (lastScreenFilePath != null) {
+                    progress(HandsRunProgress.Phase.LOOKING, step = steps, previewPath = lastScreenFilePath)
+                }
                 if (jpeg.black) {
                     blackScreens++
                     if (blackScreens > 2) return finish(Outcome.Infeasible("the screen stays protected (black screenshot); the app does not allow it to be read"), steps, runId, lastScreen, traceDir, log, model.label)
@@ -524,11 +549,15 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                         throw ManualStep(context.getString(R.string.nm_hands_background_secret))
                     }
                 }
-                capsule.working(steps, parsed.thought.ifBlank { action.describe() }.take(140))
+                val stepSummary = summarizeStep(parsed.thought, action)
+                lastStepSummary = stepSummary
+                capsule.working(steps, stepSummary)
                 progress(
                     HandsRunProgress.Phase.ACTING,
                     step = steps,
                     action = progressAction(action),
+                    summary = stepSummary,
+                    previewPath = lastScreenFilePath,
                 )
                 log += "step $steps: ${action.describe()}" + (parsed.thought.takeIf { it.isNotBlank() }?.let { " — ${it.take(100)}" } ?: "")
 
@@ -780,8 +809,14 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             val target = File(traceDir, "result.json")
             val temporary = File.createTempFile("result-", ".tmp", traceDir)
             try {
-                temporary.writeText(JSONObject().put("outcome", word)
-                    .put("mode", if (background) "background" else "foreground").put("steps", steps).toString())
+                val json = JSONObject()
+                    .put("outcome", word)
+                    .put("mode", if (background) "background" else "foreground")
+                    .put("steps", steps)
+                memoryTitle?.takeIf { it.isNotBlank() }?.let { json.put("title", it.take(120)) }
+                memoryTask.trim().takeIf { it.isNotEmpty() }?.let { json.put("task", it.take(240)) }
+                memoryAppLabel?.takeIf { it.isNotBlank() }?.let { json.put("app", it.take(80)) }
+                temporary.writeText(json.toString())
                 temporary.renameTo(target)
             } finally { temporary.delete() }
         }
@@ -854,8 +889,9 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         userSignal.set(null)
         if (!came) requestStop("nobody continued within ${TAKE_OVER_TIMEOUT_MS / 60_000} minutes")
         if (stop.get()) return false
-        progress(HandsRunProgress.Phase.LOOKING)
-        capsule.working(0, context.getString(com.openminis.app.R.string.nm_hands_looking))
+        val resumeDetail = lastStepSummary ?: memoryTitle ?: context.getString(R.string.nm_hands_status_working)
+        progress(HandsRunProgress.Phase.LOOKING, summary = resumeDetail)
+        capsule.working(progressStep.get(), resumeDetail)
         Thread.sleep(600)
         return true
     }
@@ -907,7 +943,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         }
         // The user may have opened nanoMuse to answer; put the operated app back in front.
         restoreAfterApproval(svc, pkg)
-        capsule.working(0, context.getString(com.openminis.app.R.string.nm_hands_looking))
+        capsule.working(progressStep.get(), lastStepSummary ?: memoryTitle ?: context.getString(R.string.nm_hands_status_working))
         return when (outcome) {
             is GateOutcome.Allowed -> TapGate(notice = outcome.notice, shown = shown)
             is GateOutcome.Denied -> TapGate(denied = outcome.message, shown = shown)
@@ -948,7 +984,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             )
         }
         restoreAfterApproval(svc, pkg)
-        capsule.working(0, context.getString(com.openminis.app.R.string.nm_hands_looking))
+        capsule.working(progressStep.get(), lastStepSummary ?: memoryTitle ?: context.getString(R.string.nm_hands_status_working))
         return when (outcome) {
             is GateOutcome.Allowed -> TapGate(notice = outcome.notice, shown = "Enter")
             is GateOutcome.Denied -> TapGate(denied = outcome.message, shown = "Enter")
@@ -1187,6 +1223,34 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             File(dir, "step-$step.jpg").writeBytes(jpeg.bytes)
             "minis://attachments/hands/$runId/step-$step.jpg"
         }.getOrNull()
+    }
+
+    private fun writeMeta(dir: File?, title: String?, task: String, appLabel: String?) {
+        dir ?: return
+        runCatching {
+            val target = File(dir, "meta.json")
+            val temporary = File.createTempFile("meta-", ".tmp", dir)
+            try {
+                val json = JSONObject().put("mode", if (background) "background" else "foreground")
+                title?.trim()?.takeIf { it.isNotEmpty() }?.let { json.put("title", it.take(120)) }
+                task.trim().takeIf { it.isNotEmpty() }?.let { json.put("task", it.take(240)) }
+                appLabel?.trim()?.takeIf { it.isNotEmpty() }?.let { json.put("app", it.take(80)) }
+                temporary.writeText(json.toString())
+                temporary.renameTo(target)
+            } finally { temporary.delete() }
+        }
+    }
+
+    private fun summarizeStep(thought: String, action: HandsAction): String {
+        if (action is HandsAction.InputText && TapWords.looksSecret(action.field)) {
+            return context.getString(R.string.nm_hands_replay_type)
+        }
+        val clean = thought
+            .replace(Regex("[\\p{Cc}\\p{Cf}]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (clean.isNotEmpty()) return clean.take(120)
+        return action.describe().take(120)
     }
 
     private fun trace(dir: File?, step: Int, thought: String, reply: String, result: String, screen: String?) {

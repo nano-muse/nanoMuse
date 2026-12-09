@@ -16,7 +16,14 @@ internal object HandsReplay {
     private val sessionId = Regex("""[A-Za-z0-9_-][A-Za-z0-9._-]{0,149}""")
     private val imageName = Regex("""step-([1-9]\d{0,7})\.jpg""")
 
-    data class Run(val session: String, val id: String, val chat: String?)
+    data class Run(
+        val session: String,
+        val id: String,
+        val chat: String?,
+        val title: String? = null,
+        val task: String? = null,
+        val app: String? = null,
+    )
     enum class Action { TAP, DOUBLE, HOLD, SWIPE, SCROLL, TYPE, ENTER, OPEN, BACK, HOME, WAIT, USER, DONE, BLOCKED, OTHER }
     data class Frame(val number: Int, val at: Long?, val action: Action, val screen: Boolean,
                      val start: HandsAction.Point? = null, val end: HandsAction.Point? = null, val detail: String = "")
@@ -68,9 +75,32 @@ internal object HandsReplay {
         return Files.newDirectoryStream(folder.toPath()).use { paths ->
             paths.asSequence().take(4096).mapNotNull { path ->
                 val id = path.fileName.toString()
-                if (id.matches(runId) && Files.isDirectory(path, NOFOLLOW_LINKS)) Run(session, id, chat) else null
+                if (id.matches(runId) && Files.isDirectory(path, NOFOLLOW_LINKS)) {
+                    val (title, task, app) = readRunMeta(path.toFile())
+                    Run(session, id, chat, title = title, task = task, app = app)
+                } else null
             }.sortedByDescending { it.id }.take(HandsTraces.KEEP_RUNS).toList()
         }
+    }
+
+    private fun readRunMeta(dir: File): Triple<String?, String?, String?> {
+        fun clean(raw: String?): String? =
+            raw?.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ")?.replace(Regex("\\s+"), " ")?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+        for (name in listOf("result.json", "meta.json")) {
+            val file = File(dir, name)
+            val parsed = runCatching {
+                if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) return@runCatching null
+                if (file.length() !in 2..16_384) return@runCatching null
+                JSONObject(file.readText(Charsets.UTF_8))
+            }.getOrNull() ?: continue
+            val title = clean(parsed.optString("title", ""))
+            val task = clean(parsed.optString("task", ""))
+            val app = clean(parsed.optString("app", ""))
+            if (title != null || task != null || app != null) {
+                return Triple(title, task, app)
+            }
+        }
+        return Triple(null, null, null)
     }
 
     fun screenshots(dir: File): Set<Int> = Files.newDirectoryStream(dir.toPath()).use { paths ->

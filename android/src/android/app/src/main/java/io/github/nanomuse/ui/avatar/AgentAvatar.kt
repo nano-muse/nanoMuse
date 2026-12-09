@@ -68,31 +68,42 @@ private const val ERROR_AFTERGLOW_MS = 4_000L
  * is the only thing remembered locally.
  */
 @Composable
-fun rememberAgentMood(isStreaming: Boolean, error: String?): AgentMood {
+fun rememberAgentMood(isStreaming: Boolean, error: String?, sessionId: String? = null): AgentMood {
     val pendingPermission by OffloadPermissionManager.pendingRequest.collectAsState()
     val pendingAndroidPermission by OffloadPermissionManager.pendingAndroidPermission.collectAsState()
     val pendingSettingsGate by OffloadPermissionManager.pendingSettingsGate.collectAsState()
     val pendingConfig by ConfigConfirmationGate.pending.collectAsState()
-    val pendingRisk by io.github.nanomuse.guard.RiskGate.pending.collectAsState()
-    val waiting = pendingPermission != null || pendingAndroidPermission != null ||
-        pendingSettingsGate != null || pendingConfig != null || pendingRisk != null
+    val pendingRiskRaw by io.github.nanomuse.guard.RiskGate.pending.collectAsState()
+    val pendingRisk = pendingRiskRaw?.takeIf { sessionId == null || it.sessionId == sessionId }
+    val globalWaiting = (sessionId == null || isStreaming) && (
+        pendingPermission != null || pendingAndroidPermission != null ||
+            pendingSettingsGate != null || pendingConfig != null
+        )
+    val waiting = globalWaiting || pendingRisk != null
 
     // The tracker's last tool outcome is sticky across turns, so only an outcome that landed
     // during *this* run may colour the afterglow: a plain reply after an old failure is a
     // success, not a second wince.
-    var runOutcome by remember { mutableStateOf<ToolOutcome?>(null) }
-    LaunchedEffect(isStreaming) {
+    var runOutcome by remember(sessionId) { mutableStateOf<ToolOutcome?>(null) }
+    LaunchedEffect(isStreaming, sessionId) {
         if (isStreaming) {
             runOutcome = null
-            SessionActivityTracker.lastToolOutcome.collect { o ->
-                if (o != ToolOutcome.Unknown) runOutcome = o
+            if (sessionId != null) {
+                SessionActivityTracker.sessionTools.collect { map ->
+                    val o = map[sessionId]?.lastOutcome ?: ToolOutcome.Unknown
+                    if (o != ToolOutcome.Unknown) runOutcome = o
+                }
+            } else {
+                SessionActivityTracker.lastToolOutcome.collect { o ->
+                    if (o != ToolOutcome.Unknown) runOutcome = o
+                }
             }
         }
     }
 
-    var afterglow by remember { mutableStateOf<AgentMood?>(null) }
-    var previousStreaming by remember { mutableStateOf(isStreaming) }
-    LaunchedEffect(isStreaming) {
+    var afterglow by remember(sessionId) { mutableStateOf<AgentMood?>(null) }
+    var previousStreaming by remember(sessionId) { mutableStateOf(isStreaming) }
+    LaunchedEffect(isStreaming, sessionId) {
         if (previousStreaming && !isStreaming) {
             val outcome = runOutcome
             val failed = error != null || outcome == ToolOutcome.Error || outcome == ToolOutcome.Timeout
@@ -109,8 +120,10 @@ fun rememberAgentMood(isStreaming: Boolean, error: String?): AgentMood {
     // Drawing a new face is work too (the chat's "change your avatar" flow).
     val avatarStage by io.github.nanomuse.avatar.AvatarFlow.stage.collectAsState()
     val avatarSlots by io.github.nanomuse.avatar.AvatarStudio.slots.collectAsState()
-    val drawing = avatarStage is io.github.nanomuse.avatar.AvatarFlow.Stage.Finalizing ||
-        (avatarStage is io.github.nanomuse.avatar.AvatarFlow.Stage.Choosing && avatarSlots.any { it is io.github.nanomuse.avatar.AvatarStudio.Slot.Loading })
+    val drawing = (sessionId == null || isStreaming) && (
+        avatarStage is io.github.nanomuse.avatar.AvatarFlow.Stage.Finalizing ||
+            (avatarStage is io.github.nanomuse.avatar.AvatarFlow.Stage.Choosing && avatarSlots.any { it is io.github.nanomuse.avatar.AvatarStudio.Slot.Loading })
+        )
 
     return when {
         waiting -> AgentMood.WAITING

@@ -21,6 +21,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
@@ -60,7 +61,7 @@ import java.util.concurrent.TimeUnit
 class HandsCapsule(
     private val context: Context,
     showStage: Boolean = true,
-    private val overlayMode: Hands.BackgroundOverlayMode = Hands.BackgroundOverlayMode.COMPACT,
+    private val overlayMode: Hands.BackgroundOverlayMode = Hands.BackgroundOverlayMode.CHAT_ONLY,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -88,6 +89,7 @@ class HandsCapsule(
     private var controls: LinearLayout? = null
     private var paused = false
     private var workingTitle = ""
+    private var overlayScale = Hands.overlayScale(context)
     private var windowAnimator: ValueAnimator? = null
     var previewAllowed: () -> Boolean = { false }
     internal var capturePreview: () -> PreviewCapture<Bitmap> = { PreviewCapture.Pending }
@@ -99,12 +101,30 @@ class HandsCapsule(
         togglePreview?.setText(R.string.nm_hands_capsule_expand)
     }
 
-    private fun backgroundExpandedWidth(): Int =
-        minOf(context.resources.displayMetrics.widthPixels - dp(24), dp(220))
+    private fun backgroundExpandedWidth(): Int {
+        val maxW = context.resources.displayMetrics.widthPixels - dp(24)
+        return (dp(176) * overlayScale).toInt().coerceIn(dp(132), minOf(maxW, dp(264)))
+    }
+
+    private fun backgroundPreviewHeight(): Int {
+        val dm = context.resources.displayMetrics
+        val scaled = (minOf((dm.heightPixels * 0.30f), dp(236).toFloat()) * overlayScale).toInt()
+        return scaled.coerceIn(dp(150), (dm.heightPixels * 0.48f).toInt())
+    }
+
+    private fun applyOverlayScale(nextScale: Float) {
+        overlayScale = Hands.setOverlayScale(context, nextScale)
+        pane?.layoutParams = (pane?.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, backgroundPreviewHeight())).apply {
+            height = backgroundPreviewHeight()
+        }
+        pane?.requestLayout()
+        applyBackgroundLayout(cardMode = decisionsRow?.visibility == View.VISIBLE)
+    }
 
     /**
      * Switches the background overlay between its slim floating pill (`!expanded && !cardMode`)
-     * and the full-width live preview or approval/handover card.
+     * and the compact live preview or approval/handover card.
      */
     private fun applyBackgroundLayout(cardMode: Boolean) {
         if (!backgroundPreview) return
@@ -113,15 +133,15 @@ class HandsCapsule(
         pane?.expanded(showPreview)
         controls?.visibility = if (showPreview) View.VISIBLE else View.GONE
         decisionsRow?.visibility = if (cardMode) View.VISIBLE else View.GONE
-        detailView?.visibility = if (compact) View.GONE else View.VISIBLE
+        detailView?.visibility = if (detailView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
         ring?.visibility = if (compact) View.VISIBLE else View.GONE
         togglePreview?.visibility = if (cardMode) View.GONE else View.VISIBLE
         togglePreview?.setText(if (showPreview) R.string.nm_hands_capsule_collapse else R.string.nm_hands_capsule_expand)
         headerPill?.setPadding(
-            dp(if (compact) 8 else 8),
-            dp(if (compact) 5 else 7),
-            dp(if (compact) 6 else 10),
-            dp(if (compact) 5 else 7),
+            dp(if (compact) 8 else 7),
+            dp(if (compact) 5 else 5),
+            dp(if (compact) 6 else 7),
+            dp(if (compact) 5 else 5),
         )
         textsBox?.layoutParams = if (compact) {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -130,12 +150,14 @@ class HandsCapsule(
             }
         } else {
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(4)
-                marginEnd = dp(6)
+                marginStart = dp(3)
+                marginEnd = dp(4)
             }
         }
-        titleView?.maxWidth = if (compact) dp(104) else Int.MAX_VALUE
-        (root?.background as? GradientDrawable)?.cornerRadius = dp(if (compact) 22 else 18).toFloat()
+        titleView?.maxWidth = if (compact) dp(156) else Int.MAX_VALUE
+        detailView?.maxWidth = if (compact) dp(164) else Int.MAX_VALUE
+        detailView?.maxLines = if (compact) 2 else 3
+        (root?.background as? GradientDrawable)?.cornerRadius = dp(if (compact) 20 else 14).toFloat()
         val p = params ?: return
         val v = root ?: return
         val desiredWidth = if (compact) WindowManager.LayoutParams.WRAP_CONTENT else backgroundExpandedWidth()
@@ -179,7 +201,7 @@ class HandsCapsule(
             return Settings.canDrawOverlays(context)
         }
         val shown = java.util.concurrent.FutureTask {
-            working(0, context.getString(R.string.nm_hands_looking))
+            working(0, context.getString(R.string.nm_hands_status_working))
             root?.parent != null
         }
         if (Looper.myLooper() == Looper.getMainLooper()) shown.run() else main.post(shown)
@@ -449,9 +471,10 @@ class HandsCapsule(
             ellipsize = TextUtils.TruncateAt.END
         }
         val detail = TextView(context).apply {
-            setTextColor(0xCCFFFFFF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(0xD9FFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
         }
         texts.addView(title); texts.addView(detail)
         val cont = button(context.getString(R.string.nm_hands_continue), ACCENT) { onContinue?.invoke() }.apply { visibility = View.GONE }
@@ -498,7 +521,7 @@ class HandsCapsule(
             }
             val actions = LinearLayout(context).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(6), dp(4), dp(6), dp(6))
+                setPadding(dp(5), dp(4), dp(5), dp(5))
                 visibility = View.GONE
             }
             val toggle = compactButton(
@@ -508,7 +531,13 @@ class HandsCapsule(
                 previewExpanded = !previewExpanded
                 applyBackgroundLayout(cardMode = false)
             }
-            val pause = button(context.getString(R.string.nm_hands_preview_pause), ACCENT) {
+            val shrink = compactButton("−", SUBTLE_BTN) {
+                applyOverlayScale(overlayScale - 0.15f)
+            }
+            val grow = compactButton("+", SUBTLE_BTN) {
+                applyOverlayScale(overlayScale + 0.15f)
+            }
+            val pause = compactButton(context.getString(R.string.nm_hands_preview_pause), SUBTLE_BTN) {
                 if (previewAllowed()) {
                     paused = togglePause()
                     pauseButton?.setText(if (paused) R.string.nm_hands_preview_resume else R.string.nm_hands_preview_pause)
@@ -517,7 +546,7 @@ class HandsCapsule(
                     titleView?.text = if (paused) context.getString(R.string.nm_goal_status_paused) else workingTitle
                 }
             }
-            val phone = button(context.getString(R.string.nm_hands_handoff_phone), ACCENT) {
+            val phone = compactButton(context.getString(R.string.nm_hands_handoff_phone), SUBTLE_BTN) {
                 if (canHandOff()) onPhone?.invoke()
             }.apply { filterTouchesWhenObscured = true }
             pane = preview
@@ -534,12 +563,13 @@ class HandsCapsule(
             decisions.addView(open)
             decisions.addView(allow)
             decisions.addView(deny)
+            actions.addView(shrink)
+            actions.addView(grow)
             actions.addView(pause)
             actions.addView(phone)
             container.addView(pill)
             container.addView(decisions)
-            val height = minOf((context.resources.displayMetrics.heightPixels * 0.38f).toInt(), dp(320))
-            container.addView(preview, LinearLayout.LayoutParams(-1, height))
+            container.addView(preview, LinearLayout.LayoutParams(-1, backgroundPreviewHeight()))
             container.addView(actions)
             container
         } else pill
@@ -683,7 +713,22 @@ class HandsCapsule(
             val (x, y) = bounds().position(corner)
             place(x, y, animate = false)
         }
+        val scaleDetector = ScaleGestureDetector(
+            context,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    if (!previewExpanded) return false
+                    applyOverlayScale(overlayScale * detector.scaleFactor)
+                    return true
+                }
+            },
+        )
         val listener = View.OnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+            if (scaleDetector.isInProgress) {
+                dragging = false
+                return@OnTouchListener true
+            }
             val tracked = MotionEvent.obtain(event).apply { setLocation(event.rawX, event.rawY) }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

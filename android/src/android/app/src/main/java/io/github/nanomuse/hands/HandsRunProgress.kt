@@ -60,6 +60,8 @@ internal object HandsRunProgress {
         val phase: Phase,
         val step: Int,
         val action: Action?,
+        val summary: String? = null,
+        val previewPath: String? = null,
     ) {
         val active: Boolean get() = !phase.terminal
     }
@@ -77,6 +79,7 @@ internal object HandsRunProgress {
         runId: String,
         background: Boolean,
         appLabel: String?,
+        summary: String? = null,
     ): Token {
         val token = Token(ids.incrementAndGet())
         _state.value = Snapshot(
@@ -88,6 +91,8 @@ internal object HandsRunProgress {
             phase = Phase.STARTING,
             step = 0,
             action = null,
+            summary = summary?.trim()?.takeIf { it.isNotEmpty() },
+            previewPath = null,
         )
         return token
     }
@@ -99,14 +104,20 @@ internal object HandsRunProgress {
         step: Int? = null,
         action: Action? = null,
         appLabel: String? = null,
+        summary: String? = null,
+        previewPath: String? = null,
     ): Boolean {
         val current = _state.value?.takeIf { it.owner == token.owner } ?: return false
         if (current.phase.terminal) return false
+        val nextSummary = summary?.trim()?.takeIf { it.isNotEmpty() } ?: current.summary
+        val nextPreview = previewPath?.takeIf { it.isNotBlank() } ?: current.previewPath
         _state.value = current.copy(
             phase = phase,
             step = step ?: current.step,
-            action = action,
+            action = action ?: if (phase == Phase.LOOKING) current.action else null,
             appLabel = appLabel ?: current.appLabel,
+            summary = nextSummary,
+            previewPath = nextPreview,
         )
         return true
     }
@@ -124,16 +135,20 @@ internal object HandsRunProgress {
         if (_state.value?.owner == token.owner) _state.value = null
     }
 
-    /** Localized, bounded text for the chat tool pill. */
+    /** Localized, bounded text for the chat tool pill and floating status bar. */
     fun describe(context: Context, state: Snapshot): String {
+        val summary = state.summary?.trim()?.takeIf { it.isNotEmpty() }
         val detail = when (state.phase) {
-            Phase.STARTING, Phase.CLEANING -> context.getString(R.string.nm_hands_status_working)
+            Phase.STARTING, Phase.CLEANING -> summary ?: context.getString(R.string.nm_hands_status_working)
             Phase.CONNECTING -> context.getString(R.string.nm_hands_wireless_step_connect)
             Phase.OPENING_APP -> state.appLabel?.let {
                 context.getString(R.string.nm_hands_fx_open, it)
-            } ?: context.getString(R.string.nm_hands_status_working)
-            Phase.LOOKING -> context.getString(R.string.nm_hands_looking)
-            Phase.ACTING -> actionText(context, state.action, state.appLabel)
+            } ?: summary ?: context.getString(R.string.nm_hands_status_working)
+            Phase.LOOKING -> summary
+                ?: state.action?.let { actionText(context, it, state.appLabel) }
+                ?: state.appLabel?.let { context.getString(R.string.nm_hands_fx_open, it) }
+                ?: context.getString(R.string.nm_hands_status_working)
+            Phase.ACTING -> summary ?: actionText(context, state.action, state.appLabel)
             Phase.PAUSED -> context.getString(R.string.nm_goal_status_paused)
             Phase.WAITING_USER, Phase.NEEDS_USER -> context.getString(R.string.nm_hands_your_turn)
             Phase.WAITING_APPROVAL -> context.getString(R.string.nm_hands_approval_title)
@@ -174,6 +189,6 @@ internal object HandsRunProgress {
         Action.BACK -> context.getString(R.string.nm_hands_fx_back)
         Action.HOME -> context.getString(R.string.nm_hands_fx_home)
         Action.WAIT, Action.CHECK_RESULT, Action.OTHER, null ->
-            context.getString(R.string.nm_hands_looking)
+            context.getString(R.string.nm_hands_status_working)
     }
 }

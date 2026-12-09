@@ -1477,6 +1477,7 @@
     <string name="nm_hands_overlay_preview_sub">Starts expanded with the read-only background screen</string>
     <string name="nm_hands_overlay_chat_only_title">Chat only</string>
     <string name="nm_hands_overlay_chat_only_sub">No floating window while working; pops up only for approval or handover</string>
+    <string name="nm_hands_overlay_scale_title">Floating preview size</string>
     <string name="nm_tts_final_only_title">Read final reply only</string>
     <string name="nm_tts_final_only_sub">Skip tool announcements and in-between notes when Read replies is on</string>
     <string name="nm_voice_input_button_title">Built-in voice input button</string>

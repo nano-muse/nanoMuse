@@ -549,6 +549,7 @@ fun ChatScreen(
     //   - leaving the chat screen via popBackStack (NavBackStackEntry destroyed)
     // The VM is released only when the session is deleted (see SessionListViewModel).
     val viewModel: ChatViewModel = viewModel(
+        key = sessionId,
         viewModelStoreOwner = ChatViewModelStore.ownerFor(sessionId),
         factory = ChatViewModel.factory(
             sessionId = sessionId,
@@ -2551,23 +2552,22 @@ fun ChatScreen(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.Red.copy(alpha = 0.35f * fallbackPulseAlpha.value))
-                                // [T-android-topbar-shrink] vertical 4dp→2dp.
-                                // Combined with the expandedHeight drop below,
-                                // closes the dead-space gap between the model
-                                // name row and the TopAppBar bottom edge that
-                                // T-topbar-model-row-clip's 76dp overshoot left
-                                // behind. Horizontal 32dp keeps the fallback
-                                // pulse highlight comfortably padded around
-                                // the longest title.
-                                .padding(horizontal = 32.dp, vertical = 2.dp),
+                                .then(
+                                    if (fallbackPulseAlpha.value > 0f) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.Red.copy(alpha = 0.35f * fallbackPulseAlpha.value))
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             // nanoMuse: the face above the name, as in Muse's
                             // header. Its mood follows this session's streaming
                             // state and the app-wide "needs you" gates; tapping
                             // it opens Settings → Soul (name / icon / style).
-                            val nmMood = io.github.nanomuse.ui.avatar.rememberAgentMood(isStreaming, error)
+                            val nmMood = io.github.nanomuse.ui.avatar.rememberAgentMood(isStreaming, error, sessionId = nmDisplayedSessionId)
                             // nanoMuse: both main and side chats inside the home shell
                             // share the Muse avatar disc + name pill header; side chats
                             // put the chat's title on the pill instead of the agent name.
@@ -2611,7 +2611,13 @@ fun ChatScreen(
                             // nanoMuse: while the agent works or waits, the
                             // status line says what it is doing (Muse's
                             // "Generating options" / "正在等待批准").
-                            val nmStatusLine = io.github.nanomuse.ui.header.rememberNanoMuseStatusLine(isStreaming, nmMood, replying = nmReplying, request = nmRequestBrief)
+                            val nmStatusLine = io.github.nanomuse.ui.header.rememberNanoMuseStatusLine(
+                                isStreaming = isStreaming,
+                                mood = nmMood,
+                                replying = nmReplying,
+                                request = nmRequestBrief,
+                                sessionId = nmDisplayedSessionId,
+                            )
                             if (nmMuseHeader) {
                                 // nanoMuse: Muse's name tag hangs off the chin
                                 // of the face and carries the status as its
@@ -2619,7 +2625,7 @@ fun ChatScreen(
                                 // the bar never jumps. Tap: the profile page.
                                 Box(
                                     modifier = Modifier
-                                        .height(io.github.nanomuse.ui.home.PILL_AREA_HEIGHT)
+                                        .heightIn(min = io.github.nanomuse.ui.home.PILL_AREA_HEIGHT)
                                         .then(io.github.nanomuse.ui.home.pullUp(if (nmAvatarSize.shown) io.github.nanomuse.ui.home.PILL_OVERLAP else 0.dp)),
                                     contentAlignment = Alignment.TopCenter,
                                 ) {
@@ -3307,7 +3313,7 @@ fun ChatScreen(
                     nmHome == null -> 108.dp
                     // nanoMuse: both main and side chats show the face disc (10dp spacer when hidden)
                     // + the two-line name tag area, + both model and thinking rows when shown.
-                    else -> (nmAvatarSize.disc ?: 10.dp) + 55.dp + (if (nmHideModelRows) 0.dp else 46.dp)
+                    else -> (nmAvatarSize.disc ?: 10.dp) + 64.dp + (if (nmHideModelRows) 0.dp else 46.dp)
                 },
             )
             } // nanoMuse: close the header-fade wrapper

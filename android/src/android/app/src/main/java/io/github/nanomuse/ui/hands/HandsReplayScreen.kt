@@ -112,11 +112,23 @@ internal fun HandsReplayScreen(direct: ChatReplaySelection? = null, onBack: () -
                     list.isEmpty() -> Feedback(stringResource(R.string.nm_hands_replay_empty))
                     else -> LazyColumn {
                         items(list, key = { "${it.session}/${it.id}" }) { run ->
-                            if (run.session in allowed) SettingsRow(
-                                title = run.chat?.takeIf { it.isNotBlank() } ?: dateLabel(run),
-                                subtitle = dateLabel(run).takeIf { !run.chat.isNullOrBlank() },
-                                onClick = { if (HandsReplayAccess.current(ctx, scope)) selection = run },
-                            )
+                            if (run.session in allowed) {
+                                val runTitle = run.title?.takeIf { it.isNotBlank() }
+                                    ?: run.task?.takeIf { it.isNotBlank() }
+                                    ?: run.app?.takeIf { it.isNotBlank() }
+                                    ?: run.chat?.takeIf { it.isNotBlank() }
+                                    ?: dateLabel(run)
+                                val subParts = buildList {
+                                    run.app?.takeIf { it.isNotBlank() && it != runTitle }?.let(::add)
+                                    val date = dateLabel(run)
+                                    if (runTitle != date) add(date)
+                                }
+                                SettingsRow(
+                                    title = runTitle,
+                                    subtitle = subParts.joinToString(" · ").takeIf { it.isNotEmpty() },
+                                    onClick = { if (HandsReplayAccess.current(ctx, scope)) selection = run },
+                                )
+                            }
                         }
                     }
                 }
@@ -148,7 +160,10 @@ private fun RunPlayer(run: HandsReplay.Run, ticket: HandsReplayAccess.Ticket, ba
             if (active) delay(2000)
         } while (active && record?.outcome == null && HandsReplayAccess.current(ctx, ticket))
     }
-    SettingsScaffold(title = dateLabel(run), onBack = back, scrollable = false) {
+    val playerTitle = run.title?.takeIf { it.isNotBlank() }
+        ?: run.task?.takeIf { it.isNotBlank() }
+        ?: dateLabel(run)
+    SettingsScaffold(title = playerTitle, onBack = back, scrollable = false) {
         val replay = record
         if (replay != null) {
             val status = when (replay.outcome) {

@@ -8484,12 +8484,13 @@ class ChatViewModel(
                             )
                             // nanoMuse: the words under the face follow the pill — as soon as the
                             // model's tool_title is in, the status line says it (not only at dispatch).
-                            if (!partialTitle.isNullOrEmpty() && partialTitle != SessionActivityTracker.currentToolTitle.value) {
+                            if (!partialTitle.isNullOrEmpty() && partialTitle != SessionActivityTracker.sessionTools.value[activeSessionId]?.toolTitle) {
                                 SessionActivityTracker.updateToolStatus(
                                     status = "Running: ${prev.toolName}",
                                     toolName = prev.toolName,
                                     isRunning = true,
                                     toolTitle = partialTitle,
+                                    sessionId = activeSessionId,
                                 )
                             }
                             // T256 tier 2: gate UI push by tool kind. file_write/file_edit
@@ -9071,6 +9072,7 @@ class ChatViewModel(
                     toolName = name,
                     isRunning = true,
                     toolTitle = dispatchToolTitle,
+                    sessionId = activeSessionId,
                 )
                 // JSON repair (T-tool-json-repair b2c4f8a6): salvage truncated /
                 // type-mismatched / typo'd args BEFORE preflight rejects them.
@@ -9303,7 +9305,7 @@ class ChatViewModel(
                         ToolBlockStatus.FAILED -> com.openminis.app.service.ToolOutcome.Error
                         else -> com.openminis.app.service.ToolOutcome.Unknown
                     }
-                    SessionActivityTracker.clearToolRunning(toolOutcome)
+                    SessionActivityTracker.clearToolRunning(toolOutcome, sessionId = activeSessionId)
                     android.util.Log.d("ToolChain[VM]", "[turn=$turn] block[$blockIdx] status→$finalStatus title=${result.toolTitle} contentLen=${finalContent.length}")
                     allToolBlocks[blockIdx] = allToolBlocks[blockIdx].copy(
                         toolStatus = finalStatus,
@@ -11843,7 +11845,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
         // nanoMuse: cancellation must be recorded before the immediate tracker teardown.
         SessionActivityTracker.markReplyIncomplete(activeSessionId)
         publishOverlayReplyExcerpt(activeSessionId)
-        SessionActivityTracker.clearToolRunning(com.openminis.app.service.ToolOutcome.Cancelled)
+        SessionActivityTracker.clearToolRunning(com.openminis.app.service.ToolOutcome.Cancelled, sessionId = activeSessionId)
         SessionActivityTracker.setInactive(activeSessionId)
         if (isDraft && realSessionId.isNotEmpty() && activeSessionId != sessionId) {
             SessionActivityTracker.markReplyIncomplete(sessionId)

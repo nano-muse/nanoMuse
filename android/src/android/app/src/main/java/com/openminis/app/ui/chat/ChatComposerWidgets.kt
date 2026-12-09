@@ -733,6 +733,37 @@ private fun ToolPreviewThumbnail(
                 }
             }
 
+            "hands_run" -> {
+                val liveHands by io.github.nanomuse.hands.HandsRunProgress.state.collectAsState()
+                val path = (if (isLive) liveHands?.takeIf { it.active }?.previewPath else null) ?: block.imageFilePath
+                val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
+                    initialValue = null,
+                    path,
+                    liveHands?.step,
+                ) {
+                    value = if (path == null) null else withContext(Dispatchers.IO) {
+                        try { android.graphics.BitmapFactory.decodeFile(path) } catch (_: Exception) { null }
+                    }
+                }
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap!!.asImageBitmap(),
+                        contentDescription = "Screen operation preview",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            toolIconFor(block.toolName),
+                            contentDescription = null,
+                            tint = toolAccent.copy(alpha = 0.6f),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+
             else -> {
                 // Generic: icon or content preview
                 if (block.content.isNotEmpty()) {
@@ -876,13 +907,17 @@ internal fun FloatingToolStatusBar(
 
             // Tool title
             // nanoMuse: a finished browser step reads "<title> · Done", the way Muse closes its browser card.
-            val nmTitle = block.toolTitle.ifEmpty { block.toolName }
+            val nmTitle = if (isRunning && !block.handsProgress.isNullOrBlank()) {
+                block.handsProgress
+            } else {
+                block.toolTitle.ifEmpty { block.toolName }
+            }
             Text(
                 text = if (isDone && block.toolName == "browser_use") "$nmTitle · ${stringResource(R.string.nm_tool_done)}" else nmTitle,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = ChatColors.primaryText,
-                maxLines = 1,
+                maxLines = if (block.toolName == "hands_run") 2 else 1,
                 modifier = Modifier
                     .weight(1f)
                     .clickable(

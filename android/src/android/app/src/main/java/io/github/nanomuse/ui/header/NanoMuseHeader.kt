@@ -42,25 +42,31 @@ fun rememberNanoMuseStatusLine(
     mood: AgentMood,
     replying: Boolean = false,
     request: String? = null,
+    sessionId: String? = null,
 ): String? {
-    val toolTitle by SessionActivityTracker.currentToolTitle.collectAsState()
-    val toolRunning by SessionActivityTracker.isToolRunning.collectAsState()
-    // between two steps the last step's words stay up (the model is choosing the next one),
-    // so the line reads as progress — the same names as the pills — rather than a generic verb
-    val lastToolTitle by SessionActivityTracker.lastToolTitle.collectAsState()
-    val pendingRisk by io.github.nanomuse.guard.RiskGate.pending.collectAsState()
+    val sessionTools by SessionActivityTracker.sessionTools.collectAsState()
+    val scoped = sessionId?.let { sessionTools[it] }
+    val globalToolTitle by SessionActivityTracker.currentToolTitle.collectAsState()
+    val globalToolRunning by SessionActivityTracker.isToolRunning.collectAsState()
+    val globalLastToolTitle by SessionActivityTracker.lastToolTitle.collectAsState()
+    val toolTitle = if (sessionId != null) scoped?.toolTitle else globalToolTitle
+    val toolRunning = if (sessionId != null) (scoped?.isRunning == true) else globalToolRunning
+    val lastToolTitle = if (sessionId != null) scoped?.lastToolTitle else globalLastToolTitle
+    val pendingRiskRaw by io.github.nanomuse.guard.RiskGate.pending.collectAsState()
+    val pendingRisk = pendingRiskRaw?.takeIf { sessionId == null || it.sessionId == sessionId }
     // The avatar flow's own statuses ("Generating options", "Finalizing avatar"), as on Muse.
     val avatarStage by io.github.nanomuse.avatar.AvatarFlow.stage.collectAsState()
     val avatarSlots by io.github.nanomuse.avatar.AvatarStudio.slots.collectAsState()
-    val avatarStatus = when (avatarStage) {
+    val showAvatarFlow = sessionId == null || isStreaming
+    val avatarStatus = if (showAvatarFlow) when (avatarStage) {
         is io.github.nanomuse.avatar.AvatarFlow.Stage.Choosing ->
             if (avatarSlots.any { it is io.github.nanomuse.avatar.AvatarStudio.Slot.Loading }) stringResource(R.string.nm_avatar_status_options) else null
         is io.github.nanomuse.avatar.AvatarFlow.Stage.Finalizing -> stringResource(R.string.nm_avatar_status_finalizing)
         io.github.nanomuse.avatar.AvatarFlow.Stage.Idle -> null
-    }
+    } else null
     // The clips, after the poses: "Animating 2/4" until the video model is through.
     val motion by io.github.nanomuse.avatar.AvatarMotion.progress.collectAsState()
-    val motionStatus = motion?.takeIf { it.running }?.let { stringResource(R.string.nm_avatar_status_animating, it.done + 1, it.total) }
+    val motionStatus = if (showAvatarFlow) motion?.takeIf { it.running }?.let { stringResource(R.string.nm_avatar_status_animating, it.done + 1, it.total) } else null
     return when {
         mood == AgentMood.WAITING && pendingRisk != null -> stringResource(R.string.nm_risk_needs_approval)
         mood == AgentMood.WAITING -> stringResource(R.string.nm_status_waiting)

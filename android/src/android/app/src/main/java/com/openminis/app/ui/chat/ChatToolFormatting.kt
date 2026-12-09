@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.ui.graphics.Color
 
@@ -56,6 +57,7 @@ internal fun toolAccentColor(toolName: String): Color = when (toolName) {
     "file_write" -> Color(0xFF015CFB)
     "file_edit" -> Color(0xFFFF9500)
     "browser_use" -> Color(0xFF015CFB)
+    "hands_run" -> Color(0xFF34C759)
     "read_image" -> Color(0xFFAF52DE)
     "memory_write", "memory_get" -> Color(0xFFFF2D55)
     "web_search" -> Color(0xFF32ADE6)    // iOS: .cyan for search
@@ -69,6 +71,7 @@ internal fun toolIconFor(toolName: String) = when (toolName) {
     "file_write" -> Icons.AutoMirrored.Filled.NoteAdd   // iOS: doc.text.fill (filled variant)
     "file_edit" -> Icons.Default.EditNote             // iOS: square.and.pencil
     "browser_use" -> Icons.Default.Language            // iOS: globe
+    "hands_run" -> Icons.Default.Smartphone
     "read_image" -> Icons.Default.Image                // iOS: photo
     "memory_write", "memory_get" -> Icons.Default.Psychology // iOS: brain.head.profile
     "web_search" -> Icons.Default.Search               // iOS: magnifyingglass
@@ -82,6 +85,7 @@ internal fun toolDisplayName(toolName: String): String = when (toolName) {
     "file_write" -> "file writer"
     "file_edit" -> "file editor"
     "browser_use" -> "browser"
+    "hands_run" -> "screen"
     "read_image" -> "image viewer"
     "memory_write" -> "memory"
     "memory_get" -> "memory"
@@ -99,6 +103,7 @@ internal fun toolTitleLabel(toolName: String): String = when (toolName) {
     "file_write" -> "nanoMuse is using Editor"
     "file_edit" -> "nanoMuse is editing File"
     "browser_use" -> "nanoMuse is using Browser"
+    "hands_run" -> "nanoMuse is using Screen"
     "read_image" -> "nanoMuse is reading Image"
     "memory_write", "memory_get" -> "nanoMuse is using Memory"
     "web_search" -> "nanoMuse is using Search"
@@ -116,6 +121,7 @@ internal fun toolTitleLabel(toolName: String, status: ToolBlockStatus?): String 
         "file_write" -> "nanoMuse used Editor"
         "file_edit" -> "nanoMuse edited File"
         "browser_use" -> "nanoMuse used Browser"
+        "hands_run" -> "nanoMuse used Screen"
         "read_image" -> "nanoMuse read Image"
         "memory_write", "memory_get" -> "nanoMuse used Memory"
         "web_search" -> "nanoMuse used Search"
