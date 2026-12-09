@@ -294,8 +294,44 @@ def test_approval_card_flow(server, settings: Settings):
     assert client.delete("/api/approvals").status_code == 200
 
 
+@pytest.mark.parametrize("mode", ["unattended", "unattended_local"])
+def test_unattended_saves_mode_and_only_runs_newly_permitted_steps(server, settings, mode):
+    from nanomuse.config import apply_app_settings, load_app_settings
+
+    client, service, llm = server
+    llm.script.extend(
+        [
+            LLMResponse(tool_calls=[tc("shell", command="echo pending")]),
+            LLMResponse(content="First step stopped."),
+            LLMResponse(tool_calls=[tc("shell", command="echo new")]),
+            LLMResponse(content="Finished the second request."),
+        ]
+    )
+    client.post("/api/threads/main/send", json={"text": "run one command"})
+    wait_for(lambda: events_of(client, kind="approval"))
+    assert client.put("/api/settings", json={"sentinel_mode": mode}).status_code == 200
+    assert service.ui.unattended
+    wait_for(lambda: events_of(client, kind="approval")[0]["status"] == "denied")
+    wait_for(lambda: not service.threads["main"].busy)
+    client.post("/api/threads/main/send", json={"text": "run another command"})
+    wait_for(lambda: len(events_of(client, kind="tool")) == 2)
+    wait_for(lambda: not service.threads["main"].busy)
+    assert len(events_of(client, kind="approval")) == 1
+    tools = events_of(client, kind="tool")
+    assert [e["status"] for e in tools] == [
+        "blocked",
+        "ok" if mode == "unattended_local" else "blocked",
+    ]
+    if mode == "unattended_local":
+        assert "new" in tools[-1]["output"]
+    assert not any(m["category"] == "approval_feedback" for m in client.get("/api/memory").json())
+    fresh = Settings()
+    apply_app_settings(fresh, load_app_settings(settings.data_dir))
+    assert fresh.sentinel.mode == mode
+
+
 def test_denied_approval_blocks_tool(server):
-    client, _, llm = server
+    client, service, llm = server
     llm.script.extend(
         [
             LLMResponse(tool_calls=[tc("shell", command="echo nope")]),
@@ -313,6 +349,17 @@ def test_denied_approval_blocks_tool(server):
     assert tool["status"] == "blocked"
     notices = wait_for(lambda: events_of(client, kind="notice"))
     assert "Sentinel blocked" in notices[0]["text"]
+    assert "not now" in tool["output"]
+    notes = [m for m in client.get("/api/memory").json() if m["category"] == "approval_feedback"]
+    assert len(notes) == 1 and notes[0]["content"].endswith("not now")
+    assert events_of(client, kind="approval")[0]["decline_reason"] == "not now"
+    assert not service.app.memory.search("not now")
+    assert any(
+        "not now" in reason
+        for reason in service.app.sentinel.prior_approval_reason(
+            "shell", card["target"], card["args"]
+        )
+    )
 
 
 def test_stop_ends_the_run_and_closes_the_pending_card(server):
@@ -452,8 +499,10 @@ def test_feed_is_written_in_the_language_of_the_persons_screens(server):
     assert service.feed_language() == "French"
 
 
-def test_ask_user_question_is_answered_by_next_message(server):
+@pytest.mark.parametrize("mode", ["ask", "unattended", "unattended_local"])
+def test_ask_user_question_is_answered_by_next_message(server, mode):
     client, _, llm = server
+    client.put("/api/settings", json={"sentinel_mode": mode}).raise_for_status()
     llm.script.extend(
         [
             LLMResponse(tool_calls=[tc("ask_user", question="Which city?")]),

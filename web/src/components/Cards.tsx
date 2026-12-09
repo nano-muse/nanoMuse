@@ -233,7 +233,7 @@ export function ApprovalCard({
 }: {
   event: ApprovalEvent;
   name?: string;
-  onDecide: (approved: boolean, scope: string) => void | Promise<void>;
+  onDecide: (approved: boolean, scope: string, reason?: string) => void | Promise<void>;
 }) {
   const [showArgs, setShowArgs] = useState(false);
   const [more, setMore] = useState(false);
@@ -241,10 +241,12 @@ export function ApprovalCard({
   // one decision at a time: the buttons go quiet until the runtime has answered (or the call failed),
   // so a second tap while the first is in flight cannot approve twice or approve and then deny
   const [deciding, setDeciding] = useState(false);
+  const [reasonOpen, setReasonOpen] = useState(false);
+  const [reason, setReason] = useState("");
   const decide = (approved: boolean, scope: string) => {
     if (deciding) return;
     setDeciding(true);
-    void Promise.resolve(onDecide(approved, scope)).finally(() => setDeciding(false));
+    void Promise.resolve(onDecide(approved, scope, approved ? undefined : reason.trim())).finally(() => setDeciding(false));
   };
   const cardRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -263,8 +265,8 @@ export function ApprovalCard({
   }, [event.args, showArgs]);
   // Expanding the card near the bottom of the chat must not hide the new buttons under the tab bar.
   useEffect(() => {
-    if (showArgs || more) cardRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-  }, [showArgs, more]);
+    if (showArgs || more || reasonOpen) cardRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [showArgs, more, reasonOpen]);
   return (
     <div className="rise flex justify-start" ref={cardRef}>
       <div
@@ -352,6 +354,18 @@ export function ApprovalCard({
                   {scopeLabel(scope, event.tool, event.target, event.args)}
                 </button>
               ))}
+            {reasonOpen && (
+              <textarea
+                aria-label={t("Reason for declining (optional)")}
+                placeholder={t("Reason for declining (optional)")}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={400}
+                rows={2}
+                disabled={deciding}
+                className="w-full resize-y rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+              />
+            )}
             <button
               type="button"
               onClick={() => decide(false, "once")}
@@ -360,6 +374,11 @@ export function ApprovalCard({
             >
               {t("Deny")}
             </button>
+            {!reasonOpen && (
+              <button type="button" className="self-center text-[12.5px] text-muted" onClick={() => setReasonOpen(true)}>
+                {t("Add a reason for declining")}
+              </button>
+            )}
             {standing.length === 0 ? (
               <div className="text-center text-[12px] text-muted">{t("This kind of action is approved one at a time.")}</div>
             ) : (
@@ -385,6 +404,9 @@ export function ApprovalCard({
                 : t("Expired without an answer")}
             <span className="ml-auto font-normal">{timeShort(event.updated_ts ?? event.ts)}</span>
           </div>
+        )}
+        {event.status === "denied" && event.decline_reason && (
+          <p className="px-4 pb-3 text-[13px] text-muted whitespace-pre-wrap break-words">{event.decline_reason}</p>
         )}
       </div>
     </div>

@@ -21,7 +21,7 @@ import Foundation
 extension OffloadPermissionManager {
     /// Upstream's check, with the record told what came of it.
     func checkPermission(for command: String, sessionId: String?, fullCommand: String = "") async -> PermissionResult {
-        let level = permissionLevel(for: command)
+        let level = effectivePermissionLevel(for: command)
         let started = Date()
         let seen = NanoMuseGateSeen()
         let watch = $pendingRequest.sink { request in
@@ -76,10 +76,10 @@ enum NanoMuseGateEvents {
             return [("sentinel.decision", decision)]
         case .askOnce:
             guard asked else {
-                // the sheet was answered earlier in this chat: the grant covered it
-                decision["decision"] = "allow"
-                decision["by"] = "grant"
-                decision["grant"] = "conversation"
+                decision["decision"] = allowed ? "allow" : "deny"
+                decision["by"] = allowed ? "grant" : "policy"
+                if allowed { decision["grant"] = "conversation" }
+                else { decision["policy"] = "unattended" }
                 return [("sentinel.decision", decision)]
             }
             decision["decision"] = "ask"

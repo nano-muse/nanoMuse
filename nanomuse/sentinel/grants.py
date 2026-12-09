@@ -184,21 +184,24 @@ class GrantStore:
                 return g
         return None
 
-    def match(self, key: str, conversation_id: str | None = None) -> Grant | None:
+    def match(
+        self, key: str, conversation_id: str | None = None, *, target_only: bool = False
+    ) -> Grant | None:
         """The grant covering ``key``, if any.
 
         A grant for the whole tool covers every target. A call with several targets
         (``shell:git,head`` – a pipeline; ``send_email:a@x,b@y`` – two recipients) is covered
         only when every single target is.
         """
+        tool, _, target = key.partition(":")
+        if target_only and not target:
+            return None
         now = time.time()
         found = self._exact(key, now, conversation_id)
         if found is not None:
             return found
-        tool, _, target = key.partition(":")
         if target:
-            toolwide = self._exact(tool, now, conversation_id)
-            if toolwide is not None:
+            if not target_only and (toolwide := self._exact(tool, now, conversation_id)):
                 return toolwide
             parts = [p for p in target.split(",") if p]
             if len(parts) > 1:

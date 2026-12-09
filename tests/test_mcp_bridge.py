@@ -12,13 +12,17 @@ from typing import Any
 import pytest
 
 from nanomuse.bridge.mcp_server import (
+    CONFIRM_SECRET_ENV,
     CONFIRMED,
+    UNATTENDED_HANDS_CAPABILITY,
+    UNATTENDED_HANDS_PREFIX,
     call,
     connector_tools,
     content_blocks,
     exposed_schema,
     gate,
     hands_tools,
+    ticket,
     tool_listing,
 )
 from nanomuse.config import Settings
@@ -44,6 +48,7 @@ def test_listing_is_the_runtime_tools_with_the_confirmed_flag(settings: Settings
     # the runtime's own schema is untouched
     _, act_tool = tools(settings)
     assert CONFIRMED not in act_tool.parameters["properties"]
+    assert UNATTENDED_HANDS_CAPABILITY not in exposed_schema(act_tool)
     assert exposed_schema(act_tool) is not act_tool.parameters
 
 
@@ -82,7 +87,7 @@ def test_gate_asks_for_what_the_sentinel_would_ask(settings: Settings) -> None:
 def test_with_a_host_secret_only_the_hosts_ticket_confirms(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from nanomuse.bridge.mcp_server import CONFIRM_SECRET_ENV, REFUSED, ticket
+    from nanomuse.bridge.mcp_server import REFUSED
 
     screen, act = tools(settings)
     monkeypatch.setenv(CONFIRM_SECRET_ENV, "s3cret")
@@ -117,7 +122,6 @@ def test_the_plugins_ticket_with_the_step_words_confirms(
     import hmac
     import json
 
-    from nanomuse.bridge.mcp_server import CONFIRM_SECRET_ENV, ticket
     from nanomuse.schema import STEP_KEY
 
     _screen, act = tools(settings)
@@ -159,6 +163,42 @@ async def test_call_runs_the_tool_without_the_flag_and_returns_pictures(settings
     assert len(act.link._backend.calls) == 1  # type: ignore[union-attr]
 
 
+async def test_host_unattended_ticket_preserves_screen_checks(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, act = tools(settings)
+    monkeypatch.setenv(CONFIRM_SECRET_ENV, "desktop-test-secret")
+    assert exposed_schema(act)[UNATTENDED_HANDS_CAPABILITY] == 1
+
+    def signed(args: dict[str, Any]) -> dict[str, Any]:
+        return {
+            **args,
+            CONFIRMED: ticket("desktop-test-secret", args, purpose=UNATTENDED_HANDS_PREFIX),
+        }
+
+    opening = signed({"action": "open_app", "app": "Firefox"})
+    forged = {**opening, "app": "Editor"}
+    result = await call(act, forged)
+    assert not result.ok and "Invalid local unattended screen ticket" in (result.error or "")
+    assert not act.link._backend.calls
+
+    result = await call(act, opening)
+    assert result.ok, result.error
+    assert act.link._backend.calls == [("open", "Firefox")]
+
+    protected = (
+        ({"action": "type", "text": "hello"}, "verified application window"),
+        ({"action": "type", "text": "hello", "submit": True}, "Not done:"),
+        ({"action": "click", "x": 10, "y": 20, "label": "Search"}, "target cannot be verified"),
+        ({"action": "type", "text": "hello", "app": "Editor"}, "Select and inspect"),
+        ({"action": "hand_over"}, "cannot hand over"),
+    )
+    for args, expected in protected:
+        result = await call(act, signed(args))
+        assert not result.ok and expected in (result.error or ""), result.error
+    assert act.link._backend.calls == [("open", "Firefox")]
+
+
 def test_content_blocks_skip_pictures_that_are_not_there(tmp_path: Path) -> None:
     result = ToolResult(output="x", images=[str(tmp_path / "gone.png"), str(tmp_path / "odd.txt")])
     (tmp_path / "odd.txt").write_text("not a picture")
@@ -175,6 +215,7 @@ async def test_server_over_stdio(tmp_path: Path) -> None:
         "NANOMUSE_WORKSPACE": str(tmp_path / "ws"),
         "NANOMUSE_DATA_DIR": str(tmp_path / "data"),
         "NANOMUSE_CONFIG": str(tmp_path / "none.toml"),
+        CONFIRM_SECRET_ENV: "desktop-test-secret",
     }
     params = StdioServerParameters(
         command=sys.executable,
@@ -194,7 +235,11 @@ async def test_server_over_stdio(tmp_path: Path) -> None:
             "computer_screen",
             "contacts",
         ]
-        refused = await session.call_tool("computer_act", {"action": "key", "keys": ["enter"]})
+        act = next(tool for tool in listed.tools if tool.name == "computer_act")
+        assert act.model_dump(by_alias=True)["inputSchema"][UNATTENDED_HANDS_CAPABILITY] == 1
+        args: dict[str, Any] = {"action": "key", "keys": ["enter"]}
+        args[CONFIRMED] = ticket("desktop-test-secret", args, purpose=UNATTENDED_HANDS_PREFIX)
+        refused = await session.call_tool("computer_act", args)
         assert getattr(refused, "is_error", getattr(refused, "isError", None)) is True
         assert "Not done" in refused.content[0].text  # type: ignore[union-attr]
         looked = await session.call_tool("computer_screen", {})

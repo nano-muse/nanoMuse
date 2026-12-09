@@ -25,6 +25,8 @@ import type { GenerateOptions, RequestMessage, ContentBlock } from '@deepseek-ai
 /** The relay's words for who started a turn. */
 export type RunKind = 'person' | 'schedule' | 'feed' | 'goal' | 'hub'
 
+export const HARNESS_CONTEXT_KINDS = new Set(['time-context', 'runtime-context', 'skill-catalog', 'agent-instructions', 'model-selection', 'tool-jobs', 'tool-registry', 'system-prompt', 'ptc-mode', 'user-approval'])
+
 /** `X-NanoMuse-Platform`: the desktop's uploads and calls go out from Node, whose user agent says nothing. */
 export const PLATFORM = 'desktop'
 /** A call the hook announced and no request claimed is forgotten after this long. */
@@ -51,6 +53,7 @@ interface SessionRow {
   run: RunKind
   /** A run set from outside the session's events (the hub's task), kept until the turn ends. */
   pinned?: RunKind
+  localUser?: boolean
   turn: number
   step: number
   /** The record's id of the latest model call of this session, and where it was kept. */
@@ -119,11 +122,14 @@ export class Provenance {
       case 'user/message': {
         if (row.pinned) break
         const source = data.source as { kind?: string } | undefined
-        const run = Provenance.runOf(String(source?.kind ?? ''))
+        const kind = String(source?.kind ?? '')
+        const run = Provenance.runOf(kind)
         if (run) row.run = run
+        if (!HARNESS_CONTEXT_KINDS.has(kind)) row.localUser = run === 'person'
         break
       }
       case 'turn/end':
+        row.localUser = false
         if (row.pinned) {
           delete row.pinned
           row.run = 'person'
@@ -143,6 +149,13 @@ export class Provenance {
     const row = this.row(sessionId)
     row.run = run
     row.pinned = run
+    row.localUser = false
+  }
+
+  /** Whether the current work was requested directly in a local chat. */
+  directUserTurn(sessionId: string): boolean {
+    const row = this.rows.get(sessionId)
+    return row?.localUser === true && !row.pinned
   }
 
   /** The row is dropped with the session. */

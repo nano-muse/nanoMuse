@@ -6,9 +6,38 @@ struct OffloadPermissionSettingsView: View {
     @ObservedObject private var correctionConsent = VoiceCorrectionCollectionConsent.shared
     @State private var showClearCorrectionConfirm = false
     @State private var correctionDataCleared = false
+    // nanoMuse: keep the prior choice until the person selects a level under the updated policy.
+    @AppStorage(NanoMuseSafetyLevel.legacyKey) private var legacyLevel = NanoMuseSafetyLevel.balanced
+    @AppStorage(NanoMuseSafetyLevel.key) private var savedLevel = ""
+
+    private var safetyLevel: NanoMuseSafetyLevel { NanoMuseSafetyLevel(rawValue: savedLevel) ?? legacyLevel }
+
+    private var selectedSafetyLevel: Binding<NanoMuseSafetyLevel> {
+        Binding(get: { safetyLevel }, set: { savedLevel = $0.rawValue })
+    }
+
+    private var needsUnattendedOptIn: Bool {
+        NanoMuseSafetyLevel(rawValue: savedLevel) == nil && legacyLevel == .unattended
+    }
 
     var body: some View {
         List {
+            // nanoMuse: approval behavior on this iPhone.
+            Section {
+                Picker(AppLocalized("Safety level"), selection: selectedSafetyLevel) {
+                    ForEach(NanoMuseSafetyLevel.allCases, id: \.self) { level in
+                        Text(level.title).tag(level)
+                    }
+                }
+                if needsUnattendedOptIn {
+                    Button(AppLocalized("Enable new actions in Unattended")) { savedLevel = NanoMuseSafetyLevel.unattended.rawValue }
+                }
+                Button(AppLocalized("Clear saved decline reasons")) { NanoMuseDeclineNotes.clear() }
+            } footer: {
+                Text(needsUnattendedOptIn
+                     ? AppLocalized("Your current Unattended setting uses saved permissions. Enable new actions to let the agent take them in chats you start here.")
+                     : safetyLevel.detail)
+            }
             Section("Background") {
                 NavigationLink {
                     EnhancedBackgroundSettingsView()

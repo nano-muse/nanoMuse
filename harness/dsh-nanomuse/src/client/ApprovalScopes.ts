@@ -1,15 +1,4 @@
-/**
- * *Always in this chat* and *Always in <app>* beside the chat's approval card. The card is the
- * harness's own (Allow once, Reject) and has no place for more; when the question is a hands
- * step of ours (the host's pending approval names the app it asked in), a strip just above the
- * card offers the two standing answers. Either is the stage's answer (`POST approvals/<id>` with
- * the scope), which the host keeps as a grant and which withdraws the card, as the capsule's does.
- *
- * In a scheduled task's run, *Always in this task* stands in for *Always in this chat*.
- *
- * Like `Trajectory.tsx`, the strip is placed by a MutationObserver sweep; nothing of React's is
- * touched, and a strip whose question is gone is taken away.
- */
+/** The controls beside the harness approval card for saved permissions and refusal feedback. */
 import { appLabel } from '../desk.ts'
 import { call, type Translate } from './api.ts'
 import { recordApproval } from './prefs.ts'
@@ -22,13 +11,13 @@ export function renderApprovalScopes(t: Translate): () => void {
   let scheduled: ReturnType<typeof setTimeout> | undefined
   let stopped = false
 
-  /** The hands question the card in this conversation is showing, if one of ours is waiting. */
+  /** A card can only answer when exactly one matching request is waiting. */
   const questionFor = (panel: HTMLElement): PendingApproval | undefined => {
-    const hands = pending.filter((a) => a.app)
     const sessionId = panel.closest('[data-conversation-session]')?.getAttribute('data-conversation-session') ?? ''
-    if (sessionId) return hands.find((a) => a.sessionId === sessionId)
-    // no conversation around the card: only an unambiguous question is answered from here
-    return hands.length === 1 ? hands[0] : undefined
+    if (!sessionId) return undefined
+    const scoped = pending.filter((a) => a.sessionId === sessionId)
+    const approval = scoped.length === 1 ? scoped[0] : undefined
+    return approval?.app || approval?.acceptsReason ? approval : undefined
   }
 
   const strip = (approval: PendingApproval): HTMLElement => {
@@ -38,7 +27,7 @@ export function renderApprovalScopes(t: Translate): () => void {
     const label = document.createElement('span')
     label.className = 'nm-ap-scope-label'
     label.textContent = t('apScopeLead')
-    node.append(label)
+    if (approval.app) node.append(label)
     const button = (text: string, scope: 'schedule' | 'conversation' | 'always') => {
       const b = document.createElement('button')
       b.type = 'button'
@@ -53,9 +42,44 @@ export function renderApprovalScopes(t: Translate): () => void {
       })
       node.append(b)
     }
-    if (approval.scheduleId) button(t('stageAlwaysTask'), 'schedule')
-    else button(t('stageAlwaysChat'), 'conversation')
-    button(t('stageAlwaysApp', { app: appLabel(approval.app).slice(0, 20) }), 'always')
+    if (approval.app) {
+      if (approval.scheduleId) button(t('stageAlwaysTask'), 'schedule')
+      else button(t('stageAlwaysChat'), 'conversation')
+      button(t('stageAlwaysApp', { app: appLabel(approval.app).slice(0, 20) }), 'always')
+    }
+    if (!approval.acceptsReason) return node
+    const decline = document.createElement('details')
+    decline.className = 'nm-ap-decline'
+    const summary = document.createElement('summary')
+    summary.textContent = t('denyWithReason')
+    const input = document.createElement('textarea')
+    input.className = 'nm-field'
+    input.maxLength = 400
+    input.rows = 2
+    input.placeholder = t('denyReasonPlaceholder')
+    input.setAttribute('aria-label', t('denyReasonPlaceholder'))
+    const deny = document.createElement('button')
+    deny.type = 'button'
+    deny.textContent = t('stageDeny')
+    deny.className = 'nm-pill nm-pill-ghost nm-pill-sm'
+    const status = document.createElement('span')
+    status.setAttribute('role', 'status')
+    deny.addEventListener('click', () => {
+      deny.disabled = true
+      status.textContent = ''
+      void call(`approvals/${encodeURIComponent(approval.id)}`, { approved: false, reason: input.value }).catch(() => {
+        deny.disabled = false
+        status.textContent = t('denyReasonFailed')
+      })
+    })
+    decline.append(summary, input, deny, status)
+    if (approval.previousRefusal) {
+      const history = document.createElement('span')
+      history.className = 'nm-ap-scope-label'
+      history.textContent = t('previousRefusal', { reason: approval.previousRefusal })
+      node.append(history)
+    }
+    node.append(decline)
     return node
   }
 

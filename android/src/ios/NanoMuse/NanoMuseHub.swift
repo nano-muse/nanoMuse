@@ -545,6 +545,7 @@ final class NanoMuseHub: ObservableObject {
         let deviceName = (sender["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? deviceId
         switch body["stage"] as? String {
         case "approval":
+            guard NanoMuseSafetyLevel.current != .unattended else { return }
             guard (body["any_device"] as? Bool) == true, let question = NanoMuseScheduledQuestion(args: body) else { return }
             if UIApplication.shared.applicationState != .active {
                 let title = String(format: AppLocalized("Allow %@ to take this step on %@?"), NanoMuseHomeView.currentAgentName(), deviceName)

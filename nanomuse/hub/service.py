@@ -42,7 +42,7 @@ from nanomuse.server.events import MAIN_THREAD, STOPPED_NOTICE, now_iso
 from nanomuse.server.webui import current_thread
 from nanomuse.telemetry import telemetry
 from nanomuse.triggers.store import arrivals
-from nanomuse.ui import ApprovalRequest
+from nanomuse.ui import UNATTENDED_APPROVAL, ApprovalRequest
 
 if TYPE_CHECKING:
     from nanomuse.server.service import MuseService, Thread
@@ -762,7 +762,10 @@ class HubService:
             if self._relayed_approvals.get(approval_id) != call.sender_id:
                 await call.result({"ok": False})
                 return
-            ok = self.svc.decide(approval_id, bool(call.args.get("allow")), "once")
+            reason = str(call.args.get("reason") or "").strip()[:400]
+            ok = self.svc.decide(
+                approval_id, bool(call.args.get("allow")), "once", reason, user_entered=bool(reason)
+            )
             await call.result({"ok": ok})
             return
         if not self.settings.hub.remote_control:
@@ -903,9 +906,9 @@ class HubService:
         any other; the card goes to the device's side chat when there is one."""
         sentinel = self.svc.app.sentinel
         key = grant_key(REMOTE_CONTROL_TOOL, call.sender_id)
-        if sentinel.grants.match(key) is not None:
+        if sentinel.grants.match(key, target_only=self.svc.ui.unattended) is not None:
             return True
-        if call.action == "coding.send":
+        if call.action == "coding.send" and not self.svc.ui.unattended:
             await call.event({"kind": "authorization"})
         brief = self._brief(call)
         shown = {k: v for k, v in call.args.items() if k != "data"}
@@ -915,7 +918,8 @@ class HubService:
             summary=f"{call.sender_name} wants to run {call.action} on this computer"
             + (f": {brief}" if brief else ""),
             risk=RiskLevel.SENSITIVE,
-            reasons=[f"asked by another device ({call.sender_name})"],
+            reasons=[f"asked by another device ({call.sender_name})"]
+            + sentinel.prior_approval_reason(REMOTE_CONTROL_TOOL, call.sender_id, shown),
             purpose=f"{call.sender_name} asked for it",
             target=call.sender_id,
             grant_key=key,
@@ -926,6 +930,7 @@ class HubService:
             decision = await self.svc.ui.ask_approval(request)
         finally:
             current_thread.reset(token)
+        sentinel.remember_decline(request, decision)
         scope = normalize_scope(decision.scope) if decision.approved else "once"
         if decision.approved and scope == "always":
             sentinel.grants.add(REMOTE_CONTROL_TOOL, call.sender_id, "always")
@@ -1234,6 +1239,19 @@ class HubService:
                     ui.set_status("working", f"Asking {name}…", tid)
             elif stage == "approval":
                 approval_id = str(body.get("approval_id") or "")
+                if ui.unattended:
+                    ui.emit(
+                        {
+                            "type": "notice",
+                            "level": "warn",
+                            "text": UNATTENDED_APPROVAL,
+                            "thread": tid,
+                        }
+                    )
+                    task = asyncio.create_task(self._send_approval(device_id, approval_id, False))
+                    self._tasks.add(task)
+                    task.add_done_callback(self._tasks.discard)
+                    return
                 card = ui.emit(
                     {
                         "type": "approval",
@@ -1364,11 +1382,13 @@ class HubService:
                 return True
         return False
 
-    async def decide_remote(self, card_id: str, approved: bool) -> bool:
+    async def decide_remote(self, card_id: str, approved: bool, *, reason: str = "") -> bool:
         """An approval card raised by another device's run, answered here."""
         entry = self.remote_approvals.pop(card_id, None)
         if entry is None:
             return False
+        approved = approved and not self.svc.ui.unattended
+        reason = self.svc.app.vault.redact(reason.strip()[:400]) if not approved else ""
         device_id, approval_id = entry
         for t in self.svc.threads.values():
             if t.timeline.get(card_id) is not None:
@@ -1378,14 +1398,27 @@ class HubService:
                     status="approved" if approved else "denied",
                     scope="once" if approved else None,
                     decided_ts=now_iso(),
+                    decline_reason=reason or None,
                 )
                 if self.svc.ui.status.get(t.id, {}).get("state") == "waiting":
                     self.svc.ui.set_status("working", f"Asking {t.device_name or device_id}…", t.id)
                 break
+        return await self._send_approval(device_id, approval_id, approved, reason=reason)
+
+    def decline_pending_approvals(self) -> None:
+        for card_id in list(self.remote_approvals):
+            task = asyncio.create_task(self.decide_remote(card_id, False))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+    async def _send_approval(
+        self, device_id: str, approval_id: str, approved: bool, *, reason: str = ""
+    ) -> bool:
+        args: dict[str, Any] = {"approval_id": approval_id, "allow": approved}
+        if reason:
+            args["reason"] = reason
         try:
-            result = await self.call(
-                device_id, "approve", {"approval_id": approval_id, "allow": approved}, timeout=30
-            )
+            result = await self.call(device_id, "approve", args, timeout=30)
         except HubError as exc:
             logger.warning("approve to {} failed: {}", device_id, exc)
             return False

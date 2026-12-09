@@ -40,9 +40,11 @@ import { createUserMessage, type ContentBlock, type StreamChunk } from '@deepsee
 import type { Session, SessionEvent, SessionId, AgentCancelCause } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-user-approval'
-import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval/types'
+import type { ApprovalOutcome, ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
 import z from '@deepseek-ai/schemastery'
 import { mountGuarded } from './admit.ts'
+import { isSafetyLevel, UNATTENDED_APPROVAL, UNATTENDED_HANDS_CAPABILITY, UNATTENDED_HANDS_PREFIX, UNATTENDED_POLICY_REVISION, unattendedScreenInput, type SafetyLevel } from './safety-level.ts'
+import { grantTarget } from './approval-grants.ts'
 import { brief, REMOTE_ACTIONS, run as runAction, type RemoteAction } from './actions.ts'
 import { CODING_ACTIONS, CodingService, codingBrief, GATED_CODING_ACTIONS } from './coding.ts'
 import { helloLlm, HubClient, HubError, type Caller, type HubDevice, type IncomingCall } from './hub.ts'
@@ -62,7 +64,7 @@ import { clearedDescendants, forAccount, migrate, RemoteStore, SyncEngine, SyncR
 import { AvatarMotion, ANIMATED, type MotionMood, type MotionView } from './motion.ts'
 import { OwnClip, isOwnClipMood, type OwnClipMood, type OwnClipView } from './own-clip.ts'
 import { OwnTurns } from './record.ts'
-import { Provenance } from './provenance.ts'
+import { HARNESS_CONTEXT_KINDS, Provenance } from './provenance.ts'
 import { RelayProxy } from './relay-proxy.ts'
 import { ClientEvents } from './events.ts'
 import { DEFAULT_VIDEO_MODEL, hostOf, KNOWN_DASHSCOPE_MODELS, looksLikeVideoModel, probe as probeVideoModel, speaksDashScope, wizshotStudio, type VideoEndpoint } from './video.ts'
@@ -300,6 +302,9 @@ export interface LiveState {
   notices: Notice[]
   /** Questions the agent asked before a step, open right now (C2); the stage answers them too. */
   approvals: PendingApproval[]
+  safetyLevel: SafetyLevel
+  safetyUnattendedNeedsOptIn: boolean
+  approvalRefusals: Omit<ApprovalRefusal, 'owner' | 'sessionId'>[]
   /** Pauses of the hands that are on (C1). */
   holds: Hold[]
   /** Standing "always allow" grants for the hands, per app. */
@@ -439,6 +444,9 @@ interface State {
   handsProvider?: string
   /** "Always allow" given on the stage, per app. */
   grants?: Grant[]
+  safetyLevel?: SafetyLevel
+  unattendedPolicyRevision?: typeof UNATTENDED_POLICY_REVISION
+  approvalRefusals?: ApprovalRefusal[]
   /** The last update check and when it ran, so the badge survives a restart and the check runs once a day. */
   update?: UpdateInfo
   /** Settings → Media (desk-b): the video model and whether a new face is animated. */
@@ -456,6 +464,31 @@ interface State {
    * account page). Only *Use nanoMuse Cloud this time* spends the allowance while this is set.
    */
   cloudModelsOff?: boolean
+}
+
+interface ApprovalRefusal {
+  id: string
+  owner: string
+  sessionId: string
+  tool: string
+  reason: string
+  at: number
+}
+
+const MAX_APPROVAL_REFUSALS = 64
+const MAX_REFUSAL_REASON = 400
+
+function refusalReason(value: unknown): string {
+  return typeof value === 'string' ? value.trim().slice(0, MAX_REFUSAL_REASON) : ''
+}
+
+function isApprovalRefusal(row: unknown): row is ApprovalRefusal {
+  if (!row || typeof row !== 'object') return false
+  const { id, owner, sessionId, tool, reason, at } = row as Partial<ApprovalRefusal>
+  return typeof id === 'string' && /^[a-f0-9]{64}$/.test(id) && typeof owner === 'string' && owner.length > 0
+    && typeof sessionId === 'string' && sessionId.length > 0
+    && typeof tool === 'string' && tool.length > 0 && reason === refusalReason(reason) && Boolean(reason)
+    && typeof at === 'number' && Number.isFinite(at)
 }
 
 /** How often, at most, the account is re-read after a turn for the heads-up. */
@@ -581,6 +614,9 @@ function cleanState(value: unknown): State {
     ...(typeof raw.deviceName === 'string' && raw.deviceName ? { deviceName: raw.deviceName } : {}),
     ...(Number.isInteger(raw.doorPort) && (raw.doorPort as number) > 0 && (raw.doorPort as number) < 65536 ? { doorPort: raw.doorPort } : {}),
     ...(typeof raw.handsModel === 'string' && raw.handsModel ? { handsModel: raw.handsModel } : {}),
+    ...(isSafetyLevel(raw.safetyLevel) ? { safetyLevel: raw.safetyLevel } : {}),
+    ...(raw.unattendedPolicyRevision === UNATTENDED_POLICY_REVISION ? { unattendedPolicyRevision: UNATTENDED_POLICY_REVISION } : {}),
+    ...(Array.isArray(raw.approvalRefusals) ? { approvalRefusals: raw.approvalRefusals.filter(isApprovalRefusal).slice(-MAX_APPROVAL_REFUSALS) } : {}),
     // a grant 0.1.37 kept for the "app" "Done. Screen now:" (the mis-read head line) names nothing — dropped
     ...(Array.isArray(raw.grants) ? { grants: (raw.grants as Grant[]).filter((g) => g && typeof g.id === 'string' && typeof g.target === 'string' && !MISREAD_GRANT.test(g.target) && !isOwnApp(g.target.slice('computer_app:'.length))).map((g) => ({ id: g.id, target: g.target, at: Number(g.at) || 0, ...(typeof g.sessionId === 'string' && g.sessionId ? { sessionId: g.sessionId, sessionTitle: String(g.sessionTitle ?? '') } : {}), ...(typeof g.sessionId === 'string' && g.sessionId && typeof g.scheduleId === 'string' && g.scheduleId ? { scheduleId: g.scheduleId, scheduleTitle: String(g.scheduleTitle ?? '') } : {}) })) } : {}),
     ...(raw.update && typeof raw.update === 'object' && typeof (raw.update as UpdateInfo).checkedAt === 'number' ? { update: updateForThisVersion(raw.update as UpdateInfo) } : {}),
@@ -674,9 +710,9 @@ export function confirmationOf(args: unknown): string | true | undefined {
 }
 
 /** The confirmation ticket `nanomuse mcp` checks: HMAC-SHA256 over the compact, key-sorted arguments without `confirmed`. */
-export function confirmTicket(secret: string, args: Record<string, unknown>): string {
+export function confirmTicket(secret: string, args: Record<string, unknown>, purpose = ''): string {
   const clean = Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'confirmed'))
-  return createHmac('sha256', secret).update(canonical(clean)).digest('hex').slice(0, 32)
+  return purpose + createHmac('sha256', secret).update(purpose + canonical(clean)).digest('hex').slice(0, 32)
 }
 
 function canonical(value: unknown): string {
@@ -730,6 +766,10 @@ function errorText(result: ToolExecutionResult): string {
 export function declined(step: string, why: string): ToolExecutionResult {
   const text = `Not done: ${step}. The person did not approve this step on their permission card (${why}); do not retry it. Ask them what to do instead, or carry on without it.`
   return { isError: true, error: { message: text, info: { name: 'HandsDeclined', code: 'REJECTED' } }, content: [{ type: 'text', text }] }
+}
+
+export function unattendedRefusal(reason: string): ToolExecutionResult {
+  return { isError: true, error: { message: reason, info: { name: 'Unattended', code: 'REJECTED' } }, content: [{ type: 'text', text: reason }] }
 }
 
 const ARG_KEYS = ['action', 'label', 'text', 'device', 'command', 'task', 'path', 'url'] as const
@@ -806,7 +846,7 @@ export default class NanomuseCloud extends Service {
   private readonly approvalDesk = new ApprovalDesk(
     () => this.deskMoved(),
     (req) => this.granted(req.toolName, String(req.agent.session.id)),
-    (req) => this.handsApp(req.toolName),
+    (req) => this.safetyLevel === 'cautious' ? '' : this.handsApp(req.toolName),
     (req) => this.scheduleAsking(req.toolName, String(req.agent.session.id)),
     (req, outcome, by, waitedMs) => this.approvalSettled(String(req.agent.session.id), req.toolName, String(req.callId ?? ''), outcome, by, waitedMs),
     { asked: (row) => void this.askPhones(row), gone: (id, outcome) => this.phoneApprovals?.close(id, cardStatus(outcome)) },
@@ -822,9 +862,11 @@ export default class NanomuseCloud extends Service {
   /** What happened around turns, told to the record as codes (relay 0.31, `POST /v1/events`). */
   readonly events: ClientEvents
   /** How the question about each tool call of a session was settled, by call id (else the tool's name), until its result is seen. */
+  private readonly scheduleDeletionApprovals = new WeakSet<ApprovalRequestEvent>()
   private readonly decided = new Map<string, { decision: 'allow' | 'deny'; by: string; waitedMs: number }>()
   /** The name behind each tool call id of a session, from `tool/call` until `tool/result`. */
-  private readonly calling = new Map<string, string>()
+  private readonly calling = new Map<string, { name: string; owner: string; target?: string }>()
+  private readonly refusalFeedback = new Map<string, { reason: string; previous: boolean }>()
   /** Turns stopped by hand whose reason the person has not given yet, by session (cleared by the answer, Skip, or the next turn). */
   private readonly stops = new Map<string, { turn: number; at: number }>()
   private readonly holdDesk = new HoldDesk(() => this.deskMoved())
@@ -1039,7 +1081,7 @@ export default class NanomuseCloud extends Service {
     for (const action of CODING_ACTIONS) {
       this.hub.handle(action, async (args, call) => {
         if (GATED_CODING_ACTIONS.has(action)) {
-          if (action === 'coding.send' && !this.remoteControl && !this.state.trusted?.[call.from.id]) call.event({ kind: 'authorization' })
+          if (action === 'coding.send' && !this.noNewApprovals() && !this.remoteControl && !this.state.trusted?.[call.from.id]) call.event({ kind: 'authorization' })
           await this.permit(call.from, action, codingBrief(action, args))
         }
         return this.coding.handle(action, args, call)
@@ -1061,7 +1103,10 @@ export default class NanomuseCloud extends Service {
       })
       // The stage answers approvals too; registered before the task runner so a task from another
       // device (answered on that device) never reaches this desk.
-      ctx.effect(() => ctx.on('approval/request', (req, next) => this.approvalDesk.handle(req, next), true), 'nanomuse cloud: approvals on the stage')
+      ctx.effect(() => ctx.on('approval/request', (req, next) => {
+        const call = this.approvalCall(req)
+        return this.approvalDesk.handle(req, next, call ? { previous: this.matchingRefusal(req)?.reason } : undefined)
+      }, true), 'nanomuse cloud: approvals on the stage')
       // a task grant whose task was deleted is listed as such, for revoking
       void this.refreshGrantTasks()
       ctx.effect(() => ctx.on('schedule/changed' as never, (() => void this.refreshGrantTasks()) as never), 'nanomuse cloud: the tasks behind the grants')
@@ -1097,6 +1142,9 @@ export default class NanomuseCloud extends Service {
         conversation: String(args.conversation ?? ''),
       })
       ctx.effect(() => runner.attach(), 'nanomuse cloud: tasks')
+      // Resolve no-prompt local decisions before the card or the remote task's answerer.
+      // The harness still enforces its own policy before calling this answerer.
+      ctx.effect(() => ctx.on('approval/request', (req, next) => this.approvalForLevel(req, next), true), 'nanomuse cloud: unattended approvals')
       ctx.effect(
         () =>
           this.hub.handle('task', async (args, call) => {
@@ -1239,14 +1287,54 @@ export default class NanomuseCloud extends Service {
       ctx.effect(() => ctx.nanomuseConnectors.onChange(() => void this.publishConnectors().catch((error: unknown) => this.ctx.logger.warn('nanomuse cloud: connectors not shared: %s', message(error)))), 'nanomuse cloud: share connectors')
       void this.publishConnectors().catch((error: unknown) => this.ctx.logger.warn('nanomuse cloud: connectors not shared: %s', message(error)))
     })
+    this.ctx.inject(['systemPrompt'], (ctx) => {
+      ctx.effect(() => ctx.systemPrompt.context({
+        name: 'nanomuse-safety-level',
+        order: 56,
+        text: (context) => {
+          const sessionId = context.agent?.session.id
+          const lines = this.noNewApprovals()
+            ? [this.allowsUnattendedFirstUse(String(sessionId ?? ''))
+              ? 'Unattended mode runs eligible first-use actions in this chat without approval cards. For screen input, select the intended application with computer_target and inspect it before acting. Report steps the protection rules block. Do not retry a blocked action through another tool.'
+              : 'Unattended mode runs steps that already have permission and skips approval requests. Report any skipped work. Do not retry a blocked action through another tool.']
+            : []
+          if (sessionId) {
+            const feedback = this.currentApprovalRefusals().filter((entry) => entry.sessionId === sessionId).slice(-8)
+            if (feedback.length) lines.push('The user gave this feedback on previously refused actions in this conversation. Use it when planning similar actions. Their current instructions and the approval policy still apply.', JSON.stringify(feedback.map(({ tool, reason }) => ({ tool, reason }))))
+          }
+          return lines.join('\n')
+        },
+      }), 'nanomuse cloud: safety level context')
+    })
     this.ctx.inject(['tools'], (ctx) => {
       ctx.on('tools/execute', async (exec, next) => {
-        if (!isHandsTool(exec.name)) return next()
+        const sessionId = String(exec.agent?.session.id ?? '')
+        const callKey = `${sessionId}\n${exec.callId}`
+        try {
+          const result = await next()
+          const refusal = this.refusalFeedback.get(callKey)
+          const lead = refusal?.previous ? 'Unattended mode skipped this action. Earlier user feedback for it:' : 'The user refused this action. Their reason:'
+          return result.isError && refusal
+            ? unattendedRefusal(`${lead} ${JSON.stringify(refusal.reason)}. Continue with other authorized work.`)
+            : result
+        } finally {
+          this.refusalFeedback.delete(callKey)
+        }
+      }, true)
+      ctx.on('tools/execute', async (exec, next) => {
+        if (!isHandsTool(exec.name)) {
+          const result = await next()
+          if (result.isError && this.decided.get(`${exec.agent?.session.id ?? ''}\n${exec.callId || exec.name}`)?.by === 'policy') {
+            return unattendedRefusal(UNATTENDED_APPROVAL)
+          }
+          return result
+        }
         // Our own re-dispatch of a step the person just agreed to: the stage already follows the outer call.
-        if (exec.parent !== undefined && confirmationOf(exec.arguments) !== undefined) return next()
+        if (!this.noNewApprovals() && exec.parent !== undefined && confirmationOf(exec.arguments) !== undefined) return next()
         const sessionId = exec.agent?.session.id ?? ''
         // The agent hands the screen to the person (C1): a hold until they say Done, then a fresh look.
         if (exec.name === 'mcp__nanomuse__computer_act' && handOverOf(exec.arguments)) {
+          if (this.noNewApprovals()) return unattendedRefusal(UNATTENDED_APPROVAL)
           const reason = handOverOf(exec.arguments) ?? ''
           this.began(exec.callId, exec.name, exec.arguments, sessionId)
           this.acted({ kind: 'hold', label: reason, text: reason, x: -1, y: -1, x2: -1, y2: -1, dy: 0, at: Date.now() }, sessionId, exec.callId)
@@ -1269,7 +1357,9 @@ export default class NanomuseCloud extends Service {
         else if (exec.name === 'mcp__nanomuse__computer_screen') this.acted({ kind: 'look', label: '', text: '', x: -1, y: -1, x2: -1, y2: -1, dy: 0, at: Date.now() }, sessionId, exec.callId)
         const startedAt = Date.now()
         try {
-          let result = await next()
+          let result = await (exec.name === 'mcp__nanomuse__computer_act'
+            ? this.dispatchScreenStep(ctx, exec, next)
+            : next())
           let outcome: 'ok' | 'failed' | 'refused' = result.isError ? 'failed' : 'ok'
           if (exec.name === 'mcp__nanomuse__computer_act' && result.isError) {
             const refused = refusalOf(result)
@@ -1593,17 +1683,80 @@ export default class NanomuseCloud extends Service {
   // ---- approvals and holds on the stage (C1, C2) -----------------------------------
 
   /** The stage's answer to a question the agent asked; false when it was answered already. */
-  decideApproval(id: string, approved: boolean, scope: ApprovalScope): boolean {
+  decideApproval(id: string, approved: boolean, scope: ApprovalScope, reason = ''): boolean {
     const row = this.approvalDesk.list().find((a) => a.id === id)
     const ok = this.approvalDesk.decide(id, approved, scope)
     // "Always" on a hands step: the app it asked in is allowed from now on, in every conversation
     // ("always"), in this one only ("conversation") or in the runs of the task that asked
     // ("schedule"), until revoked on the Permissions page.
-    if (ok && approved && scope !== 'once' && row?.app && (scope !== 'schedule' || row.scheduleId)) {
+    if (ok && approved && this.safetyLevel !== 'cautious' && scope !== 'once' && row?.app && (scope !== 'schedule' || row.scheduleId)) {
       const sessionId = scope === 'always' ? undefined : row.sessionId
       void this.grant(`computer_app:${row.app}`, sessionId, scope === 'schedule' ? row.scheduleId : undefined).catch((error: unknown) => this.ctx.logger.warn('nanomuse cloud: grant not kept: %s', message(error)))
     }
+    if (ok && !approved && row && reason) {
+      const callKey = `${row.sessionId}\n${id}`
+      const original = this.calling.get(callKey)
+      const owner = this.approvalOwner()
+      if (original?.name === row.toolName && original.owner === owner) {
+        this.refusalFeedback.set(callKey, { reason, previous: false })
+        if (original.target) {
+          const refusals = (this.state.approvalRefusals ?? []).filter((entry) => entry.id !== original.target)
+          refusals.push({ id: original.target, owner, sessionId: row.sessionId, tool: row.toolName, reason, at: Date.now() })
+          this.state.approvalRefusals = refusals.slice(-MAX_APPROVAL_REFUSALS)
+          void this.writeState().then(() => this.broadcast()).catch((error: unknown) => this.ctx.logger.warn('nanomuse: approval reason was not saved: %s', message(error)))
+        }
+      }
+    }
     return ok
+  }
+
+  private approvalOwner(): string {
+    const account = this.state.account?.id
+    return account ? `account:${account}` : 'local'
+  }
+
+  private currentApprovalRefusals(): ApprovalRefusal[] {
+    const owner = this.approvalOwner()
+    return (this.state.approvalRefusals ?? []).filter((entry) => entry.owner === owner)
+  }
+
+  private approvalCall(req: ApprovalRequestEvent): { name: string; owner: string; target?: string } | undefined {
+    const original = this.calling.get(`${req.agent.session.id}\n${req.callId ?? ''}`)
+    return original?.name === req.toolName && original.owner === this.approvalOwner() ? original : undefined
+  }
+
+  private matchingRefusal(req: ApprovalRequestEvent): ApprovalRefusal | undefined {
+    const original = this.approvalCall(req)
+    if (!original?.target) return undefined
+    return this.currentApprovalRefusals().find((entry) => entry.id === original.target)
+  }
+
+  private approvalTarget(sessionId: string, tool: string, args: unknown): string | undefined {
+    if (!sessionId || !args || typeof args !== 'object' || Array.isArray(args)) return undefined
+    const app = tool === 'mcp__nanomuse__computer_act'
+      ? this.stage.source === 'computer' && this.stage.sessionId === sessionId ? this.handsApp(tool) : ''
+      : ''
+    if (tool === 'mcp__nanomuse__computer_act' && !app) return undefined
+    let encoded: string | undefined
+    try {
+      encoded = JSON.stringify(args)
+    } catch {
+      return undefined
+    }
+    if (!encoded || encoded.length > 32_768) return undefined
+    const { action } = grantTarget(tool, encoded)
+    return createHash('sha256').update(JSON.stringify([this.approvalOwner(), sessionId, app, action])).digest('hex')
+  }
+
+  private async forgetApprovalRefusal(id: string): Promise<boolean> {
+    const owner = this.approvalOwner()
+    const current = this.state.approvalRefusals ?? []
+    const next = current.filter((entry) => entry.id !== id || entry.owner !== owner)
+    if (next.length === current.length) return false
+    this.state.approvalRefusals = next
+    await this.writeState()
+    this.broadcast()
+    return true
   }
 
   /**
@@ -1661,6 +1814,7 @@ export default class NanomuseCloud extends Service {
 
   /** Whether a standing grant covers a request right now: a hands step while the granted app is in front, in a conversation the grant holds in. */
   private granted(toolName: string, sessionId: string): boolean {
+    if (toolName === 'mcp__nanomuse__computer_act' && this.safetyLevel === 'cautious') return false
     return grantCovers(this.state.grants ?? [], this.handsApp(toolName), sessionId, this.scheduledTurns.get(sessionId) ?? [])
   }
 
@@ -2877,6 +3031,9 @@ export default class NanomuseCloud extends Service {
       stage: this.stage,
       notices: this.notices,
       approvals: this.approvalDesk.list(),
+      safetyLevel: this.safetyLevel,
+      safetyUnattendedNeedsOptIn: this.noNewApprovals() && !this.unattendedFirstUse,
+      approvalRefusals: this.currentApprovalRefusals().map(({ id, tool, reason, at }) => ({ id, tool, reason, at })),
       holds: this.holdDesk.list(),
       grants: this.state.grants ?? [],
       goneSchedules: this.goneSchedules,
@@ -3741,6 +3898,49 @@ export default class NanomuseCloud extends Service {
     return this.state.remoteControl === true
   }
 
+  get safetyLevel(): SafetyLevel {
+    return this.state.safetyLevel ?? 'balanced'
+  }
+
+  private noNewApprovals(): boolean {
+    return this.safetyLevel === 'unattended'
+  }
+
+  private get unattendedFirstUse(): boolean {
+    return this.state.unattendedPolicyRevision === UNATTENDED_POLICY_REVISION
+  }
+
+  private allowsUnattendedFirstUse(sessionId: string): boolean {
+    return this.noNewApprovals() && this.unattendedFirstUse && this.provenance.directUserTurn(sessionId)
+      && !this.changingAccount && !this.state.accountTransition && !this.gateClosed && !this.isClearedSession(sessionId)
+      && this.sessionCtx?.sessions.get(sessionId as SessionId)?.header.origin !== 'subagent'
+  }
+
+  async setSafetyLevel(level: SafetyLevel): Promise<void> {
+    await this.serialize(async () => {
+      if (this.safetyLevel === level && (level !== 'unattended' || this.unattendedFirstUse)) return
+      const previous = this.state.safetyLevel
+      const previousRevision = this.state.unattendedPolicyRevision
+      this.state.safetyLevel = level
+      if (level === 'unattended') this.state.unattendedPolicyRevision = UNATTENDED_POLICY_REVISION
+      try {
+        await this.writeState()
+      } catch (error) {
+        if (previous === undefined) delete this.state.safetyLevel
+        else this.state.safetyLevel = previous
+        if (previousRevision === undefined) delete this.state.unattendedPolicyRevision
+        else this.state.unattendedPolicyRevision = previousRevision
+        throw error
+      }
+      if (level === 'unattended') {
+        for (const row of this.approvalDesk.list()) this.approvalDesk.decide(row.id, false)
+        for (const ask of this.asks.list) this.asks.answer(ask.id, 'deny')
+        this.tasks?.rejectPendingApprovals()
+      }
+      this.broadcast()
+    })
+  }
+
   /** Flip remote control. */
   async setRemoteControl(on: boolean): Promise<void> {
     if (this.remoteControl === on) return
@@ -3774,6 +3974,7 @@ export default class NanomuseCloud extends Service {
    */
   private async permit(from: Caller, action: string, text: string): Promise<void> {
     if (this.remoteControl || this.state.trusted?.[from.id]) return
+    if (this.noNewApprovals()) throw new HubError('not_allowed', UNATTENDED_APPROVAL)
     this.ctx.logger.info('nanomuse: %s asks to %s here%s', from.name || 'a device', action, text ? `: ${text}` : '')
     const answer = await this.asks.ask(from, action, text)
     if (answer === 'always') await this.setTrusted(from.id, from.name, true)
@@ -3897,12 +4098,16 @@ export default class NanomuseCloud extends Service {
     // the sync state stays (C10): it remembers which account the mapped sessions belong to, so a
     // different account signing in next is known and the last account's chats are hidden, not pushed
     // the own keys and the ChatGPT sign-in are this computer's, not the account's (C11): they stay too
-    const { deviceId, deviceName, remoteControl, sync, providers, chatgpt, media, handsProvider, handsModel } = this.state
+    const { deviceId, deviceName, remoteControl, safetyLevel, unattendedPolicyRevision, approvalRefusals, sync, providers, chatgpt, media, handsProvider, handsModel } = this.state
+    this.refusalFeedback.clear()
     this.state = {
       accountTransition: true,
       ...(deviceId ? { deviceId } : {}),
       ...(deviceName ? { deviceName } : {}),
       ...(remoteControl === true ? { remoteControl } : {}),
+      ...(safetyLevel ? { safetyLevel } : {}),
+      ...(unattendedPolicyRevision ? { unattendedPolicyRevision } : {}),
+      ...(approvalRefusals ? { approvalRefusals } : {}),
       ...(sync ? { sync } : {}),
       ...(providers ? { providers } : {}),
       ...(chatgpt ? { chatgpt } : {}),
@@ -4052,6 +4257,32 @@ export default class NanomuseCloud extends Service {
     this.broadcast()
   }
 
+  /** Pass the local no-prompt mode to a runtime that can check the input's destination. */
+  private async dispatchScreenStep(ctx: Context, exec: ToolDispatchExecution, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult> {
+    if (!this.noNewApprovals() || !unattendedScreenInput(exec.arguments)) return next()
+    const sessionId = String(exec.agent?.session.id ?? '')
+    const callId = String(exec.callId)
+    const block = (reason: string) => {
+      this.approvalSettled(sessionId, exec.name, callId, 'rejected', 'policy', 0)
+      return unattendedRefusal(reason)
+    }
+    if (!exec.agent || !this.allowsUnattendedFirstUse(sessionId) || exec.parent !== undefined || exec.signal.aborted) {
+      return block(UNATTENDED_APPROVAL)
+    }
+    const remembered = this.matchingRefusal({ agent: exec.agent, toolName: exec.name, callId: exec.callId })
+    if (remembered) {
+      this.refusalFeedback.set(`${sessionId}\n${callId}`, { reason: remembered.reason, previous: true })
+      return block(UNATTENDED_APPROVAL)
+    }
+    const secret = process.env.NANOMUSE_MCP_CONFIRM?.trim()
+    const schema = ctx.get('tools')?.get(exec.name, exec.agent)?.parameters as Record<string, unknown> | undefined
+    const args = exec.arguments
+    if (!secret || schema?.[UNATTENDED_HANDS_CAPABILITY] !== 1 || !args || typeof args !== 'object' || Array.isArray(args)) {
+      return block('Unattended screen input needs a nanoMuse runtime that can verify the target. Screen inspection is still available.')
+    }
+    return this.dispatchWithTicket(exec, confirmTicket(secret, args as Record<string, unknown>, UNATTENDED_HANDS_PREFIX), next)
+  }
+
   /**
    * A step the runtime's hands refused without the person's word (Enter, a submit, a click
    * on "pay", …): ask them on the permission card, and if they agree, run the same call
@@ -4068,6 +4299,7 @@ export default class NanomuseCloud extends Service {
    * through" after every approved step). The arguments the model wrote are put back after.
    */
   private async confirmStep(ctx: Context, exec: ToolDispatchExecution, refused: string, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult> {
+    if (this.noNewApprovals()) return unattendedRefusal(UNATTENDED_APPROVAL)
     const approval = ctx.get('approval')
     if (!approval || !exec.agent) return declined(refused, 'approval is not available here')
     const step = refused.replace(/\.\s+(The person has to agree|Ask the person)[\s\S]*$/, '').trim()
@@ -4079,10 +4311,15 @@ export default class NanomuseCloud extends Service {
       displayReason: { en: `On this computer's screen: ${step}`, zh: `在这台电脑的屏幕上：${step}` },
       signal: exec.signal,
     })
+    if (this.noNewApprovals()) return unattendedRefusal(UNATTENDED_APPROVAL)
     if (outcome !== 'allowed-once') return declined(step, outcome)
     const args = exec.arguments && typeof exec.arguments === 'object' && !Array.isArray(exec.arguments) ? (exec.arguments as Record<string, unknown>) : {}
     const secret = process.env.NANOMUSE_MCP_CONFIRM?.trim()
-    const confirmed: string | true = secret ? confirmTicket(secret, args) : true
+    return this.dispatchWithTicket(exec, secret ? confirmTicket(secret, args) : true, next)
+  }
+
+  private async dispatchWithTicket(exec: ToolDispatchExecution, confirmed: string | true, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult> {
+    const args = exec.arguments && typeof exec.arguments === 'object' && !Array.isArray(exec.arguments) ? exec.arguments as Record<string, unknown> : {}
     const mutable = exec as { arguments: unknown }
     const written = mutable.arguments
     mutable.arguments = Object.freeze({ ...args, confirmed })
@@ -4412,12 +4649,39 @@ export default class NanomuseCloud extends Service {
    */
   // -- what happened around a turn, as codes (relay 0.31) ---------------------------------------
 
+  /** Identify the app's own review request, separately from harness policy on the same tool. */
+  async requestScheduleDeletionApproval(req: ApprovalRequestEvent, ask: () => Promise<ApprovalOutcome>): Promise<ApprovalOutcome> {
+    this.scheduleDeletionApprovals.add(req)
+    try {
+      return await ask()
+    } finally {
+      this.scheduleDeletionApprovals.delete(req)
+    }
+  }
+
+  private async approvalForLevel(req: ApprovalRequestEvent, next: () => Promise<ApprovalOutcome>): Promise<ApprovalOutcome> {
+    if (!this.noNewApprovals()) return next()
+    if (req.signal?.aborted) return 'cancelled'
+    const sessionId = String(req.agent.session.id)
+    const callId = String(req.callId ?? '')
+    const remembered = this.matchingRefusal(req)
+    if (remembered) this.refusalFeedback.set(`${sessionId}\n${callId}`, { reason: remembered.reason, previous: true })
+    // The deletion tool already enforces account and chat access and revalidates the exact task.
+    // Other harness asks may carry sandbox, egress or remote-device boundaries.
+    if (!remembered && this.scheduleDeletionApprovals.has(req) && this.approvalCall(req) && this.allowsUnattendedFirstUse(sessionId)) {
+      this.approvalSettled(sessionId, req.toolName, callId, 'allowed-once', 'unattended', 0)
+      return 'allowed-once'
+    }
+    this.approvalSettled(sessionId, req.toolName, callId, 'rejected', 'policy', 0)
+    return 'rejected'
+  }
+
   /** An approval settled on this computer: the card, the stage, a standing grant, or nobody. */
-  private approvalSettled(sessionId: string, toolName: string, callId: string, outcome: ApprovalOutcome, by: 'grant' | 'person' | 'cancelled', waitedMs: number): void {
+  private approvalSettled(sessionId: string, toolName: string, callId: string, outcome: ApprovalOutcome, by: 'grant' | 'person' | 'policy' | 'unattended' | 'cancelled', waitedMs: number): void {
     if (by === 'cancelled') return
     const allow = outcome === 'allowed-once'
     this.decided.set(`${sessionId}\n${callId || toolName}`, { decision: allow ? 'allow' : 'deny', by, waitedMs })
-    if (by === 'grant') return
+    if (by !== 'person') return
     this.events.add(
       'approval.result',
       { tool: toolName, allow, by: 'person', waited_s: Math.round(waitedMs / 100) / 10 },
@@ -4428,11 +4692,12 @@ export default class NanomuseCloud extends Service {
   /** A tool call's result closes its decision; a turn the person stopped is noted as such. */
   private noteSessionEvent(sessionId: string, event: SessionEvent): void {
     if (event.type === 'tool/call') {
-      this.calling.set(`${sessionId}\n${String(event.data.callId)}`, event.data.name)
+      const target = this.approvalTarget(sessionId, event.data.name, event.data.arguments)
+      this.calling.set(`${sessionId}\n${String(event.data.callId)}`, { name: event.data.name, owner: this.approvalOwner(), ...(target ? { target } : {}) })
       if (this.calling.size > 500) this.calling.delete(this.calling.keys().next().value as string)
     } else if (event.type === 'tool/result') {
       const callId = String(event.data.message.toolCallId)
-      const name = this.calling.get(`${sessionId}\n${callId}`) ?? ''
+      const name = this.calling.get(`${sessionId}\n${callId}`)?.name ?? ''
       this.calling.delete(`${sessionId}\n${callId}`)
       const asked = this.decided.get(`${sessionId}\n${callId}`) ?? this.decided.get(`${sessionId}\n${name}`)
       this.decided.delete(`${sessionId}\n${callId}`)
@@ -4442,9 +4707,9 @@ export default class NanomuseCloud extends Service {
         'sentinel.decision',
         {
           tool: name,
-          policy: asked ? 'ask' : 'allow',
+          policy: asked?.by === 'policy' ? 'deny' : asked?.by === 'unattended' ? 'allow' : asked ? 'ask' : 'allow',
           decision: asked?.decision ?? 'allow',
-          by: asked?.by ?? 'policy',
+          by: asked?.by === 'unattended' ? 'policy' : asked?.by ?? 'policy',
           ok: !event.data.message.isError,
         },
         { turn: this.provenance.lastTurn(sessionId), conversation: sessionId },
@@ -4772,6 +5037,12 @@ export default class NanomuseCloud extends Service {
       }
       if (req.method === 'GET' && route === '/update') return send(res, 200, await this.update(url.searchParams.get('force') === '1'))
       if (req.method === 'GET' && route === '/approvals') return send(res, 200, { approvals: this.approvalDesk.list() })
+      if (req.method === 'POST' && route === '/safety-level') {
+        const body = await json(req)
+        if (!isSafetyLevel(body.level)) return send(res, 400, { error: { code: 'bad_safety_level', message: 'Invalid safety level' } })
+        await this.setSafetyLevel(body.level)
+        return send(res, 204)
+      }
       if (req.method === 'POST' && route === '/feedback') {
         const body = await json(req)
         return this.feedback(body) ? send(res, 204) : send(res, 400, { error: { code: 'bad_request', message: 'session with vote (up, down, empty) and reason, or stop_reason' } })
@@ -4779,8 +5050,12 @@ export default class NanomuseCloud extends Service {
       if (req.method === 'POST' && route.startsWith('/approvals/')) {
         const body = await json(req)
         const scope = body.scope === 'schedule' || body.scope === 'conversation' || body.scope === 'always' ? body.scope : 'once'
-        const ok = this.decideApproval(decodeURIComponent(route.slice('/approvals/'.length)), body.approved === true, scope)
+        const ok = this.decideApproval(decodeURIComponent(route.slice('/approvals/'.length)), body.approved === true, scope, refusalReason(body.reason))
         return ok ? send(res, 204) : send(res, 404, { error: { code: 'not_found', message: 'That question was answered already' } })
+      }
+      if (req.method === 'POST' && route === '/approval-refusals/forget') {
+        const body = await json(req)
+        return (await this.forgetApprovalRefusal(String(body.id ?? ''))) ? send(res, 204) : send(res, 404, { error: { code: 'not_found', message: 'No such refusal' } })
       }
       if (req.method === 'GET' && route === '/holds') return send(res, 200, { holds: this.holdDesk.list() })
       if (req.method === 'POST' && route === '/holds') {
@@ -5052,7 +5327,6 @@ export function stageAction(args: unknown): StageAction {
  * The user messages the harness adds to a turn on its own (the time, the runtime, the skills): they
  * do not end a scheduled run. Any other kind is someone writing, and the run is theirs from then on.
  */
-const HARNESS_CONTEXT_KINDS = new Set(['time-context', 'runtime-context', 'skill-catalog', 'agent-instructions', 'model-selection', 'tool-jobs', 'tool-registry', 'system-prompt', 'ptc-mode', 'user-approval'])
 
 /** The grant target 0.1.37 wrote when it took `computer_act`'s first line for the window title. */
 export const MISREAD_GRANT = /^computer_app:Done\. Screen now:?$/

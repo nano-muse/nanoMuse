@@ -7,6 +7,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import type { Grant, Hold, PendingApproval, SharedConnector, UpdateInfo } from '../desk.ts'
+import { isSafetyLevel, type SafetyLevel } from '../safety-level.ts'
 
 export type { Grant, Hold, PendingApproval, SharedConnector, UpdateInfo }
 
@@ -133,6 +134,9 @@ export interface Live {
   notices: LiveNotice[]
   /** Questions the agent asked before a step, open now; the stage answers them too. */
   approvals: PendingApproval[]
+  safetyLevel?: SafetyLevel | undefined
+  safetyUnattendedNeedsOptIn?: boolean | undefined
+  approvalRefusals?: Array<{ id: string; tool: string; reason: string; at: number }> | undefined
   /** Pauses of the hands that are on. */
   holds: Hold[]
   /** Standing "always allow" grants for the hands, per app. */
@@ -250,7 +254,7 @@ function open(): void {
     try {
       const data = JSON.parse(event.data) as Partial<Omit<Live, 'streaming'>>
       // An older host (0.1.33) sends no approvals/holds; keep the defaults rather than undefined.
-      publish({ ...snapshot, ...data, profile: { ...DEFAULT_PROFILE, ...data.profile }, approvals: data.approvals ?? [], holds: data.holds ?? [], grants: data.grants ?? [], goneSchedules: data.goneSchedules ?? [], chatTasks: data.chatTasks ?? {}, handsModel: data.handsModel ?? '', update: data.update ?? null, motion: data.motion ?? NO_MOTION, ownClip: data.ownClip ?? null, ownClips: data.ownClips ?? {}, blackScreenAt: data.blackScreenAt ?? 0, streaming: true })
+      publish({ ...snapshot, ...data, profile: { ...DEFAULT_PROFILE, ...data.profile }, approvals: data.approvals ?? [], safetyLevel: isSafetyLevel(data.safetyLevel) ? data.safetyLevel : undefined, safetyUnattendedNeedsOptIn: data.safetyUnattendedNeedsOptIn === true, holds: data.holds ?? [], grants: data.grants ?? [], goneSchedules: data.goneSchedules ?? [], chatTasks: data.chatTasks ?? {}, handsModel: data.handsModel ?? '', update: data.update ?? null, motion: data.motion ?? NO_MOTION, ownClip: data.ownClip ?? null, ownClips: data.ownClips ?? {}, blackScreenAt: data.blackScreenAt ?? 0, streaming: true })
     } catch {
       // a malformed frame is skipped; the next snapshot replaces everything anyway
     }

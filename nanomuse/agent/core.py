@@ -151,11 +151,16 @@ class MuseAgent:
             # a look at the head before taking it: what must run as a turn of its own stays
             item = self.inbox._queue[0]  # type: ignore[attr-defined]
             incoming = item if isinstance(item, Incoming) else Incoming(item)
-            if incoming.llm is not None or incoming.model or incoming.delivery:
+            if (
+                incoming.llm is not None
+                or incoming.model
+                or incoming.delivery
+                or (self.settings.sentinel.mode == "unattended_local" and incoming.run != "person")
+            ):
                 # A one-turn client belongs to the queued turn, not to the run that happens
                 # to be in progress, and scheduled work (a reminder, a routine, a trigger)
                 # is a background run with a purpose of its own that acknowledges its
-                # source when it ends. Both wait for the worker to run them alone.
+                # source when it ends. A non-local request also needs its own approval scope.
                 break
             try:
                 self.inbox.get_nowait()
@@ -664,7 +669,10 @@ class MuseAgent:
             step = 0
             empty_replies = 0
             task_token = self.sentinel.begin_task(
-                purpose or user_input, conversation=self.conversation_id, execution_llm=self.llm
+                purpose or user_input,
+                conversation=self.conversation_id,
+                execution_llm=self.llm,
+                run=run,
             )
             session_token = llm_session.enter(self.session_id)
             turn_token = llm_session.begin_turn(run, self.turns)

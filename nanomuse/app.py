@@ -17,7 +17,14 @@ from nanomuse.background import spawn
 from nanomuse.calendar import CalendarFeeds
 from nanomuse.cloud import CLOUD_KEY, DEFAULT_GUI_MODEL, model_url
 from nanomuse.computer.link import ComputerLink
-from nanomuse.config import CHATGPT_PROVIDER, PROTOCOLS, LLMSettings, ReviewSettings, Settings
+from nanomuse.config import (
+    CHATGPT_PROVIDER,
+    PROTOCOLS,
+    UNATTENDED_MODES,
+    LLMSettings,
+    ReviewSettings,
+    Settings,
+)
 from nanomuse.contacts import ContactBook
 from nanomuse.goals import Goal, GoalStore
 from nanomuse.goals.contracts import collect_workspace_evidence
@@ -132,6 +139,7 @@ class NanoMuseApp:
             ui=ui,
             vault=self.vault,
             persistent_approvals_file=settings.data_dir / "approvals.json",
+            memory=self.memory,
         )
         self.llm = llm or self.make_llm()
         self.reviewer = SentinelReviewer(
@@ -528,7 +536,13 @@ class NanoMuseApp:
             muse = str(self.settings.agent.name or "nanoMuse")
             return await self.sentinel.allow_app(app_id, label, muse)
 
-        act = ComputerAct(link=self.computer, gui=gui, holds=self.holds, app_gate=app_gate)
+        act = ComputerAct(
+            link=self.computer,
+            gui=gui,
+            holds=self.holds,
+            app_gate=app_gate,
+            unattended=lambda: self.settings.sentinel.mode in UNATTENDED_MODES,
+        )
 
         def language() -> str:
             lang = self.settings.agent.language

@@ -563,8 +563,12 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// Updated on every isProcessing flip and on send entry.
     nonisolated(unsafe) var _deinitSnapshot: String = "isProcessing=false session=nil draft=nil"
 
+    // nanoMuse: authorize unattended steps only during an active, directly composed turn.
+    private(set) var directLocalAgentTurn: UUID?
+
     @Published var isProcessing = false {
         didSet {
+            if !isProcessing { directLocalAgentTurn = nil } // nanoMuse: revoke on Stop as well as completion
             _deinitSnapshot = "isProcessing=\(isProcessing) session=\(sessionId ?? "nil") draft=\(draftId ?? "nil")"
             if isProcessing && !oldValue {
                 // Agent loop starting — defer iCloud sync sends until completion
@@ -2698,6 +2702,13 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             defer { concurrency.releaseSlot(sessionId: sid) }
 
             do {
+                // nanoMuse: capture the actual composer origin after acquiring the session slot.
+                try Task.checkCancellation()
+                let localTurn = fromFeedComposer ? UUID() : nil
+                self.directLocalAgentTurn = localTurn
+                defer {
+                    if self.directLocalAgentTurn == localTurn { self.directLocalAgentTurn = nil }
+                }
                 try await self.runAgentLoop()
             } catch is CancellationError {
                 logger.info("Agent loop cancelled")

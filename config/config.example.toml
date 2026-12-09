@@ -113,7 +113,8 @@ output_usd_per_million = 0
 [sentinel]
 # ask    : safe/moderate actions run freely, sensitive ones need your approval (default)
 # strict : moderate AND sensitive actions need approval
-# auto   : approve everything except explicit deny rules (unattended runs)
+# auto   : skip routine approvals, with the existing warnings and private-data checks
+# unattended_local : skip routine approvals for locally requested tasks
 mode = "ask"
 always_ask_tools = ["send_email", "shell"]
 always_allow_tools = []

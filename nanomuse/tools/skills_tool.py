@@ -46,6 +46,7 @@ class Skills(BaseTool):
             desc = str(args.get("description") or "").strip().replace("\n", " ")
             return CallAssessment(
                 risk=RiskLevel.SENSITIVE,
+                requires_explicit_approval=True,
                 target=name or None,
                 summary=f"skills {action} {name!r}" + (f": {desc[:100]}" if desc else ""),
                 warnings=(

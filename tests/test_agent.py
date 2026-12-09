@@ -7,6 +7,7 @@ import pytest
 
 from nanomuse import prompts
 from nanomuse.agent import MuseAgent
+from nanomuse.agent.core import Incoming
 from nanomuse.config import Settings
 from nanomuse.goals import GoalStore
 from nanomuse.llm import MockLLM
@@ -87,6 +88,21 @@ async def test_plain_answer_ends_turn(settings: Settings):
     agent, llm, *_ = make_agent(settings, [LLMResponse(content="Just an answer")])
     assert await agent.run("hi") == "Just an answer"
     assert len(llm.calls) == 1
+
+
+async def test_unattended_keeps_queued_remote_work_out_of_local_approval_scope(settings: Settings):
+    import asyncio
+
+    settings.sentinel.mode = "unattended_local"
+    agent, llm, *_ = make_agent(settings, [LLMResponse(content="Finished local work")])
+    agent.inbox = asyncio.Queue()
+    remote = Incoming("Remote request", run="hub")
+    agent.inbox.put_nowait(remote)
+
+    await agent.run("Local request")
+
+    assert agent.inbox.get_nowait() is remote
+    assert "Remote request" not in [m.content for m in llm.calls[0]["messages"]]
 
 
 async def test_a_queued_skill_message_expands_into_the_running_turn(settings: Settings):

@@ -89,6 +89,7 @@ export interface ApprovalEvent extends BaseEvent {
   args: Record<string, unknown>;
   status: "pending" | "approved" | "denied" | "expired";
   scope?: string | null;
+  decline_reason?: string | null;
   /** raised by another device's Muse (a chat addressed to it); answered here, carried back over the hub */
   remote?: { device: string; name: string; approval_id: string };
 }
@@ -966,7 +967,7 @@ export interface SettingsView {
   version: string;
   profile: Profile;
   sentinel: {
-    mode: "ask" | "strict" | "auto";
+    mode: "ask" | "strict" | "auto" | "unattended" | "unattended_local";
     always_ask_tools: string[];
     always_allow_tools: string[];
     deny_tools: string[];

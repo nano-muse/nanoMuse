@@ -202,7 +202,7 @@ export function MemoryScreen() {
         {grouped.map(([cat, list]) => (
           <section key={cat}>
             <div className="px-1 mb-2 text-[12px] font-semibold uppercase tracking-wide text-muted">
-              {t(cat)} · {list.length}
+              {t(cat === "approval_feedback" ? "Approval notes" : cat)} · {list.length}
             </div>
             <ul className="rounded-3xl bg-surface border border-border/70 shadow-sm divide-y divide-border/70 overflow-hidden">
               {list.map((m) => (
@@ -210,7 +210,7 @@ export function MemoryScreen() {
                   <div className="flex-1 min-w-0">
                     <div className="text-[14.5px] leading-snug break-words">{m.content}</div>
                     <div className="mt-0.5 text-[11.5px] text-muted">
-                      {m.source === "user" ? t("added by you") : t("saved by {name}", { name })} · {relativeTime(m.created_at)}
+                      {m.source === "user" || m.category === "approval_feedback" ? t("added by you") : t("saved by {name}", { name })} · {relativeTime(m.created_at)}
                       {m.updated_at ? ` · ${t("updated {when}", { when: relativeTime(m.updated_at) })}` : ""}
                     </div>
                   </div>

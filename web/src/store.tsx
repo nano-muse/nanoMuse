@@ -590,7 +590,7 @@ interface StoreValue {
   send: (thread: string, text: string, files?: string[]) => Promise<void>;
   /** *Use nanoMuse Cloud this time*: the words again, one turn on the account's model; rejects with the runtime's sentence */
   sendViaCloud: (thread: string, text: string, files?: string[]) => Promise<void>;
-  decide: (id: string, approved: boolean, scope?: string) => Promise<void>;
+  decide: (id: string, approved: boolean, scope?: string, reason?: string) => Promise<void>;
   loadEvents: (thread: string, before?: string) => Promise<void>;
   refreshGoals: () => Promise<void>;
   refreshSettings: () => Promise<void>;
@@ -817,10 +817,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           throw e;
         }
       },
-      decide: async (id, approved, scope = "once") => {
+      decide: async (id, approved, scope = "once", reason = "") => {
         try {
-          if (!wsRef.current?.send({ kind: "approval", id, approved, scope })) {
-            await api.decide(id, approved, scope);
+          if (!wsRef.current?.send({ kind: "approval", id, approved, scope, reason })) {
+            await api.decide(id, approved, scope, reason);
           }
         } catch (e) {
           if (e instanceof AuthError) dispatch({ type: "authError" });

@@ -31,6 +31,9 @@ struct PermissionRequest: Identifiable {
     let fullCommand: String
     let continuation: CheckedContinuation<Bool, Never>
 
+    // nanoMuse: distinguish operations with different arguments.
+    var declineScope: String { NanoMuseDeclineNotes.scope("offload", commandName, fullCommand.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
     /// Parse the command arguments into displayable key-value pairs.
     /// Handles patterns like: `command subcommand --key value --flag`.
     ///
@@ -223,6 +226,16 @@ final class OffloadPermissionManager: ObservableObject {
 
     // MARK: - Permission Check
 
+    // nanoMuse: the saved per-tool choice remains visible; Cautious adds a session check for personal data.
+    func effectivePermissionLevel(for command: String) -> OffloadPermissionLevel {
+        let saved = permissionLevel(for: command)
+        if NanoMuseSafetyLevel.current == .cautious && saved == .bypass &&
+            Self.allCommands.contains(where: { $0.name == command && $0.category == .privacy }) {
+            return .askOnce
+        }
+        return saved
+    }
+
     func checkPermissionBare(for command: String, sessionId: String?, fullCommand: String = "") async -> PermissionResult { // nanoMuse: was checkPermission; the wrapper of that name (NanoMuseGateEvents) tells the record what was decided
         // Mirror Android: prefer the caller-supplied session id; fall back to the
         // global bucket when the chat hasn't bound a session yet (or when invoked
@@ -230,7 +243,7 @@ final class OffloadPermissionManager: ObservableObject {
         // while still working for non-chat callers.
         let trimmed = sessionId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let sessionId = trimmed.isEmpty ? OFFLOAD_GLOBAL_SESSION_ID : trimmed
-        let level = permissionLevel(for: command)
+        let level = effectivePermissionLevel(for: command) // nanoMuse: apply the local safety level
 
         switch level {
         case .bypass:
@@ -244,6 +257,9 @@ final class OffloadPermissionManager: ObservableObject {
             // Check session grant
             if sessionGrants[sessionId]?.contains(command) == true {
                 return .allowed
+            }
+            if NanoMuseSafetyLevel.current == .unattended { // nanoMuse: stop without a popup
+                return .denied(NanoMuseSafetyLevel.needsPermission)
             }
 
             let cmdInfo = Self.allCommands.first(where: { $0.name == command })
@@ -281,15 +297,19 @@ final class OffloadPermissionManager: ObservableObject {
                     // Was granted via timeout race — treat as denied
                     return .denied("Permission denied: authorization for '\(command)' timed out. To change permissions: [Open Permissions](minis://settings/permissions)")
                 }
-                return .denied("Permission denied: the user declined '\(command)' for this session. To change permissions: [Open Permissions](minis://settings/permissions)")
+                // nanoMuse: the reason is context only. It cannot grant a tool permission.
+                let scope = NanoMuseDeclineNotes.scope("offload", command, fullCommand.trimmingCharacters(in: .whitespacesAndNewlines))
+                let reason = NanoMuseDeclineNotes.reason(scope).map { " User's reason for the decline: \($0)" } ?? ""
+                return .denied("Permission denied: the user declined '\(command)' for this session. To change permissions: [Open Permissions](minis://settings/permissions)" + reason)
             }
         }
     }
 
     // MARK: - UI Response
 
-    func respond(to requestId: String, allowed: Bool) {
+    func respond(to requestId: String, allowed: Bool, reason: String? = nil) { // nanoMuse: optional reason from the person's card
         guard let request = pendingRequest, request.id == requestId else { return }
+        if !allowed { NanoMuseDeclineNotes.remember(request.declineScope, reason: reason) }
         pendingRequest = nil
         request.continuation.resume(returning: allowed)
     }

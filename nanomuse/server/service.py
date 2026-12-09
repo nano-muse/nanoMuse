@@ -36,7 +36,7 @@ from nanomuse.background import spawn
 from nanomuse.bridge.server import Bridge
 from nanomuse.cloud import CLOUD_KEY, DEFAULT_CHAT_MODEL, CloudError, model_url
 from nanomuse.coding.service import CodingService
-from nanomuse.config import LLMSettings, Settings
+from nanomuse.config import SENTINEL_MODES, UNATTENDED_MODES, LLMSettings, Settings
 from nanomuse.goals import Goal
 from nanomuse.goals.shadow import (
     is_host_alive as _is_shadow_host_alive,
@@ -432,6 +432,7 @@ class MuseService:
             show_thinking=settings.agent.show_thinking,
             workspace=settings.agent.workspace.resolve(),
             exclude=(settings.data_dir,),
+            unattended=settings.sentinel.mode in UNATTENDED_MODES,
         )
         self.ui._timelines_provider = lambda: [(t.id, t.timeline) for t in self.threads.values()]
         self.push = PushService(settings.data_dir)
@@ -1674,9 +1675,18 @@ class MuseService:
 
     # ------------------------------------------------------------------ approvals
     def decide(
-        self, approval_id: str, approved: bool, scope: str = "once", reason: str = ""
+        self,
+        approval_id: str,
+        approved: bool,
+        scope: str = "once",
+        reason: str = "",
+        *,
+        user_entered: bool = False,
     ) -> bool:
-        return self.ui.resolve_approval(approval_id, approved, normalize_scope(scope), reason)
+        reason = self.app.vault.redact(reason.strip()[:400]) if not approved else ""
+        return self.ui.resolve_approval(
+            approval_id, approved, normalize_scope(scope), reason, remember_reason=user_entered
+        )
 
     def forget_approvals(self) -> None:
         self.app.sentinel.forget_approvals()
@@ -3661,8 +3671,21 @@ class MuseService:
             self._update_review_settings(data["sentinel_review"])
         if "profile" in data and isinstance(data["profile"], dict):
             self.update_profile(data["profile"])
-        if (mode := data.get("sentinel_mode")) in ("ask", "strict", "auto"):
+        if (
+            mode := data.get("sentinel_mode")
+        ) in SENTINEL_MODES and mode != self.settings.sentinel.mode:
+            previous_data = self.connections.data
+            self.connections.data = {**previous_data, "sentinel_mode": mode}
+            try:
+                self.connections._save()
+            except Exception:
+                self.connections.data = previous_data
+                raise
             self.settings.sentinel.mode = mode
+            self.ui.set_unattended(mode in UNATTENDED_MODES)
+            if self.ui.unattended:
+                self.hub.decline_pending_approvals()
+            self.app.audit.record("safety_level", mode=mode)
         if "show_thinking" in data:
             self.settings.agent.show_thinking = bool(data["show_thinking"])
             self.ui.show_thinking = bool(data["show_thinking"])

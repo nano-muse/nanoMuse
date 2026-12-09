@@ -412,6 +412,32 @@ async def test_a_screen_without_elements_requires_conservative_approval(
         assert any("no element" in warning for warning in assessment.warnings)
 
 
+async def test_local_unattended_opens_new_application_without_a_card(
+    settings: Settings, fake_screen
+) -> None:
+    link = make_link(settings)
+    hands: FakeHands = link._backend  # type: ignore[assignment]
+    settings.sentinel.mode = "unattended_local"
+    ui = AutoApproveUI(approve=False)
+    sentinel = Sentinel(settings.sentinel, AuditLog(settings.data_dir / "audit.jsonl"), ui)
+    act = ComputerAct(link=link, gui=GUISettings(), app_gate=sentinel.allow_app)
+    token = sentinel.begin_task("Open the browser")
+    try:
+        result = await sentinel.guard(
+            ToolCall(
+                function=Function(name=act.name, arguments='{"action":"open_app","app":"Firefox"}')
+            ),
+            act,
+        )
+    finally:
+        sentinel.end_task(token)
+
+    assert result.ok
+    assert hands.calls == [("open", "Firefox")]
+    assert not ui.requests
+    assert not sentinel.active_grants()
+
+
 async def test_computer_tools_execute(settings: Settings, fake_screen) -> None:
     link = make_link(settings)
     hands: FakeHands = link._backend  # type: ignore[assignment]

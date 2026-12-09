@@ -302,11 +302,17 @@ class ReviewSettings(MediaSettings):
         return self
 
 
+# Keep the original value readable without expanding an existing user's grants.
+UNATTENDED_MODES = ("unattended", "unattended_local")
+SENTINEL_MODES = ("ask", "strict", "auto", *UNATTENDED_MODES)
+
+
 class SentinelSettings(BaseModel):
     # ask    : safe/moderate run freely, sensitive actions need approval (default)
     # strict : moderate *and* sensitive actions need approval
-    # auto   : approve everything except explicit deny rules (unattended runs / CI)
-    mode: Literal["ask", "strict", "auto"] = "ask"
+    # auto   : existing CLI policy, with warnings and private-data checks
+    # unattended_local : skip discretionary approvals for work requested locally
+    mode: Literal["ask", "strict", "auto", "unattended", "unattended_local"] = "ask"
     always_ask_tools: list[str] = Field(default_factory=lambda: ["send_email", "shell"])
     always_allow_tools: list[str] = Field(default_factory=list)
     deny_tools: list[str] = Field(default_factory=list)
@@ -997,6 +1003,8 @@ def save_app_settings(data_dir: Path, data: dict[str, Any]) -> None:
 
 def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
     """Layer app-managed settings over ``settings`` in place."""
+    if (mode := data.get("sentinel_mode")) in SENTINEL_MODES:
+        settings.sentinel.mode = mode
     if isinstance(review := data.get("sentinel_review"), dict):
         # Empty slot fields deliberately restore the active execution model. Validate the
         # whole slot so malformed persisted limits cannot create an unbounded observer.

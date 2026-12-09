@@ -20,6 +20,16 @@ notice can appear again. The app checks at launch and while in the foreground,
 at most once every 15 minutes unless you press Refresh. Failed checks do not block
 chat. Notices contain plain text, and a linked HTTPS page opens only when clicked.
 
+**Settings → Permissions → Safety level** offers Cautious, Balanced and
+Unattended. In a task you start here, Unattended can open a new app and use
+ordinary screen input in a verified application window. The harness, system
+and remote device permission rules still apply. With the standard Linux and
+Windows screen backends, it can open an app and inspect the screen. Input stops
+when the runtime cannot verify the window. If you enabled Unattended in an
+earlier build, enable first-use actions under Safety level. The agent can still
+ask for missing information. You can leave a reason when you decline a chat
+approval.
+
 | | |
 | --- | --- |
 | Windows | `nanoMuse-Desktop-<version>-win-x64.exe` (NSIS; no certificate, so SmartScreen asks for *Run anyway*) |

@@ -128,6 +128,7 @@ final class NanoMuseRemoteApprovals: ObservableObject {
         var canAlways: Bool { canSession }
         /// The complete step identity. It is never reconstructed from display text.
         var target: String? { grantTarget.map { "task:\($0.identity)" } }
+        var declineScope: String? { target.map { NanoMuseDeclineNotes.scope("device", deviceId, wireRisk, $0) } }
     }
 
     /// One standing answer: the same step on one device runs without a card.
@@ -146,7 +147,8 @@ final class NanoMuseRemoteApprovals: ObservableObject {
     }
 
     enum Decision {
-        case once, session, always, task, deny, timeout, elsewhere
+        case once, session, always, task, timeout, elsewhere
+        case deny(reason: String?)
     }
 
     /// What a computer's question ends with: the answer to send back, or none.
@@ -161,7 +163,7 @@ final class NanoMuseRemoteApprovals: ObservableObject {
     enum Outcome {
         /// `standing` when a remembered answer decided, with no card.
         case allowed(standing: Bool)
-        case denied
+        case denied(reason: String?)
         case settledElsewhere
 
         var allow: Bool? {
@@ -170,6 +172,11 @@ final class NanoMuseRemoteApprovals: ObservableObject {
             case .denied: return false
             case .settledElsewhere: return nil
             }
+        }
+
+        var declineReason: String? {
+            if case .denied(let reason) = self { return reason }
+            return nil
         }
     }
 
@@ -221,12 +228,14 @@ final class NanoMuseRemoteApprovals: ObservableObject {
         let key = request.target.map {
             Grant.key(deviceId: device.id, risk: request.wireRisk, target: $0)
         }
-        if request.canAlways, let key, grants.contains(where: { $0.id == key }) {
+        let level = NanoMuseSafetyLevel.current
+        if level != .cautious, request.canAlways, let key, grants.contains(where: { $0.id == key }) {
             return .allowed(standing: true)
         }
-        if request.canSession, let sessionGrant, sessionGrants.allows(sessionGrant) {
+        if level != .cautious, request.canSession, let sessionGrant, sessionGrants.allows(sessionGrant) {
             return .allowed(standing: true)
         }
+        if level == .unattended { return .denied(reason: nil) }
 
         queue.append(request)
         timers[id] = Task { @MainActor [weak self] in
@@ -253,8 +262,10 @@ final class NanoMuseRemoteApprovals: ObservableObject {
                 saveGrants()
             }
             return .allowed(standing: false)
-        case .deny, .timeout:
-            return .denied
+        case .deny(let reason):
+            return .denied(reason: reason)
+        case .timeout:
+            return .denied(reason: nil)
         case .elsewhere:
             return .settledElsewhere
         }
@@ -263,6 +274,8 @@ final class NanoMuseRemoteApprovals: ObservableObject {
     /// A computer's pushed card from `device`: the card, then the answer. Nothing is
     /// remembered here; *Always in this task* is kept on the computer.
     func ask(_ question: NanoMuseScheduledQuestion, from device: (id: String, name: String)) async -> ScheduledOutcome {
+        // Let the originating device finish its own approval flow.
+        if NanoMuseSafetyLevel.current == .unattended { return .withdrawn }
         let id = Self.scheduledId(deviceId: device.id, approvalId: question.id)
         guard waiters[id] == nil else { return .withdrawn }
         let request = Request(
@@ -312,6 +325,14 @@ final class NanoMuseRemoteApprovals: ObservableObject {
     /// The card's answer.
     func answer(_ id: String, _ decision: Decision) {
         resolve(id, decision)
+    }
+
+    func deny(_ id: String, reason: String) {
+        guard waiters[id] != nil else { return }
+        let text = String(reason.trimmingCharacters(in: .whitespacesAndNewlines).prefix(NanoMuseDeclineNotes.maxLength))
+        let note = text.isEmpty ? nil : text
+        NanoMuseDeclineNotes.remember(queue.first { $0.id == id }?.declineScope, reason: note)
+        resolve(id, .deny(reason: note))
     }
 
     /// The other side's `approval_result`: decided there, or expired; the card goes without an answer from here.
@@ -385,6 +406,7 @@ extension View {
 struct NanoMuseRemoteApprovalSheet: View {
     let request: NanoMuseRemoteApprovals.Request
     @ObservedObject private var approvals = NanoMuseRemoteApprovals.shared
+    @State private var declineReason = ""
 
     private var agentName: String { NanoMuseHomeView.currentAgentName() }
 
@@ -439,7 +461,13 @@ struct NanoMuseRemoteApprovalSheet: View {
                     if request.canAlways {
                         Button(String(format: AppLocalized("Always allow this on %@"), request.deviceName)) { approvals.answer(request.id, .always) }
                     }
-                    Button(AppLocalized("Deny"), role: .destructive) { approvals.answer(request.id, .deny) }
+                    if request.declineScope != nil {
+                        if let previous = NanoMuseDeclineNotes.reason(request.declineScope) {
+                            Text(String(format: AppLocalized("Previous reason: %@"), previous)).font(.footnote)
+                        }
+                        TextField(AppLocalized("Reason for declining (optional)"), text: $declineReason)
+                    }
+                    Button(AppLocalized("Deny"), role: .destructive) { approvals.deny(request.id, reason: declineReason) }
                 } footer: {
                     Text(footer)
                 }
