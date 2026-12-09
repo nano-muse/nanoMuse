@@ -721,55 +721,13 @@ struct ChatMessageRow: View {
 
     @ViewBuilder
     private func inlineError(_ error: String) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-            }
-            .contentShape(Rectangle())
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = error
-                } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
-                }
-            }
-
-            Spacer()
-
-            if autoRetryAttempt > 0 {
-                Text("Retry in \(autoRetryCountdown)s (\(autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12))
-                    .clipShape(Capsule())
-            } else if let onRetry {
-                Button(action: onRetry) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.caption.weight(.semibold))
-                        Text("Retry")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(ChatColors.primaryText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(ChatColors.primaryText.opacity(0.15))
-                    .clipShape(Capsule())
-                }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        // nanoMuse: tap banner or Details to view and copy the full error instead of 2-line truncation
+        NanoMuseInlineErrorBanner( // nanoMuse:
+            error: error, // nanoMuse:
+            autoRetryAttempt: autoRetryAttempt, // nanoMuse:
+            autoRetryCountdown: autoRetryCountdown, // nanoMuse:
+            onRetry: onRetry // nanoMuse:
+        ) // nanoMuse:
     }
 
     private var resumeBanner: some View {

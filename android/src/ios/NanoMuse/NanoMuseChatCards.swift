@@ -12,6 +12,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Virtual cards above the composer
 
@@ -255,6 +256,143 @@ struct NanoMuseGoalUpdateCard: View {
             }
             if !note.isEmpty {
                 Text(note).font(.footnote).padding(.top, 8)
+            }
+        }
+    }
+}
+
+// MARK: - Inline error banner with Details sheet
+
+/// Inline provider/chat error banner matching Android's Details + Retry layout so truncated
+/// provider messages can be read in full and copied with one tap.
+struct NanoMuseInlineErrorBanner: View {
+    let error: String
+    let autoRetryAttempt: Int
+    let autoRetryCountdown: Int
+    var onRetry: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Button {
+                Self.presentDetails(error)
+            } label: {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .padding(.top, 1)
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button {
+                    UIPasteboard.general.string = error
+                } label: {
+                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
+                }
+            }
+
+            Button {
+                Self.presentDetails(error)
+            } label: {
+                Text(AppLocalized("Details"))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.red)
+            }
+            .buttonStyle(.plain)
+
+            if autoRetryAttempt > 0 {
+                Text("Retry in \(autoRetryCountdown)s (\(autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.secondary.opacity(0.12))
+                    .clipShape(Capsule())
+            } else if let onRetry {
+                Button(action: onRetry) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.caption.weight(.semibold))
+                        Text(AppLocalized("Retry"))
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(ChatColors.primaryText)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(ChatColors.primaryText.opacity(0.15))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.red.opacity(0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// Presents outside the cell tree so UICollectionView cell reuse or disabled cell
+    /// transactions never drop or suppress the sheet animation.
+    @MainActor
+    private static func presentDetails(_ error: String) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes
+            .filter { $0.activationState == .foregroundActive }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first
+        guard var top = window?.rootViewController else { return }
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+        window?.endEditing(true)
+        let host = UIHostingController(rootView: NanoMuseErrorDetailSheet(error: error))
+        if let sheet = host.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        top.present(host, animated: true)
+    }
+}
+
+private struct NanoMuseErrorDetailSheet: View {
+    let error: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(error)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(ChatColors.primaryText)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+            }
+            .background(ChatColors.background)
+            .navigationTitle(AppLocalized("Details"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(copied ? AppLocalized("Copied") : AppLocalized("Copy Error")) {
+                        UIPasteboard.general.string = error
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppLocalized("Done")) { dismiss() }
+                }
             }
         }
     }
