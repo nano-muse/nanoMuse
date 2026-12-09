@@ -37,15 +37,35 @@ enum NanoMuseDeviceMention {
 }
 
 struct NanoMuseRemoteQuestion {
+    struct GrantTarget { let identity: String }
     let id: String
     let preview: String
+    let risk: String
     let reason: String
+    let grantTarget: GrantTarget?
     let timeout = 180
     init?(body: [String: Any]) {
         guard let id = body["approval_id"] as? String else { return nil }
         self.id = id
         preview = body["preview"] as? String ?? ""
+        risk = body["risk"] as? String ?? ""
         reason = body["reason"] as? String ?? ""
+        grantTarget = ((body["grant_target"] as? [String: Any])?["identity"] as? String).map(GrantTarget.init(identity:))
+    }
+}
+
+enum NanoMuseSafetyLevel: String {
+    case cautious, balanced, unattended
+    @MainActor static var current: Self = .balanced
+}
+
+enum NanoMuseDeclineNotes {
+    static let maxLength = 240
+    @MainActor static var remembered: [String: String] = [:]
+    static func scope(_ parts: String...) -> String { parts.joined(separator: "|") }
+    @MainActor static func remember(_ scope: String?, reason: String?) {
+        guard let scope, let reason, !reason.isEmpty else { return }
+        remembered[scope] = reason
     }
 }
 
@@ -107,6 +127,8 @@ struct DeviceConversationsChecks {
             NanoMuseDirs.root = root
             NanoMuseCloud.account = .init(id: "account-a")
             NanoMuseCloud.isSignedIn = true
+            NanoMuseSafetyLevel.current = .balanced
+            NanoMuseDeclineNotes.remembered = [:]
             let hub = NanoMuseHub.shared
             hub.connected = true
             device = HubDevice(id: "device-a", name: "Computer")
