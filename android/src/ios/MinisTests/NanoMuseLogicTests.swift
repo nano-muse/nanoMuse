@@ -840,12 +840,12 @@ final class NanoMuseLogicTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         XCTAssertFalse(NanoMuseVoicePrefs.defaultShowVoiceInput)
-        XCTAssertFalse(NanoMuseVoicePrefs.showVoiceInputButton(defaults: defaults))
+        XCTAssertFalse(NanoMuseVoicePrefs.storedShowVoiceInput(in: defaults))
         XCTAssertFalse(NanoMuseVoicePrefs.shouldShowComposerMic(showButton: false, isVoiceActive: false))
         XCTAssertTrue(NanoMuseVoicePrefs.shouldShowComposerMic(showButton: false, isVoiceActive: true))
         XCTAssertTrue(NanoMuseVoicePrefs.shouldShowComposerMic(showButton: true, isVoiceActive: false))
 
         defaults.set(true, forKey: NanoMuseVoicePrefs.showVoiceInputKey)
-        XCTAssertTrue(NanoMuseVoicePrefs.showVoiceInputButton(defaults: defaults))
+        XCTAssertTrue(NanoMuseVoicePrefs.storedShowVoiceInput(in: defaults))
     }
 }

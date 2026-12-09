@@ -30,15 +30,17 @@ enum NanoMuseVoicePrefs {
     }
 
     static var showVoiceInputButton: Bool {
-        get {
-            guard UserDefaults.standard.object(forKey: showVoiceInputKey) != nil else {
-                return defaultShowVoiceInput
-            }
-            return UserDefaults.standard.bool(forKey: showVoiceInputKey)
-        }
+        get { storedShowVoiceInput(in: .standard) }
         set {
             UserDefaults.standard.set(newValue, forKey: showVoiceInputKey)
         }
+    }
+
+    static func storedShowVoiceInput(in defaults: UserDefaults) -> Bool {
+        guard defaults.object(forKey: showVoiceInputKey) != nil else {
+            return defaultShowVoiceInput
+        }
+        return defaults.bool(forKey: showVoiceInputKey)
     }
 
     /// Built-in online voice recognition is off by default so keyboard dictation is preferred.
