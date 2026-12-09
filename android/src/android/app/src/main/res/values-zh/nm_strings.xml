@@ -1038,7 +1038,9 @@
 
     <!-- 账号各设备之间的对话同步（契约 C7） -->
     <string name="nm_sync_title">在我的设备之间同步对话</string>
-    <string name="nm_sync_caption">对话文字会保存在 nanoMuse Cloud，让每台设备看到同样的对话。文件和图片只留在产生它们的设备上。</string>
+    <string name="nm_sync_caption">对话记录会通过 nanoMuse Cloud 在你的各台设备间同步。</string>
+    <string name="nm_sync_media_title">同步图片与媒体文件</string>
+    <string name="nm_sync_media_sub">默认开启。在设备间同步会话中的图片、截图和音视频文件；关闭后仅同步文字和文件名。</string>
     <string name="nm_sync_sign_in">登录后可同步</string>
     <string name="nm_sync_on_toast">已开启。正在发送这台手机上的对话。</string>
     <string name="nm_sync_off_toast">已关闭。云端保存的内容已删除。</string>

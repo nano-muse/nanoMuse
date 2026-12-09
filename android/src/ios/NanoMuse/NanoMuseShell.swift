@@ -369,6 +369,8 @@ struct NanoMuseHomeView: View {
     @StateObject private var keyboard = NanoMuseKeyboardWatcher()
     @ObservedObject private var star = NanoMuseStar.shared
     @ObservedObject private var allowance = NanoMuseAllowance.shared
+    @ObservedObject private var browserHandOver = NanoMuseBrowserHandOver.shared
+    @AppStorage("autoCompactOnThreshold") private var autoCompactEnabled = true
     /// The composer's voice panel stands in for the keyboard: the bottom bar leaves the same way.
     @ObservedObject private var voiceMode = VoiceModePreference.shared
     /// "Rename chat" from the main chat's ••• menu.
@@ -573,6 +575,16 @@ struct NanoMuseHomeView: View {
             }
         }
         .nmOnChange(of: hub.connected) { _ in deviceChats.load() }
+        .nmOnChange(of: browserHandOver.pending) { pending in
+            guard pending != nil else { return }
+            drawerOpen = false
+            showNanoMuseSettings = false
+            showDevices = false
+            showCoding = false
+            showRoutines = false
+            showSystemFiles = false
+            tab = .chat
+        }
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
             agentName = Self.currentAgentName()
         }
@@ -669,7 +681,7 @@ struct NanoMuseHomeView: View {
         if deviceChats.storageError {
             deviceChatError = AppLocalized("Could not open the saved device chats.")
         }
-        if deviceChats.available, !hub.others.isEmpty {
+        if deviceChats.available, !hub.others.filter(\.online).isEmpty {
             chooseChatDestination = true
         } else {
             startLocalChat()
@@ -860,6 +872,19 @@ struct NanoMuseHomeView: View {
                     AppLocalized("Read replies"),
                     systemImage: (voiceOutput.isEnabled && !voiceOutput.isMuted) ? "speaker.wave.2" : "speaker.slash"
                 )
+            }
+            Toggle(
+                isOn: Binding(
+                    get: { autoCompactEnabled },
+                    set: { on in
+                        autoCompactEnabled = on
+                        if let id = main.liveId ?? main.chatId, let vm = ViewModelCache.shared.get(for: id) {
+                            vm.autoCompactEnabled = on
+                        }
+                    }
+                )
+            ) {
+                Label(AppLocalized("Auto-compact context"), systemImage: "arrow.triangle.2.circlepath")
             }
             Button(role: .destructive) { chatAction(.clearChat) } label: { Label(AppLocalized("Clear Chat"), systemImage: "trash") }
             Divider()
@@ -1416,18 +1441,6 @@ struct NanoMuseDrawer: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button {
-                    close()
-                    onAllChats()
-                } label: {
-                    Image(systemName: "archivebox")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(AppLocalized("All chats")))
             }
             .padding(.leading, 20)
             .padding(.trailing, 10)

@@ -61,7 +61,7 @@ import { DeviceConversations, type DeviceConversation } from './device-conversat
 import { Turns, aggregateWork, type WorkItem } from './work.ts'
 import { SCREEN_RUN_IDLE_MS, ScreenRuns, Trajectory, type ScreenRun, type StepAction, type TrajectoryView } from './trajectory.ts'
 import { describeCall } from './steps.ts'
-import { clearedDescendants, forAccount, migrate, RemoteStore, SyncEngine, SyncRelay, type RemoteLine, type SessionInfo, type SessionLine, type SyncState } from './sync.ts'
+import { clearedDescendants, forAccount, migrate, RemoteStore, SyncEngine, SyncRelay, type LocalMediaAttachment, type RemoteLine, type SessionInfo, type SessionLine, type SyncState } from './sync.ts'
 import { AvatarMotion, ANIMATED, type MotionMood, type MotionView } from './motion.ts'
 import { OwnClip, isOwnClipMood, type OwnClipMood, type OwnClipView } from './own-clip.ts'
 import { OwnTurns } from './record.ts'
@@ -4720,28 +4720,68 @@ export default class NanomuseCloud extends Service {
     }
   }
 
-  /** The person's prompts and the model's final texts of one session, for the sync engine. */
+  /** The person's prompts and the model's final texts (with media/screenshots) of one session, for the sync engine. */
   private async sessionLines(ctx: Context, sessionId: string): Promise<SessionLine[]> {
     const entry = this.cached(sessionId)
     if (entry.lines) return entry.lines
     try {
       const inspection = await ctx.sessionController.inspect(sessionId as SessionId)
       const lines: SessionLine[] = []
+      const extractImages = (content: readonly ContentBlock[] | undefined): LocalMediaAttachment[] => {
+        if (!content) return []
+        const out: LocalMediaAttachment[] = []
+        for (const block of content) {
+          if (block.type === 'image' && block.attachment) {
+            const att = block.attachment
+            const mime = String(att.mediaType || 'image/png')
+            const ext = mime.includes('jpeg') || mime.includes('jpg') ? 'jpg' : mime.includes('webp') ? 'webp' : mime.includes('gif') ? 'gif' : 'png'
+            out.push({
+              name: String((att as { name?: string }).name || `image.${ext}`),
+              mime,
+              read: async () => (await ctx.attachments.readImage(att)).data,
+            })
+          }
+        }
+        return out
+      }
       // the final assistant text of a turn is the last `assistant/message` before its `turn/end`
       let lastAssistant: SessionLine | undefined
+      let turnScreenshots: LocalMediaAttachment[] = []
       for (const event of inspection.events) {
         if (event.type === 'user/message') {
           const data = event.data as unknown as { id?: string; content?: readonly ContentBlock[]; source?: { kind?: string } }
           if (data.source?.kind !== 'user') continue
           const text = textOf(data.content)
-          if (text && !text.startsWith('[Asked from ')) lines.push({ id: String(data.id ?? `u${event.seq}`), role: 'user', text, at: event.time })
+          const attachments = extractImages(data.content)
+          turnScreenshots = []
+          if ((text || attachments.length > 0) && !text.startsWith('[Asked from ')) {
+            lines.push({
+              id: String(data.id ?? `u${event.seq}`),
+              role: 'user',
+              text,
+              ...(attachments.length > 0 ? { attachments } : {}),
+              at: event.time,
+            })
+          }
+        } else if (event.type === 'tool/result') {
+          const data = event.data as unknown as { message?: { content?: readonly ContentBlock[] } }
+          const imgs = extractImages(data.message?.content)
+          if (imgs.length > 0) turnScreenshots.push(...imgs)
         } else if (event.type === 'assistant/message') {
           const data = event.data as unknown as { message?: { id?: string; content?: readonly ContentBlock[] }; interrupted?: true }
           const text = textOf(data.message?.content)
-          if (text && data.interrupted !== true) lastAssistant = { id: String(data.message?.id ?? `a${event.seq}`), role: 'assistant', text, at: event.time }
+          const imgs = extractImages(data.message?.content)
+          if (imgs.length > 0) turnScreenshots.push(...imgs)
+          if ((text || turnScreenshots.length > 0) && data.interrupted !== true) {
+            lastAssistant = { id: String(data.message?.id ?? `a${event.seq}`), role: 'assistant', text, at: event.time }
+          }
         } else if (event.type === 'turn/end') {
-          if (lastAssistant) lines.push(lastAssistant)
+          if (lastAssistant) {
+            if (turnScreenshots.length > 0) lastAssistant.attachments = turnScreenshots.slice(-4)
+            lines.push(lastAssistant)
+          }
           lastAssistant = undefined
+          turnScreenshots = []
         }
       }
       entry.lines = lines
@@ -5193,10 +5233,37 @@ export default class NanomuseCloud extends Service {
           return send(res, 200, sync.view())
         }
         if (req.method === 'POST' && route === '/sync/state') {
-          // the account-wide switch (`enabled`), or this device's "Also sync side chats" (`sideChats`, C9)
+          // the account-wide switch (`enabled`), media sync (`mediaEnabled`), or this device's "Also sync side chats" (`sideChats`, C9)
           const body = await json(req)
           if (typeof body.sideChats === 'boolean') return send(res, 200, await sync.setSideChats(body.sideChats))
+          if (typeof body.mediaEnabled === 'boolean') return send(res, 200, await sync.setMediaEnabled(body.mediaEnabled))
           return send(res, 200, await sync.setEnabled(body.enabled !== false))
+        }
+        if (req.method === 'GET' && route.startsWith('/sync/blob/')) {
+          const sha256 = route.slice('/sync/blob/'.length).trim().toLowerCase()
+          if (!/^[0-9a-f]{64}$/.test(sha256) || !sync.view().mediaEnabled) return send(res, 404, { error: { code: 'not_found', message: 'Blob unavailable' } })
+          const blobDir = join(dshHome(), 'nanomuse', 'sync-blobs')
+          const filePath = join(blobDir, sha256)
+          const mimePath = `${filePath}.mime`
+          try {
+            const data = await readFile(filePath)
+            const mime = (await readFile(mimePath, 'utf8').catch(() => 'application/octet-stream')).trim() || 'application/octet-stream'
+            res.writeHead(200, { 'content-type': mime, 'cache-control': 'private, max-age=31536000, immutable' })
+            res.end(data)
+            return
+          } catch {
+            // cache miss: fetch from relay
+          }
+          const token = await this.token()
+          if (!token) return send(res, 401, { error: { code: 'signed_out', message: 'Not signed in' } })
+          const blob = await this.relay.getBlob(token, sha256).catch(() => null)
+          if (!blob) return send(res, 404, { error: { code: 'not_found', message: 'No such media blob' } })
+          await mkdir(blobDir, { recursive: true }).catch(() => undefined)
+          await writeFile(filePath, blob.data, { mode: 0o600 }).catch(() => undefined)
+          await writeFile(mimePath, blob.mime, { mode: 0o600 }).catch(() => undefined)
+          res.writeHead(200, { 'content-type': blob.mime, 'cache-control': 'private, max-age=31536000, immutable' })
+          res.end(blob.data)
+          return
         }
         if (req.method === 'POST' && route === '/sync/delete') return send(res, 200, await sync.deleteRemote())
         if (req.method === 'POST' && route === '/sync/pull') return send(res, 200, { applied: await sync.pull(), ...sync.view() })

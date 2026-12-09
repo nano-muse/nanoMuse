@@ -364,16 +364,9 @@ fun SoulSettingsScreen(onBack: () -> Unit) {
                 )
                 Spacer(Modifier.height(6.dp))
                 val isOverLimit = bodyLimitCheck.isOverLimit
-                val warnColor: Color =
-                    if (isOverLimit) Color(0xFFFF3B30)
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+                val warnColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
                 val indicatorText: String = when (val c = bodyLimitCheck) {
-                    is SoulBodyLimitCheck.Ok -> {
-                        // Show the unit that matches whichever rule the
-                        // current body is being measured against — mirrors
-                        // iOS soulBodyCountText.
-                        soulBodyCountTextAndroid(body)
-                    }
+                    is SoulBodyLimitCheck.Ok -> soulBodyCountTextAndroid(body)
                     is SoulBodyLimitCheck.OverLimitChinese -> stringResource(
                         R.string.soul_over_limit_chinese, c.chars, c.cap, SoulStore.ENGLISH_WORD_LIMIT,
                     )

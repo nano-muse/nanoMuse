@@ -47,6 +47,10 @@ interface LocalChats {
      * Runs [block] as one write to the chats' database, so a pulled page — three hundred rows
      * on a fresh device (C9) — lands at once instead of three hundred times. In tests, just the block.
      */
+    /** Read a local attachment/screenshot file for blob upload (≤ 16 MiB); null if missing or unreadable. */
+    suspend fun readMedia(localPath: String): Pair<ByteArray, String>? = null
+    /** Save a downloaded media blob into local session storage for rendering. */
+    suspend fun saveMedia(sessionId: String, name: String, mime: String, bytes: ByteArray): SyncedMedia? = null
     suspend fun <T> transaction(block: suspend () -> T): T = block()
 }
 
@@ -115,8 +119,9 @@ class RoomChats(private val context: Context, private val repo: ChatRepository) 
     }
 
     override suspend fun insertMessage(sessionId: String, role: String, text: String, attachments: List<Attachment>, createdAt: Long): String {
-        val lines = attachments.map { context.getString(R.string.nm_sync_attachment_note, it.name) }
-        val partsJson = Transcript.partsJson(text, lines)
+        val partsJson = Transcript.partsJson(role, text, attachments) { name ->
+            context.getString(R.string.nm_sync_attachment_note, name)
+        }
         // in time order: rows that came later move down one place
         val after = db.query("SELECT sort_order FROM messages WHERE session_id = ? AND created_at > ? ORDER BY sort_order ASC LIMIT 1", arrayOf<Any>(sessionId, createdAt))
         val sortOrder = after.use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
@@ -148,8 +153,30 @@ class RoomChats(private val context: Context, private val repo: ChatRepository) 
         db.execSQL("DELETE FROM messages WHERE id = ?", arrayOf(id))
     }
 
+    override suspend fun readMedia(localPath: String): Pair<ByteArray, String>? {
+        val store = com.openminis.app.data.storage.MediaStore(context)
+        val file = if (localPath.startsWith("/")) java.io.File(localPath) else java.io.File(store.mediaBaseDir, localPath)
+        if (!file.exists() || !file.isFile) return null
+        val len = file.length()
+        if (len <= 0L || len > MAX_SYNC_MEDIA_BYTES) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        return bytes to Transcript.inferMime(file.name)
+    }
+
+    override suspend fun saveMedia(sessionId: String, name: String, mime: String, bytes: ByteArray): SyncedMedia? {
+        if (bytes.isEmpty() || bytes.size > MAX_SYNC_MEDIA_BYTES) return null
+        val store = com.openminis.app.data.storage.MediaStore(context)
+        val ref = runCatching { store.saveMedia(bytes, mime, sessionId, name) }.getOrNull() ?: return null
+        val hostPath = java.io.File(store.mediaBaseDir, ref.relativePath).absolutePath
+        return SyncedMedia(ref.id, ref.relativePath, hostPath, name, mime)
+    }
+
     override suspend fun <T> transaction(block: suspend () -> T): T =
         AppDatabase.getInstance(context).withTransaction { block() }
+
+    companion object {
+        private const val MAX_SYNC_MEDIA_BYTES = 16 * 1024 * 1024
+    }
 
     // the first conversation's opening ("what should I call you?") lives in the view model only;
     // it goes out as one assistant line dated just before the chat, under a fixed id

@@ -330,6 +330,7 @@ struct AIChatView: View {
     /// Populated lazily on first appearance.
     @State private var totalSessionCount: Int? = nil
     @State private var showBrowserSheet = false
+    @ObservedObject private var nmBrowserHandOver = NanoMuseBrowserHandOver.shared
     @State private var showTerminal = false
     @State private var terminalInitCommand: String?
     @State private var showAttachmentMenu = false
@@ -1512,6 +1513,15 @@ struct AIChatView: View {
                 deepLink.terminalInitCommand = nil
             }
         }
+        .nmOnChange(of: nmBrowserHandOver.pending) { pending in
+            guard let pending, pending.sessionKey == vm.nmSessionKey else { return }
+            nmPresentBrowserForHandOver()
+        }
+        .onAppear {
+            if let pending = nmBrowserHandOver.pending, pending.sessionKey == vm.nmSessionKey {
+                nmPresentBrowserForHandOver()
+            }
+        }
         // [T-ios-voiceover-announce] Announce the end of a turn to VoiceOver.
         // Deliberately a SEPARATE observer from the auto-focus handler below:
         // that one returns early when the auto-focus setting is off, and a
@@ -1923,11 +1933,28 @@ struct AIChatView: View {
         case .thinking: break // nanoMuse: NanoMuseChatHooks presents the session picker
         case .clearChat: showClearChatConfirm = true // nanoMuse:
         case .terminal: showTerminal = true // nanoMuse:
-        case .browser: showBrowserSheet = true // nanoMuse:
+        case .browser: nmPresentBrowserForHandOver() // nanoMuse:
         case .files: showFileBrowser = true // nanoMuse:
         case .tokenUsage: showTokenUsage = true // nanoMuse:
         } // nanoMuse:
     } // nanoMuse:
+
+    private func nmPresentBrowserForHandOver() { // nanoMuse: auto-present browser even if another sheet was open
+        guard !showBrowserSheet else { return }
+        let hadCompetingSheet = showFileBrowser || showTerminal || showModelPicker || showTokenUsage || showMoveToSheet
+        if hadCompetingSheet {
+            showFileBrowser = false
+            showTerminal = false
+            showModelPicker = false
+            showTokenUsage = false
+            showMoveToSheet = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                showBrowserSheet = true
+            }
+        } else {
+            showBrowserSheet = true
+        }
+    }
 
     // MARK: - New Chat (menu entry)
 

@@ -999,7 +999,7 @@ export default class NanomuseRooms extends Service {
   get persona(): string {
     const parts: string[] = []
     if (this.store.docs.identity.trim()) parts.push(stripDoc(this.store.docs.identity).slice(0, 1500))
-    if (this.store.docs.soul.trim()) parts.push(stripDoc(this.store.docs.soul).slice(0, 4000))
+    if (this.store.docs.soul.trim()) parts.push(stripDoc(this.store.docs.soul).slice(0, 16000))
     return parts.join('\n\n')
   }
 

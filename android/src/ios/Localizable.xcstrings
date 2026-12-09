@@ -1,6 +1,159 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Auto-compact context": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-compact context"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动压缩上下文"
+          }
+        }
+      }
+    },
+    "Model busy, retrying in %d s (%d/%d)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model busy, retrying in %d s (%d/%d)…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型繁忙，%d 秒后自动重试（%d/%d）…"
+          }
+        }
+      }
+    },
+    "Model busy, retrying automatically (%d/%d)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model busy, retrying automatically (%d/%d)…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型繁忙，正在自动重试（%d/%d）…"
+          }
+        }
+      }
+    },
+    "Model busy, retrying automatically (%d s)…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model busy, retrying automatically (%d s)…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型繁忙，正在自动重试（已等待 %d 秒）…"
+          }
+        }
+      }
+    },
+    "%d tokens": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d tokens"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d tokens"
+          }
+        }
+      }
+    },
+    "%d tokens · Longer than usual, may use extra context (can still be saved).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d tokens · Longer than usual, may use extra context (can still be saved)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d tokens · 内容较长，可能会多占一些上下文（仍可保存）"
+          }
+        }
+      }
+    },
+    "Sync images and media": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync images and media"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步图片与媒体文件"
+          }
+        }
+      }
+    },
+    "On by default. Syncs photos, screenshots, and audio/video media in your chats across devices. Turn off to sync text and file names only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On by default. Syncs photos, screenshots, and audio/video media in your chats across devices. Turn off to sync text and file names only."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认开启。在设备间同步会话中的图片、截图和音视频文件；关闭后仅同步文字和文件名。"
+          }
+        }
+      }
+    },
+    "Your chat history is synced through nanoMuse Cloud so every device shows the same conversations.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your chat history is synced through nanoMuse Cloud so every device shows the same conversations."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对话记录会通过 nanoMuse Cloud 在你的各台设备间同步。"
+          }
+        }
+      }
+    },
     "Sync API providers between my devices": {
       "extractionState": "manual",
       "localizations": {

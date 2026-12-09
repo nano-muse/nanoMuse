@@ -111,8 +111,9 @@ object BrowserGuard {
         AppLogger.info(TAG, "refused typing into a secret field on ${t.host}")
         return Verdict.Refuse(
             "$HANDOFF_PREFIX Refused: that field looks like a password or verification code, and the agent never types " +
-                "those. The in-app browser has been brought to the front — ask the user to enter it there themselves and " +
-                "tell you when it is done, then continue from the page as it is. Do not try another selector or JavaScript for this field.",
+                "those unless the user already gave non-payment login credentials in this chat. Call " +
+                "browser_use(action=\"hand_over\", reason=\"...\") immediately so the live browser opens for the user " +
+                "and resumes automatically once they tap Done. Do not try another selector or JavaScript for this field.",
         )
     }
 

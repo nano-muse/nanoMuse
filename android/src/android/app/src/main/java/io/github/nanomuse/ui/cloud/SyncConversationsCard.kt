@@ -86,6 +86,30 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
         },
     )
     if (on) {
+        val mediaEnabled by ConversationSync.mediaEnabled.collectAsState()
+        fun flipMedia(value: Boolean) {
+            if (busy) return
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    ConversationSync.setMediaEnabled(context, value)
+                } catch (e: Exception) {
+                    error = describe(e)
+                }
+                busy = false
+            }
+        }
+        MuseGap()
+        MuseCard {
+            MuseRow(
+                title = stringResource(R.string.nm_sync_media_title),
+                chevron = false,
+                onClick = { flipMedia(!mediaEnabled) },
+                trailing = { Switch(checked = mediaEnabled, enabled = !busy, onCheckedChange = { flipMedia(it) }) },
+            )
+        }
+        MuseCaption(text = stringResource(R.string.nm_sync_media_sub))
         // contract C9: main first — side chats stay on this phone unless asked for (per device, off by default)
         val sideChats by ConversationSync.sideChats.collectAsState()
         MuseGap()

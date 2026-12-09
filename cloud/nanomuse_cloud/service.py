@@ -2270,7 +2270,7 @@ class Cloud:
     # -- account living docs sync (/v1/me/docs) ---------------------------------------
 
     DOC_MAX_BYTES: dict[str, int] = {
-        "soul": 16_384,
+        "soul": 65_536,
         "user": 16_384,
         "identity": 16_384,
         "memory": 32_768,

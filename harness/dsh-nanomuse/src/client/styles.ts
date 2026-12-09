@@ -246,6 +246,12 @@ html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-col-top { height: 
 .nm-remote-bubble > .nm-md { font-size: inherit; line-height: inherit; }
 .nm-remote-bubble > .nm-md > :first-child { margin-top: 0; }
 .nm-remote-bubble > .nm-md > :last-child { margin-bottom: 0; }
+.nm-remote-media { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.nm-remote-media:first-child { margin-top: 0; }
+.nm-remote-img { max-width: 280px; max-height: 240px; border-radius: 10px; object-fit: cover; display: block; border: 1px solid var(--dsw-alias-border-subtle, rgba(0,0,0,0.08)); }
+.nm-remote-video { max-width: 320px; max-height: 240px; border-radius: 10px; display: block; }
+.nm-remote-audio { max-width: 280px; display: block; }
+.nm-remote-file { font-size: 12px; padding: 3px 8px; border-radius: 8px; background: var(--nm-hover, rgba(0,0,0,0.05)); color: var(--dsw-alias-label-secondary); }
 .nm-remote-from { font-size: 11px; color: var(--dsw-alias-label-tertiary); padding: 0 4px; }
 /* the other device is working on its last prompt (C9): a quiet line with a slow dot */
 .nm-remote-working { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dsw-alias-label-tertiary); padding: 0 4px; }

@@ -35,6 +35,7 @@ final class NanoMuseBrowserHandOver: ObservableObject {
         resolve(completed: false)
         let entry = Pending(sessionKey: sessionKey, reason: reason, url: url)
         pending = entry
+        NanoMuseChatAction.post(.browser, session: sessionKey)
 
         let timeout = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: Self.timeoutNanoseconds)
@@ -102,6 +103,55 @@ struct NanoMuseBrowserHandOverBanner: View {
     }
 }
 
+struct NanoMuseBrowserHandOverCard: View {
+    let reason: String
+    let onOpenBrowser: () -> Void
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "hand.raised.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text(reason.isEmpty ? AppLocalized("Your turn in the browser") : reason)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                Button(action: onOpenBrowser) {
+                    Label(AppLocalized("Open Browser"), systemImage: "safari")
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(Color.accentColor))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onDone) {
+                    Text(AppLocalized("Done"))
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                        .foregroundStyle(.primary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(NanoMuseTones.surface)
+                .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+        )
+    }
+}
+
 @MainActor
 extension AIChatViewModel {
     func nmBrowserHandOver(input: BrowserActionInput) async -> BrowserActionResult {
@@ -117,12 +167,14 @@ extension AIChatViewModel {
         if browserTabPool.tabs.isEmpty {
             browserTabPool.ensureTabForUI()
         }
+        if let tid = input.tabId, browserTabPool.tabs.contains(where: { $0.id == tid }) {
+            browserTabPool.activeTabId = tid
+        }
         if !targetURL.isEmpty,
            browserTabPool.activeManager?.currentURL != targetURL {
             browserTabPool.activeManager?.loadURL(targetURL)
         }
         let activeURL = targetURL.isEmpty ? (browserTabPool.activeManager?.currentURL ?? "") : targetURL
-        NanoMuseChatAction.post(.browser, session: nmSessionKey)
         let done = await NanoMuseBrowserHandOver.shared.wait(sessionKey: nmSessionKey, reason: rawReason, url: activeURL)
         if done {
             let screenshotInput = BrowserActionInput(

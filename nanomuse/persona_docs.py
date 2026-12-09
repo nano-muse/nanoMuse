@@ -33,7 +33,7 @@ DOC_FILENAMES: dict[str, str] = {
 
 # Byte limits matching nanoMuse Cloud `/v1/me/docs` caps.
 DOC_MAX_BYTES: dict[str, int] = {
-    "soul": 16_384,
+    "soul": 65_536,
     "user": 16_384,
     "identity": 16_384,
     "memory": 32_768,
@@ -43,7 +43,7 @@ DOC_MAX_BYTES: dict[str, int] = {
 # Prompt injection ceilings per document (characters) so synced docs never blow context.
 _PROMPT_MAX_CHARS: dict[str, int] = {
     "identity": 1_500,
-    "soul": 6_000,
+    "soul": 16_000,
     "user": 4_000,
     "memory": 6_000,
     "agents": 6_000,

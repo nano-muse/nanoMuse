@@ -1065,7 +1065,9 @@
 
     <!-- Conversation sync between the account's devices (contract C7) -->
     <string name="nm_sync_title">Sync conversations between my devices</string>
-    <string name="nm_sync_caption">The text of your chats is kept on nanoMuse Cloud so every device shows the same conversations. Files and images stay on the device they were made on.</string>
+    <string name="nm_sync_caption">Your chat history is synced through nanoMuse Cloud so every device shows the same conversations.</string>
+    <string name="nm_sync_media_title">Sync images and media</string>
+    <string name="nm_sync_media_sub">On by default. Syncs photos, screenshots, and audio/video media in your chats across devices. Turn off to sync text and file names only.</string>
     <string name="nm_sync_sign_in">Sign in to sync</string>
     <string name="nm_sync_on_toast">On. This phone\'s conversations are being sent.</string>
     <string name="nm_sync_off_toast">Off. What was kept has been deleted.</string>

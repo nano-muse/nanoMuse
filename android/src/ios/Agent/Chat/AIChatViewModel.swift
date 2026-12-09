@@ -908,7 +908,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// from the confirm dialog's "Compact & Enable Auto-Compact" button or
     /// the "..." menu's Auto Compact toggle; persisted in UserDefaults so
     /// future conversations inherit it.
-    @Published var autoCompactEnabled: Bool = UserDefaults.standard.bool(forKey: "autoCompactOnThreshold") {
+    @Published var autoCompactEnabled: Bool = (UserDefaults.standard.object(forKey: "autoCompactOnThreshold") as? Bool) ?? true {
         didSet {
             guard autoCompactEnabled != oldValue else { return }
             UserDefaults.standard.set(autoCompactEnabled, forKey: "autoCompactOnThreshold")
@@ -1869,8 +1869,8 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             + "- file_read: Read file contents (faster than cat).\n"
             + "- file_write: Create new files or overwrite existing files (faster than echo/tee).\n"
             + "- file_edit: Edit existing files with exact string replacement (old_string → new_string). Preferred over file_write for modifications — always file_read first.\n"
-            + "- browser_use: Web browsing (navigate, screenshot, click, type, get_text, scroll, scroll_and_collect, get_readable, get_backbone, fetch, etc.). "
-            + "Starts with a desktop Safari user agent. Use screenshot to see the page.\n"
+            + "- browser_use: Web browsing (navigate, screenshot, click, type, get_text, scroll, scroll_and_collect, get_readable, get_backbone, fetch, hand_over, etc.). "
+            + "Starts with a desktop Safari user agent. Use screenshot to see the page. Whenever a webpage requires login, QR scan, SMS/email code, CAPTCHA, or human confirmation (and credentials were not given upfront in this chat), ALWAYS call browser_use(action=\"hand_over\", reason=\"...\") to open the live browser sheet for the user instead of replying in prose asking them to log in.\n"
             + "- memory_write: Save a memory entry to today's daily log (YYYY-MM-DD.md). Use proactively to note user preferences, project patterns, and important context.\n"
             + "- memory_get: Recall memories with keyword search. Check memory at the start of new topics to leverage past knowledge.\n\n"
             + "Shared directory /var/minis/ (bidirectional read/write between shell and app):\n"
@@ -2705,9 +2705,11 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             defer { concurrency.releaseSlot(sessionId: sid) }
 
             do {
-                // nanoMuse: capture the actual composer origin after acquiring the session slot.
+                // nanoMuse: allow interactive local turns (main chat, side chat, ideas/goals) to hand over
+                // the browser even in Unattended mode; only background/routine/shortcut/hub runs stay unattended.
                 try Task.checkCancellation()
-                let localTurn = fromFeedComposer ? UUID() : nil
+                let isInteractiveLocal = fromFeedComposer || (userMsg.nmRoutine == nil && sessionSource != "shortcut" && sessionSource != "hub" && sessionSource != "cron")
+                let localTurn = isInteractiveLocal ? UUID() : nil
                 self.directLocalAgentTurn = localTurn
                 defer {
                     if self.directLocalAgentTurn == localTurn { self.directLocalAgentTurn = nil }
@@ -3579,6 +3581,11 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             defer { concurrency.releaseSlot(sessionId: retryFromSid) }
 
             do {
+                let localTurn = (sessionSource != "shortcut" && sessionSource != "hub" && sessionSource != "cron") ? UUID() : nil
+                self.directLocalAgentTurn = localTurn
+                defer {
+                    if self.directLocalAgentTurn == localTurn { self.directLocalAgentTurn = nil }
+                }
                 try await self.runAgentLoop(resumingAt: effectiveResumeAt, committedBlocks: effectiveResumeBlocks)
             } catch is CancellationError {
                 logger.info("Agent loop cancelled (\(label))")

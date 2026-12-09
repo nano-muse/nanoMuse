@@ -69,6 +69,7 @@ const JSON_HEADERS = { 'content-type': 'application/json' }
 
 export interface SyncRelayState {
   enabled: boolean
+  media_enabled: boolean
   cursor: number
   counts: { conversations: number; messages: number }
   /** Devices working on a conversation right now (C9), unexpired. */
@@ -116,6 +117,20 @@ export interface WireConversation {
   seq: number
 }
 
+export interface WireAttachment {
+  name: string
+  mime: string
+  size: number
+  sha256?: string
+}
+
+export interface LocalMediaAttachment {
+  name: string
+  mime: string
+  size?: number
+  read: () => Promise<Uint8Array | undefined>
+}
+
 export interface WireMessage {
   mid: string
   cid: string
@@ -125,6 +140,7 @@ export interface WireMessage {
   role: 'user' | 'assistant'
   text: string
   truncated: boolean
+  attachments?: WireAttachment[]
   created_at: number
   deleted: boolean
 }
@@ -174,6 +190,27 @@ export class SyncRelay {
     const res = await this.fetchImpl(`${this.origin}/v1/sync/state`, { operation: 'SyncRelay.setEnabled', method: 'PUT', headers: { ...this.auth(apiKey), ...JSON_HEADERS }, body: JSON.stringify({ enabled }) })
     if (!res.ok) await fail(res)
     return toState(await res.json())
+  }
+
+  async setMediaEnabled(apiKey: string, enabled: boolean): Promise<SyncRelayState> {
+    const res = await this.fetchImpl(`${this.origin}/v1/sync/state`, { operation: 'SyncRelay.setMediaEnabled', method: 'PUT', headers: { ...this.auth(apiKey), ...JSON_HEADERS }, body: JSON.stringify({ media_enabled: enabled }) })
+    if (!res.ok) await fail(res)
+    return toState(await res.json())
+  }
+
+  async hasBlob(apiKey: string, sha256: string): Promise<boolean> {
+    const res = await this.fetchImpl(`${this.origin}/v1/blobs/${encodeURIComponent(sha256)}`, { operation: 'SyncRelay.hasBlob', method: 'HEAD', headers: this.auth(apiKey) })
+    return res.ok
+  }
+
+  async putBlob(apiKey: string, sha256: string, mime: string, data: Uint8Array): Promise<boolean> {
+    const res = await this.fetchImpl(`${this.origin}/v1/blobs/${encodeURIComponent(sha256)}`, {
+      operation: 'SyncRelay.putBlob',
+      method: 'PUT',
+      headers: { ...this.auth(apiKey), 'content-type': mime },
+      body: Buffer.from(data),
+    })
+    return res.ok
   }
 
   /**
@@ -264,6 +301,7 @@ function toState(value: unknown): SyncRelayState {
   const counts = (b.counts && typeof b.counts === 'object' ? b.counts : {}) as Record<string, unknown>
   return {
     enabled: b.enabled !== false,
+    media_enabled: b.media_enabled !== false,
     cursor: Number(b.cursor ?? 0),
     counts: { conversations: Number(counts.conversations ?? 0), messages: Number(counts.messages ?? 0) },
     working: Array.isArray(b.working) ? b.working.map((w) => toWorking(w, true)) : [],
@@ -294,8 +332,27 @@ function toConversation(value: unknown): WireConversation {
   }
 }
 
+function toAttachments(value: unknown): WireAttachment[] {
+  if (!Array.isArray(value)) return []
+  const out: WireAttachment[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const a = item as Record<string, unknown>
+    const name = String(a.name ?? '')
+    if (!name) continue
+    const mime = String(a.mime ?? 'application/octet-stream')
+    const size = Math.max(0, Number(a.size ?? 0) || 0)
+    const rawSha = typeof a.sha256 === 'string' ? a.sha256.trim().toLowerCase() : ''
+    const att: WireAttachment = { name, mime, size }
+    if (/^[0-9a-f]{64}$/.test(rawSha)) att.sha256 = rawSha
+    out.push(att)
+  }
+  return out
+}
+
 function toMessage(value: unknown): WireMessage {
   const m = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const attachments = toAttachments(m.attachments)
   return {
     mid: String(m.mid ?? ''),
     cid: String(m.cid ?? ''),
@@ -305,6 +362,7 @@ function toMessage(value: unknown): WireMessage {
     role: m.role === 'assistant' ? 'assistant' : 'user',
     text: String(m.text ?? ''),
     truncated: m.truncated === true,
+    ...(attachments.length > 0 ? { attachments } : {}),
     created_at: Number(m.created_at ?? 0),
     deleted: m.deleted === true,
   }
@@ -320,6 +378,7 @@ export interface SessionLine {
   id: string
   role: 'user' | 'assistant'
   text: string
+  attachments?: LocalMediaAttachment[]
   /** Unix epoch milliseconds. */
   at: number
 }
@@ -337,6 +396,7 @@ export interface RemoteLine {
   mid: string
   role: 'user' | 'assistant'
   text: string
+  attachments?: WireAttachment[]
   /** Unix epoch milliseconds (the relay's `created_at`, in ms). */
   at: number
   /** Local wall-clock milliseconds when this computer kept the row, so skewed device clocks still anchor subsequent local prompts. */
@@ -469,7 +529,8 @@ export function meanwhileNote(lines: RemoteLine[]): string {
   const rows: string[] = []
   let size = 0
   for (const l of [...recent].reverse()) {
-    const row = `${l.role === 'user' ? 'Person' : 'Muse'}${l.deviceName ? ` (on ${l.deviceName})` : ''}: ${l.text}`
+    const attText = l.attachments?.length ? ` [Attachments: ${l.attachments.map((a) => a.name).join(', ')}]` : ''
+    const row = `${l.role === 'user' ? 'Person' : 'Muse'}${l.deviceName ? ` (on ${l.deviceName})` : ''}: ${l.text}${attText}`
     if (size + row.length > MAX_CHARS && rows.length > 0) break
     rows.unshift(row)
     size += row.length
@@ -496,6 +557,8 @@ export interface SyncState {
   accountId: string
   cursor: number
   enabled: boolean
+  /** Multi-device media/screenshot sync, default ON. */
+  mediaEnabled: boolean
   /** The session that is the main chat here: the account's one main conversation. */
   mainSession: string
   /** "Also sync side chats" (C9), per device, off by default: off → only the main conversation goes up and comes down. */
@@ -539,7 +602,7 @@ export function clearedDescendants(roots: readonly string[], headers: readonly {
 }
 
 export function emptyState(): SyncState {
-  return { accountId: '', cursor: 0, enabled: true, mainSession: '', sideChats: false, cids: {}, owners: {}, mids: {}, titles: {}, conversations: {}, pulled: {}, hidden: [], toArchive: [], cleared: {} }
+  return { accountId: '', cursor: 0, enabled: true, mediaEnabled: true, mainSession: '', sideChats: false, cids: {}, owners: {}, mids: {}, titles: {}, conversations: {}, pulled: {}, hidden: [], toArchive: [], cleared: {} }
 }
 
 /**
@@ -551,7 +614,7 @@ export function emptyState(): SyncState {
  */
 export function migrate(state: SyncState | undefined): SyncState {
   if (!state) return emptyState()
-  const next: SyncState = { ...emptyState(), ...state, sideChats: state.sideChats === true, owners: { ...(state.owners ?? {}) }, cleared: { ...Object.fromEntries((state.toArchive ?? []).map((id) => [id, state.cids?.[id] ?? ''])), ...(state.cleared ?? {}) } }
+  const next: SyncState = { ...emptyState(), ...state, mediaEnabled: state.mediaEnabled !== false, sideChats: state.sideChats === true, owners: { ...(state.owners ?? {}) }, cleared: { ...Object.fromEntries((state.toArchive ?? []).map((id) => [id, state.cids?.[id] ?? ''])), ...(state.cleared ?? {}) } }
   if ('mirrors' in next || !state.conversations) {
     delete next.mirrors
     next.cursor = 0
@@ -605,6 +668,8 @@ export interface SyncEngineOptions {
 /** What the browser half reads: Data controls, the chats column and the bubbles from elsewhere. */
 export interface SyncView {
   enabled: boolean
+  /** Multi-device media/screenshot sync, default ON. */
+  mediaEnabled: boolean
   /** "Also sync side chats" (C9), this device's setting. */
   sideChats: boolean
   available: boolean
@@ -741,6 +806,7 @@ export class SyncEngine {
   view(): SyncView {
     return {
       enabled: this.state.enabled,
+      mediaEnabled: this.state.mediaEnabled,
       sideChats: this.state.sideChats,
       available: !this.paused && Boolean(this.state.accountId),
       paused: this.paused,
@@ -967,6 +1033,30 @@ export class SyncEngine {
     return this.view()
   }
 
+  async setMediaEnabled(on: boolean): Promise<SyncView> {
+    const scope = this.accountScope()
+    const token = await this.options.token()
+    if (!this.currentAccount(scope)) return this.view()
+    if (token && !this.explicitlySignedOut) {
+      try {
+        const state = await this.options.relay.setMediaEnabled(token, on)
+        if (!this.currentAccount(scope)) return this.view()
+        this.relayState = state
+        this.state.mediaEnabled = state.media_enabled
+      } catch (error: unknown) {
+        if (!this.currentAccount(scope)) return this.view()
+        this.noteError(error)
+        throw error
+      }
+    } else {
+      this.state.mediaEnabled = on
+    }
+    await this.save()
+    if (!this.currentAccount(scope)) return this.view()
+    this.changed()
+    return this.view()
+  }
+
   /**
    * "Also sync side chats" (C9), this device's setting. On: the side chats here go up (oldest
    * first, as the history did) after one pull of the account's newest side turns
@@ -993,6 +1083,10 @@ export class SyncEngine {
       const state = await this.options.relay.state(token)
       if (!this.currentAccount(scope)) return this.relayState
       this.relayState = state
+      if (this.state.mediaEnabled !== state.media_enabled) {
+        this.state.mediaEnabled = state.media_enabled
+        await this.save()
+      }
       for (const w of this.relayState.working) this.noteWorking(w, false)
       this.expireWorking()
     } catch (error: unknown) {
@@ -1329,7 +1423,10 @@ export class SyncEngine {
             break
           }
           const mid = deriveMid(device, sessionId, line.id)
-          messages.push({ mid, cid, role: line.role, text: line.text, created_at: Math.floor(line.at / 1000) })
+          const attachments = await this.prepareAttachments(token, line.attachments)
+          const wire: Record<string, unknown> = { mid, cid, role: line.role, text: line.text, created_at: Math.floor(line.at / 1000) }
+          if (attachments.length > 0) wire.attachments = attachments
+          messages.push(wire)
           pending.push({ sessionId, line, mid })
         }
         touched.push(sessionId)
@@ -1412,6 +1509,32 @@ export class SyncEngine {
       for (const sid of touched) if (!again.has(sid)) this.tellWorking(token, sid)
       ids.splice(0, ids.length, ...ids.filter((sid) => again.has(sid)))
     }
+  }
+
+  private async prepareAttachments(token: string, list: LocalMediaAttachment[] | undefined): Promise<WireAttachment[]> {
+    if (!list?.length) return []
+    const out: WireAttachment[] = []
+    const MAX_BYTES = 16 * 1024 * 1024
+    for (const item of list.slice(0, 8)) {
+      const mime = (item.mime || 'application/octet-stream').split(';')[0]!.trim().toLowerCase()
+      const wire: WireAttachment = { name: item.name || 'media', mime, size: Math.max(0, item.size ?? 0) }
+      if (this.state.mediaEnabled && (mime.startsWith('image/') || mime.startsWith('audio/') || mime.startsWith('video/'))) {
+        try {
+          const data = await item.read()
+          if (data && data.length > 0 && data.length <= MAX_BYTES) {
+            wire.size = data.length
+            const sha256 = createHash('sha256').update(data).digest('hex')
+            const ok = (await this.options.relay.hasBlob(token, sha256).catch(() => false))
+              || (await this.options.relay.putBlob(token, sha256, mime, data).catch(() => false))
+            if (ok) wire.sha256 = sha256
+          }
+        } catch {
+          // media upload is best-effort; never block text sync
+        }
+      }
+      out.push(wire)
+    }
+    return out
   }
 
   private cidFor(sessionId: string): string {
@@ -1621,7 +1744,15 @@ export class SyncEngine {
       if (known?.from === m.device) this.working.delete(m.cid)
     }
     if (!sessionId) return
-    const line: RemoteLine = { mid: m.mid, role: m.role, text: m.text, at: m.created_at * 1000, device: m.device, deviceName: m.device_name }
+    const line: RemoteLine = {
+      mid: m.mid,
+      role: m.role,
+      text: m.text,
+      ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+      at: m.created_at * 1000,
+      device: m.device,
+      deviceName: m.device_name,
+    }
     try {
       await this.options.sessions.keep(sessionId, line)
       if (!this.currentAccount(scope)) return

@@ -23,7 +23,9 @@ object PromptDiet {
         "Control a web browser with up to 3 tabs. Actions: navigate (web URLs, and minis:// resource URLs " +
             "such as minis://workspace/index.html to preview session files; their sub-resources resolve), " +
             "screenshot (returns an image; use it to see the page), click and type (by selector or " +
-            "coordinates), get_text and get_readable to extract content, scroll, scroll_and_collect for " +
+            "coordinates), hand_over (reason: immediately brings up the live in-app browser for the user " +
+            "to sign in, scan a QR code, enter an SMS/email code, solve a CAPTCHA, or confirm payment, " +
+            "and returns once they tap Done), get_text and get_readable to extract content, scroll, scroll_and_collect for " +
             "infinite-scroll pages (collects unique items across scroll positions in one call), " +
             "find_elements, get_page_info, get_backbone (a simplified DOM tree), hover, execute_js, " +
             "fetch (downloads with the page's session; returns metadata and a minis:// URL), new_tab, " +
@@ -36,11 +38,11 @@ object PromptDiet {
             "Do NOT use this tool for minis:// action URLs (open_terminal, views, settings): those are app " +
             "deep links, write them as Markdown links in chat. " +
             // the hand-over sentence is nanoMuse's own and stays whole: the page needs the person
-            "When a page needs the person themselves — a login, a password, a verification code, a " +
-            "payment, a CAPTCHA — call hand_over with a short 'reason' in their language (e.g. '登录携程', " +
-            "'Sign in to GitHub'): the page opens for them in this app, with their session, and the call " +
+            "Whenever a page needs the person themselves — login, QR scan, password, verification code, " +
+            "payment, CAPTCHA — ALWAYS call hand_over with a short 'reason' in their language (e.g. '登录携程', " +
+            "'Sign in to GitHub'): the page opens immediately for them in this app, with their session, and the call " +
             "returns when they are done; then continue on the page as it is. Never type credentials unless " +
-            "the user already provided non-payment login info in this chat, and never end your turn by telling them to log in themselves."
+            "the user already provided non-payment login info in this chat, and NEVER end your turn in prose telling them to log in themselves."
 
     /** Shorter descriptions for the parameters whose upstream text runs to a paragraph. */
     private val BROWSER_PARAMS = mapOf(

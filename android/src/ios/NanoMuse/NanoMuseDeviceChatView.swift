@@ -10,18 +10,21 @@ struct NanoMuseDeviceChatPicker: View {
             Button(action: onLocal) {
                 Label(AppLocalized("This iPhone"), systemImage: "iphone")
             }
-            Section(AppLocalized("Devices")) {
-                ForEach(hub.others) { device in
-                    Button { onDevice(device) } label: {
-                        Label {
-                            VStack(alignment: .leading) {
-                                Text(device.name)
-                                Text(NanoMuseDevicesSection.subtitle(for: device))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+            let onlineDevices = hub.others.filter(\.online)
+            if !onlineDevices.isEmpty {
+                Section(AppLocalized("Devices")) {
+                    ForEach(onlineDevices) { device in
+                        Button { onDevice(device) } label: {
+                            Label {
+                                VStack(alignment: .leading) {
+                                    Text(device.name)
+                                    Text(NanoMuseDevicesSection.subtitle(for: device))
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: device.isPhone ? "iphone" : "desktopcomputer")
                             }
-                        } icon: {
-                            Image(systemName: device.isPhone ? "iphone" : "desktopcomputer")
                         }
                     }
                 }

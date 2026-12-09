@@ -26,6 +26,8 @@ const PRIVACY_URL = 'https://nanomuse.cn/privacy/'
 /** `GET nanomuse/cloud/sync/state`: the switch, the relay's counts, the main chat and the synced sessions (see `sync.ts`). */
 export interface SyncView {
   enabled: boolean
+  /** Multi-device media/screenshot sync, default ON. */
+  mediaEnabled: boolean
   /** "Also sync side chats" (contract C9), this device's setting. */
   sideChats: boolean
   available: boolean
@@ -75,6 +77,9 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
     if (!on && stored && !window.confirm(t('syncOffConfirm'))) return
     void run(() => call<SyncView>('sync/state', { enabled: on }))
   }
+  const flipMedia = (on: boolean) => {
+    void run(() => call<SyncView>('sync/state', { mediaEnabled: on }))
+  }
   const flipSide = (on: boolean) => {
     void run(() => call<SyncView>('sync/state', { sideChats: on }))
   }
@@ -87,6 +92,10 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
       h('span', null, t('syncSwitch')),
       h(Switch, { checked: view?.enabled === true, onChange: flip, disabled: busy || !view, label: t('syncSwitch') })),
     h('div', { style: muted }, t('syncWhy'), ' ', view?.paused ? t('syncPaused') : stored ? t('syncKept', { c: counts.conversations, m: counts.messages }) : ''),
+    h('div', { style: { ...row, justifyContent: 'space-between', marginTop: 8 }, 'data-testid': 'nm-sync-media' },
+      h('span', null, t('syncMedia')),
+      h(Switch, { checked: view?.mediaEnabled !== false, onChange: flipMedia, disabled: busy || !view || view.enabled !== true, label: t('syncMedia') })),
+    h('div', { style: muted }, t('syncMediaWhy')),
     h('div', { style: { ...row, justifyContent: 'space-between', marginTop: 8 }, 'data-testid': 'nm-sync-side' },
       h('span', null, t('syncSide')),
       h(Switch, { checked: view?.sideChats === true, onChange: flipSide, disabled: busy || !view || view.enabled !== true, label: t('syncSide') })),

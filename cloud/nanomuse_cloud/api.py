@@ -1312,15 +1312,22 @@ def create_app(
     @app.put("/v1/sync/state")
     async def sync_set_state(request: Request, caller: Caller = Depends(sync_dep)) -> dict:
         """{"enabled": false} turns sync off and deletes everything stored; true turns it on
-        again with an empty store. The account's timeline notes the switch, never a text."""
+        again with an empty store. {"media_enabled": true|false} toggles multi-device media
+        and screenshot sync without touching synced text. The timeline notes the switch."""
         body = await _json(request)
-        if "enabled" not in body:
-            raise CloudError(400, "bad_request", "Say enabled: true or false")
-        enabled = bool(body["enabled"])
+        if "enabled" not in body and "media_enabled" not in body:
+            raise CloudError(400, "bad_request", "Say enabled or media_enabled: true or false")
         out = sync_store.state(caller.account_id)
-        if out["enabled"] != enabled:
-            out = sync_store.set_enabled(caller.account_id, enabled)
-            cloud.note(caller.account_id, "sync.on" if enabled else "sync.off")
+        if "enabled" in body:
+            enabled = bool(body["enabled"])
+            if out["enabled"] != enabled:
+                out = sync_store.set_enabled(caller.account_id, enabled)
+                cloud.note(caller.account_id, "sync.on" if enabled else "sync.off")
+        if "media_enabled" in body:
+            media_enabled = bool(body["media_enabled"])
+            if out["media_enabled"] != media_enabled:
+                out = sync_store.set_media_enabled(caller.account_id, media_enabled)
+                cloud.note(caller.account_id, "sync.media.on" if media_enabled else "sync.media.off")
         return out
 
     @app.get("/v1/sync/changes")

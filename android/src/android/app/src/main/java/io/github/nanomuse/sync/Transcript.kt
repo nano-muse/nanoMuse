@@ -33,7 +33,27 @@ data class TranscriptItem(
  */
 object Transcript {
     private val systemReminder = Regex("<system-reminder>.*?</system-reminder>", RegexOption.DOT_MATCHES_ALL)
+    private val markdownImage = Regex("!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)")
     private const val CONTINUE_REMINDER = "The user stopped the previous response"
+    private const val MAX_TURN_SCREENSHOTS = 4
+
+    internal fun inferMime(pathOrName: String): String {
+        val ext = pathOrName.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "mp4", "m4v" -> "video/mp4"
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "wav" -> "audio/wav"
+            "ogg" -> "audio/ogg"
+            else -> "application/octet-stream"
+        }
+    }
 
     private class Row(val m: LocalMessage) {
         val parts: List<JSONObject> = runCatching {
@@ -45,9 +65,31 @@ object Transcript {
             .trim()
         val attachments: List<Attachment> = parts.filter { it.optString("type") == "mediaRef" }.mapNotNull { p ->
             val v = p.optJSONObject("value") ?: return@mapNotNull null
-            val name = v.optString("originalFileName").ifBlank { v.optString("relativePath").substringAfterLast('/') }
-            if (name.isBlank()) null else Attachment(name, v.optString("mimeType").ifBlank { "application/octet-stream" }, 0)
+            val rel = v.optString("relativePath").takeIf { it.isNotBlank() }
+            val name = v.optString("originalFileName").ifBlank { rel.orEmpty().substringAfterLast('/') }
+            if (name.isBlank()) null else Attachment(
+                name = name,
+                mime = v.optString("mimeType").ifBlank { inferMime(name) },
+                size = 0,
+                localPath = rel,
+            )
         }
+        val toolScreenshots: List<Attachment> = parts.filter { it.optString("type") == "toolUse" }.mapNotNull { p ->
+            val v = p.optJSONObject("value") ?: return@mapNotNull null
+            val img = v.optString("imageFilePath").trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = img.substringAfterLast('/').ifBlank { "screenshot.jpg" }
+            Attachment(name = name, mime = inferMime(name).takeIf { it.startsWith("image/") } ?: "image/jpeg", size = 0, localPath = img)
+        }
+        val markdownImages: List<Attachment> = markdownImage.findAll(text).mapNotNull { match ->
+            val alt = match.groupValues[1].trim()
+            val rawUrl = match.groupValues[2].trim()
+            val hostPath = when {
+                rawUrl.startsWith("file://") -> rawUrl.removePrefix("file://")
+                else -> null
+            } ?: return@mapNotNull null
+            val name = alt.ifBlank { hostPath.substringAfterLast('/') }.ifBlank { "image.png" }
+            Attachment(name = name, mime = inferMime(hostPath).takeIf { it.startsWith("image/") } ?: "image/png", size = 0, localPath = hostPath)
+        }.toList()
         val hasToolUse = parts.any { it.optString("type") == "toolUse" }
         val hasToolResult = parts.any { it.optString("type") == "toolResult" }
         val isUser = m.role.equals("user", true)
@@ -72,8 +114,17 @@ object Transcript {
             val last = seg.last()
             val finished = i < segments.lastIndex || (last.isAssistant && !last.hasToolUse)
             if (!finished) return@forEachIndexed
-            val reply = seg.lastOrNull { it.isAssistant && it.text.isNotEmpty() } ?: return@forEachIndexed
-            out += TranscriptItem(reply.m.id, "assistant", reply.text, emptyList(), reply.m.createdAt)
+            val reply = seg.lastOrNull { it.isAssistant && (it.text.isNotEmpty() || it.attachments.isNotEmpty()) } ?: return@forEachIndexed
+            val media = LinkedHashMap<String, Attachment>()
+            for (r in seg) {
+                if (r.isPersons) continue
+                for (a in r.toolScreenshots + r.attachments + r.markdownImages) {
+                    val key = a.localPath ?: a.name
+                    media[key] = a
+                }
+            }
+            val assistantMedia = media.values.toList().takeLast(MAX_TURN_SCREENSHOTS)
+            out += TranscriptItem(reply.m.id, "assistant", reply.text, assistantMedia, reply.m.createdAt)
         }
         return out
     }
@@ -88,5 +139,49 @@ object Transcript {
             }
         }
         return JSONArray().put(JSONObject().put("type", "text").put("value", body)).toString()
+    }
+
+    /** Build Room `partsJson` preserving synced media files as native `mediaRef` (user) or inline markdown images (assistant). */
+    fun partsJson(role: String, text: String, attachments: List<Attachment>, fallbackNote: (String) -> String): String {
+        val parts = JSONArray()
+        val notes = mutableListOf<String>()
+        val syncedUserMedia = mutableListOf<SyncedMedia>()
+        val inlineAssistant = mutableListOf<String>()
+        for (a in attachments) {
+            val saved = a.savedMedia
+            if (saved == null) {
+                notes += fallbackNote(a.name)
+            } else if (role == "user") {
+                syncedUserMedia += saved
+            } else if (saved.mime.startsWith("image/")) {
+                val safeAlt = a.name.replace("]", "").replace("[", "")
+                inlineAssistant += "![$safeAlt](file://${saved.hostPath})"
+            } else {
+                notes += fallbackNote(a.name)
+            }
+        }
+        val body = buildString {
+            append(text)
+            for (md in inlineAssistant) {
+                if (isNotEmpty()) append("\n\n")
+                append(md)
+            }
+            for (line in notes) {
+                if (isNotEmpty()) append("\n\n")
+                append(line)
+            }
+        }
+        if (body.isNotEmpty() || syncedUserMedia.isEmpty()) {
+            parts.put(JSONObject().put("type", "text").put("value", body))
+        }
+        for (m in syncedUserMedia) {
+            val value = JSONObject()
+                .put("id", m.id)
+                .put("relativePath", m.relativePath)
+                .put("mimeType", m.mime)
+                .put("originalFileName", m.name)
+            parts.put(JSONObject().put("type", "mediaRef").put("value", value))
+        }
+        return parts.toString()
     }
 }

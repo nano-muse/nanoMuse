@@ -60,6 +60,7 @@ object ConversationSync {
     private const val TAG = "ConversationSync"
     private const val PREFS = "nanomuse_sync"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_MEDIA_ENABLED = "media_enabled"
     private const val KEY_SIDE_CHATS = "side_chats"
     private const val PUSH_DELAY_MS = 2_000L
     private const val PULL_EVERY_MS = 60_000L
@@ -83,6 +84,10 @@ object ConversationSync {
     private val _enabled = MutableStateFlow(true)
     /** The switch as this phone knows it (the relay's word wins when it differs). */
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    private val _mediaEnabled = MutableStateFlow(true)
+    /** Multi-device media/screenshot sync switch, default ON. */
+    val mediaEnabled: StateFlow<Boolean> = _mediaEnabled.asStateFlow()
 
     private val _sideChats = MutableStateFlow(false)
     /** "Also sync side chats" (C9): this phone's setting, off until the person turns it on. */
@@ -122,6 +127,7 @@ object ConversationSync {
         val ctx = context.applicationContext
         app = ctx
         _enabled.value = prefs(ctx).getBoolean(KEY_ENABLED, true)
+        _mediaEnabled.value = prefs(ctx).getBoolean(KEY_MEDIA_ENABLED, true)
         _sideChats.value = prefs(ctx).getBoolean(KEY_SIDE_CHATS, false)
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
@@ -389,7 +395,10 @@ object ConversationSync {
                 it.accountSignedIn()
                 _hidden.value = it.hidden() + AccountData.reconcile(ctx)
                 val state = runCatching { it.state() }.getOrNull()
-                if (state != null) setLocalEnabled(ctx, state.enabled)
+                if (state != null) {
+                    setLocalEnabled(ctx, state.enabled)
+                    setLocalMediaEnabled(ctx, state.mediaEnabled)
+                }
                 if (_enabled.value) {
                     applyPull(it.pull())
                     if (state != null) seedPresence(it, state.working)
@@ -410,8 +419,9 @@ object ConversationSync {
         val ctx = context.applicationContext
         halted = false
         pushJob?.cancel()
-        prefs(ctx).edit().remove(KEY_ENABLED).remove(KEY_SIDE_CHATS).apply()
+        prefs(ctx).edit().remove(KEY_ENABLED).remove(KEY_MEDIA_ENABLED).remove(KEY_SIDE_CHATS).apply()
         _enabled.value = true
+        _mediaEnabled.value = true
         _sideChats.value = false
         _captions.value = emptyMap()
         _remoteRows.value = emptyMap()
@@ -439,6 +449,7 @@ object ConversationSync {
         val e = engine(ctx) ?: return@withContext null
         val state = lock.withLock { e.state() }
         setLocalEnabled(ctx, state.enabled)
+        setLocalMediaEnabled(ctx, state.mediaEnabled)
         state
     }
 
@@ -475,6 +486,14 @@ object ConversationSync {
         }
     }
 
+    /** Toggle multi-device media/screenshot sync without disturbing synced text. */
+    suspend fun setMediaEnabled(context: Context, on: Boolean) = withContext(Dispatchers.IO) {
+        val ctx = context.applicationContext
+        val e = engine(ctx) ?: throw SyncException(401, "bad_key", "Not signed in")
+        val state = lock.withLock { e.setMediaEnabled(on) }
+        setLocalMediaEnabled(ctx, state.mediaEnabled)
+    }
+
     /** "Delete synced conversations": the relay's store goes; the switch and every device's chats stay. Throws [SyncException]. */
     suspend fun deleteSynced(context: Context) = withContext(Dispatchers.IO) {
         val ctx = context.applicationContext
@@ -485,6 +504,11 @@ object ConversationSync {
     private fun setLocalEnabled(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_ENABLED, on).apply()
         _enabled.value = on
+    }
+
+    private fun setLocalMediaEnabled(ctx: Context, on: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_MEDIA_ENABLED, on).apply()
+        _mediaEnabled.value = on
     }
 
     // ── internals ─────────────────────────────────────────────────────────
@@ -501,6 +525,7 @@ object ConversationSync {
             deviceId = Hub.deviceId(ctx),
             account = account,
             sideChats = { _sideChats.value },
+            mediaEnabled = { _mediaEnabled.value },
             onAccountChanged = { accountChanged() },
         )
     }

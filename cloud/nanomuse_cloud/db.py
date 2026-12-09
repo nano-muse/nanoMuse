@@ -670,6 +670,8 @@ class Database:
         add("profiles", "connectors", "TEXT NOT NULL DEFAULT '[]'")
         # 0.19: conversation sync is on unless the person turned it off (sync.py)
         add("accounts", "sync_enabled", "INTEGER NOT NULL DEFAULT 1")
+        # Multi-device media/screenshot sync rides on conversation sync, default on
+        add("accounts", "sync_media_enabled", "INTEGER NOT NULL DEFAULT 1")
         # Own-key API provider sync is on unless turned off in Data controls
         add("accounts", "providers_sync_enabled", "INTEGER NOT NULL DEFAULT 1")
         # the invite bonus is paid at the invitee's first charged request, not at sign-up;
@@ -1976,7 +1978,7 @@ class Database:
                 r[0]
                 for r in c.execute(
                     "SELECT sha256 FROM blobs b WHERE last_used_at<? "
-                    "AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256=b.sha256 AND r.owner='profile') LIMIT ?",
+                    "AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256=b.sha256 AND (r.owner='profile' OR r.owner LIKE 'sync:%')) LIMIT ?",
                     (before, limit),
                 ).fetchall()
             ]

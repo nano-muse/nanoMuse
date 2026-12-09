@@ -25,6 +25,7 @@ struct NanoMuseChatCardsHost: View {
     @ObservedObject private var naming = NanoMuseFirstConversation.shared
     @ObservedObject private var allowance = NanoMuseAllowance.shared
     @ObservedObject private var feedback = NanoMuseFeedback.shared
+    @ObservedObject private var handOver = NanoMuseBrowserHandOver.shared
 
     private var key: String { vm.nmSessionKey }
 
@@ -38,6 +39,13 @@ struct NanoMuseChatCardsHost: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if let pendingHandOver = handOver.pending, pendingHandOver.sessionKey == key {
+                NanoMuseBrowserHandOverCard(
+                    reason: pendingHandOver.reason,
+                    onOpenBrowser: { NanoMuseChatAction.post(.browser, session: key) },
+                    onDone: { handOver.finish() }
+                )
+            }
             // the lightest feedback (relay 0.31): two thumbs under the newest reply, one question after a Stop
             if let mid = repliedMessageId, let sid = vm.sessionId {
                 NanoMuseThumbsRow(session: sid, messageId: mid)

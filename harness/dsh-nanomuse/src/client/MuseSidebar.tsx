@@ -168,13 +168,24 @@ export function MuseSidebar(props: MuseSidebarProps): ReactNode {
   const searchField = useRef<HTMLInputElement | null>(null)
   const settingsSeat = useRef<HTMLDivElement>(null)
 
+  const onlineDevices = live.hub.devices.filter((device) => device.id !== live.hub.deviceId && device.kind !== 'web' && device.online)
+
   useEffect(() => {
-    const open = () => setNewChatOpen(true)
+    const open = () => {
+      if (live.hub.devices.some((device) => device.id !== live.hub.deviceId && device.kind !== 'web' && device.online)) {
+        setNewChatOpen(true)
+      } else {
+        chatActions.startSession()
+      }
+    }
     newChatListeners.add(open)
     return () => { newChatListeners.delete(open) }
-  }, [])
+  }, [live.hub.devices, live.hub.deviceId, chatActions])
 
-  const beginChat = () => setNewChatOpen(true)
+  const beginChat = () => {
+    if (onlineDevices.length > 0) setNewChatOpen(true)
+    else chatActions.startSession()
+  }
   const startLocalChat = () => {
     setNewChatOpen(false)
     chatActions.startSession()
@@ -335,7 +346,7 @@ export function MuseSidebar(props: MuseSidebarProps): ReactNode {
       h(DeviceChatStartDialog, {
         t,
         busy: newChatBusy,
-        devices: live.hub.devices.filter((device) => device.id !== live.hub.deviceId && device.kind !== 'web'),
+        devices: onlineDevices,
         onLocal: startLocalChat,
         onDevice: startDeviceChat,
         onDismiss: () => setNewChatOpen(false),
