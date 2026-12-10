@@ -53,7 +53,19 @@ async def test_bootstrap_login_rbac_and_master_token_compatibility():
         json={"username": "other", "password": "SuperPassword123!"},
     )
     assert r.status_code == 409 and r.json()["error"]["code"] == "already_bootstrapped"
-    assert (await client.get("/v1/admin/auth/status")).json()["has_admins"] is True
+    st_after = (await client.get("/v1/admin/auth/status")).json()
+    assert st_after["has_admins"] is True and st_after["master_token_enabled"] is False
+
+    # Once named admins exist, master-token login is refused on console & API routes
+    for path in ("/v1/admin/auth/me", "/v1/admin/overview", "/v1/admin/admins"):
+        refused = await client.get(path, headers=MASTER)
+        assert refused.status_code == 401 and refused.json()["error"]["code"] == "master_token_disabled", (path, refused.text)
+    # Forwarded external requests to /v1/admin/health with master token are also refused
+    ext_health = await client.get("/v1/admin/health", headers={**MASTER, "X-Forwarded-For": "203.0.113.10"})
+    assert ext_health.status_code == 401 and ext_health.json()["error"]["code"] == "master_token_disabled"
+    # Direct container-loopback /v1/admin/health (selfcheck.sh) remains allowed
+    local_health = await client.get("/v1/admin/health", headers=MASTER)
+    assert local_health.status_code == 200
 
     # Super admin creates an analyst with auto-generated one-time password
     r = await client.post(

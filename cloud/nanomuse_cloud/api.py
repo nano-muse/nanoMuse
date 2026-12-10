@@ -2435,7 +2435,16 @@ def create_app(
     def _client_ip(request: Request) -> str:
         return client_info.current().ip or (request.client.host if request.client else "")
 
-    def _require_admin(*perms: str, allow_pw_change: bool = False):
+    def _is_direct_loopback(request: Request) -> bool:
+        host = request.client.host if request.client else ""
+        if host not in ("127.0.0.1", "::1"):
+            return False
+        for hdr in ("x-forwarded-for", "x-real-ip", "cf-connecting-ip", "forwarded"):
+            if request.headers.get(hdr):
+                return False
+        return True
+
+    def _require_admin(*perms: str, allow_pw_change: bool = False, allow_master_loopback_health: bool = False):
         def dep(
             request: Request,
             x_admin_token: str | None = Header(default=None),
@@ -2443,7 +2452,11 @@ def create_app(
             x_admin_actor: str | None = Header(default=None),
         ) -> AdminPrincipal:
             raw = _raw_admin_token(x_admin_token, authorization)
-            principal = admin_auth.authenticate(raw, x_admin_actor)
+            principal = admin_auth.authenticate(
+                raw,
+                x_admin_actor,
+                allow_master_loopback_health=allow_master_loopback_health and _is_direct_loopback(request),
+            )
             if principal.must_change_password and not allow_pw_change:
                 raise CloudError(403, "password_change_required", "You must change your password before continuing")
             if perms and not any(principal.has(p) for p in perms):
@@ -2455,6 +2468,7 @@ def create_app(
         return dep
 
     admin_dep = _require_admin()
+    admin_health_dep = _require_admin(allow_master_loopback_health=True)
     admin_analytics_read = _require_admin("analytics.read")
     admin_users_read = _require_admin("users.read")
     admin_users_write = _require_admin("users.write")
@@ -2577,7 +2591,7 @@ def create_app(
     async def admin_usage(days: int = 14) -> dict:
         return {"days": await asyncio.to_thread(cloud.reads.admin_usage, max(1, min(days, 90)))}
 
-    @app.get("/v1/admin/health", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/health", dependencies=[Depends(admin_health_dep)])
     async def admin_health() -> dict:
         """What the self-check timer reads (deploy/nanomuse-hk/selfcheck.sh): aggregates
         only — requests under way, the hub's counters, the last hour's refusals, upstream

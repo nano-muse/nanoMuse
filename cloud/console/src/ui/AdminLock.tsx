@@ -1,15 +1,15 @@
-/** Admin sign-in: supports named admin username+password accounts, initial Super Admin
- *  bootstrap (using CLOUD_ADMIN_TOKEN), and legacy CLOUD_ADMIN_TOKEN entry. Keeps
- *  candidate inputs and previous tokens intact on transient service outages. */
+/** Admin sign-in: supports named admin username+password accounts and initial Super Admin
+ *  bootstrap (only before any admin exists). Master-token login is disabled once initialized.
+ *  Keeps candidate inputs and previous tokens intact on transient service outages. */
 
 import { useEffect, useRef, useState } from "react";
-import { ApiError, get, post, token } from "../lib/api";
+import { ApiError, post, token } from "../lib/api";
 import { LANG_KEY, initialLang, tableOf } from "../lib/i18n";
 import type { Lang } from "../lib/locales";
 import type { AdminAuthStatus, AdminPrincipalView } from "../lib/types";
-import { Btn, Seg } from "./primitives";
+import { Btn } from "./primitives";
 
-export type LockMode = "account" | "bootstrap" | "token";
+export type LockMode = "account" | "bootstrap";
 
 export function AdminLock({
   onEnter,
@@ -51,7 +51,7 @@ export function AdminLock({
         setMode(data.has_admins ? "account" : "bootstrap");
       })
       .catch(() => {
-        // Older relay or offline: keep default mode selectable.
+        // Offline or transient error: stay on account sign-in.
       });
     return () => {
       alive = false;
@@ -67,26 +67,6 @@ export function AdminLock({
       return T.lock.unavailable;
     }
     return T.lock.unavailable;
-  };
-
-  const submitToken = async () => {
-    const candidate = masterToken.trim();
-    if (!candidate || inFlight.current || !mounted.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setFailure(null);
-    try {
-      await get("/v1/admin/health", candidate);
-      if (!mounted.current) return;
-      token.set(candidate);
-      setFailure(null);
-      onEnter();
-    } catch (error) {
-      if (mounted.current) setFailure(error instanceof ApiError && error.status === 401 ? T.lock.bad : T.lock.unavailable);
-    } finally {
-      inFlight.current = false;
-      if (mounted.current) setBusy(false);
-    }
   };
 
   const submitAccount = async () => {
@@ -139,15 +119,10 @@ export function AdminLock({
   };
 
   const submit = () => {
-    if (mode === "token") void submitToken();
-    else if (mode === "bootstrap") void submitBootstrap();
+    if (mode === "bootstrap") void submitBootstrap();
     else void submitAccount();
   };
 
-  const tabs: { id: LockMode; label: string }[] = [];
-  if (status === null || status.has_admins) tabs.push({ id: "account", label: T.lock.tabAccount });
-  if (status && !status.has_admins) tabs.push({ id: "bootstrap", label: T.lock.tabBootstrap });
-  tabs.push({ id: "token", label: T.lock.tabToken });
   const minPw = status?.min_password_length ?? 10;
 
   return (
@@ -170,32 +145,7 @@ export function AdminLock({
         </div>
 
         <div className="text-[14px] font-medium">{T.lock.title}</div>
-        <p className="sub mt-1 mb-3">{mode === "bootstrap" ? T.lock.bootstrapHint : T.lock.hint}</p>
-
-        {!initialMode && tabs.length > 1 && (
-          <div className="mb-4">
-            <Seg
-              options={tabs}
-              value={mode}
-              onChange={(m) => {
-                setMode(m);
-                setFailure(null);
-              }}
-            />
-          </div>
-        )}
-
-        {mode === "token" && (
-          <input
-            type="password"
-            className="inp w-full"
-            placeholder={T.lock.placeholder}
-            value={masterToken}
-            autoFocus
-            onChange={(e) => setMasterToken(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submit()}
-          />
-        )}
+        <p className="sub mt-1 mb-4">{mode === "bootstrap" ? T.lock.bootstrapHint : T.lock.hint}</p>
 
         {mode === "account" && (
           <div className="flex flex-col gap-2.5">
@@ -266,7 +216,7 @@ export function AdminLock({
         )}
 
         <Btn variant="primary" className="mt-4 w-full justify-center" onClick={submit} disabled={busy}>
-          {mode === "token" ? T.lock.enter : mode === "bootstrap" ? T.lock.bootstrapAction : T.lock.signIn}
+          {mode === "bootstrap" ? T.lock.bootstrapAction : T.lock.signIn}
         </Btn>
       </div>
     </div>

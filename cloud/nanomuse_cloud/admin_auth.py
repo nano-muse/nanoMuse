@@ -198,9 +198,10 @@ class AdminAuth:
             return int(c.execute("SELECT COUNT(*) FROM admin_users").fetchone()[0]) > 0
 
     def status(self) -> dict[str, Any]:
+        has_admins = self.has_admins()
         return {
-            "has_admins": self.has_admins(),
-            "master_token_enabled": bool(self.master_token),
+            "has_admins": has_admins,
+            "master_token_enabled": bool(self.master_token) and not has_admins,
             "min_password_length": ADMIN_MIN_PASSWORD_LEN,
         }
 
@@ -285,12 +286,26 @@ class AdminAuth:
 
     # -- authentication --
 
-    def authenticate(self, raw_token: str | None, header_actor: str | None = None) -> AdminPrincipal:
+    def authenticate(
+        self,
+        raw_token: str | None,
+        header_actor: str | None = None,
+        *,
+        allow_master_loopback_health: bool = False,
+    ) -> AdminPrincipal:
         tok = (raw_token or "").strip()
         if not tok:
             raise CloudError(401, "admin", "admin token required")
-        # 1. Master deployment token (backwards-compatible virtual super_admin)
+        # 1. Master deployment token: permitted before any named admin is initialized, or on
+        #    direct container-loopback /v1/admin/health checks (selfcheck.sh). Once named admin
+        #    accounts exist, master-token login is disabled for console and API access.
         if self.master_token and secrets.compare_digest(tok.encode("utf-8"), self.master_token.encode("utf-8")):
+            if self.has_admins() and not allow_master_loopback_health:
+                raise CloudError(
+                    401,
+                    "master_token_disabled",
+                    "Master token login is disabled once admin accounts are initialized; sign in with an admin account",
+                )
             name = (header_actor or "").strip()[:60] or "master"
             return AdminPrincipal(
                 id="master",
