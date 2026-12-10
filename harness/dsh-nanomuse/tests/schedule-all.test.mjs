@@ -38,6 +38,7 @@ function fixture(entries = [entry('a', 'session-other')], options = {}) {
     nanomuseRooms: {},
     nanomuseCloud: {
       scheduleSessionAccess: () => (id) => active && Boolean(id) && !hidden.has(id),
+      requestScheduleDeletionApproval: (_request, ask) => ask(),
       async chatTitle(id) { await options.title?.(id); return `Chat ${id}` },
     },
     tools: { register(tool) { tools.set(tool.name, tool); return () => {} } },

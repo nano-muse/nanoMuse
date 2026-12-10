@@ -17,7 +17,9 @@ enum NanoMusePromptDiet {
         "Control a web browser with up to 3 tabs. Actions: navigate (web URLs, and minis:// resource URLs " +
         "such as minis://workspace/index.html to preview session files; their sub-resources resolve), " +
         "screenshot (returns an image; use it to see the page; full_page=true for the whole page), click and " +
-        "type (by selector or coordinates), get_text and get_readable to extract content, scroll, " +
+        "type (by selector or coordinates), hand_over (reason: immediately pops up the live in-app browser for " +
+        "the user to sign in, scan a QR code, enter an SMS/email code, solve a CAPTCHA, or confirm payment, " +
+        "and resumes automatically when they tap Done), get_text and get_readable to extract content, scroll, " +
         "scroll_and_collect for infinite-scroll pages (collects unique items across scroll positions in one " +
         "call), find_elements, get_page_info, get_backbone (a simplified DOM tree), hover, execute_js, " +
         "fetch (downloads with the page's session; returns metadata and a minis:// URL), new_tab, close_tab, " +
@@ -28,7 +30,13 @@ enum NanoMusePromptDiet {
         "(get_cookies returns a summary and an env file, never raw values: " +
         "`. /var/minis/offloads/env_cookies_xxx.sh && command`). " +
         "Do NOT use this tool for minis:// action URLs (open_terminal, views, settings): those are app deep " +
-        "links, write them as Markdown links in chat."
+        "links, write them as Markdown links in chat. " +
+        "Whenever a page needs the person themselves (login, QR scan, SMS/email verification, payment, CAPTCHA), " +
+        "ALWAYS call hand_over with a short 'reason' in their language (e.g. '登录携程', 'Sign in to GitHub'): " +
+        "the page opens immediately for them in this app with their session and waits until they tap Done, then " +
+        "continue from the page as it is. If the user already provided non-payment account login credentials in " +
+        "this chat, you may use them directly without interrupting (never save credentials, and NEVER end your " +
+        "turn in prose asking them to log in themselves)."
 
     /// Shorter descriptions for the parameters whose upstream text runs to a paragraph.
     private static let browserParams: [String: String] = [
@@ -51,6 +59,7 @@ enum NanoMusePromptDiet {
         "viewport_height": "set_viewport: height in CSS pixels (e.g. 1080); with viewport_width unless reset=true.",
         "reset": "set_viewport: true clears this session's override.",
         "full_page": "screenshot: true captures the whole scrollable page (capped at 32768 px); default false, the viewport.",
+        "reason": "hand_over: what the person has to do on the page, a few words in their language (e.g. '登录携程').",
     ]
 
     /// The tools as the model sees them: `browser_use` worded densely, everything else untouched.

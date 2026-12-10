@@ -12,7 +12,7 @@ export const CAPABILITIES: readonly Capability[] = ['chat', 'vision', 'image', '
 export type Protocol = 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
 export type Region = 'cn' | 'global'
 /** How a person gets in: a key, a sign-in flow a client may support, nothing (a local server). */
-export type Auth = 'key' | 'oauth-chatgpt' | 'oauth-claude' | 'oauth-openrouter' | 'device-kimi' | 'none'
+export type Auth = 'key' | 'oauth-chatgpt' | 'oauth-claude' | 'oauth-gemini' | 'oauth-openrouter' | 'device-kimi' | 'none'
 
 /** The thinking levels the harness's picker can offer (pi-ai's names, `off` aside). */
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'

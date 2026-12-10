@@ -168,13 +168,24 @@ export function MuseSidebar(props: MuseSidebarProps): ReactNode {
   const searchField = useRef<HTMLInputElement | null>(null)
   const settingsSeat = useRef<HTMLDivElement>(null)
 
+  const onlineDevices = live.hub.devices.filter((device) => device.id !== live.hub.deviceId && device.kind !== 'web' && device.online)
+
   useEffect(() => {
-    const open = () => setNewChatOpen(true)
+    const open = () => {
+      if (live.hub.devices.some((device) => device.id !== live.hub.deviceId && device.kind !== 'web' && device.online)) {
+        setNewChatOpen(true)
+      } else {
+        chatActions.startSession()
+      }
+    }
     newChatListeners.add(open)
     return () => { newChatListeners.delete(open) }
-  }, [])
+  }, [live.hub.devices, live.hub.deviceId, chatActions])
 
-  const beginChat = () => setNewChatOpen(true)
+  const beginChat = () => {
+    if (onlineDevices.length > 0) setNewChatOpen(true)
+    else chatActions.startSession()
+  }
   const startLocalChat = () => {
     setNewChatOpen(false)
     chatActions.startSession()
@@ -268,7 +279,7 @@ export function MuseSidebar(props: MuseSidebarProps): ReactNode {
   const busy = typeof useSessions === 'function' ? useSessions((state) => state.ids.some((id) => state.byId[id]?.running === true)) : false
   const faceOnRail = collapsed || active !== null
   const openRecent = (doc: RecentDoc) => {
-    win.openDoc(doc.key.startsWith('own:') ? { kind: 'own', doc: doc.key.slice(4) as 'identity' | 'soul' | 'memory' } : { kind: 'library', id: doc.key.slice(4) })
+    win.openDoc(doc.key.startsWith('own:') ? { kind: 'own', doc: doc.key.slice(4) as 'identity' | 'soul' | 'user' | 'memory' } : { kind: 'library', id: doc.key.slice(4) })
     win.touchRecent(doc.key, doc.name)
   }
   const rail = h('nav', { className: 'nm-rail', 'aria-label': t('railLabel') },
@@ -335,7 +346,7 @@ export function MuseSidebar(props: MuseSidebarProps): ReactNode {
       h(DeviceChatStartDialog, {
         t,
         busy: newChatBusy,
-        devices: live.hub.devices.filter((device) => device.id !== live.hub.deviceId && device.kind !== 'web'),
+        devices: onlineDevices,
         onLocal: startLocalChat,
         onDevice: startDeviceChat,
         onDismiss: () => setNewChatOpen(false),

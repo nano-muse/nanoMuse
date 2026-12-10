@@ -1234,7 +1234,7 @@
     <string name="nm_backup_run_started">Backup pornit din shell.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Modelul este ocupat, %1$d s până acum</string>
+    <string name="nm_wait_busy">Se așteaptă modelul, %1$d s până acum</string>
     <string name="nm_wait_queued">%1$d înaintea ta, %2$d s până acum</string>
     <string name="nm_wait_next">Urmezi tu, %1$d s până acum</string>
     <string name="nm_fb_up">Răspuns bun</string>
@@ -1484,8 +1484,56 @@
     <string name="nm_safety_unattended">Nesupravegheat</string>
     <string name="nm_safety_cautious_detail">Confirmă acțiunile sensibile și instalarea de software.</string>
     <string name="nm_safety_balanced_detail">Folosește regulile obișnuite și permisiunile salvate.</string>
-    <string name="nm_safety_unattended_detail">Execută acțiunile locale fără confirmare, inclusiv prima dată. Permisiunile sistemului și acțiunile protejate cer aprobare separată.</string>
+    <string name="nm_safety_unattended_detail">Execută acțiunile locale fără confirmări obișnuite, inclusiv prima dată. Pașii esențiali, precum conectarea în browser sau datele lipsă, îți vor cere în continuare ajutorul. Permisiunile sistemului și acțiunile protejate cer aprobare separată.</string>
     <string name="nm_safety_unattended_upgrade">Setarea anterioară este încă activă. Alege „Nesupravegheat” pentru a executa noile acțiuni locale fără confirmare.</string>
     <string name="nm_risk_decline_reason">Motivul refuzului (opțional)</string>
     <string name="nm_risk_previous_decline">Motivul anterior: %1$s</string>
+    <string name="nm_hands_capsule_expand">Extinde</string>
+    <string name="nm_hands_capsule_collapse">Ascunde</string>
+    <string name="nm_hands_overlay_section">Fereastră în fundal</string>
+    <string name="nm_hands_overlay_footer">Alege cum apare o rulare pe ecranul din fundal peste alte aplicații. Poți urmări sau opri oricând rularea din chat.</string>
+    <string name="nm_hands_overlay_compact_title">Capsulă compactă</string>
+    <string name="nm_hands_overlay_compact_sub">Pornește restrânsă ca o capsulă mică cu Extinde și Oprește</string>
+    <string name="nm_hands_overlay_preview_title">Previzualizare live</string>
+    <string name="nm_hands_overlay_preview_sub">Pornește extinsă cu ecranul din fundal doar în citire</string>
+    <string name="nm_hands_overlay_chat_only_title">Doar în chat</string>
+    <string name="nm_hands_overlay_chat_only_sub">Fără fereastră plutitoare în timpul lucrului; apare doar pentru aprobare sau preluare</string>
+    <string name="nm_tts_final_only_title">Citește doar răspunsul final</string>
+    <string name="nm_tts_final_only_sub">Omite anunțurile de instrumente și notele intermediare la citirea răspunsurilor</string>
+    <string name="nm_table_fullscreen_title">Tabel</string>
+    <string name="nm_table_fullscreen_open">Vezi tabelul pe tot ecranul</string>
+    <string name="nm_table_landscape">Comută în modul peisaj</string>
+    <string name="nm_table_portrait">Comută în modul portret</string>
+    <string name="nm_table_close">Închide</string>
+    <string name="nm_table_copy">Copiază</string>
+    <string name="nm_composer_expand">Extinde editorul</string>
+    <string name="nm_composer_collapse">Restrânge editorul</string>
+    <string name="nm_composer_send">Trimite</string>
+    <string name="nm_composer_enqueue">Adaugă în coadă</string>
+    <string name="nm_voice_input_button_title">Buton integrat de introducere vocală</string>
+    <string name="nm_voice_input_button_sub">Dezactivat implicit; folosește dictarea tastaturii pentru voce în text sau activează-l pentru a deschide panoul vocal integrat</string>
+    <string name="nm_psync_title">Sincronizează furnizorii API între dispozitivele mele</string>
+    <string name="nm_psync_caption">Adresele API, modelele și cheile tale sunt criptate cu AES-256-GCM în nanoMuse Cloud pentru a fi partajate între toate dispozitivele conectate. Adresele locale loopback și conectările OAuth rămân pe acest dispozitiv.</string>
+    <string name="nm_psync_sign_in">Conectează-te pentru a sincroniza.</string>
+    <string name="nm_psync_kept">%1$d sincronizați până acum.</string>
+    <string name="nm_psync_on_toast">Activat. Furnizorii tăi API sunt în curs de sincronizare.</string>
+    <string name="nm_psync_off_toast">Dezactivat. Furnizorii API sincronizați au fost șterși din nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">Dezactivarea șterge imediat toți furnizorii API sincronizați din nanoMuse Cloud. Configurările locale de pe fiecare dispozitiv rămân.</string>
+    <string name="nm_psync_turn_off">Dezactivează</string>
+    <string name="nm_psync_delete">Șterge furnizorii API sincronizați</string>
+    <string name="nm_psync_delete_sub">Elimină copiile criptate din nanoMuse Cloud. Fiecare dispozitiv păstrează ce are deja; sincronizarea rămâne activă.</string>
+    <string name="nm_psync_delete_confirm">Furnizorii API sincronizați și cheile criptate vor fi șterși din nanoMuse Cloud. Configurările de pe dispozitivele tale rămân neschimbate.</string>
+    <string name="nm_psync_deleted">Furnizorii API sincronizați au fost șterși.</string>
+
+    <string name="nm_data_deleted_simple">Înregistrările salvate au fost șterse.</string>
+    <string name="nm_data_keep_on">Păstrează activat</string>
+    <string name="nm_data_off_action">Dezactivează</string>
+    <string name="nm_data_off_confirm">Dezactivarea trece contul de la cota gratuită nelimitată la cota gratuită limitată standard. O poți reactiva oricând. Dezactivezi oricum?</string>
+    <string name="nm_data_off_title">Dezactivezi „Ajută la îmbunătățirea nanoMuse”?</string>
+    <string name="nm_hands_overlay_scale_title">Dimensiunea previzualizării flotante</string>
+    <string name="nm_sync_media_sub">Activat implicit. Sincronizează fotografiile, capturile de ecran și fișierele audio și video din conversații între dispozitive. Dezactivează pentru a sincroniza doar textul și numele fișierelor.</string>
+    <string name="nm_sync_media_title">Sincronizează imagini și fișiere media</string>
+    <string name="nm_wait_relay_retrying">Model ocupat, se reîncearcă automat (%1$d s)…</string>
+    <string name="nm_wait_retrying">Model ocupat, se reîncearcă automat (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model ocupat, se reîncearcă în %3$d s (%1$d/%2$d)…</string>
 </resources>

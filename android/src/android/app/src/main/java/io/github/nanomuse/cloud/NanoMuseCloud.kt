@@ -132,6 +132,7 @@ object NanoMuseCloud {
         val status: Int = 0,
         val retryAfterS: Int? = null,
         val paused: Boolean = false,
+        val currentDoc: JSONObject? = null,
     ) : IOException(message)
 
     /** One line of the usage breakdown: a kind (chat, image, video, realtime) or a model. */
@@ -473,6 +474,69 @@ object NanoMuseCloud {
         return callBlocking(context, "PUT", "/v1/me/profile", body, token = key)
     }
 
+    /** Synced living Markdown documents changed after [sinceRev] (`GET /v1/me/docs`). Blocking. */
+    fun docs(context: Context, sinceRev: Int = 0, meta: Boolean = false): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val path = "/v1/me/docs?since_rev=${sinceRev.coerceAtLeast(0)}&meta=${if (meta) "true" else "false"}"
+        return callBlocking(context, "GET", path, null, token = key)
+    }
+
+    /** Upsert one synced living document (`PUT /v1/me/docs/{name}`). Blocking. */
+    fun putDoc(context: Context, name: String, body: JSONObject): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        return callBlocking(context, "PUT", "/v1/me/docs/$name", body, token = key)
+    }
+
+    /** Synced own-key API providers changed after [sinceRev] (`GET /v1/me/providers`). Blocking. */
+    fun providers(context: Context, sinceRev: Int = 0): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val path = "/v1/me/providers?since_rev=${sinceRev.coerceAtLeast(0)}"
+        return callBlocking(context, "GET", path, null, token = key)
+    }
+
+    /** Toggle account-wide API provider sync (`PUT /v1/me/providers/state`). Blocking. */
+    fun setProvidersSyncEnabled(context: Context, enabled: Boolean, device: String): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val body = JSONObject().put("enabled", enabled).put("device", device.take(80))
+        val req = request(context, "PUT", "/v1/me/providers/state", body, key).newBuilder()
+            .header(CloudHeaders.DEVICE, device.take(80))
+            .build()
+        val r = try { http.newCall(req).execute() } catch (e: IOException) { throw CloudException("unreachable", e.message ?: "unreachable") }
+        return read(r)
+    }
+
+    /** Upsert one synced API provider (`PUT /v1/me/providers/{id}`). Blocking. */
+    fun putProvider(context: Context, providerId: String, body: JSONObject, device: String): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val encoded = java.net.URLEncoder.encode(providerId, "UTF-8")
+        val req = request(context, "PUT", "/v1/me/providers/$encoded", body, key).newBuilder()
+            .header(CloudHeaders.DEVICE, device.take(80))
+            .build()
+        val r = try { http.newCall(req).execute() } catch (e: IOException) { throw CloudException("unreachable", e.message ?: "unreachable") }
+        return read(r)
+    }
+
+    /** Tombstone one synced API provider (`DELETE /v1/me/providers/{id}`). Blocking. */
+    fun deleteSyncedProvider(context: Context, providerId: String, device: String): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val encoded = java.net.URLEncoder.encode(providerId, "UTF-8")
+        val req = request(context, "DELETE", "/v1/me/providers/$encoded", null, key).newBuilder()
+            .header(CloudHeaders.DEVICE, device.take(80))
+            .build()
+        val r = try { http.newCall(req).execute() } catch (e: IOException) { throw CloudException("unreachable", e.message ?: "unreachable") }
+        return read(r)
+    }
+
+    /** Wipe all synced API providers from the relay (`DELETE /v1/me/providers`). Blocking. */
+    fun wipeSyncedProviders(context: Context, device: String): JSONObject {
+        val key = apiKey(context) ?: throw CloudException("bad_key", "Not signed in")
+        val req = request(context, "DELETE", "/v1/me/providers", null, key).newBuilder()
+            .header(CloudHeaders.DEVICE, device.take(80))
+            .build()
+        val r = try { http.newCall(req).execute() } catch (e: IOException) { throw CloudException("unreachable", e.message ?: "unreachable") }
+        return read(r)
+    }
+
     // ── the record (relay 0.29): files by hash, turns run on a key of one's own ──────────
     // Blocking, for the workers that run no coroutine ([OwnTurns], [AvatarMotion]).
 
@@ -594,7 +658,7 @@ object NanoMuseCloud {
 
     /** Ask the relay to send a code. Throws [CloudException] with the relay's `code`. */
     suspend fun requestCode(context: Context, identifier: String) = withContext(Dispatchers.IO) {
-        call(context, "POST", "/v1/auth/code", JSONObject().put("identifier", identifier.trim()), token = null)
+        call(context, "POST", "/v1/auth/code", JSONObject().put("identifier", SignInIdentifier.sanitize(identifier)), token = null)
         Unit
     }
 
@@ -605,8 +669,8 @@ object NanoMuseCloud {
      */
     suspend fun verify(context: Context, identifier: String, code: String, invite: String = ""): Account = withContext(Dispatchers.IO) {
         val body = JSONObject()
-            .put("identifier", identifier.trim())
-            .put("code", code.trim())
+            .put("identifier", SignInIdentifier.sanitize(identifier))
+            .put("code", SignInIdentifier.sanitizeCode(code))
             .put("device", deviceName())
         // a friend's code counts for a new account only; the relay ignores it otherwise
         if (invite.isNotBlank()) body.put("invite", invite.trim())
@@ -616,7 +680,7 @@ object NanoMuseCloud {
     /** The password way in — for people who set one under Account; no code to wait for. */
     suspend fun login(context: Context, identifier: String, password: String): Account = withContext(Dispatchers.IO) {
         val body = JSONObject()
-            .put("identifier", identifier.trim())
+            .put("identifier", SignInIdentifier.sanitize(identifier))
             .put("password", password)
             .put("device", deviceName())
         adopt(context, call(context, "POST", "/v1/auth/login", body, token = null))
@@ -766,10 +830,14 @@ object NanoMuseCloud {
             // not past the old one's would be read as "nothing new" and its name and face
             // never worn here
             ProfileSync.forget(context)
+            io.github.nanomuse.sync.DocsSync.forget(context)
+            io.github.nanomuse.sync.ProviderSync.forget(context)
         }
         _signedIn.value = true
         io.github.nanomuse.hub.Hub.restart(context) // the new key joins the hub
         ProfileSync.pullSoon(context) // the name and look the account's other devices wear
+        io.github.nanomuse.sync.DocsSync.pullSoon(context) // living docs (SOUL/USER/MEMORY)
+        io.github.nanomuse.sync.ProviderSync.pullSoon(context) // own-key API providers
         io.github.nanomuse.sync.ConversationSync.signedIn(context) // the account's conversations (contract C7)
         return account(context)!!
     }
@@ -853,7 +921,7 @@ object NanoMuseCloud {
             // relay 0.22: the operator paused the free allowance — not used up, the same card, another lead
             "allowance_exhausted" -> if (e.paused) context.getString(R.string.nm_cloud_err_allowance_paused) else allowanceSentence(context)
             "rate_limited", "too_many_in_flight" -> context.getString(R.string.nm_cloud_err_rate_limited)
-            "provider_busy" -> e.retryAfterS?.takeIf { it > 0 }
+            "provider_busy", "upstream_busy", "overloaded", "overloaded_error" -> e.retryAfterS?.takeIf { it > 0 }
                 ?.let { context.getString(R.string.nm_cloud_err_provider_busy_wait, io.github.nanomuse.ui.chat.duration(context, it)) }
                 ?: context.getString(R.string.nm_cloud_err_provider_busy)
             "too_large" -> context.getString(R.string.nm_cloud_err_too_large)
@@ -1228,6 +1296,8 @@ object NanoMuseCloud {
             .remove(KEY_MENU_IDS).remove(KEY_CATALOG_IDS).remove(KEY_RECOMMENDED).remove(KEY_SIGHTED).remove(KEY_CHAT_IDS).remove(KEY_GUI_IDS).remove(KEY_MODELS_AT)
             .apply()
         ProfileSync.forget(context)
+        io.github.nanomuse.sync.DocsSync.forget(context)
+        io.github.nanomuse.sync.ProviderSync.forget(context)
         io.github.nanomuse.sync.ConversationSync.forget(context) // the next account starts with its own ids and cursor
     }
 
@@ -1282,6 +1352,7 @@ object NanoMuseCloud {
                 // relay 0.22: when to come back, and whether an operator's switch is the reason
                 retryAfterS = err?.optDouble("retry_after", 0.0)?.takeIf { it > 0 }?.let { kotlin.math.ceil(it).toInt() },
                 paused = err?.optBoolean("paused", false) == true,
+                currentDoc = err?.optJSONObject("current"),
             )
         }
     }

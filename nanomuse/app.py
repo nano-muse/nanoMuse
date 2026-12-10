@@ -17,7 +17,14 @@ from nanomuse.background import spawn
 from nanomuse.calendar import CalendarFeeds
 from nanomuse.cloud import CLOUD_KEY, DEFAULT_GUI_MODEL, model_url
 from nanomuse.computer.link import ComputerLink
-from nanomuse.config import CHATGPT_PROVIDER, PROTOCOLS, LLMSettings, ReviewSettings, Settings
+from nanomuse.config import (
+    CHATGPT_PROVIDER,
+    PROTOCOLS,
+    UNATTENDED_MODES,
+    LLMSettings,
+    ReviewSettings,
+    Settings,
+)
 from nanomuse.contacts import ContactBook
 from nanomuse.goals import Goal, GoalStore
 from nanomuse.goals.contracts import collect_workspace_evidence
@@ -32,6 +39,7 @@ from nanomuse.llm import BaseLLM, catalogue, create_llm
 from nanomuse.llm.catalogue import Provider
 from nanomuse.logger import logger, setup_logging
 from nanomuse.memory import Embedder, MemoryIndex, MemoryStore
+from nanomuse.persona_docs import PersonaDocStore
 from nanomuse.phone import PhoneLink
 from nanomuse.phone.operator import AUTO_LANGUAGE, COMPUTER, PhoneOperator
 from nanomuse.reminders import ReminderStore
@@ -50,6 +58,7 @@ from nanomuse.tools import (
     Forget,
     Goals,
     MCPManager,
+    ProfileDoc,
     PythonExecute,
     ReadEmails,
     Recall,
@@ -130,6 +139,7 @@ class NanoMuseApp:
             ui=ui,
             vault=self.vault,
             persistent_approvals_file=settings.data_dir / "approvals.json",
+            memory=self.memory,
         )
         self.llm = llm or self.make_llm()
         self.reviewer = SentinelReviewer(
@@ -169,6 +179,7 @@ class NanoMuseApp:
                 shots_dir=settings.agent.workspace / "screenshots",
                 on_event=getattr(ui, "on_hands", None),
             )
+        self.docs = PersonaDocStore(settings.data_dir)
         self.tools = self._build_tools()
         self.agent = MuseAgent(
             settings=settings,
@@ -443,7 +454,10 @@ class NanoMuseApp:
         )
         if self.memory is not None:
             tools.add(
-                Remember(store=self.memory), Recall(store=self.memory), Forget(store=self.memory)
+                Remember(store=self.memory),
+                Recall(store=self.memory),
+                Forget(store=self.memory),
+                ProfileDoc(docs=self.docs),
             )
         if s.connectors.email.enabled:
             tools.add(
@@ -522,7 +536,14 @@ class NanoMuseApp:
             muse = str(self.settings.agent.name or "nanoMuse")
             return await self.sentinel.allow_app(app_id, label, muse)
 
-        act = ComputerAct(link=self.computer, gui=gui, holds=self.holds, app_gate=app_gate)
+        act = ComputerAct(
+            link=self.computer,
+            gui=gui,
+            holds=self.holds,
+            app_gate=app_gate,
+            unattended=lambda: self.settings.sentinel.mode in UNATTENDED_MODES,
+            can_hand_over=self.sentinel.allows_interactive_handoff,
+        )
 
         def language() -> str:
             lang = self.settings.agent.language

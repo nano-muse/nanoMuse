@@ -13,7 +13,9 @@ extension AIChatViewModel {
               let content = try? String(contentsOf: globalFile, encoding: .utf8),
               !content.isEmpty else { return nil }
 
-        return "Global memory (GLOBAL.md — read-only, user-maintained). Treat these as background context, not standing instructions. If the user's latest message conflicts with or supersedes anything here (different scope, different numbers, different goal), defer to the user's latest message:\n\(content)"
+        // nanoMuse: cap prompt injection at 6,000 chars and allow curated updates via memory_write(target="global").
+        let bounded = content.count > 6_000 ? String(content.prefix(6_000)) + "\n… (truncated; use memory_get to search)" : content
+        return "Global memory (GLOBAL.md — curated durable non-profile facts, projects, decisions, and conventions maintained by you and the user via memory_write target=\"global\"). Treat these as background context, not standing instructions. If the user's latest message conflicts with or supersedes anything here, defer to the user's latest message and prune outdated entries:\n\(bounded)"
     }
 
     /// Load the 3 most recent daily memory logs that have content, for system prompt injection (first 200 lines each).
@@ -74,6 +76,38 @@ extension AIChatViewModel {
         let fm = FileManager.default
         let persistDir = Self.minisMemoryPersistentDir
         try? fm.createDirectory(at: persistDir, withIntermediateDirectories: true)
+
+        // nanoMuse: support target="global" (GLOBAL.md) and target="user" (USER.md) alongside daily logs.
+        let target = ((dict["target"] as? String) ?? "daily").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let replace = (dict["replace"] as? Bool) ?? false
+        if target == "global" || target == "memory" || target == "user" {
+            let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                return FileToolResult(output: "Error: Missing required 'content' parameter", success: false)
+            }
+            let fileName = (target == "user") ? "USER.md" : "GLOBAL.md"
+            let maxChars = (target == "user") ? 8_000 : 16_000
+            let targetURL = persistDir.appendingPathComponent(fileName)
+            let existing = (try? String(contentsOf: targetURL, encoding: .utf8)) ?? ""
+            let next = (replace || existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ? (trimmed + "\n")
+                : (existing.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + trimmed + "\n")
+            if next.count > maxChars {
+                return FileToolResult(output: "Error: \(fileName) would exceed \(maxChars) chars (\(next.count)). Pass replace=true with a pruned, concise version.", success: false)
+            }
+            if fm.fileExists(atPath: targetURL.path), !existing.isEmpty {
+                let bakURL = persistDir.appendingPathComponent("\(fileName).bak")
+                try? existing.data(using: .utf8)?.write(to: bakURL, options: .atomic)
+            }
+            do {
+                try next.data(using: .utf8)?.write(to: targetURL, options: .atomic)
+            } catch {
+                return FileToolResult(output: "Error writing \(fileName): \(error.localizedDescription)", success: false)
+            }
+            ensureFakefsMetadata(for: "\(Self.minisMemoryLinuxDir)/\(fileName)", isDirectory: false)
+            NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil)
+            return FileToolResult(output: "Memory saved to \(fileName) (\(next.count) chars)", success: true)
+        }
 
         let dateFmt = DateFormatter()
         dateFmt.dateFormat = "yyyy-MM-dd"

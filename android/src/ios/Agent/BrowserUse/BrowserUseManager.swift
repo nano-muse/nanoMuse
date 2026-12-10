@@ -200,7 +200,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
                 metas.forEach(function(m) { m.parentNode.removeChild(m); });
                 var m = document.createElement('meta');
                 m.name = 'viewport';
-                m.content = 'width=' + w + ', initial-scale=1.0, user-scalable=yes';
+                m.content = 'width=' + w + ', minimum-scale=0.25, user-scalable=yes';
                 (document.head || document.documentElement).appendChild(m);
             }
             apply();
@@ -316,6 +316,8 @@ final class BrowserUseManager: NSObject, ObservableObject {
             return await setCookies(input.cookies)
         case .waitForDomStable:
             return try await waitForDomStable(timeout: input.timeout)
+        case .handOver: // nanoMuse: handled at chat level by NanoMuseBrowserHandOver
+            return .error("hand_over is handled by the chat, not by a tab")
         }
 
         let actionMs = Int((CFAbsoluteTimeGetCurrent() - mgrStart) * 1000)

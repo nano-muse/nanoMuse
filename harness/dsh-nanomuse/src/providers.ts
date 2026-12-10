@@ -52,7 +52,7 @@ export function parseCatalogue(raw: unknown): ProviderEntry[] {
         if (typeof v === 'string' && v) defaults[k] = v
       }
     }
-    const isAuth = (a: string): a is Auth => ['key', 'oauth-chatgpt', 'oauth-claude', 'oauth-openrouter', 'device-kimi', 'none'].includes(a)
+    const isAuth = (a: string): a is Auth => ['key', 'oauth-chatgpt', 'oauth-claude', 'oauth-gemini', 'oauth-openrouter', 'device-kimi', 'none'].includes(a)
     const isCap = (x: string): x is Capability => (CAPABILITIES as readonly string[]).includes(x)
     const authCapabilities: ProviderEntry['auth_capabilities'] = {}
     if (r.auth_capabilities && typeof r.auth_capabilities === 'object') {
@@ -204,6 +204,11 @@ export interface OwnProvider {
    * keeps these chat models instead of merging the endpoint's full `/models` list back in.
    */
   customModels?: boolean
+  /**
+   * Canonical identifier for nanoMuse Cloud multi-device API provider sync (`/v1/me/providers/{id}`).
+   * Stored in `cloud.json` alongside metadata; never contains credentials.
+   */
+  syncId?: string
 }
 
 export interface OwnModel {

@@ -1196,7 +1196,7 @@
     <string name="nm_backup_run_started">從命令列發起的備份已開始。</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">模型介面比較忙，已等待 %1$d 秒</string>
+    <string name="nm_wait_busy">正在等待模型回覆，已等待 %1$d 秒</string>
     <string name="nm_wait_queued">前面還有 %1$d 個，已等待 %2$d 秒</string>
     <string name="nm_wait_next">下一個就到你，已等待 %1$d 秒</string>
     <string name="nm_fb_up">回答得好</string>
@@ -1446,8 +1446,56 @@
     <string name="nm_safety_unattended">免打擾</string>
     <string name="nm_safety_cautious_detail">敏感操作和安裝軟體前先確認。</string>
     <string name="nm_safety_balanced_detail">沿用一般核准規則和已儲存的權限。</string>
-    <string name="nm_safety_unattended_detail">本機操作直接執行，第一次執行也不需確認。系統權限與受保護的操作仍需另外授權。</string>
+    <string name="nm_safety_unattended_detail">本機一般操作直接執行，第一次執行也不需確認。遇到瀏覽器登入接管或缺少必要資訊等必須由你配合的步驟仍會提示你。系統權限與受保護的操作仍需另外授權。</string>
     <string name="nm_safety_unattended_upgrade">目前保留舊的免打擾設定。選擇「免打擾」即可直接執行首次遇到的本機操作。</string>
     <string name="nm_risk_decline_reason">拒絕原因（選填）</string>
     <string name="nm_risk_previous_decline">上次拒絕原因：%1$s</string>
+    <string name="nm_hands_capsule_expand">展開</string>
+    <string name="nm_hands_capsule_collapse">收合</string>
+    <string name="nm_hands_overlay_section">背景懸浮視窗</string>
+    <string name="nm_hands_overlay_footer">選擇背景操作螢幕時在其他應用程式上方的顯示方式。無論哪種模式，都可以隨時在聊天頁檢視進度或停止任務。</string>
+    <string name="nm_hands_overlay_compact_title">迷你懸浮膠囊</string>
+    <string name="nm_hands_overlay_compact_sub">預設收合為精簡膠囊，可隨時點擊展開或停止</string>
+    <string name="nm_hands_overlay_preview_title">即時畫面小窗</string>
+    <string name="nm_hands_overlay_preview_sub">預設展開唯讀背景畫面小窗</string>
+    <string name="nm_hands_overlay_chat_only_title">僅聊天頁顯示</string>
+    <string name="nm_hands_overlay_chat_only_sub">執行時不顯示懸浮視窗，僅在需要審批或人工接管時彈出</string>
+    <string name="nm_tts_final_only_title">僅朗讀最終回覆</string>
+    <string name="nm_tts_final_only_sub">開啟朗讀回覆時，略過工具播報與中間步驟說明</string>
+    <string name="nm_voice_input_button_title">顯示內建語音輸入按鈕</string>
+    <string name="nm_voice_input_button_sub">預設關閉，建議直接使用手機輸入法語音轉文字；開啟後可在輸入框右側開啟內建語音面板</string>
+    <string name="nm_table_fullscreen_title">表格</string>
+    <string name="nm_table_fullscreen_open">全螢幕檢視表格</string>
+    <string name="nm_table_landscape">切換為橫向</string>
+    <string name="nm_table_portrait">切換為直向</string>
+    <string name="nm_table_close">關閉</string>
+    <string name="nm_table_copy">複製</string>
+    <string name="nm_composer_expand">全螢幕編輯</string>
+    <string name="nm_composer_collapse">收合編輯器</string>
+    <string name="nm_composer_send">傳送</string>
+    <string name="nm_composer_enqueue">加入佇列</string>
+    <string name="nm_psync_title">在我的裝置之間同步 API 服務商</string>
+    <string name="nm_psync_caption">你的 API 服務商位址、模型清單與金鑰會以 AES-256-GCM 加密儲存在 nanoMuse Cloud，以便所有登入裝置共用。本機迴圈位址與 OAuth 登入僅留在本機。</string>
+    <string name="nm_psync_sign_in">登入後即可同步。</string>
+    <string name="nm_psync_kept">目前已同步 %1$d 個。</string>
+    <string name="nm_psync_on_toast">已開啟，正在同步你的 API 服務商。</string>
+    <string name="nm_psync_off_toast">已關閉，已同步的 API 服務商已從 nanoMuse Cloud 刪除。</string>
+    <string name="nm_psync_off_confirm">關閉後會立即從 nanoMuse Cloud 刪除所有已同步的 API 服務商，每台裝置本機的設定保留。</string>
+    <string name="nm_psync_turn_off">關閉</string>
+    <string name="nm_psync_delete">刪除已同步的 API 服務商</string>
+    <string name="nm_psync_delete_sub">從 nanoMuse Cloud 刪除已加密的 API 服務商副本，每台裝置本機設定保留，同步開關維持開啟。</string>
+    <string name="nm_psync_delete_confirm">已同步的 API 服務商與加密金鑰將從 nanoMuse Cloud 刪除，你裝置上的本機設定維持不變。</string>
+    <string name="nm_psync_deleted">已刪除已同步的 API 服務商。</string>
+
+    <string name="nm_data_deleted_simple">已刪除儲存的記錄。</string>
+    <string name="nm_data_keep_on">保持開啟</string>
+    <string name="nm_data_off_action">仍要關閉</string>
+    <string name="nm_data_off_confirm">關閉後，你的帳號將從不限量免費額度切換為標準有限免費額度，隨時可以重新開啟。確定要關閉嗎？</string>
+    <string name="nm_data_off_title">關閉「幫助改進 nanoMuse」？</string>
+    <string name="nm_hands_overlay_scale_title">懸浮預覽視窗大小</string>
+    <string name="nm_sync_media_sub">預設開啟，在多端同步對話中的圖片、截圖與音視訊檔案。關閉後僅同步文字與檔案名稱。</string>
+    <string name="nm_sync_media_title">同步圖片與媒體檔案</string>
+    <string name="nm_wait_relay_retrying">模型繁忙，正在自動重試（%1$d 秒）…</string>
+    <string name="nm_wait_retrying">模型繁忙，正在自動重試（%1$d/%2$d）…</string>
+    <string name="nm_wait_retrying_countdown">模型繁忙，%3$d 秒後自動重試（%1$d/%2$d）…</string>
 </resources>

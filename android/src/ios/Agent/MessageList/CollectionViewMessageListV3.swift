@@ -361,7 +361,7 @@ private struct BridgedAssistantBlockV3: View {
                 .contextMenu {
                     Button {
                         let text = message.blocks
-                            .filter { if case .text = $0.kind { return true }; return false }
+                            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
@@ -369,7 +369,7 @@ private struct BridgedAssistantBlockV3: View {
                     }
                     Button {
                         let text = message.blocks
-                            .filter { if case .text = $0.kind { return true }; return false }
+                            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
@@ -519,7 +519,7 @@ private struct BridgedAssistantFooterV3: View {
                 .contextMenu {
                     Button {
                         let text = message.blocks
-                            .filter { if case .text = $0.kind { return true }; return false }
+                            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
@@ -527,7 +527,7 @@ private struct BridgedAssistantFooterV3: View {
                     }
                     Button {
                         let text = message.blocks
-                            .filter { if case .text = $0.kind { return true }; return false }
+                            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
                             .map(\.content).joined(separator: "\n\n")
                         UIPasteboard.general.string = text
                     } label: {
@@ -580,40 +580,13 @@ private struct BridgedAssistantFooterV3: View {
 
     @ViewBuilder
     private func inlineError(_ error: String) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.red)
-                Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
-            }
-            .contentShape(Rectangle())
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = error
-                } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
-                }
-            }
-            Spacer()
-            if bridge.autoRetryAttempt > 0 {
-                Text("Retry in \(bridge.autoRetryCountdown)s (\(bridge.autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12)).clipShape(Capsule())
-            } else if let onRetry = bridge.onRetry {
-                Button(action: onRetry) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold))
-                        Text(AppLocalized("Retry")).font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(ChatColors.primaryText)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(ChatColors.primaryText.opacity(0.15)).clipShape(Capsule())
-                }
-            }
-        }
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10))
+        // nanoMuse: tap banner or Details to view and copy the full error instead of 2-line truncation
+        NanoMuseInlineErrorBanner( // nanoMuse:
+            error: error, // nanoMuse:
+            autoRetryAttempt: bridge.autoRetryAttempt, // nanoMuse:
+            autoRetryCountdown: bridge.autoRetryCountdown, // nanoMuse:
+            onRetry: bridge.onRetry // nanoMuse:
+        ) // nanoMuse:
     }
 
     private var resumeBanner: some View {
@@ -2871,7 +2844,9 @@ extension CollectionViewMessageListV3 {
                             // Use TextKit layout for accurate height pre-calculation.
                             // Results are cached by NSAttributedString identity to avoid
                             // redundant TextKit layout on repeated snapshots.
-                            if let attrStr = block.cachedAttributedString {
+                            if !NanoMuseSteps.hasVisibleText(block.content) { // nanoMuse: whitespace-only text blocks render EmptyView and occupy 0pt
+                                layout.setEstimatedHeight(0, at: i)
+                            } else if let attrStr = block.cachedAttributedString {
                                 let textWidth = max(cvWidth - 32, 100)
                                 let key = ObjectIdentifier(attrStr)
                                 let height: CGFloat
@@ -3730,6 +3705,9 @@ extension CollectionViewMessageListV3 {
                       let block = msg.blocks.first(where: { $0.id == blockId }) else { return 44 }
                 switch block.kind {
                 case .text:
+                    if !NanoMuseSteps.hasVisibleText(block.content) { // nanoMuse: whitespace-only text blocks render EmptyView
+                        return 0
+                    }
                     if let attrStr = block.cachedAttributedString {
                         let textWidth = max(width - 32, 100)
                         // [T-ios-longreply-boundingRect-watchdog] CTFramesetter instead

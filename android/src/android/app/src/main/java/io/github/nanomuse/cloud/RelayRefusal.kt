@@ -97,9 +97,61 @@ object RelayRefusal {
     val RELAY_CODES: Set<String> = setOf(
         "allowance_exhausted", "out_of_tokens", "daily_cap", "too_large", "content_rejected", "bad_key",
         "account_deleted", "account_disabled", "not_invited", "signup_closed", "rate_limited",
-        "too_many_in_flight", "provider_busy", "locked", "model_not_offered", "service_paused", "sync_paused",
-        "hub_paused", "upstream",
+        "too_many_in_flight", "provider_busy", "upstream_busy", "overloaded", "overloaded_error",
+        "locked", "model_not_offered", "service_paused", "sync_paused", "hub_paused",
+        "upstream", "server_error", "service_unavailable",
     )
+
+    /** Error codes that must NEVER be retried because waiting will not resolve them. */
+    val PERMANENT_QUOTA_CODES: Set<String> = setOf(
+        "allowance_exhausted", "out_of_tokens", "daily_cap", "insufficient_quota",
+        "billing_hard_limit_reached", "locked", "account_disabled", "account_deleted",
+        "bad_key", "content_rejected", "service_paused", "model_not_offered",
+    )
+
+    /** Error codes that explicitly signify transient upstream saturation or failure. */
+    val TRANSIENT_CODES: Set<String> = setOf(
+        "upstream_busy", "provider_busy", "rate_limited", "too_many_in_flight",
+        "rate_limit_exceeded", "rate_limit", "overloaded", "overloaded_error",
+        "api_error", "server_error", "service_unavailable", "internal_error", "upstream",
+    )
+
+    private val TRANSIENT_TEXT_MARKERS = listOf(
+        "provider is busy", "upstream_busy", "provider_busy", "try again in a moment",
+        "try again later", "too many requests", "rate limit", "rate_limit",
+        "overloaded", "temporarily unavailable", "service unavailable",
+        "bad gateway", "gateway timeout", "internal server error",
+    )
+
+    private val PERMANENT_TEXT_MARKERS = listOf(
+        "allowance_exhausted", "allowance_paused", "daily_cap", "out_of_tokens",
+        "insufficient_quota", "billing_hard_limit", "exceeded your current quota",
+        "quota exceeded", "content_rejected",
+    )
+
+    /** True when an error message describes a permanent quota/refusal failure. */
+    fun isPermanentQuotaText(text: String?): Boolean {
+        val lower = text?.lowercase() ?: return false
+        return PERMANENT_TEXT_MARKERS.any { it in lower }
+    }
+
+    /** True when an error message describes a transient busy/overload failure. */
+    fun isTransientErrorText(text: String?): Boolean {
+        val lower = text?.lowercase() ?: return false
+        if (PERMANENT_TEXT_MARKERS.any { it in lower }) return false
+        return TRANSIENT_TEXT_MARKERS.any { it in lower }
+    }
+
+    /** Extract bounded retry_after seconds (1..30) from JSON error object or HTTP Retry-After header. */
+    fun parseRetryAfterSeconds(err: JSONObject?, retryAfterHeader: String? = null, maxSeconds: Int = 30): Int? {
+        val fromBody = err?.optDouble("retry_after", 0.0)?.takeIf { !it.isNaN() && it > 0.0 }
+            ?.let { kotlin.math.ceil(it).toInt() }
+        if (fromBody != null && fromBody > 0) return fromBody.coerceIn(1, maxSeconds)
+        val fromHeader = retryAfterHeader?.trim()?.toDoubleOrNull()?.takeIf { !it.isNaN() && it > 0.0 }
+            ?.let { kotlin.math.ceil(it).toInt() }
+        if (fromHeader != null && fromHeader > 0) return fromHeader.coerceIn(1, maxSeconds)
+        return null
+    }
 
     /**
      * How a provider's content check says no, in its own body or in the relay's sentence: the
@@ -137,9 +189,12 @@ object RelayRefusal {
         status == 413 || code == "too_large" -> Kind.TOO_LARGE
         status == 401 -> Kind.SIGNED_OUT
         status == 403 -> Kind.DISABLED
-        status == 429 -> Kind.BUSY
+        status == 429 || code == "upstream_busy" || code == "provider_busy" ||
+            code == "rate_limited" || code == "too_many_in_flight" ||
+            code == "overloaded" || code == "overloaded_error" -> Kind.BUSY
         status == 404 && code == "model_not_offered" -> Kind.MODEL
-        status >= 500 -> Kind.RELAY_DOWN
+        status >= 500 || code == "upstream" || code.startsWith("upstream_5") ||
+            code == "server_error" || code == "service_unavailable" -> Kind.RELAY_DOWN
         else -> Kind.OTHER
     }
 
@@ -166,7 +221,8 @@ object RelayRefusal {
     fun parse(status: Int, body: String?, fromRelay: Boolean = false): Refusal? {
         val err = errorObject(body)
         val code = err?.optString("code")?.takeIf { it.isNotBlank() }
-        val relays = err?.optString("type") == RELAY_TYPE || (code != null && code in RELAY_CODES)
+        val errType = err?.optString("type")?.takeIf { it.isNotBlank() }
+        val relays = errType == RELAY_TYPE || errType == "upstream" || (code != null && code in RELAY_CODES)
         val contentCheck = status == 400 && contentCheck(body)
         if (!relays && !contentCheck && !(fromRelay && (status == 413 || status >= 500 || status == 401))) return null
         val paused = err?.optBoolean("paused", false) == true

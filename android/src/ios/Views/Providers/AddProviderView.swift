@@ -1118,8 +1118,11 @@ struct AddProviderView: View {
         switch type {
         case .antigravity:
             return [.oauth]
-        case .openAIResponses, .gemini:
+        case .openAIResponses:
             return [.apiKey]
+        case .gemini:
+            // nanoMuse: offer Gemini OAuth only when Google Cloud Desktop OAuth credentials are configured.
+            return NanoMuseGeminiSignIn.isAvailable ? [.apiKey, .oauth] : [.apiKey]
         default:
             return [.apiKey, .oauth]
         }

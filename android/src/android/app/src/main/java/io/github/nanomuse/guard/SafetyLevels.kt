@@ -46,8 +46,20 @@ enum class SafetyLevel(internal val storedValue: String) {
 internal enum class ApprovalAction { ALLOW, GRANTED, ASK, STOP }
 
 /** Native receipt carried by an in-app composer turn, never by an offload's guest arguments. */
-internal class LocalApprovalScope(@Volatile var enabled: Boolean) : AbstractCoroutineContextElement(Key) {
-    companion object Key : CoroutineContext.Key<LocalApprovalScope>
+internal class LocalApprovalScope(
+    @Volatile var enabled: Boolean,
+    private val userProvidedText: (String) -> Boolean = { false },
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<LocalApprovalScope> {
+        private const val MIN_USER_PROVIDED_LENGTH = 4
+    }
+
+    /** True only when the user explicitly wrote [text] in a local user message of this chat. */
+    fun explicitlyProvided(text: String?): Boolean {
+        if (!enabled) return false
+        val trimmed = text?.trim() ?: return false
+        return trimmed.length >= MIN_USER_PROVIDED_LENGTH && userProvidedText(trimmed)
+    }
 }
 
 /** App-local preference. Agent tools and device sync cannot select a safety level. */
@@ -84,6 +96,10 @@ object SafetyLevels {
     fun select(value: SafetyLevel) {
         prefs?.edit()?.putString(KEY, value.storedValue)?.apply() ?: return
         selected.value = value
+    }
+
+    fun userProvidedMatcher(userMessages: () -> List<String>): (String) -> Boolean = { candidate ->
+        userMessages().any { it.contains(candidate) }
     }
 
     const val NEEDS_PERMISSION = "This step stopped because it needs separate permission. Unattended (免打扰) is under Settings → Permissions → Safety level. Explain which step stopped and any confirmed progress. Do not retry or work around it."

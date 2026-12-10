@@ -673,6 +673,9 @@ class MinisApp : Application(), ImageLoaderFactory {
         io.github.nanomuse.cloud.ClientEvents.init(this) // nanoMuse: what happened around a turn, as codes, to the account's record
         io.github.nanomuse.avatar.AvatarStore.init(this) // nanoMuse: the user's own face, if any
         io.github.nanomuse.cloud.ProfileSync.init(this) // nanoMuse: the name and face the account's devices share
+        io.github.nanomuse.cloud.GeminiSignIn.init(this) // nanoMuse: secret-free Gemini OAuth credential gate
+        io.github.nanomuse.sync.DocsSync.init(this) // nanoMuse: living Markdown docs (SOUL/USER/MEMORY) shared across devices
+        io.github.nanomuse.sync.ProviderSync.init(this) // nanoMuse: own-key API providers shared across devices
         io.github.nanomuse.account.AccountData.init(this) // nanoMuse: whose chat is whose (contract C12)
         io.github.nanomuse.sync.ConversationSync.init(this) // nanoMuse: the conversations, the same on every device
         io.github.nanomuse.avatar.AvatarStudio.init(this) // nanoMuse: the feed's files and its built-in routine

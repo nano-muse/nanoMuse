@@ -276,7 +276,7 @@
     <string name="soul_section_preview">Preview</string>
     <string name="soul_section_identity">Identity</string>
     <string name="soul_section_personality">Personality Prompt</string>
-    <string name="soul_personality_footer">Edited as the Markdown body of SOUL.md. Length cap is language-aware: Chinese ≤ 1600 characters OR English ≤ 1000 words (the rule is picked by the majority language). Over-limit bodies are rejected on save and ignored at prompt-build time.</string>
+    <string name="soul_personality_footer">Edited as the Markdown body of SOUL.md. Longer prompts are allowed and saved normally; keeping it concise helps preserve context.</string>
     <string name="soul_field_name">Name</string>
     <string name="soul_field_style">Style</string>
     <string name="soul_field_lang">Language</string>
@@ -286,10 +286,10 @@
     <string name="soul_body_placeholder">Describe how the Agent should sound, think, and behave…</string>
     <string name="soul_length_indicator">%1$d characters</string>
     <string name="soul_count_zero">0 chars</string>
-    <string name="soul_count_chars">%1$d / %2$d chars</string>
-    <string name="soul_count_words">%1$d / %2$d words</string>
-    <string name="soul_over_limit_chinese">Over limit: %1$d / %2$d chars. Chinese ≤ %2$d chars or English ≤ %3$d words.</string>
-    <string name="soul_over_limit_english">Over limit: %1$d / %2$d words. Chinese ≤ %3$d chars or English ≤ %2$d words.</string>
+    <string name="soul_count_chars">%1$d chars</string>
+    <string name="soul_count_words">%1$d words</string>
+    <string name="soul_over_limit_chinese">%1$d chars · Longer than usual, may use extra context (can still be saved).</string>
+    <string name="soul_over_limit_english">%1$d words · Longer than usual, may use extra context (can still be saved).</string>
     <string name="soul_save">Save</string>
     <string name="soul_cancel">Cancel</string>
     <string name="soul_ok">OK</string>

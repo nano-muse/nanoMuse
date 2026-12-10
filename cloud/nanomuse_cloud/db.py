@@ -167,6 +167,31 @@ CREATE TABLE IF NOT EXISTS profiles (
     face          TEXT NOT NULL DEFAULT '',    -- JSON {mood: base64 WebP} when avatar = "face"
     connectors    TEXT NOT NULL DEFAULT '[]'   -- 0.17: which device connected which service (never a credential)
 );
+-- Account-synced living Markdown documents (SOUL.md, USER.md, MEMORY.md, IDENTITY.md, AGENTS.md).
+-- Separate from profiles so frequent doc updates never churn 1.0.10 clients' /v1/me/profile polling.
+CREATE TABLE IF NOT EXISTS account_docs (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    name          TEXT NOT NULL,               -- soul | user | memory | identity | agents
+    rev           INTEGER NOT NULL DEFAULT 0,  -- monotonic per-account revision across all docs
+    content       TEXT NOT NULL DEFAULT '',
+    sha256        TEXT NOT NULL DEFAULT '',
+    updated_at    INTEGER NOT NULL,
+    device        TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (account_id, name)
+);
+-- Account-synced own-key API providers (AES-256-GCM encrypted payload per provider_id).
+-- Separate from profiles so secrets stay isolated, encrypted at rest, and deleted when turned off.
+CREATE TABLE IF NOT EXISTS account_providers (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    provider_id   TEXT NOT NULL,               -- canonical sync_id (catalogue id or custom-...)
+    rev           INTEGER NOT NULL DEFAULT 0,  -- monotonic per-account revision across providers
+    deleted       INTEGER NOT NULL DEFAULT 0,
+    updated_at    INTEGER NOT NULL,
+    device        TEXT NOT NULL DEFAULT '',
+    mac           TEXT NOT NULL DEFAULT '',    -- keyed HMAC over canonical plaintext for idempotent writes
+    payload_enc   TEXT NOT NULL DEFAULT '',    -- AES-256-GCM encrypted JSON blob (empty on tombstone)
+    PRIMARY KEY (account_id, provider_id)
+);
 -- 0.11: what each chat model under the operator's key answered when asked (catalog.py):
 -- whether it answers at all, whether it saw the magenta square. Operator data, no person's.
 CREATE TABLE IF NOT EXISTS model_probes (
@@ -430,6 +455,47 @@ CREATE TABLE IF NOT EXISTS deletions (
     scope         TEXT NOT NULL                  -- samples (Data controls' delete) | account
 );
 CREATE INDEX IF NOT EXISTS deletions_ts ON deletions(ts);
+-- Multi-admin accounts, bearer sessions and audit log for fine-grained RBAC in the admin console.
+CREATE TABLE IF NOT EXISTS admin_users (
+    id                   TEXT PRIMARY KEY,
+    username             TEXT NOT NULL UNIQUE,
+    display_name         TEXT NOT NULL DEFAULT '',
+    password_hash        TEXT NOT NULL,
+    role                 TEXT NOT NULL DEFAULT 'analyst',
+    permissions          TEXT NOT NULL DEFAULT '[]',
+    disabled             INTEGER NOT NULL DEFAULT 0,
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    failed_logins        INTEGER NOT NULL DEFAULT 0,
+    locked_until         INTEGER,
+    created_at           INTEGER NOT NULL,
+    updated_at           INTEGER NOT NULL,
+    last_login_at        INTEGER,
+    last_login_ip        TEXT NOT NULL DEFAULT '',
+    created_by           TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    token_hash           TEXT PRIMARY KEY,
+    admin_id             TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+    created_at           INTEGER NOT NULL,
+    last_seen_at         INTEGER NOT NULL,
+    expires_at           INTEGER NOT NULL,
+    ip                   TEXT NOT NULL DEFAULT '',
+    ua                   TEXT NOT NULL DEFAULT '',
+    revoked_at           INTEGER
+);
+CREATE INDEX IF NOT EXISTS admin_sessions_admin ON admin_sessions(admin_id);
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts                   INTEGER NOT NULL,
+    actor_id             TEXT NOT NULL DEFAULT '',
+    actor_username       TEXT NOT NULL DEFAULT '',
+    actor_role           TEXT NOT NULL DEFAULT '',
+    ip                   TEXT NOT NULL DEFAULT '',
+    action               TEXT NOT NULL,
+    target               TEXT NOT NULL DEFAULT '',
+    detail               TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS admin_audit_ts ON admin_audit_logs(ts);
 """
 
 # How long a deleted account's key hashes are remembered. Long enough for every device of the
@@ -645,6 +711,10 @@ class Database:
         add("profiles", "connectors", "TEXT NOT NULL DEFAULT '[]'")
         # 0.19: conversation sync is on unless the person turned it off (sync.py)
         add("accounts", "sync_enabled", "INTEGER NOT NULL DEFAULT 1")
+        # Multi-device media/screenshot sync rides on conversation sync, default on
+        add("accounts", "sync_media_enabled", "INTEGER NOT NULL DEFAULT 1")
+        # Own-key API provider sync is on unless turned off in Data controls
+        add("accounts", "providers_sync_enabled", "INTEGER NOT NULL DEFAULT 1")
         # the invite bonus is paid at the invitee's first charged request, not at sign-up;
         # the column says when. Every invited account from before was paid at sign-up, so
         # it is marked settled once, when the column is added, and nobody is paid twice.
@@ -655,6 +725,7 @@ class Database:
         # aggregates) and the sign-ups of the last day (the per-domain limit), without a scan
         self._conn.execute("CREATE INDEX IF NOT EXISTS accounts_invited_by ON accounts(invited_by) WHERE invited_by<>''")
         self._conn.execute("CREATE INDEX IF NOT EXISTS accounts_created_at ON accounts(created_at)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS accounts_first_ip ON accounts(first_ip, created_at) WHERE first_ip<>''")
         # 0.28: the model a device runs under a key of its own, as its hub hello may say
         # (docs/hub.md: `device.llm`); a provider id and a model id, never a key
         add("devices", "llm_provider", "TEXT NOT NULL DEFAULT ''")
@@ -1039,12 +1110,14 @@ class Database:
         ttl_s: int,
         identifier_limit: int,
         ip_limit: int,
-    ) -> str:
+    ) -> tuple[str, int, list[int]]:
         """Insert one code while holding the same transaction as both window counts.
 
-        Returns ``identifier`` or ``ip`` when that window is already full, otherwise
-        ``""``. Keeping the counts and insert together prevents simultaneous requests
-        from all observing the last free slot.
+        Returns ``(limited, inserted_id, superseded_ids)``. ``limited`` is ``identifier``
+        or ``ip`` when that window is already full, otherwise ``""``. Keeping the counts
+        and insert together prevents simultaneous requests from all observing the last
+        free slot, and returning the inserted / superseded row ids lets callers roll back
+        a failed SMS/mail send without invalidating an already-delivered live code.
         """
         t = now()
         with self.tx() as c:
@@ -1054,22 +1127,44 @@ class Database:
                     (id_hash, t - 600),
                 ).fetchone()
                 if int(count[0]) >= identifier_limit:
-                    return "identifier"
+                    return ("identifier", 0, [])
             if ip and ip_limit > 0:
                 count = c.execute(
                     "SELECT COUNT(*) FROM codes WHERE ip=? AND created_at>=?",
                     (ip, t - 3600),
                 ).fetchone()
                 if int(count[0]) >= ip_limit:
-                    return "ip"
-            # A new code supersedes the old ones for this identifier.
+                    return ("ip", 0, [])
+            # A new code supersedes any still-live ones for this identifier. Record their
+            # ids so a carrier rejection (e.g. biz.FREQUENCY) can restore them.
+            superseded_rows = c.execute(
+                "SELECT id FROM codes WHERE id_hash=? AND used=0 AND expires_at>=?",
+                (id_hash, t),
+            ).fetchall()
+            superseded_ids = [int(r["id"]) for r in superseded_rows]
             c.execute("UPDATE codes SET used=1 WHERE id_hash=? AND used=0", (id_hash,))
-            c.execute(
+            cur = c.execute(
                 "INSERT INTO codes(id_hash, code_hash, ip, created_at, expires_at) VALUES (?,?,?,?,?)",
                 (id_hash, code_hash, ip, t, t + ttl_s),
             )
+            inserted_id = int(cur.lastrowid or 0)
             c.execute("DELETE FROM codes WHERE expires_at < ?", (t - 86400,))
-        return ""
+        return ("", inserted_id, superseded_ids)
+
+    def rollback_failed_code(self, code_id: int, superseded_ids: list[int]) -> None:
+        """Undo an unsent code row after a delivery failure and restore still-live prior
+        code(s) so a carrier frequency error neither consumes the 10-minute send quota
+        nor breaks the SMS the user already received."""
+        t = now()
+        with self.tx() as c:
+            if code_id > 0:
+                c.execute("DELETE FROM codes WHERE id=? AND used=0", (code_id,))
+            if superseded_ids:
+                marks = ",".join("?" for _ in superseded_ids)
+                c.execute(
+                    f"UPDATE codes SET used=0 WHERE id IN ({marks}) AND expires_at>=?",
+                    (*superseded_ids, t),
+                )
 
     def check_code(self, id_hash: str, code_hash: str, max_attempts: int) -> str:
         """Atomically count one attempt and consume a matching live code.
@@ -1182,32 +1277,104 @@ class Database:
         grant_uy: int,
         *,
         domain: str = "",
+        base_domain: str = "",
         domain_limit: int = 0,
         domain_since: int = 0,
     ) -> tuple[sqlite3.Row | None, bool]:
-        """Create an account unless it exists or its domain has filled today's quota.
+        """Backwards-compatible wrapper over :meth:`create_account_guarded`."""
+        account, created, _reason = self.create_account_guarded(
+            id_hash,
+            channel,
+            hint,
+            grant,
+            identifier_enc,
+            account_id,
+            grant_uy,
+            domain=domain,
+            base_domain=base_domain,
+            domain_limit=domain_limit,
+            domain_since=domain_since,
+        )
+        return account, created
 
-        The existing-account check, domain count and insert share one transaction.
-        ``(None, False)`` means the domain is full; otherwise the boolean says whether
-        this call inserted the returned account.
+    def create_account_guarded(
+        self,
+        id_hash: str,
+        channel: str,
+        hint: str,
+        grant: int,
+        identifier_enc: str,
+        account_id: str,
+        grant_uy: int,
+        *,
+        domain: str = "",
+        base_domain: str = "",
+        domain_limit: int = 0,
+        domain_since: int = 0,
+        ip: str = "",
+        ip_day_limit: int = 0,
+        ip_day_since: int = 0,
+        ip_7d_limit: int = 0,
+        ip_7d_since: int = 0,
+    ) -> tuple[sqlite3.Row | None, bool, str]:
+        """Create an account unless it exists or hits today's domain/base-domain or IP quota.
+
+        The existing-account check, domain/base-domain count, IP velocity counts, and insert
+        share one transaction. Returns ``(account, created, refused_reason)``.
         """
         t = now()
         grant_uy = max(0, int(grant_uy))
         who = _client.current()
+        check_ip = ip or who.ip
         with self.tx() as c:
             existing = c.execute("SELECT * FROM accounts WHERE id_hash=?", (id_hash,)).fetchone()
             if existing is not None:
-                return existing, False
-            if channel == "email" and domain and domain_limit > 0:
-                tail = "@" + domain.lower()
+                return existing, False, ""
+            if channel == "email" and domain_limit > 0:
+                exact_dom = domain.lower().strip(".")
+                if exact_dom:
+                    tail = "@" + exact_dom
+                    count = c.execute(
+                        """SELECT COUNT(*) FROM accounts
+                           WHERE created_at>=? AND channel='email'
+                             AND SUBSTR(LOWER(hint), -LENGTH(?))=?""",
+                        (domain_since, tail, tail),
+                    ).fetchone()
+                    if int(count[0]) >= domain_limit:
+                        return None, False, "domain_limited"
+                base = base_domain.lower().strip(".")
+                if base and base != exact_dom:
+                    sub = "." + base
+                    rows = c.execute(
+                        """SELECT DISTINCT SUBSTR(LOWER(hint), INSTR(hint, '@') + 1) AS d FROM accounts
+                           WHERE created_at>=? AND channel='email'
+                             AND (SUBSTR(LOWER(hint), -LENGTH(?))=? OR SUBSTR(LOWER(hint), -LENGTH(?))=?)""",
+                        (domain_since, "@" + base, "@" + base, sub, sub),
+                    ).fetchall()
+                    distinct_subs = {str(r[0]) for r in rows if r[0] and str(r[0]) != base}
+                    if len(distinct_subs) >= 3:
+                        total_base = c.execute(
+                            """SELECT COUNT(*) FROM accounts
+                               WHERE created_at>=? AND channel='email'
+                                 AND (SUBSTR(LOWER(hint), -LENGTH(?))=? OR SUBSTR(LOWER(hint), -LENGTH(?))=?)""",
+                            (domain_since, "@" + base, "@" + base, sub, sub),
+                        ).fetchone()
+                        if int(total_base[0]) >= domain_limit:
+                            return None, False, "domain_limited"
+            if check_ip and ip_day_limit > 0:
                 count = c.execute(
-                    """SELECT COUNT(*) FROM accounts
-                       WHERE created_at>=? AND channel='email'
-                         AND SUBSTR(hint, -LENGTH(?))=?""",
-                    (domain_since, tail, tail),
+                    "SELECT COUNT(*) FROM accounts WHERE first_ip=? AND created_at>=?",
+                    (check_ip, ip_day_since),
                 ).fetchone()
-                if int(count[0]) >= domain_limit:
-                    return None, False
+                if int(count[0]) >= ip_day_limit:
+                    return None, False, "ip_limited"
+            if check_ip and ip_7d_limit > 0:
+                count = c.execute(
+                    "SELECT COUNT(*) FROM accounts WHERE first_ip=? AND created_at>=?",
+                    (check_ip, ip_7d_since),
+                ).fetchone()
+                if int(count[0]) >= ip_7d_limit:
+                    return None, False, "ip_limited"
             c.execute(
                 "INSERT INTO accounts(id, id_hash, channel, hint, created_at, granted, identifier_enc, grant_uy, allowance_uy, "
                 "first_ip, last_ip, last_ua, last_seen_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -1224,7 +1391,7 @@ class Database:
                     (account_id, t, "credit", 0, json.dumps({"credit_uy": grant_uy, "from": "signup"})),
                 )
             created = c.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
-            return created, True
+            return created, True, ""
 
     def delete_account(self, account_id: str) -> None:
         """Everything about one person: keys, ledger, devices, pending codes, the row itself."""
@@ -1255,6 +1422,8 @@ class Database:
             c.execute("DELETE FROM video_tasks WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM devices WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM profiles WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM account_docs WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM account_providers WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_messages WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_conversations WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_cursors WHERE account_id=?", (account_id,))
@@ -1947,7 +2116,7 @@ class Database:
                 r[0]
                 for r in c.execute(
                     "SELECT sha256 FROM blobs b WHERE last_used_at<? "
-                    "AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256=b.sha256 AND r.owner='profile') LIMIT ?",
+                    "AND NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256=b.sha256 AND (r.owner='profile' OR r.owner LIKE 'sync:%')) LIMIT ?",
                     (before, limit),
                 ).fetchall()
             ]
@@ -2290,10 +2459,125 @@ class Database:
         tail = "@" + domain.lower()
         with self._lock:
             r = self._conn.execute(
-                "SELECT COUNT(*) FROM accounts WHERE created_at>=? AND channel='email' AND SUBSTR(hint, -LENGTH(?))=?",
+                "SELECT COUNT(*) FROM accounts WHERE created_at>=? AND channel='email' AND SUBSTR(LOWER(hint), -LENGTH(?))=?",
                 (since, tail, tail),
             ).fetchone()
         return int(r[0] or 0)
+
+    def signups_from_base_domain_since(self, base_domain: str, since: int) -> int:
+        """How many e-mail accounts under ``base_domain`` (exact ``@base`` or any subdomain
+        ``*.base``) were created since ``since``."""
+        d = base_domain.lower().strip(".")
+        if not d:
+            return 0
+        exact = "@" + d
+        sub = "." + d
+        with self._lock:
+            r = self._conn.execute(
+                """SELECT COUNT(*) FROM accounts
+                   WHERE created_at>=? AND channel='email'
+                     AND (SUBSTR(LOWER(hint), -LENGTH(?))=? OR SUBSTR(LOWER(hint), -LENGTH(?))=?)""",
+                (since, exact, exact, sub, sub),
+            ).fetchone()
+        return int(r[0] or 0)
+
+    def distinct_subdomains_since(self, base_domain: str, since: int) -> int:
+        """How many distinct subdomains (excluding the apex ``base_domain``) under
+        ``base_domain`` had e-mail sign-ups since ``since``."""
+        d = base_domain.lower().strip(".")
+        if not d:
+            return 0
+        sub = "." + d
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT DISTINCT SUBSTR(LOWER(hint), INSTR(hint, '@') + 1) AS dom FROM accounts
+                   WHERE created_at>=? AND channel='email'
+                     AND SUBSTR(LOWER(hint), -LENGTH(?))=?""",
+                (since, sub, sub),
+            ).fetchall()
+        return sum(1 for r in rows if r[0] and str(r[0]) != d)
+
+    def signups_from_ip_since(self, ip: str, since: int) -> int:
+        """How many new accounts were created from ``ip`` since ``since`` (uses ``accounts_first_ip``)."""
+        if not ip:
+            return 0
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT COUNT(*) FROM accounts WHERE first_ip=? AND created_at>=?",
+                (ip, since),
+            ).fetchone()
+        return int(r[0] or 0)
+
+    def invitees_since(self, inviter_id: str, since: int) -> int:
+        """How many accounts signed up with ``inviter_id``'s code since ``since``."""
+        if not inviter_id:
+            return 0
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT COUNT(*) FROM accounts WHERE invited_by=? AND created_at>=?",
+                (inviter_id, since),
+            ).fetchone()
+        return int(r[0] or 0)
+
+    def recent_enabled_accounts(
+        self,
+        since: int,
+        *,
+        focus_ip: str = "",
+        focus_inviter: str = "",
+    ) -> list[sqlite3.Row]:
+        """Enabled accounts created since ``since`` (optionally narrowed by indexed ``first_ip``
+        or ``invited_by``) for automated black-market cohort scanning."""
+        with self._lock:
+            if focus_ip:
+                return self._conn.execute(
+                    "SELECT id, id_hash, channel, hint, first_ip, last_ua, unlimited, invited_by, created_at "
+                    "FROM accounts WHERE first_ip=? AND created_at>=? AND disabled=0",
+                    (focus_ip, since),
+                ).fetchall()
+            if focus_inviter:
+                return self._conn.execute(
+                    "SELECT id, id_hash, channel, hint, first_ip, last_ua, unlimited, invited_by, created_at "
+                    "FROM accounts WHERE invited_by=? AND created_at>=? AND disabled=0",
+                    (focus_inviter, since),
+                ).fetchall()
+            return self._conn.execute(
+                "SELECT id, id_hash, channel, hint, first_ip, last_ua, unlimited, invited_by, created_at "
+                "FROM accounts WHERE created_at>=? AND disabled=0",
+                (since,),
+            ).fetchall()
+
+    def device_counts_for(self, account_ids: list[str]) -> dict[str, int]:
+        """Registered Hub device count per account id, queried in bounded chunks."""
+        out: dict[str, int] = {}
+        with self._lock:
+            for i in range(0, len(account_ids), 400):
+                chunk = account_ids[i : i + 400]
+                marks = ",".join("?" for _ in chunk)
+                rows = self._conn.execute(
+                    f"SELECT account_id, COUNT(*) AS n FROM devices WHERE account_id IN ({marks}) GROUP BY account_id",
+                    chunk,
+                ).fetchall()
+                for r in rows:
+                    out[str(r["account_id"])] = int(r["n"] or 0)
+        return out
+
+    def first_ua_for(self, account_ids: list[str]) -> dict[str, str]:
+        """Earliest non-empty API-key User-Agent per account id, queried in bounded chunks."""
+        out: dict[str, str] = {}
+        with self._lock:
+            for i in range(0, len(account_ids), 400):
+                chunk = account_ids[i : i + 400]
+                marks = ",".join("?" for _ in chunk)
+                rows = self._conn.execute(
+                    f"SELECT account_id, ua FROM api_keys WHERE account_id IN ({marks}) AND ua<>'' ORDER BY created_at ASC",
+                    chunk,
+                ).fetchall()
+                for r in rows:
+                    aid = str(r["account_id"])
+                    if aid not in out:
+                        out[aid] = str(r["ua"])
+        return out
 
     def add_credit(self, account_id: str, credit_uy: int, note: str = "") -> None:
         """Credit from the operator — a merged pull request, a good issue, a hand at a bad day."""
@@ -2637,7 +2921,7 @@ class Database:
             return self._conn.execute(
                 "SELECT k.*, a.disabled AS account_disabled, a.granted, a.used, a.channel, a.hint, a.created_at AS account_created_at, "
                 "a.id_hash, a.unlimited AS account_unlimited, a.password_hash, a.password_set_at, "
-                "a.invite_code, a.invites, a.grant_uy, a.contribute_bonus_at, a.contribute "
+                "a.invite_code, a.invites, a.grant_uy, a.allowance_uy, a.contribute_bonus_at, a.contribute "
                 "FROM api_keys k JOIN accounts a ON a.id=k.account_id WHERE k.key_hash=?",
                 (key_hash,),
             ).fetchone()
@@ -2982,6 +3266,15 @@ class Database:
             ).fetchone()
         return int(r[0])
 
+    def media_spent_since(self, account_id: str, since: int) -> int:
+        """Money (micro-yuan) spent on hosted image and video generation since ``since``."""
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT COALESCE(SUM(cost_uy),0) FROM ledger WHERE account_id=? AND ts>=? AND kind IN ('image','video') AND cost_uy>0",
+                (account_id, since),
+            ).fetchone()
+        return int(r[0])
+
     def events_since(self, since: int) -> dict[str, int]:
         """How many events of each kind since `since`, across every account (the self-check)."""
         with self._lock:
@@ -3213,6 +3506,228 @@ class Database:
     def delete_profile(self, account_id: str) -> None:
         with self.tx() as c:
             c.execute("DELETE FROM profiles WHERE account_id=?", (account_id,))
+
+    # -- account living docs (SOUL.md, USER.md, MEMORY.md, IDENTITY.md, AGENTS.md) ---
+
+    def account_docs(self, account_id: str, since_rev: int = 0) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT name, rev, content, sha256, updated_at, device "
+                "FROM account_docs WHERE account_id=? AND rev > ? ORDER BY rev ASC, name ASC",
+                (account_id, max(0, int(since_rev))),
+            ).fetchall()
+
+    def account_docs_max_rev(self, account_id: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_docs WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            return int(row["r"]) if row else 0
+
+    def account_doc(self, account_id: str, name: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT name, rev, content, sha256, updated_at, device FROM account_docs WHERE account_id=? AND name=?",
+                (account_id, name),
+            ).fetchone()
+
+    def put_account_doc(
+        self,
+        account_id: str,
+        name: str,
+        content: str,
+        sha256: str,
+        device: str,
+        base_rev: int | None = None,
+    ) -> tuple[str, dict]:
+        """Atomically upsert one account doc with optional optimistic CAS on ``base_rev``.
+
+        Returns ``("ok", doc_dict)``, ``("unchanged", doc_dict)``, or ``("conflict", current_doc_dict)``.
+        """
+        with self.tx() as c:
+            cur = c.execute(
+                "SELECT name, rev, content, sha256, updated_at, device FROM account_docs WHERE account_id=? AND name=?",
+                (account_id, name),
+            ).fetchone()
+            cur_rev = int(cur["rev"]) if cur else 0
+            if cur is not None and str(cur["sha256"]) == sha256:
+                return "unchanged", {
+                    "name": name,
+                    "rev": cur_rev,
+                    "content": str(cur["content"]),
+                    "sha256": str(cur["sha256"]),
+                    "updated_at": int(cur["updated_at"]),
+                    "device": str(cur["device"]),
+                }
+            if base_rev is not None and int(base_rev) != cur_rev:
+                current = (
+                    {
+                        "name": name,
+                        "rev": cur_rev,
+                        "content": str(cur["content"]),
+                        "sha256": str(cur["sha256"]),
+                        "updated_at": int(cur["updated_at"]),
+                        "device": str(cur["device"]),
+                    }
+                    if cur is not None
+                    else {
+                        "name": name,
+                        "rev": 0,
+                        "content": "",
+                        "sha256": "",
+                        "updated_at": 0,
+                        "device": "",
+                    }
+                )
+                return "conflict", current
+            max_row = c.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_docs WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            new_rev = (int(max_row["r"]) if max_row else 0) + 1
+            ts = now()
+            c.execute(
+                """INSERT INTO account_docs(account_id, name, rev, content, sha256, updated_at, device)
+                   VALUES (?,?,?,?,?,?,?)
+                   ON CONFLICT(account_id, name) DO UPDATE SET
+                     rev=excluded.rev, content=excluded.content, sha256=excluded.sha256,
+                     updated_at=excluded.updated_at, device=excluded.device""",
+                (account_id, name, new_rev, content, sha256, ts, device),
+            )
+            return "ok", {
+                "name": name,
+                "rev": new_rev,
+                "content": content,
+                "sha256": sha256,
+                "updated_at": ts,
+                "device": device,
+            }
+
+    def delete_account_docs(self, account_id: str, name: str | None = None) -> int:
+        with self.tx() as c:
+            if name is None:
+                cur = c.execute("DELETE FROM account_docs WHERE account_id=?", (account_id,))
+            else:
+                cur = c.execute("DELETE FROM account_docs WHERE account_id=? AND name=?", (account_id, name))
+            return int(cur.rowcount)
+
+    # -- account own-key API providers (AES-256-GCM encrypted at rest) ------------
+
+    def providers_sync_enabled(self, account_id: str) -> bool:
+        with self._lock:
+            row = self._conn.execute("SELECT providers_sync_enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
+            return bool(row["providers_sync_enabled"]) if row is not None else False
+
+    def set_providers_sync_enabled(self, account_id: str, enabled: bool) -> int:
+        with self.tx() as c:
+            c.execute("UPDATE accounts SET providers_sync_enabled=? WHERE id=?", (1 if enabled else 0, account_id))
+            max_row = c.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_providers WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            rev = int(max_row["r"]) if max_row else 0
+            if not enabled:
+                c.execute("DELETE FROM account_providers WHERE account_id=?", (account_id,))
+            return rev
+
+    def account_providers(self, account_id: str, since_rev: int = 0) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT provider_id, rev, deleted, updated_at, device, payload_enc "
+                "FROM account_providers WHERE account_id=? AND rev > ? ORDER BY rev ASC, provider_id ASC",
+                (account_id, max(0, int(since_rev))),
+            ).fetchall()
+
+    def account_providers_max_rev(self, account_id: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_providers WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            return int(row["r"]) if row else 0
+
+    def account_providers_live_count(self, account_id: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM account_providers WHERE account_id=? AND deleted=0",
+                (account_id,),
+            ).fetchone()
+            return int(row["n"]) if row else 0
+
+    def put_account_provider(
+        self,
+        account_id: str,
+        provider_id: str,
+        *,
+        payload_enc: str,
+        mac: str,
+        deleted: bool,
+        device: str,
+        max_live: int = 64,
+    ) -> tuple[str, dict]:
+        """Atomically upsert or tombstone one synced API provider.
+
+        Returns ``("ok", meta)``, ``("unchanged", meta)``, or ``("limit", {})``.
+        """
+        with self.tx() as c:
+            cur = c.execute(
+                "SELECT rev, deleted, updated_at, device, mac FROM account_providers WHERE account_id=? AND provider_id=?",
+                (account_id, provider_id),
+            ).fetchone()
+            if cur is not None:
+                if bool(cur["deleted"]) == deleted and (deleted or str(cur["mac"]) == mac):
+                    return "unchanged", {
+                        "id": provider_id,
+                        "rev": int(cur["rev"]),
+                        "deleted": bool(cur["deleted"]),
+                        "updated_at": int(cur["updated_at"]),
+                        "device": str(cur["device"]),
+                    }
+            if not deleted and (cur is None or bool(cur["deleted"])):
+                live = int(
+                    c.execute(
+                        "SELECT COUNT(*) FROM account_providers WHERE account_id=? AND deleted=0",
+                        (account_id,),
+                    ).fetchone()[0]
+                )
+                if live >= max_live:
+                    return "limit", {}
+            max_row = c.execute(
+                "SELECT COALESCE(MAX(rev), 0) AS r FROM account_providers WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            new_rev = (int(max_row["r"]) if max_row else 0) + 1
+            ts = now()
+            c.execute(
+                """INSERT INTO account_providers(account_id, provider_id, rev, deleted, updated_at, device, mac, payload_enc)
+                   VALUES (?,?,?,?,?,?,?,?)
+                   ON CONFLICT(account_id, provider_id) DO UPDATE SET
+                     rev=excluded.rev, deleted=excluded.deleted, updated_at=excluded.updated_at,
+                     device=excluded.device, mac=excluded.mac, payload_enc=excluded.payload_enc""",
+                (
+                    account_id,
+                    provider_id,
+                    new_rev,
+                    1 if deleted else 0,
+                    ts,
+                    device,
+                    "" if deleted else mac,
+                    "" if deleted else payload_enc,
+                ),
+            )
+            return "ok", {
+                "id": provider_id,
+                "rev": new_rev,
+                "deleted": deleted,
+                "updated_at": ts,
+                "device": device,
+            }
+
+    def wipe_account_providers(self, account_id: str) -> int:
+        with self.tx() as c:
+            cur = c.execute("DELETE FROM account_providers WHERE account_id=?", (account_id,))
+            return int(cur.rowcount)
 
     # -- video tasks (the provider's async API, relayed) --------------------------
 

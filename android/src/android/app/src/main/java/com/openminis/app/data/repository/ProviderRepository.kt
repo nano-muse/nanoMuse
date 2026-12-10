@@ -697,6 +697,7 @@ class ProviderRepository(private val context: Context) {
         // Stale from the start so the next background sweep (or an explicit
         // triggerBackgroundRefreshIfStale call) will fetch it.
         invalidateModelCache(instance.id)
+        io.github.nanomuse.sync.ProviderSync.changed(instance.id) // nanoMuse: sync own-key API providers across devices
     }
 
     /**
@@ -810,6 +811,7 @@ class ProviderRepository(private val context: Context) {
             ) {
                 invalidateModelCache(instance.id)
             }
+            io.github.nanomuse.sync.ProviderSync.changed(instance.id) // nanoMuse: sync own-key API providers across devices
         }
     }
 
@@ -818,6 +820,7 @@ class ProviderRepository(private val context: Context) {
         invalidateModelCache(instanceId)
         codexCatalogues.remove(instanceId) // nanoMuse: discard the removed provider's menu provenance
         val config = workingCopy()
+        val removedInstance = config.instances.firstOrNull { it.id == instanceId } // nanoMuse: capture before removal for sync tombstone
         val removedEntryIds = config.modelEntries
             .filter { it.providerInstanceId == instanceId }
             .map { it.id }
@@ -846,6 +849,7 @@ class ProviderRepository(private val context: Context) {
             runBlocking { providerDao.deleteThinkingRulesForInstance(instanceId) }
             ThinkingRuleResolver.setCustomRules(instanceId, emptyList())
         }
+        io.github.nanomuse.sync.ProviderSync.removed(instanceId, removedInstance) // nanoMuse: tombstone synced API provider
     }
 
     /**
@@ -1229,6 +1233,9 @@ class ProviderRepository(private val context: Context) {
         }
         config.modelEntries.add(entry)
         saveConfig(config)
+        if (entry.isCustom) {
+            io.github.nanomuse.sync.ProviderSync.changed(entry.providerInstanceId) // nanoMuse: sync custom model list updates
+        }
     }
 
     fun updateEntry(entry: ModelEntry): Unit = synchronized(configLock) {
@@ -2438,6 +2445,7 @@ class ProviderRepository(private val context: Context) {
     // API Key management
     fun saveApiKey(instanceId: String, key: String) {
         encryptedPrefs.edit().putString("apikey_$instanceId", key).apply()
+        io.github.nanomuse.sync.ProviderSync.changed(instanceId) // nanoMuse: sync API key changes across devices
     }
 
     fun loadApiKey(instanceId: String): String? {

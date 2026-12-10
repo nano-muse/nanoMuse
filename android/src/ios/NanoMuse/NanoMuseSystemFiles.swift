@@ -74,6 +74,8 @@ enum NanoMuseSystemFile: String, CaseIterable, Identifiable {
         default:
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? text.write(to: url, atomically: true, encoding: .utf8)
+            if self == .user { NanoMuseDocsSync.shared.changed("user") }
+            else if self == .memory { NanoMuseDocsSync.shared.changed("memory") }
         }
     }
 
@@ -90,13 +92,16 @@ enum NanoMuseSystemFile: String, CaseIterable, Identifiable {
 
 @MainActor
 enum NanoMuseSystemFiles {
-    /// USER.md in the system prompt — one paragraph, only when the file has content.
+    /// USER.md in the system prompt — always includes concise maintenance routing so empty USER.md still evolves.
     static func userPromptFragment() -> String? {
         let text = NanoMuseSystemFile.user.read().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-        return "## About the user (USER.md, maintained by you and the user)\n"
-            + "Read at the start of every conversation. Fill it in over time from what the user tells you (name, how to address them, timezone, what they are working on, preferences); edit it with your shell at /var/minis/memory/USER.md when you learn something durable, and tell the user in one line when you do. Never write secrets into it.\n"
-            + String(text.prefix(4000))
+        let header = "## About the user (USER.md, maintained by you and the user)\n"
+            + "Store durable user profile facts here (preferred name/address, timezone, role, communication style, standing preferences). "
+            + "Update via `memory_write` with `target=\"user\"` (or edit `/var/minis/memory/USER.md`) when the user shares durable profile facts or corrects how they want you to work — one fact in one place (do not duplicate in GLOBAL.md), never infer personality traits from one-off tasks, and never store secrets. Mention updates in one short line."
+        if text.isEmpty {
+            return header + "\n(Currently empty — populate once the user shares durable personal preferences or profile details.)"
+        }
+        return header + "\n" + String(text.prefix(4000))
     }
 
     /// The routines, as the agent's heartbeat: what runs, when, and how the last run went.

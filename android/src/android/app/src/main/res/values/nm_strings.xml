@@ -863,8 +863,12 @@
     <string name="nm_cloud_ev_contribute_deleted">Data controls: kept conversations deleted</string>
     <string name="nm_cloud_ev_contribute_default">Data controls: on for new accounts</string>
     <string name="nm_data_title">Data controls</string>
-    <string name="nm_data_improve">Help improve nanoMuse\'s AI models</string>
-    <string name="nm_data_why">While this is on, the text of those chats (what you wrote, what the model answered and the tools it chose to call) also joins the training set for the community\'s own open model: without your memory or SOUL (the system prompt), what tools returned, pictures, or who you are. Off, nothing more joins it; the record itself stays until you delete it. Turns on a key of your own are in the record, never in the training set.</string>
+    <string name="nm_data_improve">Help improve nanoMuse</string>
+    <string name="nm_data_why">When on, your activity may be used to help improve nanoMuse\'s product experience and service quality. You can turn this off or delete saved records at any time.</string>
+    <string name="nm_data_off_title">Turn off “Help improve nanoMuse”?</string>
+    <string name="nm_data_off_confirm">Turning this off switches your account from unlimited allowance to the standard limited free allowance. You can turn it back on at any time. Turn it off anyway?</string>
+    <string name="nm_data_off_action">Turn off</string>
+    <string name="nm_data_keep_on">Keep on</string>
     <string name="nm_data_record_why">nanoMuse Cloud keeps every turn of your chats with its models in full as your account\'s record: what went to the model, what it answered, the tools and what they returned, the pictures as files. From the 1.0.7 app on, turns answered on your own key join it too. It is your data: only your devices and whoever runs the relay can read it.</string>
     <string name="nm_data_record_held">The record holds %1$d turns of this account (%2$d run on your own keys), with %3$d pictures.</string>
     <string name="nm_data_record_empty">The record holds nothing of this account yet.</string>
@@ -874,11 +878,12 @@
     <string name="nm_data_default_off">New accounts start with it off.</string>
     <string name="nm_data_kept">%1$d turns kept so far.</string>
     <string name="nm_data_on_toast">On. Turn it off here at any time.</string>
-    <string name="nm_data_off_toast">Off. Nothing more joins the training set.</string>
-    <string name="nm_data_delete">Delete the record and the kept conversations</string>
-    <string name="nm_data_delete_sub">Removes the record of this account\'s chats and every training turn kept from it, whether the switch is on or off now. Turning the switch off keeps what was kept until you delete it here.</string>
-    <string name="nm_data_delete_confirm">The record of your chats and the kept training turns are removed from the server. This cannot be undone.</string>
+    <string name="nm_data_off_toast">Off.</string>
+    <string name="nm_data_delete">Delete saved records</string>
+    <string name="nm_data_delete_sub">Removes saved records for this account from the server.</string>
+    <string name="nm_data_delete_confirm">Your saved records will be removed from the server. This cannot be undone.</string>
     <string name="nm_data_deleted">Deleted: %1$d turns of the record, %2$d files, %3$d training turns.</string>
+    <string name="nm_data_deleted_simple">Saved records deleted.</string>
     <string name="nm_data_sign_in">Sign in to nanoMuse Cloud to use it.</string>
     <string name="nm_data_privacy">Privacy policy</string>
     <string name="nm_data_status_on">On</string>
@@ -1065,7 +1070,9 @@
 
     <!-- Conversation sync between the account's devices (contract C7) -->
     <string name="nm_sync_title">Sync conversations between my devices</string>
-    <string name="nm_sync_caption">The text of your chats is kept on nanoMuse Cloud so every device shows the same conversations. Files and images stay on the device they were made on.</string>
+    <string name="nm_sync_caption">Your chat history is synced through nanoMuse Cloud so every device shows the same conversations.</string>
+    <string name="nm_sync_media_title">Sync images and media</string>
+    <string name="nm_sync_media_sub">On by default. Syncs photos, screenshots, and audio/video media in your chats across devices. Turn off to sync text and file names only.</string>
     <string name="nm_sync_sign_in">Sign in to sync</string>
     <string name="nm_sync_on_toast">On. This phone\'s conversations are being sent.</string>
     <string name="nm_sync_off_toast">Off. What was kept has been deleted.</string>
@@ -1209,9 +1216,12 @@
     <string name="nm_backup_run_started">Backup started from the shell.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">The model is busy, %1$d s so far</string>
+    <string name="nm_wait_busy">Waiting for the model, %1$d s so far</string>
     <string name="nm_wait_queued">%1$d ahead of you, %2$d s so far</string>
     <string name="nm_wait_next">You are next, %1$d s so far</string>
+    <string name="nm_wait_retrying">Model busy, retrying automatically (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model busy, retrying in %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_wait_relay_retrying">Model busy, retrying automatically (%1$d s)…</string>
     <!-- The lightest feedback (relay 0.31): two thumbs under a reply, one question after a Stop; codes travel, never the words -->
     <string name="nm_fb_up">Good reply</string>
     <string name="nm_fb_down">Not a good reply</string>
@@ -1460,8 +1470,45 @@
     <string name="nm_safety_unattended">Unattended</string>
     <string name="nm_safety_cautious_detail">Confirm sensitive steps and software installs.</string>
     <string name="nm_safety_balanced_detail">Use the usual approval rules and saved permissions.</string>
-    <string name="nm_safety_unattended_detail">Run local actions without confirmation, including the first time. System permissions and protected actions still require separate approval.</string>
+    <string name="nm_safety_unattended_detail">Run local actions without routine confirmation, including the first time. Essential hand-overs such as browser sign-in and missing details still ask you. System permissions and protected actions still require separate approval.</string>
     <string name="nm_safety_unattended_upgrade">Your previous Unattended setting is still in effect. Select Unattended to run new local actions without confirmation.</string>
     <string name="nm_risk_decline_reason">Reason for declining (optional)</string>
     <string name="nm_risk_previous_decline">Previous reason: %1$s</string>
+    <string name="nm_hands_capsule_expand">Expand</string>
+    <string name="nm_hands_capsule_collapse">Hide</string>
+    <string name="nm_hands_overlay_section">Background window</string>
+    <string name="nm_hands_overlay_footer">Choose how a background screen run appears over other apps. You can always check progress or stop the run from chat.</string>
+    <string name="nm_hands_overlay_compact_title">Compact pill</string>
+    <string name="nm_hands_overlay_compact_sub">Starts collapsed as a small pill with Expand and Stop</string>
+    <string name="nm_hands_overlay_preview_title">Live preview</string>
+    <string name="nm_hands_overlay_preview_sub">Starts expanded with the read-only background screen</string>
+    <string name="nm_hands_overlay_chat_only_title">Chat only</string>
+    <string name="nm_hands_overlay_chat_only_sub">No floating window while working; pops up only for approval or handover</string>
+    <string name="nm_hands_overlay_scale_title">Floating preview size</string>
+    <string name="nm_tts_final_only_title">Read final reply only</string>
+    <string name="nm_tts_final_only_sub">Skip tool announcements and in-between notes when Read replies is on</string>
+    <string name="nm_voice_input_button_title">Built-in voice input button</string>
+    <string name="nm_voice_input_button_sub">Off by default; use your keyboard dictation for faster voice-to-text, or turn on to show the built-in voice panel button</string>
+    <string name="nm_table_fullscreen_title">Table</string>
+    <string name="nm_table_fullscreen_open">View table full screen</string>
+    <string name="nm_table_landscape">Switch to landscape</string>
+    <string name="nm_table_portrait">Switch to portrait</string>
+    <string name="nm_table_close">Close</string>
+    <string name="nm_table_copy">Copy</string>
+    <string name="nm_composer_expand">Expand editor</string>
+    <string name="nm_composer_collapse">Collapse editor</string>
+    <string name="nm_composer_send">Send</string>
+    <string name="nm_composer_enqueue">Add to queue</string>
+    <string name="nm_psync_title">Sync API providers between my devices</string>
+    <string name="nm_psync_caption">Your API provider endpoints, models and keys are encrypted at rest with AES-256-GCM on nanoMuse Cloud so every signed-in device shares them. Local loopback addresses and OAuth sign-ins stay on this device.</string>
+    <string name="nm_psync_sign_in">Sign in to sync.</string>
+    <string name="nm_psync_kept">%1$d synced so far.</string>
+    <string name="nm_psync_on_toast">On. Your API providers are being synced.</string>
+    <string name="nm_psync_off_toast">Off. Synced API providers have been deleted from nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">Turning this off immediately deletes all synced API providers from nanoMuse Cloud. Providers configured on each device stay.</string>
+    <string name="nm_psync_turn_off">Turn off</string>
+    <string name="nm_psync_delete">Delete synced API providers</string>
+    <string name="nm_psync_delete_sub">Removes encrypted API provider copies from nanoMuse Cloud. Each device keeps what it already has; sync stays on.</string>
+    <string name="nm_psync_delete_confirm">The synced API providers and encrypted keys are removed from nanoMuse Cloud. Providers configured on your devices stay as they are.</string>
+    <string name="nm_psync_deleted">Synced API providers deleted.</string>
 </resources>

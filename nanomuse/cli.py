@@ -32,6 +32,7 @@ from nanomuse.config import (
     read_toml,
     unknown_keys,
 )
+from nanomuse.gemini_cli import gemini_app
 
 app = typer.Typer(
     name="nanomuse",
@@ -78,6 +79,7 @@ app.add_typer(config_app, name="config")
 app.add_typer(phone_app, name="phone")
 app.add_typer(channels_app, name="channels")
 app.add_typer(chatgpt_app, name="chatgpt")
+app.add_typer(gemini_app, name="gemini")
 
 console = Console()
 

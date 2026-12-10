@@ -18,7 +18,7 @@ export function DeviceChatStartDialog({
     h('div', { className: 'nm-device-chat-picker-card' },
       h('h2', { id: 'nm-device-chat-title' }, t('deviceChatDestination')),
       h(Button, { disabled: busy, onClick: onLocal }, t('deviceChatHere')),
-      ...devices.filter((device) => device.kind !== 'web').map((device) =>
+      ...devices.filter((device) => device.kind !== 'web' && device.online).map((device) =>
         h(Button, {
           key: device.id,
           disabled: busy,

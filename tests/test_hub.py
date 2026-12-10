@@ -1534,15 +1534,20 @@ def test_device_chat_abandonment_stops_target_and_clears_working_state(
     assert not relay.drain("call")
 
 
-def test_device_chat_relays_its_approval_card_back(hub_server) -> None:
+@pytest.mark.parametrize("unattended", [False, True])
+def test_device_chat_relays_its_approval_card_back(hub_server, unattended) -> None:
     client, service, _llm, relay = hub_server
     sign_in(client)
     wait_for(lambda: client.get("/api/hub").json()["state"] == "connected")
+    if unattended:
+        client.put("/api/settings", json={"sentinel_mode": "unattended"}).raise_for_status()
     approved: list[dict[str, Any]] = []
+    approved_task: list[str] = []
 
     def phone(frame: dict[str, Any]) -> list[dict[str, Any]]:
         cid, action = frame["id"], frame.get("action")
         if action == "task":
+            approved_task.append(cid)
             return [
                 {
                     "type": "event",
@@ -1566,16 +1571,22 @@ def test_device_chat_relays_its_approval_card_back(hub_server) -> None:
                     "type": "result",
                     "id": approved_task[0],
                     "ok": True,
-                    "body": {"text": "Deleted."},
+                    "body": {"text": "Deleted." if frame["args"]["allow"] else "Stopped."},
                 },
             ]
         return _phone_default(frame)
 
-    approved_task: list[str] = []
     relay.phone_handler = phone
     r = client.post("/api/hub/ask", json={"device": "Pixel", "text": "delete the draft"})
     thread = r.json()["thread"]
-    approved_task.append(relay.next_frame("call")["id"])
+    if unattended:
+        wait_for(lambda: approved)
+        assert approved == [{"approval_id": "ap-phone-1", "allow": False}]
+        wait_for(lambda: not service.threads[thread["id"]].busy)
+        events = client.get(f"/api/threads/{thread['id']}/events").json()["events"]
+        assert not any(e["type"] == "approval" for e in events)
+        assert [e["text"] for e in events if e["type"] == "assistant"] == ["Stopped."]
+        return
     card = wait_for(
         lambda: [
             e

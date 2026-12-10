@@ -37,6 +37,8 @@ class PolicyResult:
     # the ASK came from private data read earlier in this conversation: a mode that skips
     # questions must not wave it through, any more than it waves a warning through
     tainted_ask: bool = False
+    # A configured rule is an explicit instruction to require a decision.
+    rule_ask: bool = False
 
 
 def _match_any(name: str, patterns: list[str]) -> bool:
@@ -91,6 +93,7 @@ class Policy:
         decision: Decision | None = None
         from_rule = False
         tainted_ask = False
+        rule_ask = False
 
         # 2. explicit rules
         for rule in s.rules:
@@ -100,6 +103,7 @@ class Policy:
                     return PolicyResult(Decision.DENY, [reason])
                 decision = Decision(rule.action)
                 from_rule = True
+                rule_ask = decision == Decision.ASK
                 reasons.append(reason)
                 break
 
@@ -149,7 +153,7 @@ class Policy:
             if decision == Decision.ALLOW and not from_rule:
                 decision = Decision.ASK
             reasons.extend(assessment.warnings)
-        return PolicyResult(decision, reasons, tainted_ask)
+        return PolicyResult(decision, reasons, tainted_ask, rule_ask)
 
 
 __all__ = ["Decision", "Policy", "PolicyResult", "host_allowed"]

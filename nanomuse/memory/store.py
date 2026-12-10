@@ -203,17 +203,38 @@ class MemoryStore:
         row = self._conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
         return self._row(row) if row else None
 
-    def all(self, limit: int | None = 1000) -> list[MemoryItem]:
-        """A bounded listing by default; ``None`` is the whole retrieval corpus."""
+    def all(
+        self, limit: int | None = 1000, *, include_approval_feedback: bool = False
+    ) -> list[MemoryItem]:
+        """A bounded listing. Approval notes are recalled by the gate, not the general index."""
         rows = self._conn.execute(
-            "SELECT * FROM memories ORDER BY created_at DESC LIMIT ?",
-            (-1 if limit is None else limit,),
+            "SELECT * FROM memories WHERE (? OR category <> 'approval_feedback') "
+            "ORDER BY created_at DESC LIMIT ?",
+            (include_approval_feedback, -1 if limit is None else limit),
         ).fetchall()
         return [self._row(r) for r in rows]
 
+    def approval_feedback(self, scope: str) -> MemoryItem | None:
+        row = self._conn.execute(
+            "SELECT * FROM memories WHERE category='approval_feedback' AND source=? LIMIT 1",
+            (scope,),
+        ).fetchone()
+        return self._row(row) if row else None
+
+    def remember_approval_feedback(self, scope: str, content: str) -> None:
+        existing = self.approval_feedback(scope)
+        if existing is not None:
+            self.update(existing.id, content)
+            return
+        self._insert(
+            MemoryItem("m_" + uuid.uuid4().hex[:8], content, "approval_feedback", _now(), scope)
+        )
+        self._conn.commit()
+
     def _recent(self, limit: int = 1000) -> list[MemoryItem]:
         rows = self._conn.execute(
-            "SELECT * FROM memories ORDER BY COALESCE(NULLIF(updated_at, ''), created_at) DESC, rowid DESC LIMIT ?",
+            "SELECT * FROM memories WHERE category <> 'approval_feedback' "
+            "ORDER BY COALESCE(NULLIF(updated_at, ''), created_at) DESC, rowid DESC LIMIT ?",
             (limit,),
         ).fetchall()
         return [self._row(r) for r in rows]

@@ -115,6 +115,7 @@ class Browser(BaseTool):
         "Control a real web browser to complete tasks on websites (search, read, fill forms, click). "
         "Actions: `navigate` (url), `extract` (read current page + numbered interactive elements), "
         "`click` (index), `type` (index, text, submit=true to press Enter), `press` (key, e.g. 'Enter'), "
+        "`hand_over` (reason: open the live browser for the user to sign in, scan a QR code, enter an SMS/email code, solve a CAPTCHA, or confirm payment, then resume automatically when they press Done), "
         "`scroll` (direction up|down), `back`, `wait` (seconds, for a page that is still drawing itself), "
         "`screenshot`, `fetch` (url: GET a URL with the browser's "
         "cookies and return the raw body, a signed-in request without driving the page; method/body "

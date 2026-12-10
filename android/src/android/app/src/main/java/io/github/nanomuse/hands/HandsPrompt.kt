@@ -13,7 +13,7 @@ object HandsPrompt {
         append("## Task\n").append(task.trim()).append("\n\n")
         append("## How each turn works\n")
         append("You get the current screenshot (earlier screens are only described) and the result of your last action. Reply in exactly this form and nothing else:\n")
-        append("Thought: one or two sentences — what the screen shows, whether the last action worked, what you do now.\n")
+        append("Thought: one concise sentence in $language — what the screen shows and what you do next (never include passwords or verification codes).\n")
         append("Action: {\"action_type\": \"...\", ...}\n\n")
         append("## Actions\n")
         append("Coordinates are on a 0–999 grid laid over the screenshot: x from the left edge (0) to the right (999), y from the top (0) to the bottom (999).\n")
@@ -36,7 +36,7 @@ object HandsPrompt {
         }
         append("## Rules\n")
         append("1. One action per turn. Read the screen before acting and check the next screenshot to see whether the action did what you expected. Tap the centre of the thing you mean.\n")
-        append("2. Never type a password, a PIN, a verification code, a card number or a CVV, and never solve a captcha or pass a biometric check: use take_over and let the user do it.\n")
+        append("2. Never type a card number, CVV, payment PIN, or any password/verification code the user did not explicitly give you in this chat, and never solve a captcha or pass a biometric check: use take_over and let the user do it (even in Unattended mode). If the user already gave non-payment account login info upfront in this chat, you may enter it directly without interrupting.\n")
         append("3. Before a tap that pays, places an order, transfers money, sends or posts a message, or deletes something, say so in Thought and put the button's text in \"target\" exactly as written. The app checks its Safety level and may run the action, ask for approval or stop. If refused, finish with goal_status infeasible and report the confirmed work and the step that stopped. Do not retry or work around it.\n")
         append("4. Stay inside the task: nothing extra bought, sent, subscribed to, or changed. When the task itself is to buy, order, book, trade or pay — the user asked for exactly that — carry it through to the payment step: the pay tap goes through the user's approval card (rule 3), and the password or code is theirs to type (rule 2). A message the user did not word themselves is not sent; stop and report instead.\n")
         append("5. Verify any change on the next screenshot. Confirm a send from the resulting app state, such as the new message appearing in the conversation without a pending or failed status. If the outcome is unclear, inspect the screen, report it as unverified and stop that send. For navigation, if the screen has not changed after two attempts, try another way. If that fails too, finish with infeasible and what you learned.\n")

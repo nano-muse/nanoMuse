@@ -32,12 +32,17 @@ class RelayRefusalTest {
             Triple(429, "rate_limited", "") to RelayRefusal.Kind.BUSY,
             Triple(429, "too_many_in_flight", "") to RelayRefusal.Kind.BUSY,
             Triple(429, "provider_busy", ""","retry_after":2.5""") to RelayRefusal.Kind.BUSY,
+            Triple(429, "upstream_busy", ""","retry_after":2.5""") to RelayRefusal.Kind.BUSY,
+            Triple(429, "overloaded", "") to RelayRefusal.Kind.BUSY,
+            Triple(529, "overloaded_error", "") to RelayRefusal.Kind.BUSY,
             Triple(429, "locked", "") to RelayRefusal.Kind.BUSY,
             Triple(404, "model_not_offered", "") to RelayRefusal.Kind.MODEL,
             Triple(503, "service_paused", "") to RelayRefusal.Kind.SERVICE_PAUSED,
             Triple(503, "sync_paused", "") to RelayRefusal.Kind.SYNC_PAUSED,
             Triple(503, "hub_paused", "") to RelayRefusal.Kind.HUB_PAUSED,
             Triple(502, "upstream", "") to RelayRefusal.Kind.RELAY_DOWN,
+            Triple(500, "server_error", "") to RelayRefusal.Kind.RELAY_DOWN,
+            Triple(503, "service_unavailable", "") to RelayRefusal.Kind.RELAY_DOWN,
         )
         for ((key, kind) in expected) {
             val (status, code, extra) = key

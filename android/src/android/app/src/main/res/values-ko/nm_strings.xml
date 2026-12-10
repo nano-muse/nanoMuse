@@ -1226,7 +1226,7 @@
     <string name="nm_backup_run_started">셸에서 백업을 시작했습니다.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">모델이 혼잡합니다. %1$d초 경과</string>
+    <string name="nm_wait_busy">모델 응답을 기다리는 중입니다. %1$d초 경과</string>
     <string name="nm_wait_queued">앞에 %1$d건, %2$d초 경과</string>
     <string name="nm_wait_next">다음은 내 차례입니다. %1$d초 경과</string>
     <string name="nm_fb_up">좋은 답변</string>
@@ -1476,8 +1476,56 @@
     <string name="nm_safety_unattended">무인 실행</string>
     <string name="nm_safety_cautious_detail">민감한 작업이나 소프트웨어 설치 전에 확인합니다.</string>
     <string name="nm_safety_balanced_detail">기존 승인 규칙과 저장된 권한을 사용합니다.</string>
-    <string name="nm_safety_unattended_detail">이 기기에서 처음 실행하는 작업도 확인 없이 진행합니다. 시스템 권한과 보호된 작업은 별도로 승인해야 합니다.</string>
+    <string name="nm_safety_unattended_detail">이 기기에서 처음 실행하는 일반 작업도 확인 없이 진행합니다. 브라우저 로그인 넘겨주기나 필수 정보 확인처럼 직접 처리해야 하는 단계는 계속 알려 드립니다. 시스템 권한과 보호된 작업은 별도로 승인해야 합니다.</string>
     <string name="nm_safety_unattended_upgrade">이전 무인 실행 설정이 적용 중입니다. 새 작업도 확인 없이 실행하려면 「무인 실행」을 선택하세요.</string>
     <string name="nm_risk_decline_reason">거부 사유(선택)</string>
     <string name="nm_risk_previous_decline">이전 사유: %1$s</string>
+    <string name="nm_hands_capsule_expand">펼치기</string>
+    <string name="nm_hands_capsule_collapse">접기</string>
+    <string name="nm_hands_overlay_section">백그라운드 창</string>
+    <string name="nm_hands_overlay_footer">백그라운드 화면 작업이 다른 앱 위에 표시되는 방식을 선택합니다. 어떤 모드에서도 채팅에서 진행 상황을 보거나 중지할 수 있습니다.</string>
+    <string name="nm_hands_overlay_compact_title">미니 캡슐</string>
+    <string name="nm_hands_overlay_compact_sub">펼치기와 중지 버튼이 있는 작은 캡슐로 시작합니다</string>
+    <string name="nm_hands_overlay_preview_title">실시간 미리보기</string>
+    <string name="nm_hands_overlay_preview_sub">읽기 전용 백그라운드 화면 창을 펼친 상태로 시작합니다</string>
+    <string name="nm_hands_overlay_chat_only_title">채팅에서만 표시</string>
+    <string name="nm_hands_overlay_chat_only_sub">작업 중에는 플로팅 창을 숨기고 승인이나 인계 시에만 표시합니다</string>
+    <string name="nm_tts_final_only_title">최종 답변만 읽기</string>
+    <string name="nm_tts_final_only_sub">답변 읽기가 켜져 있을 때 도구 안내와 중간 설명을 건너뜁니다</string>
+    <string name="nm_table_fullscreen_title">표</string>
+    <string name="nm_table_fullscreen_open">표 전체 화면 보기</string>
+    <string name="nm_table_landscape">가로 모드로 전환</string>
+    <string name="nm_table_portrait">세로 모드로 전환</string>
+    <string name="nm_table_close">닫기</string>
+    <string name="nm_table_copy">복사</string>
+    <string name="nm_composer_expand">편집기 펼치기</string>
+    <string name="nm_composer_collapse">편집기 접기</string>
+    <string name="nm_composer_send">보내기</string>
+    <string name="nm_composer_enqueue">대기열에 추가</string>
+    <string name="nm_voice_input_button_title">내장 음성 입력 버튼</string>
+    <string name="nm_voice_input_button_sub">기본적으로 꺼져 있습니다. 키보드 음성 입력을 사용하거나 켜서 입력창에서 내장 음성 패널을 여세요</string>
+    <string name="nm_psync_title">내 기기 간 API 공급자 동기화</string>
+    <string name="nm_psync_caption">API 엔드포인트, 모델 목록 및 키는 AES-256-GCM으로 암호화되어 nanoMuse Cloud에 저장되며 로그인한 모든 기기에서 공유됩니다. 로컬 루프백 주소와 OAuth 로그인은 이 기기에만 남습니다.</string>
+    <string name="nm_psync_sign_in">동기화하려면 로그인하세요.</string>
+    <string name="nm_psync_kept">현재 %1$d개가 동기화되어 있습니다.</string>
+    <string name="nm_psync_on_toast">켜짐. API 공급자를 동기화하는 중입니다.</string>
+    <string name="nm_psync_off_toast">꺼짐. 동기화된 API 공급자가 nanoMuse Cloud에서 삭제되었습니다.</string>
+    <string name="nm_psync_off_confirm">끄면 nanoMuse Cloud에 저장된 모든 동기화 API 공급자가 즉시 삭제됩니다. 각 기기의 로컬 설정은 유지됩니다.</string>
+    <string name="nm_psync_turn_off">끄기</string>
+    <string name="nm_psync_delete">동기화된 API 공급자 삭제</string>
+    <string name="nm_psync_delete_sub">nanoMuse Cloud에서 암호화된 사본을 삭제합니다. 각 기기의 설정은 유지되며 동기화는 켜진 상태로 남습니다.</string>
+    <string name="nm_psync_delete_confirm">동기화된 API 공급자와 암호화된 키가 nanoMuse Cloud에서 삭제됩니다. 각 기기의 설정은 그대로 유지됩니다.</string>
+    <string name="nm_psync_deleted">동기화된 API 공급자를 삭제했습니다.</string>
+
+    <string name="nm_data_deleted_simple">저장된 기록을 삭제했습니다.</string>
+    <string name="nm_data_keep_on">계속 켜 두기</string>
+    <string name="nm_data_off_action">끄기</string>
+    <string name="nm_data_off_confirm">이 설정을 끄면 계정이 무제한 무료 한도에서 표준 제한 무료 한도로 전환됩니다. 언제든지 다시 켤 수 있습니다. 그래도 끄시겠습니까?</string>
+    <string name="nm_data_off_title">“nanoMuse 개선에 도움 주기”를 끌까요?</string>
+    <string name="nm_hands_overlay_scale_title">플로팅 미리보기 크기</string>
+    <string name="nm_sync_media_sub">기본으로 켜져 있습니다. 대화의 사진, 스크린샷 및 오디오·비디오 미디어를 기기 간에 동기화합니다. 끄면 텍스트와 파일 이름만 동기화됩니다.</string>
+    <string name="nm_sync_media_title">이미지 및 미디어 동기화</string>
+    <string name="nm_wait_relay_retrying">모델이 혼잡해 자동으로 다시 시도 중입니다 (%1$d초)…</string>
+    <string name="nm_wait_retrying">모델이 혼잡해 자동으로 다시 시도 중입니다 (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">모델이 혼잡해 %3$d초 후 자동 재시도합니다 (%1$d/%2$d)…</string>
 </resources>

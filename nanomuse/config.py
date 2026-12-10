@@ -45,6 +45,7 @@ _ENV_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 #: ChatGPT sign-in (``nanomuse chatgpt login``), which needs no key and no URL
 PROTOCOLS: tuple[str, ...] = ("openai", "openai_responses")
 CHATGPT_PROVIDER = "chatgpt"
+GEMINI_OAUTH_PROVIDER = "gemini_oauth"
 
 
 def check_provider(value: str) -> str:
@@ -53,11 +54,13 @@ def check_provider(value: str) -> str:
     v = str(value or "").strip()
     if not v:
         return "openai"
-    if v in PROTOCOLS or v == CHATGPT_PROVIDER:
+    if v in PROTOCOLS or v in (CHATGPT_PROVIDER, GEMINI_OAUTH_PROVIDER):
         return v
     entry = catalogue.load().get(v)
     if entry is None:
-        choices = ", ".join((*PROTOCOLS, CHATGPT_PROVIDER, *catalogue.load().ids()))
+        choices = ", ".join(
+            (*PROTOCOLS, CHATGPT_PROVIDER, GEMINI_OAUTH_PROVIDER, *catalogue.load().ids())
+        )
         raise ValueError(f"unknown provider {v!r}; one of: {choices}")
     if catalogue.protocol_provider(entry.protocol) is None:
         raise ValueError(
@@ -69,9 +72,9 @@ def check_provider(value: str) -> str:
 
 def resolve_provider(provider: str, base_url: str | None) -> tuple[str, str | None]:
     """What a ``provider`` setting means on the wire: the protocol (``openai`` /
-    ``openai_responses`` / ``chatgpt``) and the base URL — the catalogue's when the slot
+    ``openai_responses`` / ``chatgpt`` / ``gemini_oauth``) and the base URL — the catalogue's when the slot
     names an entry and leaves ``base_url`` empty."""
-    if provider in PROTOCOLS or provider == CHATGPT_PROVIDER:
+    if provider in PROTOCOLS or provider in (CHATGPT_PROVIDER, GEMINI_OAUTH_PROVIDER):
         return provider, base_url
     from nanomuse.llm import catalogue
 
@@ -146,7 +149,7 @@ class LLMSettings(BaseModel):
         if "base_url" not in self.model_fields_set:
             self.base_url = None
         if "model" not in self.model_fields_set:
-            if self.provider == CHATGPT_PROVIDER:
+            if self.provider in (CHATGPT_PROVIDER, GEMINI_OAUTH_PROVIDER):
                 self.model = ""
             else:
                 from nanomuse.llm import catalogue
@@ -299,11 +302,17 @@ class ReviewSettings(MediaSettings):
         return self
 
 
+# Keep the original value readable without expanding an existing user's grants.
+UNATTENDED_MODES = ("unattended", "unattended_local")
+SENTINEL_MODES = ("ask", "strict", "auto", *UNATTENDED_MODES)
+
+
 class SentinelSettings(BaseModel):
     # ask    : safe/moderate run freely, sensitive actions need approval (default)
     # strict : moderate *and* sensitive actions need approval
-    # auto   : approve everything except explicit deny rules (unattended runs / CI)
-    mode: Literal["ask", "strict", "auto"] = "ask"
+    # auto   : existing CLI policy, with warnings and private-data checks
+    # unattended_local : skip discretionary approvals for work requested locally
+    mode: Literal["ask", "strict", "auto", "unattended", "unattended_local"] = "ask"
     always_ask_tools: list[str] = Field(default_factory=lambda: ["send_email", "shell"])
     always_allow_tools: list[str] = Field(default_factory=list)
     deny_tools: list[str] = Field(default_factory=list)
@@ -994,6 +1003,8 @@ def save_app_settings(data_dir: Path, data: dict[str, Any]) -> None:
 
 def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
     """Layer app-managed settings over ``settings`` in place."""
+    if (mode := data.get("sentinel_mode")) in SENTINEL_MODES:
+        settings.sentinel.mode = mode
     if isinstance(review := data.get("sentinel_review"), dict):
         # Empty slot fields deliberately restore the active execution model. Validate the
         # whole slot so malformed persisted limits cannot create an unbounded observer.

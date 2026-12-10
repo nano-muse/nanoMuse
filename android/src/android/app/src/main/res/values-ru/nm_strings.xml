@@ -1238,7 +1238,7 @@
     <string name="nm_backup_run_started">Резервное копирование запущено из оболочки.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Модель занята, прошло %1$d с</string>
+    <string name="nm_wait_busy">Ожидание ответа модели, прошло %1$d с</string>
     <string name="nm_wait_queued">Перед вами %1$d, прошло %2$d с</string>
     <string name="nm_wait_next">Вы следующий, прошло %1$d с</string>
     <string name="nm_fb_up">Хороший ответ</string>
@@ -1488,8 +1488,56 @@
     <string name="nm_safety_unattended">Без участия пользователя</string>
     <string name="nm_safety_cautious_detail">Подтверждать чувствительные действия и установку программ.</string>
     <string name="nm_safety_balanced_detail">Применять обычные правила и сохранённые разрешения.</string>
-    <string name="nm_safety_unattended_detail">Локальные действия выполняются без подтверждения, даже в первый раз. Для системных разрешений и защищённых действий нужно отдельное согласие.</string>
+    <string name="nm_safety_unattended_detail">Локальные действия выполняются без обычного подтверждения, даже в первый раз. Обязательные шаги вроде входа в браузере или уточнения недостающих данных по-прежнему запрашиваются у вас. Для системных разрешений и защищённых действий нужно отдельное согласие.</string>
     <string name="nm_safety_unattended_upgrade">Старый режим по-прежнему действует. Выберите «Без участия пользователя», чтобы выполнять новые локальные действия без подтверждения.</string>
     <string name="nm_risk_decline_reason">Причина отказа (необязательно)</string>
     <string name="nm_risk_previous_decline">Предыдущая причина: %1$s</string>
+    <string name="nm_hands_capsule_expand">Развернуть</string>
+    <string name="nm_hands_capsule_collapse">Свернуть</string>
+    <string name="nm_hands_overlay_section">Фоновое окно</string>
+    <string name="nm_hands_overlay_footer">Выберите, как фоновая задача отображается поверх других приложений. Прогресс и остановка всегда доступны в чате.</string>
+    <string name="nm_hands_overlay_compact_title">Компактная капсула</string>
+    <string name="nm_hands_overlay_compact_sub">Свёрнута в небольшую капсулу с кнопками Развернуть и Стоп</string>
+    <string name="nm_hands_overlay_preview_title">Живой предпросмотр</string>
+    <string name="nm_hands_overlay_preview_sub">Сразу открывает окно просмотра фонового экрана</string>
+    <string name="nm_hands_overlay_chat_only_title">Только в чате</string>
+    <string name="nm_hands_overlay_chat_only_sub">Без плавающего окна во время работы; появляется только для подтверждения или передачи управления</string>
+    <string name="nm_tts_final_only_title">Читать только итоговый ответ</string>
+    <string name="nm_tts_final_only_sub">Пропускать озвучку инструментов и промежуточных шагов</string>
+    <string name="nm_table_fullscreen_title">Таблица</string>
+    <string name="nm_table_fullscreen_open">Открыть таблицу на весь экран</string>
+    <string name="nm_table_landscape">Переключить в альбомный режим</string>
+    <string name="nm_table_portrait">Переключить в портретный режим</string>
+    <string name="nm_table_close">Закрыть</string>
+    <string name="nm_table_copy">Копировать</string>
+    <string name="nm_composer_expand">Развернуть редактор</string>
+    <string name="nm_composer_collapse">Свернуть редактор</string>
+    <string name="nm_composer_send">Отправить</string>
+    <string name="nm_composer_enqueue">Добавить в очередь</string>
+    <string name="nm_voice_input_button_title">Встроенная кнопка голосового ввода</string>
+    <string name="nm_voice_input_button_sub">По умолчанию выключена: используйте диктовку клавиатуры для ввода голосом или включите, чтобы открыть встроенную голосовую панель</string>
+    <string name="nm_psync_title">Синхронизировать API-провайдеров между устройствами</string>
+    <string name="nm_psync_caption">Адреса API, списки моделей и ключи хранятся в nanoMuse Cloud в зашифрованном виде (AES-256-GCM), чтобы ими могли пользоваться все ваши устройства. Локальные адреса loopback и входы через OAuth остаются на этом устройстве.</string>
+    <string name="nm_psync_sign_in">Войдите, чтобы включить синхронизацию.</string>
+    <string name="nm_psync_kept">Сейчас синхронизировано: %1$d.</string>
+    <string name="nm_psync_on_toast">Включено. Ваши API-провайдеры синхронизируются.</string>
+    <string name="nm_psync_off_toast">Выключено. Синхронизированные API-провайдеры удалены из nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">При выключении все синхронизированные API-провайдеры немедленно удаляются из nanoMuse Cloud. Локальные настройки на устройствах сохраняются.</string>
+    <string name="nm_psync_turn_off">Выключить</string>
+    <string name="nm_psync_delete">Удалить синхронизированных API-провайдеров</string>
+    <string name="nm_psync_delete_sub">Удаляет зашифрованные копии из nanoMuse Cloud. Локальные настройки на устройствах сохраняются; синхронизация остаётся включённой.</string>
+    <string name="nm_psync_delete_confirm">Синхронизированные API-провайдеры и зашифрованные ключи будут удалены из nanoMuse Cloud. Настройки на ваших устройствах останутся без изменений.</string>
+    <string name="nm_psync_deleted">Синхронизированные API-провайдеры удалены.</string>
+
+    <string name="nm_data_deleted_simple">Сохранённые записи удалены.</string>
+    <string name="nm_data_keep_on">Оставить включённым</string>
+    <string name="nm_data_off_action">Выключить</string>
+    <string name="nm_data_off_confirm">При выключении аккаунт перейдёт с безлимитной бесплатной квоты на стандартную ограниченную. Включить обратно можно в любой момент. Всё равно выключить?</string>
+    <string name="nm_data_off_title">Выключить «Помогать улучшать nanoMuse»?</string>
+    <string name="nm_hands_overlay_scale_title">Размер плавающего предпросмотра</string>
+    <string name="nm_sync_media_sub">Включено по умолчанию. Синхронизирует фото, скриншоты, аудио и видео из чатов между устройствами. Если выключить, синхронизируются только текст и имена файлов.</string>
+    <string name="nm_sync_media_title">Синхронизировать изображения и медиа</string>
+    <string name="nm_wait_relay_retrying">Модель занята, автоматический повтор (%1$d с)…</string>
+    <string name="nm_wait_retrying">Модель занята, автоматический повтор (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Модель занята, повтор через %3$d с (%1$d/%2$d)…</string>
 </resources>

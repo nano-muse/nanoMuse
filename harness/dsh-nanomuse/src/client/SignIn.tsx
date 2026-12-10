@@ -5,7 +5,7 @@
  * this only holds the form.
  */
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
-import { createElement as h, useState, type FormEvent, type ReactNode } from 'react'
+import { createElement as h, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useCloudConfig } from './AccountPage.tsx'
 import { call, column, errorStyle, muted, row, type CloudStatus, type Translate, failureText } from './api.ts'
 
@@ -30,7 +30,14 @@ export function SignIn({ t, onSignedIn, footer, wide = false }: SignInProps): Re
   const config = useCloudConfig()
   const [busy, setBusy] = useState(false)
   const [resent, setResent] = useState(false)
+  const [cooldown, setCooldown] = useState(0)
   const [error, setError] = useState<string | undefined>()
+
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const timer = window.setTimeout(() => setCooldown((s) => Math.max(0, s - 1)), 1000)
+    return () => window.clearTimeout(timer)
+  }, [cooldown])
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true)
@@ -49,12 +56,15 @@ export function SignIn({ t, onSignedIn, footer, wide = false }: SignInProps): Re
     void run(async () => {
       await call('code', { identifier: identifier.trim() })
       setCode('')
+      setCooldown(60)
       setStep('code')
     })
   }
   const resend = () => {
+    if (cooldown > 0) return
     void run(async () => {
       await call('code', { identifier: identifier.trim() })
+      setCooldown(60)
       setResent(true)
       window.setTimeout(() => setResent(false), 4000)
     })
@@ -84,14 +94,15 @@ export function SignIn({ t, onSignedIn, footer, wide = false }: SignInProps): Re
   }
 
   const primary = { variant: 'primary' as const, size: 'md' as const, type: 'submit' as const, style: wide ? { width: '100%' } : undefined }
-  const back = () => { setStep('identifier'); setError(undefined); setCode(''); setPassword('') }
+  const back = () => { setStep('identifier'); setError(undefined); setCode(''); setPassword(''); setCooldown(0) }
 
   if (step === 'code') {
     return h('form', { style: column, onSubmit: signIn },
       h('div', { style: muted },
         t('codeSentTo', { identifier: identifier.trim() }), ' ',
-        h('button', { type: 'button', className: 'nm-ob-link nm-inline', disabled: busy, onClick: resend }, resent ? t('obResent') : t('obResend'))),
-      h(Input, { value: code, onChange: (e: FormEvent<HTMLInputElement>) => setCode(e.currentTarget.value.replace(/\D/g, '').slice(0, 6)), placeholder: t('code'), inputMode: 'numeric', autoComplete: 'one-time-code', maxLength: 6, autoFocus: true, 'aria-label': t('code') }),
+        h('button', { type: 'button', className: 'nm-ob-link nm-inline', disabled: busy || cooldown > 0, onClick: resend },
+          resent ? t('obResent') : cooldown > 0 ? `${t('obResend')} (${cooldown}s)` : t('obResend'))),
+      h(Input, { value: code, onChange: (e: FormEvent<HTMLInputElement>) => setCode(e.currentTarget.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6)), placeholder: t('code'), inputMode: 'numeric', autoComplete: 'one-time-code', maxLength: 6, autoFocus: true, 'aria-label': t('code') }),
       inviteOpen
         ? h('div', { style: column },
             h(Input, { value: invite, onChange: (e: FormEvent<HTMLInputElement>) => setInvite(e.currentTarget.value.replace(/[^0-9a-zA-Z-]/g, '').slice(0, 16)), placeholder: t('obInviteCode'), autoComplete: 'off', autoCapitalize: 'characters', 'aria-label': t('obInviteCode') }),

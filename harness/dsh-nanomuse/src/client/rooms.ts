@@ -126,7 +126,7 @@ export interface ActivityRecord {
   turns: number
 }
 
-export type DocName = 'identity' | 'soul' | 'memory'
+export type DocName = 'identity' | 'soul' | 'user' | 'memory'
 export interface DocText {
   text: string
   updatedAt: number
@@ -199,7 +199,7 @@ export interface Rooms {
   goals: Goal[]
   library: LibraryItem[]
   memory: MemoryItem[]
-  docs: { identity: string; soul: string; identityAt: number; soulAt: number }
+  docs: { identity: string; soul: string; user: string; identityAt: number; soulAt: number; userAt: number }
   activity: ActivityRecord[]
   introducedAt: number
   busy: { feed: boolean; ideas: boolean }
@@ -225,7 +225,7 @@ const INITIAL: Rooms = {
   goals: [],
   library: [],
   memory: [],
-  docs: { identity: '', soul: '', identityAt: 0, soulAt: 0 },
+  docs: { identity: '', soul: '', user: '', identityAt: 0, soulAt: 0, userAt: 0 },
   activity: [],
   introducedAt: 0,
   busy: { feed: false, ideas: false },

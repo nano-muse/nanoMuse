@@ -2,17 +2,19 @@
 
 nanoMuse 桌面版将智能体放进一个独立窗口，基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）构建。DeepSeek Harness 是负责组织模型、工具和任务执行的框架。nanoMuse 通过插件加入账号、形象、手（Hands，查看和操作本机屏幕的能力），以及 Reach（访问账号下其他设备的能力），见 [harness.md](harness.md)。逐屏布局说明见 [desktop-muse.md](desktop-muse.md)。
 
-桌面版支持 Windows 10+、macOS 12+ 和 Linux x64。各平台都提供安装包，内含 harness、nanoMuse 插件包和手的运行时，无需先安装其他组件。运行时是实际执行屏幕操作等任务的本地程序。
+桌面版支持 Windows 10+、macOS 12+ 和 Linux（x64 与 arm64）。各平台都提供安装包，内含 harness、nanoMuse 插件包和手的运行时，无需先安装其他组件。运行时是实际执行屏幕操作等任务的本地程序。
 
 设备授权卡片会跟随所选的浅色或深色外观。每条用户消息的时间和「复制」按钮位于文字与附件下方，靠右排列。将鼠标移到消息上，或用键盘聚焦消息控件，即可显示「复制」。
 
 服务公告显示在对话输入框上方，点击可查看全文，也可关闭提示。**设置 → 公告**保留当前有效的公告，包括已经关闭提示的公告。关闭记录按中继服务和账号保存，公告修订后可以再次提示。应用启动及处于前台时检查公告，最多每 15 分钟一次；手动点击「刷新」可立即检查。检查失败不影响对话。公告只显示纯文本，HTTPS 链接仅在点击后打开。
 
+**设置 → 权限 → 安全等级**可以选择谨慎、均衡或免打扰。你在这里发起的任务可以首次打开应用，并在目标窗口可确认时直接进行普通屏幕操作。运行环境、系统和远程设备的权限规则仍然生效。使用 Linux 和 Windows 的标准屏幕操作后端时，可以打开应用和查看屏幕，无法确认目标窗口时会停止输入。如果你在旧版开过「免打扰」，请在安全等级中启用首次操作。在本机对话中，遇到屏幕或浏览器账号登录接管、缺少必要任务信息等必须由你配合的步骤仍会提示你；如果你已在对话中提前提供了非支付类账号登录信息，智能体可直接继续而不再打扰。在聊天审批卡上拒绝时可以填写原因。
+
 | | |
 | --- | --- |
 | Windows | `nanoMuse-Desktop-<version>-win-x64.exe`，使用 NSIS 安装程序。由于没有证书，SmartScreen 会要求选择「仍要运行」 |
 | macOS | `nanoMuse-Desktop-<version>-mac-arm64.dmg` / `-mac-x64.dmg`，另有 `.zip`。未经正式签名和公证的版本使用 ad-hoc 临时签名，需要在系统设置 → 隐私与安全性中选择一次「仍要打开」 |
-| Linux | 优先使用 `nanoMuse-Desktop-<version>-linux-x64.deb`，也有 `.AppImage` / `.tar.gz`，见 [Linux 注意事项](#linux-notes) |
+| Linux | 优先使用 `nanoMuse-Desktop-<version>-linux-x64.deb` 或 `-linux-arm64.deb`，x64 另有 `.AppImage` / `.tar.gz`，见 [Linux 注意事项](#linux-notes) |
 
 每次发布都会提供这些安装包，由 `.github/workflows/desktop-app.yml` 构建，并附带 `SHA256SUMS-desktop.txt` 校验清单。Windows 还提供 electron-updater 读取的更新信息：`latest.yml` 记录安装包名称和 SHA-512 校验值，另有安装包的 `.exe.blockmap`。CI（自动构建和检查流程）会在发布前直接用 electron-updater 检查：必须在 `latest.yml` 中找到候选版本，能从测试更新源下载并验证安装包，文件内容与校验值不符时必须拒绝，检查代码为 `harness/desktop/scripts/update-feed-check.mjs`。
 
@@ -148,7 +150,7 @@ Electron 外壳将 dsh Host 作为子进程启动，再把 harness 的网页应�
 
 **使用到 80% 时提醒**。账号模型每完成一轮，Host 会刷新账号数据，最多每分钟一次。中继报告额度池使用到 80% 时，输入框上方会显示可关闭的提示，包括余量、邀请奖励和「看看办法」。每种额度池规模只提示一次，与手机聊天和网页输入框上方的提示一致。
 
-**等待首个输出的提示，1.0.8**。使用账号模型时，在首个 token（模型输出的文本单位）到达前，Host 将会话及开始时间记入 `live.waiting`。`watchRelayStream` 会在第一个数据块、结束或连接中断时移除记录。输入区的 `WaitLine` 前十秒不显示提示，之后显示类似「模型接口比较忙，已等待 15 秒」和「取消」，取消与顶部停止按钮相同。手机也在输入指示点下显示，并可从中继 0.31 状态数据块读取「前面还有 3 个」，见 [cloud.md](cloud.md#protocol)。harness 解析器不转发这类状态块，因此桌面只显示等待时长。
+**等待首个输出的提示，1.0.8**。使用账号模型时，在首个 token（模型输出的文本单位）到达前，Host 将会话及开始时间记入 `live.waiting`。`watchRelayStream` 会在第一个数据块、结束或连接中断时移除记录。输入区的 `WaitLine` 前十秒不显示提示，之后显示类似「正在等待模型回复，已等待 15 秒」和「取消」，取消与顶部停止按钮相同。手机也在输入指示点下显示，并可从中继 0.31 状态数据块读取「前面还有 3 个」，见 [cloud.md](cloud.md#protocol)。harness 解析器不转发这类状态块，因此桌面只显示等待时长。
 
 ### 检查打包后的运行时 {#checking-a-packaged-runtime}
 
@@ -320,7 +322,7 @@ macOS runner 通过 `harness/desktop/mac/computer-use/build.sh` 构建 *nanoMuse
 
 ## Linux 注意事项 {#linux-notes}
 
-- **Debian、Ubuntu 及衍生版优先使用 `.deb`**。它安装 `/opt/nanoMuse/nanomuse-desktop`、图标和桌面入口，系统启动器可以识别。安装命令为 `sudo apt install ./nanoMuse-Desktop-<version>-linux-x64.deb`。
+- **Debian、Ubuntu 及衍生版优先使用 `.deb`**。它安装 `/opt/nanoMuse/nanomuse-desktop`、图标和桌面入口，系统启动器可以识别。x64 安装命令为 `sudo apt install ./nanoMuse-Desktop-<version>-linux-x64.deb`，ARM64（如树莓派、Ubuntu/Debian ARM64）为 `sudo apt install ./nanoMuse-Desktop-<version>-linux-arm64.deb`。由于 `@computer-use/nut-js` 仅提供 Linux x64 预编译二进制，ARM64 Linux 下的屏幕操作会自动回退到内置 Python 运行时的 X11 `pyautogui`/`xdotool` 与 `mss` 驱动。
 - **AppImage 依赖 FUSE**，它会在启动时挂载自己。缺少 `libfuse2`，或容器、企业系统禁止 `fusermount` 时，日志可能显示 `fusermount: mount failed: Operation not permitted` 或 `Cannot mount AppImage, please check your FUSE setup`。把 AppImage 放在这个版本专用的文件夹中，进入该目录运行一次 `./nanoMuse-Desktop-<version>-linux-x64.AppImage --appimage-extract`。以后从同一目录运行 `./squashfs-root/AppRun`，在退出应用前保留整个目录。使用临时解包模式时，第二次启动可能会移除第一个窗口仍在使用的文件。也可以下载 **`.tar.gz`**，解压后运行其中的 `./nanomuse-desktop`。
 - **点击图标没有反应**。应用只运行一个实例，第二次点击启动器会要求已有实例显示窗口。0.1.36 及以前，关闭窗口后留在托盘的实例可能不响应，0.1.37 起已能重新开窗。若旧实例仍在运行，从托盘「退出」，或运行 `pkill -f /opt/nanoMuse/nanomuse-desktop`，再点击。只有设置 → 通用 → 应用行为的菜单栏开关开启时，关闭窗口才会留在托盘；关闭该开关后，关窗口即退出。两种情况下均可在窗口按 **Ctrl+Q**，或帮助 → 退出；Alt 显示菜单栏。
 - **Ubuntu 20.04 看不到托盘图标**。GNOME 3.36 的 appindicator v33 不接受 Electron 44 包含对象路径的总线注册名，因此退回 GNOME Shell 不显示的 XEmbed 托盘。应用仍在运行，只是图标不可见。Ubuntu 22.04+ 可以显示。20.04 可用 Ctrl+Q，或关闭菜单栏选项，让关窗口就退出。

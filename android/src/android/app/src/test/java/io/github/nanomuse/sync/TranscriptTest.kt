@@ -49,7 +49,7 @@ class TranscriptTest {
         val out = items("s")
         assertEquals(id, out[0].messageId)
         assertEquals("what is this?", out[0].text)
-        assertEquals(listOf(Attachment("photo.png", "image/png", 0)), out[0].attachments)
+        assertEquals(listOf(Attachment("photo.png", "image/png", 0, localPath = "a/photo.png")), out[0].attachments)
         assertTrue(out[1].attachments.isEmpty())
     }
 
@@ -69,5 +69,39 @@ class TranscriptTest {
         assertEquals("hello\n\n[Attachment a.pdf]", arr.getJSONObject(0).getString("value"))
         val plain = org.json.JSONArray(Transcript.partsJson("hello", emptyList()))
         assertEquals("hello", plain.getJSONObject(0).getString("value"))
+    }
+
+    @Test fun `assistant minis and file markdown images are extracted for media sync`() {
+        chats.addSession("s")
+        chats.user("s", "take a look")
+        chats.assistant("s", "All done\n\n![Done](minis://attachments/result.png)")
+        val out = items("s")
+        assertEquals(1, out[1].attachments.size)
+        assertEquals("result.png", out[1].attachments[0].name)
+        assertEquals("minis://attachments/result.png", out[1].attachments[0].localPath)
+        assertEquals("image/png", out[1].attachments[0].mime)
+    }
+
+    @Test fun `pulled assistant rewrites device-local markdown image in-place without duplicating or leaving broken links`() {
+        val synced = SyncedMedia("m1", "s/result.png", "/local/media/s/result.png", "result.png", "image/png")
+        val withBlob = org.json.JSONArray(
+            Transcript.partsJson(
+                role = "assistant",
+                text = "Done!\n\n![Result](minis://attachments/result.png)",
+                attachments = listOf(Attachment("result.png", "image/png", 128, savedMedia = synced)),
+                fallbackNote = { "[Attachment $it]" },
+            )
+        )
+        assertEquals("Done!\n\n![Result](file:///local/media/s/result.png)", withBlob.getJSONObject(0).getString("value"))
+
+        val withoutBlob = org.json.JSONArray(
+            Transcript.partsJson(
+                role = "assistant",
+                text = "Done!\n\n![Result](minis://attachments/result.png)",
+                attachments = listOf(Attachment("result.png", "image/png", 128, savedMedia = null)),
+                fallbackNote = { "[Attachment $it]" },
+            )
+        )
+        assertEquals("Done!\n\n[Attachment result.png]", withoutBlob.getJSONObject(0).getString("value"))
     }
 }

@@ -313,7 +313,11 @@ function Identity({ t, name, onEditName }: { t: Translate; name: string; onEditN
   const live = useLive()
   const memoryAt = rooms.memory.reduce((max, m) => Math.max(max, m.at), 0)
   const stamp = (at: number) => (at ? new Date(at).toLocaleDateString(rooms.lang || undefined, { year: '2-digit', month: '2-digit', day: '2-digit' }) : t('pfDocUntouched'))
-  const openDoc = (doc: 'identity' | 'soul' | 'memory') => { win.openDoc({ kind: 'own', doc }); win.touchRecent(`own:${doc}`, doc === 'identity' ? 'IDENTITY.md' : doc === 'soul' ? 'SOUL.md' : 'MEMORY.md') }
+  const openDoc = (doc: 'identity' | 'soul' | 'user' | 'memory') => {
+    const label = doc === 'identity' ? 'IDENTITY.md' : doc === 'soul' ? 'SOUL.md' : doc === 'user' ? 'USER.md' : 'MEMORY.md'
+    win.openDoc({ kind: 'own', doc })
+    win.touchRecent(`own:${doc}`, label)
+  }
   return h('div', { className: 'nm-pf-stack' },
     h('div', { className: 'nm-pf-card' },
       h('div', { className: 'nm-pf-card-name' }, name),
@@ -325,6 +329,10 @@ function Identity({ t, name, onEditName }: { t: Translate; name: string; onEditN
       h('div', { className: 'nm-pf-doc-title' }, 'SOUL'),
       h('div', { className: 'nm-pf-doc-sub' }, t('pfDocOpen')),
       h('div', { className: 'nm-pf-doc-foot' }, h('span', null, stamp(rooms.docs.soulAt)), h('span', { 'aria-hidden': true }, '♥'))),
+    h('button', { type: 'button', className: 'nm-pf-doc nm-pf-doc-user', onClick: () => openDoc('user') },
+      h('div', { className: 'nm-pf-doc-title' }, 'USER'),
+      h('div', { className: 'nm-pf-doc-sub' }, t('pfUserDocSub')),
+      h('div', { className: 'nm-pf-doc-foot' }, h('span', null, stamp(rooms.docs.userAt)), h('span', { 'aria-hidden': true }, '♥'))),
     h('button', { type: 'button', className: 'nm-pf-doc nm-pf-doc-memory', onClick: () => openDoc('memory') },
       h('div', { className: 'nm-pf-doc-title' }, t('pfMemory')),
       h('div', { className: 'nm-pf-doc-sub' }, rooms.memory.length ? t('pfMemoryCount', { n: rooms.memory.length }) : t('pfDocOpen')),

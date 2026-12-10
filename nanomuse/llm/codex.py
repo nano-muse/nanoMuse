@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx
 from loguru import logger
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt
 
 from nanomuse import __version__
 from nanomuse.config import DEFAULT_DATA_DIR, LLMSettings
@@ -37,6 +38,8 @@ from nanomuse.llm.chatgpt import (
     classify_transport,
     http_client,
 )
+from nanomuse.llm.openai_chat import PartialStreamError
+from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.vision import content_parts, has_images, without_images
 from nanomuse.schema import Function, LLMResponse, Message, ToolCall
 
@@ -234,6 +237,7 @@ class ToolCallBuffer:
     call_id: str
     name: str
     arguments: str = ""
+    streamed_arguments: str = ""
     announced: bool = False
 
 
@@ -248,6 +252,8 @@ class StreamState:
     content: list[str] = field(default_factory=list)
     reasoning: list[str] = field(default_factory=list)
     calls: dict[str, ToolCallBuffer] = field(default_factory=dict)
+    calls_by_item_id: dict[str, str] = field(default_factory=dict)
+    calls_by_output_index: dict[int, str] = field(default_factory=dict)
     finish_reason: str | None = None
     usage: dict[str, int] = field(default_factory=dict)
     error: dict[str, Any] | None = None
@@ -261,6 +267,65 @@ class StreamState:
             "model": self.model,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
         }
+
+    def _register_call(
+        self, buf: ToolCallBuffer, item: dict[str, Any], event: dict[str, Any]
+    ) -> None:
+        self.calls[buf.call_id] = buf
+        if item_id := str(item.get("id") or ""):
+            self.calls_by_item_id[item_id] = buf.call_id
+        output_index = event.get("output_index")
+        if isinstance(output_index, int) and not isinstance(output_index, bool):
+            self.calls_by_output_index[output_index] = buf.call_id
+
+    def _resolve_call(
+        self, event: dict[str, Any], item: dict[str, Any] | None = None
+    ) -> ToolCallBuffer | None:
+        for key in (
+            str(event.get("call_id") or ""),
+            str(item.get("call_id") or "") if item else "",
+        ):
+            if key and (buf := self.calls.get(key)) is not None:
+                return buf
+        for item_id in (
+            str(event.get("item_id") or ""),
+            str(item.get("id") or "") if item else "",
+        ):
+            if not item_id:
+                continue
+            if (mapped := self.calls_by_item_id.get(item_id)) and (
+                buf := self.calls.get(mapped)
+            ) is not None:
+                return buf
+            if (buf := self.calls.get(item_id)) is not None:
+                return buf
+        output_index = event.get("output_index")
+        if isinstance(output_index, int) and not isinstance(output_index, bool):
+            if (mapped := self.calls_by_output_index.get(output_index)) and (
+                buf := self.calls.get(mapped)
+            ) is not None:
+                return buf
+        return None
+
+    def _flush_missing_arguments(
+        self, known: ToolCallBuffer, final_args: str
+    ) -> list[dict[str, Any]]:
+        known.arguments = final_args
+        if not final_args or known.streamed_arguments == final_args:
+            return []
+        if final_args.startswith(known.streamed_arguments):
+            missing = final_args[len(known.streamed_arguments) :]
+            known.streamed_arguments = final_args
+            return [
+                self._chunk(
+                    {
+                        "tool_calls": [
+                            {"index": known.index, "function": {"arguments": missing}},
+                        ]
+                    }
+                )
+            ]
+        return []
 
     def feed(self, event: dict[str, Any]) -> list[dict[str, Any]]:
         """One SSE event → zero or more Chat Completions chunks."""
@@ -279,16 +344,20 @@ class StreamState:
             return [self._chunk({"reasoning_content": text})]
         if kind == "response.output_item.added":
             item = _obj(event.get("item"))
-            if item.get("type") == "function_call" and item.get("call_id"):
-                call_id = str(item["call_id"])
+            if item.get("type") == "function_call":
+                call_id = str(item.get("call_id") or item.get("id") or "")
+                if not call_id:
+                    return []
+                initial_args = str(item.get("arguments") or "")
                 buf: ToolCallBuffer = ToolCallBuffer(
                     index=len(self.calls),
                     call_id=call_id,
                     name=str(item.get("name") or ""),
-                    arguments=str(item.get("arguments") or ""),
+                    arguments=initial_args,
+                    streamed_arguments=initial_args,
                     announced=True,
                 )
-                self.calls[call_id] = buf
+                self._register_call(buf, item, event)
                 return [
                     self._chunk(
                         {
@@ -305,12 +374,12 @@ class StreamState:
                 ]
             return []
         if kind == "response.function_call_arguments.delta":
-            call_id = str(event.get("call_id") or "")
-            known = self.calls.get(call_id)
+            known = self._resolve_call(event)
             delta = str(event.get("delta") or "")
             if known is None or not delta:
                 return []
             known.arguments += delta
+            known.streamed_arguments += delta
             return [
                 self._chunk(
                     {
@@ -321,26 +390,29 @@ class StreamState:
                 )
             ]
         if kind == "response.function_call_arguments.done":
-            call_id = str(event.get("call_id") or "")
-            known = self.calls.get(call_id)
+            known = self._resolve_call(event)
             if known is not None and event.get("arguments") is not None:
-                known.arguments = str(event["arguments"])
+                return self._flush_missing_arguments(known, str(event["arguments"]))
             return []
         if kind == "response.output_item.done":
             item = _obj(event.get("item"))
-            if item.get("type") == "function_call" and item.get("call_id"):
-                call_id = str(item["call_id"])
-                known = self.calls.get(call_id)
+            if item.get("type") == "function_call":
+                known = self._resolve_call(event, item)
                 if known is None:
+                    call_id = str(item.get("call_id") or item.get("id") or "")
+                    if not call_id:
+                        return []
                     # never announced (no `added` event): one chunk with the whole call
+                    whole_args = str(item.get("arguments") or "")
                     whole = ToolCallBuffer(
                         index=len(self.calls),
                         call_id=call_id,
                         name=str(item.get("name") or ""),
-                        arguments=str(item.get("arguments") or ""),
+                        arguments=whole_args,
+                        streamed_arguments=whole_args,
                         announced=True,
                     )
-                    self.calls[call_id] = whole
+                    self._register_call(whole, item, event)
                     return [
                         self._chunk(
                             {
@@ -359,7 +431,7 @@ class StreamState:
                         )
                     ]
                 if item.get("arguments") is not None:
-                    known.arguments = str(item["arguments"])
+                    return self._flush_missing_arguments(known, str(item["arguments"]))
             return []
         if kind in ("response.completed", "response.incomplete"):
             response = _obj(event.get("response"))
@@ -614,23 +686,62 @@ class CodexLLM(BaseLLM):
         # a turn on the person's own sign-in: counted in its turn and, when the runtime is
         # signed in to nanoMuse Cloud, sent up to the account's record afterwards
         call = begin_call(None)
-        state = StreamState(model=self.model)
         try:
-            async for event in self.client.events(codex_body):
-                for chunk in state.feed(event):
-                    delta = chunk["choices"][0]["delta"]
-                    if on_delta and delta.get("content"):
-                        on_delta(str(delta["content"]))
-                    if on_reasoning_delta and delta.get("reasoning_content"):
-                        on_reasoning_delta(str(delta["reasoning_content"]))
-                if state.done:
+            async for attempt in AsyncRetrying(
+                retry=retry_if_exception(is_retryable_llm_error),
+                stop=stop_after_attempt(max(1, self.settings.max_retries + 1)),
+                wait=wait_with_retry_after(min_s=2.0, max_s=30.0, multiplier=2.0),
+                reraise=True,
+            ):
+                with attempt:
+                    if attempt.retry_state.attempt_number > 1:
+                        logger.warning(
+                            "ChatGPT LLM retry {}/{}",
+                            attempt.retry_state.attempt_number - 1,
+                            self.settings.max_retries,
+                        )
+                    state = StreamState(model=self.model)
+                    shown_output = False
+                    try:
+                        async for event in self.client.events(codex_body):
+                            for chunk in state.feed(event):
+                                delta = chunk["choices"][0]["delta"]
+                                if on_delta and delta.get("content"):
+                                    shown_output = True
+                                    on_delta(str(delta["content"]))
+                                if on_reasoning_delta and delta.get("reasoning_content"):
+                                    shown_output = True
+                                    on_reasoning_delta(str(delta["reasoning_content"]))
+                            if state.done:
+                                break
+                    except Exception as exc:
+                        if shown_output:
+                            raise PartialStreamError(
+                                "the model stream failed after visible text was shown; it was not retried"
+                            ) from exc
+                        raise
+                    if state.error:
+                        err_msg = str(state.error.get("message") or "request failed")
+                        err_code = str(state.error.get("code") or "upstream")
+                        err_status = (
+                            429 if "rate" in err_code.lower() or "busy" in err_code.lower() else 502
+                        )
+                        exc_obj = UpstreamError(err_status, err_msg, code=err_code)
+                        if shown_output:
+                            raise PartialStreamError(
+                                "the model stream failed after visible text was shown; it was not retried"
+                            ) from exc_obj
+                        raise exc_obj
                     break
+        except PartialStreamError as exc:
+            cause = exc.__cause__
+            if isinstance(cause, (UpstreamError, ChatGPTError)):
+                raise RuntimeError(f"ChatGPT: {cause.message}") from exc
+            raise
         except UpstreamError as exc:
             raise RuntimeError(f"ChatGPT: {exc.message}") from exc
         except ChatGPTError as exc:
             raise RuntimeError(f"ChatGPT: {exc.message}") from exc
-        if state.error:
-            raise RuntimeError(f"ChatGPT: {state.error['message']}")
         response = LLMResponse(
             content="".join(state.content).strip() or None,
             tool_calls=[

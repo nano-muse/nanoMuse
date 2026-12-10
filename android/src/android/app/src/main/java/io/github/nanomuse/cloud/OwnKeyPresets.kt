@@ -48,7 +48,9 @@ object OwnKeyPresets {
     fun signIn(context: Context, preset: String?): Boolean {
         if (!wantsSignIn(preset)) return false
         val auth = ProviderCatalogue.byId(context, id(preset))?.signIn ?: return false
-        return auth != ProviderCatalogue.AUTH_CLAUDE || ClaudeSignIn.available
+        if (auth == ProviderCatalogue.AUTH_CLAUDE) return ClaudeSignIn.available
+        if (auth == ProviderCatalogue.AUTH_GEMINI) return GeminiSignIn.isAvailable(context)
+        return true
     }
 
     /** The form's pre-fill for a `preset` value, or null when it names no vendor of the catalogue. */

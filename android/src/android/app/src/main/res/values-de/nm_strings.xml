@@ -1230,7 +1230,7 @@
     <string name="nm_backup_run_started">Backup aus der Shell gestartet.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Das Modell ist ausgelastet, bisher %1$d s</string>
+    <string name="nm_wait_busy">Warte auf das Modell, bisher %1$d s</string>
     <string name="nm_wait_queued">%1$d vor dir, bisher %2$d s</string>
     <string name="nm_wait_next">Du bist als Nächstes dran, bisher %1$d s</string>
     <string name="nm_fb_up">Gute Antwort</string>
@@ -1480,8 +1480,56 @@
     <string name="nm_safety_unattended">Unbeaufsichtigt</string>
     <string name="nm_safety_cautious_detail">Sensible Aktionen und Softwareinstallationen bestätigen.</string>
     <string name="nm_safety_balanced_detail">Die üblichen Regeln und gespeicherten Freigaben verwenden.</string>
-    <string name="nm_safety_unattended_detail">Lokale Aktionen auch beim ersten Mal ohne Rückfrage ausführen. Systemberechtigungen und geschützte Aktionen brauchen eine eigene Freigabe.</string>
+    <string name="nm_safety_unattended_detail">Lokale Aktionen auch beim ersten Mal ohne gewöhnliche Rückfrage ausführen. Notwendige Übergaben wie Browser-Anmeldungen und fehlende Angaben fragen dich weiterhin. Systemberechtigungen und geschützte Aktionen brauchen eine eigene Freigabe.</string>
     <string name="nm_safety_unattended_upgrade">Die bisherige Einstellung gilt weiter. Wähle „Unbeaufsichtigt“, um neue lokale Aktionen ohne Rückfrage auszuführen.</string>
     <string name="nm_risk_decline_reason">Ablehnungsgrund (optional)</string>
     <string name="nm_risk_previous_decline">Vorheriger Grund: %1$s</string>
+    <string name="nm_hands_capsule_expand">Aufklappen</string>
+    <string name="nm_hands_capsule_collapse">Ausblenden</string>
+    <string name="nm_hands_overlay_section">Hintergrundfenster</string>
+    <string name="nm_hands_overlay_footer">Wähle, wie ein Hintergrundlauf über anderen Apps erscheint. Fortschritt und Stopp bleiben jederzeit im Chat verfügbar.</string>
+    <string name="nm_hands_overlay_compact_title">Kompakte Kapsel</string>
+    <string name="nm_hands_overlay_compact_sub">Startet eingeklappt als kleine Kapsel mit Aufklappen und Stopp</string>
+    <string name="nm_hands_overlay_preview_title">Live-Vorschau</string>
+    <string name="nm_hands_overlay_preview_sub">Startet ausgeklappt mit dem schreibgeschützten Hintergrundbildschirm</string>
+    <string name="nm_hands_overlay_chat_only_title">Nur im Chat</string>
+    <string name="nm_hands_overlay_chat_only_sub">Kein schwebendes Fenster während der Arbeit; erscheint nur bei Freigabe oder Übernahme</string>
+    <string name="nm_tts_final_only_title">Nur endgültige Antwort vorlesen</string>
+    <string name="nm_tts_final_only_sub">Überspringt Tool-Ansagen und Zwischenhinweise beim Vorlesen</string>
+    <string name="nm_table_fullscreen_title">Tabelle</string>
+    <string name="nm_table_fullscreen_open">Tabelle im Vollbild anzeigen</string>
+    <string name="nm_table_landscape">Ins Querformat wechseln</string>
+    <string name="nm_table_portrait">Ins Hochformat wechseln</string>
+    <string name="nm_table_close">Schließen</string>
+    <string name="nm_table_copy">Kopieren</string>
+    <string name="nm_composer_expand">Editor erweitern</string>
+    <string name="nm_composer_collapse">Editor einklappen</string>
+    <string name="nm_composer_send">Senden</string>
+    <string name="nm_composer_enqueue">In die Warteschlange</string>
+    <string name="nm_voice_input_button_title">Eingebaute Spracheingabe-Taste</string>
+    <string name="nm_voice_input_button_sub">Standardmäßig aus; nutze das Tastatur-Diktat für Sprache-zu-Text oder schalte dies ein, um das eingebaute Sprachpanel zu öffnen</string>
+    <string name="nm_psync_title">API-Anbieter zwischen meinen Geräten synchronisieren</string>
+    <string name="nm_psync_caption">Deine API-Endpunkte, Modelle und Schlüssel werden mit AES-256-GCM verschlüsselt in nanoMuse Cloud gespeichert, damit alle angemeldeten Geräte sie teilen. Lokale Loopback-Adressen und OAuth-Anmeldungen bleiben auf diesem Gerät.</string>
+    <string name="nm_psync_sign_in">Zum Synchronisieren anmelden.</string>
+    <string name="nm_psync_kept">Bisher %1$d synchronisiert.</string>
+    <string name="nm_psync_on_toast">Ein. Deine API-Anbieter werden synchronisiert.</string>
+    <string name="nm_psync_off_toast">Aus. Synchronisierte API-Anbieter wurden aus nanoMuse Cloud gelöscht.</string>
+    <string name="nm_psync_off_confirm">Beim Ausschalten werden alle synchronisierten API-Anbieter sofort aus nanoMuse Cloud gelöscht. Lokale Konfigurationen bleiben erhalten.</string>
+    <string name="nm_psync_turn_off">Ausschalten</string>
+    <string name="nm_psync_delete">Synchronisierte API-Anbieter löschen</string>
+    <string name="nm_psync_delete_sub">Entfernt verschlüsselte Kopien aus nanoMuse Cloud. Lokale Anbieter bleiben erhalten; die Synchronisierung bleibt aktiv.</string>
+    <string name="nm_psync_delete_confirm">Die synchronisierten API-Anbieter und verschlüsselten Schlüssel werden aus nanoMuse Cloud entfernt. Die lokalen Einstellungen bleiben unverändert.</string>
+    <string name="nm_psync_deleted">Synchronisierte API-Anbieter gelöscht.</string>
+
+    <string name="nm_data_deleted_simple">Gespeicherte Aufzeichnungen gelöscht.</string>
+    <string name="nm_data_keep_on">Aktiviert lassen</string>
+    <string name="nm_data_off_action">Ausschalten</string>
+    <string name="nm_data_off_confirm">Wenn du dies ausschaltest, wechselt dein Konto vom unbegrenzten Kontingent zum standardmäßigen begrenzten kostenlosen Kontingent. Du kannst es jederzeit wieder einschalten. Trotzdem ausschalten?</string>
+    <string name="nm_data_off_title">„Hilf mit, nanoMuse zu verbessern“ ausschalten?</string>
+    <string name="nm_hands_overlay_scale_title">Größe der schwebenden Vorschau</string>
+    <string name="nm_sync_media_sub">Standardmäßig aktiviert. Synchronisiert Fotos, Screenshots sowie Audio- und Videodateien in deinen Chats geräteübergreifend. Wenn deaktiviert, werden nur Text und Dateinamen synchronisiert.</string>
+    <string name="nm_sync_media_title">Bilder und Medien synchronisieren</string>
+    <string name="nm_wait_relay_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d s)…</string>
+    <string name="nm_wait_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Modell ausgelastet, Neuversuch in %3$d s (%1$d/%2$d)…</string>
 </resources>

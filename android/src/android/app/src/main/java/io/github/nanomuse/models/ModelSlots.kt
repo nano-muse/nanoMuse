@@ -4,7 +4,9 @@ import android.content.Context
 import com.openminis.app.MinisApp
 import com.openminis.app.data.model.ModelEntry
 import com.openminis.app.data.model.ModelGroup
+import com.openminis.app.data.model.ProviderCredential
 import com.openminis.app.data.model.ProviderInstance
+import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.model.hasImageInput
 import com.openminis.app.data.repository.ProviderRepository
 import io.github.nanomuse.avatar.ImageGen
@@ -185,11 +187,17 @@ object ModelSlots {
         return repo.config.value.instances.filter { it.isEnabled && it.id != cloudId && repo.hasAnyCredential(it) }
     }
 
+    private fun isCodexOAuthChatModel(inst: ProviderInstance, modelId: String): Boolean =
+        inst.providerType == ProviderType.openAI &&
+            inst.credentialType == ProviderCredential.oauth &&
+            !modelId.startsWith("gpt-image-", ignoreCase = true)
+
     /** Models of [inst] that answer in text: the chat lane. For the relay, its menu's chat lane. */
     fun chatEntriesOf(context: Context, inst: ProviderInstance): List<ModelEntry> {
         val cfg = repo(context)?.config?.value ?: return emptyList()
         val all = cfg.modelEntries.filter {
-            it.providerInstanceId == inst.id && !it.isHidden && it.model.isTextOutput &&
+            it.providerInstanceId == inst.id && !it.isHidden &&
+                (it.model.isTextOutput || isCodexOAuthChatModel(inst, it.model.id)) &&
                 !ImageGen.looksLikeImageModel(it.model.id) && !VideoGen.looksLikeVideoModel(it.model.id)
         }
         if (!isCloud(context, inst)) return all
@@ -202,7 +210,10 @@ object ModelSlots {
     fun handsEntriesOf(context: Context, inst: ProviderInstance): List<ModelEntry> {
         if (!Hands.sees(context, inst)) return emptyList()
         val cfg = repo(context)?.config?.value ?: return emptyList()
-        val all = cfg.modelEntries.filter { it.providerInstanceId == inst.id && !it.isHidden && it.model.hasImageInput && it.model.isTextOutput }
+        val all = cfg.modelEntries.filter {
+            it.providerInstanceId == inst.id && !it.isHidden &&
+                it.model.hasImageInput && (it.model.isTextOutput || isCodexOAuthChatModel(inst, it.model.id))
+        }
         if (!isCloud(context, inst)) return all
         val lane = NanoMuseCloud.guiLaneIds(context)
         return if (lane.isEmpty()) all.filter { !NanoMuseCloud.isCatalogModel(context, it.model.id) }

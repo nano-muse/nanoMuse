@@ -92,7 +92,9 @@ Two kinds of request travel over the hub:
   something that needs approval, it does not decide alone: the question travels
   back as an `event {stage:"approval"}` and the asking device shows its usual
   card (RiskGate on the phone, the terminal prompt on the desktop, a card in the
-  web console). The answer goes back as `approve {approval_id, allow}`.
+  web console). The answer goes back as `approve {approval_id, allow, reason?}`.
+  A manual decline can include a reason of up to 400 characters for the target
+  agent. Clients that do not use the field can still decide the approval.
   The asking device may end a task it started with `stop {call}` (the id of
   its `task` frame) or `stop {conversation}` (the conversation it named, or
   its own per-device one when it named none): the target cancels the run

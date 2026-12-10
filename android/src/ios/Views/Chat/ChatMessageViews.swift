@@ -215,7 +215,7 @@ struct ChatMessageRow: View {
     /// All text block contents joined, for "Copy All".
     private var fullReplyText: String {
         message.blocks
-            .filter { if case .text = $0.kind { return true }; return false }
+            .filter { if case .text = $0.kind { return NanoMuseSteps.hasVisibleText($0.content) }; return false } // nanoMuse: skip whitespace-only tool separators
             .map(\.content)
             .joined(separator: "\n\n")
     }
@@ -542,9 +542,14 @@ struct ChatMessageRow: View {
 
             // Typing indicator — "request out, nothing back yet", evaluated per
             // ROUND. See `ChatMessage.shouldShowTypingIndicator`.
-            if isActiveMessage && message.shouldShowTypingIndicator {
+            if isActiveMessage && (message.shouldShowTypingIndicator || autoRetryAttempt > 0) {
                 TypingIndicator()
-                NanoMuseWaitLine(onCancel: onStop) // nanoMuse: under the dots, how long this step has waited and how many are ahead at the relay
+                NanoMuseWaitLine(
+                    onCancel: onStop,
+                    retryAttempt: autoRetryAttempt,
+                    retryMax: AIChatViewModel.retryDelays.count,
+                    retryCountdown: autoRetryCountdown
+                ) // nanoMuse: under the dots, how long this step has waited and how many are ahead at the relay
             }
 
             // Inline error + retry
@@ -721,55 +726,13 @@ struct ChatMessageRow: View {
 
     @ViewBuilder
     private func inlineError(_ error: String) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-            }
-            .contentShape(Rectangle())
-            .contextMenu {
-                Button {
-                    UIPasteboard.general.string = error
-                } label: {
-                    Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
-                }
-            }
-
-            Spacer()
-
-            if autoRetryAttempt > 0 {
-                Text("Retry in \(autoRetryCountdown)s (\(autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12))
-                    .clipShape(Capsule())
-            } else if let onRetry {
-                Button(action: onRetry) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.caption.weight(.semibold))
-                        Text("Retry")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(ChatColors.primaryText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(ChatColors.primaryText.opacity(0.15))
-                    .clipShape(Capsule())
-                }
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        // nanoMuse: tap banner or Details to view and copy the full error instead of 2-line truncation
+        NanoMuseInlineErrorBanner( // nanoMuse:
+            error: error, // nanoMuse:
+            autoRetryAttempt: autoRetryAttempt, // nanoMuse:
+            autoRetryCountdown: autoRetryCountdown, // nanoMuse:
+            onRetry: onRetry // nanoMuse:
+        ) // nanoMuse:
     }
 
     private var resumeBanner: some View {

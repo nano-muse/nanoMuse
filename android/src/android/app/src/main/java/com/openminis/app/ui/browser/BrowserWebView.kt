@@ -32,13 +32,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 fun BrowserWebView(
     webView: WebView,
     modifier: Modifier = Modifier,
+    onAttach: (() -> Unit)? = null,
+    onDetach: (() -> Unit)? = null,
 ) {
+    val activeDetach = androidx.compose.runtime.remember { arrayOf<(() -> Unit)?>(null) }
     AndroidView(
         factory = { context -> FrameLayout(context) },
         update = { container ->
             val mounted = container.getChildAt(0)
             if (mounted !== webView) {
+                val previousDetach = activeDetach[0]
                 container.removeAllViews()
+                previousDetach?.invoke()
                 // The WebView may still be parented to a previous container
                 // (sheet re-open racing the old node's disposal) — detach
                 // first or addView throws "child already has a parent".
@@ -62,12 +67,19 @@ fun BrowserWebView(
                         FrameLayout.LayoutParams.MATCH_PARENT,
                     ),
                 )
+                activeDetach[0] = onDetach
+                onAttach?.invoke()
+            } else {
+                activeDetach[0] = onDetach
             }
         },
         onRelease = { container ->
             // Free the WebView so a later mount (same or different sheet)
-            // can re-parent it without hitting the has-a-parent guard.
+            // can re-parent it without hitting the has-a-parent guard, and
+            // restore its detached agent/desktop viewport.
             container.removeAllViews()
+            activeDetach[0]?.invoke()
+            activeDetach[0] = null
         },
         modifier = modifier,
     )

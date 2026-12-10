@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -70,7 +71,9 @@ fun MuseHeader(
             .padding(top = 6.dp, bottom = 4.dp),
     ) {
         Column(
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 68.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val disc = size.disc
@@ -87,7 +90,7 @@ fun MuseHeader(
             }
             // Two lines are always reserved so the bar does not jump when a status appears.
             Box(
-                modifier = Modifier.height(PILL_AREA_HEIGHT).then(pullUp(if (disc != null) PILL_OVERLAP else 0.dp)),
+                modifier = Modifier.heightIn(min = PILL_AREA_HEIGHT).then(pullUp(if (disc != null) PILL_OVERLAP else 0.dp)),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 MuseNamePill(
@@ -111,7 +114,7 @@ fun MuseHeader(
 val PILL_OVERLAP: Dp = 10.dp
 
 /** Height reserved under the face for the pill (name + status line). */
-val PILL_AREA_HEIGHT: Dp = 44.dp
+val PILL_AREA_HEIGHT: Dp = 52.dp
 
 /**
  * Muse's name tag: a small white tag, the name in regular weight (Muse's is 14sp on a 22dp tag,
@@ -134,29 +137,27 @@ fun MuseNamePill(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = (if (onClick != null) base.clickable(onClick = onClick) else base)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
         Text(
             text = name,
             fontSize = 14.sp,
-            lineHeight = 18.sp,
+            lineHeight = 20.sp,
             fontWeight = FontWeight.Normal,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
         )
         if (statusLine != null) {
             Spacer(Modifier.height(2.dp))
             Text(
                 text = statusLine,
                 fontSize = 11.5.sp,
-                lineHeight = 14.sp,
+                lineHeight = 16.sp,
                 fontWeight = FontWeight.Normal,
                 color = statusColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
             )
         }
     }

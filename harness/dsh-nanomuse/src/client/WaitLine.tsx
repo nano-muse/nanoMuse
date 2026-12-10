@@ -1,6 +1,6 @@
 /**
  * The line above a chat's composer while its turn has no first token yet (0.31): nothing for
- * ten seconds, then "The model is busy, 15 s so far" with a Cancel that stops the turn. The
+ * ten seconds, then "Waiting for the model, 15 s so far" with a Cancel that stops the turn. The
  * host keeps the account's calls that are still waiting (`live.waiting`, by session) and drops
  * each at its first chunk; the seconds are counted here. The phones draw the same line under
  * their typing dots, and add "3 ahead of you" from the relay's status chunks, which the

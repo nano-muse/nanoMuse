@@ -19,6 +19,7 @@ import com.openminis.app.provider.safeOptString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
@@ -38,8 +39,45 @@ class GeminiProvider(
     private val apiKey: String,
     override var model: LLMModel = LLMModel.gemini25Flash,
     private val basePath: String = "https://generativelanguage.googleapis.com/v1beta",
+    // nanoMuse: OAuth Bearer + optional Cloud Code Assist routing (mirrors iOS GeminiProvider)
+    private val oauthTokenProvider: (suspend () -> String)? = null,
+    private val gcpProjectId: String? = null,
 ) : LLMProvider {
     override val name = "Google"
+    private val cloudCodeBase = "https://cloudcode-pa.googleapis.com/v1internal"
+    private val sessionId = java.util.UUID.randomUUID().toString()
+    private val useCloudCode: Boolean
+        get() = oauthTokenProvider != null && !gcpProjectId.isNullOrBlank()
+
+    private suspend fun buildAuthorizedRequest(method: String, body: JSONObject): Request {
+        val builder = Request.Builder()
+        val wireBody: JSONObject
+        val tokenProvider = oauthTokenProvider
+        if (tokenProvider != null) {
+            val token = tokenProvider()
+            builder.header("Authorization", "Bearer $token")
+            if (useCloudCode) {
+                builder.url("$cloudCodeBase:$method")
+                wireBody = JSONObject().apply {
+                    put("model", model.id)
+                    put("project", gcpProjectId)
+                    put("user_prompt_id", sessionId)
+                    put("request", body)
+                }
+            } else {
+                builder.url("$basePath/models/${model.id}:$method")
+                wireBody = body
+            }
+        } else {
+            val sep = if (method.contains("?")) "&" else "?"
+            builder.url("$basePath/models/${model.id}:${method}${sep}key=$apiKey")
+            wireBody = body
+        }
+        return builder
+            .post(wireBody.toString().toRequestBody("application/json".toMediaType()))
+            .applyUserAgentOverride(null)
+            .build()
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -61,15 +99,8 @@ class GeminiProvider(
         thinkingLevel: ThinkingLevel,
     ): LLMResponse = withContext(Dispatchers.IO) {
         val body = buildRequestBody(messages, systemPrompt, maxTokens, temperature, imageParts, tools, thinkingLevel)
-        val url = "$basePath/models/${model.id}:generateContent?key=$apiKey"
-        val request = Request.Builder()
-            .url(url)
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            // [T-android-default-ua] Brand the outbound UA so server logs
-            // can trace the request back to the Minis build. Gemini has no
-            // SDK-specific UA requirement, so the helper's default kicks in.
-            .applyUserAgentOverride(null)
-            .build()
+        // nanoMuse: support both API key and OAuth Bearer / Cloud Code Assist
+        val request = buildAuthorizedRequest("generateContent", body)
 
         // nanoMuse: cancelling a vision decision closes this call even while its body is being read.
         val responseBody = client.newCall(request).await { response ->
@@ -78,7 +109,8 @@ class GeminiProvider(
             text
         }
 
-        val json = JSONObject(responseBody)
+        val rawJson = JSONObject(responseBody)
+        val json = rawJson.optJSONObject("response") ?: rawJson
         val text = extractText(json)
         val finishReason = extractFinishReason(json)
         val usage = extractUsage(json)
@@ -108,25 +140,26 @@ class GeminiProvider(
         thinkingLevel: ThinkingLevel,
     ): Flow<LLMStreamChunk> = callbackFlow {
         val body = buildRequestBody(messages, systemPrompt, maxTokens, temperature, imageParts, tools, thinkingLevel)
-        val url = "$basePath/models/${model.id}:streamGenerateContent?alt=sse&key=$apiKey"
-        val request = Request.Builder()
-            .url(url)
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            // [T-android-default-ua] same intent as the non-streaming
-            // branch above — brand outbound requests with Minis/<version>.
-            .applyUserAgentOverride(null)
-            .build()
+        // nanoMuse: support both API key and OAuth Bearer / Cloud Code Assist
+        val request = buildAuthorizedRequest("streamGenerateContent?alt=sse", body)
 
-        val response = client.newCall(request).execute()
+        val response = try {
+            client.newCall(request).execute()
+        } catch (e: java.io.IOException) {
+            coroutineContext.ensureActive()
+            throw LLMError.NetworkError(e)
+        }
         if (!response.isSuccessful) {
             val errorBody = response.body?.string() ?: ""
+            val retryAfterHeader = response.header("Retry-After")
             response.close()
-            throw mapHttpError(response.code, errorBody)
+            throw mapHttpError(response.code, errorBody, retryAfterHeader)
         }
 
         val reader = BufferedReader(InputStreamReader(response.body!!.byteStream()))
         try {
             var started = false
+            var receivedAnyOutput = false
             var lastFinishReason: String? = null
             var line: String?
             while (reader.readLine().also { line = it } != null) {
@@ -134,7 +167,13 @@ class GeminiProvider(
                 if (!l.startsWith("data: ")) continue
                 val payload = l.removePrefix("data: ")
 
-                val json = try { JSONObject(payload) } catch (_: Exception) { continue }
+                val rawJson = try { JSONObject(payload) } catch (_: Exception) { continue }
+                val inlineError = rawJson.optJSONObject("error")
+                if (inlineError != null) {
+                    val code = inlineError.optInt("code", 0)
+                    throw mapHttpError(code, rawJson.toString())
+                }
+                val json = rawJson.optJSONObject("response") ?: rawJson
 
                 if (!started) {
                     send(LLMStreamChunk.Started)
@@ -144,15 +183,18 @@ class GeminiProvider(
                 // Separate thought parts from text parts
                 val (text, thinking) = extractTextAndThinking(json)
                 if (thinking.isNotEmpty()) {
+                    receivedAnyOutput = true
                     send(LLMStreamChunk.ThinkingDelta(thinking))
                 }
                 if (text.isNotEmpty()) {
+                    receivedAnyOutput = true
                     send(LLMStreamChunk.Text(text))
                 }
 
                 // Extract function calls from streaming response
                 val functionCalls = extractFunctionCalls(json)
                 for ((fcName, fcArgs, fcSig) in functionCalls) {
+                    receivedAnyOutput = true
                     val toolId = "gemini_${System.nanoTime()}"
                     send(LLMStreamChunk.ToolUseStart(toolId, fcName))
                     // [T-android-gemini3-thoughtsig / #179] Carry the part's
@@ -168,6 +210,9 @@ class GeminiProvider(
                 extractFinishReason(json)?.let { reason ->
                     lastFinishReason = reason
                 }
+            }
+            if (!started || (!receivedAnyOutput && lastFinishReason == null)) {
+                throw LLMError.TransientError("Empty stream from Gemini")
             }
             send(LLMStreamChunk.Finished(lastFinishReason ?: "end_turn"))
         } catch (e: Exception) {
@@ -507,14 +552,21 @@ class GeminiProvider(
         )
     }
 
-    private fun mapHttpError(statusCode: Int, body: String): LLMError {
+    private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError {
         if (statusCode == 401 || statusCode == 403) return LLMError.InvalidApiKey()
-        if (statusCode == 429) return LLMError.RateLimited()
+        val errorObj = io.github.nanomuse.cloud.RelayRefusal.errorObject(body)
+        val retryAfterS = io.github.nanomuse.cloud.RelayRefusal.parseRetryAfterSeconds(errorObj, retryAfterHeader)
         // nanoMuse: keep the service's diagnostic visible in chat, including details beyond the preview.
         val diagnostic = if (body.length <= 32_768) body else body.take(32_768) + "…"
         val message = "Gemini API error $statusCode: $diagnostic"
+        val isPermanentQuota = io.github.nanomuse.cloud.RelayRefusal.isPermanentQuotaText(body)
+        if (statusCode == 429) {
+            return LLMError.RateLimited(retryAfterS = retryAfterS, isPermanentQuota = isPermanentQuota)
+        }
         val transientCodes = setOf(500, 502, 503, 504, 529)
-        if (statusCode in transientCodes) return LLMError.TransientError(message)
+        if (statusCode in transientCodes || (!isPermanentQuota && io.github.nanomuse.cloud.RelayRefusal.isTransientErrorText(body))) {
+            return LLMError.TransientError(message, retryAfterS = retryAfterS)
+        }
         return LLMError.ProviderError(message)
     }
 

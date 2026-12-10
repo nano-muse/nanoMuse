@@ -10,6 +10,10 @@ object TapWords {
         "passw|pwd|密码|口令|verif|otp|一次性|验证码|校验码|动态码|短信码|sms.?code|auth.?code|security.?code|\\bpin\\b|captcha|图形码|cvv|cvc|安全码",
         RegexOption.IGNORE_CASE,
     )
+    private val paymentSecretField = Regex(
+        "cvv|cvc|安全码|card.?num|卡号|银行卡|支付密码|交易密码|付款密码|资金密码|取款密码|cc-csc|cc-number",
+        RegexOption.IGNORE_CASE,
+    )
     private val moneyTap = Regex(
         "支付|付款|立即购买|确认购买|去支付|确认支付|结算|下单|提交订单|立即下单|买单|充值|转账|打赏|购买|订阅|开通|续费|确认付款|立即支付|\\bpay\\b|pay now|payment|checkout|place order|buy now|purchase|(?<!un)subscribe|donate|transfer|top ?up|confirm order|complete order|confirm purchase|book now|reserve",
         RegexOption.IGNORE_CASE,
@@ -81,6 +85,8 @@ object TapWords {
     } + (where?.let { " on $it" } ?: "")
 
     fun looksSecret(text: String): Boolean = secretField.containsMatchIn(text)
+
+    fun looksPaymentSecret(text: String): Boolean = paymentSecretField.containsMatchIn(text)
 
     /** App approval controls and system permission surfaces require direct user input. */
     internal fun isProtectedInputSurface(packageName: String?, hostPackage: String): Boolean =

@@ -100,6 +100,16 @@ struct NanoMuseCloudAccount: Codable, Equatable, Sendable {
     }
 }
 
+/// Snapshot returned inside a `409 doc_conflict` error for `/v1/me/docs/{name}`.
+struct NanoMuseCloudDocSnapshot: Sendable {
+    let name: String
+    let rev: Int
+    let content: String
+    let sha256: String
+    let updatedAt: Double
+    let device: String
+}
+
 /// The relay's stable error codes (`docs/cloud.md`), or `unreachable` / `http_<status>`.
 struct NanoMuseCloudError: LocalizedError, Sendable {
     let code: String
@@ -109,6 +119,8 @@ struct NanoMuseCloudError: LocalizedError, Sendable {
     var retryAfterS: Int? = nil
     /// Relay 0.22: the refusal is one of the operator's switches, not use (`paused: true` beside `allowance_exhausted`).
     var paused: Bool = false
+    /// Relay `409 doc_conflict`: the current server document snapshot.
+    var currentDoc: NanoMuseCloudDocSnapshot? = nil
 
     var errorDescription: String? { NanoMuseCloud.describe(self) }
 }
@@ -230,10 +242,28 @@ enum NanoMuseCloud {
     /// Whether a phone number cannot get a text-message code before the relay is asked: a
     /// number with a country code other than China's (+86). Bare digits are left to the relay
     /// (its `phone_region` says the same sentence); an e-mail address never qualifies.
+    /// Strip invisible Unicode format scalars (bidi markers, zero-width spaces, BOM)
+    /// and fold full-width digits/punctuation copied from mobile contacts or SMS.
+    nonisolated static func sanitizeIdentifier(_ raw: String) -> String {
+        let stripped = String(raw.unicodeScalars.filter { $0.properties.generalCategory != .format })
+        return stripped.precomposedStringWithCompatibilityMapping
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Normalize a 6-digit verification code pasted with spaces, dashes, or full-width digits.
+    nonisolated static func sanitizeCode(_ raw: String) -> String {
+        let cleaned = sanitizeIdentifier(raw)
+        let separators = CharacterSet.whitespacesAndNewlines
+            .union(CharacterSet(charactersIn: "-–—‐‑‒−"))
+        return String(cleaned.unicodeScalars.filter { !separators.contains($0) })
+    }
+
     nonisolated static func needsEmailInstead(identifier raw: String) -> Bool {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = sanitizeIdentifier(raw)
         if text.isEmpty || text.contains("@") { return false }
-        let compact = text.filter { !" -()".contains($0) }
+        let separators = CharacterSet.whitespacesAndNewlines
+            .union(CharacterSet(charactersIn: "-.()–—‐‑‒−"))
+        let compact = String(text.unicodeScalars.filter { !separators.contains($0) })
         guard compact.allSatisfy({ $0.isNumber || $0 == "+" }) else { return false }
         if compact.hasPrefix("+") { return !compact.hasPrefix("+86") }
         if compact.hasPrefix("00") { return !compact.hasPrefix("0086") }
@@ -316,7 +346,7 @@ enum NanoMuseCloud {
 
     /// Ask the relay to send a code. Throws `CloudError` with the relay's `code`.
     static func requestCode(identifier: String) async throws {
-        _ = try await call("POST", "/v1/auth/code", body: ["identifier": trimmed(identifier)], token: nil)
+        _ = try await call("POST", "/v1/auth/code", body: ["identifier": sanitizeIdentifier(identifier)], token: nil)
     }
 
     /// Exchange the code for a key and make the relay a usable provider: instance, key, models
@@ -324,12 +354,13 @@ enum NanoMuseCloud {
     /// Returns the account as the relay sees it.
     static func verify(identifier: String, code: String, invite: String = "") async throws -> Account {
         var body: [String: Any] = [
-            "identifier": trimmed(identifier),
-            "code": trimmed(code),
+            "identifier": sanitizeIdentifier(identifier),
+            "code": sanitizeCode(code),
             "device": deviceName,
         ]
         // A friend's code on a first sign-in (relay 0.12+): both get credit once this account makes its first request; older relays ignore it.
-        if !trimmed(invite).isEmpty { body["invite"] = trimmed(invite).uppercased() }
+        let cleanInvite = sanitizeIdentifier(invite)
+        if !cleanInvite.isEmpty { body["invite"] = cleanInvite.uppercased() }
         let reply = try await call("POST", "/v1/auth/verify", body: body, token: nil)
         return try await adopt(reply)
     }
@@ -338,7 +369,7 @@ enum NanoMuseCloud {
     static func login(identifier: String, password: String) async throws -> Account {
         let reply = try await call(
             "POST", "/v1/auth/login",
-            body: ["identifier": trimmed(identifier), "password": password, "device": deviceName],
+            body: ["identifier": sanitizeIdentifier(identifier), "password": password, "device": deviceName],
             token: nil
         )
         return try await adopt(reply)
@@ -421,10 +452,14 @@ enum NanoMuseCloud {
             await NanoMuseAccountData.shared.enter(account: after)
             // the profile cursors were `before`'s; `after` starts from the relay's answer
             NanoMuseProfileSync.shared.forget()
+            NanoMuseDocsSync.shared.forget()
+            NanoMuseProviderSync.shared.forget()
         }
         await MainActor.run { NanoMuseHub.shared.restart() } // the new key joins the hub
         NanoMuseSync.shared.accountChanged() // C10: another account's conversations are not this one's to show or push
         NanoMuseProfileSync.shared.pull() // C8: the account's name and face land now, not at the next cold start
+        NanoMuseDocsSync.shared.pull() // living docs (SOUL/USER/MEMORY)
+        NanoMuseProviderSync.shared.pull() // own-key API providers
         return parsed
     }
 
@@ -520,7 +555,7 @@ enum NanoMuseCloud {
             return AppLocalized("The model provider's content check declined this request. Try different words, or start a new chat if it keeps happening: the words it objects to can be earlier in the conversation.")
         case "too_many_in_flight":
             return AppLocalized("Too many requests at once. Try again shortly.")
-        case "provider_busy":
+        case "provider_busy", "upstream_busy", "overloaded", "overloaded_error":
             if let s = cloud.retryAfterS, s > 0 {
                 return String(format: AppLocalized("The model provider is busy right now. Try again in %@."), NanoMuseProviderReach.duration(s))
             }
@@ -672,6 +707,8 @@ enum NanoMuseCloud {
         NanoMuseAllowance.shared.forget() // the pinned card, the heads-up and the guidance were this account's
         // another account's devices and their connections are not ours to list
         NanoMuseProfileSync.shared.forget()
+        NanoMuseDocsSync.shared.forget()
+        NanoMuseProviderSync.shared.forget()
         NanoMuseSync.shared.accountChanged() // C10: signed out — the presence of the account that left goes too
     }
 
@@ -697,7 +734,7 @@ enum NanoMuseCloud {
         return URLSession(configuration: config)
     }()
 
-    static func call(_ method: String, _ path: String, body: [String: Any]?, token: String?) async throws -> [String: Any] {
+    static func call(_ method: String, _ path: String, body: [String: Any]?, token: String?, extraHeaders: [String: String] = [:]) async throws -> [String: Any] {
         guard let url = URL(string: baseURL + path) else {
             throw CloudError(code: "bad_base", message: "Bad relay address", status: 0)
         }
@@ -707,6 +744,9 @@ enum NanoMuseCloud {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        for (k, v) in extraHeaders {
+            request.setValue(v, forHTTPHeaderField: k)
         }
         if method != "GET" && method != "DELETE" {
             request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
@@ -729,6 +769,108 @@ enum NanoMuseCloud {
         let message = (err?["message"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)"
         let retry = (err?["retry_after"] as? NSNumber).map { $0.doubleValue }.flatMap { $0 > 0 ? Int(ceil($0)) : nil }
         let paused = (err?["paused"] as? Bool) ?? ((err?["paused"] as? NSNumber)?.boolValue ?? false)
-        throw CloudError(code: code, message: message, status: status, retryAfterS: retry, paused: paused)
+        var currentDoc: NanoMuseCloudDocSnapshot? = nil
+        if let cur = err?["current"] as? [String: Any] {
+            currentDoc = NanoMuseCloudDocSnapshot(
+                name: cur["name"] as? String ?? "",
+                rev: (cur["rev"] as? Int) ?? Int((cur["rev"] as? Double) ?? 0),
+                content: cur["content"] as? String ?? "",
+                sha256: cur["sha256"] as? String ?? "",
+                updatedAt: (cur["updated_at"] as? Double) ?? Double((cur["updated_at"] as? Int) ?? 0),
+                device: cur["device"] as? String ?? ""
+            )
+        }
+        throw CloudError(code: code, message: message, status: status, retryAfterS: retry, paused: paused, currentDoc: currentDoc)
+    }
+
+    /// Fetch synced living Markdown documents changed after `sinceRev` (`GET /v1/me/docs`).
+    static func docs(sinceRev: Int = 0, meta: Bool = false) async throws -> [String: Any] {
+        guard let key = apiKey, !key.isEmpty else {
+            throw CloudError(code: "bad_key", message: "Not signed in", status: 401)
+        }
+        let path = "/v1/me/docs?since_rev=\(max(0, sinceRev))&meta=\(meta ? "true" : "false")"
+        return try await call("GET", path, body: nil, token: key)
+    }
+
+    /// Upsert one synced living document (`PUT /v1/me/docs/{name}`).
+    static func putDoc(_ name: String, content: String, device: String, baseRev: Int?) async throws -> [String: Any] {
+        guard let key = apiKey, !key.isEmpty else {
+            throw CloudError(code: "bad_key", message: "Not signed in", status: 401)
+        }
+        var payload: [String: Any] = ["content": content, "device": device]
+        if let baseRev { payload["base_rev"] = baseRev }
+        return try await call("PUT", "/v1/me/docs/\(name)", body: payload, token: key)
+    }
+
+    /// Fetch synced own-key API providers changed after `sinceRev` (`GET /v1/me/providers`).
+    static func providers(sinceRev: Int = 0) async throws -> [String: Any] {
+        guard let key = apiKey, !key.isEmpty else {
+            throw CloudError(code: "bad_key", message: "Not signed in", status: 401)
+        }
+        return try await call("GET", "/v1/me/providers?since_rev=\(max(0, sinceRev))", body: nil, token: key)
+    }
+
+    /// Toggle account-wide own-key API provider sync (`PUT /v1/me/providers/state`).
+    static func setProvidersSyncEnabled(_ enabled: Bool, device: String) async throws -> [String: Any] {
+        guard let key = apiKey, !key.isEmpty else {
+            throw CloudError(code: "bad_key", message: "Not signed in", status: 401)
+        }
+        let dev = String(device.prefix(80))
+        return try await call(
+            "PUT",
+            "/v1/me/providers/state",
+            body: ["enabled": enabled, "device": dev],
+            token: key,
+            extraHeaders: ["X-NanoMuse-Device": dev]
+        )
+    }
+
+    /// Upsert one synced own-key API provider (`PUT /v1/me/providers/{id}`).
+    static func putProvider(_ id: String, payload: [String: Any], device: String) async throws -> [String: Any] {
+        guard let key = apiKey, !key.isEmpty else {
+            throw CloudError(code: "bad_key", message: "Not signed in", status: 401)
+        }
+        let dev = String(device.prefix(80))
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        var body = payload
+        body["device"] = dev
+        return try await call(
+            "PUT",
+            "/v1/me/providers/\(encoded)",
+            body: body,
+            token: key,
+            extraHeaders: ["X-NanoMuse-Device": dev]
+        )
+    }
+
+    /// Tombstone one synced API provider (`DELETE /v1/me/providers/{id}`).
+    static func deleteSyncedProvider(_ id: String, device: String) async throws -> [String: Any] {
+        guard let key = apiKey, !key.isEmpty else {
+            throw CloudError(code: "bad_key", message: "Not signed in", status: 401)
+        }
+        let dev = String(device.prefix(80))
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await call(
+            "DELETE",
+            "/v1/me/providers/\(encoded)",
+            body: nil,
+            token: key,
+            extraHeaders: ["X-NanoMuse-Device": dev]
+        )
+    }
+
+    /// Wipe all synced API providers from the relay (`DELETE /v1/me/providers`).
+    static func wipeSyncedProviders(device: String) async throws -> [String: Any] {
+        guard let key = apiKey, !key.isEmpty else {
+            throw CloudError(code: "bad_key", message: "Not signed in", status: 401)
+        }
+        let dev = String(device.prefix(80))
+        return try await call(
+            "DELETE",
+            "/v1/me/providers",
+            body: nil,
+            token: key,
+            extraHeaders: ["X-NanoMuse-Device": dev]
+        )
     }
 }

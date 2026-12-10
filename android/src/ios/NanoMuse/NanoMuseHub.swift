@@ -368,6 +368,12 @@ final class NanoMuseHub: ObservableObject {
         case "profile":
             // Another device of the account wrote the agent's look.
             NanoMuseProfileSync.shared.onHubFrame(frame)
+        case "docs":
+            // Another device of the account updated SOUL.md, USER.md, or GLOBAL.md.
+            NanoMuseDocsSync.shared.onHubFrame(frame)
+        case "providers":
+            // Another device of the account updated synced own-key API providers.
+            NanoMuseProviderSync.shared.onHubFrame(frame)
         case "sync":
             // C7: another device pushed conversations; pull from our cursor.
             NanoMuseSync.shared.onHubFrame(frame)
@@ -542,6 +548,7 @@ final class NanoMuseHub: ObservableObject {
         let deviceName = (sender["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? deviceId
         switch body["stage"] as? String {
         case "approval":
+            guard NanoMuseSafetyLevel.current != .unattended else { return }
             guard (body["any_device"] as? Bool) == true, let question = NanoMuseScheduledQuestion(args: body) else { return }
             if UIApplication.shared.applicationState != .active {
                 let title = String(format: AppLocalized("Allow %@ to take this step on %@?"), NanoMuseHomeView.currentAgentName(), deviceName)

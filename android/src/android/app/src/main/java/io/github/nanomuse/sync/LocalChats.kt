@@ -47,6 +47,12 @@ interface LocalChats {
      * Runs [block] as one write to the chats' database, so a pulled page — three hundred rows
      * on a fresh device (C9) — lands at once instead of three hundred times. In tests, just the block.
      */
+    /** Read a local attachment/screenshot file for blob upload (≤ 16 MiB); null if missing or unreadable. */
+    suspend fun readMedia(localPath: String): Pair<ByteArray, String>? = null
+    /** Session-aware media lookup so `minis://...` and `/var/minis/...` resolve inside the chat's sandbox. */
+    suspend fun readMedia(sessionId: String?, localPath: String): Pair<ByteArray, String>? = readMedia(localPath)
+    /** Save a downloaded media blob into local session storage for rendering. */
+    suspend fun saveMedia(sessionId: String, name: String, mime: String, bytes: ByteArray): SyncedMedia? = null
     suspend fun <T> transaction(block: suspend () -> T): T = block()
 }
 
@@ -115,8 +121,9 @@ class RoomChats(private val context: Context, private val repo: ChatRepository) 
     }
 
     override suspend fun insertMessage(sessionId: String, role: String, text: String, attachments: List<Attachment>, createdAt: Long): String {
-        val lines = attachments.map { context.getString(R.string.nm_sync_attachment_note, it.name) }
-        val partsJson = Transcript.partsJson(text, lines)
+        val partsJson = Transcript.partsJson(role, text, attachments) { name ->
+            context.getString(R.string.nm_sync_attachment_note, name)
+        }
         // in time order: rows that came later move down one place
         val after = db.query("SELECT sort_order FROM messages WHERE session_id = ? AND created_at > ? ORDER BY sort_order ASC LIMIT 1", arrayOf<Any>(sessionId, createdAt))
         val sortOrder = after.use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
@@ -148,8 +155,65 @@ class RoomChats(private val context: Context, private val repo: ChatRepository) 
         db.execSQL("DELETE FROM messages WHERE id = ?", arrayOf(id))
     }
 
+    override suspend fun readMedia(localPath: String): Pair<ByteArray, String>? =
+        readMedia(sessionId = null, localPath = localPath)
+
+    override suspend fun readMedia(sessionId: String?, localPath: String): Pair<ByteArray, String>? {
+        val file = resolveLocalMediaFile(sessionId, localPath) ?: return null
+        if (!file.exists() || !file.isFile) return null
+        val len = file.length()
+        if (len <= 0L || len > MAX_SYNC_MEDIA_BYTES) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        return bytes to Transcript.inferMime(file.name)
+    }
+
+    private fun resolveLocalMediaFile(sessionId: String?, rawPath: String): java.io.File? {
+        val trimmed = rawPath.trim().substringBefore('?').substringBefore('#')
+        if (trimmed.isEmpty()) return null
+        val store = com.openminis.app.data.storage.MediaStore(context)
+        fun lookupSandbox(linuxPath: String): java.io.File? =
+            (if (!sessionId.isNullOrBlank()) {
+                com.openminis.app.sandbox.PRootKernel.resolveSessionHostPath(sessionId, linuxPath, context)
+            } else null)?.takeIf { it.isFile }
+                ?: com.openminis.app.sandbox.PRootKernel.resolveHostPath(linuxPath)?.takeIf { it.isFile }
+
+        return when {
+            trimmed.startsWith("minis://") -> {
+                val stripped = trimmed.removePrefix("minis://")
+                val decoded = runCatching { java.net.URLDecoder.decode(stripped, "UTF-8") }.getOrDefault(stripped)
+                val candidates = listOf(decoded, stripped).distinct()
+                candidates.firstNotNullOfOrNull { cand ->
+                    val linuxPath = if (cand.startsWith("/")) cand else "/var/minis/$cand"
+                    lookupSandbox(linuxPath)
+                }
+            }
+            trimmed.startsWith("file://") -> {
+                val path = runCatching { java.net.URLDecoder.decode(trimmed.removePrefix("file://"), "UTF-8") }
+                    .getOrDefault(trimmed.removePrefix("file://"))
+                java.io.File(path).takeIf { it.isFile }
+            }
+            trimmed.startsWith("/var/minis/") -> {
+                lookupSandbox(trimmed) ?: java.io.File(trimmed).takeIf { it.isFile }
+            }
+            trimmed.startsWith("/") -> java.io.File(trimmed).takeIf { it.isFile }
+            else -> java.io.File(store.mediaBaseDir, trimmed).takeIf { it.isFile }
+        }
+    }
+
+    override suspend fun saveMedia(sessionId: String, name: String, mime: String, bytes: ByteArray): SyncedMedia? {
+        if (bytes.isEmpty() || bytes.size > MAX_SYNC_MEDIA_BYTES) return null
+        val store = com.openminis.app.data.storage.MediaStore(context)
+        val ref = runCatching { store.saveMedia(bytes, mime, sessionId, name) }.getOrNull() ?: return null
+        val hostPath = java.io.File(store.mediaBaseDir, ref.relativePath).absolutePath
+        return SyncedMedia(ref.id, ref.relativePath, hostPath, name, mime)
+    }
+
     override suspend fun <T> transaction(block: suspend () -> T): T =
         AppDatabase.getInstance(context).withTransaction { block() }
+
+    companion object {
+        private const val MAX_SYNC_MEDIA_BYTES = 16 * 1024 * 1024
+    }
 
     // the first conversation's opening ("what should I call you?") lives in the view model only;
     // it goes out as one assistant line dated just before the chat, under a fixed id

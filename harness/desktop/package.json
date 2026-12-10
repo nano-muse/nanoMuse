@@ -1,7 +1,7 @@
 {
   "name": "nanomuse-desktop",
   "private": true,
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "nanoMuse Desktop: the nanoMuse desktop built on DeepSeek Harness. The harness's web app in a window of our own, with nanoMuse's account, face, Hands and Reach as plugins and the runtime for the hands bundled.",
   "homepage": "https://nanomuse.cn/",
   "license": "GPL-3.0-or-later",
@@ -17,6 +17,7 @@
     "start": "tsc -p tsconfig.json && electron .",
     "smoke": "node scripts/smoke.mjs",
     "dist": "tsc -p tsconfig.json && electron-builder --config electron-builder.yml --publish never",
+    "dist:linux-arm64": "tsc -p tsconfig.json && node scripts/dist-linux-arm64.mjs",
     "dist:dir": "tsc -p tsconfig.json && electron-builder --config electron-builder.yml --dir",
     "check:update-feed": "node scripts/update-feed-check.mjs"
   },

@@ -373,20 +373,24 @@ def sync_release(rel: dict, root: Path) -> list[dict]:
         verify_checksums(stage, set(by_name))
         if any(name.startswith("nanoMuse-Desktop-") for name in by_name):
             version = tag.removeprefix("v")
-            required = {
-                f"nanoMuse-Desktop-{version}-{suffix}"
-                for suffix in (
-                    "win-x64.exe",
-                    "win-x64.exe.blockmap",
-                    "mac-arm64.dmg",
-                    "mac-arm64.zip",
-                    "mac-x64.dmg",
-                    "mac-x64.zip",
-                    "linux-x64.AppImage",
-                    "linux-x64.deb",
-                    "linux-x64.tar.gz",
-                )
-            } | {"latest.yml", "SHA256SUMS-desktop.txt"}
+            suffixes = [
+                "win-x64.exe",
+                "win-x64.exe.blockmap",
+                "mac-arm64.dmg",
+                "mac-arm64.zip",
+                "mac-x64.dmg",
+                "mac-x64.zip",
+                "linux-x64.AppImage",
+                "linux-x64.deb",
+                "linux-x64.tar.gz",
+            ]
+            ver_parts = tuple(int(p) for p in re.findall(r"\d+", version)[:3])
+            if ver_parts >= (1, 0, 11) or any("-linux-arm64." in name for name in by_name):
+                suffixes.append("linux-arm64.deb")
+            required = {f"nanoMuse-Desktop-{version}-{suffix}" for suffix in suffixes} | {
+                "latest.yml",
+                "SHA256SUMS-desktop.txt",
+            }
             if not required <= by_name.keys() or not windows_feed_complete(stage):
                 raise OSError("desktop assets are incomplete or inconsistent")
             metadata = (stage / "latest.yml").read_text()

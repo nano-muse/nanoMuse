@@ -79,6 +79,8 @@ final class NanoMuseAppearance: ObservableObject {
 struct NanoMuseAppearanceView: View {
     @ObservedObject private var appearance = NanoMuseAppearance.shared
     @AppStorage(NanoMuseSteps.key) private var showSteps = NanoMuseSteps.defaultValue
+    @AppStorage(NanoMuseVoicePrefs.finalOnlyKey) private var finalReplyOnly = NanoMuseVoicePrefs.defaultFinalOnly
+    @AppStorage(NanoMuseVoicePrefs.showVoiceInputKey) private var showVoiceInput = NanoMuseVoicePrefs.defaultShowVoiceInput
     @AppStorage("appearanceMode") private var appearanceMode = 0
     @AppStorage("nanomuse.shell.enabled") private var shellEnabled = true
     @AppStorage("nanomuse.header.enabled") private var museHeader = true
@@ -117,8 +119,12 @@ struct NanoMuseAppearanceView: View {
             VStack(alignment: .leading, spacing: 0) {
                 NanoMuseCard {
                     NanoMuseToggleRow(title: AppLocalized("Show the agent's steps"), isOn: $showSteps)
+                    NanoMuseRowDivider()
+                    NanoMuseToggleRow(title: AppLocalized("Read final reply only"), isOn: $finalReplyOnly)
+                    NanoMuseRowDivider()
+                    NanoMuseToggleRow(title: AppLocalized("Built-in voice input button"), isOn: $showVoiceInput)
                 }
-                NanoMuseCaption(text: AppLocalized("Every tool it used stays as a capsule in the chat. Off, a finished message keeps to the conversation; the steps of a message still running show either way. This device only."))
+                NanoMuseCaption(text: AppLocalized("Every tool it used stays as a capsule in the chat. Off, a finished message keeps to the conversation; the steps of a message still running show either way. This device only.") + " " + AppLocalized("When Read replies is on, Read final reply only skips tool announcements and in-between notes.") + " " + AppLocalized("Built-in voice input button is off by default; use your keyboard dictation for faster voice-to-text, or turn it on to show the built-in voice panel button."))
             }
 
             // The theme.

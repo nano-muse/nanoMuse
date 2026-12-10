@@ -119,7 +119,7 @@ needed on the machine:
 | --- | --- |
 | Windows | `nanoMuse-Desktop-<v>-win-x64.exe` (NSIS; no certificate, so SmartScreen asks for *Run anyway*) |
 | macOS | `nanoMuse-Desktop-<v>-mac-arm64.dmg`, `-mac-x64.dmg` (and `.zip`; ad-hoc signed unless the Apple secrets are set, then *Open Anyway* once in System Settings → Privacy & Security) |
-| Linux | `nanoMuse-Desktop-<v>-linux-x64.deb` (preferred), `.AppImage`, `.tar.gz` |
+| Linux | `nanoMuse-Desktop-<v>-linux-x64.deb` / `-linux-arm64.deb` (preferred), plus x64 `.AppImage`, `.tar.gz` |
 
 How it runs, in one paragraph: the shell starts the harness's Host as a child process —
 its own Electron binary in Node mode (`ELECTRON_RUN_AS_NODE`, `--expose-internals`, the way

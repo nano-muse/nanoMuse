@@ -80,6 +80,18 @@ Use the Feed settings to follow public sources on this iPhone. New issues, paper
 
 Current service announcements appear above the main chat. Tap a notice to read it or close its card. **Settings → Announcements** keeps current notices available after closing them. Closing a card applies to that account and relay on this iPhone; a revised notice can appear again.
 
+## Safety level
+
+**Settings → Permissions** offers Cautious, Balanced and Unattended. Tasks you
+start here can click and type in the in-app browser on first use. Protected
+browser and device actions still follow their permission rules. If you enabled
+Unattended in an earlier build, select it again to allow first-use actions.
+Essential hand-overs in a local chat (such as browser sign-in via `hand_over`)
+and questions for missing information still reach you; if you already provided
+non-payment login credentials upfront in that chat, the agent can proceed without
+interrupting. You can leave a reason when you decline a permission sheet, and
+clear saved reasons under Permissions.
+
 The app checks its configured relay on launch and when returning to the foreground, at most once every 15 minutes. The Announcements page also has a refresh button. Notices use Chinese for a Chinese interface and English otherwise. They contain plain text and optional HTTPS links that open only when tapped. They stay outside conversation history and model context, disappear after expiry, and are hidden while the app is locked. A failed check does not interrupt chats.
 
 ## What is nanoMuse here
@@ -141,8 +153,8 @@ Ours, in `NanoMuse/`:
   finished messages unless asked for; the typing line reads *〈name〉 is on it*, not *is thinking*.
   Both are one-line edits in upstream's `AssistantBlockView` / `ContentView`, marked `// nanoMuse:`.
 - **The wait under the dots (1.0.8; `NanoMuseStreamStatus.swift`).** While a step has no first
-  token, `NanoMuseWaitLine` under the typing line says nothing for ten seconds, then *The model is
-  busy, 15 s so far* with *Cancel* (the chat's stop); when nanoMuse Cloud has said the request is
+  token, `NanoMuseWaitLine` under the typing line says nothing for ten seconds, then *Waiting for
+  the model, 15 s so far* with *Cancel* (the chat's stop); when nanoMuse Cloud has said the request is
   waiting for one of its provider slots (relay 0.31's `nanomuse: {phase, ahead}` chunks,
   [cloud.md](cloud.md#protocol)), *3 ahead of you* or *You are next* instead. One marked line in
   each OpenAI provider's SSE loop hands the field over; one in `ChatMessageViews` draws the line.

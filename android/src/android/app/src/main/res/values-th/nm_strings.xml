@@ -1226,7 +1226,7 @@
     <string name="nm_backup_run_started">เริ่มสำรองข้อมูลจากเชลล์แล้ว</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">โมเดลกำลังยุ่ง รอมาแล้ว %1$d วินาที</string>
+    <string name="nm_wait_busy">กำลังรอโมเดลตอบกลับ รอมาแล้ว %1$d วินาที</string>
     <string name="nm_wait_queued">มี %1$d รายการอยู่ก่อนหน้า รอมาแล้ว %2$d วินาที</string>
     <string name="nm_wait_next">ถึงคิวคุณถัดไป รอมาแล้ว %1$d วินาที</string>
     <string name="nm_fb_up">ตอบได้ดี</string>
@@ -1476,8 +1476,56 @@
     <string name="nm_safety_unattended">ไม่ต้องเฝ้าดู</string>
     <string name="nm_safety_cautious_detail">ยืนยันการดำเนินการที่ละเอียดอ่อนและการติดตั้งซอฟต์แวร์</string>
     <string name="nm_safety_balanced_detail">ใช้กฎและสิทธิ์ที่บันทึกไว้ตามปกติ</string>
-    <string name="nm_safety_unattended_detail">ทำงานบนเครื่องโดยไม่ถามยืนยัน แม้ทำเป็นครั้งแรก สิทธิ์ระบบและการดำเนินการที่ได้รับการปกป้องยังต้องได้รับอนุญาตแยกต่างหาก</string>
+    <string name="nm_safety_unattended_detail">ทำงานทั่วไปบนเครื่องโดยไม่ถามยืนยัน แม้ทำเป็นครั้งแรก ขั้นตอนจำเป็นอย่างการลงชื่อเข้าใช้ในเบราว์เซอร์หรือข้อมูลที่ขาดยังจะถามคุณ สิทธิ์ระบบและการดำเนินการที่ได้รับการปกป้องยังต้องได้รับอนุญาตแยกต่างหาก</string>
     <string name="nm_safety_unattended_upgrade">ยังใช้การตั้งค่าเดิมอยู่ เลือก «ไม่ต้องเฝ้าดู» เพื่อเริ่มทำงานใหม่บนเครื่องโดยไม่ถามยืนยัน</string>
     <string name="nm_risk_decline_reason">เหตุผลที่ปฏิเสธ (ไม่บังคับ)</string>
     <string name="nm_risk_previous_decline">เหตุผลก่อนหน้า: %1$s</string>
+    <string name="nm_hands_capsule_expand">ขยาย</string>
+    <string name="nm_hands_capsule_collapse">ซ่อน</string>
+    <string name="nm_hands_overlay_section">หน้าต่างเบื้องหลัง</string>
+    <string name="nm_hands_overlay_footer">เลือกวิธีแสดงงานหน้าจอเบื้องหลังเหนือแอปอื่น คุณสามารถดูความคืบหน้าหรือหยุดงานจากหน้าแชทได้เสมอ</string>
+    <string name="nm_hands_overlay_compact_title">แคปซูลขนาดเล็ก</string>
+    <string name="nm_hands_overlay_compact_sub">เริ่มแบบย่อเป็นแคปซูลเล็กพร้อมปุ่มขยายและหยุด</string>
+    <string name="nm_hands_overlay_preview_title">ตัวอย่างหน้าจอสด</string>
+    <string name="nm_hands_overlay_preview_sub">เริ่มแบบขยายแสดงหน้าจอเบื้องหลังแบบอ่านอย่างเดียว</string>
+    <string name="nm_hands_overlay_chat_only_title">แสดงในแชทเท่านั้น</string>
+    <string name="nm_hands_overlay_chat_only_sub">ไม่แสดงหน้าต่างลอยขณะทำงาน จะแสดงเฉพาะเมื่อต้องอนุมัติหรือให้ผู้ใช้รับช่วงต่อ</string>
+    <string name="nm_tts_final_only_title">อ่านเฉพาะคำตอบสุดท้าย</string>
+    <string name="nm_tts_final_only_sub">ข้ามการประกาศเครื่องมือและข้อความระหว่างขั้นตอนเมื่อเปิดอ่านคำตอบ</string>
+    <string name="nm_table_fullscreen_title">ตาราง</string>
+    <string name="nm_table_fullscreen_open">ดูตารางแบบเต็มหน้าจอ</string>
+    <string name="nm_table_landscape">สลับเป็นแนวนอน</string>
+    <string name="nm_table_portrait">สลับเป็นแนวตั้ง</string>
+    <string name="nm_table_close">ปิด</string>
+    <string name="nm_table_copy">คัดลอก</string>
+    <string name="nm_composer_expand">ขยายกล่องข้อความ</string>
+    <string name="nm_composer_collapse">ย่อกล่องข้อความ</string>
+    <string name="nm_composer_send">ส่ง</string>
+    <string name="nm_composer_enqueue">เพิ่มลงคิว</string>
+    <string name="nm_voice_input_button_title">ปุ่มป้อนข้อมูลด้วยเสียงในตัว</string>
+    <string name="nm_voice_input_button_sub">ปิดไว้เป็นค่าเริ่มต้น ใช้การป้อนด้วยเสียงของแป้นพิมพ์ หรือเปิดเพื่อให้แสดงแผงเสียงในตัวในช่องข้อความ</string>
+    <string name="nm_psync_title">ซิงก์ผู้ให้บริการ API ระหว่างอุปกรณ์ของฉัน</string>
+    <string name="nm_psync_caption">ที่อยู่ API รายชื่อโมเดล และคีย์ของคุณจะถูกเข้ารหัสด้วย AES-256-GCM บน nanoMuse Cloud เพื่อให้ทุกอุปกรณ์ที่ลงชื่อเข้าใช้ใช้งานร่วมกันได้ ที่อยู่ loopback ในเครื่องและการเข้าสู่ระบบผ่าน OAuth จะอยู่เฉพาะในอุปกรณ์นี้</string>
+    <string name="nm_psync_sign_in">ลงชื่อเข้าใช้เพื่อซิงก์</string>
+    <string name="nm_psync_kept">ซิงก์แล้ว %1$d รายการ</string>
+    <string name="nm_psync_on_toast">เปิดแล้ว กำลังซิงก์ผู้ให้บริการ API ของคุณ</string>
+    <string name="nm_psync_off_toast">ปิดแล้ว ลบผู้ให้บริการ API ที่ซิงก์ออกจาก nanoMuse Cloud แล้ว</string>
+    <string name="nm_psync_off_confirm">การปิดจะลบผู้ให้บริการ API ที่ซิงก์ทั้งหมดออกจาก nanoMuse Cloud ทันที การตั้งค่าในแต่ละอุปกรณ์จะยังคงอยู่</string>
+    <string name="nm_psync_turn_off">ปิด</string>
+    <string name="nm_psync_delete">ลบผู้ให้บริการ API ที่ซิงก์</string>
+    <string name="nm_psync_delete_sub">ลบสำเนาที่เข้ารหัสออกจาก nanoMuse Cloud แต่ละอุปกรณ์จะคงการตั้งค่าที่มีอยู่ไว้ และการซิงก์จะยังคงเปิดอยู่</string>
+    <string name="nm_psync_delete_confirm">ผู้ให้บริการ API ที่ซิงก์และคีย์ที่เข้ารหัสจะถูกลบออกจาก nanoMuse Cloud การตั้งค่าบนอุปกรณ์ของคุณจะยังคงเดิม</string>
+    <string name="nm_psync_deleted">ลบผู้ให้บริการ API ที่ซิงก์แล้ว</string>
+
+    <string name="nm_data_deleted_simple">ลบข้อมูลที่บันทึกไว้แล้ว</string>
+    <string name="nm_data_keep_on">เปิดไว้ต่อไป</string>
+    <string name="nm_data_off_action">ปิด</string>
+    <string name="nm_data_off_confirm">การปิดตัวเลือกนี้จะเปลี่ยนบัญชีของคุณจากโควตาฟรีไม่จำกัดเป็นโควตาฟรีแบบจำกัดตามมาตรฐาน คุณสามารถเปิดอีกครั้งได้ทุกเมื่อ ต้องการปิดหรือไม่?</string>
+    <string name="nm_data_off_title">ปิด “ช่วยปรับปรุง nanoMuse” หรือไม่?</string>
+    <string name="nm_hands_overlay_scale_title">ขนาดหน้าต่างตัวอย่างแบบลอย</string>
+    <string name="nm_sync_media_sub">เปิดไว้เป็นค่าเริ่มต้น ซิงก์รูปภาพ ภาพหน้าจอ และไฟล์เสียงหรือวิดีโอในแชตระหว่างอุปกรณ์ ปิดเพื่อซิงก์เฉพาะข้อความและชื่อไฟล์</string>
+    <string name="nm_sync_media_title">ซิงก์รูปภาพและไฟล์สื่อ</string>
+    <string name="nm_wait_relay_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d วินาที)…</string>
+    <string name="nm_wait_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">โมเดลไม่ว่าง จะลองใหม่อัตโนมัติใน %3$d วินาที (%1$d/%2$d)…</string>
 </resources>

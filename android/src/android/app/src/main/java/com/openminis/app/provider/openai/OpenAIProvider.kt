@@ -822,7 +822,7 @@ class OpenAIProvider private constructor(
                     "no response from server (${STREAM_TTFB_TIMEOUT_MS / 1000}s TTFB) — check network/proxy",
                 )
             }
-            throw e
+            throw LLMError.NetworkError(e)
         } finally {
             headersArrived.set(true)
             ttfbWatchdog.cancel()
@@ -842,6 +842,7 @@ class OpenAIProvider private constructor(
         io.github.nanomuse.cloud.CloudHeaders.noteResponse(response) // nanoMuse: the id the relay gave the turn, for the events about it
         if (!response.isSuccessful) {
             val errorBody = response.body?.string() ?: ""
+            val retryAfterHeader = response.header("Retry-After")
             // T321: full error body — debug-only, but kept unconditional here
             // since non-2xx is rare and the body is critical for diagnosis.
             com.openminis.app.logging.AppLogger.error(
@@ -865,7 +866,7 @@ class OpenAIProvider private constructor(
                     )
                 )
             }
-            throw mapHttpError(response.code, errorBody)
+            throw mapHttpError(response.code, errorBody, retryAfterHeader)
         }
         if (com.openminis.app.BuildConfig.DEBUG) {
             com.openminis.app.debug.LLMRequestLog.add(
@@ -1282,11 +1283,10 @@ class OpenAIProvider private constructor(
                     }
                 } else {
                     // Chat Completions API SSE parsing
-                    // Check for inline error (OpenRouter sends error inside SSE with empty choices)
+                    // Check for inline error (OpenRouter / nanoMuse Cloud sends error inside SSE with empty choices)
                     val inlineError = event.optJSONObject("error")
                     if (inlineError != null) {
-                        val code = inlineError.optInt("code", 0)
-                        val msg = inlineError.optString("message", "Unknown SSE error")
+                        val code = inlineError.optInt("status", inlineError.optInt("code", 0))
                         val err = mapHttpError(code, event.toString())
                         throw err
                     }
@@ -3479,7 +3479,7 @@ class OpenAIProvider private constructor(
         )
     }
 
-    private fun mapHttpError(statusCode: Int, body: String): LLMError {
+    private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError {
         // nanoMuse: the relay's "allowance used up" is a 429 with a structured body, and the
         // ChatGPT plan's "region not supported" / "sign-in expired" / "nothing left" are a 403,
         // a 401 and a 429 whose bodies the mapping below drops; keep them for the chat's cards.
@@ -3490,19 +3490,48 @@ class OpenAIProvider private constructor(
             oauth = isOAuth,
         )
         if (statusCode == 401 || statusCode == 403) return LLMError.InvalidApiKey()
-        if (statusCode == 429) return LLMError.RateLimited()
+
+        val errorObj = io.github.nanomuse.cloud.RelayRefusal.errorObject(body)
+        val errCode = errorObj?.optString("code", "")?.trim()?.lowercase().orEmpty()
+        val errType = errorObj?.optString("type", "")?.trim()?.lowercase().orEmpty()
+        val errPaused = errorObj?.optBoolean("paused", false) == true
+        val retryAfterS = io.github.nanomuse.cloud.RelayRefusal.parseRetryAfterSeconds(errorObj, retryAfterHeader)
 
         val message = try {
             val json = JSONObject(body)
             val error = json.optJSONObject("error")
             val errorMessage = error?.safeOptString("message", "") ?: body
-            "[$statusCode] $errorMessage"
+            if (statusCode > 0) "[$statusCode] $errorMessage" else errorMessage.ifBlank { "[0] $body" }
         } catch (_: Exception) {
             "HTTP $statusCode: ${body.take(500)}"
         }
 
+        val isPermanentQuota = errPaused ||
+            errCode in io.github.nanomuse.cloud.RelayRefusal.PERMANENT_QUOTA_CODES ||
+            io.github.nanomuse.cloud.RelayRefusal.isPermanentQuotaText(body)
+        if (statusCode == 429) {
+            return LLMError.RateLimited(retryAfterS = retryAfterS, isPermanentQuota = isPermanentQuota)
+        }
+
+        if (io.github.nanomuse.cloud.RelayRefusal.contentCheck(body) || errCode == "content_rejected") {
+            return LLMError.ProviderError(message)
+        }
+
         // nanoMuse: a gateway's 400 that says its own upstream gave nothing ("HTTP 0") is a blip to retry (#640)
-        if (statusCode == 400 && io.github.nanomuse.net.ModelBlip.saysUpstreamGaveNothing(message)) return LLMError.TransientError(message)
+        if (statusCode == 400 && io.github.nanomuse.net.ModelBlip.saysUpstreamGaveNothing(message)) {
+            return LLMError.TransientError(message, retryAfterS = retryAfterS)
+        }
+
+        val isInlineTransient = !isPermanentQuota && (
+            errCode in io.github.nanomuse.cloud.RelayRefusal.TRANSIENT_CODES ||
+                errCode.startsWith("upstream_5") ||
+                errType == "upstream" ||
+                errorObj?.optBoolean("retryable", false) == true ||
+                (statusCode == 0 && io.github.nanomuse.cloud.RelayRefusal.isTransientErrorText(message))
+            )
+        if (isInlineTransient) {
+            return LLMError.TransientError(message, retryAfterS = retryAfterS)
+        }
 
         val transientCodes = setOf(500, 502, 503, 504, 529)
         if (statusCode in transientCodes) {
@@ -3510,7 +3539,7 @@ class OpenAIProvider private constructor(
             if (statusCode == 503 && (body.contains("no_available_providers") || body.contains("model_not_found"))) {
                 return LLMError.ProviderError(message)
             }
-            return LLMError.TransientError(message)
+            return LLMError.TransientError(message, retryAfterS = retryAfterS)
         }
         return LLMError.ProviderError(message)
     }

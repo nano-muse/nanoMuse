@@ -1226,7 +1226,7 @@
     <string name="nm_backup_run_started">Sandaran dimulakan dari shell.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Model sedang sibuk, sudah %1$d s</string>
+    <string name="nm_wait_busy">Menunggu respons model, sudah %1$d s</string>
     <string name="nm_wait_queued">%1$d di hadapan anda, sudah %2$d s</string>
     <string name="nm_wait_next">Anda seterusnya, sudah %1$d s</string>
     <string name="nm_fb_up">Jawapan yang baik</string>
@@ -1476,8 +1476,56 @@
     <string name="nm_safety_unattended">Tanpa pengawasan</string>
     <string name="nm_safety_cautious_detail">Sahkan tindakan sensitif dan pemasangan perisian.</string>
     <string name="nm_safety_balanced_detail">Gunakan peraturan biasa dan kebenaran yang disimpan.</string>
-    <string name="nm_safety_unattended_detail">Jalankan tindakan setempat tanpa pengesahan, termasuk kali pertama. Keizinan sistem dan tindakan terlindung masih memerlukan kelulusan berasingan.</string>
+    <string name="nm_safety_unattended_detail">Jalankan tindakan setempat tanpa pengesahan rutin, termasuk kali pertama. Langkah penting seperti log masuk pelayar dan butiran yang tiada masih akan meminta anda. Keizinan sistem dan tindakan terlindung masih memerlukan kelulusan berasingan.</string>
     <string name="nm_safety_unattended_upgrade">Tetapan lama masih berkuat kuasa. Pilih Tanpa pengawasan untuk menjalankan tindakan setempat yang baharu tanpa pengesahan.</string>
     <string name="nm_risk_decline_reason">Sebab penolakan (pilihan)</string>
     <string name="nm_risk_previous_decline">Sebab sebelumnya: %1$s</string>
+    <string name="nm_hands_capsule_expand">Kembangkan</string>
+    <string name="nm_hands_capsule_collapse">Sembunyi</string>
+    <string name="nm_hands_overlay_section">Tetingkap latar belakang</string>
+    <string name="nm_hands_overlay_footer">Pilih cara tugasan skrin latar belakang dipaparkan di atas aplikasi lain. Anda sentiasa boleh memantau atau menghentikannya daripada sembang.</string>
+    <string name="nm_hands_overlay_compact_title">Kapsul ringkas</string>
+    <string name="nm_hands_overlay_compact_sub">Bermula terlipat sebagai kapsul kecil dengan Kembangkan dan Henti</string>
+    <string name="nm_hands_overlay_preview_title">Pratonton langsung</string>
+    <string name="nm_hands_overlay_preview_sub">Bermula terbuka dengan tetingkap skrin latar belakang baca sahaja</string>
+    <string name="nm_hands_overlay_chat_only_title">Sembang sahaja</string>
+    <string name="nm_hands_overlay_chat_only_sub">Tiada tetingkap terapung semasa bekerja; muncul hanya untuk kelulusan atau serah tugas</string>
+    <string name="nm_tts_final_only_title">Baca jawapan akhir sahaja</string>
+    <string name="nm_tts_final_only_sub">Langkau pengumuman alat dan nota perantaraan apabila Baca balasan dihidupkan</string>
+    <string name="nm_table_fullscreen_title">Jadual</string>
+    <string name="nm_table_fullscreen_open">Lihat jadual skrin penuh</string>
+    <string name="nm_table_landscape">Tukar ke landskap</string>
+    <string name="nm_table_portrait">Tukar ke potret</string>
+    <string name="nm_table_close">Tutup</string>
+    <string name="nm_table_copy">Salin</string>
+    <string name="nm_composer_expand">Kembangkan editor</string>
+    <string name="nm_composer_collapse">Runtuhkan editor</string>
+    <string name="nm_composer_send">Hantar</string>
+    <string name="nm_composer_enqueue">Tambah ke baris gilir</string>
+    <string name="nm_voice_input_button_title">Butang input suara terbina dalam</string>
+    <string name="nm_voice_input_button_sub">Dimatikan secara lalai; gunakan imlak papan kekunci untuk suara ke teks atau hidupkan untuk membuka panel suara terbina dalam</string>
+    <string name="nm_psync_title">Segerakkan penyedia API antara peranti saya</string>
+    <string name="nm_psync_caption">Titik akhir API, model dan kunci anda disulitkan dengan AES-256-GCM di nanoMuse Cloud supaya semua peranti yang dilog masuk berkongsinya. Alamat gelung balik tempatan dan log masuk OAuth kekal pada peranti ini.</string>
+    <string name="nm_psync_sign_in">Log masuk untuk menyegerak.</string>
+    <string name="nm_psync_kept">%1$d disegerakkan setakat ini.</string>
+    <string name="nm_psync_on_toast">Hidup. Penyedia API anda sedang disegerakkan.</string>
+    <string name="nm_psync_off_toast">Mati. Penyedia API yang disegerakkan telah dipadam dari nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">Mematikan ini akan memadam semua penyedia API yang disegerakkan dari nanoMuse Cloud serta-merta. Tetapan tempatan pada setiap peranti kekal.</string>
+    <string name="nm_psync_turn_off">Matikan</string>
+    <string name="nm_psync_delete">Padam penyedia API yang disegerakkan</string>
+    <string name="nm_psync_delete_sub">Memadam salinan tersulit dari nanoMuse Cloud. Setiap peranti mengekalkan tetapan sedia ada; penyegerakan kekal hidup.</string>
+    <string name="nm_psync_delete_confirm">Penyedia API yang disegerakkan dan kunci tersulit akan dipadam dari nanoMuse Cloud. Tetapan pada peranti anda kekal tidak berubah.</string>
+    <string name="nm_psync_deleted">Penyedia API yang disegerakkan telah dipadam.</string>
+
+    <string name="nm_data_deleted_simple">Rekod tersimpan dipadamkan.</string>
+    <string name="nm_data_keep_on">Kekalkan aktif</string>
+    <string name="nm_data_off_action">Matikan</string>
+    <string name="nm_data_off_confirm">Mematikan pilihan ini menukar akaun anda daripada kuota percuma tanpa had kepada kuota percuma terhad standard. Anda boleh menghidupkannya semula bila-bila masa. Matikan juga?</string>
+    <string name="nm_data_off_title">Matikan “Bantu tingkatkan nanoMuse”?</string>
+    <string name="nm_hands_overlay_scale_title">Saiz pratonton terapung</string>
+    <string name="nm_sync_media_sub">Aktif secara lalai. Menyegerakkan foto, tangkapan skrin, serta media audio dan video dalam sembang merentas peranti. Matikan untuk menyegerakkan teks dan nama fail sahaja.</string>
+    <string name="nm_sync_media_title">Segerakkan imej dan media</string>
+    <string name="nm_wait_relay_retrying">Model sibuk, cuba semula secara automatik (%1$d s)…</string>
+    <string name="nm_wait_retrying">Model sibuk, cuba semula secara automatik (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model sibuk, cuba semula dalam %3$d s (%1$d/%2$d)…</string>
 </resources>

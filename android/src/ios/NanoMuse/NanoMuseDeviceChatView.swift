@@ -10,18 +10,21 @@ struct NanoMuseDeviceChatPicker: View {
             Button(action: onLocal) {
                 Label(AppLocalized("This iPhone"), systemImage: "iphone")
             }
-            Section(AppLocalized("Devices")) {
-                ForEach(hub.others) { device in
-                    Button { onDevice(device) } label: {
-                        Label {
-                            VStack(alignment: .leading) {
-                                Text(device.name)
-                                Text(NanoMuseDevicesSection.subtitle(for: device))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+            let onlineDevices = hub.others.filter(\.online)
+            if !onlineDevices.isEmpty {
+                Section(AppLocalized("Devices")) {
+                    ForEach(onlineDevices) { device in
+                        Button { onDevice(device) } label: {
+                            Label {
+                                VStack(alignment: .leading) {
+                                    Text(device.name)
+                                    Text(NanoMuseDevicesSection.subtitle(for: device))
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: device.isPhone ? "iphone" : "desktopcomputer")
                             }
-                        } icon: {
-                            Image(systemName: device.isPhone ? "iphone" : "desktopcomputer")
                         }
                     }
                 }
@@ -179,23 +182,13 @@ struct NanoMuseDeviceChatView: View {
             }
             if let step = live?.step, !step.isEmpty { Text(step).font(.footnote) }
             if let text = live?.text, !text.isEmpty { Text(text).textSelection(.enabled) }
-            ForEach(live?.approvals ?? []) { approval in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(approval.preview)
-                    if !approval.reason.isEmpty { Text(approval.reason).font(.footnote) }
-                    HStack {
-                        Button(AppLocalized("Deny")) {
-                            run { try await conversations.approve(approval, allow: false, chat: chat, turn: turn) }
-                        }
-                        Button(AppLocalized("Allow once")) {
-                            run { try await conversations.approve(approval, allow: true, chat: chat, turn: turn) }
-                        }
+            if NanoMuseSafetyLevel.current != .unattended {
+                ForEach(live?.approvals ?? []) { approval in
+                    NanoMuseDeviceChatApproval(approval: approval) { allow, reason in
+                        run { try await conversations.approve(approval, allow: allow, chat: chat, turn: turn, reason: reason) }
                     }
-                    .buttonStyle(.bordered)
                     .disabled(!conversations.canSend(to: turn.alternate ?? chat.destination))
                 }
-                .padding(10)
-                .background(NanoMuseTones.fill, in: RoundedRectangle(cornerRadius: 12))
             }
         }
     }
@@ -253,5 +246,30 @@ struct NanoMuseDeviceChatView: View {
             catch let failure as HubError { error = NanoMuseHubErrors.describe(failure) }
             catch { self.error = AppLocalized("Could not save the device chat.") }
         }
+    }
+}
+
+private struct NanoMuseDeviceChatApproval: View {
+    let approval: NanoMuseDeviceConversations.Approval
+    let answer: (Bool, String?) -> Void
+    @State private var reason = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(approval.preview)
+            if !approval.reason.isEmpty { Text(approval.reason).font(.footnote) }
+            if let previous = NanoMuseDeclineNotes.reason(approval.declineScope) {
+                Text(String(format: AppLocalized("Previous reason: %@"), previous)).font(.footnote)
+            }
+            TextField(AppLocalized("Reason for declining (optional)"), text: $reason)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                Button(AppLocalized("Deny")) { answer(false, reason) }
+                Button(AppLocalized("Allow once")) { answer(true, nil) }
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(10)
+        .background(NanoMuseTones.fill, in: RoundedRectangle(cornerRadius: 12))
     }
 }

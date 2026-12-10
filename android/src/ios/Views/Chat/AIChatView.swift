@@ -330,11 +330,13 @@ struct AIChatView: View {
     /// Populated lazily on first appearance.
     @State private var totalSessionCount: Int? = nil
     @State private var showBrowserSheet = false
+    @ObservedObject private var nmBrowserHandOver = NanoMuseBrowserHandOver.shared
     @State private var showTerminal = false
     @State private var terminalInitCommand: String?
     @State private var showAttachmentMenu = false
     @State private var isDropTargeted = false
     @State private var showCamera = false
+    @State private var nmShowFullscreenComposer = false // nanoMuse: expanded long-prompt editor
     @State private var showPhotoPicker = false
     @State private var showDocumentPicker = false
     @State private var showMoveToSheet = false
@@ -370,6 +372,7 @@ struct AIChatView: View {
     // new `String(localized:)` result through to `updateUIView`, which
     // already syncs the placeholder UILabel via its viewWithTag(999) path.
     @AppStorage("appLanguage") private var observedAppLanguage: String = ""
+    @AppStorage(NanoMuseVoicePrefs.showVoiceInputKey) private var nmShowVoiceInput: Bool = NanoMuseVoicePrefs.defaultShowVoiceInput // nanoMuse:
     @State private var isForcePulling = false
     @State private var forcePullToast: String?
     @State private var compactConfirmMessageId: UUID?
@@ -1510,6 +1513,15 @@ struct AIChatView: View {
                 deepLink.terminalInitCommand = nil
             }
         }
+        .nmOnChange(of: nmBrowserHandOver.pending) { pending in
+            guard let pending, pending.sessionKey == vm.nmSessionKey else { return }
+            nmPresentBrowserForHandOver()
+        }
+        .onAppear {
+            if let pending = nmBrowserHandOver.pending, pending.sessionKey == vm.nmSessionKey {
+                nmPresentBrowserForHandOver()
+            }
+        }
         // [T-ios-voiceover-announce] Announce the end of a turn to VoiceOver.
         // Deliberately a SEPARATE observer from the auto-focus handler below:
         // that one returns early when the auto-focus setting is off, and a
@@ -1921,11 +1933,28 @@ struct AIChatView: View {
         case .thinking: break // nanoMuse: NanoMuseChatHooks presents the session picker
         case .clearChat: showClearChatConfirm = true // nanoMuse:
         case .terminal: showTerminal = true // nanoMuse:
-        case .browser: showBrowserSheet = true // nanoMuse:
+        case .browser: nmPresentBrowserForHandOver() // nanoMuse:
         case .files: showFileBrowser = true // nanoMuse:
         case .tokenUsage: showTokenUsage = true // nanoMuse:
         } // nanoMuse:
     } // nanoMuse:
+
+    private func nmPresentBrowserForHandOver() { // nanoMuse: auto-present browser even if another sheet was open
+        guard !showBrowserSheet else { return }
+        let hadCompetingSheet = showFileBrowser || showTerminal || showModelPicker || showTokenUsage || showMoveToSheet
+        if hadCompetingSheet {
+            showFileBrowser = false
+            showTerminal = false
+            showModelPicker = false
+            showTokenUsage = false
+            showMoveToSheet = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                showBrowserSheet = true
+            }
+        } else {
+            showBrowserSheet = true
+        }
+    }
 
     // MARK: - New Chat (menu entry)
 
@@ -3243,7 +3272,9 @@ struct AIChatView: View {
                 readAloudToolbarToggle
                 Spacer()
             }
-            micButtonContainer
+            if NanoMuseVoicePrefs.shouldShowComposerMic(showButton: nmShowVoiceInput, isVoiceActive: voiceInputActive) { // nanoMuse:
+                micButtonContainer
+            } // nanoMuse:
             sendButton
         }
         return AnyView(row)
@@ -3607,9 +3638,22 @@ struct AIChatView: View {
                 onMic: { nmEnterVoice() }, // nanoMuse:
                 onSend: { performSend() }, // nanoMuse:
                 onEnqueue: { performEnqueue() }, // nanoMuse:
-                onStop: { vm.cancel() } // nanoMuse:
+                onStop: { vm.cancel() }, // nanoMuse:
+                showMicButton: nmShowVoiceInput, // nanoMuse:
+                showExpand: NanoMuseComposerField.overflows(vm.inputText, lines: 2), // nanoMuse:
+                onExpand: { nmShowFullscreenComposer = true } // nanoMuse:
             ) { // nanoMuse:
                 nmPillField // nanoMuse:
+            } // nanoMuse:
+            .fullScreenCover(isPresented: $nmShowFullscreenComposer) { // nanoMuse:
+                NanoMuseFullscreenComposerView(
+                    text: inputTextBinding,
+                    isProcessing: vm.isProcessing,
+                    canSend: canSend,
+                    canEnqueue: canEnqueue,
+                    onSend: { performSend() },
+                    onEnqueue: { performEnqueue() }
+                )
             } // nanoMuse:
         } // nanoMuse:
     } // nanoMuse:

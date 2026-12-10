@@ -38,11 +38,31 @@ object Hands {
     private const val PREFS = "nanomuse"
     private const val KEY_ENABLED = "hands.enabled"
     private const val KEY_BACKGROUND = "hands.background_screen"
+    private const val KEY_BACKGROUND_OVERLAY = "hands.background_overlay.v2"
+    private const val KEY_OVERLAY_SCALE = "hands.overlay_scale"
     private const val KEY_MODEL = "hands.model_entry"
+    const val MIN_OVERLAY_SCALE = 0.7f
+    const val MAX_OVERLAY_SCALE = 1.3f
+    const val DEFAULT_OVERLAY_SCALE = 1.0f
     const val DEEP_LINK = "minis://settings/hands"
     const val MIN_SDK = Build.VERSION_CODES.R
     const val BACKGROUND_MIN_SDK = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     const val BACKGROUND_MIN_SHIZUKU = 13
+
+    /** How background screen runs appear over other apps when Background Screen is enabled. */
+    enum class BackgroundOverlayMode(val id: String) {
+        /** Default: no floating window while working; pops up only for approval or manual handover. */
+        CHAT_ONLY("chat_only"),
+        /** Starts collapsed as a compact floating pill with Expand and Stop. */
+        COMPACT("compact"),
+        /** Starts expanded with the live read-only screen preview window. */
+        PREVIEW("preview");
+
+        companion object {
+            fun fromId(raw: String?): BackgroundOverlayMode =
+                values().firstOrNull { it.id == raw } ?: CHAT_ONLY
+        }
+    }
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -57,6 +77,33 @@ object Hands {
     @Synchronized
     fun setBackgroundScreen(context: Context, on: Boolean) {
         if (!active.value) prefs(context).edit().putBoolean(KEY_BACKGROUND, on).apply()
+    }
+
+    fun backgroundOverlayMode(context: Context): BackgroundOverlayMode =
+        BackgroundOverlayMode.fromId(prefs(context).getString(KEY_BACKGROUND_OVERLAY, null))
+
+    @Synchronized
+    fun setBackgroundOverlayMode(context: Context, mode: BackgroundOverlayMode) {
+        if (!active.value) prefs(context).edit().putString(KEY_BACKGROUND_OVERLAY, mode.id).apply()
+    }
+
+    private val _overlayScale = MutableStateFlow(DEFAULT_OVERLAY_SCALE)
+    val overlayScaleFlow: StateFlow<Float> = _overlayScale.asStateFlow()
+
+    fun clampOverlayScale(raw: Float): Float =
+        if (raw.isNaN()) DEFAULT_OVERLAY_SCALE else raw.coerceIn(MIN_OVERLAY_SCALE, MAX_OVERLAY_SCALE)
+
+    fun overlayScale(context: Context): Float {
+        val value = clampOverlayScale(prefs(context).getFloat(KEY_OVERLAY_SCALE, DEFAULT_OVERLAY_SCALE))
+        _overlayScale.value = value
+        return value
+    }
+
+    fun setOverlayScale(context: Context, scale: Float): Float {
+        val clamped = clampOverlayScale(scale)
+        prefs(context).edit().putFloat(KEY_OVERLAY_SCALE, clamped).apply()
+        _overlayScale.value = clamped
+        return clamped
     }
 
     /** The switch as a flow: the current value, then every change, wherever it is made. */

@@ -53,6 +53,7 @@ Android、iPhone 和桌面 1.0.10 的原生选择器会隐藏项目托管的媒�
 - 账号事件时间线，包括登录、登录失败、设置或修改密码、退出、预算拒绝和上游错误。详情只记录设备名、模型或错误码，不含消息内容。
 - 中继保留账号的视频任务、预占额度和服务商返回的最新状态，以便查询和结算。
 - 智能体名称和形象，接口为 `/v1/me/profile`，让账号下所有设备显示相同形象。形象可以是龙、带底色的 emoji，或形象工作室绘制的面孔及其小幅 WebP 静态图。中继 0.25 起支持部分更新：改名只发送名称，换形象才发送形象和图片；未提供的字段保留原值，空名称也不会覆盖原名。因此，尚未下载账号形象的手机只改名时，不会意外把其他设备的形象改回龙。`avatar` 改为非 `face` 时清除原图，避免其他设备因 `has_face` 误认仍在使用绘制形象。1.0.3 客户端仍按每次提交完整形象的旧方式处理。0.1.34 起还记录连接器，即哪个设备连接了哪个服务、显示名称、OAuth / key / 开放访问方式及时间。OAuth 是用户在服务商页面确认授权的方式。凭据仍留在原设备，条目出现疑似凭据字段时中继会拒绝，不保存 key 或设置。
+- 账号的长期文档，接口为 `/v1/me/docs`，包括 `SOUL.md`（手机端仅同步正文，保留本地头信息中的图标）、`USER.md`、`MEMORY.md`（手机端对应 `GLOBAL.md`）、`IDENTITY.md` 与 `AGENTS.md`。每份文档带 `base_rev` 乐观并发检查，大小上限为 16 KB（`memory` 与 `agents` 为 32 KB），检测到疑似密钥或私钥时会拒绝写入（`400 no_secrets_in_docs`）。任意设备保存后，Hub 会广播 `{"type": "docs", "rev", "names", "device"}` 通知其他在线设备拉取；`memory` 发生并发冲突时按条目并集自动合并。删除账号时会一并清除这些文档。
 - 中继 0.19 起，保存开启「在我的设备之间同步对话」后的对话文本，该开关默认开启。包括对话标题、类型、创建设备，以及每条消息的角色、文字、时间、设备和附件名称、大小，不保存附件文件本身。关闭开关或删除账号会清空这些数据，格式见[对话同步](#conversation-sync)。
 - 中继 0.29 起，保存**完整调用记录**：中继发给模型的请求，包括所有消息、含记忆、SOUL 和指令的系统提示词、用户文字、工具结果、工具定义和采样参数，以及模型返回的内容、推理、工具调用、结束原因和用量。图片、音频和视频提取为以 SHA-256 命名的文件，每份内容只存一次，原位置用 `blob:sha256:` 引用替代。同一截图在屏幕操作的多次调用中重复发送，也只保存一个文件。记录还包含模型、平台、1.0.7 起通过 `X-NanoMuse-Device` 和 `X-NanoMuse-Conversation` 声明的设备及对话、token 用量，0.31 起包括输入缓存用量，以及请求网络地址和客户端软件。0.31 起也保存 App 声明的发起方式，如用户、定时任务、动态例程、目标检查或其他设备；对话轮次和模型步骤；所属屏幕操作任务及步骤；用户文字种类标识，如 `zh`、`latin`、`ja`，该标识不含原文。请求头见[调用来源](#provenance)。这份记录属于账号数据，可供账号设备读回，也供运营者排查完整问题，不由下文两个开关控制。读取与删除方式见[完整调用记录](#the-record)。
 - 中继 0.31 起，保存 App 上报的调用周边事件，只含短代号和数值，不含消息正文。例如哨兵（Sentinel）的工具风险判定、审批结果、用户停止原因、赞踩反馈和屏幕操作步骤结果。App 知道调用 ID 时会将事件关联到该调用，类型见[客户端事件](#client-events)。删除保留调用或账号时也删除这些事件。
@@ -173,7 +174,7 @@ App 知道一次模型调用在整段对话中的位置、发起原因等信息�
 
 全新登录时，首次请求只拉取尾部最新 300 条消息及所属对话，避免长历史必须从头分页。跳过的旧消息仍在中继，不再自动下载。某台设备回答时，其他设备在末条消息下显示「kwai 正在处理…」。这条 `working` 提示经 hub 和中继内存传递，不写数据库；设备未报告结束时，十分钟后自动消失。
 
-每账号同步上限为 20 000 条消息，超出时优先删除最早对话中的消息，保留标题。未删除旁聊上限为 2 000 个，中继 0.23 起，新增超额旁聊返回 `conversation_limit` 并留在设备上，删除一个即可释放名额。单条文字最多 16 384 字节，超出截断并标 `truncated`。
+对话同步默认不限制每账号的对话数和消息数（`limits.conversations` 和 `limits.messages` 为 `null`），仅保留单条文字最多 16 384 字节的限制（超出截断并标 `truncated`）。若运营者显式配置正数上限，则超出消息上限时优先删除最早对话中的消息（保留标题），超出旁聊上限时返回 `conversation_limit`。
 
 任意设备关闭同步开关，都会通知中继删除全部同步存储，并以 `sync_off` 拒绝其他设备的同步请求，直到重新开启；其他设备的开关也会更新。同页的「删除已同步的对话」只清空存储，不改变开关。同步存储仅账号设备可读取，运营者管理页 `GET /v1/admin/sync` 只显示开启和关闭的账号数量、对话数、消息数和大小，不显示正文，也不列出具体账号。
 
@@ -319,6 +320,15 @@ GET  /v1/nudges                                               → {version, star
 GET  /v1/me/profile         Bearer  ?face=false               → {rev, device, name, avatar, …, face?, connectors: [{id, label, url, auth, device, device_id, enabled, at}]}
 PUT  /v1/me/profile         Bearer  {device, name?, avatar?, …, face?, connectors?}  → {rev, device}; a field that is absent keeps what is stored (relay 0.25); a device's connectors replace only its own; 400 no_secrets_in_profile, too_many_connectors
 DELETE /v1/me/profile       Bearer                            → 204
+GET  /v1/me/docs            Bearer  ?since_rev=0&meta=false   → {rev, docs: [{name, rev, content?, sha256, updated_at, device}]}
+PUT  /v1/me/docs/{name}     Bearer  {content, base_rev?, device?} → {name, rev, sha256, updated_at, device, changed}; 400 bad_doc_name, no_secrets_in_docs; 409 doc_conflict (with current); 413 too_large
+DELETE /v1/me/docs          Bearer                            → {deleted}; deletes all synced documents
+DELETE /v1/me/docs/{name}   Bearer                            → {deleted}
+GET  /v1/me/providers       Bearer  ?since_rev=0              → {enabled, rev, count, providers: [{id, rev, updated_at, device, deleted, provider?, label?, protocol?, base_url?, append_v1?, api_key?, models?, custom_models?, capabilities?, custom_user_agent?, azure_mode?, enabled?}]}
+PUT  /v1/me/providers/state Bearer  {enabled, device?}        → {enabled, rev, count}；关闭后立即删除云端全部已加密服务商条目
+PUT  /v1/me/providers/{id}  Bearer  {provider, label, protocol, base_url, api_key, ...} → {id, rev, updated_at, device, deleted, changed}；落盘 AES-256-GCM 加密；400 local_url, url_userinfo, bad_api_key；409 providers_sync_off, provider_limit
+DELETE /v1/me/providers     Bearer                            → {deleted, enabled, rev, count}；清空云端全部已同步服务商并保留开关状态
+DELETE /v1/me/providers/{id} Bearer                           → {id, rev, updated_at, device, deleted, changed}；写入墓碑以同步删除其他设备上的对应服务商
 GET  /v1/me/sessions        Bearer                            → {sessions: [{prefix, device, via, created_at, last_used_at, expires_at, current}]}
 DELETE /v1/me/sessions/{prefix}  Bearer                       → 204; 404 no_session
 GET  /v1/me/events          Bearer  ?limit=50                 → {events: [{ts, kind, detail}]}

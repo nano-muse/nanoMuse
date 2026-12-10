@@ -454,8 +454,8 @@ class ChatViewModel(
         /// Max per-tool-call retained `accumulated` JSON snapshots from
         /// `ToolInputDelta`. Drained on preflight failure for diagnosis.
         private const val TOOL_INPUT_CHUNK_RING_MAX = 10
-        /** Auto-retry backoff schedule (seconds). Mirrors iOS retryDelays, scaled to task spec: 1s → 2s → 4s. */
-        private val AUTO_RETRY_DELAYS_SEC = intArrayOf(1, 2, 4)
+        /** Auto-retry backoff schedule (seconds): generous patience before surfacing a failure. */
+        val AUTO_RETRY_DELAYS_SEC = intArrayOf(2, 4, 8, 12, 16)
 
         /**
          * Factory for use with `viewModel(factory = ...)`. Binds the ChatViewModel
@@ -6228,7 +6228,10 @@ class ChatViewModel(
 
             try {
                 // nanoMuse: merge only wholly local prompts into a quiet turn.
-                withContext(io.github.nanomuse.guard.LocalApprovalScope(queued.all { it.localApproval })) {
+                withContext(io.github.nanomuse.guard.LocalApprovalScope(
+                    queued.all { it.localApproval },
+                    io.github.nanomuse.guard.SafetyLevels.userProvidedMatcher { _messages.value.asSequence().filter { it.role == "user" }.map { it.content }.toList() },
+                )) {
                     runAgentLoop(
                         provider = provider,
                         systemPrompt = systemPrompt,
@@ -7033,7 +7036,10 @@ class ChatViewModel(
 
             // Start agent loop with fallback. _isStreaming was set synchronously at top.
             streamLaunched = true
-            streamJob = launch(Dispatchers.IO + io.github.nanomuse.guard.LocalApprovalScope(localApproval)) { // nanoMuse: same native origin through the tool calls.
+            streamJob = launch(Dispatchers.IO + io.github.nanomuse.guard.LocalApprovalScope(
+                localApproval,
+                io.github.nanomuse.guard.SafetyLevels.userProvidedMatcher { _messages.value.asSequence().filter { it.role == "user" }.map { it.content }.toList() },
+            )) { // nanoMuse: same native origin through the tool calls.
                 AppLogger.info(TAG_STREAM, "send streamJob ENTER sid=$activeSessionId")
                 try {
                     // [T-STALL-DIAG] Snapshot BEFORE the (possibly blocking)
@@ -8478,12 +8484,13 @@ class ChatViewModel(
                             )
                             // nanoMuse: the words under the face follow the pill — as soon as the
                             // model's tool_title is in, the status line says it (not only at dispatch).
-                            if (!partialTitle.isNullOrEmpty() && partialTitle != SessionActivityTracker.currentToolTitle.value) {
+                            if (!partialTitle.isNullOrEmpty() && partialTitle != SessionActivityTracker.sessionTools.value[activeSessionId]?.toolTitle) {
                                 SessionActivityTracker.updateToolStatus(
                                     status = "Running: ${prev.toolName}",
                                     toolName = prev.toolName,
                                     isRunning = true,
                                     toolTitle = partialTitle,
+                                    sessionId = activeSessionId,
                                 )
                             }
                             // T256 tier 2: gate UI push by tool kind. file_write/file_edit
@@ -8633,15 +8640,18 @@ class ChatViewModel(
                     if (e is CancellationException && e.cause == null) throw e  // real job cancellation
                     val actual = unwrapFlowException(e)
                     val isRateLimit = actual is com.openminis.app.data.model.LLMError.RateLimited
+                    val isPermanentQuota = (actual as? com.openminis.app.data.model.LLMError.RateLimited)?.isPermanentQuota == true
                     val is5xx = actual is com.openminis.app.data.model.LLMError.ProviderError &&
                         actual.detail.contains(Regex("[5][0-9]{2}"))
-                    // Auto-retry on transient network/5xx/transient errors on the SAME provider
-                    // before considering a fallback (mirrors iOS streamWithAutoRetry).
-                    // Rate limits are provider-level signals that should trigger fallback immediately,
-                    // not retry on the same provider.
+                    val isTransientProviderMsg = actual is com.openminis.app.data.model.LLMError.ProviderError &&
+                        io.github.nanomuse.cloud.RelayRefusal.isTransientErrorText(actual.detail)
+                    // Auto-retry transient network / 5xx / busy / non-quota 429 errors on the SAME provider
+                    // before considering a fallback or interrupting the user's session.
                     val isTransient = actual is com.openminis.app.data.model.LLMError.NetworkError ||
                         actual is com.openminis.app.data.model.LLMError.TransientError ||
-                        is5xx
+                        (isRateLimit && !isPermanentQuota) ||
+                        is5xx ||
+                        isTransientProviderMsg
                     // nanoMuse: one server-overflow retry is allowed only after local work
                     // measurably shrinks the same request. No blind resend of identical history.
                     var recoveredContext = false
@@ -8652,15 +8662,20 @@ class ChatViewModel(
                         recoveredContext = measureRawTokens() < before
                     }
                     if ((isTransient || recoveredContext) && retryAttempt < AUTO_RETRY_DELAYS_SEC.size) {
-                        val delaySec = if (recoveredContext) 0 else AUTO_RETRY_DELAYS_SEC[retryAttempt]
+                        val hintedRetryAfter = when (actual) {
+                            is com.openminis.app.data.model.LLMError.TransientError -> actual.retryAfterS
+                            is com.openminis.app.data.model.LLMError.RateLimited -> actual.retryAfterS
+                            else -> null
+                        }
+                        val baseDelaySec = if (recoveredContext) 0 else AUTO_RETRY_DELAYS_SEC[retryAttempt]
+                        val delaySec = if (recoveredContext) 0 else maxOf(baseDelaySec, (hintedRetryAfter ?: 0).coerceAtMost(30))
                         retryAttempt += 1
                         val errDesc = actual.message ?: actual.javaClass.simpleName
                         Log.w(TAG, "🔁 Transient error on ${currentProvider.model.displayName}, retry $retryAttempt/${AUTO_RETRY_DELAYS_SEC.size} in ${delaySec}s: $errDesc")
                         withContext(Dispatchers.Main) {
                             _autoRetryAttempt.value = retryAttempt
-                            // Show the error inline on the streaming assistant message during countdown.
-                            // Keeps isStreaming=true so the UI doesn't tear down the streaming state.
-                            setTransientInlineError("$errDesc — retrying ($retryAttempt/${AUTO_RETRY_DELAYS_SEC.size})…")
+                            // Keep streaming UI calm via NmWaitLine instead of flashing a red error banner.
+                            clearInlineError()
                         }
                         try {
                             for (remaining in delaySec downTo 1) {
@@ -8730,7 +8745,7 @@ class ChatViewModel(
                     // makes the intent explicit and avoids a one-frame
                     // flash of the stale banner.
                     withContext(Dispatchers.Main) { clearInlineError() }
-                    val shouldFallback = isRateLimit || is5xx ||
+                    val shouldFallback = isRateLimit || is5xx || isTransient ||
                         fallbackStrategy == com.openminis.app.data.model.FallbackStrategy.always
                     val nextCandidate = if (shouldFallback) remainingFallbacks.removeFirstOrNull() else null
                     val next = nextCandidate?.provider
@@ -9057,6 +9072,7 @@ class ChatViewModel(
                     toolName = name,
                     isRunning = true,
                     toolTitle = dispatchToolTitle,
+                    sessionId = activeSessionId,
                 )
                 // JSON repair (T-tool-json-repair b2c4f8a6): salvage truncated /
                 // type-mismatched / typo'd args BEFORE preflight rejects them.
@@ -9289,7 +9305,7 @@ class ChatViewModel(
                         ToolBlockStatus.FAILED -> com.openminis.app.service.ToolOutcome.Error
                         else -> com.openminis.app.service.ToolOutcome.Unknown
                     }
-                    SessionActivityTracker.clearToolRunning(toolOutcome)
+                    SessionActivityTracker.clearToolRunning(toolOutcome, sessionId = activeSessionId)
                     android.util.Log.d("ToolChain[VM]", "[turn=$turn] block[$blockIdx] status→$finalStatus title=${result.toolTitle} contentLen=${finalContent.length}")
                     allToolBlocks[blockIdx] = allToolBlocks[blockIdx].copy(
                         toolStatus = finalStatus,
@@ -10593,7 +10609,7 @@ Available tools:
 - file_read: Read file contents (faster than cat).
 - file_write: Create new files or overwrite existing files (faster than echo/tee).
 - file_edit: Edit existing files with exact string replacement (old_string → new_string). Preferred over file_write for modifications — always file_read first.
-- browser_use: Web browsing (navigate, screenshot, click, type, get_text, scroll, scroll_and_collect, get_readable, get_backbone, fetch, etc.). Starts with a desktop Chrome user agent. Use screenshot to see the page.
+- browser_use: Web browsing (navigate, screenshot, click, type, hand_over, get_text, scroll, scroll_and_collect, get_readable, get_backbone, fetch, etc.). Starts with a desktop Chrome user agent. Use screenshot to see the page. Whenever a webpage needs login, QR scan, SMS/email code, CAPTCHA, or human confirmation (and credentials were not provided upfront in this chat), ALWAYS call browser_use(action="hand_over", reason="...") to pop up the live in-app browser for the user instead of asking them in prose to log in manually.
   当 browser_use 触达 Google 登录 / OAuth 页（accounts.google.com、signin.google.com、myaccount.google.com、oauth2.googleapis.com 等）或网页返回 "disallowed_useragent" / 403 包含 "browser is not secure" 字样时，**不要重试或尝试登录** — Google 永久禁止 in-app WebView 完成登录，重试只会浪费 turn。改为告诉用户："此页面需要在系统 Chrome 完成登录" 并给出可点击的 Markdown link [在 Chrome 中打开](https://accounts.google.com/...)。点该 link 时 app 会跳出 Custom Tab；用户在 Chrome 完成操作后，请他**把所需结果（邮件正文 / 文档摘要 / 表格数据）粘贴回 chat**，你再继续帮他处理。这是 Android 平台限制，不是 bug。${memoryToolListInStablePrefix}
 
 Sandbox directory /var/minis/ (writeability is stated per path):
@@ -11829,7 +11845,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
         // nanoMuse: cancellation must be recorded before the immediate tracker teardown.
         SessionActivityTracker.markReplyIncomplete(activeSessionId)
         publishOverlayReplyExcerpt(activeSessionId)
-        SessionActivityTracker.clearToolRunning(com.openminis.app.service.ToolOutcome.Cancelled)
+        SessionActivityTracker.clearToolRunning(com.openminis.app.service.ToolOutcome.Cancelled, sessionId = activeSessionId)
         SessionActivityTracker.setInactive(activeSessionId)
         if (isDraft && realSessionId.isNotEmpty() && activeSessionId != sessionId) {
             SessionActivityTracker.markReplyIncomplete(sessionId)

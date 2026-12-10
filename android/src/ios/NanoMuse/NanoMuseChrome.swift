@@ -114,7 +114,8 @@ struct NanoMuseRoundDisc: View {
             }
         }
         .frame(width: size, height: size)
-        .contentShape(Circle())
+        .frame(minWidth: max(size, 48), minHeight: max(size, 48))
+        .contentShape(Rectangle())
     }
 }
 
@@ -163,12 +164,11 @@ struct NanoMuseNamePill: View {
                     .transition(.opacity)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .frame(maxWidth: 260)
-        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
         .background(NanoMuseTones.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
+        .frame(maxWidth: 260)
         .animation(.easeInOut(duration: 0.2), value: status)
     }
 }
@@ -185,7 +185,7 @@ enum NanoMuseHeaderMetrics {
     /// The largest multiple of a base size the header follows (the xxxLarge step is about 1.35).
     static let scaleCap: CGFloat = 1.35
     /// Height reserved under the face for the pill (name + status line) at the default text size.
-    static let pillAreaBase: CGFloat = 44
+    static let pillAreaBase: CGFloat = 52
 
     static func capped(_ scaled: CGFloat, base: CGFloat) -> CGFloat { min(scaled, base * scaleCap) }
 }
@@ -224,18 +224,19 @@ struct NanoMuseMuseHeader<Leading: View, Trailing: View>: View {
                     NanoMuseNamePill(name: name, status: status, statusColor: statusColor)
                 }
                 .buttonStyle(.plain)
-                .frame(height: pillAreaHeight, alignment: .top)
+                .frame(minHeight: pillAreaHeight, alignment: .top)
+                .padding(.horizontal, 62)
                 .padding(.top, disc == nil ? 0 : -nmPillOverlap)
                 .zIndex(1)
             }
-            .frame(maxWidth: .infinity)
             HStack(alignment: .top) {
                 leading()
                 Spacer(minLength: 0)
                 trailing()
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
+            .padding(.horizontal, 14)
+            .padding(.top, 4)
+            .zIndex(2)
         }
         .padding(.top, 6)
         .padding(.bottom, 4)
@@ -273,15 +274,17 @@ struct NanoMuseLiveHeader<Leading: View, Trailing: View>: View {
     }
 
     private var statusLine: String? {
-        NanoMuseStatus.line(
-            waiting: gate.pending != nil,
-            needsApproval: permissions.pendingRequest != nil,
-            processing: vm.isProcessing,
+        let activeHere = vm.isProcessing
+        let showStudio = activeHere || avatarFlow.isBound(to: vm.nmSessionKey)
+        return NanoMuseStatus.line(
+            waiting: activeHere && gate.pending != nil,
+            needsApproval: activeHere && permissions.pendingRequest != nil,
+            processing: activeHere,
             toolName: info?.toolName ?? "",
             toolTitle: info?.toolStatus ?? "",
             request: vm.messages.last(where: { $0.role == .user })?.content,
-            studio: avatarFlow.statusLine ?? studio.headerStatus,
-            motion: motion.statusLine
+            studio: showStudio ? (avatarFlow.statusLine ?? studio.headerStatus) : nil,
+            motion: showStudio ? motion.statusLine : nil
         )
     }
 
@@ -293,7 +296,12 @@ struct NanoMuseLiveHeader<Leading: View, Trailing: View>: View {
     }
 
     private var mood: NanoMuseMood {
-        moods.mood(waiting: permissions.pendingRequest != nil || gate.pending != nil, working: vm.isProcessing || studio.isBusy)
+        let activeHere = vm.isProcessing
+        let studioHere = activeHere || avatarFlow.isBound(to: vm.nmSessionKey)
+        return moods.mood(
+            waiting: activeHere && (permissions.pendingRequest != nil || gate.pending != nil),
+            working: activeHere || (studioHere && studio.isBusy)
+        )
     }
 
     var body: some View {

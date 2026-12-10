@@ -26,6 +26,8 @@ const PRIVACY_URL = 'https://nanomuse.cn/privacy/'
 /** `GET nanomuse/cloud/sync/state`: the switch, the relay's counts, the main chat and the synced sessions (see `sync.ts`). */
 export interface SyncView {
   enabled: boolean
+  /** Multi-device media/screenshot sync, default ON. */
+  mediaEnabled: boolean
   /** "Also sync side chats" (contract C9), this device's setting. */
   sideChats: boolean
   available: boolean
@@ -75,6 +77,9 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
     if (!on && stored && !window.confirm(t('syncOffConfirm'))) return
     void run(() => call<SyncView>('sync/state', { enabled: on }))
   }
+  const flipMedia = (on: boolean) => {
+    void run(() => call<SyncView>('sync/state', { mediaEnabled: on }))
+  }
   const flipSide = (on: boolean) => {
     void run(() => call<SyncView>('sync/state', { sideChats: on }))
   }
@@ -87,11 +92,75 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
       h('span', null, t('syncSwitch')),
       h(Switch, { checked: view?.enabled === true, onChange: flip, disabled: busy || !view, label: t('syncSwitch') })),
     h('div', { style: muted }, t('syncWhy'), ' ', view?.paused ? t('syncPaused') : stored ? t('syncKept', { c: counts.conversations, m: counts.messages }) : ''),
+    h('div', { style: { ...row, justifyContent: 'space-between', marginTop: 8 }, 'data-testid': 'nm-sync-media' },
+      h('span', null, t('syncMedia')),
+      h(Switch, { checked: view?.mediaEnabled !== false, onChange: flipMedia, disabled: busy || !view || view.enabled !== true, label: t('syncMedia') })),
+    h('div', { style: muted }, t('syncMediaWhy')),
     h('div', { style: { ...row, justifyContent: 'space-between', marginTop: 8 }, 'data-testid': 'nm-sync-side' },
       h('span', null, t('syncSide')),
       h(Switch, { checked: view?.sideChats === true, onChange: flipSide, disabled: busy || !view || view.enabled !== true, label: t('syncSide') })),
     h('div', { style: muted }, t('syncSideWhy')),
     stored ? h('div', { style: { marginTop: 6 } }, h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: wipe }, t('syncDelete'))) : null,
+    notice ? h('div', { style: muted }, notice) : null,
+    error ? h('div', { style: errorStyle }, error) : null)
+}
+
+/** `GET nanomuse/cloud/providers/sync/state`: account-wide own-key API provider sync status. */
+export interface ProviderSyncView {
+  enabled: boolean
+  count: number
+  rev: number
+  unsupported: boolean
+}
+
+/**
+ * Data controls, second card: *Sync API providers between my devices*, on by default while
+ * signed in. Off deletes all encrypted copies from the relay immediately; *Delete synced API
+ * providers* wipes the relay copy while keeping the switch and each device's local config.
+ * Hidden quietly on older relays that do not implement `/v1/me/providers`.
+ */
+export function ProviderSyncControls({ t }: { t: Translate }): ReactNode {
+  const [view, setView] = useState<ProviderSyncView | undefined>()
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<string | undefined>()
+  const [error, setError] = useState<string | undefined>()
+  useEffect(() => {
+    let alive = true
+    call<ProviderSyncView>('providers/sync/state')
+      .then((v) => { if (alive) setView(v) })
+      .catch(() => { if (alive) setView(undefined) })
+    return () => { alive = false }
+  }, [t])
+  if (!view || view.unsupported) return null
+  const run = async (work: () => Promise<ProviderSyncView>, said?: string) => {
+    setBusy(true)
+    setError(undefined)
+    setNotice(undefined)
+    try {
+      setView(await work())
+      if (said) setNotice(said)
+    } catch (err: unknown) {
+      setError(failureText(t, err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const stored = view.count > 0
+  const flip = (on: boolean) => {
+    if (!on && stored && !window.confirm(t('providerSyncOffConfirm'))) return
+    void run(() => call<ProviderSyncView>('providers/sync/state', { enabled: on }))
+  }
+  const wipe = () => {
+    if (!window.confirm(t('providerSyncDeleteConfirm'))) return
+    void run(() => call<ProviderSyncView>('providers/sync/delete', {}), t('providerSyncDeleted'))
+  }
+  const keptText = stored ? (view.count === 1 ? t('providerSyncKeptOne') : t('providerSyncKept', { n: view.count })) : ''
+  return h('div', { 'data-testid': 'nm-provider-sync-controls' },
+    h('div', { style: { ...row, justifyContent: 'space-between' } },
+      h('span', null, t('providerSyncSwitch')),
+      h(Switch, { checked: view.enabled === true, onChange: flip, disabled: busy, label: t('providerSyncSwitch') })),
+    h('div', { style: muted }, t('providerSyncWhy'), keptText ? ` ${keptText}` : ''),
+    stored ? h('div', { style: { marginTop: 6 } }, h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: wipe }, t('providerSyncDelete'))) : null,
     notice ? h('div', { style: muted }, notice) : null,
     error ? h('div', { style: errorStyle }, error) : null)
 }
@@ -140,7 +209,14 @@ export function makeCloudSection(t: Translate, part: 'account' | 'data' = 'accou
     // a key saved or removed, a model picked: the status (ready, the models) is read again, quietly
     const refreshStatus = useCallback(() => { void call<CloudStatus>('status').then(apply).catch(() => undefined) }, [apply])
     const [notice, setNotice] = useState<string | undefined>()
-    const setContribute = (on: boolean) => void run(async () => { setNotice(undefined); apply(await call<CloudStatus>('data/contribute', { on })) })
+    const setContribute = (on: boolean) => {
+      if (!on && !window.confirm(t('dataOffConfirm'))) return
+      void run(async () => {
+        setNotice(undefined)
+        apply(await call<CloudStatus>('data/contribute', { on }))
+        refreshStatus()
+      })
+    }
     const deleteSamples = () => {
       if (!window.confirm(t('dataDeleteConfirm'))) return
       void run(async () => {
@@ -172,17 +248,7 @@ export function makeCloudSection(t: Translate, part: 'account' | 'data' = 'accou
               h(Switch, { checked: a.contribute.on, onChange: setContribute, disabled: busy, label: t('dataImprove') })),
             h('div', { style: muted },
               t('dataWhy'), ' ',
-              a.contribute.defaultOn === undefined ? '' : t(a.contribute.defaultOn ? 'dataDefaultOn' : 'dataDefaultOff'), ' ',
-              a.contribute.samples > 0 ? t('dataKept', { n: a.contribute.samples }) : '', ' ',
               h('a', { href: a.contribute.privacyUrl || PRIVACY_URL, target: '_blank', rel: 'noopener noreferrer' }, t('dataPrivacy'))),
-            // the record's figures (relay 0.29): what is held of this account, own-key turns among it
-            a.contribute.record?.on
-              ? h('div', { style: muted }, a.contribute.record.turns > 0
-                  ? t('dataRecordHeld', { n: a.contribute.record.turns, own: a.contribute.record.own, files: a.contribute.record.files })
-                  : t('dataRecordEmpty'), ' ',
-                  a.contribute.record.keepDays > 0 ? t('dataRecordKeepDays', { days: a.contribute.record.keepDays }) : t('dataRecordKeepForever'))
-              : null,
-            // the record (relay 0.29) is kept whether or not any training turn is: the delete is always there
             h('div', { style: { marginTop: 6 } }, h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: deleteSamples }, t('dataDelete'))),
             notice ? h('div', { style: muted }, notice) : null)
         : h('div', { style: muted }, t('dataOlderRelay'))
@@ -193,6 +259,7 @@ export function makeCloudSection(t: Translate, part: 'account' | 'data' = 'accou
             h('div', { style: muted }, t('dataPrivacyText'), ' ',
               h('a', { href: a.contribute?.privacyUrl || PRIVACY_URL, target: '_blank', rel: 'noopener noreferrer' }, t('dataPrivacy')))),
           h(SyncControls, { t }),
+          h(ProviderSyncControls, { t }),
           dataControls,
           error ? h('div', { style: errorStyle }, error) : null,
           h('h3', { style: heading }, t('dataLocalTitle')),

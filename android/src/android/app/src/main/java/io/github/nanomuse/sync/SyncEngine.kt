@@ -64,6 +64,8 @@ class SyncEngine(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /** Settings → Data controls → "Also sync side chats": per device, off by default (C9). */
     private val sideChats: () -> Boolean = { false },
+    /** Multi-device media/screenshot sync: default ON. */
+    private val mediaEnabled: () -> Boolean = { true },
     /** The signed-in account is not the last one (C10): the caller drops what it cached of the old one. */
     private val onAccountChanged: suspend () -> Unit = {},
 ) {
@@ -202,11 +204,16 @@ class SyncEngine(
 
         if (convs.isEmpty() && msgs.isEmpty()) return 0
 
+        val preparedMsgs = if (mediaEnabled()) {
+            val sessionByCid = store.conversations().associate { it.cid to it.sessionId }
+            uploadAttachments(msgs, sessionByCid)
+        } else msgs
+
         var accepted = 0
         val rejected = mutableListOf<Rejection>()
         // oldest first across every chat (a backfill is the whole history; tombstones, dated now, last);
         // the conversations ride with the first batch so every message finds its cid
-        val ordered = msgs.sortedBy { it.createdAt }
+        val ordered = preparedMsgs.sortedBy { it.createdAt }
         val batches = if (ordered.isEmpty()) listOf(emptyList()) else ordered.chunked(BATCH)
         batches.forEachIndexed { i, batch ->
             val r = api.push(deviceId, if (i == 0) convs else emptyList(), batch)
@@ -248,6 +255,31 @@ class SyncEngine(
         return accepted
     }
 
+    private suspend fun uploadAttachments(messages: List<OutMessage>, sessionByCid: Map<String, String>): List<OutMessage> {
+        val uploaded = HashSet<String>()
+        return messages.map { m ->
+            if (m.deleted || m.attachments.isEmpty()) return@map m
+            val sid = sessionByCid[m.cid]
+            val enriched = m.attachments.map { a ->
+                if (!a.sha256.isNullOrBlank() || a.localPath.isNullOrBlank()) return@map a
+                val loaded = runCatching { chats.readMedia(sid, a.localPath) }.getOrNull() ?: return@map a
+                val (bytes, inferredMime) = loaded
+                val mime = a.mime.takeIf { it.startsWith("image/") || it.startsWith("audio/") || it.startsWith("video/") }
+                    ?: inferredMime
+                if (!mime.startsWith("image/") && !mime.startsWith("audio/") && !mime.startsWith("video/")) {
+                    return@map a.copy(size = bytes.size.toLong())
+                }
+                val sha = sha256Hex(bytes)
+                val ok = sha in uploaded || api.uploadBlob(sha, mime, bytes).also { if (it) uploaded += sha }
+                if (ok) a.copy(mime = mime, size = bytes.size.toLong(), sha256 = sha) else a.copy(mime = mime, size = bytes.size.toLong())
+            }
+            m.copy(attachments = enriched)
+        }
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
     /** The local chat [local] is from now on the relay's conversation [cid]; its rows go out again. */
     private suspend fun rehome(local: SyncConversation, cid: String, device: String, deviceName: String) {
         store.putConversation(local.copy(cid = cid, kind = "main", device = device, deviceName = deviceName, pushed = true, pushedTitle = null))
@@ -273,13 +305,14 @@ class SyncEngine(
         while (true) {
             val page = api.changes(cursor, PAGE, scope, if (first && cursor == 0L) TAIL else 0)
             skipped += page.skipped
+            val blobs = if (mediaEnabled()) prefetchBlobs(page.messages) else emptyMap()
             applied += chats.transaction {
                 var n = 0
                 for (c in page.conversations) {
                     if (applyConversation(c, touched)) n++
                 }
                 for (m in page.messages) {
-                    if (applyMessage(m, touched, replied)) n++
+                    if (applyMessage(m, touched, replied, blobs)) n++
                 }
                 n
             }
@@ -358,7 +391,30 @@ class SyncEngine(
         return true
     }
 
-    private suspend fun applyMessage(m: RemoteMessage, touched: MutableSet<String>, replied: MutableSet<String>): Boolean {
+    private suspend fun prefetchBlobs(messages: List<RemoteMessage>): Map<String, Pair<ByteArray, String>> {
+        val wanted = LinkedHashSet<String>()
+        for (m in messages) {
+            if (m.deleted || m.device == deviceId) continue
+            if (store.messageByMid(m.mid) != null) continue
+            for (a in m.attachments) {
+                val sha = a.sha256 ?: continue
+                if (sha.length == 64) wanted += sha
+            }
+        }
+        if (wanted.isEmpty()) return emptyMap()
+        val out = HashMap<String, Pair<ByteArray, String>>(wanted.size)
+        for (sha in wanted) {
+            runCatching { api.downloadBlob(sha) }.getOrNull()?.let { out[sha] = it }
+        }
+        return out
+    }
+
+    private suspend fun applyMessage(
+        m: RemoteMessage,
+        touched: MutableSet<String>,
+        replied: MutableSet<String>,
+        blobs: Map<String, Pair<ByteArray, String>> = emptyMap(),
+    ): Boolean {
         val known = store.messageByMid(m.mid)
         if (m.deleted) {
             if (known == null) return false
@@ -374,8 +430,19 @@ class SyncEngine(
         val conv = store.conversationByCid(m.cid) ?: return false
         if (conv.deleted || !conv.mine()) return false
         if (conv.kind != "main" && !sideChats()) return false // C9: a side row while the switch is off
+        val materialized = if (mediaEnabled() && m.attachments.isNotEmpty()) {
+            m.attachments.map { a ->
+                val blob = a.sha256?.let { blobs[it] } ?: return@map a
+                val (bytes, downloadedMime) = blob
+                val mime = a.mime.takeIf { it.isNotBlank() && it != "application/octet-stream" } ?: downloadedMime
+                val saved = runCatching { chats.saveMedia(conv.sessionId, a.name, mime, bytes) }.getOrNull()
+                if (saved != null) a.copy(savedMedia = saved) else a
+            }
+        } else {
+            m.attachments
+        }
         // by time among the chat's rows, not at the end (C8)
-        val id = chats.insertMessage(conv.sessionId, m.role, m.text, m.attachments, m.createdAt * 1000)
+        val id = chats.insertMessage(conv.sessionId, m.role, m.text, materialized, m.createdAt * 1000)
         store.putMessages(listOf(SyncMessage(id, m.mid, conv.sessionId, pushed = true, device = m.device, deviceName = m.deviceName)))
         touched += conv.sessionId
         if (m.role == "assistant") replied += conv.sessionId
@@ -406,6 +473,9 @@ class SyncEngine(
         ensureAccount()
         store.putMeta(SyncStore.CURSOR, null)
     }
+
+    /** Toggle multi-device media/screenshot sync without disturbing synced text. */
+    suspend fun setMediaEnabled(on: Boolean): SyncState = api.setMediaEnabled(on)
 
     /** "Delete synced conversations": the relay's store goes, the switch and the local chats stay. */
     suspend fun wipe() {

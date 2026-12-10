@@ -26,7 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
@@ -34,20 +35,24 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +75,7 @@ import io.github.nanomuse.hub.DeviceConversations
 import io.github.nanomuse.ui.cloud.deviceConversationColor
 import io.github.nanomuse.ui.cloud.deviceConversationLabel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.text.DateFormat
@@ -93,13 +99,18 @@ fun SideChatDrawer(
     onOpenSession: (String) -> Unit,
     onOpenDeviceChat: (String) -> Unit = {},
     onNewChat: () -> Unit,
-    onAllChats: () -> Unit,
+    onAllChats: () -> Unit = {},
     onSettings: () -> Unit,
     onSetMain: (String) -> Unit,
+    onDeleteSession: ((String) -> Unit)? = null,
     onSystemFiles: (() -> Unit)? = null,
     onDevices: (() -> Unit)? = null,
     onCoding: (() -> Unit)? = null,
 ) {
+    val scope = rememberCoroutineScope()
+    var renameTarget by remember { mutableStateOf<ChatSessionEntity?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<ChatSessionEntity?>(null) }
     val sessions by chatRepository.observeSessions().collectAsState(initial = emptyList())
     // nanoMuse: the account's other devices, for the row under the main chat
     val hubConnected by io.github.nanomuse.hub.Hub.connected.collectAsState()
@@ -267,14 +278,19 @@ fun SideChatDrawer(
                             .clickable { onOpenDeviceChat(id) }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
-                        Text(
-                            text = if (target?.kind == "phone") "📱" else "▣",
-                            color = deviceConversationColor(deviceId),
-                            modifier = Modifier.padding(end = 10.dp),
+                        Icon(
+                            imageVector = if ((target?.kind ?: row.optString("kind")) == "phone") {
+                                Icons.Outlined.Smartphone
+                            } else {
+                                Icons.Outlined.Computer
+                            },
+                            contentDescription = null,
+                            tint = deviceConversationColor(deviceId),
+                            modifier = Modifier.padding(end = 10.dp).size(18.dp),
                         )
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = deviceConversationLabel(row, target),
+                                text = "${target?.name ?: row.getString("name")} · ${deviceId.takeLast(6)}",
                                 fontSize = 14.sp,
                                 color = deviceConversationColor(deviceId),
                                 maxLines = 1,
@@ -293,7 +309,7 @@ fun SideChatDrawer(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 26.dp, end = 12.dp, top = 14.dp),
+            modifier = Modifier.padding(start = 26.dp, end = 12.dp, top = 14.dp, bottom = 4.dp),
         ) {
             Text(
                 text = stringResource(R.string.nm_drawer_side_chats).uppercase(),
@@ -303,14 +319,6 @@ fun SideChatDrawer(
                 color = nmMuted,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onAllChats) {
-                Icon(
-                    Icons.Outlined.Archive,
-                    contentDescription = stringResource(R.string.nm_drawer_all_chats),
-                    tint = nmMuted,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
         }
 
         if (sideChats.isEmpty() && visibleDeviceChats.isEmpty()) {
@@ -351,6 +359,11 @@ fun SideChatDrawer(
                         muted = nmMuted,
                         onClick = { onOpenSession(session.id) },
                         onSetMain = { onSetMain(session.id) },
+                        onRename = {
+                            renameTarget = session
+                            renameText = session.title.orEmpty()
+                        },
+                        onDelete = { deleteTarget = session },
                     )
                 }
             }
@@ -429,6 +442,65 @@ fun SideChatDrawer(
             }
         }
     }
+
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text(stringResource(R.string.nm_chat_menu_rename)) },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = renameText.trim()
+                        renameTarget = null
+                        if (trimmed.isNotEmpty()) {
+                            scope.launch(Dispatchers.IO) {
+                                chatRepository.updateSessionTitle(target.id, trimmed)
+                            }
+                        }
+                    },
+                ) { Text(stringResource(android.R.string.ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.delete)) },
+            text = {
+                Text(target.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.nm_drawer_untitled))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = target.id
+                        deleteTarget = null
+                        if (onDeleteSession != null) {
+                            onDeleteSession(id)
+                        } else {
+                            scope.launch(Dispatchers.IO) {
+                                chatRepository.deleteSession(id)
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -441,6 +513,8 @@ private fun SideChatRow(
     muted: androidx.compose.ui.graphics.Color,
     onClick: () -> Unit,
     onSetMain: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -479,6 +553,16 @@ private fun SideChatRow(
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.nm_drawer_set_main)) },
                 onClick = { menu = false; onSetMain() },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.nm_chat_menu_rename)) },
+                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                onClick = { menu = false; onRename() },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) },
+                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) },
+                onClick = { menu = false; onDelete() },
             )
         }
     }

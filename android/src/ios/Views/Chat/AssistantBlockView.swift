@@ -41,7 +41,7 @@ struct AssistantBlockView: View {
                 // nanoMuse: a `nanomuse-*` fence (goal, check-in, feed post, avatar takes) renders as its card.
                 NanoMuseFenceBlockView(content: block.content)
                     .padding(.vertical, 2)
-            } else if !block.content.isEmpty {
+            } else if NanoMuseSteps.hasVisibleText(block.content) { // nanoMuse: skip whitespace-only text separators between tool steps
                 textBlockView
                     .padding(.vertical, 2)
                     .background(

@@ -433,35 +433,101 @@ WELL_KNOWN_MAIL_DOMAINS: frozenset[str] = frozenset(
 # Disposable and throwaway mail domains blocked from opening new accounts by default;
 # SIGNUP_DOMAIN_BLOCK adds more, and SIGNUP_DOMAIN_ALLOW can override an entry here.
 DEFAULT_SIGNUP_DOMAIN_BLOCK: tuple[str, ...] = (
+    "aigts.top",
+    "awamail.store",
+    "bananaspace.shop",
+    "barconic.org",
+    "bdlbdfibdfffx.shop",
+    "bwmyga.com",
+    "canvaspace.shop",
+    "claude.pk",
     "duckmail.sbs",
+    "echoharbor.in",
     "fexbox.org",
     "fexpost.com",
+    "fextemp.com",
+    "glasswhitehub.com",
     "gmeenramy.com",
+    "googlve.com",
+    "grr.la",
     "guerrillamail.biz",
     "guerrillamail.com",
     "guerrillamail.de",
+    "guerrillamail.info",
     "guerrillamail.net",
     "guerrillamail.org",
     "guerrillamailblock.com",
+    "haloforge.info",
+    "haloforge.online",
+    "happyhorsespace.shop",
+    "harakirimail.com",
+    "haygien.com",
+    "holodog.tech",
+    "hubaiclass.org",
+    "inboxkitten.com",
+    "kanhei.com",
+    "kashre.com",
+    "kenari.online",
+    "klingaii.com",
+    "kosave.com",
+    "kruat.com",
+    "kuromee.com",
+    "kuromee.store",
+    "lakeground.shop",
     "lnovic.com",
+    "lucktaro.com",
+    "lumenbay.info",
+    "maildrop.cc",
+    "mailgt.org",
     "mailinator.com",
+    "mailings.live",
+    "mailnesia.com",
     "mailto.plus",
+    "makesomestone.shop",
     "markaihub.shop",
+    "markstonehub.org",
     "maxxspace.com",
+    "merepost.com",
+    "mikesomelike.shop",
+    "moonstarsun.shop",
     "mydefipet.live",
+    "nexushint.com",
+    "niceground.shop",
+    "nimail.cn",
+    "nimbusreach.info",
     "olipii.com",
     "ooynib.com",
+    "paxeluni.com",
+    "pendulum.cyou",
+    "pointnexus.org",
     "pokemail.net",
+    "postsnap.info",
+    "postzap.info",
     "psnator.com",
+    "pulexpro.com",
+    "qq2028.eu.cc",
+    "quhaowang.cn",
+    "ripelane.com",
     "ruutukf.com",
+    "seedancespace.shop",
     "sharklasers.com",
+    "shomman.com",
     "smartnator.com",
+    "somestoneair.shop",
     "spam4.me",
+    "sqlcompiler.info",
+    "stoneground.shop",
+    "sunmoonlight.shop",
+    "sunstarmoon.shop",
     "tanpony.com",
     "temp-mail.lol",
+    "tempmail.cn",
     "tempmail.com",
+    "tempmail.edu.pl",
     "tmpmailtor.com",
     "trashmail.com",
+    "vercelspace.shop",
+    "xzcoot.com",
     "yopmail.com",
     "yzcalo.com",
 )
@@ -564,8 +630,8 @@ class Settings:
     # Zero disables either guard for an operator whose upstream already queues for itself.
     chat_concurrency: int = field(default_factory=lambda: _int("CHAT_CONCURRENCY", 12))
     chat_model_concurrency: dict[str, int] = field(init=False, default_factory=dict)
-    chat_retries: int = field(default_factory=lambda: _int("CHAT_RETRIES", 2))
-    chat_retry_base_s: float = field(default_factory=lambda: float(_env("CHAT_RETRY_BASE_S", "0.5")))
+    chat_retries: int = field(default_factory=lambda: _int("CHAT_RETRIES", 3))
+    chat_retry_base_s: float = field(default_factory=lambda: float(_env("CHAT_RETRY_BASE_S", "1.0")))
     # 0.28: how long the per-request telemetry rows (`calls`: timings, how a request ended,
     # its shape — never its words) are kept for the console's live page and drill-downs.
     calls_keep_days: int = field(default_factory=lambda: _int("CALLS_KEEP_DAYS", 90))
@@ -646,6 +712,9 @@ class Settings:
     # a value set there is kept in the database and wins over the environment
     # until it is cleared — what is here is the starting point.
     allowance_cny: float = field(default_factory=lambda: float(_env("ALLOWANCE_CNY", "10")))
+    # When ALLOWANCE_CNY=0 (unlimited while "Help improve nanoMuse" is on), accounts that
+    # turn "Help improve nanoMuse" off revert to this standard free allowance (CNY).
+    non_contribute_allowance_cny: float = field(default_factory=lambda: float(_env("NON_CONTRIBUTE_ALLOWANCE_CNY", "10")))
     invite_bonus_cny: float = field(default_factory=lambda: float(_env("INVITE_BONUS_CNY", "5")))
     # Minimum cumulative successful provider spend (in micro-yuan) by an invited account
     # before its invite bonus is settled; default 200 micro-yuan refuses single-line
@@ -718,6 +787,26 @@ class Settings:
     signup_per_domain_day: int = field(default_factory=lambda: _int("SIGNUP_PER_DOMAIN_DAY", 5))
     signup_domain_allow: str = field(default_factory=lambda: _env("SIGNUP_DOMAIN_ALLOW"))
     signup_domain_block: str = field(default_factory=lambda: _env("SIGNUP_DOMAIN_BLOCK"))
+    # Per-IP rolling new-account creation limits for public IPs (0 = off). Carrier-verified
+    # mainland phone sign-ups and official mobile/desktop apps on major mail providers get
+    # 2x headroom so shared campus/office NATs are unaffected.
+    signup_per_ip_day: int = field(default_factory=lambda: _int("SIGNUP_PER_IP_DAY", 5))
+    signup_per_ip_7d: int = field(default_factory=lambda: _int("SIGNUP_PER_IP_7D", 12))
+    # Per-account daily hosted-media (image + video) spend cap in CNY for non-members
+    # (0 = off). Prevents a single account from draining hundreds of yuan in video tasks
+    # even during open free-allowance periods.
+    daily_media_cap_cny: float = field(default_factory=lambda: float(_env("DAILY_MEDIA_CAP_CNY", "30")))
+    # Automated black-market detection & auto-disable (anti_abuse.py). Rejects explicit
+    # script/bulk-registrar UAs on new sign-ups and auto-disables confirmed IP farms,
+    # wildcard subdomain-rotation rings, invite-farming rings, and headless bot cohorts.
+    auto_abuse_guard: bool = field(default_factory=lambda: _env("AUTO_ABUSE_GUARD", "1") not in ("0", "false", "no"))
+    auto_ip_farm_24h: int = field(default_factory=lambda: _int("AUTO_IP_FARM_24H", 6))
+    auto_ip_farm_7d: int = field(default_factory=lambda: _int("AUTO_IP_FARM_7D", 10))
+    auto_subdomain_min_accounts: int = field(default_factory=lambda: _int("AUTO_SUBDOMAIN_MIN_ACCOUNTS", 4))
+    auto_subdomain_min_distinct: int = field(default_factory=lambda: _int("AUTO_SUBDOMAIN_MIN_DISTINCT", 3))
+    auto_domain_burst_7d: int = field(default_factory=lambda: _int("AUTO_DOMAIN_BURST_7D", 8))
+    auto_invite_farm_24h: int = field(default_factory=lambda: _int("AUTO_INVITE_FARM_24H", 6))
+    auto_invite_farm_7d: int = field(default_factory=lambda: _int("AUTO_INVITE_FARM_7D", 10))
     # One phone/e-mail = one grant; a second device signing in with the same
     # identifier shares the account and gets a second key, not a second grant.
 
@@ -938,6 +1027,14 @@ class Settings:
     def allowance_uy(self) -> int:
         return self.cny_to_uy(self.allowance_cny)
 
+    @property
+    def non_contribute_allowance_uy(self) -> int:
+        return self.cny_to_uy(self.non_contribute_allowance_cny)
+
+    @property
+    def daily_media_cap_uy(self) -> int:
+        return self.cny_to_uy(self.daily_media_cap_cny)
+
     def cny_to_usd(self, cny: float) -> float:
         return round(cny / self.usd_cny, 4) if self.usd_cny > 0 else 0.0
 
@@ -954,3 +1051,9 @@ class Settings:
         """32 bytes for AES-GCM over the stored phone numbers / addresses,
         derived from the same secret so one value keeps the whole database."""
         return hashlib.sha256(b"nanomuse-cloud/identifier:" + self.hmac_key).digest()
+
+    @property
+    def provider_sync_key(self) -> bytes:
+        """32 bytes for AES-256-GCM over synced own-key API provider payloads,
+        domain-separated from identifier_key."""
+        return hashlib.sha256(b"nanomuse-cloud/provider-sync:" + self.hmac_key).digest()

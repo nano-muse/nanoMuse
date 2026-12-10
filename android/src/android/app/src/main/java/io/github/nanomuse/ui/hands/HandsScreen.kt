@@ -4,21 +4,28 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Accessibility
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +89,8 @@ fun HandsScreen(
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     val readiness = remember(tick, config, shizuku, localBridge) { Hands.readiness(context) }
+    val overlayMode = remember(tick) { Hands.backgroundOverlayMode(context) }
+    var overlayScale by remember(tick) { mutableFloatStateOf(Hands.overlayScale(context)) }
     val visionEntries = remember(config) { Hands.visionEntries(context) }
 
     SettingsScaffold(title = stringResource(R.string.nm_hands_title), onBack = onBack) {
@@ -132,6 +141,84 @@ fun HandsScreen(
                     showDivider = false,
                     titleColor = MaterialTheme.colorScheme.error,
                 )
+            }
+        }
+
+        if (readiness.backgroundScreen) {
+            SettingsSection(
+                header = stringResource(R.string.nm_hands_overlay_section),
+                footer = stringResource(R.string.nm_hands_overlay_footer),
+            ) {
+                val modes = listOf(
+                    Triple(
+                        Hands.BackgroundOverlayMode.CHAT_ONLY,
+                        R.string.nm_hands_overlay_chat_only_title,
+                        R.string.nm_hands_overlay_chat_only_sub,
+                    ),
+                    Triple(
+                        Hands.BackgroundOverlayMode.COMPACT,
+                        R.string.nm_hands_overlay_compact_title,
+                        R.string.nm_hands_overlay_compact_sub,
+                    ),
+                    Triple(
+                        Hands.BackgroundOverlayMode.PREVIEW,
+                        R.string.nm_hands_overlay_preview_title,
+                        R.string.nm_hands_overlay_preview_sub,
+                    ),
+                )
+                val showScaleSlider = overlayMode != Hands.BackgroundOverlayMode.CHAT_ONLY
+                modes.forEachIndexed { idx, (mode, titleRes, subRes) ->
+                    val selected = overlayMode == mode
+                    SettingsRow(
+                        title = stringResource(titleRes),
+                        subtitle = stringResource(subRes),
+                        onClick = if (active) null else ({
+                            Hands.setBackgroundOverlayMode(context, mode)
+                            tick++
+                        }),
+                        showChevron = false,
+                        showDivider = idx < modes.lastIndex || showScaleSlider,
+                        minHeight = 64.dp,
+                        trailing = {
+                            if (selected) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MuseTones.action,
+                                )
+                            }
+                        },
+                    )
+                }
+                if (showScaleSlider) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = stringResource(R.string.nm_hands_overlay_scale_title),
+                                fontSize = 15.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${(overlayScale * 100).toInt()}%",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Slider(
+                            value = overlayScale,
+                            onValueChange = {
+                                overlayScale = Hands.setOverlayScale(context, it)
+                            },
+                            valueRange = Hands.MIN_OVERLAY_SCALE..Hands.MAX_OVERLAY_SCALE,
+                            steps = 5,
+                        )
+                    }
+                }
             }
         }
 

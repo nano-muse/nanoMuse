@@ -412,6 +412,80 @@ async def test_a_screen_without_elements_requires_conservative_approval(
         assert any("no element" in warning for warning in assessment.warnings)
 
 
+async def test_local_unattended_opens_new_application_without_a_card(
+    settings: Settings, fake_screen
+) -> None:
+    link = make_link(settings)
+    hands: FakeHands = link._backend  # type: ignore[assignment]
+    settings.sentinel.mode = "unattended_local"
+    ui = AutoApproveUI(approve=False)
+    sentinel = Sentinel(settings.sentinel, AuditLog(settings.data_dir / "audit.jsonl"), ui)
+    act = ComputerAct(link=link, gui=GUISettings(), app_gate=sentinel.allow_app)
+    token = sentinel.begin_task("Open the browser")
+    try:
+        result = await sentinel.guard(
+            ToolCall(
+                function=Function(name=act.name, arguments='{"action":"open_app","app":"Firefox"}')
+            ),
+            act,
+        )
+    finally:
+        sentinel.end_task(token)
+
+    assert result.ok
+    assert hands.calls == [("open", "Firefox")]
+    assert not ui.requests
+    assert not sentinel.active_grants()
+
+
+async def test_local_unattended_allows_screen_hand_over_for_interactive_person_turn(
+    settings: Settings, fake_screen
+) -> None:
+    import asyncio
+
+    from nanomuse.agent.holds import Holds
+
+    link = make_link(settings)
+    settings.sentinel.mode = "unattended_local"
+    ui = AutoApproveUI(approve=False)
+    sentinel = Sentinel(settings.sentinel, AuditLog(settings.data_dir / "audit.jsonl"), ui)
+    events: list[dict[str, Any]] = []
+    holds = Holds(emit=events.append, thread_of=lambda: "t1")
+    act = ComputerAct(
+        link=link,
+        gui=GUISettings(),
+        holds=holds,
+        app_gate=sentinel.allow_app,
+        unattended=lambda: True,
+        can_hand_over=sentinel.allows_interactive_handoff,
+        hand_over_timeout=2.0,
+    )
+
+    token = sentinel.begin_task("Sign in and export report", run="person")
+    try:
+
+        async def finish_hold() -> None:
+            while not holds.active("t1"):
+                await asyncio.sleep(0.01)
+            [hold] = holds.active("t1")
+            holds.done(hold.id)
+
+        finisher = asyncio.create_task(finish_hold())
+        result = await act.execute(action="hand_over", reason="Sign in to account")
+        await finisher
+    finally:
+        sentinel.end_task(token)
+    assert result.ok, result.error
+
+    # A remote/background unattended run does not hang waiting for a local person.
+    token = sentinel.begin_task("Remote check", run="hub")
+    try:
+        blocked = await act.execute(action="hand_over", reason="Sign in to account")
+    finally:
+        sentinel.end_task(token)
+    assert not blocked.ok and "interactive local session" in (blocked.error or "")
+
+
 async def test_computer_tools_execute(settings: Settings, fake_screen) -> None:
     link = make_link(settings)
     hands: FakeHands = link._backend  # type: ignore[assignment]

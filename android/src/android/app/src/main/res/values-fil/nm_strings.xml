@@ -1230,7 +1230,7 @@
     <string name="nm_backup_run_started">Nagsimula ang backup mula sa shell.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Abala ang modelo, %1$d s na ang lumipas</string>
+    <string name="nm_wait_busy">Naghihintay sa modelo, %1$d s na ang lumipas</string>
     <string name="nm_wait_queued">%1$d ang nauuna sa iyo, %2$d s na ang lumipas</string>
     <string name="nm_wait_next">Ikaw na ang susunod, %1$d s na ang lumipas</string>
     <string name="nm_fb_up">Magandang sagot</string>
@@ -1480,8 +1480,56 @@
     <string name="nm_safety_unattended">Walang bantay</string>
     <string name="nm_safety_cautious_detail">Kumpirmahin ang sensitibong aksyon at pag-install ng software.</string>
     <string name="nm_safety_balanced_detail">Gamitin ang karaniwang mga tuntunin at naka-save na pahintulot.</string>
-    <string name="nm_safety_unattended_detail">Gawin ang mga lokal na aksyon nang walang kumpirmasyon, kahit sa unang pagkakataon. Hiwalay ang pahintulot para sa system at mga protektadong aksyon.</string>
+    <string name="nm_safety_unattended_detail">Gawin ang mga lokal na aksyon nang walang karaniwang kumpirmasyon, kahit sa unang pagkakataon. Hihingi pa rin ng tulong para sa mahahalagang hakbang tulad ng pag-sign in sa browser at kulang na detalye. Hiwalay pa rin ang pahintulot para sa system at mga protektadong aksyon.</string>
     <string name="nm_safety_unattended_upgrade">Aktibo pa rin ang dati mong setting. Piliin ang Walang bantay para gumana rin ang mga bagong lokal na aksyon nang walang kumpirmasyon.</string>
     <string name="nm_risk_decline_reason">Dahilan ng pagtanggi (opsyonal)</string>
     <string name="nm_risk_previous_decline">Nakaraang dahilan: %1$s</string>
+    <string name="nm_hands_capsule_expand">Palawakin</string>
+    <string name="nm_hands_capsule_collapse">Itago</string>
+    <string name="nm_hands_overlay_section">Window sa background</string>
+    <string name="nm_hands_overlay_footer">Piliin kung paano lalabas ang gawain sa background sa ibabaw ng ibang app. Maaari mong tingnan o ihinto ito sa chat anumang oras.</string>
+    <string name="nm_hands_overlay_compact_title">Compact na kapsula</string>
+    <string name="nm_hands_overlay_compact_sub">Nagsisimulang nakatiklop bilang maliit na kapsula na may Palawakin at Ihinto</string>
+    <string name="nm_hands_overlay_preview_title">Live na preview</string>
+    <string name="nm_hands_overlay_preview_sub">Nagsisimulang nakabukas na may read-only na background screen</string>
+    <string name="nm_hands_overlay_chat_only_title">Sa chat lang</string>
+    <string name="nm_hands_overlay_chat_only_sub">Walang lumulutang na window habang gumagawa; lalabas lang para sa pag-apruba o pag-takeover</string>
+    <string name="nm_tts_final_only_title">Basahin lang ang huling sagot</string>
+    <string name="nm_tts_final_only_sub">Laktawan ang anunsyo ng tool at mga paalala sa gitna habang nakabukas ang pagbasa</string>
+    <string name="nm_table_fullscreen_title">Talahanayan</string>
+    <string name="nm_table_fullscreen_open">Tingnan ang talahanayan nang full screen</string>
+    <string name="nm_table_landscape">Lumipat sa landscape</string>
+    <string name="nm_table_portrait">Lumipat sa portrait</string>
+    <string name="nm_table_close">Isara</string>
+    <string name="nm_table_copy">Kopyahin</string>
+    <string name="nm_composer_expand">Palawakin ang editor</string>
+    <string name="nm_composer_collapse">Paliitin ang editor</string>
+    <string name="nm_composer_send">Ipadala</string>
+    <string name="nm_composer_enqueue">Idagdag sa pila</string>
+    <string name="nm_voice_input_button_title">Built-in na voice input button</string>
+    <string name="nm_voice_input_button_sub">Naka-off bilang default; gamitin ang dictation ng keyboard o i-on ito upang ipakita ang built-in na voice panel</string>
+    <string name="nm_psync_title">I-sync ang mga API provider sa aking mga device</string>
+    <string name="nm_psync_caption">Naka-encrypt sa AES-256-GCM sa nanoMuse Cloud ang iyong mga API endpoint, modelo, at key para magamit sa lahat ng naka-sign in na device. Mananatili sa device na ito ang lokal na loopback at OAuth sign-in.</string>
+    <string name="nm_psync_sign_in">Mag-sign in para mag-sync.</string>
+    <string name="nm_psync_kept">%1$d ang naka-sync sa ngayon.</string>
+    <string name="nm_psync_on_toast">Naka-on. Sini-sync na ang iyong mga API provider.</string>
+    <string name="nm_psync_off_toast">Naka-off. Nabura na sa nanoMuse Cloud ang mga naka-sync na API provider.</string>
+    <string name="nm_psync_off_confirm">Agad nitong buburahin ang lahat ng naka-sync na API provider sa nanoMuse Cloud. Mananatili ang mga naka-set sa bawat device.</string>
+    <string name="nm_psync_turn_off">I-off</string>
+    <string name="nm_psync_delete">Burahin ang naka-sync na mga API provider</string>
+    <string name="nm_psync_delete_sub">Tatanggalin ang mga naka-encrypt na kopya sa nanoMuse Cloud. Mananatili ang nasa bawat device; mananatiling naka-on ang sync.</string>
+    <string name="nm_psync_delete_confirm">Tatanggalin sa nanoMuse Cloud ang mga naka-sync na API provider at naka-encrypt na key. Mananatili ang naka-set sa iyong mga device.</string>
+    <string name="nm_psync_deleted">Nabura na ang naka-sync na mga API provider.</string>
+
+    <string name="nm_data_deleted_simple">Nabura ang mga naka-save na tala.</string>
+    <string name="nm_data_keep_on">Panatilihing naka-on</string>
+    <string name="nm_data_off_action">I-off</string>
+    <string name="nm_data_off_confirm">Kapag ini-off ito, lilipat ang iyong account mula sa walang limitasyong libreng allowance patungo sa karaniwang limitadong libreng allowance. Maaari mo itong i-on muli anumang oras. I-off pa rin?</string>
+    <string name="nm_data_off_title">I-off ang “Tumulong na pagbutihin ang nanoMuse”?</string>
+    <string name="nm_hands_overlay_scale_title">Laki ng lumulutang na preview</string>
+    <string name="nm_sync_media_sub">Naka-on bilang default. Sini-sync ang mga larawan, screenshot, at audio o video media sa iyong mga chat sa mga device. I-off upang text at mga pangalan ng file lang ang i-sync.</string>
+    <string name="nm_sync_media_title">I-sync ang mga larawan at media</string>
+    <string name="nm_wait_relay_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d s)…</string>
+    <string name="nm_wait_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Abala ang modelo, susubok muli sa %3$d s (%1$d/%2$d)…</string>
 </resources>

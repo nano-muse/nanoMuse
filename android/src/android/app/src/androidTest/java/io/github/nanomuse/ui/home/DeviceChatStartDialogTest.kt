@@ -58,7 +58,7 @@ class DeviceChatStartDialogTest {
         assertEquals("desk-a1b2c3", selected)
     }
 
-    @Test fun offlineAndLegacyDestinationsKeepTheirSelectableDraftRoute() {
+    @Test fun offlineDestinationsAreHiddenWhileOnlineLegacyRemainsSelectable() {
         val devices = listOf(
             device("offline-123456", "Offline", online = false, persistent = true),
             device("legacy-123456", "Legacy", online = true, persistent = false),
@@ -68,8 +68,7 @@ class DeviceChatStartDialogTest {
             DeviceChatStartDialog(devices, onLocal = {}, onDevice = { selected = it.id }, onDismiss = {})
         }
 
-        compose.onNodeWithTag("device-chat-target:offline-123456").performClick()
-        assertEquals("offline-123456", selected)
+        compose.onNodeWithTag("device-chat-target:offline-123456").assertDoesNotExist()
         compose.onNodeWithTag("device-chat-target:legacy-123456").performClick()
         assertEquals("legacy-123456", selected)
     }

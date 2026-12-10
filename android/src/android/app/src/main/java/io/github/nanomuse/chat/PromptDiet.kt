@@ -20,27 +20,20 @@ import com.openminis.app.data.model.AgentToolDefinition
 object PromptDiet {
     /** The hosted turns were sampled on 2026-10-25: 26.7k characters of system prompt, 14.2k of tools. */
     private const val BROWSER_USE =
-        "Control a web browser with up to 3 tabs. Actions: navigate (web URLs, and minis:// resource URLs " +
-            "such as minis://workspace/index.html to preview session files; their sub-resources resolve), " +
-            "screenshot (returns an image; use it to see the page), click and type (by selector or " +
-            "coordinates), get_text and get_readable to extract content, scroll, scroll_and_collect for " +
-            "infinite-scroll pages (collects unique items across scroll positions in one call), " +
-            "find_elements, get_page_info, get_backbone (a simplified DOM tree), hover, execute_js, " +
-            "fetch (downloads with the page's session; returns metadata and a minis:// URL), new_tab, " +
-            "close_tab, list_tabs (tab_id targets a tab; default the most recently used), set_user_agent, " +
-            "set_viewport (viewport_width and viewport_height for this session, e.g. before screenshotting " +
-            "a 1920×1080 composition; reset=true drops the override), wait_for_dom_stable (after navigation " +
-            "or async loading; default 10 s), get_cookies and set_cookies for the current site, HttpOnly " +
-            "included (get_cookies returns a summary and an env file, never raw values: " +
-            "`. /var/minis/offloads/env_cookies_xxx.sh && command`). " +
-            "Do NOT use this tool for minis:// action URLs (open_terminal, views, settings): those are app " +
-            "deep links, write them as Markdown links in chat. " +
+        "Control a web browser (up to 3 tabs). Actions: navigate (web or minis:// preview URLs, e.g. " +
+            "minis://workspace/index.html), screenshot (returns an image), click and type (selector or coords), " +
+            "hand_over (reason: immediately opens the in-app browser for user login/QR/OTP/CAPTCHA/payment " +
+            "and returns when done), get_text, get_readable, scroll, scroll_and_collect (infinite scroll), " +
+            "find_elements, get_page_info, get_backbone (simplified DOM), hover, execute_js, fetch (session " +
+            "download -> metadata + minis:// URL), new_tab, close_tab, list_tabs (tab_id defaults to last used), " +
+            "set_user_agent, set_viewport (viewport_width/viewport_height; reset=true clears), " +
+            "wait_for_dom_stable (default 10 s), get_cookies (summary + env file, never raw values: " +
+            "`. /var/minis/offloads/env_cookies_xxx.sh && command`), set_cookies. " +
+            "Do not use for minis:// action links (open_terminal, views, settings); write those as Markdown links. " +
             // the hand-over sentence is nanoMuse's own and stays whole: the page needs the person
-            "When a page needs the person themselves — a login, a password, a verification code, a " +
-            "payment, a CAPTCHA — call hand_over with a short 'reason' in their language (e.g. '登录携程', " +
-            "'Sign in to GitHub'): the page opens for them in this app, with their session, and the call " +
-            "returns when they are done; then continue on the page as it is. Never type credentials and " +
-            "never end your turn by telling them to log in themselves."
+            "Whenever a page needs the person (login, QR, password, code, payment, CAPTCHA), always call " +
+            "hand_over with a short 'reason' in their language so the browser opens immediately and returns " +
+            "when done; never end in prose asking them to log in. Never type credentials unless provided in chat."
 
     /** Shorter descriptions for the parameters whose upstream text runs to a paragraph. */
     private val BROWSER_PARAMS = mapOf(

@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -118,6 +119,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.OpenInFull // nanoMuse
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -548,6 +550,7 @@ fun ChatScreen(
     //   - leaving the chat screen via popBackStack (NavBackStackEntry destroyed)
     // The VM is released only when the session is deleted (see SessionListViewModel).
     val viewModel: ChatViewModel = viewModel(
+        key = sessionId,
         viewModelStoreOwner = ChatViewModelStore.ownerFor(sessionId),
         factory = ChatViewModel.factory(
             sessionId = sessionId,
@@ -577,6 +580,8 @@ fun ChatScreen(
     val messages by viewModel.uiMessages.collectAsState()
     val hasOlderMessages by viewModel.hasOlderMessages.collectAsState()
     val isStreaming by viewModel.isStreaming.collectAsState()
+    val autoRetryAttempt by viewModel.autoRetryAttempt.collectAsState()
+    val autoRetryCountdown by viewModel.autoRetryCountdown.collectAsState()
     // nanoMuse: the screen stays on while the agent drives the browser or another app's screen.
     io.github.nanomuse.status.KeepAwake.Effect(isStreaming)
     val canResume by viewModel.canResume.collectAsState()
@@ -584,9 +589,9 @@ fun ChatScreen(
     val nmRemoteRows by io.github.nanomuse.sync.ConversationSync.remoteRows.collectAsState()
     val nmContinueAsk by viewModel.nmContinueAsk.collectAsState() // nanoMuse: "continue?" card replaces the banner while shown
     // nanoMuse: Muse's header carries only the name; the model rows under it are a
-    // Setting (Appearance → Home), off by default on the main chat of the home shell.
+    // Setting (Appearance → Home), off by default in the home shell (main and side chats).
     val nmHeaderModelShown by io.github.nanomuse.ui.chat.rememberHeaderModelShown()
-    val nmHideModelRows = nmHome != null && nmHome.isMainChat && !nmHeaderModelShown
+    val nmHideModelRows = nmHome != null && !nmHeaderModelShown
     val nmAvatarSize by io.github.nanomuse.ui.avatar.rememberAvatarSize() // nanoMuse: Settings → Appearance → Avatar size
     // nanoMuse: only the chat canvas and its fades follow the local background choice.
     val nmChatBackground = io.github.nanomuse.ui.chat.rememberChatBackgroundColor()
@@ -594,6 +599,84 @@ fun ChatScreen(
     // composer) are a Setting (Appearance → Conversation), off by default;
     // the status line under the face carries what it is doing instead.
     val nmShowSteps by io.github.nanomuse.ui.chat.rememberShowSteps()
+    // nanoMuse: hoist global read-replies state and player out of the voice panel so the
+    // chat overflow menu can toggle Read replies in text mode too, and honor "Read final reply only".
+    LaunchedEffect(Unit) { com.openminis.app.speech.VoiceOutputState.init(context) }
+    val nmTtsEnabled by com.openminis.app.speech.VoiceOutputState.isEnabled.collectAsState()
+    val nmTtsMuted by com.openminis.app.speech.VoiceOutputState.isMuted.collectAsState()
+    val nmReadReplies = nmTtsEnabled && !nmTtsMuted
+    val nmTtsFinalOnly by io.github.nanomuse.speech.rememberFinalReplyOnly()
+    val nmShowVoiceInput by io.github.nanomuse.speech.rememberShowVoiceInputButton() // nanoMuse: off by default so keyboard dictation is preferred
+    val nmReplyTts = remember { com.openminis.app.speech.ReadAloudPlayer(context) }
+    DisposableEffect(nmReplyTts) { onDispose { nmReplyTts.shutdown() } }
+    val nmLastAssistantId = messages.lastOrNull { it.role == "assistant" }?.id
+    var nmSpokenUpTo by remember(nmLastAssistantId) { mutableStateOf(0) }
+    LaunchedEffect(nmLastAssistantId, nmReadReplies, nmTtsFinalOnly) {
+        if (!nmReadReplies || nmLastAssistantId == null) return@LaunchedEffect
+        val key = nmLastAssistantId.hashCode()
+        val alreadySeen = com.openminis.app.ui.chat.voice.VoiceModePrefs.lastSpokenAssistantKey == key
+        val liveAtEntry = viewModel.streamingById.value.containsKey(nmLastAssistantId)
+        if (alreadySeen || (!viewModel.isStreaming.value && !liveAtEntry)) {
+            com.openminis.app.ui.chat.voice.VoiceModePrefs.lastSpokenAssistantKey = key
+            return@LaunchedEffect
+        }
+        com.openminis.app.ui.chat.voice.VoiceModePrefs.lastSpokenAssistantKey = key
+        nmReplyTts.stop()
+        var lastToolCount = 0
+        var finalSpoken = false
+        kotlinx.coroutines.flow.combine(
+            viewModel.streamingById,
+            viewModel.isStreaming,
+        ) { stream, streamingNow ->
+            Triple(
+                stream[nmLastAssistantId]?.content,
+                streamingNow,
+                stream[nmLastAssistantId]?.toolBlocks ?: emptyList(),
+            )
+        }.collect { (live, streamingNow, toolBlocks) ->
+            if (nmTtsFinalOnly) {
+                if (!streamingNow && live == null && !finalSpoken) {
+                    finalSpoken = true
+                    val finalMsg = viewModel.messages.value.lastOrNull { it.id == nmLastAssistantId }
+                    val finalText = if (finalMsg != null) {
+                        io.github.nanomuse.speech.NanoMuseSpeechPrefs.extractFinalReplyText(
+                            finalMsg.toolBlocks,
+                            finalMsg.content,
+                        )
+                    } else ""
+                    if (finalText.isNotBlank()) {
+                        nmReplyTts.appendText(finalText)
+                        nmReplyTts.flush()
+                        nmSpokenUpTo = finalText.length
+                    }
+                }
+                return@collect
+            }
+            val toolCount = toolBlocks.size
+            if (toolCount > lastToolCount) {
+                nmReplyTts.flush()
+                for (i in lastToolCount until toolCount) {
+                    val b = toolBlocks.getOrNull(i) ?: continue
+                    nmReplyTts.speakQueued(
+                        com.openminis.app.speech.ToolSpeech.announcement(
+                            name = b.toolName,
+                            argsJson = b.toolArgs,
+                            title = b.toolTitle.takeIf { it.isNotBlank() },
+                        ),
+                    )
+                }
+                lastToolCount = toolCount
+            }
+            val text = live
+                ?: viewModel.messages.value.lastOrNull { it.id == nmLastAssistantId }?.content
+                ?: return@collect
+            if (text.length > nmSpokenUpTo) {
+                nmReplyTts.appendText(text.substring(nmSpokenUpTo))
+                nmSpokenUpTo = text.length
+            }
+            if (!streamingNow && live == null) nmReplyTts.flush()
+        }
+    }
     // nanoMuse: for that status line — true while the reply's own words are
     // arriving; mapped and de-duplicated here so the per-token stream never
     // recomposes the screen for it.
@@ -2470,43 +2553,28 @@ fun ChatScreen(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.Red.copy(alpha = 0.35f * fallbackPulseAlpha.value))
-                                // [T-android-topbar-shrink] vertical 4dp→2dp.
-                                // Combined with the expandedHeight drop below,
-                                // closes the dead-space gap between the model
-                                // name row and the TopAppBar bottom edge that
-                                // T-topbar-model-row-clip's 76dp overshoot left
-                                // behind. Horizontal 32dp keeps the fallback
-                                // pulse highlight comfortably padded around
-                                // the longest title.
-                                .padding(horizontal = 32.dp, vertical = 2.dp),
+                                .then(
+                                    if (fallbackPulseAlpha.value > 0f) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.Red.copy(alpha = 0.35f * fallbackPulseAlpha.value))
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             // nanoMuse: the face above the name, as in Muse's
                             // header. Its mood follows this session's streaming
                             // state and the app-wide "needs you" gates; tapping
                             // it opens Settings → Soul (name / icon / style).
-                            val nmMood = io.github.nanomuse.ui.avatar.rememberAgentMood(isStreaming, error)
-                            // nanoMuse: side chats inside the home shell show
-                            // their title where the face would be (Muse puts
-                            // the face only on the main chat); the main chat
-                            // gets the big face on its disc.
+                            val nmMood = io.github.nanomuse.ui.avatar.rememberAgentMood(isStreaming, error, sessionId = nmDisplayedSessionId)
+                            // nanoMuse: both main and side chats inside the home shell
+                            // share the Muse avatar disc + name pill header; side chats
+                            // put the chat's title on the pill instead of the agent name.
                             val nmSideChat = nmHome != null && !nmHome.isMainChat
-                            val nmMainChat = nmHome != null && nmHome.isMainChat
-                            if (nmSideChat) {
-                                Text(
-                                    text = sessionTitle?.trim()?.ifEmpty { null }
-                                        ?: stringResource(R.string.nm_drawer_untitled),
-                                    fontSize = 17.sp,
-                                    lineHeight = 21.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ChatColors.primaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = noFontPad,
-                                    modifier = Modifier.padding(bottom = 1.dp),
-                                )
-                            } else if (nmMainChat) {
+                            val nmMuseHeader = nmHome != null
+                            if (nmMuseHeader) {
                                 // nanoMuse: the disc follows Settings → Appearance → Avatar size;
                                 // "hidden" leaves the name tag alone. Tapping the face opens the
                                 // agent's profile page, as in Muse.
@@ -2528,45 +2596,48 @@ fun ChatScreen(
                                 contentDescription = stringResource(R.string.nm_avatar_content_description),
                                 onClick = { io.github.nanomuse.ui.header.openAgentProfile(context) },
                             )
-                            if (!nmSideChat && !nmMainChat) Spacer(Modifier.height(2.dp))
-                            // nanoMuse: the pill is the agent's name (Muse's
-                            // header), never the session title — that one
-                            // stays in the session list and in the chat
-                            // menu's "Rename chat" (showChatTitlePill is
-                            // therefore unused here; the pref is kept for
-                            // minis-config compatibility).
-                            // SoulStore.cachedMetadata is the same source the
-                            // input placeholder uses, so a rename in the first
-                            // conversation or in Settings → Soul shows here live.
-                            // Tap: Settings → Soul, same as the face above.
+                            if (!nmMuseHeader) Spacer(Modifier.height(2.dp))
+                            // nanoMuse: on the main chat the pill is the agent's name;
+                            // on side chats it shows the chat title so each conversation
+                            // stays recognizable under the same Muse face.
                             val topBarSoul by com.openminis.app.agent.SoulStore
                                 .cachedMetadata.collectAsState()
                             val displayTitle = topBarSoul.name.trim().ifEmpty { stringResource(R.string.app_name) }
+                            val nmPillTitle = if (nmSideChat) {
+                                sessionTitle?.trim()?.ifEmpty { null }
+                                    ?: stringResource(R.string.nm_drawer_untitled)
+                            } else {
+                                displayTitle
+                            }
                             // nanoMuse: while the agent works or waits, the
                             // status line says what it is doing (Muse's
                             // "Generating options" / "正在等待批准").
-                            val nmStatusLine = io.github.nanomuse.ui.header.rememberNanoMuseStatusLine(isStreaming, nmMood, replying = nmReplying, request = nmRequestBrief)
-                            // nanoMuse: no name pill on side chats — their
-                            // title took the slot above.
-                            if (nmMainChat) {
+                            val nmStatusLine = io.github.nanomuse.ui.header.rememberNanoMuseStatusLine(
+                                isStreaming = isStreaming,
+                                mood = nmMood,
+                                replying = nmReplying,
+                                request = nmRequestBrief,
+                                sessionId = nmDisplayedSessionId,
+                            )
+                            if (nmMuseHeader) {
                                 // nanoMuse: Muse's name tag hangs off the chin
                                 // of the face and carries the status as its
                                 // second line; two lines are always reserved so
                                 // the bar never jumps. Tap: the profile page.
                                 Box(
                                     modifier = Modifier
-                                        .height(io.github.nanomuse.ui.home.PILL_AREA_HEIGHT)
+                                        .heightIn(min = io.github.nanomuse.ui.home.PILL_AREA_HEIGHT)
                                         .then(io.github.nanomuse.ui.home.pullUp(if (nmAvatarSize.shown) io.github.nanomuse.ui.home.PILL_OVERLAP else 0.dp)),
                                     contentAlignment = Alignment.TopCenter,
                                 ) {
                                     io.github.nanomuse.ui.home.MuseNamePill(
-                                        name = displayTitle,
+                                        name = nmPillTitle,
                                         statusLine = nmStatusLine,
                                         statusColor = if (nmMood == io.github.nanomuse.ui.avatar.AgentMood.WAITING) ChatColors.sendButton else ChatColors.secondaryText,
                                         onClick = { io.github.nanomuse.ui.header.openAgentProfile(context) },
                                     )
                                 }
-                            } else if (!nmSideChat) Text(
+                            } else Text(
                                 text = displayTitle,
                                 fontSize = 16.sp,
                                 lineHeight = 19.sp,
@@ -2586,9 +2657,9 @@ fun ChatScreen(
                                     .padding(horizontal = 12.dp, vertical = 3.dp),
                             )
                             // nanoMuse: outside the home shell the status line
-                            // takes the model rows' slot; on the main chat it
+                            // takes the model rows' slot; inside the home shell it
                             // is inside the name tag, so the rows stay put.
-                            if (nmStatusLine != null && !nmMainChat) io.github.nanomuse.ui.header.NanoMuseStatusLine(nmStatusLine, nmMood)
+                            if (nmStatusLine != null && !nmMuseHeader) io.github.nanomuse.ui.header.NanoMuseStatusLine(nmStatusLine, nmMood)
                             // nanoMuse: no model rows under the name unless the Setting asks for them.
                             else if (!nmHideModelRows)
                             // Model picker subtitle: green dot + group +
@@ -3047,6 +3118,42 @@ fun ChatScreen(
                                     },
                                 )
                             }
+                            // nanoMuse: Read replies toggle right in the overflow menu (iOS parity).
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.voice_panel_read_replies)) },
+                                onClick = {
+                                    val s = com.openminis.app.speech.VoiceOutputState
+                                    if (nmReadReplies) {
+                                        s.setEnabled(false)
+                                        nmReplyTts.stop()
+                                    } else {
+                                        s.setMuted(false)
+                                        s.setEnabled(true)
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        if (nmReadReplies) Icons.AutoMirrored.Filled.VolumeUp
+                                        else Icons.AutoMirrored.Filled.VolumeOff,
+                                        contentDescription = null,
+                                    )
+                                },
+                                trailingIcon = {
+                                    SettingsSwitch(
+                                        checked = nmReadReplies,
+                                        onCheckedChange = { on ->
+                                            val s = com.openminis.app.speech.VoiceOutputState
+                                            if (on) {
+                                                s.setMuted(false)
+                                                s.setEnabled(true)
+                                            } else {
+                                                s.setEnabled(false)
+                                                nmReplyTts.stop()
+                                            }
+                                        },
+                                    )
+                                },
+                            )
                             MinisMenuDivider()
                             // Token Usage (iOS parity)
                             DropdownMenuItem(
@@ -3205,10 +3312,9 @@ fun ChatScreen(
                 // title less.
                 expandedHeight = when {
                     nmHome == null -> 108.dp
-                    // nanoMuse: disc (per the Avatar size setting; 10dp spacer when hidden)
-                    // + the two-line name tag area, + the model rows when on.
-                    nmHome.isMainChat -> (nmAvatarSize.disc ?: 10.dp) + 55.dp + (if (nmHideModelRows) 0.dp else 20.dp)
-                    else -> 72.dp
+                    // nanoMuse: both main and side chats show the face disc (10dp spacer when hidden)
+                    // + the two-line name tag area, + both model and thinking rows when shown.
+                    else -> (nmAvatarSize.disc ?: 10.dp) + 64.dp + (if (nmHideModelRows) 0.dp else 46.dp)
                 },
             )
             } // nanoMuse: close the header-fade wrapper
@@ -3218,7 +3324,8 @@ fun ChatScreen(
             }
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        // nanoMuse: SnackbarHost is positioned inside NmChatBottomLayout above
+        // bottomChromeHeight so it is never hidden behind the floating MuseBottomBar.
     ) { padding ->
         // [T-android-scroll-fab-content-inset] The chat pane's own width, used
         // below to inset the scroll buttons to the capped content column.
@@ -4373,7 +4480,12 @@ fun ChatScreen(
                             // nanoMuse: under the dots, how long this step has waited and how many are ahead at the relay
                             is FlatChatItem.AssistantTyping -> Column {
                                 TypingIndicator()
-                                io.github.nanomuse.ui.chat.NmWaitLine(onCancel = { viewModel.cancelStream() })
+                                io.github.nanomuse.ui.chat.NmWaitLine(
+                                    onCancel = { viewModel.cancelStream() },
+                                    retryAttempt = autoRetryAttempt,
+                                    retryMax = ChatViewModel.AUTO_RETRY_DELAYS_SEC.size,
+                                    retryCountdown = autoRetryCountdown,
+                                )
                             }
                             // nanoMuse: a provider that could not be reached (or refused the
                             // region, or whose sign-in ran out) is a card, not the socket's text
@@ -4780,6 +4892,15 @@ fun ChatScreen(
                         )
                     }
                 }
+
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = bottomChromeHeight + 12.dp)
+                        .zIndex(25f),
+                )
 
                 // T51 / T185: the "Move to…" capsule was previously rendered
                 // here, on top of the message list. After the user actually
@@ -5719,6 +5840,8 @@ fun ChatScreen(
                     // nanoMuse: the text field, declared once and placed either
                     // on its own row (upstream layout) or between the buttons
                     // (the pill — see nmPill above).
+                    var nmFullscreenComposer by remember { mutableStateOf(false) } // nanoMuse: expanded long-prompt editor
+                    val nmShowExpandComposer = inputText.contains('\n') || inputText.length >= 60
                     val nmTextField: @Composable (Modifier) -> Unit = { nmFieldModifier ->
                     // Text field (iOS: placeholder "Message nanoMuse", no border)
                     run {
@@ -5797,6 +5920,7 @@ fun ChatScreen(
                             }
                             true
                         }
+                        Box(modifier = nmFieldModifier) { // nanoMuse: host field + optional expand trigger
                         BasicTextField(
                             value = inputFieldValue,
                             onValueChange = { tfv ->
@@ -5938,7 +6062,8 @@ fun ChatScreen(
                                     caret = value.selection.end,
                                 )
                             },
-                            modifier = nmFieldModifier // nanoMuse: fillMaxWidth on its own row, weight(1f) in the pill
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .heightIn(min = 25.dp)
                                 .focusRequester(inputFocusRequester)
                                 .onFocusChanged {
@@ -6165,14 +6290,57 @@ fun ChatScreen(
                                     // right than every other composer
                                     // element.
                                     contentPadding = PaddingValues(
-                                        horizontal = 12.dp,
-                                        vertical = 7.dp,
+                                        start = 12.dp,
+                                        top = 7.dp,
+                                        end = if (nmShowExpandComposer) 30.dp else 12.dp,
+                                        bottom = 7.dp,
                                     ),
                                 )
                             },
                         )
+                        if (nmShowExpandComposer) { // nanoMuse: expand button for multi-line / long prompts
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 4.dp, end = 2.dp)
+                                    .size(26.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { nmFullscreenComposer = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.OpenInFull,
+                                    contentDescription = stringResource(R.string.nm_composer_expand),
+                                    tint = ChatColors.secondaryText,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                        } // nanoMuse: end Box(nmFieldModifier)
                     }
                     } // nmTextField
+                    if (nmFullscreenComposer) { // nanoMuse: full-screen composer modal preserving draft & caret
+                        io.github.nanomuse.ui.chat.FullscreenComposerDialog(
+                            value = inputFieldValue,
+                            onValueChange = { tfv ->
+                                inputFieldValue = tfv
+                                if (inputText != tfv.text) {
+                                    viewModel.setInputText(tfv.text)
+                                    viewModel.updateSlashMenuState(tfv.text)
+                                }
+                                viewModel.updateMentionMenuState(
+                                    text = tfv.text,
+                                    caret = tfv.selection.end,
+                                )
+                            },
+                            placeholder = stringResource(R.string.nm_composer_placeholder),
+                            canSend = inputText.isNotBlank() || attachments.isNotEmpty(),
+                            isStreaming = isStreaming,
+                            fontScale = chatInputFontScale,
+                            onCollapse = { nmFullscreenComposer = false },
+                            onSend = { performSendOrEnqueue(inputText) },
+                        )
+                    }
                     if (com.openminis.app.ui.chat.voice.VoiceModePrefs.isVoiceActive) {
                         com.openminis.app.ui.chat.voice.InlineVoiceInputPanel(
                             providerRepository = providerRepository,
@@ -6472,52 +6640,11 @@ fun ChatScreen(
                         // overflow the constrained width and render overlapped
                         // (iOS af9f3d3e parity).
                         if (com.openminis.app.ui.chat.voice.VoiceModePrefs.isVoiceActive && editingId == null) {
-                            // [T-android-tts-capsule] Source of truth is the
-                            // GLOBAL VoiceOutputState (same "readReplies" pref
-                            // key as before), shared with the floating
-                            // speech-player capsule — so the pill reflects the
-                            // capsule's mute/close actions too. Mirrors iOS
-                            // readAloudToolbarToggle's three states:
-                            //   active → muted → off → active …
-                            LaunchedEffect(Unit) {
-                                com.openminis.app.speech.VoiceOutputState.init(context)
-                            }
-                            val ttsEnabled by com.openminis.app.speech.VoiceOutputState
-                                .isEnabled.collectAsState()
-                            val ttsMuted by com.openminis.app.speech.VoiceOutputState
-                                .isMuted.collectAsState()
-                            val readReplies = ttsEnabled && !ttsMuted
-                            // [T-android-provider-tts-readaloud] Routes each
-                            // utterance through the resolved Voice Output
-                            // selection (provider TTS, system engine as
-                            // fallback) instead of always using the on-device
-                            // engine, and sanitizes Markdown before speaking.
-                            val replyTts = remember {
-                                com.openminis.app.speech.ReadAloudPlayer(context)
-                            }
-                            // The previous bare TextToSpeechManager() was never
-                            // shut down, leaking an engine binding on every
-                            // entry into the voice panel.
-                            DisposableEffect(replyTts) {
-                                onDispose { replyTts.shutdown() }
-                            }
-                            // [T-android-read-replies-pill-metrics] Sizing mirrors
-                            // iOS readAloudToolbarToggle: 10/6 padding around a
-                            // 5pt-spaced icon+label, on a capsule that HUGS its
-                            // content (iOS pins it with .fixedSize()).
-                            //
-                            // Two Compose-specific corrections are needed to land
-                            // on the same result:
-                            //  • wrapContentWidth() + centered arrangement — this
-                            //    pill sits between weight(1f) spacers, so without
-                            //    hugging it absorbs slack and the un-arranged Row
-                            //    packed icon+text against the start edge, which is
-                            //    what read as "not horizontally centered".
-                            //  • the label's line height is pinned to the font size
-                            //    and its font padding disabled. Compose Text
-                            //    otherwise reserves the font's full ascent/descent
-                            //    leading on top of the 6dp padding, making the pill
-                            //    visibly taller than iOS's for the same numbers.
+                            // nanoMuse: read-replies state and player are hoisted to ChatScreen scope
+                            // so the overflow menu toggle works outside voice mode too.
+                            val ttsEnabled = nmTtsEnabled
+                            val ttsMuted = nmTtsMuted
+                            val readReplies = nmReadReplies
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
@@ -6551,20 +6678,6 @@ fun ChatScreen(
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     stringResource(R.string.voice_panel_read_replies),
-                                    // Metrics live IN the style, not as separate
-                                    // Text parameters: passing `style =` replaces
-                                    // the merged style, so a lineHeight given
-                                    // alongside it can be lost.
-                                    //
-                                    // includeFontPadding=false drops the font's
-                                    // ascent/descent slack that Compose otherwise
-                                    // adds on top of the 6dp padding — that slack
-                                    // was what made the pill overshoot its
-                                    // siblings. lineHeight is pinned to 1.25× the
-                                    // font size (a normal text leading) and
-                                    // centered, so the label occupies a
-                                    // predictable box and the 6dp padding reads
-                                    // evenly above and below.
                                     style = LocalTextStyle.current.copy(
                                         fontSize = 13.sp,
                                         lineHeight = 16.25.sp,
@@ -6577,166 +6690,6 @@ fun ChatScreen(
                                     color = if (ttsEnabled) MaterialTheme.colorScheme.primary else ChatColors.secondaryText,
                                 )
                             }
-                            // [T-android-streaming-readaloud] Speak the reply AS
-                            // IT STREAMS. Previously this waited for isStreaming
-                            // to flip false and then spoke the whole finished
-                            // message, so the user heard nothing until
-                            // generation completed — while the sentence-splitting
-                            // machinery built for exactly this sat uncalled.
-                            //
-                            // Now each new chunk of the in-flight assistant
-                            // message is fed to the player, which emits complete
-                            // sentences immediately and flushes the tail at
-                            // stream end (mirrors iOS feedDynamicTTS).
-                            //
-                            // `spokenUpTo` tracks how much of the current
-                            // message has been handed over, so a recomposition
-                            // mid-stream doesn't re-speak the prefix. It resets
-                            // whenever the target message identity changes.
-                            val lastAssistant = messages.lastOrNull { it.role == "assistant" }
-                            val lastAssistantId = lastAssistant?.id
-                            var spokenUpTo by remember(lastAssistantId) { mutableStateOf(0) }
-                            // [T-android-readreplies-sidechannel] Feed the TTS
-                            // from the STREAMING SIDE-CHANNEL, not the messages
-                            // list. The previous effect keyed on
-                            // `lastAssistant?.content` — but under
-                            // T-streaming-side-channel the canonical list stays
-                            // STATIC during a turn (per-token text rides
-                            // streamingById; messages is only rewritten at turn
-                            // end). So the effect fired exactly twice per turn:
-                            //  1. Turn start (empty placeholder): fell through
-                            //     the guard, marked lastSpokenAssistantKey, had
-                            //     no text to feed — spokenUpTo stayed 0.
-                            //  2. Turn end (final content lands): spokenUpTo was
-                            //     still 0, and the key it now compared against
-                            //     was the one IT marked in step 1 —
-                            //     alreadySeen=true, whole message suppressed.
-                            // Net effect: TTS engines bound and initialized on
-                            // every panel entry and speak() was never called
-                            // once — minis-2026-08-16.log has 5 "suppressed"
-                            // lines, 0 "feeding" lines, which is exactly the
-                            // reported "朗读回复开了但没有任何声音". The
-                            // self-poisoning also explains the paradoxical
-                            // `alreadySeen=true streaming=true` entries.
-                            //
-                            // Keys are (id, toggle) ONLY — the effect survives
-                            // the whole turn and collects live deltas inside,
-                            // so the history guard runs once per message
-                            // identity and can no longer poison itself.
-                            LaunchedEffect(lastAssistantId, readReplies) {
-                                if (!readReplies || lastAssistantId == null) return@LaunchedEffect
-                                val key = lastAssistantId.hashCode()
-                                val alreadySeen = com.openminis.app.ui.chat.voice.VoiceModePrefs
-                                    .lastSpokenAssistantKey == key
-                                val liveAtEntry =
-                                    viewModel.streamingById.value.containsKey(lastAssistantId)
-                                // History on entry must not be read aloud: only
-                                // a message that is live right now (or mid-turn
-                                // awaiting its first token) is followed.
-                                if (alreadySeen || (!viewModel.isStreaming.value && !liveAtEntry)) {
-                                    android.util.Log.i(
-                                        "ReadReplies",
-                                        "suppressed: alreadySeen=$alreadySeen " +
-                                            "streamingNow=${viewModel.isStreaming.value} " +
-                                            "(history is never spoken)",
-                                    )
-                                    com.openminis.app.ui.chat.voice.VoiceModePrefs
-                                        .lastSpokenAssistantKey = key
-                                    return@LaunchedEffect
-                                }
-                                com.openminis.app.ui.chat.voice.VoiceModePrefs
-                                    .lastSpokenAssistantKey = key
-                                // [T-android-tts-scope-align] New reply → stop
-                                // the PREVIOUS reply's still-playing speech and
-                                // drop its queue, exactly once per followed
-                                // message. iOS does this on the first text delta
-                                // of a turn (hasClearedTTSForCurrentTurn +
-                                // stopSpeechForThisSession); without it the old
-                                // reply keeps talking and the new one queues
-                                // BEHIND it, minutes late on long replies.
-                                replyTts.stop()
-                                // [T-android-tts-scope-align] Tool-boundary
-                                // flush, from iOS's toolCallStart handler: text
-                                // that streamed just before a tool call and
-                                // never met a terminator must speak BEFORE the
-                                // tool runs, not sit buffered until stream end.
-                                var lastToolCount = 0
-                                kotlinx.coroutines.flow.combine(
-                                    viewModel.streamingById,
-                                    viewModel.isStreaming,
-                                ) { stream, streamingNow ->
-                                    Triple(
-                                        stream[lastAssistantId]?.content,
-                                        streamingNow,
-                                        stream[lastAssistantId]?.toolBlocks ?: emptyList(),
-                                    )
-                                }.collect { (live, streamingNow, toolBlocks) ->
-                                    val toolCount = toolBlocks.size
-                                    if (toolCount > lastToolCount) {
-                                        // Flush first so the half-sentence that
-                                        // preceded the tool call is spoken
-                                        // BEFORE the announcement, not after it.
-                                        replyTts.flush()
-                                        // [T-android-tts-tool-announce] Announce
-                                        // each newly-started tool, mirroring iOS
-                                        // (makeToolSpeech + speakQueued). Without
-                                        // this a listener hears the narration stop
-                                        // dead for however long the tool runs,
-                                        // with no cue as to why — the screen shows
-                                        // a pill, but the whole point of read-aloud
-                                        // is not having to look.
-                                        //
-                                        // Queued, never speak(): that would stop
-                                        // playback and cut off the sentence just
-                                        // flushed above.
-                                        for (i in lastToolCount until toolCount) {
-                                            val b = toolBlocks.getOrNull(i) ?: continue
-                                            replyTts.speakQueued(
-                                                com.openminis.app.speech.ToolSpeech.announcement(
-                                                    name = b.toolName,
-                                                    argsJson = b.toolArgs,
-                                                    title = b.toolTitle.takeIf { it.isNotBlank() },
-                                                )
-                                            )
-                                        }
-                                        lastToolCount = toolCount
-                                    }
-                                    // Turn end drains the side-channel AFTER
-                                    // publishing the final list — fall back to
-                                    // the canonical message so the tail past the
-                                    // last delta still gets spoken.
-                                    val text = live
-                                        ?: viewModel.messages.value
-                                            .lastOrNull { it.id == lastAssistantId }?.content
-                                        ?: return@collect
-                                    if (text.length > spokenUpTo) {
-                                        // [T-android-tts-diag] Kept: a field log
-                                        // must show WHY nothing spoke (or that
-                                        // feeding did happen and the fault is
-                                        // further down, in the player/engine).
-                                        android.util.Log.i(
-                                            "ReadReplies",
-                                            "feeding tts +${text.length - spokenUpTo} chars " +
-                                                "(total=${text.length}) live=${live != null} " +
-                                                "streaming=$streamingNow",
-                                        )
-                                        replyTts.appendText(text.substring(spokenUpTo))
-                                        spokenUpTo = text.length
-                                    }
-                                    // Stream over and side-channel drained —
-                                    // flush the trailing fragment that never got
-                                    // a sentence terminator.
-                                    if (!streamingNow && live == null) replyTts.flush()
-                                }
-                            }
-                            // [T-android-read-replies-pill-metrics] Balancing
-                            // spacer. There is a weight(1f) spacer BEFORE the
-                            // pill but the trailing side only had a fixed 8dp,
-                            // so all the row's slack collected on the left and
-                            // pushed the pill right of the bar's centre (measured
-                            // +59px on a 1080px screen). Matching weights on both
-                            // sides centre it between the leading (+, /) and
-                            // trailing (keyboard, mic/send) button groups.
                             Spacer(modifier = Modifier.weight(1f))
                         }
 
@@ -6755,11 +6708,13 @@ fun ChatScreen(
                         // RECOVERABLE states, explained inside the panel with a
                         // link to the relevant settings rather than by silently
                         // removing the control.
-                        // nanoMuse: in the pill the mic gives way to the send
-                        // arrow once there is something to send (or a stop
-                        // square while the agent answers), as on Muse.
-                        val nmPillBusy = nmPill && (inputText.isNotBlank() || attachments.isNotEmpty() || isStreaming)
-                        if (com.openminis.app.speech.SpeechRecognitionManager.hasMicrophoneHardware && !nmPillBusy) {
+                        // nanoMuse: built-in online voice recognition is off by default so
+                        // users use keyboard dictation instead; in the pill the mic gives way
+                        // to send/stop whenever hidden or when there is something to send.
+                        val nmVoiceToggleAllowed = io.github.nanomuse.speech.NanoMuseSpeechPrefs
+                            .shouldShowComposerMic(nmShowVoiceInput, com.openminis.app.ui.chat.voice.VoiceModePrefs.isVoiceActive)
+                        val nmPillBusy = nmPill && (inputText.isNotBlank() || attachments.isNotEmpty() || isStreaming || !nmVoiceToggleAllowed)
+                        if (com.openminis.app.speech.SpeechRecognitionManager.hasMicrophoneHardware && nmVoiceToggleAllowed && !nmPillBusy) {
                             MicButton(
                                 isRecording = !com.openminis.app.ui.chat.voice.VoiceModePrefs.isVoiceActive &&
                                     (sttState == com.openminis.app.speech.RecognitionState.RECORDING ||

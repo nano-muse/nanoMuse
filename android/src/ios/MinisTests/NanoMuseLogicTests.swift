@@ -63,6 +63,42 @@ final class NanoMuseLogicTests: XCTestCase {
         )
     }
 
+    func testBlankTextSeparatorsBetweenToolStepsAreSkipped() {
+        XCTAssertFalse(NanoMuseSteps.hasVisibleText(""))
+        XCTAssertFalse(NanoMuseSteps.hasVisibleText(" \n\t\r\n "))
+        XCTAssertTrue(NanoMuseSteps.hasVisibleText(" \nHello"))
+
+        let finishedBlocks = [
+            AssistantBlock(kind: .text, content: "\n"),
+            AssistantBlock(kind: .shellTool(command: "ls"), content: "ok"),
+            AssistantBlock(kind: .text, content: "  \n\n  "),
+            AssistantBlock(kind: .shellTool(command: "pwd"), content: "/"),
+            AssistantBlock(kind: .text, content: "All done."),
+            AssistantBlock(kind: .text, content: "\n"),
+        ]
+        XCTAssertEqual(
+            NanoMuseSteps.visibleBlocks(finishedBlocks, active: false, showSteps: true).map(\.content),
+            ["ok", "/", "All done."],
+            "finished chats with steps visible drop blank whitespace-only text separators"
+        )
+        XCTAssertEqual(
+            NanoMuseSteps.visibleBlocks(finishedBlocks, active: false, showSteps: false).map(\.content),
+            ["All done."],
+            "finished chats with steps hidden keep only visible text replies"
+        )
+
+        let activeWithStreamingTail = [
+            AssistantBlock(kind: .text, content: "\n"),
+            AssistantBlock(kind: .shellTool(command: "ls"), content: "ok"),
+            AssistantBlock(kind: .text, content: ""),
+        ]
+        XCTAssertEqual(
+            NanoMuseSteps.visibleBlocks(activeWithStreamingTail, active: true, showSteps: true).map(\.kind),
+            [.shellTool(command: "ls"), .text],
+            "an active turn drops finalized blank separators while keeping its trailing streaming text slot"
+        )
+    }
+
     // MARK: - Fences
 
     func testFencesFindTheLastBlockAndStripIt() {
@@ -794,5 +830,79 @@ final class NanoMuseLogicTests: XCTestCase {
         // GitHub's release object.
         XCTAssertEqual(NanoMuseUpdateCheck.parseGitHubLatest(["tag_name": "v1.0.0", "html_url": "https://example.invalid/tag"]), NanoMuseUpdateCheck.Found(version: "v1.0.0", page: "https://example.invalid/tag"))
         XCTAssertNil(NanoMuseUpdateCheck.parseGitHubLatest(["message": "Not Found"]))
+    }
+
+    // MARK: - Voice preferences
+
+    func testVoiceInputButtonDefaultsOffAndStaysVisibleWhileActive() {
+        let suite = "NanoMuseLogicTests.voice.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertFalse(NanoMuseVoicePrefs.defaultShowVoiceInput)
+        XCTAssertFalse(NanoMuseVoicePrefs.storedShowVoiceInput(in: defaults))
+        XCTAssertFalse(NanoMuseVoicePrefs.shouldShowComposerMic(showButton: false, isVoiceActive: false))
+        XCTAssertTrue(NanoMuseVoicePrefs.shouldShowComposerMic(showButton: false, isVoiceActive: true))
+        XCTAssertTrue(NanoMuseVoicePrefs.shouldShowComposerMic(showButton: true, isVoiceActive: false))
+
+        defaults.set(true, forKey: NanoMuseVoicePrefs.showVoiceInputKey)
+        XCTAssertTrue(NanoMuseVoicePrefs.storedShowVoiceInput(in: defaults))
+    }
+
+    // MARK: - Custom API provider sync
+
+    func testProviderSyncLoopbackAndCanonicalIdsMatchAcrossPlatforms() {
+        XCTAssertTrue(NanoMuseProviderSync.isLoopbackURL("http://localhost:11434/v1"))
+        XCTAssertTrue(NanoMuseProviderSync.isLoopbackURL("http://127.0.0.1:8080/v1"))
+        XCTAssertTrue(NanoMuseProviderSync.isLoopbackURL("http://127.0.1.1:8000/v1"))
+        XCTAssertTrue(NanoMuseProviderSync.isLoopbackURL("http://[::1]:11434/v1"))
+        XCTAssertTrue(NanoMuseProviderSync.isLoopbackURL("http://0.0.0.0:11434/v1"))
+        XCTAssertTrue(NanoMuseProviderSync.isLoopbackURL("http://ollama.localhost:11434/v1"))
+        XCTAssertTrue(NanoMuseProviderSync.isLoopbackURL(""))
+        XCTAssertFalse(NanoMuseProviderSync.isLoopbackURL("https://api.openai.com/v1"))
+        XCTAssertFalse(NanoMuseProviderSync.isLoopbackURL("https://relay.example.com/v1"))
+        XCTAssertFalse(NanoMuseProviderSync.isLoopbackURL("http://192.168.1.20:11434/v1"))
+
+        XCTAssertEqual(
+            NanoMuseProviderSync.canonicalSyncId(
+                provider: "bailian",
+                protocolName: "openai",
+                baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                officialURLs: ["https://dashscope.aliyuncs.com/compatible-mode/v1"]
+            ),
+            "bailian"
+        )
+        XCTAssertEqual(
+            NanoMuseProviderSync.canonicalSyncId(
+                provider: "gemini",
+                protocolName: "gemini",
+                baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+                officialURLs: ["https://generativelanguage.googleapis.com/v1beta"]
+            ),
+            "gemini"
+        )
+        let a = NanoMuseProviderSync.canonicalSyncId(provider: "custom", protocolName: "openai", baseURL: "https://relay.example.com/v1")
+        let b = NanoMuseProviderSync.canonicalSyncId(provider: "custom", protocolName: "openai", baseURL: "https://RELAY.EXAMPLE.COM")
+        XCTAssertEqual(a, b)
+        XCTAssertTrue(a.hasPrefix("custom-"))
+        XCTAssertEqual(a.count, 19)
+
+        let mapped = NanoMuseProviderSync.resolveTargetMapping(
+            providerSlug: "openrouter",
+            protocolName: "openai",
+            baseURL: "https://openrouter.ai/api/v1",
+            appendV1: true
+        )
+        XCTAssertEqual(mapped.providerType, .openRouter)
+        XCTAssertNil(mapped.customBaseURL)
+
+        let responses = NanoMuseProviderSync.resolveTargetMapping(
+            providerSlug: "custom",
+            protocolName: "openai-responses",
+            baseURL: "https://relay.example.com/v1",
+            appendV1: true
+        )
+        XCTAssertEqual(responses.providerType, .openAIResponses)
+        XCTAssertEqual(responses.customBaseURL, "https://relay.example.com/v1")
     }
 }

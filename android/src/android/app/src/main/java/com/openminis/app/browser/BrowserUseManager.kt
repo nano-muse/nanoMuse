@@ -101,7 +101,8 @@ class BrowserUseManager(
                 databaseEnabled = true
                 loadWithOverviewMode = true
                 useWideViewPort = true
-                builtInZoomControls = false
+                builtInZoomControls = true
+                displayZoomControls = false
                 setSupportMultipleWindows(true)
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 val ua = customUA ?: profile.userAgentString
@@ -257,14 +258,17 @@ class BrowserUseManager(
         // in — without this listener we have no way to learn the container's
         // visible width, and oversize CSS viewports (e.g. 1280×800 on a
         // ~1080px-wide phone) would render off-screen to the right.
-        webView.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
+        webView.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
+            if (!v.isAttachedToWindow) return@addOnLayoutChangeListener
             val w = r - l
             if (w > 0 && w != lastKnownContainerWidthPx) {
                 lastKnownContainerWidthPx = w
                 // Re-apply the initial scale if we already have an active
                 // viewport — covers rotation, sheet resize, container layout
                 // settling after the WebView is first parented.
-                lastAppliedViewport?.let { (vw, _) -> applyShrinkToFit(vw) }
+                val targetW = lastAppliedViewport?.first ?: currentProfile.viewportSize.first
+                applyShrinkToFit(targetW)
+                if (isDesktopViewport()) injectDesktopViewportMeta(webView)
             }
         }
     }
@@ -316,8 +320,86 @@ class BrowserUseManager(
      * We pass 0 whenever the CSS viewport already fits — no point shrinking
      * a 412-wide viewport on a 1080-wide container.
      */
+    private fun effectiveContainerWidthPx(): Int =
+        if (lastKnownContainerWidthPx > 0) lastKnownContainerWidthPx
+        else webView.resources.displayMetrics.widthPixels
+
+    private fun isDesktopViewport(): Boolean =
+        currentProfile == UserAgentProfile.DESKTOP_CHROME || (lastAppliedViewport?.first ?: 0) >= 960
+
+    private fun desktopViewportCssWidth(): Int {
+        val vpW = lastAppliedViewport?.first ?: currentProfile.viewportSize.first
+        return vpW.coerceAtLeast(960)
+    }
+
+    /**
+     * Mirror iOS `desktopViewportScript`: force responsive sites with
+     * `<meta name="viewport" content="width=device-width">` to lay out at the
+     * desktop CSS width (e.g. 1280px) instead of collapsing into a narrow
+     * portrait mobile layout when hosted inside the phone BrowserSheet.
+     */
+    private fun injectDesktopViewportMeta(view: WebView) {
+        if (!isDesktopViewport()) return
+        val url = view.url.orEmpty()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        val cssW = desktopViewportCssWidth()
+        val density = view.resources.displayMetrics.density.coerceAtLeast(1f)
+        val containerDp = (effectiveContainerWidthPx() / density).coerceAtLeast(1f)
+        val initialScale = if (view.isAttachedToWindow && containerDp < cssW) {
+            (containerDp / cssW.toFloat()).coerceIn(0.25f, 1.0f)
+        } else {
+            1.0f
+        }
+        val scaleStr = String.format(java.util.Locale.US, "%.4f", initialScale)
+        val js = """
+            (function() {
+                var content = 'width=$cssW, initial-scale=$scaleStr, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes';
+                var meta = document.querySelector('meta[name="viewport"]');
+                if (meta) {
+                    if (meta.getAttribute('content') !== content) meta.setAttribute('content', content);
+                } else if (document.head) {
+                    meta = document.createElement('meta');
+                    meta.name = 'viewport';
+                    meta.content = content;
+                    document.head.appendChild(meta);
+                }
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
+    }
+
+    /** Called by BrowserSheet when mounting this WebView into the visible sheet container. */
+    fun onAttachedToSheet() {
+        webView.post {
+            val w = webView.width
+            if (webView.isAttachedToWindow && w > 0) {
+                lastKnownContainerWidthPx = w
+            }
+            val vp = lastAppliedViewport ?: currentProfile.viewportSize
+            applyShrinkToFit(vp.first)
+            if (isDesktopViewport() && _currentURL.value.isNotEmpty()) {
+                injectDesktopViewportMeta(webView)
+                webView.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null)
+            }
+        }
+    }
+
+    /**
+     * Called by BrowserSheet / BrowserWebView when the WebView leaves the visible
+     * sheet so detached agent screenshots and actions restore the configured
+     * desktop/session viewport instead of staying stuck at the phone sheet bounds.
+     */
+    fun restoreViewportAfterSheet() {
+        webView.post {
+            if (!webView.isAttachedToWindow) {
+                val vp = lastAppliedViewport ?: currentProfile.viewportSize
+                applyViewport(vp.first, vp.second)
+            }
+        }
+    }
+
     private fun applyShrinkToFit(cssWidth: Int) {
-        val containerPx = lastKnownContainerWidthPx
+        val containerPx = effectiveContainerWidthPx()
         if (containerPx <= 0 || cssWidth <= 0) return
         val density = webView.resources.displayMetrics.density
         val cssWidthPx = (cssWidth * density).toInt()
@@ -375,12 +457,24 @@ class BrowserUseManager(
                     )
             }
 
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                super.onPageCommitVisible(view, url)
+                if (isDesktopViewport()) {
+                    applyShrinkToFit(desktopViewportCssWidth())
+                    injectDesktopViewportMeta(view)
+                }
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 _isLoading.value = false
                 _currentURL.value = url ?: ""
                 _pageTitle.value = view.title ?: ""
                 _canGoBack.value = view.canGoBack()
                 _canGoForward.value = view.canGoForward()
+                if (isDesktopViewport()) {
+                    applyShrinkToFit(desktopViewportCssWidth())
+                    injectDesktopViewportMeta(view)
+                }
                 navigationDeferred?.complete(Unit)
                 navigationDeferred = null
                 // Record in browser history
@@ -953,18 +1047,19 @@ class BrowserUseManager(
 
     private suspend fun captureWebViewBitmap(): Bitmap? = withContext(Dispatchers.Main) {
         try {
-            // WebView may be detached (pool-owned, never added to a window), so
-            // width/height can be 0. Ensure it has a layout box matching the
+            // WebView may be detached (pool-owned, never added to a window, or
+            // recently closed from BrowserSheet while sized to the phone width).
+            // Ensure a detached WebView has a layout box matching the active
             // agent viewport before drawing.
-            val vp = currentProfile.viewportSize
+            val vp = lastAppliedViewport ?: currentProfile.viewportSize
             val density = webView.resources.displayMetrics.density
+            val targetW = (vp.first * density).toInt().coerceAtLeast(1)
+            val targetH = (vp.second * density).toInt().coerceAtLeast(1)
             var w = webView.width
             var h = webView.height
-            if (w <= 0 || h <= 0) {
+            if ((!webView.isAttachedToWindow && (w != targetW || h != targetH)) || w <= 0 || h <= 0) {
                 // Profile sizes are CSS px; scale to physical px so the CSS
                 // viewport actually matches. See applyViewport() for context.
-                val targetW = (vp.first * density).toInt().coerceAtLeast(1)
-                val targetH = (vp.second * density).toInt().coerceAtLeast(1)
                 webView.measure(
                     android.view.View.MeasureSpec.makeMeasureSpec(targetW, android.view.View.MeasureSpec.EXACTLY),
                     android.view.View.MeasureSpec.makeMeasureSpec(targetH, android.view.View.MeasureSpec.EXACTLY),
@@ -1000,7 +1095,7 @@ class BrowserUseManager(
         val unattended = io.github.nanomuse.guard.SafetyLevels.unattended
         val stop = { NmGate(blocked = BrowserActionResult.error(io.github.nanomuse.guard.SafetyLevels.NEEDS_PERMISSION)) }
         if (unattended && (input.action == BrowserAction.EXECUTE_JS || input.action == BrowserAction.GET_COOKIES ||
-                input.action == BrowserAction.SET_COOKIES || input.action == BrowserAction.HAND_OVER)) return stop() // nanoMuse: retain the approval boundary for opaque actions
+                input.action == BrowserAction.SET_COOKIES)) return stop() // nanoMuse: retain the approval boundary for opaque actions
         if (input.action != BrowserAction.CLICK && input.action != BrowserAction.TYPE) return NmGate()
         val guard = io.github.nanomuse.guard.BrowserGuard
         val described = runCatching {
@@ -1010,11 +1105,25 @@ class BrowserUseManager(
         // nanoMuse: a known DOM target can be an icon with no visible label.
         if (unattended && (!target.found || (!io.github.nanomuse.guard.SafetyLevels.autoApprovesLocal &&
                 input.action == BrowserAction.CLICK && target.text.isBlank() && target.aria.isBlank()))) return stop()
-        val verdict = if (input.action == BrowserAction.TYPE) guard.judgeType(target) else guard.judgeClick(target)
+        val localScope = kotlin.coroutines.coroutineContext[io.github.nanomuse.guard.LocalApprovalScope]
+        val localTurn = localScope?.enabled == true
+        val allowUserProvidedLogin = io.github.nanomuse.guard.SafetyLevels.autoApprovesLocal &&
+            localScope?.explicitlyProvided(input.text) == true
+        val verdict = if (input.action == BrowserAction.TYPE) {
+            guard.judgeType(target, input.text, allowUserProvidedLogin)
+        } else {
+            guard.judgeClick(target)
+        }
         return when (verdict) {
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Proceed -> NmGate()
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Refuse ->
-                if (unattended) stop() else NmGate(blocked = BrowserActionResult.error(verdict.text).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
+                if (unattended && !localTurn) {
+                    NmGate(blocked = BrowserActionResult.error(
+                        "This background or remote run reached a password or verification field that needs the user. Stop here and ask the user to sign in when they return.",
+                    ).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
+                } else {
+                    NmGate(blocked = BrowserActionResult.error(verdict.text).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
+                }
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Ask -> {
                 val outcome = io.github.nanomuse.guard.RiskGate.check(
                     sessionId = sessionIdProvider() ?: "",
@@ -1309,21 +1418,25 @@ class BrowserUseManager(
      * — mirrors iOS `BrowserUseManager.setViewport(width:height:...)`.
      */
     fun applyViewport(cssWidth: Int, cssHeight: Int) {
-        val density = webView.resources.displayMetrics.density
-        val w = ((cssWidth * density).toInt()).coerceAtLeast(1)
-        val h = ((cssHeight * density).toInt()).coerceAtLeast(1)
-        webView.measure(
-            android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
-            android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY),
-        )
-        webView.layout(0, 0, w, h)
         lastAppliedViewport = cssWidth to cssHeight
+        if (!webView.isAttachedToWindow) {
+            val density = webView.resources.displayMetrics.density
+            val w = ((cssWidth * density).toInt()).coerceAtLeast(1)
+            val h = ((cssHeight * density).toInt()).coerceAtLeast(1)
+            webView.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY),
+            )
+            webView.layout(0, 0, w, h)
+        }
         // Pages authored at this CSS width need to fit inside the visible
         // container. Compute and stash a setInitialScale so the next reload
         // (the tab pool always reloads after a viewport change) renders at
-        // the shrink-to-fit ratio. pinch-zoom remains enabled because we
-        // never touch builtInZoomControls or the page's user-scalable hint.
+        // the shrink-to-fit ratio.
         applyShrinkToFit(cssWidth)
+        if (isDesktopViewport() && _currentURL.value.isNotEmpty()) {
+            injectDesktopViewportMeta(webView)
+        }
     }
 
     private suspend fun setUserAgent(profile: UserAgentProfile?): BrowserActionResult {

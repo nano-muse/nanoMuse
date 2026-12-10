@@ -3,8 +3,10 @@ import SwiftUI
 /// Sheet view for observing the browser's live WKWebView(s) via a tab pool.
 struct BrowserSheetView: View {
     @ObservedObject var pool: BrowserTabPool
+    @ObservedObject private var nmHandOver = NanoMuseBrowserHandOver.shared // nanoMuse:
     var isAgentBusy: Bool = false
     var onTakeover: (() -> Void)? = nil
+    private var nmEffectiveBusy: Bool { isAgentBusy && nmHandOver.pending == nil } // nanoMuse:
     @Environment(\.dismiss) private var dismiss
     @State private var addressText: String = ""
     @State private var showHistory = false
@@ -19,7 +21,7 @@ struct BrowserSheetView: View {
                 if !isFullscreen {
                     // Tab bar
                     tabBar
-                        .allowsHitTesting(!isAgentBusy)
+                        .allowsHitTesting(!nmEffectiveBusy) // nanoMuse: allow interaction during hand_over
 
                     // URL bar
                     HStack(spacing: 8) {
@@ -32,7 +34,7 @@ struct BrowserSheetView: View {
                             .keyboardType(.URL)
                             .submitLabel(.go)
                             .focused($addressFocused)
-                            .disabled(isAgentBusy)
+                            .disabled(nmEffectiveBusy) // nanoMuse:
                             .onSubmit {
                                 let trimmed = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !trimmed.isEmpty else { return }
@@ -52,8 +54,10 @@ struct BrowserSheetView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(Color(UIColor.secondarySystemBackground))
-                    .allowsHitTesting(!isAgentBusy)
+                    .allowsHitTesting(!nmEffectiveBusy) // nanoMuse:
                 }
+
+                NanoMuseBrowserHandOverBanner { dismiss() } // nanoMuse: show prompt while the user has the page
 
                 // Live webview + agent overlay
                 ZStack {
@@ -69,7 +73,7 @@ struct BrowserSheetView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
 
-                    if isAgentBusy {
+                    if nmEffectiveBusy { // nanoMuse:
                         AgentBrowsingOverlay(onTakeover: onTakeover)
                             .transition(.opacity)
                     }
@@ -113,20 +117,20 @@ struct BrowserSheetView: View {
                             Image(systemName: "chevron.left")
                                 .frame(maxWidth: .infinity)
                         }
-                        .disabled(isAgentBusy || !(manager?.canGoBack ?? false))
+                        .disabled(nmEffectiveBusy || !(manager?.canGoBack ?? false)) // nanoMuse:
 
                         Button { pool.touchActivity(); manager?.goForward() } label: {
                             Image(systemName: "chevron.right")
                                 .frame(maxWidth: .infinity)
                         }
-                        .disabled(isAgentBusy || !(manager?.canGoForward ?? false))
+                        .disabled(nmEffectiveBusy || !(manager?.canGoForward ?? false)) // nanoMuse:
 
                         if manager?.isLoading ?? false {
                             Button { pool.touchActivity(); manager?.stopLoading() } label: {
                                 Image(systemName: "xmark")
                                     .frame(maxWidth: .infinity)
                             }
-                            .disabled(isAgentBusy)
+                            .disabled(nmEffectiveBusy) // nanoMuse:
                             .transition(.identity)
                         } else {
                             Button { pool.touchActivity(); manager?.reload() } label: {
@@ -134,7 +138,7 @@ struct BrowserSheetView: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .transition(.identity)
-                            .disabled(isAgentBusy)
+                            .disabled(nmEffectiveBusy) // nanoMuse:
                         }
 
                         Button {
@@ -143,12 +147,12 @@ struct BrowserSheetView: View {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                                 .frame(maxWidth: .infinity)
                         }
-                        .disabled(isAgentBusy)
+                        .disabled(nmEffectiveBusy) // nanoMuse:
                     }
                     .font(.system(size: 18))
                     .padding(.vertical, 10)
                     .background(Color(UIColor.secondarySystemBackground))
-                    .allowsHitTesting(!isAgentBusy)
+                    .allowsHitTesting(!nmEffectiveBusy) // nanoMuse:
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -173,14 +177,14 @@ struct BrowserSheetView: View {
                         } label: {
                             Image(systemName: "plus")
                         }
-                        .disabled(isAgentBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
+                        .disabled(nmEffectiveBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
 
                         Button {
                             showHistory = true
                         } label: {
                             Image(systemName: "clock.arrow.circlepath")
                         }
-                        .disabled(isAgentBusy)
+                        .disabled(nmEffectiveBusy)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -220,6 +224,7 @@ struct BrowserSheetView: View {
                 for tab in pool.tabs {
                     tab.manager.restoreViewportFrame()
                 }
+                if nmHandOver.pending != nil { nmHandOver.finish() } // nanoMuse: closing the sheet hands the browser back
             }
             .onChange(of: manager?.currentURL) { newURL in
                 if !addressFocused {

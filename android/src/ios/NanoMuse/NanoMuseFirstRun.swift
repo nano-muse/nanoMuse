@@ -708,7 +708,7 @@ final class NanoMuseFirstConversation: ObservableObject {
 
     private func saveAddress(_ address: String) {
         UserDefaults.standard.set(address, forKey: Keys.address)
-        let file = NanoMuseDirs.memory.appendingPathComponent("GLOBAL.md")
+        let file = NanoMuseDirs.memory.appendingPathComponent("USER.md")
         let current = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         let updated = Self.withAddress(address, in: current)
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

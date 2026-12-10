@@ -47,6 +47,8 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Face // nanoMuse
+import androidx.compose.material.icons.outlined.Mic // nanoMuse
+import androidx.compose.material.icons.outlined.RecordVoiceOver // nanoMuse
 import androidx.compose.material.icons.outlined.VisibilityOff // nanoMuse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
@@ -293,6 +295,8 @@ fun AppearanceScreen(
     var selectedAppIcon by remember { mutableStateOf(AppIconRepository.current(context)) }
     var headerModel by remember { mutableStateOf(prefs.getBoolean(KEY_NM_HEADER_MODEL, false)) } // nanoMuse
     var showSteps by remember { mutableStateOf(prefs.getBoolean(KEY_NM_SHOW_STEPS, true)) } // nanoMuse: on by default
+    var finalReplyOnly by remember { mutableStateOf(io.github.nanomuse.speech.NanoMuseSpeechPrefs.finalReplyOnly(context)) } // nanoMuse: on by default
+    var showVoiceInput by remember { mutableStateOf(io.github.nanomuse.speech.NanoMuseSpeechPrefs.showVoiceInputButton(context)) } // nanoMuse: off by default
     var avatarSize by remember { mutableStateOf(io.github.nanomuse.ui.avatar.AvatarSize.current(context)) } // nanoMuse
 
     val fontsModified = chatInputLevel != 0 || messageLevel != 0 || appBaseLevel != 0
@@ -324,7 +328,8 @@ fun AppearanceScreen(
         }
 
         // nanoMuse: -- Conversation -- the agent's steps, on by default (0.1.37); off, the
-        // status line under the face carries the gist instead.
+        // status line under the face carries the gist instead. Read final reply only skips
+        // tool announcements and intermediate notes when Read replies is enabled.
         SettingsSection(
             header = stringResource(R.string.nm_appearance_section_chat),
             footer = stringResource(R.string.nm_appearance_steps_footer),
@@ -337,6 +342,30 @@ fun AppearanceScreen(
                 onCheckedChange = {
                     showSteps = it
                     prefs.edit().putBoolean(KEY_NM_SHOW_STEPS, it).apply()
+                },
+                showDivider = true,
+            )
+            SettingsSwitchRow(
+                icon = Icons.Outlined.RecordVoiceOver,
+                iconColor = tileTeal,
+                title = stringResource(R.string.nm_tts_final_only_title),
+                subtitle = stringResource(R.string.nm_tts_final_only_sub),
+                checked = finalReplyOnly,
+                onCheckedChange = {
+                    finalReplyOnly = it
+                    io.github.nanomuse.speech.NanoMuseSpeechPrefs.setFinalReplyOnly(context, it)
+                },
+                showDivider = true,
+            )
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Mic,
+                iconColor = tileOrange,
+                title = stringResource(R.string.nm_voice_input_button_title),
+                subtitle = stringResource(R.string.nm_voice_input_button_sub),
+                checked = showVoiceInput,
+                onCheckedChange = {
+                    showVoiceInput = it
+                    io.github.nanomuse.speech.NanoMuseSpeechPrefs.setShowVoiceInputButton(context, it)
                 },
                 showDivider = false,
             )

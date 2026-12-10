@@ -734,10 +734,10 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
     async def decide_approval(approval_id: str, body: ApprovalBody) -> dict[str, Any]:
         if approval_id in svc.hub.remote_approvals:
             # a card raised by another device's run, shown in its side chat here
-            if not await svc.hub.decide_remote(approval_id, body.approved):
+            if not await svc.hub.decide_remote(approval_id, body.approved, reason=body.reason):
                 raise HTTPException(502, "the device did not take the answer")
             return {"ok": True}
-        if not svc.decide(approval_id, body.approved, body.scope, body.reason):
+        if not svc.decide(approval_id, body.approved, body.scope, body.reason, user_entered=True):
             raise HTTPException(404, "no pending approval with that id")
         return {"ok": True}
 
@@ -983,7 +983,7 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
     async def list_memory() -> list[dict[str, Any]]:
         if svc.app.memory is None:
             return []
-        return [m.__dict__ for m in svc.app.memory.all()]
+        return [m.__dict__ for m in svc.app.memory.all(include_approval_feedback=True)]
 
     @app.post("/api/memory", dependencies=dep)
     async def add_memory(body: MemoryBody) -> dict[str, Any]:
@@ -2315,7 +2315,9 @@ async def _handle_ws_message(
             approval_id = str(data.get("id", ""))
             if approval_id in svc.hub.remote_approvals:
                 # nanoMuse: a card raised by another device's run — the answer goes back over the hub
-                ok = await svc.hub.decide_remote(approval_id, bool(data.get("approved")))
+                ok = await svc.hub.decide_remote(
+                    approval_id, bool(data.get("approved")), reason=str(data.get("reason") or "")
+                )
                 if not ok:
                     await reply({"kind": "error", "error": "the device did not take the answer"})
                 return
@@ -2324,6 +2326,7 @@ async def _handle_ws_message(
                 bool(data.get("approved")),
                 str(data.get("scope", "once")),
                 str(data.get("reason", "")),
+                user_entered=True,
             )
             if not ok:
                 await reply({"kind": "error", "error": "no pending approval with that id"})

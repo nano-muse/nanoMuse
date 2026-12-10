@@ -68,6 +68,7 @@ struct NanoMuseVendor: Identifiable, Equatable, Sendable {
 enum NanoMuseCatalogue {
     static let authChatGPT = "oauth-chatgpt"
     static let authClaude = "oauth-claude"
+    static let authGemini = "oauth-gemini"
     static let authKimi = "device-kimi"
     static let authOpenRouter = "oauth-openrouter"
     static let regionCN = "cn"
@@ -176,6 +177,7 @@ enum NanoMuseCatalogue {
         switch auth {
         case authChatGPT: return "ChatGPT"
         case authClaude: return "Claude"
+        case authGemini: return "Gemini"
         case authKimi: return "Kimi"
         default: return vendor.displayName(chinese: chinese)
         }
@@ -285,10 +287,11 @@ struct NanoMuseWays: Equatable, Sendable {
     /// whose provider the bundled catalogue knows opens that vendor's form; one it does not
     /// is still listed with the relay's own entry, so a new vendor on the relay shows before
     /// the app is updated; one nobody knows is left out rather than shown with no form to open.
-    static func resolve(guidance: NanoMuseGuidance?, catalogue: [NanoMuseVendor], mainland: Bool, chinese: Bool = false) -> NanoMuseWays {
+    static func resolve(guidance: NanoMuseGuidance?, catalogue: [NanoMuseVendor], mainland: Bool, chinese: Bool = false, geminiSignIn: Bool = NanoMuseGeminiSignIn.isAvailable) -> NanoMuseWays {
         guard let guidance else {
             let signIns = NanoMuseCatalogue.signIns(catalogue, mainland: mainland).compactMap { v -> SignIn? in
                 guard let auth = v.signIn else { return nil }
+                if auth == NanoMuseCatalogue.authGemini && !geminiSignIn { return nil }
                 return SignIn(vendor: v, auth: auth, covers: v.capabilitiesFor(auth), name: NanoMuseCatalogue.planName(auth: auth, vendor: v, chinese: chinese))
             }
             return NanoMuseWays(
@@ -303,6 +306,7 @@ struct NanoMuseWays: Equatable, Sendable {
         let known = guidance.providers + guidance.local + catalogue
         let signIns = guidance.plans
             .filter { $0.clients.isEmpty || $0.clients.contains(NanoMuseGuidance.client) }
+            .filter { geminiSignIn || $0.auth != NanoMuseCatalogue.authGemini }
             .compactMap { plan -> SignIn? in
                 guard let vendor = catalogue.first(where: { $0.id == plan.provider }) ?? known.first(where: { $0.id == plan.provider }) else { return nil }
                 return SignIn(vendor: vendor, auth: plan.auth, covers: plan.covers.isEmpty ? vendor.capabilitiesFor(plan.auth) : plan.covers, name: plan.name)

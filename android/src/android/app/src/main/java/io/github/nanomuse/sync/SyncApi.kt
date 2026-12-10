@@ -17,6 +17,15 @@ interface SyncApi {
     @Throws(SyncException::class)
     fun setEnabled(on: Boolean): SyncState
 
+    @Throws(SyncException::class)
+    fun setMediaEnabled(on: Boolean): SyncState = state().copy(mediaEnabled = on)
+
+    /** Best-effort upload to `PUT /v1/blobs/{sha256}` (after `HEAD`); false if unavailable or refused. */
+    fun uploadBlob(sha256: String, mime: String, bytes: ByteArray): Boolean = false
+
+    /** Best-effort download from `GET /v1/blobs/{sha256}`; returns (bytes, mime) or null. */
+    fun downloadBlob(sha256: String): Pair<ByteArray, String>? = null
+
     /**
      * Changes after [since]. [scope] `all` or `main` (C9: the main conversation only); [tail]
      * with `since=0` asks for the newest K messages and their conversations instead of
@@ -98,11 +107,16 @@ object SyncJson {
 
     fun attachments(arr: JSONArray?): List<Attachment> =
         (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it) }.map {
-            Attachment(it.optString("name"), it.optString("mime"), it.optLong("size", 0))
+            val sha = it.optString("sha256").trim().lowercase().takeIf { s -> s.length == 64 && s.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+            Attachment(it.optString("name"), it.optString("mime"), it.optLong("size", 0), sha256 = sha)
         }.filter { it.name.isNotBlank() }
 
     fun attachments(list: List<Attachment>): JSONArray = JSONArray().also { arr ->
-        for (a in list) arr.put(JSONObject().put("name", a.name).put("mime", a.mime).put("size", a.size))
+        for (a in list) {
+            val obj = JSONObject().put("name", a.name).put("mime", a.mime).put("size", a.size)
+            if (!a.sha256.isNullOrBlank()) obj.put("sha256", a.sha256)
+            arr.put(obj)
+        }
     }
 
     fun pushBody(device: String, conversations: List<OutConversation>, messages: List<OutMessage>): JSONObject {
@@ -160,6 +174,7 @@ object SyncJson {
             conversations = counts.optInt("conversations", 0),
             messages = counts.optInt("messages", 0),
             working = working(o.optJSONArray("working")),
+            mediaEnabled = o.optBoolean("media_enabled", true),
         )
     }
 
@@ -193,6 +208,44 @@ class RelaySyncApi(
 
     override fun setEnabled(on: Boolean): SyncState =
         SyncJson.state(call("PUT", "/v1/sync/state", JSONObject().put("enabled", on)))
+
+    override fun setMediaEnabled(on: Boolean): SyncState =
+        SyncJson.state(call("PUT", "/v1/sync/state", JSONObject().put("media_enabled", on)))
+
+    override fun uploadBlob(sha256: String, mime: String, bytes: ByteArray): Boolean {
+        val cleanMime = mime.substringBefore(';').trim().lowercase()
+        if (!cleanMime.startsWith("image/") && !cleanMime.startsWith("audio/") && !cleanMime.startsWith("video/")) return false
+        return runCatching {
+            val head = Request.Builder().url("$baseUrl/v1/blobs/$sha256")
+                .header("Authorization", "Bearer $token")
+                .header("User-Agent", userAgent)
+                .head()
+                .build()
+            http.newCall(head).execute().use { if (it.isSuccessful) return@runCatching true }
+            val put = Request.Builder().url("$baseUrl/v1/blobs/$sha256")
+                .header("Authorization", "Bearer $token")
+                .header("User-Agent", userAgent)
+                .put(bytes.toRequestBody(cleanMime.toMediaType()))
+                .build()
+            http.newCall(put).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    override fun downloadBlob(sha256: String): Pair<ByteArray, String>? = runCatching {
+        val get = Request.Builder().url("$baseUrl/v1/blobs/$sha256")
+            .header("Authorization", "Bearer $token")
+            .header("User-Agent", userAgent)
+            .get()
+            .build()
+        http.newCall(get).execute().use { r ->
+            if (!r.isSuccessful) return@runCatching null
+            val bytes = r.body?.bytes() ?: return@runCatching null
+            if (bytes.isEmpty() || bytes.size > MAX_BLOB_BYTES) return@runCatching null
+            val mime = r.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
+                ?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+            bytes to mime
+        }
+    }.getOrNull()
 
     override fun changes(since: Long, limit: Int, scope: String, tail: Int): Changes =
         SyncJson.changes(call("GET", changesPath(since, limit, scope, tail)))
@@ -247,6 +300,7 @@ class RelaySyncApi(
     }
 
     companion object {
+        private const val MAX_BLOB_BYTES = 16 * 1024 * 1024
         private val json = "application/json; charset=utf-8".toMediaType()
         private val defaultClient: OkHttpClient by lazy {
             OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()

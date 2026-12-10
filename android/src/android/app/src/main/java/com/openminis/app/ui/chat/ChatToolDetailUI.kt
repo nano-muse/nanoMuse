@@ -1111,6 +1111,98 @@ internal fun ToolDetailSheet(
                         }
                     }
 
+                    // ── Screen Operation (hands_run): live or final screenshot + step status ──
+                    "hands_run" -> {
+                        val liveHands by io.github.nanomuse.hands.HandsRunProgress.state.collectAsState()
+                        val activeHands = if (isLive) liveHands?.takeIf { it.active } else null
+                        val screenPath = activeHands?.previewPath ?: block.imageFilePath
+                        val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
+                            initialValue = null,
+                            screenPath,
+                            activeHands?.step,
+                        ) {
+                            value = if (screenPath == null) null else withContext(Dispatchers.IO) {
+                                try { BitmapFactory.decodeFile(screenPath) } catch (_: Exception) { null }
+                            }
+                        }
+                        val handsContext = LocalContext.current
+                        val stepText = activeHands?.let { io.github.nanomuse.hands.HandsRunProgress.describe(handsContext, it) }
+                            ?: block.handsProgress
+                            ?: block.toolTitle.ifEmpty { block.toolName }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(ChatColors.background)
+                                .verticalScroll(outputScrollState)
+                                .padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (bitmap != null) {
+                                Image(
+                                    bitmap = bitmap!!.asImageBitmap(),
+                                    contentDescription = "Screen operation preview",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 200.dp, max = 460.dp)
+                                        .clip(RoundedCornerShape(14.dp)),
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(200.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(ChatColors.inputBg),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(
+                                            toolIconFor(block.toolName),
+                                            contentDescription = null,
+                                            tint = toolAccent.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(36.dp),
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            text = stepText,
+                                            color = ChatColors.secondaryText,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            if (bitmap != null && stepText.isNotBlank()) {
+                                Text(
+                                    text = stepText,
+                                    color = ChatColors.primaryText,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (isLive) {
+                                androidx.compose.material3.TextButton(onClick = { io.github.nanomuse.hands.Hands.stopCurrent("Stopped from chat") }) {
+                                    Text(
+                                        text = stringResource(R.string.nm_hands_stop_run),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            if (block.content.isNotBlank()) {
+                                androidx.compose.foundation.text.selection.SelectionContainer {
+                                    LazyRevealToolText(
+                                        bodyText = block.content,
+                                        color = ChatColors.secondaryText,
+                                        scrollState = outputScrollState,
+                                        linkify = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // ── Default: generic text output ──
                     else -> {
                         if (block.content.isNotEmpty()) {

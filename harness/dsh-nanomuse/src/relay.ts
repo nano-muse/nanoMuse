@@ -44,6 +44,7 @@ export class RelayError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly detail?: Record<string, unknown>,
   ) {
     super(message)
     this.name = 'RelayError'
@@ -218,19 +219,98 @@ export interface RelayProfile {
   clips?: Record<string, ProfileClip>
 }
 
+/** One synced living document stored on the relay (`GET`/`PUT /v1/me/docs`). */
+export interface RelayDoc {
+  name: string
+  rev: number
+  content?: string
+  sha256: string
+  updatedAt: number
+  device: string
+}
+
+export interface RelayDocsResponse {
+  rev: number
+  docs: RelayDoc[]
+}
+
+/** Payload sent when upserting one synced API provider (`PUT /v1/me/providers/{id}`). */
+export interface RelayProviderPayload {
+  provider: string
+  label: string
+  protocol: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
+  baseUrl: string
+  appendV1: boolean
+  apiKey: string
+  models: string[]
+  customModels: boolean
+  capabilities: string[]
+  customUserAgent?: string
+  azureMode?: boolean
+  enabled?: boolean
+}
+
+/** One synced API provider record returned by `GET /v1/me/providers`. */
+export interface RelayProviderRecord {
+  id: string
+  rev: number
+  updatedAt: number
+  device: string
+  deleted: boolean
+  provider?: string
+  label?: string
+  protocol?: 'openai' | 'openai-responses' | 'anthropic' | 'gemini'
+  baseUrl?: string
+  appendV1?: boolean
+  apiKey?: string
+  models?: string[]
+  customModels?: boolean
+  capabilities?: string[]
+  customUserAgent?: string
+  azureMode?: boolean
+  enabled?: boolean
+}
+
+export interface RelayProvidersResponse {
+  enabled: boolean
+  rev: number
+  count: number
+  providers: RelayProviderRecord[]
+}
+
+export interface RelayProviderStateResponse {
+  enabled: boolean
+  rev: number
+  count: number
+  deleted?: number
+}
+
 const JSON_HEADERS = { 'content-type': 'application/json' }
+
+/** Strip invisible Unicode format characters (bidi markers, ZWSP, BOM) and fold full-width digits/punctuation. */
+export function sanitizeAuthIdentifier(raw: string): string {
+  return raw.replace(/\p{Cf}/gu, '').normalize('NFKC').trim()
+}
+
+export function sanitizeAuthCode(raw: string): string {
+  return sanitizeAuthIdentifier(raw).replace(/[\s\-\u2010-\u2015]/g, '')
+}
 
 async function fail(res: Response): Promise<never> {
   let code = `http_${res.status}`
   let message = `${res.status} ${res.statusText}`.trim()
+  let detail: Record<string, unknown> | undefined
   try {
-    const body = (await res.json()) as { error?: { code?: string; message?: string } }
-    if (body.error?.code) code = body.error.code
-    if (body.error?.message) message = body.error.message
+    const body = (await res.json()) as { error?: Record<string, unknown> }
+    if (body.error && typeof body.error === 'object') {
+      detail = body.error
+      if (typeof body.error.code === 'string' && body.error.code) code = body.error.code
+      if (typeof body.error.message === 'string' && body.error.message) message = body.error.message
+    }
   } catch {
     // not JSON — the status line is the message
   }
-  throw new RelayError(res.status, code, message)
+  throw new RelayError(res.status, code, message, detail)
 }
 
 /** `{mood: {sha256, mime, bytes}}` as the relay sends it; entries that are not a hex SHA-256 are left out. */
@@ -332,7 +412,7 @@ export class Relay {
     const res = await this.fetchImpl(`${this.origin}/v1/auth/code`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ identifier }),
+      body: JSON.stringify({ identifier: sanitizeAuthIdentifier(identifier) }),
       signal: signal ?? null,
     })
     if (!res.ok) await fail(res)
@@ -340,10 +420,16 @@ export class Relay {
 
   /** Trade the code for this device's key. */
   async verify(identifier: string, code: string, device: string, signal?: AbortSignal, invite = ''): Promise<SignIn> {
+    const cleanInvite = sanitizeAuthIdentifier(invite)
     const res = await this.fetchImpl(`${this.origin}/v1/auth/verify`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ identifier, code: code.trim(), device: device.slice(0, 80), ...(invite.trim() ? { invite: invite.trim() } : {}) }),
+      body: JSON.stringify({
+        identifier: sanitizeAuthIdentifier(identifier),
+        code: sanitizeAuthCode(code),
+        device: device.slice(0, 80),
+        ...(cleanInvite ? { invite: cleanInvite } : {}),
+      }),
       signal: signal ?? null,
     })
     if (!res.ok) await fail(res)
@@ -356,7 +442,7 @@ export class Relay {
     const res = await this.fetchImpl(`${this.origin}/v1/auth/login`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ identifier, password, device: device.slice(0, 80) }),
+      body: JSON.stringify({ identifier: sanitizeAuthIdentifier(identifier), password, device: device.slice(0, 80) }),
       signal: signal ?? null,
     })
     if (!res.ok) await fail(res)
@@ -611,6 +697,208 @@ export class Relay {
       connectors: readSharedConnectors(body.connectors),
       ...(face ? { face: Object.fromEntries(Object.entries(face).filter(([, v]) => typeof v === 'string')) as Record<string, string> } : {}),
       ...(clips ? { clips } : {}),
+    }
+  }
+
+  /** Fetch synced living documents changed after `sinceRev` (`GET /v1/me/docs`). */
+  async docs(apiKey: string, sinceRev = 0, meta = false, signal?: AbortSignal): Promise<RelayDocsResponse> {
+    const query = `since_rev=${Math.max(0, Math.floor(sinceRev))}&meta=${meta ? 'true' : 'false'}`
+    const res = await this.fetchImpl(`${this.origin}/v1/me/docs?${query}`, {
+      operation: 'Relay.docs',
+      headers: this.auth(apiKey),
+      signal: signal ?? null,
+    })
+    if (!res.ok) await fail(res)
+    const body = (await res.json()) as { rev?: unknown; docs?: Record<string, unknown>[] }
+    const docs: RelayDoc[] = (Array.isArray(body.docs) ? body.docs : []).map((d) => ({
+      name: String(d.name ?? ''),
+      rev: Number(d.rev ?? 0),
+      ...(typeof d.content === 'string' ? { content: d.content } : {}),
+      sha256: String(d.sha256 ?? ''),
+      updatedAt: Number(d.updated_at ?? 0),
+      device: String(d.device ?? ''),
+    }))
+    return { rev: Number(body.rev ?? 0), docs }
+  }
+
+  /** Upsert one synced living document (`PUT /v1/me/docs/{name}`). Throws `RelayError(409, 'doc_conflict')` on CAS mismatch. */
+  async putDoc(
+    apiKey: string,
+    name: string,
+    content: string,
+    device: string,
+    baseRev?: number,
+    signal?: AbortSignal,
+  ): Promise<RelayDoc & { changed: boolean }> {
+    const res = await this.fetchImpl(`${this.origin}/v1/me/docs/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      operation: 'Relay.putDoc',
+      headers: { ...this.auth(apiKey), ...JSON_HEADERS },
+      body: JSON.stringify({
+        content,
+        device,
+        ...(typeof baseRev === 'number' ? { base_rev: baseRev } : {}),
+      }),
+      signal: signal ?? null,
+    })
+    if (!res.ok) await fail(res)
+    const d = (await res.json()) as Record<string, unknown>
+    return {
+      name: String(d.name ?? name),
+      rev: Number(d.rev ?? 0),
+      content: typeof d.content === 'string' ? d.content : content,
+      sha256: String(d.sha256 ?? ''),
+      updatedAt: Number(d.updated_at ?? 0),
+      device: String(d.device ?? device),
+      changed: Boolean(d.changed),
+    }
+  }
+
+  /** Fetch synced own-key API providers changed after `sinceRev` (`GET /v1/me/providers`). */
+  async providers(apiKey: string, sinceRev = 0, signal?: AbortSignal): Promise<RelayProvidersResponse> {
+    const query = `since_rev=${Math.max(0, Math.floor(sinceRev))}`
+    const res = await this.fetchImpl(`${this.origin}/v1/me/providers?${query}`, {
+      operation: 'Relay.providers',
+      headers: this.auth(apiKey),
+      signal: signal ?? null,
+    })
+    if (!res.ok) await fail(res)
+    const body = (await res.json()) as { enabled?: unknown; rev?: unknown; count?: unknown; providers?: Record<string, unknown>[] }
+    const providers: RelayProviderRecord[] = (Array.isArray(body.providers) ? body.providers : []).map((p): RelayProviderRecord => {
+      const deleted = Boolean(p.deleted)
+      const proto: RelayProviderPayload['protocol'] =
+        p.protocol === 'anthropic' || p.protocol === 'gemini' || p.protocol === 'openai-responses' ? p.protocol : 'openai'
+      return {
+        id: String(p.id ?? ''),
+        rev: Number(p.rev ?? 0),
+        updatedAt: Number(p.updated_at ?? 0),
+        device: String(p.device ?? ''),
+        deleted,
+        ...(deleted
+          ? {}
+          : {
+              provider: String(p.provider ?? 'custom'),
+              label: String(p.label ?? ''),
+              protocol: proto,
+              baseUrl: String(p.base_url ?? ''),
+              appendV1: p.append_v1 === true,
+              apiKey: String(p.api_key ?? ''),
+              models: Array.isArray(p.models) ? p.models.filter((m): m is string => typeof m === 'string') : [],
+              customModels: p.custom_models === true,
+              capabilities: Array.isArray(p.capabilities) ? p.capabilities.filter((c): c is string => typeof c === 'string') : [],
+              customUserAgent: String(p.custom_user_agent ?? ''),
+              azureMode: p.azure_mode === true,
+              enabled: p.enabled !== false,
+            }),
+      }
+    }).filter((p) => Boolean(p.id))
+    return {
+      enabled: body.enabled !== false,
+      rev: Number(body.rev ?? 0),
+      count: Number(body.count ?? 0),
+      providers,
+    }
+  }
+
+  /** Toggle account-wide own-key API provider sync (`PUT /v1/me/providers/state`). */
+  async setProvidersSyncEnabled(apiKey: string, enabled: boolean, device: string, signal?: AbortSignal): Promise<RelayProviderStateResponse> {
+    const res = await this.fetchImpl(`${this.origin}/v1/me/providers/state`, {
+      method: 'PUT',
+      operation: 'Relay.setProvidersSyncEnabled',
+      headers: { ...this.auth(apiKey), ...JSON_HEADERS, ...this.where(device) },
+      body: JSON.stringify({ enabled, device: device.slice(0, 80) }),
+      signal: signal ?? null,
+    })
+    if (!res.ok) await fail(res)
+    const body = (await res.json()) as Record<string, unknown>
+    return {
+      enabled: body.enabled === true,
+      rev: Number(body.rev ?? 0),
+      count: Number(body.count ?? 0),
+    }
+  }
+
+  /** Upsert one synced own-key API provider (`PUT /v1/me/providers/{id}`). */
+  async putProvider(
+    apiKey: string,
+    id: string,
+    payload: RelayProviderPayload,
+    device: string,
+    signal?: AbortSignal,
+  ): Promise<{ id: string; rev: number; updatedAt: number; device: string; deleted: boolean; changed: boolean }> {
+    const res = await this.fetchImpl(`${this.origin}/v1/me/providers/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      operation: 'Relay.putProvider',
+      headers: { ...this.auth(apiKey), ...JSON_HEADERS, ...this.where(device) },
+      body: JSON.stringify({
+        provider: payload.provider,
+        label: payload.label,
+        protocol: payload.protocol,
+        base_url: payload.baseUrl,
+        append_v1: payload.appendV1,
+        api_key: payload.apiKey,
+        models: payload.models,
+        custom_models: payload.customModels,
+        capabilities: payload.capabilities,
+        custom_user_agent: payload.customUserAgent ?? '',
+        azure_mode: payload.azureMode === true,
+        enabled: payload.enabled !== false,
+        device: device.slice(0, 80),
+      }),
+      signal: signal ?? null,
+    })
+    if (!res.ok) await fail(res)
+    const d = (await res.json()) as Record<string, unknown>
+    return {
+      id: String(d.id ?? id),
+      rev: Number(d.rev ?? 0),
+      updatedAt: Number(d.updated_at ?? 0),
+      device: String(d.device ?? device),
+      deleted: Boolean(d.deleted),
+      changed: Boolean(d.changed),
+    }
+  }
+
+  /** Tombstone one synced API provider so other devices remove it (`DELETE /v1/me/providers/{id}`). */
+  async deleteProviderSync(
+    apiKey: string,
+    id: string,
+    device: string,
+    signal?: AbortSignal,
+  ): Promise<{ id: string; rev: number; updatedAt: number; device: string; deleted: boolean; changed: boolean }> {
+    const res = await this.fetchImpl(`${this.origin}/v1/me/providers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      operation: 'Relay.deleteProviderSync',
+      headers: { ...this.auth(apiKey), ...this.where(device) },
+      signal: signal ?? null,
+    })
+    if (!res.ok) await fail(res)
+    const d = (await res.json()) as Record<string, unknown>
+    return {
+      id: String(d.id ?? id),
+      rev: Number(d.rev ?? 0),
+      updatedAt: Number(d.updated_at ?? 0),
+      device: String(d.device ?? device),
+      deleted: d.deleted !== false,
+      changed: Boolean(d.changed),
+    }
+  }
+
+  /** Wipe every synced API provider on the relay while keeping the switch unchanged (`DELETE /v1/me/providers`). */
+  async wipeProvidersSync(apiKey: string, device: string, signal?: AbortSignal): Promise<RelayProviderStateResponse> {
+    const res = await this.fetchImpl(`${this.origin}/v1/me/providers`, {
+      method: 'DELETE',
+      operation: 'Relay.wipeProvidersSync',
+      headers: { ...this.auth(apiKey), ...this.where(device) },
+      signal: signal ?? null,
+    })
+    if (!res.ok) await fail(res)
+    const body = (await res.json()) as Record<string, unknown>
+    return {
+      enabled: body.enabled !== false,
+      rev: Number(body.rev ?? 0),
+      count: Number(body.count ?? 0),
+      deleted: Number(body.deleted ?? 0),
     }
   }
 

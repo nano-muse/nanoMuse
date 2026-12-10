@@ -213,17 +213,17 @@ class FirstConversation(
 
     private fun saveAddress(address: String) {
         prefs.edit().putString(KEY_ADDRESS, address).apply()
-        val repo = memoryRepository ?: return
+        // Save preferred user address into USER.md (the user profile home) so USER.md starts evolving from day one.
         runCatching {
-            val current = repo.loadGlobalMd()
+            val current = io.github.nanomuse.sysfiles.SystemFiles.USER.read(context)
             val line = "- Call them: $address"
             val updated = when {
                 current.lines().any { it.trim().startsWith("- Call them:") } ->
                     current.lines().joinToString("\n") { if (it.trim().startsWith("- Call them:")) line else it }
                 current.isBlank() -> "## About the user\n$line\n"
-                else -> current.trimEnd() + "\n\n## About the user\n$line\n"
+                else -> current.trimEnd() + "\n$line\n"
             }
-            repo.saveGlobalMd(updated)
+            io.github.nanomuse.sysfiles.SystemFiles.USER.write(context, updated)
         }
     }
 

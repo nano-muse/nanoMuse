@@ -8,8 +8,26 @@ import java.io.IOException
  * milliseconds and converts at the edge.
  */
 
-/** A file or picture that rode with a message — its name and kind only, never the bytes. */
-data class Attachment(val name: String, val mime: String, val size: Long)
+/** Saved local copy of a downloaded synced media file (never serialized on the wire). */
+data class SyncedMedia(
+    val id: String,
+    val relativePath: String,
+    val hostPath: String,
+    val name: String,
+    val mime: String,
+)
+
+/** A file or picture that rode with a message; optional verified blob `sha256` when media sync is on. */
+data class Attachment(
+    val name: String,
+    val mime: String,
+    val size: Long,
+    val sha256: String? = null,
+    /** Local file path (absolute or relative to MediaStore) used for upload before push; never sent on the wire. */
+    val localPath: String? = null,
+    /** Materialized local media reference populated during pull; never sent on the wire. */
+    val savedMedia: SyncedMedia? = null,
+)
 
 /** One conversation as the relay lists it in `GET /v1/sync/changes`. */
 data class RemoteConversation(
@@ -109,6 +127,7 @@ data class SyncState(
     val conversations: Int,
     val messages: Int,
     val working: List<WorkingPresence> = emptyList(),
+    val mediaEnabled: Boolean = true,
 )
 
 /**

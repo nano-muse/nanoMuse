@@ -1,5 +1,6 @@
 package io.github.nanomuse.cloud
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +23,9 @@ class SignInIdentifierTest {
         assertTrue(SignInIdentifier.isMainlandPhone("+86 138-0000-0000"))
         assertTrue(SignInIdentifier.isMainlandPhone("008613800000000"))
         assertTrue(SignInIdentifier.isMainlandPhone("8613800000000"))
+        assertTrue(SignInIdentifier.isMainlandPhone("\u202D+86 138-0000-0000\u202C"))
+        assertTrue(SignInIdentifier.isMainlandPhone("\u200B＋８６　１３８．００００–００００\uFEFF"))
+        assertEquals("123456", SignInIdentifier.sanitizeCode("\u200B１２３ ４５６"))
         assertFalse(SignInIdentifier.isMainlandPhone("+14155550100"))
         assertFalse(SignInIdentifier.isMainlandPhone("+44 20 7946 0958"))
         assertFalse(SignInIdentifier.isMainlandPhone("+852 9123 4567"))

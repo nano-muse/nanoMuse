@@ -479,3 +479,46 @@ async def test_me_figures_agree_with_the_ledger():
     accounts = (await client.get("/v1/admin/accounts", headers=ADMIN)).json()["accounts"]
     row = next(a for a in accounts if a["id"] == me["account"]["id"])
     assert row["spent_cny"] == sp["total"] and row["grant_cny"] == sp["grant"] and row["left_cny"] == sp["left"]
+
+
+async def test_turning_off_contribute_reverts_unlimited_account_to_standard_allowance():
+    """When ALLOWANCE_CNY=0 (unlimited while 'Help improve nanoMuse' is on), turning it off
+    reverts the account to NON_CONTRIBUTE_ALLOWANCE_CNY; turning it back on restores
+    unlimited, and flagged members remain unlimited either way."""
+    app, client, sender, up, cloud = make(
+        allowance_cny=0,
+        non_contribute_allowance_cny=10,
+        improve_default=True,
+        allowed_identifiers="member@example.com",
+    )
+    user = await sign_up(client, sender, identifier="user@example.com")
+    auth = {"Authorization": f"Bearer {user['api_key']}"}
+
+    # Starts with contribute=True -> unlimited
+    me = (await client.get("/v1/me", headers=auth)).json()
+    assert me["contribute"]["on"] is True
+    assert me["spend"]["unlimited"] is True
+    assert me["spend"]["left"] is None
+
+    # Turn off contribute -> reverts to standard ¥10 free allowance
+    r = await client.post("/v1/me/contribute", headers=auth, json={"on": False})
+    assert r.status_code == 200 and r.json()["on"] is False
+    me = (await client.get("/v1/me", headers=auth)).json()
+    assert me["spend"]["unlimited"] is False
+    assert me["spend"]["grant"] == 10
+    assert me["spend"]["left"] == 10
+
+    # Turn back on -> unlimited again
+    r = await client.post("/v1/me/contribute", headers=auth, json={"on": True})
+    assert r.status_code == 200 and r.json()["on"] is True
+    me = (await client.get("/v1/me", headers=auth)).json()
+    assert me["spend"]["unlimited"] is True
+    assert me["spend"]["left"] is None
+
+    # Member stays unlimited even with contribute=False
+    member = await sign_up(client, sender, identifier="member@example.com")
+    m_auth = {"Authorization": f"Bearer {member['api_key']}"}
+    assert (await client.post("/v1/me/contribute", headers=m_auth, json={"on": False})).status_code == 200
+    m_me = (await client.get("/v1/me", headers=m_auth)).json()
+    assert m_me["spend"]["unlimited"] is True
+    assert m_me["spend"]["left"] is None

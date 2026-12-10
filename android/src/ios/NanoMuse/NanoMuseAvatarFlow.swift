@@ -147,6 +147,7 @@ final class NanoMuseAvatarFlow: ObservableObject {
     }
 
     func isActive(in session: String) -> Bool { stage.session == session && stage != .idle }
+    func isBound(to session: String) -> Bool { isActive(in: session) }
 
     /// The draft the flow started in became a real session: follow it.
     func rebind(from draft: String, to real: String) {

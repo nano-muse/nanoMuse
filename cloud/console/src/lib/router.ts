@@ -28,13 +28,14 @@ export const PAGES = [
   "stats",
   "controls",
   "settings",
+  "admins",
 ] as const;
 export type Page = (typeof PAGES)[number];
 
 export const GROUPS: { id: string; pages: Page[] }[] = [
   { id: "insight", pages: ["overview", "live", "usage", "platforms", "cohorts", "hands", "quality", "abuse"] },
   { id: "ops", pages: ["people", "invites", "places", "activity", "announcements", "demo", "data", "turns"] },
-  { id: "system", pages: ["health", "site", "models", "stats", "controls", "settings"] },
+  { id: "system", pages: ["health", "site", "models", "stats", "controls", "settings", "admins"] },
 ];
 
 export interface Route {

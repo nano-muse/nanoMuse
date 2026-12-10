@@ -14,10 +14,10 @@ and every client already handles the refusal.
 
 On by default for a signed-in account; turning it off deletes everything stored. Deleting
 a chat tombstones the conversation (so the other devices drop it) and removes its texts at
-once; tombstones go after 30 days. At most 20,000 messages per account: beyond that, the
-oldest conversations' messages are dropped from the relay (devices keep their own copies).
-At most 2,000 live side conversations: a new one past that is refused with
-`conversation_limit` (0.23) and stays on the device.
+once; tombstones go after 30 days. By default there is no per-account cap on synced
+conversations or messages (`LIMITS["conversations"]` and `LIMITS["messages"]` are `None`);
+if a positive integer limit is explicitly set, excess messages are trimmed oldest-first and
+excess side conversations are refused with `conversation_limit`.
 
 Main first (0.20, contract C9). A device that only wants the account's main conversation
 pulls with ``scope=main``; a fresh device asks for the tail — ``since=0&tail=300`` — and
@@ -42,7 +42,8 @@ from typing import Any
 from .db import Database
 from .service import CloudError
 
-LIMITS = {"messages": 20000, "text_bytes": 16384, "conversations": 2000}
+TEXT_BYTES_LIMIT = 16384
+LIMITS: dict[str, int | None] = {"messages": None, "text_bytes": TEXT_BYTES_LIMIT, "conversations": None}
 MAX_POST_MESSAGES = 200
 DEFAULT_PAGE = 500
 MAX_PAGE = 1000
@@ -58,6 +59,7 @@ MAX_TAIL = 500
 # have lost its network mid-turn; the readers' line goes away on its own)
 WORKING_TTL_S = 10 * 60
 _ID = re.compile(r"^[a-z0-9][a-z0-9._:-]{3,63}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 def now() -> int:
@@ -76,7 +78,7 @@ def valid_id(value: object) -> str | None:
     return s if _ID.match(s) else None
 
 
-def cut_text(text: object, limit: int = LIMITS["text_bytes"]) -> tuple[str, bool]:
+def cut_text(text: object, limit: int = TEXT_BYTES_LIMIT) -> tuple[str, bool]:
     """The text as stored: cut at `limit` UTF-8 bytes without splitting a character, and
     whether it was cut. Not a string → empty."""
     if not isinstance(text, str):
@@ -87,8 +89,10 @@ def cut_text(text: object, limit: int = LIMITS["text_bytes"]) -> tuple[str, bool
     return raw[:limit].decode("utf-8", "ignore"), True
 
 
-def clean_attachments(value: object) -> list[dict]:
-    """Attachment metadata, nothing else: name, mime, size — at most MAX_ATTACHMENTS."""
+def clean_attachments(value: object, *, allowed_shas: set[str] | None = None) -> list[dict]:
+    """Attachment metadata (name, mime, size) plus an optional verified blob `sha256`
+    when multi-device media sync is enabled and the account already holds a reference to
+    that blob — at most MAX_ATTACHMENTS."""
     if not isinstance(value, list):
         return []
     out: list[dict] = []
@@ -101,8 +105,12 @@ def clean_attachments(value: object) -> list[dict]:
             size = max(0, int(a.get("size") or 0))
         except (TypeError, ValueError):
             size = 0
+        sha = str(a.get("sha256") or "").strip().lower()
         if name or mime or size:
-            out.append({"name": name, "mime": mime, "size": size})
+            item: dict[str, Any] = {"name": name, "mime": mime, "size": size}
+            if allowed_shas is not None and _SHA256.match(sha) and sha in allowed_shas:
+                item["sha256"] = sha
+            out.append(item)
     return out
 
 
@@ -244,11 +252,12 @@ class SyncStore:
         return self._cursor(c, account_id)
 
     def _state(self, c: sqlite3.Connection, account_id: str) -> dict:
-        row = c.execute("SELECT sync_enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
+        row = c.execute("SELECT sync_enabled, sync_media_enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
         convs = c.execute("SELECT COUNT(*) FROM sync_conversations WHERE account_id=? AND deleted=0", (account_id,)).fetchone()[0]
         msgs = c.execute("SELECT COUNT(*) FROM sync_messages WHERE account_id=? AND deleted=0", (account_id,)).fetchone()[0]
         return {
             "enabled": bool(row["sync_enabled"]) if row is not None else False,
+            "media_enabled": bool(row["sync_media_enabled"]) if row is not None else False,
             "cursor": self._cursor(c, account_id),
             "counts": {"conversations": int(convs), "messages": int(msgs)},
             "limits": dict(LIMITS),
@@ -268,9 +277,16 @@ class SyncStore:
                 self._wipe(c, account_id)
             return self._state(c, account_id)
 
+    def set_media_enabled(self, account_id: str, enabled: bool) -> dict:
+        """Toggle multi-device media/screenshot sync without disturbing synced text."""
+        with self.db.tx() as c:
+            c.execute("UPDATE accounts SET sync_media_enabled=? WHERE id=?", (1 if enabled else 0, account_id))
+            return self._state(c, account_id)
+
     def _wipe(self, c: sqlite3.Connection, account_id: str) -> None:
         c.execute("DELETE FROM sync_messages WHERE account_id=?", (account_id,))
         c.execute("DELETE FROM sync_conversations WHERE account_id=?", (account_id,))
+        c.execute("DELETE FROM blob_refs WHERE account_id=? AND owner LIKE 'sync:%'", (account_id,))
         self.presence.forget(account_id)
 
     def wipe(self, account_id: str) -> dict:
@@ -410,6 +426,39 @@ class SyncStore:
         row = c.execute("SELECT sync_enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
         return bool(row["sync_enabled"]) if row is not None else False
 
+    def _media_enabled(self, c: sqlite3.Connection, account_id: str) -> bool:
+        row = c.execute("SELECT sync_media_enabled FROM accounts WHERE id=?", (account_id,)).fetchone()
+        return bool(row["sync_media_enabled"]) if row is not None else False
+
+    @staticmethod
+    def _allowed_shas(c: sqlite3.Connection, account_id: str, messages: list) -> set[str]:
+        candidates: set[str] = set()
+        for msg in messages:
+            if not isinstance(msg, dict) or msg.get("deleted"):
+                continue
+            atts = msg.get("attachments")
+            if not isinstance(atts, list):
+                continue
+            for a in atts[:MAX_ATTACHMENTS]:
+                if not isinstance(a, dict):
+                    continue
+                sha = str(a.get("sha256") or "").strip().lower()
+                if _SHA256.match(sha):
+                    candidates.add(sha)
+        if not candidates:
+            return set()
+        allowed: set[str] = set()
+        items = sorted(candidates)
+        for i in range(0, len(items), 500):
+            page = items[i : i + 500]
+            marks = ",".join("?" for _ in page)
+            rows = c.execute(
+                f"SELECT DISTINCT sha256 FROM blob_refs WHERE account_id=? AND sha256 IN ({marks})",
+                (account_id, *page),
+            ).fetchall()
+            allowed.update(str(r["sha256"]) for r in rows)
+        return allowed
+
     # -- writes --
 
     def push(self, account_id: str, device: str, conversations: list, messages: list) -> dict:
@@ -452,10 +501,15 @@ class SyncStore:
                 deleted = bool(conv.get("deleted"))
                 row = c.execute("SELECT * FROM sync_conversations WHERE account_id=? AND cid=?", (account_id, cid)).fetchone()
                 if row is None:
-                    if kind == "side" and not deleted and self._live_conversations(c, account_id) >= LIMITS["conversations"]:
-                        # messages are trimmed past their cap; conversations had none and grew
-                        # without end (two hundred empty ones per request). The device keeps
-                        # its copy; it learns from the refusal as it does from `main_exists`.
+                    conv_limit = LIMITS.get("conversations")
+                    if (
+                        kind == "side"
+                        and not deleted
+                        and conv_limit is not None
+                        and conv_limit > 0
+                        and self._live_conversations(c, account_id) >= conv_limit
+                    ):
+                        # Only enforced when an explicit positive cap is configured.
                         rejected.append({"cid": cid, "reason": "conversation_limit"})
                         continue  # its messages are refused below as `unknown_cid`
                     if kind == "main" and not deleted:
@@ -499,6 +553,7 @@ class SyncStore:
                     )
                     accepted += 1
             touched_cids: set[str] = set()
+            allowed_shas = self._allowed_shas(c, account_id, messages) if self._media_enabled(c, account_id) else None
             for msg in messages:
                 if not isinstance(msg, dict):
                     continue
@@ -536,6 +591,7 @@ class SyncStore:
                     rejected.append({"mid": mid, "reason": "bad_role"})
                     continue
                 text, truncated = cut_text(msg.get("text"))
+                clean = [] if deleted else clean_attachments(msg.get("attachments"), allowed_shas=allowed_shas)
                 seq = self._next_seq(c, account_id)
                 c.execute(
                     "INSERT INTO sync_messages(account_id, mid, cid, seq, device, role, text, truncated, attachments, created_at, deleted, deleted_at) "
@@ -549,12 +605,20 @@ class SyncStore:
                         role,
                         "" if deleted else text,
                         0 if deleted else (1 if truncated else 0),
-                        "[]" if deleted else json.dumps(clean_attachments(msg.get("attachments")), ensure_ascii=False),
+                        "[]" if deleted else json.dumps(clean, ensure_ascii=False),
                         _ts(msg.get("created_at"), t),
                         1 if deleted else 0,
                         t if deleted else None,
                     ),
                 )
+                for att in clean:
+                    sha = att.get("sha256")
+                    if sha:
+                        c.execute(
+                            "INSERT OR IGNORE INTO blob_refs(sha256, account_id, owner) VALUES (?,?,?)",
+                            (sha, account_id, f"sync:{cid}"),
+                        )
+                        c.execute("UPDATE blobs SET last_used_at=? WHERE sha256=?", (t, sha))
                 touched_cids.add(cid)
                 accepted += 1
             if touched_cids:
@@ -570,6 +634,7 @@ class SyncStore:
             (t, t, seq, account_id, cid),
         )
         c.execute("DELETE FROM sync_messages WHERE account_id=? AND cid=?", (account_id, cid))
+        c.execute("DELETE FROM blob_refs WHERE account_id=? AND owner=?", (account_id, f"sync:{cid}"))
         return seq
 
     def delete_conversation(self, account_id: str, cid: str) -> dict:
@@ -588,9 +653,12 @@ class SyncStore:
             return {"cursor": self._cursor(c, account_id), "deleted": True}
 
     def _retain(self, c: sqlite3.Connection, account_id: str, keep: set[str]) -> None:
-        """Over the message limit: the oldest conversations' messages go first (the ones not
-        written in this request); when one conversation holds it all, its oldest messages go."""
-        limit = LIMITS["messages"]
+        """Over the message limit (when a positive cap is configured): the oldest conversations'
+        messages go first (the ones not written in this request); when one conversation holds it
+        all, its oldest messages go."""
+        limit = LIMITS.get("messages")
+        if limit is None or limit <= 0:
+            return
         count = int(c.execute("SELECT COUNT(*) FROM sync_messages WHERE account_id=? AND deleted=0", (account_id,)).fetchone()[0])
         if count <= limit:
             return

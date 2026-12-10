@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.OpenInFull // nanoMuse
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleFilled
@@ -2683,6 +2684,7 @@ private fun RenderTable(block: MdBlock.Table) {
 
     // BoxWithConstraints (OUTSIDE horizontalScroll) reads the real viewport width —
     // inside a horizontalScroll container, maxWidth would be Constraints.Infinity.
+    var nmTableFullscreen by remember { mutableStateOf(false) } // nanoMuse: fullscreen wide-table viewer
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -2836,6 +2838,33 @@ private fun RenderTable(block: MdBlock.Table) {
             }
         }
         }
+        // nanoMuse: pinned top-end expand pill for full-screen / landscape viewing of wide tables.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(5.dp)
+                .size(28.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
+                .border(0.5.dp, colors.tableBorder, RoundedCornerShape(6.dp))
+                .clickable { nmTableFullscreen = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.OpenInFull,
+                contentDescription = stringResource(R.string.nm_table_fullscreen_open),
+                tint = colors.text.copy(alpha = 0.78f),
+                modifier = Modifier.size(15.dp),
+            )
+        }
+    }
+    if (nmTableFullscreen) { // nanoMuse: full-screen table viewer with orientation toggle
+        io.github.nanomuse.ui.chat.TableFullscreenDialog(
+            headers = block.headers,
+            rows = block.rows,
+            rawMarkdown = block.raw,
+            onDismiss = { nmTableFullscreen = false },
+        )
     }
 }
 

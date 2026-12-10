@@ -37,10 +37,22 @@ enum OpenAIModelsAPI {
         return models
     }
 
+    // nanoMuse: Codex OAuth chat models always answer in text; keep .textOutput if external catalog enrichment drops it.
+    static func ensureCodexChatTextOutput(_ models: [LLMModel]) -> [LLMModel] {
+        models.map { model in
+            if model.id.lowercased().hasPrefix("gpt-image-") { return model }
+            guard var override = model.modalityOverride, !override.contains(.textOutput) else { return model }
+            override.insert(.textOutput)
+            var copy = model
+            copy.modalityOverride = override
+            return copy
+        }
+    }
+
     /// OAuth mode: return built-in Codex model list enriched with models.dev data.
     /// OAuth tokens cannot call /v1/models, so we use the static list.
     static func fetchModelsOAuth() -> [LLMModel] {
-        let enriched = ModelsDevAPI.enrichModels(LLMModel.allOpenAICodexOAuth)
+        let enriched = ensureCodexChatTextOutput(ModelsDevAPI.enrichModels(LLMModel.allOpenAICodexOAuth))
         logger.info("Using built-in Codex OAuth model list (\(enriched.count) models, enriched)")
         return enriched
     }
@@ -81,7 +93,7 @@ enum OpenAIModelsAPI {
                 }
                 if !live.isEmpty {
                     let merged = live + LLMModel.allOpenAICodexOAuth.filter { !seen.contains($0.id) }
-                    return ModelsDevAPI.enrichModels(merged)
+                    return ensureCodexChatTextOutput(ModelsDevAPI.enrichModels(merged))
                 }
             }
         } catch {

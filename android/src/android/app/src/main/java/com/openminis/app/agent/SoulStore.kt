@@ -379,6 +379,7 @@ lang: "auto"
         _cachedMetadata.value = file.metadata
         // nanoMuse: the agent's name is the account's — the other devices hear of a change
         io.github.nanomuse.cloud.ProfileSync.changed()
+        io.github.nanomuse.sync.DocsSync.changed("soul")
     }
 
     /**
@@ -498,10 +499,11 @@ object SystemPromptBuilder {
         // SOUL body length limit (#356 / 1000 EN words / 1600 CN chars).
         val soulEditHint =
             "---\n" +
-            "SOUL.md fields (name / icon / style / lang / body) can be edited two ways:\n" +
-            "1. Tool: call `minis-config` to propose changes (user must approve).\n" +
-            "2. UI: ask the user to go to Settings → Soul to edit directly.\n" +
-            "Pick whichever the user finds easier in context. Do not say you cannot change your personality."
+            "SOUL.md is yours to evolve as you learn how the user likes to work with you (voice, tone, stance, boundaries, habits). " +
+            "When the user states a standing preference about your personality or style, update SOUL.md proactively and mention the change in one line:\n" +
+            "1. Tool: call `minis-config` to propose changes to `soul.body` / `soul.style` / `soul.name` (user approves).\n" +
+            "2. UI: or ask the user to edit Settings → Soul directly.\n" +
+            "Do not say you cannot change your personality. Keep user facts in USER.md and durable project/environment notes in GLOBAL.md."
 
         // [T-soul-style-injection 2026-05-18, port iOS 0409e24f] The `style`
         // frontmatter field (response voice / tone / formatting preference,
@@ -524,21 +526,14 @@ object SystemPromptBuilder {
             return identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
         }
 
-        // Reject (NOT truncate) bodies that exceed the language-aware
-        // limit. The old head/tail truncation silently dropped half the
-        // user's text — falling back to identity-only is the safer
-        // signal: the user notices the personality isn't taking effect,
-        // opens Settings, and sees the same red over-limit warning the
-        // Save button surfaces. Write paths already reject over-limit;
-        // this branch only triggers for an on-disk file written before
-        // this rule existed (or via shell / another device).
+        // nanoMuse: soft length recommendation only — never drop the user's SOUL.md body silently.
+        // Only apply a generous safety ceiling (16,000 chars) so extreme pastes cannot blow context.
         val check = SoulStore.isOverLimit(trimmed)
         if (check.isOverLimit) {
-            AppLogger.warning(TAG, "personality body is over the language-aware limit ($check) — falling back to identity-only system prompt.")
-            return identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
+            AppLogger.info(TAG, "personality body exceeds recommended length ($check) — keeping body with safety cap.")
         }
-
-        val personality = scrubInjections(trimmed)
+        val capped = if (trimmed.length > 16_000) trimmed.take(16_000) + "\n…" else trimmed
+        val personality = scrubInjections(capped)
 
         // Strip the trailing space we'd otherwise leave hanging at the
         // end of the first paragraph when a personality block follows.

@@ -1238,7 +1238,7 @@
     <string name="nm_backup_run_started">Kopia zapasowa uruchomiona z powłoki.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Model jest zajęty, na razie %1$d s</string>
+    <string name="nm_wait_busy">Oczekiwanie na model, na razie %1$d s</string>
     <string name="nm_wait_queued">Przed Tobą: %1$d, na razie %2$d s</string>
     <string name="nm_wait_next">Jesteś następny, na razie %1$d s</string>
     <string name="nm_fb_up">Dobra odpowiedź</string>
@@ -1488,8 +1488,56 @@
     <string name="nm_safety_unattended">Bez nadzoru</string>
     <string name="nm_safety_cautious_detail">Potwierdzaj wrażliwe działania i instalacje oprogramowania.</string>
     <string name="nm_safety_balanced_detail">Stosuj zwykłe reguły i zapisane uprawnienia.</string>
-    <string name="nm_safety_unattended_detail">Wykonuj działania lokalne bez potwierdzenia, także za pierwszym razem. Uprawnienia systemowe i działania chronione wymagają osobnej zgody.</string>
+    <string name="nm_safety_unattended_detail">Wykonuj lokalne działania bez zwykłego potwierdzania, także za pierwszym razem. Niezbędne kroki, takie jak logowanie w przeglądarce czy brakujące informacje, nadal będą wymagać Twojej pomocy. Uprawnienia systemowe i działania chronione wymagają osobnej zgody.</string>
     <string name="nm_safety_unattended_upgrade">Dotychczasowe ustawienie nadal działa. Wybierz „Bez nadzoru”, aby wykonywać nowe działania lokalne bez potwierdzenia.</string>
     <string name="nm_risk_decline_reason">Powód odmowy (opcjonalnie)</string>
     <string name="nm_risk_previous_decline">Poprzedni powód: %1$s</string>
+    <string name="nm_hands_capsule_expand">Rozwiń</string>
+    <string name="nm_hands_capsule_collapse">Ukryj</string>
+    <string name="nm_hands_overlay_section">Okno w tle</string>
+    <string name="nm_hands_overlay_footer">Wybierz, jak zadanie na ekranie w tle wyświetla się nad innymi aplikacjami. Postęp i przycisk Zatrzymaj są zawsze dostępne w czacie.</string>
+    <string name="nm_hands_overlay_compact_title">Kompaktowa kapsuła</string>
+    <string name="nm_hands_overlay_compact_sub">Startuje zwinięta jako mała kapsuła z Rozwiń i Zatrzymaj</string>
+    <string name="nm_hands_overlay_preview_title">Podgląd na żywo</string>
+    <string name="nm_hands_overlay_preview_sub">Startuje rozwinięta z podglądem ekranu w tle tylko do odczytu</string>
+    <string name="nm_hands_overlay_chat_only_title">Tylko w czacie</string>
+    <string name="nm_hands_overlay_chat_only_sub">Bez pływającego okna w trakcie pracy; pojawia się tylko przy zgodzie lub przejęciu</string>
+    <string name="nm_tts_final_only_title">Czytaj tylko końcową odpowiedź</string>
+    <string name="nm_tts_final_only_sub">Pomija komunikaty narzędzi i notatki pośrednie podczas czytania odpowiedzi</string>
+    <string name="nm_table_fullscreen_title">Tabela</string>
+    <string name="nm_table_fullscreen_open">Wyświetl tabelę na pełnym ekranie</string>
+    <string name="nm_table_landscape">Przełącz na układ poziomy</string>
+    <string name="nm_table_portrait">Przełącz na układ pionowy</string>
+    <string name="nm_table_close">Zamknij</string>
+    <string name="nm_table_copy">Kopiuj</string>
+    <string name="nm_composer_expand">Rozwiń edytor</string>
+    <string name="nm_composer_collapse">Zwiń edytor</string>
+    <string name="nm_composer_send">Wyślij</string>
+    <string name="nm_composer_enqueue">Dodaj do kolejki</string>
+    <string name="nm_voice_input_button_title">Wbudowany przycisk wprowadzania głosowego</string>
+    <string name="nm_voice_input_button_sub">Domyślnie wyłączony; używaj dyktowania z klawiatury lub włącz, aby otwierać wbudowany panel głosowy</string>
+    <string name="nm_psync_title">Synchronizuj dostawców API między moimi urządzeniami</string>
+    <string name="nm_psync_caption">Adresy API, modele i klucze są szyfrowane w spoczynku za pomocą AES-256-GCM w nanoMuse Cloud, aby wszystkie zalogowane urządzenia mogły z nich korzystać. Lokalne adresy loopback i logowania OAuth pozostają na tym urządzeniu.</string>
+    <string name="nm_psync_sign_in">Zaloguj się, aby synchronizować.</string>
+    <string name="nm_psync_kept">Dotąd zsynchronizowano %1$d.</string>
+    <string name="nm_psync_on_toast">Włączono. Trwa synchronizacja dostawców API.</string>
+    <string name="nm_psync_off_toast">Wyłączono. Zsynchronizowani dostawcy API zostali usunięci z nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">Wyłączenie natychmiast usunie wszystkich zsynchronizowanych dostawców API z nanoMuse Cloud. Ustawienia lokalne pozostają bez zmian.</string>
+    <string name="nm_psync_turn_off">Wyłącz</string>
+    <string name="nm_psync_delete">Usuń zsynchronizowanych dostawców API</string>
+    <string name="nm_psync_delete_sub">Usuwa zaszyfrowane kopie z nanoMuse Cloud. Każde urządzenie zachowuje swoją konfigurację; synchronizacja pozostaje włączona.</string>
+    <string name="nm_psync_delete_confirm">Zsynchronizowani dostawcy API i zaszyfrowane klucze zostaną usunięci z nanoMuse Cloud. Ustawienia na urządzeniach pozostaną bez zmian.</string>
+    <string name="nm_psync_deleted">Usunięto zsynchronizowanych dostawców API.</string>
+
+    <string name="nm_data_deleted_simple">Usunięto zapisane rekordy.</string>
+    <string name="nm_data_keep_on">Pozostaw włączone</string>
+    <string name="nm_data_off_action">Wyłącz</string>
+    <string name="nm_data_off_confirm">Wyłączenie tej opcji przełączy Twoje konto z nielimitowanego darmowego limitu na standardowy ograniczony limit. Możesz włączyć ją ponownie w dowolnej chwili. Wyłączyć mimo to?</string>
+    <string name="nm_data_off_title">Wyłączyć „Pomóż ulepszać nanoMuse”?</string>
+    <string name="nm_hands_overlay_scale_title">Rozmiar pływającego podglądu</string>
+    <string name="nm_sync_media_sub">Włączone domyślnie. Synchronizuje zdjęcia, zrzuty ekranu oraz pliki audio i wideo z czatów między urządzeniami. Wyłącz, aby synchronizować tylko tekst i nazwy plików.</string>
+    <string name="nm_sync_media_title">Synchronizuj obrazy i multimedia</string>
+    <string name="nm_wait_relay_retrying">Model zajęty, automatyczna ponowna próba (%1$d s)…</string>
+    <string name="nm_wait_retrying">Model zajęty, automatyczna ponowna próba (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model zajęty, ponowna próba za %3$d s (%1$d/%2$d)…</string>
 </resources>

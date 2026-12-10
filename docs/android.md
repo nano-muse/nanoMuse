@@ -8,9 +8,12 @@ previous safety level, and Reset All selects Balanced. In Unattended, tasks
 you start here can use tools and operate apps for the first time without routine
 approval cards. System permissions and protections still apply. If you enabled
 the original Unattended mode in an earlier build, select it again to
-allow first-use actions. The agent can still ask for missing details. You can
-leave a reason when you decline a chat approval, saved on this phone for matching
-requests.
+allow first-use actions. Essential hand-overs in a local chat (such as browser or
+screen sign-in, verification codes, and CAPTCHA) and questions for missing details
+still reach you; if you already provided non-payment account login credentials in
+that chat, the agent can enter them directly without interrupting while keeping
+payment fields protected. You can leave a reason when you decline a chat approval,
+saved on this phone for matching requests.
 
 Screen tasks started in your chat use its safety level when Hands reaches a
 button such as Send. Background screen selects where Hands operates. The task
@@ -213,7 +216,7 @@ The switch is documented in [Alibaba Cloud's thinking guide](https://help.aliyun
 A timeout still does not identify whether the delay was in the network or at the provider.
 
 While a turn has no first token yet, a small line sits under the typing dots (`NmWaitLine`):
-nothing for ten seconds, then *The model is busy, 15 s so far* with *Cancel*; and when
+nothing for ten seconds, then *Waiting for the model, 15 s so far* with *Cancel*; and when
 nanoMuse Cloud has said the request is waiting for one of its provider slots (relay 0.31
 sends a chunk with no `choices` and a `nanomuse: {phase, ahead}` field every five seconds,
 [cloud.md](cloud.md#protocol)), *3 ahead of you* or *You are next* instead, as soon as that
@@ -774,7 +777,7 @@ If several screen commands fail before an app opens, ask nanoMuse to run `nanomu
 
 Choose the target by its exact package name or unique installed label with `nanomuse-hands run --app "<app>" --task "<task>"`. Use `nanomuse-hands apps` to list the choices. nanoMuse declines to open a target already visible on another display, including the main screen. Apps that require a shared task or decline to open on the separate display cannot run in this mode. The installed app shares its account and data with normal use, so changes you approve can appear on your phone.
 
-The operator stays in the named app. Home and switching to another app are unavailable. Background mode does not show the foreground mode's top capsule or tap animation. Starting a run automatically opens a secure, read-only view of the separate screen at the lower right. Drag its picture to move it; release to snap it to the nearest corner. The window keeps **Stop**, **Pause** and **Take over on phone** within reach, but taps in its picture do not control the app. Notifications, audio and links that open other apps still follow the target app's and Android's settings. If the task reaches a protected screen or a password, the assistant stops taking steps. When Android can identify the original app task, **Take over on phone** remains available for one minute. Tapping it brings the same open page to your phone and ends the run. Stop or let the offer expire to keep your current app in front.
+The operator stays in the named app. Home and switching to another app are unavailable. Background mode does not show the foreground mode's top capsule or tap animation. Under **Settings → Hands → Background window**, you can choose how the run appears over other apps: **Compact pill** (default, starting collapsed as a slim draggable pill with **Expand** and **Stop**), **Live preview** (starting expanded with the secure, read-only view of the separate screen), or **Chat only** (no floating window while working; progress and **Stop** stay in chat, and the overlay pops up only when approval or manual handover is needed). Drag the pill or its preview picture to move it; release to snap it to the nearest corner. When expanded, the window keeps **Stop**, **Pause** and **Take over on phone** within reach, while taps in its picture do not control the app. Notifications, audio and links that open other apps still follow the target app's and Android's settings. If the task reaches a protected screen or a password, the assistant stops taking steps. When Android can identify the original app task, **Take over on phone** remains available for one minute. Tapping it brings the same open page to your phone and ends the run. Stop or let the offer expire to keep your current app in front.
 
 When an app replaces its startup window, the assistant takes a fresh screenshot. For dialogs with a system shadow, the assistant checks where the window image fits on its private display. If several positions match or there is too little detail, it asks you to take over.
 

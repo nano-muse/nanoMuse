@@ -1231,7 +1231,7 @@
     <string name="nm_backup_run_started">Sauvegarde lancée depuis le shell.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Le modèle est occupé, %1$d s pour l’instant</string>
+    <string name="nm_wait_busy">En attente du modèle, %1$d s pour l’instant</string>
     <string name="nm_wait_queued">%1$d devant vous, %2$d s pour l’instant</string>
     <string name="nm_wait_next">Vous êtes le prochain, %1$d s pour l’instant</string>
     <string name="nm_fb_up">Bonne réponse</string>
@@ -1481,8 +1481,56 @@
     <string name="nm_safety_unattended">Sans surveillance</string>
     <string name="nm_safety_cautious_detail">Confirmer les actions sensibles et les installations de logiciels.</string>
     <string name="nm_safety_balanced_detail">Utiliser les règles habituelles et les autorisations enregistrées.</string>
-    <string name="nm_safety_unattended_detail">Exécute les actions locales sans confirmation, même la première fois. Les permissions système et les actions protégées demandent une autorisation distincte.</string>
+    <string name="nm_safety_unattended_detail">Exécute les actions locales sans confirmation habituelle, même la première fois. Les relais essentiels comme la connexion dans le navigateur ou les informations manquantes vous sont toujours demandés. Les permissions système et les actions protégées demandent une autorisation distincte.</string>
     <string name="nm_safety_unattended_upgrade">Votre ancien réglage reste actif. Sélectionnez « Sans surveillance » pour exécuter les nouvelles actions locales sans confirmation.</string>
     <string name="nm_risk_decline_reason">Motif du refus (facultatif)</string>
     <string name="nm_risk_previous_decline">Motif précédent : %1$s</string>
+    <string name="nm_hands_capsule_expand">Déplier</string>
+    <string name="nm_hands_capsule_collapse">Masquer</string>
+    <string name="nm_hands_overlay_section">Fenêtre en arrière-plan</string>
+    <string name="nm_hands_overlay_footer">Choisissez comment une tâche en arrière-plan s\'affiche au-dessus des autres applis. Vous pouvez toujours suivre ou arrêter la tâche dans le chat.</string>
+    <string name="nm_hands_overlay_compact_title">Pilule compacte</string>
+    <string name="nm_hands_overlay_compact_sub">Démarre repliée en petite pilule avec Déplier et Arrêter</string>
+    <string name="nm_hands_overlay_preview_title">Aperçu en direct</string>
+    <string name="nm_hands_overlay_preview_sub">Démarre dépliée avec l\'écran d\'arrière-plan en lecture seule</string>
+    <string name="nm_hands_overlay_chat_only_title">Chat uniquement</string>
+    <string name="nm_hands_overlay_chat_only_sub">Aucune fenêtre flottante pendant le travail ; s\'affiche uniquement pour une validation ou une reprise</string>
+    <string name="nm_tts_final_only_title">Lire uniquement la réponse finale</string>
+    <string name="nm_tts_final_only_sub">Ignore les annonces d\'outils et les notes intermédiaires lors de la lecture</string>
+    <string name="nm_table_fullscreen_title">Tableau</string>
+    <string name="nm_table_fullscreen_open">Afficher le tableau en plein écran</string>
+    <string name="nm_table_landscape">Passer en paysage</string>
+    <string name="nm_table_portrait">Passer en portrait</string>
+    <string name="nm_table_close">Fermer</string>
+    <string name="nm_table_copy">Copier</string>
+    <string name="nm_composer_expand">Agrandir l\'éditeur</string>
+    <string name="nm_composer_collapse">Réduire l\'éditeur</string>
+    <string name="nm_composer_send">Envoyer</string>
+    <string name="nm_composer_enqueue">Ajouter à la file</string>
+    <string name="nm_voice_input_button_title">Bouton de saisie vocale intégré</string>
+    <string name="nm_voice_input_button_sub">Désactivé par défaut ; utilisez la dictée du clavier pour transcrire votre voix ou activez-le pour ouvrir le panneau vocal intégré</string>
+    <string name="nm_psync_title">Synchroniser les fournisseurs API entre mes appareils</string>
+    <string name="nm_psync_caption">Vos adresses API, modèles et clés sont chiffrés au repos en AES-256-GCM sur nanoMuse Cloud afin que chaque appareil connecté les partage. Les adresses locales et connexions OAuth restent sur cet appareil.</string>
+    <string name="nm_psync_sign_in">Connectez-vous pour synchroniser.</string>
+    <string name="nm_psync_kept">%1$d synchronisés pour le moment.</string>
+    <string name="nm_psync_on_toast">Activé. Vos fournisseurs API sont en cours de synchronisation.</string>
+    <string name="nm_psync_off_toast">Désactivé. Les fournisseurs synchronisés ont été supprimés de nanoMuse Cloud.</string>
+    <string name="nm_psync_off_confirm">La désactivation supprime immédiatement tous les fournisseurs synchronisés de nanoMuse Cloud. Les configurations locales sont conservées.</string>
+    <string name="nm_psync_turn_off">Désactiver</string>
+    <string name="nm_psync_delete">Supprimer les fournisseurs API synchronisés</string>
+    <string name="nm_psync_delete_sub">Supprime les copies chiffrées de nanoMuse Cloud. Chaque appareil conserve sa configuration; la synchronisation reste active.</string>
+    <string name="nm_psync_delete_confirm">Les fournisseurs API synchronisés et les clés chiffrées seront supprimés de nanoMuse Cloud. Les paramètres de vos appareils restent intacts.</string>
+    <string name="nm_psync_deleted">Fournisseurs API synchronisés supprimés.</string>
+
+    <string name="nm_data_deleted_simple">Enregistrements sauvegardés supprimés.</string>
+    <string name="nm_data_keep_on">Laisser activé</string>
+    <string name="nm_data_off_action">Désactiver</string>
+    <string name="nm_data_off_confirm">La désactivation fait passer votre compte du quota gratuit illimité au quota gratuit limité standard. Vous pouvez la réactiver à tout moment. Désactiver quand même ?</string>
+    <string name="nm_data_off_title">Désactiver « Aider à améliorer nanoMuse » ?</string>
+    <string name="nm_hands_overlay_scale_title">Taille de l\'aperçu flottant</string>
+    <string name="nm_sync_media_sub">Activé par défaut. Synchronise les photos, captures et fichiers audio et vidéo de vos discussions entre appareils. Désactivez pour synchroniser uniquement le texte et les noms de fichiers.</string>
+    <string name="nm_sync_media_title">Synchroniser les images et médias</string>
+    <string name="nm_wait_relay_retrying">Modèle occupé, nouvelle tentative automatique (%1$d s)…</string>
+    <string name="nm_wait_retrying">Modèle occupé, nouvelle tentative automatique (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Modèle occupé, nouvelle tentative dans %3$d s (%1$d/%2$d)…</string>
 </resources>

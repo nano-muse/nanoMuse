@@ -78,9 +78,15 @@ class HandsOffloadHandler(private val context: Context) : NativeOffloadHandler {
             .put("apps", JSONArray().apply { list.forEach { put(JSONObject().put("name", it.label).put("package", it.packageName)) } })
     }
 
-    internal suspend fun runInChat(task: String, app: String?, maxSteps: Int?, sessionId: String): NativeOffloadResult {
+    internal suspend fun runInChat(
+        task: String,
+        app: String?,
+        maxSteps: Int?,
+        sessionId: String,
+        toolTitle: String? = null,
+    ): NativeOffloadResult {
         val approvalContext = HandsChatTool.approvalContext(currentCoroutineContext())
-        return runInterruptible(Dispatchers.IO) { run(task, app, maxSteps, sessionId, approvalContext) }
+        return runInterruptible(Dispatchers.IO) { run(task, app, maxSteps, sessionId, approvalContext, toolTitle) }
     }
 
     private fun run(
@@ -89,6 +95,7 @@ class HandsOffloadHandler(private val context: Context) : NativeOffloadHandler {
         maxSteps: Int?,
         sessionId: String?,
         approvalContext: CoroutineContext = EmptyCoroutineContext,
+        toolTitle: String? = null,
     ): NativeOffloadResult {
         val goal = task.trim()
         if (goal.isEmpty()) return NativeOffloadResult(2, "A screen task is required.\n")
@@ -105,6 +112,7 @@ class HandsOffloadHandler(private val context: Context) : NativeOffloadHandler {
                 HandsOperator.Options(
                     runId = runId,
                     task = goal,
+                    toolTitle = toolTitle?.trim()?.takeIf { it.isNotEmpty() },
                     appHint = appHint?.trim()?.takeIf { it.isNotEmpty() },
                     maxSteps = maxSteps?.coerceAtLeast(0) ?: HandsOperator.DEFAULT_MAX_STEPS,
                     sessionId = sessionId,

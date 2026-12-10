@@ -39,6 +39,9 @@ PROTOCOL_PROVIDERS: dict[str, str] = {
 #: the ChatGPT sign-in: ``auth`` kind in the catalogue, ``provider`` value in the config
 CHATGPT_AUTH = "oauth-chatgpt"
 CHATGPT_PROVIDER = "chatgpt"
+#: the secret-free Gemini OAuth sign-in
+GEMINI_AUTH = "oauth-gemini"
+GEMINI_OAUTH_PROVIDER = "gemini_oauth"
 #: what the account's model is called when it stands in a provider list
 CLOUD_PROVIDER = "nanomuse_cloud"
 

@@ -112,6 +112,155 @@ test('concurrent snapshot requests finish in order and leave the penultimate bac
   } finally { await done() }
 })
 
+test('safety levels persist and unattended approvals stop before any interactive answerer', async () => {
+  const { svc, statePath, done } = await make()
+  try {
+    assert.equal(svc.safetyLevel, 'balanced')
+    const request = { agent: { session: { id: 'session-1' } }, toolName: 'shell', callId: 'tool-1' }
+    let prompts = 0
+    const ask = async () => { prompts++; return 'allowed-once' }
+    assert.equal(await svc.approvalForLevel(request, ask), 'allowed-once')
+    const waiting = svc.approvalDesk.handle(request, () => new Promise(() => {}))
+    const remote = svc.asks.ask({ id: 'other-device', name: 'Phone' }, 'task', 'Read local file')
+    await svc.setSafetyLevel('unattended')
+    assert.equal(await waiting, 'rejected')
+    assert.equal(await remote, 'deny')
+    assert.equal((await svc.readState()).safetyLevel, 'unattended')
+    assert.equal(JSON.parse(await readFile(statePath, 'utf8')).safetyLevel, 'unattended')
+    for (const toolName of ['shell', 'write_file', 'mcp__calendar__add', 'mcp__nanomuse__computer_act', 'delegate']) {
+      assert.equal(await svc.approvalForLevel({ ...request, toolName }, ask), 'rejected')
+    }
+    await assert.rejects(svc.permit({ id: 'other-device' }, 'task', ''), /needs approval/)
+    svc.state.trusted = { 'known-phone': { name: 'Known phone', at: 1 } }
+    await svc.permit({ id: 'known-phone' }, 'task', '')
+    const gui = await svc.confirmStep({}, {}, 'Submit', () => assert.fail('must not sign or replay a refused input'))
+    assert.equal(gui.isError, true)
+    assert.match(gui.content[0].text, /Unattended mode/)
+    assert.equal(prompts, 1)
+    await svc.setSafetyLevel('cautious')
+    assert.equal(await svc.approvalForLevel(request, ask), 'allowed-once')
+    assert.equal((await svc.readState()).safetyLevel, 'cautious')
+  } finally { await done() }
+})
+
+test('an existing unattended choice stays limited until the local user opts in again', async () => {
+  const { svc, statePath, done } = await make({ safetyLevel: 'unattended' })
+  svc.sessionStateLoaded = true
+  const session = { id: 'session-1' }
+  const name = 'mcp__nanomuse__computer_act'
+  const args = { action: 'open_app', app: 'Editor' }
+  const exec = { agent: { session }, name, callId: 'step-1', arguments: args, signal: new AbortController().signal }
+  const ctx = { get: () => ({ get: () => ({ parameters: { 'x-nanomuse-unattended-hands': 1 } }) }) }
+  const ok = { isError: false, content: [] }
+  const before = process.env.NANOMUSE_MCP_CONFIRM
+  process.env.NANOMUSE_MCP_CONFIRM = 'fixture-key'
+  try {
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'user' } } })
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'tool-registry' } } })
+    assert.equal(svc.live().safetyUnattendedNeedsOptIn, true)
+    assert.equal((await svc.dispatchScreenStep(ctx, exec, () => assert.fail('legacy mode must not send input'))).isError, true)
+    await svc.setSafetyLevel('unattended')
+    assert.equal(svc.live().safetyUnattendedNeedsOptIn, false)
+    assert.equal(JSON.parse(await readFile(statePath, 'utf8')).unattendedPolicyRevision, 1)
+    assert.equal(await svc.dispatchScreenStep(ctx, exec, async () => {
+      assert.match(exec.arguments.confirmed, /^local-unattended:[a-f0-9]{32}$/)
+      return ok
+    }), ok)
+    assert.equal(exec.arguments, args)
+    assert.equal((await svc.dispatchScreenStep({ get: () => undefined }, exec, () => assert.fail('old runtime dispatched'))).isError, true)
+    assert.equal((await svc.dispatchScreenStep(ctx, { ...exec, parent: {} }, () => assert.fail('nested input dispatched'))).isError, true)
+    svc.provenance.setRun(session.id, 'hub')
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'user' } } })
+    assert.equal((await svc.dispatchScreenStep(ctx, exec, () => assert.fail('remote input dispatched'))).isError, true)
+    svc.provenance.observe(session.id, { type: 'turn/end' })
+    assert.equal((await svc.dispatchScreenStep(ctx, exec, () => assert.fail('input dispatched outside the local turn'))).isError, true)
+  } finally {
+    if (before === undefined) delete process.env.NANOMUSE_MCP_CONFIRM
+    else process.env.NANOMUSE_MCP_CONFIRM = before
+    await done()
+  }
+})
+
+test('unattended mode answers only this app’s scoped schedule review for a local turn', async () => {
+  const { svc, done } = await make()
+  svc.sessionStateLoaded = true
+  try {
+    const session = { id: 'session-1' }
+    const req = { agent: { session }, toolName: 'schedule_delete_any', callId: 'delete-1' }
+    const dispatch = () => svc.approvalForLevel(req, () => assert.fail('interactive approval opened'))
+    await svc.setSafetyLevel('unattended')
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'user' } } })
+    svc.noteSessionEvent(session.id, { type: 'tool/call', data: { name: req.toolName, callId: req.callId, arguments: { id: 'task-1' } } })
+    assert.equal(await dispatch(), 'rejected', 'a harness policy ask for the same tool still applies')
+    assert.equal(await svc.requestScheduleDeletionApproval(req, dispatch), 'allowed-once')
+    assert.equal(await dispatch(), 'rejected', 'the authorization was scoped to the app request')
+    svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'schedule' } } })
+    assert.equal(await svc.requestScheduleDeletionApproval(req, dispatch), 'rejected')
+  } finally { await done() }
+})
+
+test('unattended mode allows screen hand-over in a local chat and blocks it in background/remote runs', async () => {
+  const { svc, done } = await make()
+  svc.sessionStateLoaded = true
+  try {
+    const sessionId = 'session-handover'
+    const exec = {
+      agent: { session: { id: sessionId } },
+      name: 'mcp__nanomuse__computer_act',
+      callId: 'hand-over-1',
+      arguments: { action: 'hand_over', reason: 'Sign in to account' },
+      signal: new AbortController().signal,
+    }
+    await svc.setSafetyLevel('unattended')
+    svc.provenance.observe(sessionId, { type: 'user/message', data: { source: { kind: 'user' } } })
+    const waiting = svc.handleScreenHandOver(sessionId, exec, 'Sign in to account')
+    const [hold] = svc.holdDesk.list()
+    assert.ok(hold)
+    assert.equal(hold.reason, 'Sign in to account')
+    svc.holdDesk.done(hold.id)
+    const handed = await waiting
+    assert.equal(handed.isError, false)
+    assert.match(handed.content[0].text, /handed the screen back/)
+
+    svc.provenance.setRun(sessionId, 'hub')
+    svc.provenance.observe(sessionId, { type: 'user/message', data: { source: { kind: 'user' } } })
+    const remote = await svc.handleScreenHandOver(sessionId, exec, 'Sign in to account')
+    assert.equal(remote.isError, true)
+    assert.match(remote.content[0].text, /background or remote run/)
+  } finally { await done() }
+})
+
+test('explicit refusal feedback follows the same local action without becoming a standing decision', async () => {
+  const { svc, done } = await make()
+  try {
+    const name = 'mcp__calendar__add'
+    const first = { title: 'Check in', date: '2027-01-15' }
+    const request = (id, session = 'chat-1') => ({ agent: { session: { id: session } }, toolName: name, callId: id })
+    const receive = (id, args, session = 'chat-1') => svc.noteSessionEvent(session, { type: 'tool/call', data: { name, callId: id, arguments: args } })
+    receive('first', first)
+    const pending = svc.approvalDesk.handle(request('first'), () => new Promise(() => {}))
+    assert.ok(svc.decideApproval('first', false, 'once', 'Wait for the calendar invite'))
+    assert.equal(await pending, 'rejected')
+    await svc.stateWrites
+    const [stored] = (await svc.readState()).approvalRefusals
+    assert.equal(stored.reason, 'Wait for the calendar invite')
+    assert.equal(svc.refusalFeedback.get('chat-1\nfirst').previous, false)
+    receive('second', { date: first.date, title: first.title })
+    assert.equal(svc.matchingRefusal(request('second'))?.id, stored.id)
+    assert.equal(await svc.approvalForLevel(request('second'), async () => 'allowed-once'), 'allowed-once')
+    receive('third', { ...first, date: '2027-01-22' })
+    receive('fourth', first, 'chat-2')
+    assert.equal(svc.matchingRefusal(request('third')), undefined)
+    assert.equal(svc.matchingRefusal(request('fourth', 'chat-2')), undefined)
+    await svc.setSafetyLevel('unattended')
+    assert.equal(await svc.approvalForLevel(request('second'), async () => assert.fail('approval prompted')), 'rejected')
+    assert.deepEqual(svc.refusalFeedback.get('chat-1\nsecond'), { reason: stored.reason, previous: true })
+    assert.equal((await svc.readState()).approvalRefusals.length, 1)
+    assert.equal(await svc.forgetApprovalRefusal(stored.id), true)
+    assert.equal(svc.matchingRefusal(request('second')), undefined)
+  } finally { await done() }
+})
+
 test('a failed replacement cleans its temporary file and does not block a later save', async () => {
   const { svc, statePath, home, done } = await make({ deviceName: 'first' })
   try {

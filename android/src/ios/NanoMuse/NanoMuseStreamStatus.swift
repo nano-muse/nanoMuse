@@ -32,6 +32,11 @@ final class NanoMuseStreamStatus: ObservableObject {
         func queued(now: Date, since: Date) -> Bool {
             phase == "queued" && at >= since && now.timeIntervalSince(at) <= NanoMuseStreamStatus.staleSeconds
         }
+
+        /// True for a relay "retrying" status that came after `since` and is not yet stale at `now`.
+        func retrying(now: Date, since: Date) -> Bool {
+            phase == "retrying" && at >= since && now.timeIntervalSince(at) <= NanoMuseStreamStatus.staleSeconds
+        }
     }
 
     /// The last status any stream received, for the line under the dots.
@@ -53,13 +58,16 @@ final class NanoMuseStreamStatus: ObservableObject {
 }
 
 /// A small line under the typing dots while a step of the turn has no first token yet. Nothing
-/// for the first ten seconds; then "The model is busy, 15 s so far" with a Cancel; and, when
+/// for the first ten seconds; then "Waiting for the model, 15 s so far" with a Cancel; and, when
 /// nanoMuse Cloud has said the request is queued, "3 ahead of you" or "You are next" instead, as
 /// soon as that is known. The clock starts when the dots appear, so each step of a tool-using
 /// turn counts its own wait; a status that arrived before this step's dots is an earlier step's
 /// and is ignored. `onCancel` is the chat's stop.
 struct NanoMuseWaitLine: View {
     let onCancel: (() -> Void)?
+    var retryAttempt: Int = 0
+    var retryMax: Int = 0
+    var retryCountdown: Int = 0
 
     /// The typing dots have bounced this long before the line under them says anything.
     private static let quietSeconds = 10
@@ -90,11 +98,20 @@ struct NanoMuseWaitLine: View {
 
     private var line: String? {
         let waited = max(0, Int(now.timeIntervalSince(shownAt)))
+        if retryAttempt > 0, retryMax > 0 {
+            if retryCountdown > 0 {
+                return String(format: AppLocalized("Model busy, retrying in %d s (%d/%d)…"), retryCountdown, retryAttempt, retryMax)
+            }
+            return String(format: AppLocalized("Model busy, retrying automatically (%d/%d)…"), retryAttempt, retryMax)
+        }
+        if let latest = status.latest, latest.retrying(now: now, since: shownAt) {
+            return String(format: AppLocalized("Model busy, retrying automatically (%d s)…"), waited)
+        }
         if let queued = status.latest, queued.queued(now: now, since: shownAt) {
             if queued.ahead > 0 { return AppLocalized("\(queued.ahead) ahead of you, \(waited) s so far") }
             return AppLocalized("You are next, \(waited) s so far")
         }
-        if waited >= Self.quietSeconds { return AppLocalized("The model is busy, \(waited) s so far") }
+        if waited >= Self.quietSeconds { return AppLocalized("Waiting for the model, \(waited) s so far") }
         return nil
     }
 }

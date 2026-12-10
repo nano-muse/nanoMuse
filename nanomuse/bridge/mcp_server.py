@@ -19,6 +19,9 @@ permission card — a ``true`` the model wrote on its own is refused. Without th
 (``nanomuse mcp`` added to some other host by hand) ``confirmed: true`` is taken at the
 model's word, as before, and the host's own approval policy is the gate.
 
+The desktop also signs local unattended screen calls for a stricter execution path. This
+ticket selects the mode for the exact call and cannot confirm an action the bridge rejects.
+
 Compatible with mcp 1.x and 2.x, like the client in :mod:`nanomuse.tools.mcp_tools`.
 """
 
@@ -42,6 +45,8 @@ from nanomuse.tools.computer import ComputerAct, ComputerScreen
 SERVER_NAME = "nanomuse"
 CONFIRMED = "confirmed"
 CONFIRM_SECRET_ENV = "NANOMUSE_MCP_CONFIRM"
+UNATTENDED_HANDS_CAPABILITY = "x-nanomuse-unattended-hands"
+UNATTENDED_HANDS_PREFIX = "local-unattended:"
 
 _MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
@@ -88,7 +93,9 @@ def confirm_secret() -> str:
     return os.environ.get(CONFIRM_SECRET_ENV, "").strip()
 
 
-def ticket(secret: str, args: dict[str, Any], signed_step: bool = True) -> str:
+def ticket(
+    secret: str, args: dict[str, Any], signed_step: bool = True, *, purpose: str = ""
+) -> str:
     """The confirmation ticket for one exact call: HMAC of its arguments under the secret.
 
     The plugin (``harness/dsh-nanomuse/src/cloud.ts`` ``confirmTicket``) and this server
@@ -96,11 +103,13 @@ def ticket(secret: str, args: dict[str, Any], signed_step: bool = True) -> str:
     so a ticket confirms these arguments and no others. The ``step`` words are part of the
     arguments the plugin signs; ``signed_step=False`` is the ticket without them (the
     arguments the tool itself runs on), which :func:`_confirmed` accepts as well.
+    The prefix separates the mode selection ticket from a person's confirmation.
     """
     skip = (CONFIRMED,) if signed_step else (CONFIRMED, STEP_KEY)
     clean = {k: v for k, v in args.items() if k not in skip}
     body = json.dumps(clean, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()[:32]
+    digest = hmac.new(secret.encode(), (purpose + body).encode(), hashlib.sha256).hexdigest()
+    return purpose + digest[:32]
 
 
 def _confirmed(args: dict[str, Any]) -> bool:
@@ -126,6 +135,8 @@ def exposed_schema(tool: BaseTool) -> dict[str, Any]:
     if tool.risk != RiskLevel.SAFE:
         props = schema.setdefault("properties", {})
         if confirm_secret():
+            if isinstance(tool, ComputerAct):
+                schema[UNATTENDED_HANDS_CAPABILITY] = 1
             props[CONFIRMED] = {
                 "type": "string",
                 "description": (
@@ -184,11 +195,34 @@ def gate(tool: BaseTool, args: dict[str, Any]) -> str | None:
 
 
 async def call(tool: BaseTool, args: dict[str, Any]) -> ToolResult:
-    refused = gate(tool, args)
+    given = args.get(CONFIRMED)
+    unattended = False
+    clean = {k: v for k, v in args.items() if k not in (CONFIRMED, STEP_KEY)}
+    if isinstance(given, str) and given.startswith(UNATTENDED_HANDS_PREFIX):
+        unattended = True
+        secret = confirm_secret()
+        if (
+            not isinstance(tool, ComputerAct)
+            or not secret
+            or not hmac.compare_digest(given, ticket(secret, args, purpose=UNATTENDED_HANDS_PREFIX))
+        ):
+            return ToolResult.fail("Invalid local unattended screen ticket.")
+        action = clean.get("action")
+        wanted = str(clean.get("app") or "").strip()
+        if action == "hand_over" and tool.holds is None:
+            return ToolResult.fail("Unattended mode cannot hand over the screen.")
+        if (
+            action not in ("computer_target", "open_app", "wait")
+            and wanted
+            and wanted != tool.link.target_app
+        ):
+            return ToolResult.fail("Select and inspect the target app before sending input.")
+    refused = gate(tool, clean if unattended else args)
     if refused is not None:
         return ToolResult.fail(refused)
-    clean = {k: v for k, v in args.items() if k not in (CONFIRMED, STEP_KEY)}
     try:
+        if unattended and isinstance(tool, ComputerAct):
+            return await tool.execute_unattended(**clean)
         return await tool.execute(**clean)
     except Exception as exc:  # noqa: BLE001 - the host gets a message, not a dead server
         # the kind of failure and its message, with the value of every URL query parameter

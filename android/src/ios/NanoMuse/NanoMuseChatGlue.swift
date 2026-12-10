@@ -74,6 +74,7 @@ extension AIChatViewModel {
         if let draft = draftId, let real = sessionId, draft != real { nmRebind(from: draft, to: real) }
         let key = nmSessionKey
         var parts: [String] = []
+        if let safety = NanoMuseSafetyLevel.promptParagraph(isDirectLocalTurn: directLocalAgentTurn != nil) { parts.append(safety) }
         if let user = NanoMuseSystemFiles.userPromptFragment() { parts.append(user) }
         if let goal = NanoMuseGoalFlow.systemAddendum(session: key) { parts.append(goal) }
         if let feed = NanoMuseFeedFlow.systemAddendum(session: key, memoryEnabled: memoryEnabled) { parts.append(feed) }

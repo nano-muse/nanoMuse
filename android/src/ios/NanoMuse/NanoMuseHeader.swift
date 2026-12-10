@@ -202,7 +202,7 @@ struct NanoMuseHeaderTitle: View {
     @ScaledMetric(relativeTo: .caption) private var statusSize: CGFloat = 11
 
     private var waiting: Bool {
-        permissions.pendingRequest != nil || gate.pending != nil
+        vm.isProcessing && (permissions.pendingRequest != nil || gate.pending != nil)
     }
 
     private var info: SessionActivityTracker.SessionToolInfo? {
@@ -215,20 +215,23 @@ struct NanoMuseHeaderTitle: View {
     }
 
     private var statusLine: String? {
-        NanoMuseStatus.line(
-            waiting: gate.pending != nil,
-            needsApproval: permissions.pendingRequest != nil,
-            processing: vm.isProcessing,
+        let activeHere = vm.isProcessing
+        let showStudio = activeHere || avatarFlow.isBound(to: vm.nmSessionKey)
+        return NanoMuseStatus.line(
+            waiting: activeHere && gate.pending != nil,
+            needsApproval: activeHere && permissions.pendingRequest != nil,
+            processing: activeHere,
             toolName: info?.toolName ?? "",
             toolTitle: info?.toolStatus ?? "",
             request: lastRequest,
-            studio: avatarFlow.statusLine ?? studio.headerStatus,
-            motion: motion.statusLine
+            studio: showStudio ? (avatarFlow.statusLine ?? studio.headerStatus) : nil,
+            motion: showStudio ? motion.statusLine : nil
         )
     }
 
     private var mood: NanoMuseMood {
-        moods.mood(waiting: waiting, working: vm.isProcessing || studio.isBusy)
+        let studioHere = vm.isProcessing || avatarFlow.isBound(to: vm.nmSessionKey)
+        return moods.mood(waiting: waiting, working: vm.isProcessing || (studioHere && studio.isBusy))
     }
 
     var body: some View {

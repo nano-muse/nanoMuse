@@ -57,8 +57,8 @@ android {
         applicationId = "io.github.nanomuse.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 54
-        versionName = "1.0.10"
+        versionCode = 58
+        versionName = "1.0.11"
 
         testInstrumentationRunner = "io.github.nanomuse.testing.AccessibilityPreservingRunner"
 
@@ -68,6 +68,19 @@ android {
             "String",
             "ANTHROPIC_OAUTH_IDENTIFIER_PROMPT",
             "\"${customizationValue("ANTHROPIC_OAUTH_IDENTIFIER_PROMPT")}\""
+        )
+
+        // nanoMuse: optional build-time Google Cloud Desktop OAuth credentials for
+        // Gemini Code Assist Enterprise sign-in. Empty in public builds (zero secrets in repo).
+        buildConfigField(
+            "String",
+            "GEMINI_OAUTH_CLIENT_ID",
+            "\"${customizationValue("GEMINI_OAUTH_CLIENT_ID")}\""
+        )
+        buildConfigField(
+            "String",
+            "GEMINI_OAUTH_CLIENT_SECRET",
+            "\"${customizationValue("GEMINI_OAUTH_CLIENT_SECRET")}\""
         )
 
         ndk {

@@ -82,6 +82,7 @@ final class NanoMuseDeviceConversations: ObservableObject {
         var text = ""
         var step = ""
         var approvals: [Approval] = []
+        var unattendedDeclines: Set<String> = []
     }
 
     struct Approval: Identifiable {
@@ -89,6 +90,7 @@ final class NanoMuseDeviceConversations: ObservableObject {
         let preview: String
         let reason: String
         let expires: Date
+        let declineScope: String?
     }
 
     @Published private(set) var chats: [Chat] = []
@@ -267,10 +269,18 @@ final class NanoMuseDeviceConversations: ObservableObject {
         _ = try await control("stop", chat: chat, turn: turn, args: turn.arguments(chat: chat))
     }
 
-    func approve(_ approval: Approval, allow: Bool, chat: Chat, turn: Turn) async throws {
+    func approve(_ approval: Approval, allow: Bool, chat: Chat, turn: Turn, reason: String? = nil) async throws {
         guard approval.expires > Date(), live[chat.id]?.approvals.contains(where: { $0.id == approval.id }) == true else { return }
         let revision = self.revision
-        _ = try await control("approve", chat: chat, turn: turn, args: ["approval_id": approval.id, "allow": allow])
+        var args: [String: Any] = ["approval_id": approval.id, "allow": allow]
+        if !allow, let reason {
+            let text = String(reason.trimmingCharacters(in: .whitespacesAndNewlines).prefix(NanoMuseDeclineNotes.maxLength))
+            if !text.isEmpty {
+                NanoMuseDeclineNotes.remember(approval.declineScope, reason: text)
+                args["reason"] = text
+            }
+        }
+        _ = try await control("approve", chat: chat, turn: turn, args: args)
         if self.revision == revision { live[chat.id]?.approvals.removeAll { $0.id == approval.id } }
     }
 
@@ -306,11 +316,23 @@ final class NanoMuseDeviceConversations: ObservableObject {
         case "tool": snapshot.step = (body["summary"] as? String) ?? (body["name"] as? String) ?? ""
         case "tool_result": snapshot.step = ""
         case "approval":
-            if let question = NanoMuseRemoteQuestion(body: body) {
-                let seconds = question.timeout > 0 ? question.timeout : 180
+            if let question = NanoMuseRemoteQuestion(body: body),
+               let row = chats.first(where: { $0.id == chat }), let turn = row.pending {
                 snapshot.approvals.removeAll { $0.id == question.id }
+                if NanoMuseSafetyLevel.current == .unattended {
+                    if snapshot.unattendedDeclines.insert(question.id).inserted {
+                        Task {
+                            _ = try? await control("approve", chat: row, turn: turn, args: ["approval_id": question.id, "allow": false])
+                        }
+                    }
+                    live[chat] = snapshot
+                    return
+                }
+                let seconds = question.timeout > 0 ? question.timeout : 180
+                let target = turn.alternate ?? row.destination
+                let scope = question.grantTarget.map { NanoMuseDeclineNotes.scope("device", target.id, question.risk.lowercased(), "task:\($0.identity)") }
                 snapshot.approvals.append(Approval(id: question.id, preview: question.preview, reason: question.reason,
-                                                   expires: Date().addingTimeInterval(TimeInterval(seconds))))
+                                                   expires: Date().addingTimeInterval(TimeInterval(seconds)), declineScope: scope))
             }
         case "approval_result":
             if let id = body["approval_id"] as? String { snapshot.approvals.removeAll { $0.id == id } }

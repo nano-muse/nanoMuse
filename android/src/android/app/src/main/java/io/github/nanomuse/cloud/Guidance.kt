@@ -148,13 +148,21 @@ data class Ways(
          * shows before the app is updated. The Claude sign-in is listed only when this build
          * can run it ([claudeSignIn], false on the public build, #373).
          */
-        fun resolve(guidance: Guidance?, catalogue: List<CatalogueProvider>, mainland: Boolean, chinese: Boolean = false, claudeSignIn: Boolean = true): Ways {
+        fun resolve(
+            guidance: Guidance?,
+            catalogue: List<CatalogueProvider>,
+            mainland: Boolean,
+            chinese: Boolean = false,
+            claudeSignIn: Boolean = true,
+            geminiSignIn: Boolean = false,
+        ): Ways {
             if (guidance == null) {
                 val vendors = ProviderCatalogue.ordered(catalogue, mainland)
                 return Ways(
                     vendors = vendors,
                     signIns = ProviderCatalogue.signIns(catalogue, mainland)
                         .filter { claudeSignIn || it.signIn != ProviderCatalogue.AUTH_CLAUDE }
+                        .filter { geminiSignIn || it.signIn != ProviderCatalogue.AUTH_GEMINI }
                         .map { v -> SignIn(v, v.signIn!!, v.capabilitiesFor(v.signIn), planName(v.signIn!!, v, chinese)) },
                     locals = catalogue.filter { it.local },
                     docs = "",
@@ -166,6 +174,7 @@ data class Ways(
             val signIns = guidance.plans
                 .filter { Guidance.CLIENT in it.clients || it.clients.isEmpty() }
                 .filter { claudeSignIn || it.auth != ProviderCatalogue.AUTH_CLAUDE }
+                .filter { geminiSignIn || it.auth != ProviderCatalogue.AUTH_GEMINI }
                 .mapNotNull { plan ->
                     val vendor = catalogue.firstOrNull { it.id == plan.provider } ?: known[plan.provider] ?: return@mapNotNull null
                     SignIn(vendor, plan.auth, plan.covers.ifEmpty { vendor.capabilitiesFor(plan.auth) }, plan.name)
@@ -184,6 +193,7 @@ data class Ways(
         fun planName(auth: String, vendor: CatalogueProvider, chinese: Boolean): String = when (auth) {
             ProviderCatalogue.AUTH_CHATGPT -> "ChatGPT"
             ProviderCatalogue.AUTH_CLAUDE -> "Claude"
+            ProviderCatalogue.AUTH_GEMINI -> "Gemini"
             ProviderCatalogue.AUTH_KIMI -> "Kimi"
             else -> vendor.displayName(chinese)
         }

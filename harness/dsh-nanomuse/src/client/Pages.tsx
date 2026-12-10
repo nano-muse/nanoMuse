@@ -4,9 +4,10 @@
  * it works, what it may touch) and Dictation (voice input: the harness's own
  * bundle, or the system's). Connectors has a file of its own (Connectors.tsx).
  */
-import { createElement as h, Fragment, useEffect, useState, type ReactNode } from 'react'
+import { createElement as h, Fragment, useEffect, useState, type ChangeEvent, type ReactNode } from 'react'
 import { groupGrants, standingGrants, type GrantTier, type StandingGrant } from '../desk.ts'
-import { call, type Translate } from './api.ts'
+import { isSafetyLevel, SAFETY_LEVELS, type SafetyLevel } from '../safety-level.ts'
+import { call, failureText, type Translate } from './api.ts'
 import { bridge, gatedPermissions, type PermissionKind } from './bridge.ts'
 import type { Words } from './locales.ts'
 import { permissionTitle, usePermissions } from './permissions.ts'
@@ -66,15 +67,63 @@ export function makePermissionsSection(t: Translate) {
         h(Row, { icon: h(IconLink, { size: 18 }), title: t('pmConnectors'), sub: connectors ? t('pmConnectorsSub', { n: connectors.servers.length }) : '…', onClick: () => { settingsBus.openSection?.(CONNECTORS_SECTION) } }),
         h(Row, { icon: h(IconDevices, { size: 18 }), title: t('pmDevices'), sub: `${t('remoteControl')}: ${live.hub.remoteControl ? t('cnOn') : t('cnOff')} · ${devices ? t('pmDevicesSub', { n: devices }) : t('pmDevicesNone')}`, onClick: () => { settingsBus.openSection?.(DEVICES_PANEL) } })),
       h('h2', null, t('pmHow')),
+      live.safetyLevel ? h(SafetyLevelPicker, { t, level: live.safetyLevel, active: live.streaming, needsOptIn: live.safetyUnattendedNeedsOptIn === true }) : null,
       h('div', { className: 'nm-card' },
         h(Row, { icon: h(IconShield, { size: 18 }), title: t('pmPreset'), sub: t('pmPresetSub'), onClick: () => { settingsBus.openSection?.('agent-presets') } })),
       h('h2', null, t('sgTitle')),
       h(StandingGrants, { t, live }),
+      live.approvalRefusals?.length ? h(RememberedRefusals, { t, rows: live.approvalRefusals }) : null,
       h('h2', null, t('pmRecent')),
       approvals.length
         ? h('div', { className: 'nm-card' }, approvals.map((a, i) => h(Row, { key: `${a.at}-${i}`, icon: h(IconShield, { size: 18 }), title: a.reason || a.toolName, sub: `${a.outcome === 'allowed' ? t('pfAllowed') : t('pfDenied')} · ${ago(t, a.at)}` })))
         : h('p', null, t('pmRecentNone')))
   }
+}
+
+function RememberedRefusals({ t, rows }: { t: Translate; rows: NonNullable<Live['approvalRefusals']> }): ReactNode {
+  const [busy, setBusy] = useState<string | undefined>()
+  const [error, setError] = useState('')
+  const forget = (id: string) => {
+    setBusy(id)
+    setError('')
+    void call('approval-refusals/forget', { id }).catch((err: unknown) => setError(failureText(t, err))).finally(() => setBusy(undefined))
+  }
+  return h(Fragment, null,
+    h('h2', null, t('rememberedRefusals')),
+    h('div', { className: 'nm-card' }, [...rows].reverse().map((row) => h(Row, { key: row.id, title: row.reason, sub: `${row.tool} · ${ago(t, row.at)}`,
+      right: h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', disabled: busy !== undefined, onClick: () => forget(row.id) }, t('forgetRefusal')) }))),
+    error ? h('p', { role: 'alert', className: 'nm-fine' }, error) : null)
+}
+
+const SAFETY_LEVEL_WORDS: Record<SafetyLevel, { title: Words; description: Words }> = {
+  cautious: { title: 'safetyCautious', description: 'safetyCautiousDetail' },
+  balanced: { title: 'safetyBalanced', description: 'safetyBalancedDetail' },
+  unattended: { title: 'safetyUnattended', description: 'safetyUnattendedDetail' },
+}
+
+function SafetyLevelPicker({ t, level, active, needsOptIn }: { t: Translate; level: SafetyLevel; active: boolean; needsOptIn: boolean }): ReactNode {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const setLevel = async (value: unknown) => {
+    if (!isSafetyLevel(value) || (value === level && !needsOptIn) || busy || !active) return
+    setBusy(true)
+    setError('')
+    try {
+      await call('safety-level', { level: value })
+    } catch (err) {
+      setError(failureText(t, err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return h('div', { className: 'nm-card' },
+    h(Row, { icon: h(IconShield, { size: 18 }), title: t('safetyLevel'), sub: t(needsOptIn ? 'safetyUnattendedLegacy' : SAFETY_LEVEL_WORDS[level].description), right:
+      h('select', { className: 'nm-field nm-select', 'aria-label': t('safetyLevel'), value: level, disabled: busy || !active,
+        onChange: (event: ChangeEvent<HTMLSelectElement>) => { void setLevel(event.currentTarget.value) },
+      }, SAFETY_LEVELS.map((value) => h('option', { key: value, value }, t(SAFETY_LEVEL_WORDS[value].title)))) }),
+    needsOptIn ? h(Row, { title: t('safetyUnattendedDetail'), right:
+      h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', disabled: busy || !active, onClick: () => { void setLevel('unattended') } }, t('safetyUnattendedOptIn')) }) : null,
+    error ? h('p', { role: 'alert', className: 'nm-fine' }, error) : null)
 }
 
 const TIER_WORDS: Record<GrantTier, { title: Words; sub: Words }> = {

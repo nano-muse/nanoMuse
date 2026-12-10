@@ -93,6 +93,11 @@ export function refusalKindOf(code: string | undefined | null): RefusalKind | un
 
 const TRANSPORT = /\b(?:timed?\s*out|timeout|connection error|fetch failed|network error|socket hang up|ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|other side closed|premature close|terminated)\b/i
 const TIMEOUT = /\b(?:timed?\s*out|timeout)\b/i
+const TRANSIENT_BUSY_CODES = new Set(['upstream_busy', 'provider_busy', 'rate_limited', 'too_many_in_flight', 'rate_limit_exceeded', 'rate_limit', 'overloaded', 'overloaded_error'])
+const TRANSIENT_SERVER_CODES = new Set(['upstream', 'server_error', 'service_unavailable', 'internal_error'])
+const TRANSIENT_BUSY_TEXT = /\b(?:provider is busy|upstream_busy|provider_busy|too many requests|rate[\s_-]*limit|overloaded|try again in a moment)\b/i
+const TRANSIENT_SERVER_TEXT = /\b(?:model provider did not answer|bad gateway|gateway timeout|service unavailable|internal server error)\b/i
+const MAX_RETRY_AFTER_MS = 30_000
 
 /**
  * What a thrown error says about the wire, when it is about the wire: `timeout` for a
@@ -163,9 +168,9 @@ export function classifyRefusal(status: number, code: string, message: string, p
   if (status === 401) return 'signed_out'
   if (status === 403) return 'disabled'
   if (code === 'daily_cap') return 'daily_cap'
-  if (status === 429) return 'busy'
+  if (status === 429 || TRANSIENT_BUSY_CODES.has(code)) return 'busy'
   if (status === 404 && code === 'model_not_offered') return 'model'
-  if (status >= 500) return 'relay_down'
+  if (status >= 500 || TRANSIENT_SERVER_CODES.has(code) || code.startsWith('upstream_5')) return 'relay_down'
   if (status === 0) return 'unreachable'
   return 'other'
 }
@@ -181,8 +186,36 @@ export function parseRelayFailure(message: string, code?: string): RelayRefusal 
   const line = (message ?? '').trim()
   const m = /^(?:[^\n(]{0,80}\()?(\d{3})\)?(?::\s*|\s+)([\s\S]*)$/.exec(line)
   if (!m) {
+    // Inline SSE error frames arrive on HTTP 200 without a leading 3-digit status code.
+    const brace = line.indexOf('{')
+    if (brace >= 0) {
+      const err = errorObject(line.slice(brace))
+      if (err) {
+        const relayCode = str(err.code)
+        const text = str(err.message)
+        const status = num(err.status) ?? 0
+        const paused = err.paused === true
+        if (relayCode || text) {
+          const kind = classifyRefusal(status, relayCode, text, paused)
+          const refusal: RelayRefusal = { kind, status, code: relayCode || 'inline_error', message: text }
+          if (paused) refusal.paused = true
+          const retry = num(err.retry_after)
+          if (retry !== undefined && retry > 0) refusal.retryAfterMs = Math.min(Math.round(retry * 1000), MAX_RETRY_AFTER_MS)
+          return refusal
+        }
+      }
+    }
     if (code === 'TIMEOUT' || code === 'TRANSPORT' || TRANSPORT.test(line)) {
       return { kind: 'unreachable', status: 0, code: 'unreachable', message: line }
+    }
+    if (TRANSIENT_BUSY_TEXT.test(line)) {
+      return { kind: 'busy', status: 0, code: 'upstream_busy', message: line }
+    }
+    if (TRANSIENT_SERVER_TEXT.test(line)) {
+      return { kind: 'relay_down', status: 0, code: 'upstream', message: line }
+    }
+    if (contentCheck(line)) {
+      return { kind: 'content_rejected', status: 0, code: 'content_rejected', message: line }
     }
     return null
   }
@@ -207,7 +240,7 @@ export function parseRelayFailure(message: string, code?: string): RelayRefusal 
     if (docs) refusal.ownKeyDocs = docs
     if (err.guidance && typeof err.guidance === 'object' && !Array.isArray(err.guidance)) refusal.guidance = err.guidance as Record<string, unknown>
     const retry = num(err.retry_after)
-    if (retry !== undefined && retry > 0) refusal.retryAfterMs = Math.round(retry * 1000)
+    if (retry !== undefined && retry > 0) refusal.retryAfterMs = Math.min(Math.round(retry * 1000), MAX_RETRY_AFTER_MS)
   }
   return refusal
 }
@@ -351,6 +384,9 @@ export function providerFailureKind(code: string | undefined, message: string): 
       // A rejected output setting does not mean the conversation needs clearing.
       if (/\bmax_(?:completion_|output_)?tokens\b[^\n]*(?:range is|must be between|must be (?:less|greater) than|must be (?:<=|>=)|is (?:too large|too small))/i.test(message)) return 'output_limit'
       if (/\b413\b/.test(message) || CONTEXT.test(message)) return 'too_large'
+      if (TRANSIENT_BUSY_TEXT.test(message)) return 'busy'
+      if (TRANSIENT_SERVER_TEXT.test(message)) return 'server'
+      if (TRANSPORT.test(message)) return 'unreachable'
       return 'other'
   }
 }

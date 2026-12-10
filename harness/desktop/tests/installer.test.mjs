@@ -51,3 +51,12 @@ test("the clips the installer must carry are in the bundle's assets", () => {
     assert.ok(existsSync(join(assets, `dragon-${mood}.webp`)), `dragon-${mood}.webp`);
   }
 });
+
+test("Linux .deb packaging supports arm64 without locking targets to x64", () => {
+  const linux = block("linux").filter((line) => !line.trim().startsWith("#"));
+  assert.ok(linux.some((line) => line.includes("- target: deb")), "linux.target lists deb");
+  assert.ok(!linux.some((line) => line.includes("arch: [x64]")), "linux targets do not hardcode arch: [x64]");
+  const pkg = JSON.parse(readFileSync(new URL("package.json", here), "utf8"));
+  assert.ok(pkg.scripts?.["dist:linux-arm64"], "package.json defines dist:linux-arm64");
+  assert.ok(existsSync(fileURLToPath(new URL("scripts/dist-linux-arm64.mjs", here))), "scripts/dist-linux-arm64.mjs exists");
+});

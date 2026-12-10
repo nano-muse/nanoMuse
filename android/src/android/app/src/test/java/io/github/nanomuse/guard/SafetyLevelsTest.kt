@@ -86,4 +86,15 @@ class SafetyLevelsTest {
         assertNotEquals(first, DeclineNotes.scope("screen", "app-one", "submit"))
         assertNotEquals(DeclineNotes.scope("a|b", "c"), DeclineNotes.scope("a", "b|c"))
     }
+
+    @Test
+    fun `local approval scope matches only credentials explicitly written by the user`() {
+        val matcher = SafetyLevels.userProvidedMatcher { listOf("帮我登录测试账号 alice，密码 Pass#9988") }
+        val local = LocalApprovalScope(true, matcher)
+        assertTrue(local.explicitlyProvided("Pass#9988"))
+        assertFalse(local.explicitlyProvided("OtherPass"))
+        assertFalse(local.explicitlyProvided("123")) // too short
+        val remote = LocalApprovalScope(false, matcher)
+        assertFalse(remote.explicitlyProvided("Pass#9988"))
+    }
 }

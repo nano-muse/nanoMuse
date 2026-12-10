@@ -123,6 +123,7 @@ fun AllowanceWaysCard(
         Ways.resolve(
             info.guidance ?: NanoMuseCloud.guidance(context), ProviderCatalogue.load(context), mainland, chinese,
             claudeSignIn = io.github.nanomuse.cloud.ClaudeSignIn.available,
+            geminiSignIn = io.github.nanomuse.cloud.GeminiSignIn.isAvailable(context),
         )
     }
     val guideUrl = info.ownKeyDocs.ifBlank { account?.ownKeyDocs.orEmpty() }.ifBlank { ways.docs }.ifBlank { OWN_KEY_DOCS }

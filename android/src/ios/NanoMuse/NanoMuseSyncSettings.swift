@@ -13,6 +13,7 @@ import SwiftUI
 struct NanoMuseSyncSection: View {
     @ObservedObject private var sync = NanoMuseSync.shared
     @State private var on = true
+    @State private var mediaOn = true
     @State private var sideChats = false
     @State private var busy = false
     @State private var confirmDelete = false
@@ -51,6 +52,29 @@ struct NanoMuseSyncSection: View {
             .nmOnChange(of: sync.serverEnabled) { _ in
                 on = sync.enabled
             }
+            Toggle(isOn: $mediaOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(AppLocalized("Sync images and media"))
+                    Text(AppLocalized("On by default. Syncs photos, screenshots, and audio/video media in your chats across devices. Turn off to sync text and file names only."))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!signedIn || !on || busy)
+            .onAppear { mediaOn = sync.mediaEnabled }
+            .nmOnChange(of: mediaOn) { value in
+                guard signedIn, value != sync.mediaEnabled, !busy else { return }
+                busy = true
+                Task { @MainActor in
+                    defer { busy = false }
+                    await sync.setMediaEnabled(value)
+                    mediaOn = sync.mediaEnabled
+                    message = sync.lastError
+                }
+            }
+            .nmOnChange(of: sync.serverMediaEnabled) { _ in
+                mediaOn = sync.mediaEnabled
+            }
             // C9: per device, default off. Only meaningful while the account's switch is on.
             Toggle(isOn: $sideChats) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -68,7 +92,7 @@ struct NanoMuseSyncSection: View {
             }
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
-                Text(AppLocalized("The text of your chats is kept on nanoMuse Cloud so every device shows the same conversations. Files and images stay on the device they were made on."))
+                Text(AppLocalized("Your chat history is synced through nanoMuse Cloud so every device shows the same conversations."))
                 if let message, !message.isEmpty {
                     Text(message)
                 }

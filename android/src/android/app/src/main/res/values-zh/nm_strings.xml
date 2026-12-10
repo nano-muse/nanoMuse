@@ -838,8 +838,12 @@
     <string name="nm_cloud_ev_contribute_deleted">数据控制：已删除保存的对话</string>
     <string name="nm_cloud_ev_contribute_default">数据控制：新账号默认开启</string>
     <string name="nm_data_title">数据控制</string>
-    <string name="nm_data_improve">帮助改进 nanoMuse 的 AI 模型</string>
-    <string name="nm_data_why">打开后，这些对话的文字（你写的、模型回答的，以及它选择调用的工具）还会进入训练集，用来训练社区自己的开源模型：不含你的记忆和 SOUL（系统提示）、工具返回的内容、图片和你的身份。关掉后不再有新的进入；记录本身保留到你删除为止。用你自己的 key 的对话只进记录，不进训练集。</string>
+    <string name="nm_data_improve">帮助改进 nanoMuse</string>
+    <string name="nm_data_why">开启后，你的使用记录可能会用于帮助改进 nanoMuse 的产品体验与服务质量。你可以随时关闭，或删除已保存的记录。</string>
+    <string name="nm_data_off_title">关闭「帮助改进 nanoMuse」？</string>
+    <string name="nm_data_off_confirm">关闭后，你的免费额度将从不限额恢复为标准限额（可用完为止），之后可随时重新开启。确定要关闭吗？</string>
+    <string name="nm_data_off_action">仍要关闭</string>
+    <string name="nm_data_keep_on">保持开启</string>
     <string name="nm_data_record_why">nanoMuse Cloud 会把你和它的模型的每一轮对话完整保存为你账号的记录：发给模型的内容、它的回答、工具和工具返回的内容，图片作为文件保存。1.0.7 起的 App 还会把用自己 key 回答的对话补进来。这是你的数据，只有你的设备和运行中继的人能读。</string>
     <string name="nm_data_record_held">记录里有这个账号的 %1$d 轮对话（其中 %2$d 轮用的是你自己的 key），图片 %3$d 张。</string>
     <string name="nm_data_record_empty">记录里还没有这个账号的内容。</string>
@@ -849,11 +853,12 @@
     <string name="nm_data_default_off">新账号默认关闭。</string>
     <string name="nm_data_kept">已保存 %1$d 轮对话。</string>
     <string name="nm_data_on_toast">已开启。随时可以在这里关闭。</string>
-    <string name="nm_data_off_toast">已关闭。之后的对话不再进入训练集。</string>
-    <string name="nm_data_delete">删除记录和已保存的对话</string>
-    <string name="nm_data_delete_sub">删除这个账号的对话记录和已保存的全部训练轮次，不管开关现在是开是关。只关掉开关不会删除已保存的内容，要在这里删。</string>
-    <string name="nm_data_delete_confirm">你的对话记录和已保存的训练轮次会从服务器上删除，不可恢复。</string>
+    <string name="nm_data_off_toast">已关闭。</string>
+    <string name="nm_data_delete">删除已保存的记录</string>
+    <string name="nm_data_delete_sub">从服务器删除这个账号已保存的记录。</string>
+    <string name="nm_data_delete_confirm">你的已保存记录会从服务器上删除，不可恢复。</string>
     <string name="nm_data_deleted">已删除：记录 %1$d 轮、文件 %2$d 个、训练轮次 %3$d 轮。</string>
+    <string name="nm_data_deleted_simple">已删除已保存的记录。</string>
     <string name="nm_data_sign_in">登录 nanoMuse Cloud 后可用。</string>
     <string name="nm_data_privacy">隐私政策</string>
     <string name="nm_data_status_on">开</string>
@@ -1038,7 +1043,9 @@
 
     <!-- 账号各设备之间的对话同步（契约 C7） -->
     <string name="nm_sync_title">在我的设备之间同步对话</string>
-    <string name="nm_sync_caption">对话文字会保存在 nanoMuse Cloud，让每台设备看到同样的对话。文件和图片只留在产生它们的设备上。</string>
+    <string name="nm_sync_caption">对话记录会通过 nanoMuse Cloud 在你的各台设备间同步。</string>
+    <string name="nm_sync_media_title">同步图片与媒体文件</string>
+    <string name="nm_sync_media_sub">默认开启。在设备间同步会话中的图片、截图和音视频文件；关闭后仅同步文字和文件名。</string>
     <string name="nm_sync_sign_in">登录后可同步</string>
     <string name="nm_sync_on_toast">已开启。正在发送这台手机上的对话。</string>
     <string name="nm_sync_off_toast">已关闭。云端保存的内容已删除。</string>
@@ -1203,9 +1210,12 @@
     <string name="nm_backup_run_started">从命令行发起的备份已开始。</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">模型接口比较忙，已等待 %1$d 秒</string>
+    <string name="nm_wait_busy">正在等待模型回复，已等待 %1$d 秒</string>
     <string name="nm_wait_queued">前面还有 %1$d 个，已等待 %2$d 秒</string>
     <string name="nm_wait_next">下一个就到你，已等待 %1$d 秒</string>
+    <string name="nm_wait_retrying">服务繁忙，正在自动重试（%1$d/%2$d）…</string>
+    <string name="nm_wait_retrying_countdown">服务繁忙，%3$d 秒后自动重试（%1$d/%2$d）…</string>
+    <string name="nm_wait_relay_retrying">服务繁忙，正在自动重试（已等待 %1$d 秒）…</string>
     <string name="nm_fb_up">回答得好</string>
     <string name="nm_fb_down">回答得不好</string>
     <string name="nm_fb_why">哪里不对？</string>
@@ -1453,8 +1463,45 @@
     <string name="nm_safety_unattended">免打扰</string>
     <string name="nm_safety_cautious_detail">敏感操作和安装软件前先确认。</string>
     <string name="nm_safety_balanced_detail">沿用常规审批规则和已保存的许可。</string>
-    <string name="nm_safety_unattended_detail">本机操作直接执行，首次遇到也无需确认。系统权限和受保护的操作仍需单独授权。</string>
+    <string name="nm_safety_unattended_detail">本机常规操作直接执行，首次遇到也无需确认。遇到浏览器登录接管或缺少必要信息等必须由你配合的步骤仍会提示你。系统权限和受保护的操作仍需单独授权。</string>
     <string name="nm_safety_unattended_upgrade">当前保留旧的免打扰设置。选择「免打扰」，首次遇到的本机操作也会直接执行。</string>
     <string name="nm_risk_decline_reason">拒绝原因（可选）</string>
     <string name="nm_risk_previous_decline">上次拒绝原因：%1$s</string>
+    <string name="nm_hands_capsule_expand">展开</string>
+    <string name="nm_hands_capsule_collapse">收起</string>
+    <string name="nm_hands_overlay_section">后台悬浮窗</string>
+    <string name="nm_hands_overlay_footer">选择后台操作屏幕时在其他应用上方的显示方式。无论哪种模式，都可以随时在聊天页查看进度或停止任务。</string>
+    <string name="nm_hands_overlay_compact_title">迷你悬浮胶囊</string>
+    <string name="nm_hands_overlay_compact_sub">默认收起为精简胶囊，可随时点击展开或停止</string>
+    <string name="nm_hands_overlay_preview_title">实时画面小窗</string>
+    <string name="nm_hands_overlay_preview_sub">默认展开只读后台画面小窗</string>
+    <string name="nm_hands_overlay_chat_only_title">仅聊天页显示</string>
+    <string name="nm_hands_overlay_chat_only_sub">执行时不显示悬浮窗，仅在需要审批或人工接管时弹出</string>
+    <string name="nm_hands_overlay_scale_title">悬浮窗大小</string>
+    <string name="nm_tts_final_only_title">仅朗读最终回复</string>
+    <string name="nm_tts_final_only_sub">开启朗读回复时，跳过工具播报与中间步骤说明</string>
+    <string name="nm_voice_input_button_title">显示内置语音输入按钮</string>
+    <string name="nm_voice_input_button_sub">默认关闭，建议直接使用手机输入法语音转文字；开启后可在输入框右侧打开内置语音面板</string>
+    <string name="nm_table_fullscreen_title">表格</string>
+    <string name="nm_table_fullscreen_open">全屏查看表格</string>
+    <string name="nm_table_landscape">切换为横屏</string>
+    <string name="nm_table_portrait">切换为竖屏</string>
+    <string name="nm_table_close">关闭</string>
+    <string name="nm_table_copy">复制</string>
+    <string name="nm_composer_expand">全屏编辑</string>
+    <string name="nm_composer_collapse">收起编辑器</string>
+    <string name="nm_composer_send">发送</string>
+    <string name="nm_composer_enqueue">加入队列</string>
+    <string name="nm_psync_title">在我的设备之间同步 API 服务商</string>
+    <string name="nm_psync_caption">你的 API 服务商地址、模型列表与密钥会以 AES-256-GCM 加密保存在 nanoMuse Cloud，以便所有登录设备共享。本机回环地址与 OAuth 登录仅留在本机。</string>
+    <string name="nm_psync_sign_in">登录后即可同步。</string>
+    <string name="nm_psync_kept">目前已同步 %1$d 个。</string>
+    <string name="nm_psync_on_toast">已开启，正在同步你的 API 服务商。</string>
+    <string name="nm_psync_off_toast">已关闭，已同步的 API 服务商已从 nanoMuse Cloud 删除。</string>
+    <string name="nm_psync_off_confirm">关闭后会立即从 nanoMuse Cloud 删除所有已同步的 API 服务商，每台设备本地的配置保留。</string>
+    <string name="nm_psync_turn_off">关闭</string>
+    <string name="nm_psync_delete">删除已同步的 API 服务商</string>
+    <string name="nm_psync_delete_sub">从 nanoMuse Cloud 删除已加密的 API 服务商副本，每台设备本地配置保留，同步开关保持开启。</string>
+    <string name="nm_psync_delete_confirm">已同步的 API 服务商与加密密钥将从 nanoMuse Cloud 删除，你设备上的本地配置保持不变。</string>
+    <string name="nm_psync_deleted">已删除已同步的 API 服务商。</string>
 </resources>

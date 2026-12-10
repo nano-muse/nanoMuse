@@ -235,7 +235,11 @@ private fun availableCredentials(type: ProviderType): List<ProviderCredential> {
             if (io.github.nanomuse.cloud.ClaudeSignIn.available) listOf(ProviderCredential.apiKey, ProviderCredential.oauth)
             else listOf(ProviderCredential.apiKey)
         ProviderType.openAI -> listOf(ProviderCredential.apiKey, ProviderCredential.oauth)
-        ProviderType.gemini -> listOf(ProviderCredential.apiKey)
+        // nanoMuse: Gemini OAuth only when Google Cloud Desktop OAuth credentials are configured
+        // (public builds ship zero embedded secrets and offer AI Studio API key alone).
+        ProviderType.gemini ->
+            if (io.github.nanomuse.cloud.GeminiSignIn.available) listOf(ProviderCredential.apiKey, ProviderCredential.oauth)
+            else listOf(ProviderCredential.apiKey)
         // xAI Grok primarily targets SuperGrok / X Premium+ OAuth, but also
         // offers a plain API key path (api.x.ai). Mirror OpenAI's pattern
         // of exposing both so users on tiers without OAuth API access can

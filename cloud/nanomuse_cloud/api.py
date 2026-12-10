@@ -122,7 +122,6 @@ import json
 import logging
 import math
 import os
-import secrets
 import tempfile
 import time
 import uuid
@@ -143,6 +142,7 @@ from starlette.requests import ClientDisconnect
 
 from . import __version__, provenance, qianfan_media
 from . import client as client_info
+from .admin_auth import ALL_PERMISSIONS, ROLE_PRESETS, AdminAuth, AdminPrincipal
 from .analytics import (
     Analytics,
     InFlightCall,
@@ -160,7 +160,7 @@ from .controls import ControlError
 from .geo import Geo, collect_ips, group_places
 from .github_stats import GitHubCollector
 from .hub import Hub
-from .identifiers import BadIdentifier, parse
+from .identifiers import BadIdentifier, normalize_code, parse
 from .record import StreamAssembler, is_sha256
 from .service import Caller, Cloud, CloudError, Usage, dumps, estimate_tokens, prompt_chars, usage_from_json
 from .stats import Stats, api_group
@@ -483,7 +483,17 @@ def content_check_refusal(raw: bytes | str) -> bool:
     return any(mark in text for mark in CONTENT_CHECK_MARKS)
 
 
-def relay_error_body(status: int, raw: bytes) -> dict:
+def _parse_retry_after(header_value: str | None) -> int | None:
+    if not header_value:
+        return None
+    raw = header_value.strip()
+    if raw.isdigit():
+        secs = int(raw)
+        return max(1, min(secs, 30)) if secs > 0 else None
+    return None
+
+
+def relay_error_body(status: int, raw: bytes, *, retry_after: int | None = None) -> dict:
     """What the app is told when the provider says no. A 400 is about the request and
     the provider's own words are the useful ones — except a content check, which gets a
     plain sentence; everything else is the relay's problem (its key, its quota, the
@@ -513,6 +523,11 @@ def relay_error_body(status: int, raw: bytes) -> dict:
     else:
         message, code = "The model provider is having trouble; try again in a moment", f"upstream_{status}"
     err: dict = {"message": message, "type": "upstream", "code": code}
+    if status == 429 or status >= 500:
+        err["status"] = status
+        err["retryable"] = True
+        ra = retry_after if (retry_after is not None and retry_after > 0) else (5 if status == 429 else 3)
+        err["retry_after"] = max(1, min(int(ra), 30))
     if upstream and (status != 400 or code == "content_rejected"):
         err["upstream"] = upstream
     return {"error": err}
@@ -689,12 +704,21 @@ def create_app(
         geo.ensure()
         if settings.github_collect:
             collector.start()
+        loop = asyncio.get_running_loop()
+
+        def _drop_disabled_account(account_id: str) -> None:
+            hub = getattr(app.state, "hub", None)
+            if hub is not None and not loop.is_closed():
+                loop.call_soon_threadsafe(lambda aid=account_id: asyncio.create_task(hub.drop_account(aid)))
+
+        cloud._on_disable = _drop_disabled_account
         rules_task = asyncio.create_task(_rules_loop(), name="control-rules")
         video_task = asyncio.create_task(_video_loop(), name="video-settle")
         analytics_task = asyncio.create_task(_analytics_loop(), name="analytics")
         try:
             yield
         finally:
+            cloud._on_disable = None
             rules_task.cancel()
             video_task.cancel()
             analytics_task.cancel()
@@ -843,8 +867,8 @@ def create_app(
             ident = parse(str(body.get("identifier", "")))
         except BadIdentifier as e:
             raise CloudError(400, "bad_identifier", "Enter a mainland phone number or an e-mail address") from e
-        code = str(body.get("code", "")).strip()
-        if not code.isdigit() or len(code) != 6:
+        code = normalize_code(str(body.get("code", "")))
+        if not code.isascii() or not code.isdigit() or len(code) != 6:
             raise CloudError(400, "code_wrong", "The code is six digits")
         device = str(body.get("device", ""))[:80]
         invite = str(body.get("invite", ""))[:32]
@@ -965,6 +989,119 @@ def create_app(
     async def me_delete_profile(caller: Caller = Depends(caller_dep)) -> Response:
         cloud.delete_profile(caller)
         return Response(status_code=204)
+
+    @app.get("/v1/me/docs")
+    async def me_docs(
+        since_rev: int = 0,
+        meta: bool = False,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Synced living Markdown documents (SOUL.md, USER.md, MEMORY.md, IDENTITY.md, AGENTS.md)."""
+        return cloud.docs(caller, since_rev=since_rev, meta_only=meta)
+
+    @app.put("/v1/me/docs/{name}")
+    async def me_put_doc(
+        name: str,
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Upsert one synced living document with optional optimistic CAS on ``base_rev``."""
+        body = await _json(request)
+        device = str(body.get("device", "") or "")
+        base_rev_raw = body.get("base_rev")
+        if base_rev_raw is not None and not isinstance(base_rev_raw, int):
+            raise CloudError(400, "bad_request", "base_rev must be an integer")
+        content = body.get("content")
+        if not isinstance(content, str):
+            raise CloudError(400, "bad_request", "content must be a string")
+        out = cloud.put_doc(
+            caller,
+            name,
+            content,
+            device=device,
+            base_rev=base_rev_raw,
+        )
+        if out.get("changed"):
+            hub = getattr(app.state, "hub", None)
+            if hub is not None:
+                await hub.broadcast_docs(caller.account_id, int(out["rev"]), [str(out["name"])], device[:80])
+        return out
+
+    @app.delete("/v1/me/docs")
+    async def me_delete_all_docs(caller: Caller = Depends(caller_dep)) -> dict:
+        return cloud.delete_docs(caller)
+
+    @app.delete("/v1/me/docs/{name}")
+    async def me_delete_doc(name: str, caller: Caller = Depends(caller_dep)) -> dict:
+        return cloud.delete_docs(caller, name)
+
+    @app.get("/v1/me/providers")
+    async def me_providers(
+        since_rev: int = 0,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Account-synced own-key API providers (AES-256-GCM encrypted at rest)."""
+        return cloud.providers_state(caller, since_rev=since_rev)
+
+    @app.put("/v1/me/providers/state")
+    async def me_put_providers_state(
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Toggle account-wide API provider sync; false immediately deletes all stored entries."""
+        body = await _json(request)
+        if not isinstance(body.get("enabled"), bool):
+            raise CloudError(400, "bad_request", "enabled must be a boolean")
+        device = str(body.get("device") or request.headers.get("x-nanomuse-device") or "")[:80]
+        out = cloud.set_providers_sync_enabled(caller, bool(body["enabled"]))
+        hub = getattr(app.state, "hub", None)
+        if hub is not None:
+            await hub.broadcast_providers(caller.account_id, int(out["rev"]), [], device, enabled=bool(out["enabled"]))
+        return out
+
+    @app.put("/v1/me/providers/{provider_id}")
+    async def me_put_provider(
+        provider_id: str,
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Upsert or tombstone one synced own-key API provider."""
+        body = await _json(request)
+        device = str(body.get("device") or request.headers.get("x-nanomuse-device") or "")[:80]
+        out = cloud.put_provider(caller, provider_id, body, device=device)
+        if out.get("changed"):
+            hub = getattr(app.state, "hub", None)
+            if hub is not None:
+                await hub.broadcast_providers(caller.account_id, int(out["rev"]), [str(out["id"])], device)
+        return out
+
+    @app.delete("/v1/me/providers")
+    async def me_wipe_providers(
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Delete all synced API providers from the relay while leaving the switch unchanged."""
+        device = str(request.headers.get("x-nanomuse-device") or "")[:80]
+        out = cloud.wipe_providers(caller)
+        hub = getattr(app.state, "hub", None)
+        if hub is not None:
+            await hub.broadcast_providers(caller.account_id, int(out["rev"]), [], device)
+        return out
+
+    @app.delete("/v1/me/providers/{provider_id}")
+    async def me_delete_provider(
+        provider_id: str,
+        request: Request,
+        caller: Caller = Depends(caller_dep),
+    ) -> dict:
+        """Tombstone one synced API provider so other devices remove it."""
+        device = str(request.headers.get("x-nanomuse-device") or "")[:80]
+        out = cloud.delete_provider_sync(caller, provider_id, device=device)
+        if out.get("changed"):
+            hub = getattr(app.state, "hub", None)
+            if hub is not None:
+                await hub.broadcast_providers(caller.account_id, int(out["rev"]), [str(out["id"])], device)
+        return out
 
     @app.delete("/v1/me/samples")
     async def me_delete_samples(caller: Caller = Depends(caller_dep)) -> dict:
@@ -1184,15 +1321,22 @@ def create_app(
     @app.put("/v1/sync/state")
     async def sync_set_state(request: Request, caller: Caller = Depends(sync_dep)) -> dict:
         """{"enabled": false} turns sync off and deletes everything stored; true turns it on
-        again with an empty store. The account's timeline notes the switch, never a text."""
+        again with an empty store. {"media_enabled": true|false} toggles multi-device media
+        and screenshot sync without touching synced text. The timeline notes the switch."""
         body = await _json(request)
-        if "enabled" not in body:
-            raise CloudError(400, "bad_request", "Say enabled: true or false")
-        enabled = bool(body["enabled"])
+        if "enabled" not in body and "media_enabled" not in body:
+            raise CloudError(400, "bad_request", "Say enabled or media_enabled: true or false")
         out = sync_store.state(caller.account_id)
-        if out["enabled"] != enabled:
-            out = sync_store.set_enabled(caller.account_id, enabled)
-            cloud.note(caller.account_id, "sync.on" if enabled else "sync.off")
+        if "enabled" in body:
+            enabled = bool(body["enabled"])
+            if out["enabled"] != enabled:
+                out = sync_store.set_enabled(caller.account_id, enabled)
+                cloud.note(caller.account_id, "sync.on" if enabled else "sync.off")
+        if "media_enabled" in body:
+            media_enabled = bool(body["media_enabled"])
+            if out["media_enabled"] != media_enabled:
+                out = sync_store.set_media_enabled(caller.account_id, media_enabled)
+                cloud.note(caller.account_id, "sync.media.on" if media_enabled else "sync.media.off")
         return out
 
     @app.get("/v1/sync/changes")
@@ -1341,9 +1485,15 @@ def create_app(
     def chat_retryable(status: int) -> bool:
         return status == 429 or status >= 500
 
-    async def chat_retry_pause(attempt: int, status: int) -> None:
-        log.warning("chat upstream HTTP %s; retry %s/%s", status, attempt + 1, chat_retry_limit)
-        await asyncio.sleep(max(0.0, settings.chat_retry_base_s) * (2**attempt))
+    async def chat_retry_pause(attempt: int, status: int | str, retry_after: int | None = None) -> None:
+        base = max(0.0, settings.chat_retry_base_s)
+        delay = base * (2**attempt)
+        if retry_after is not None and retry_after > 0:
+            delay = min(float(retry_after), 15.0) if base > 0 else 0.0
+        else:
+            delay = min(delay, 15.0)
+        log.warning("chat upstream %s; retry %s/%s (wait %.1fs)", status, attempt + 1, chat_retry_limit, delay)
+        await asyncio.sleep(delay)
 
     # 0.28: what each chat request looked like and how it went (analytics.py) — timings,
     # the way it ended, its shape; never its words. The live page reads the meter, the
@@ -1448,10 +1598,17 @@ def create_app(
             meter.slot(call)
             attempt = 0
             while True:
-                r = await chat_http.post(url, headers=headers, content=payload)
+                try:
+                    r = await chat_http.post(url, headers=headers, content=payload)
+                except httpx.HTTPError as exc:
+                    if attempt >= chat_retry_limit:
+                        raise
+                    await chat_retry_pause(attempt, type(exc).__name__)
+                    attempt += 1
+                    continue
                 if not chat_retryable(r.status_code) or attempt >= chat_retry_limit:
                     return r, attempt
-                await chat_retry_pause(attempt, r.status_code)
+                await chat_retry_pause(attempt, r.status_code, _parse_retry_after(r.headers.get("retry-after")))
                 attempt += 1
 
     @app.post("/v1/chat/completions")
@@ -1637,7 +1794,8 @@ def create_app(
                     # the turn's own: the app drops "ahead of you" and waits for the model
                     yield status_chunk(spec.id, "working", started)
                 while True:
-                    retry_status = 0
+                    retry_status: int | str = 0
+                    retry_after_hint: int | None = None
                     # the provider's first bytes, with a comment line (which every SSE parser
                     # skips) every KEEPALIVE_TICK seconds until they come: a busy endpoint takes
                     # a minute and more over a 12k-token prompt, longer than idle lines live
@@ -1653,10 +1811,20 @@ def create_app(
                     except BaseException:
                         opening.cancel()
                         raise
-                    r = opening.result()
+                    try:
+                        r = opening.result()
+                    except httpx.HTTPError as exc:
+                        if attempt < chat_retry_limit:
+                            yield status_chunk(spec.id, "retrying", started)
+                            await chat_retry_pause(attempt, type(exc).__name__)
+                            attempt += 1
+                            call.retries = attempt
+                            continue
+                        raise
                     try:
                         if r.status_code >= 400:
                             raw = await r.aread()
+                            retry_after_hint = _parse_retry_after(r.headers.get("retry-after"))
                             if chat_retryable(r.status_code) and attempt < chat_retry_limit:
                                 retry_status = r.status_code
                             else:
@@ -1664,7 +1832,7 @@ def create_app(
                                 cloud.note(caller.account_id, event_kind, upstream_detail("chat", r.status_code, spec.id, raw))
                                 status = "content_rejected" if event_kind == "content.rejected" else "upstream_error"
                                 detail = str(r.status_code)
-                                err = relay_error_body(r.status_code, raw)
+                                err = relay_error_body(r.status_code, raw, retry_after=retry_after_hint)
                                 # The 200 has left; count the embedded stream error here.
                                 cloud.db.daily_add("error", str(err["error"]["code"]))
                                 yield f"data: {dumps(err)}\n\n".encode()
@@ -1719,15 +1887,20 @@ def create_app(
                                 elif line.startswith((":", "event:", "id:", "retry:")):
                                     yield (line + "\n").encode()
                             if not has_output:
-                                raise CloudError(502, "upstream", "The model provider returned an empty reply")
-                            if not done_marker and not assembler.finish_reason:
+                                if attempt < chat_retry_limit and not generated_parts and not called:
+                                    retry_status = "empty_stream"
+                                else:
+                                    raise CloudError(502, "upstream", "The model provider returned an empty reply")
+                            elif not done_marker and not assembler.finish_reason:
                                 raise CloudError(502, "upstream", "The model provider stopped before finishing its reply")
-                            status = "ok"
-                            yield b"data: [DONE]\n\n"
-                            return
+                            else:
+                                status = "ok"
+                                yield b"data: [DONE]\n\n"
+                                return
                     finally:
                         await r.aclose()
-                    await chat_retry_pause(attempt, retry_status)
+                    yield status_chunk(spec.id, "retrying", started)
+                    await chat_retry_pause(attempt, retry_status, retry_after_hint)
                     attempt += 1
                     call.retries = attempt
             except (httpx.HTTPError, CloudError) as e:
@@ -1738,7 +1911,16 @@ def create_app(
                     status, detail, message = _broken_status(e), type(e).__name__, "The model provider stopped answering"
                 cloud.note(caller.account_id, "upstream.error", f"chat stream broke {spec.id}: {detail}")
                 cloud.db.daily_add("error", "upstream")
-                err = {"error": {"message": message, "type": "nanomuse_cloud", "code": "upstream"}}
+                err = {
+                    "error": {
+                        "message": message,
+                        "type": "nanomuse_cloud",
+                        "code": "upstream",
+                        "status": 502,
+                        "retryable": True,
+                        "retry_after": 3,
+                    }
+                }
                 yield f"data: {dumps(err)}\n\n".encode()
                 yield b"data: [DONE]\n\n"
             finally:
@@ -1867,8 +2049,32 @@ def create_app(
         s = (size or "1024x1024").lower().replace("x", "*")
         return s if "*" in s else "1024*1024"
 
+    def _enforce_apps_only_media(caller: Caller, kind: str) -> None:
+        """Apply the ``apps_only`` switch to hosted image and video endpoints too, preventing
+        scripts refused on chat from draining media endpoints. Released Desktop 1.0.x builds
+        send Node undici's default ``User-Agent: node`` without ``X-NanoMuse-Platform`` on
+        image/video calls, so bare ``node`` stays allowed here for old-client compatibility
+        (still bounded by ``daily_media_cap_cny`` and the account allowance)."""
+        who = client_info.current()
+        if (
+            cloud.controls.on("apps_only")
+            and not caller.member
+            and not client_info.is_nanomuse_client(who.platform)
+            and who.ua.strip() != "node"
+        ):
+            family = client_info.ua_family(who.ua)
+            cloud.note(caller.account_id, "client.refused", f"{family} ({kind})"[:200])
+            raise CloudError(
+                403,
+                "client_not_supported",
+                "nanoMuse Cloud answers the nanoMuse apps only. In other software, use a model key of your own; "
+                "your sign-in and your allowance are kept for the apps.",
+                {"client": family},
+            )
+
     @app.post("/v1/images/generations")
     async def images_generations(request: Request, caller: Caller = Depends(caller_dep)) -> Response:
+        _enforce_apps_only_media(caller, "image")
         body = await _json(request)
         spec = cloud.model_for(str(body.get("model", "")), "image", caller)
         size = _size_param(body.get("size"))
@@ -1885,9 +2091,9 @@ def create_app(
         if spec.upstream.startswith("qwen-image"):
             params["prompt_extend"] = False
         request_id = uuid.uuid4().hex[:16]
-        cloud.check_budget(
-            caller, minimum=spec.per_image, cost_uy=spec.image_cost_uy(size), request_id=request_id, place=client_place(request)
-        )
+        img_cost = spec.image_cost_uy(size)
+        cloud.check_media_daily_cap(caller, img_cost)
+        cloud.check_budget(caller, minimum=spec.per_image, cost_uy=img_cost, request_id=request_id, place=client_place(request))
         try:
             if settings.qianfan_enabled:
                 async with image_gate:
@@ -1912,6 +2118,7 @@ def create_app(
         size: str | None = Form(None),
         image: UploadFile = File(...),
     ) -> Response:
+        _enforce_apps_only_media(caller, "image")
         spec = cloud.model_for(model, "image", caller)
         if settings.qianfan_enabled:
             raise CloudError(
@@ -1936,10 +2143,12 @@ def create_app(
         content = [{"image": f"data:{mime};base64," + base64.b64encode(data).decode()}, {"text": prompt}]
         request_id = uuid.uuid4().hex[:16]
         # the picture sent in is billed too (price_image_in), on top of the one drawn
+        edit_cost = spec.image_cost_uy(_size_param(size), inputs=1)
+        cloud.check_media_daily_cap(caller, edit_cost)
         cloud.check_budget(
             caller,
             minimum=spec.per_image,
-            cost_uy=spec.image_cost_uy(_size_param(size), inputs=1),
+            cost_uy=edit_cost,
             request_id=request_id,
             place=client_place(request),
         )
@@ -2002,6 +2211,7 @@ def create_app(
     @app.post("/v1/videos/generations")
     @app.post("/api/v1" + VIDEO_PATH)
     async def video_synthesis(request: Request, caller: Caller = Depends(caller_dep)) -> Response:
+        _enforce_apps_only_media(caller, "video")
         body = await _json(request)
         spec = cloud.model_for(str(body.get("model", "")), "video", caller)
         if settings.qianfan_enabled:
@@ -2009,6 +2219,7 @@ def create_app(
             headers = upstream_headers()
             clip_cost = spec.video_cost_uy(reserve_seconds, "1080P")
             request_id = uuid.uuid4().hex[:16]
+            cloud.check_media_daily_cap(caller, clip_cost)
             cloud.check_budget(caller, minimum=spec.per_clip, cost_uy=clip_cost, request_id=request_id, place=client_place(request))
             try:
                 task_id = await qianfan_media.create_video(http, settings.upstream_base.rstrip("/"), headers, payload)
@@ -2023,6 +2234,8 @@ def create_app(
         # price against the allowance (db.pending_video_cost) until the clip is charged
         headers = dashscope_headers()  # before the hold, as for chat: no key, nothing held
         request_id = uuid.uuid4().hex[:16]
+        if not probe:
+            cloud.check_media_daily_cap(caller, clip_cost)
         cloud.check_budget(caller, minimum=spec.per_clip, cost_uy=clip_cost, request_id=request_id, place=client_place(request))
         body["model"] = spec.upstream
         headers["X-DashScope-Async"] = "enable"
@@ -2215,16 +2428,162 @@ def create_app(
 
     # -- admin ------------------------------------------------------------------------------------
 
-    def admin_dep(x_admin_token: str | None = Header(default=None)) -> None:
-        if not settings.admin_token or not secrets.compare_digest((x_admin_token or "").encode(), settings.admin_token.encode()):
-            raise CloudError(401, "admin", "admin token required")
+    admin_auth = AdminAuth(cloud.db, settings.admin_token)
+    app.state.admin_auth = admin_auth
+
+    def _raw_admin_token(x_admin_token: str | None, authorization: str | None) -> str:
+        if x_admin_token:
+            return x_admin_token.strip()
+        if authorization and authorization.lower().startswith("bearer "):
+            return authorization[7:].strip()
+        return ""
+
+    def _client_ip(request: Request) -> str:
+        return client_info.current().ip or (request.client.host if request.client else "")
+
+    def _is_direct_loopback(request: Request) -> bool:
+        host = request.client.host if request.client else ""
+        if host not in ("127.0.0.1", "::1"):
+            return False
+        for hdr in ("x-forwarded-for", "x-real-ip", "cf-connecting-ip", "forwarded"):
+            if request.headers.get(hdr):
+                return False
+        return True
+
+    def _require_admin(*perms: str, allow_pw_change: bool = False, allow_master_loopback_health: bool = False):
+        def dep(
+            request: Request,
+            x_admin_token: str | None = Header(default=None),
+            authorization: str | None = Header(default=None),
+            x_admin_actor: str | None = Header(default=None),
+        ) -> AdminPrincipal:
+            raw = _raw_admin_token(x_admin_token, authorization)
+            principal = admin_auth.authenticate(
+                raw,
+                x_admin_actor,
+                allow_master_loopback_health=allow_master_loopback_health and _is_direct_loopback(request),
+            )
+            if principal.must_change_password and not allow_pw_change:
+                raise CloudError(403, "password_change_required", "You must change your password before continuing")
+            if perms and not any(principal.has(p) for p in perms):
+                raise CloudError(403, "forbidden", f"Missing required permission: {' or '.join(perms)}")
+            request.state.admin = principal
+            request.state.admin_token = raw
+            return principal
+
+        return dep
+
+    admin_health_dep = _require_admin(allow_master_loopback_health=True)
+    admin_analytics_read = _require_admin("analytics.read")
+    admin_users_read = _require_admin("users.read")
+    admin_users_write = _require_admin("users.write")
+    admin_data_read = _require_admin("data.read")
+    admin_ann_read = _require_admin("announcements.write", "analytics.read", "system.read")
+    admin_ann_write = _require_admin("announcements.write")
+    admin_sys_read = _require_admin("system.read")
+    admin_sys_write = _require_admin("system.write")
+    admin_manage = _require_admin("admins.manage")
+    admin_auth_self = _require_admin(allow_pw_change=True)
+
+    @app.get("/v1/admin/auth/status")
+    async def admin_auth_status() -> dict:
+        return admin_auth.status()
+
+    @app.post("/v1/admin/auth/bootstrap")
+    async def admin_auth_bootstrap(request: Request, x_admin_token: str | None = Header(default=None)) -> dict:
+        body = await _json(request)
+        master = (x_admin_token or str(body.get("master_token") or "")).strip()
+        return admin_auth.bootstrap(
+            master_token=master,
+            username=str(body.get("username") or ""),
+            password=str(body.get("password") or ""),
+            display_name=str(body.get("display_name") or ""),
+            ip=_client_ip(request),
+            ua=request.headers.get("user-agent", ""),
+        )
+
+    @app.post("/v1/admin/auth/login")
+    async def admin_auth_login(request: Request) -> dict:
+        body = await _json(request)
+        return admin_auth.login(
+            username=str(body.get("username") or ""),
+            password=str(body.get("password") or ""),
+            ip=_client_ip(request),
+            ua=request.headers.get("user-agent", ""),
+        )
+
+    @app.post("/v1/admin/auth/logout", status_code=204)
+    async def admin_auth_logout(request: Request, principal: AdminPrincipal = Depends(admin_auth_self)) -> Response:
+        admin_auth.logout(getattr(request.state, "admin_token", ""), principal, ip=_client_ip(request))
+        return Response(status_code=204)
+
+    @app.get("/v1/admin/auth/me")
+    async def admin_auth_me(principal: AdminPrincipal = Depends(admin_auth_self)) -> dict:
+        return {
+            "admin": principal.to_public(),
+            "permissions": sorted(principal.permissions),
+            "roles": {k: list(v) for k, v in ROLE_PRESETS.items()},
+            "all_permissions": list(ALL_PERMISSIONS),
+        }
+
+    @app.post("/v1/admin/auth/password")
+    async def admin_auth_password(request: Request, principal: AdminPrincipal = Depends(admin_auth_self)) -> dict:
+        body = await _json(request)
+        return admin_auth.change_own_password(
+            principal=principal,
+            raw_token=getattr(request.state, "admin_token", ""),
+            current_password=str(body.get("current_password") or ""),
+            new_password=str(body.get("new_password") or ""),
+            ip=_client_ip(request),
+        )
+
+    @app.get("/v1/admin/admins", dependencies=[Depends(admin_manage)])
+    async def admin_users_list() -> dict:
+        return admin_auth.list_admins()
+
+    @app.post("/v1/admin/admins")
+    async def admin_users_create(request: Request, principal: AdminPrincipal = Depends(admin_manage)) -> dict:
+        body = await _json(request)
+        return admin_auth.create_admin(
+            actor=principal,
+            username=str(body.get("username") or ""),
+            display_name=str(body.get("display_name") or ""),
+            password=body.get("password"),
+            role=str(body.get("role") or "analyst"),
+            permissions=body.get("permissions"),
+            must_change_password=bool(body.get("must_change_password", True)),
+            ip=_client_ip(request),
+        )
+
+    @app.put("/v1/admin/admins/{admin_id}")
+    async def admin_users_update(admin_id: str, request: Request, principal: AdminPrincipal = Depends(admin_manage)) -> dict:
+        body = await _json(request)
+        return admin_auth.update_admin(principal, admin_id, body, ip=_client_ip(request))
+
+    @app.post("/v1/admin/admins/{admin_id}/reset-password")
+    async def admin_users_reset_password(admin_id: str, request: Request, principal: AdminPrincipal = Depends(admin_manage)) -> dict:
+        body = await _json(request)
+        return admin_auth.reset_password(principal, admin_id, body.get("password"), ip=_client_ip(request))
+
+    @app.post("/v1/admin/admins/{admin_id}/revoke-sessions")
+    async def admin_users_revoke_sessions(admin_id: str, request: Request, principal: AdminPrincipal = Depends(admin_manage)) -> dict:
+        return admin_auth.revoke_sessions(principal, admin_id, ip=_client_ip(request))
+
+    @app.delete("/v1/admin/admins/{admin_id}", status_code=204)
+    async def admin_users_delete(admin_id: str, request: Request, principal: AdminPrincipal = Depends(admin_manage)) -> Response:
+        admin_auth.delete_admin(principal, admin_id, ip=_client_ip(request))
+        return Response(status_code=204)
+
+    @app.get("/v1/admin/audit-logs", dependencies=[Depends(admin_manage)])
+    async def admin_audit_logs_list(limit: int = 100, actor: str = "", action: str = "") -> dict:
+        return {"logs": admin_auth.audit_logs(limit=limit, actor=actor, action=action)}
 
     # The console's pages read through `cloud.reads` (the read-only connection) in a thread:
     # a page that takes seconds on a large file (every account, a month of the ledger) then
     # costs the operator the wait and nobody else anything. The handlers that write stay on
     # the loop with the relay's own connection, as every request does for its few rows.
 
-    @app.get("/v1/admin/accounts", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/accounts", dependencies=[Depends(admin_users_read)])
     async def admin_accounts() -> dict:
         accounts = await asyncio.to_thread(cloud.reads.admin_accounts)
         hub = getattr(app.state, "hub", None)
@@ -2233,11 +2592,11 @@ def create_app(
                 a["devices"] = [{k: d[k] for k in ("id", "name", "kind", "os", "online", "last_seen")} for d in hub.devices(a["id"])]
         return with_places({"accounts": accounts, "settings": {**cloud.admin_settings(), "version": __version__}})
 
-    @app.get("/v1/admin/usage", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/usage", dependencies=[Depends(admin_analytics_read)])
     async def admin_usage(days: int = 14) -> dict:
         return {"days": await asyncio.to_thread(cloud.reads.admin_usage, max(1, min(days, 90)))}
 
-    @app.get("/v1/admin/health", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/health", dependencies=[Depends(admin_health_dep)])
     async def admin_health() -> dict:
         """What the self-check timer reads (deploy/nanomuse-hk/selfcheck.sh): aggregates
         only — requests under way, the hub's counters, the last hour's refusals, upstream
@@ -2291,7 +2650,7 @@ def create_app(
         out["problems"] = problems
         return out
 
-    @app.get("/v1/admin/overview", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/overview", dependencies=[Depends(admin_analytics_read)])
     async def admin_overview(days: int = 30) -> dict:
         out = await asyncio.to_thread(cloud.reads.admin_overview, max(1, min(days, 365)))
         hub = getattr(app.state, "hub", None)
@@ -2300,7 +2659,7 @@ def create_app(
         out["geo"] = geo.status()
         return with_places(out)
 
-    @app.get("/v1/admin/series", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/series", dependencies=[Depends(admin_analytics_read)])
     async def admin_series(days: int = 30) -> dict:
         out = await asyncio.to_thread(cloud.reads.admin_series, max(1, min(days, 365)))
         hub = getattr(app.state, "hub", None)
@@ -2336,18 +2695,18 @@ def create_app(
             return None
         return data if isinstance(data, dict) else None
 
-    @app.get("/v1/admin/demo", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/demo", dependencies=[Depends(admin_analytics_read)])
     async def admin_demo(days: int = 30) -> dict:
         """The phone in the browser: who tried it from where and with what, every demo and
         what it used (the showcase gateway's /api/demo/admin, passed through)."""
         data = await demo_admin({"days": max(1, min(days, 365))})
         return with_places({"available": data is not None, **(data or {})})
 
-    @app.get("/v1/admin/traffic", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/traffic", dependencies=[Depends(admin_analytics_read)])
     async def admin_traffic(days: int = 30) -> dict:
         return await asyncio.to_thread(cloud.reads.admin_traffic, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/places", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/places", dependencies=[Depends(admin_analytics_read)])
     async def admin_places(days: int = 30) -> dict:
         """Where people are: accounts by their latest address, and the period's requests,
         sign-ins and new accounts by address — counted by country and province (ip2region);
@@ -2371,7 +2730,7 @@ def create_app(
             out["demo_visitors"] = None
         return out
 
-    @app.get("/v1/admin/catalog", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/catalog", dependencies=[Depends(admin_sys_read)])
     async def admin_catalog() -> dict:
         """The models under the key beyond the menu, and what the probes found: which
         answer, which read pictures, which the provider refuses."""
@@ -2379,11 +2738,11 @@ def create_app(
             await catalog.get(app.state.http, settings.upstream_base, settings.upstream_key)
         return {"enabled": settings.catalog_enabled, "probe": settings.catalog_probe, **catalog.summary()}
 
-    @app.get("/v1/admin/data", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/data", dependencies=[Depends(admin_data_read)])
     async def admin_data(days: int = 30) -> dict:
         return await asyncio.to_thread(cloud.reads.admin_data, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/accounts/{account_id}", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/accounts/{account_id}", dependencies=[Depends(admin_users_read)])
     async def admin_account(account_id: str, days: int = 30) -> dict:
         out = await asyncio.to_thread(cloud.reads.admin_account, account_id, max(1, min(days, 365)))
         hub = getattr(app.state, "hub", None)
@@ -2397,7 +2756,7 @@ def create_app(
         """`?kind=a,b` as the tuple the database filters on; empty means every kind."""
         return tuple(k.strip() for k in kind.split(",") if k.strip())[:20] or None
 
-    @app.get("/v1/admin/accounts/{account_id}/ledger", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/accounts/{account_id}/ledger", dependencies=[Depends(admin_users_read)])
     async def admin_account_ledger(account_id: str, limit: int = 200, before: int = 0, kind: str = "", q: str = "") -> dict:
         """One page of the account's statement, newest first; `before` is the id of the
         last row shown. Every line is reachable this way. `kind` (0.26, a comma list) and
@@ -2409,7 +2768,7 @@ def create_app(
         )
         return with_places(page)
 
-    @app.get("/v1/admin/accounts/{account_id}/events", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/accounts/{account_id}/events", dependencies=[Depends(admin_users_read)])
     async def admin_account_events(account_id: str, limit: int = 200, before: int = 0, kind: str = "", q: str = "") -> dict:
         """The account's timeline, newest first, paged with `before`; `kind` and `q` (0.26)
         narrow it the same way as the statement, `q` matching the kind name or the detail."""
@@ -2420,7 +2779,7 @@ def create_app(
         )
         return with_places(page)
 
-    @app.get("/v1/admin/address", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/address", dependencies=[Depends(admin_users_read)])
     async def admin_address(ip: str = "") -> dict:
         """The accounts seen from one address, and where it is."""
         if not ip.strip():
@@ -2430,14 +2789,14 @@ def create_app(
         out["place"] = place.as_dict() if place is not None else None
         return with_places(out)
 
-    @app.get("/v1/admin/invites", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/invites", dependencies=[Depends(admin_users_read)])
     async def admin_invites(limit: int = 200, per: int = 20) -> dict:
         """The inviters in order of how many accounts their code brought, with what those
         accounts did and the newest `per` of them, and the funnel; an account's detail
         page lists its invitees in full."""
         return with_places(await asyncio.to_thread(cloud.reads.admin_invites, max(1, min(limit, 1000)), max(0, min(per, 100))))
 
-    @app.post("/v1/admin/invites/abuse", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/invites/abuse", dependencies=[Depends(admin_users_write)])
     async def admin_invite_abuse(request: Request) -> dict:
         """{account_id, disable?: bool, delete_unused?: bool}: take back the invite credit an
         inviter farmed (never below what it has spent), disable it when asked, and when asked
@@ -2457,13 +2816,13 @@ def create_app(
             await _forget_account_live_state(invitee_id)
         return out
 
-    @app.get("/v1/admin/events", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/events", dependencies=[Depends(admin_analytics_read)])
     async def admin_events(limit: int = 200, kind: str = "", before: int = 0) -> dict:
         """Everyone's timeline, newest first; `kind` is a comma list; `before` (0.26) is
         the id of the last row shown, so the page reads on past the first 200."""
         return with_places({"events": await asyncio.to_thread(cloud.reads.admin_events, limit, _kinds(kind), max(0, before))})
 
-    @app.get("/v1/admin/samples", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/samples", dependencies=[Depends(admin_data_read)])
     async def admin_samples(account_id: str = "", limit: int = 100, since: int = 0, before: int = 0, before_id: str = "") -> dict:
         """Contributed chat turns — only from accounts that turned contribution on. Pages
         with `before` (the last row's ts) and `before_id` (its id), newest first."""
@@ -2475,7 +2834,7 @@ def create_app(
             }
         )
 
-    @app.get("/v1/admin/turns", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/turns", dependencies=[Depends(admin_data_read)])
     async def admin_turns(
         account_id: str = "", limit: int = 50, since: int = 0, before: int = 0, before_id: str = "", conversation: str = ""
     ) -> dict:
@@ -2488,7 +2847,7 @@ def create_app(
             }
         )
 
-    @app.get("/v1/admin/record/turns", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/record/turns", dependencies=[Depends(admin_data_read)])
     async def admin_record_turns(
         account_id: str = "",
         conversation: str = "",
@@ -2529,7 +2888,7 @@ def create_app(
             )
         )
 
-    @app.get("/v1/admin/turns/export", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/turns/export", dependencies=[Depends(admin_data_read)])
     async def admin_turns_export(since: int = 0, account_id: str = "") -> Response:
         """The record as JSON lines, account ids included (it is the account's data, not the
         training set); pictures stay references, fetched by hash from /v1/admin/blobs. A
@@ -2541,7 +2900,7 @@ def create_app(
             headers={"Content-Disposition": f'attachment; filename="{name}.jsonl"', "Cache-Control": "no-store"},
         )
 
-    @app.get("/v1/admin/turns/{turn_id}", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/turns/{turn_id}", dependencies=[Depends(admin_data_read)])
     async def admin_turn_one(turn_id: str) -> dict:
         """One call of the record in full: the whole request as the model saw it (the system
         prompt, every message, the tools offered) and the answer."""
@@ -2550,12 +2909,12 @@ def create_app(
             raise CloudError(404, "not_found", "No such turn")
         return with_places({"turn": found})
 
-    @app.get("/v1/admin/record", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/record", dependencies=[Depends(admin_data_read)])
     async def admin_record(days: int = 30) -> dict:
         """What the record holds: turns and files in all and per day, the store against its cap."""
         return await asyncio.to_thread(cloud.reads.admin_record, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/blobs/{sha256}", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/blobs/{sha256}", dependencies=[Depends(admin_data_read)])
     async def admin_blob(sha256: str) -> Response:
         found = cloud.blob_for(sha256.lower())
         if found is None:
@@ -2563,7 +2922,7 @@ def create_app(
         path, mime = found
         return FileResponse(path, media_type=mime, headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
-    @app.get("/v1/admin/samples/export", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/samples/export", dependencies=[Depends(admin_data_read)])
     async def admin_samples_export(since: int = 0, account_id: str = "") -> Response:
         """The training set as JSON lines (one turn per line, no account ids, no addresses);
         with `account_id`, one account's turns. One whole response with its length, not a
@@ -2590,7 +2949,7 @@ def create_app(
             background=BackgroundTask(_unlink_quietly, path),
         )
 
-    @app.get("/v1/admin/client-events", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/client-events", dependencies=[Depends(admin_data_read)])
     async def admin_client_events(account_id: str = "", kind: str = "", since: int = 0, limit: int = 200, before: int = 0) -> dict:
         """What the apps reported around turns (0.31), newest first; `kind` is a comma list,
         `before` the id of the last row shown."""
@@ -2601,7 +2960,7 @@ def create_app(
             "kinds": list(provenance.KNOWN_EVENTS),
         }
 
-    @app.get("/v1/admin/client-events/export", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/client-events/export", dependencies=[Depends(admin_data_read)])
     async def admin_client_events_export(since: int = 0, account_id: str = "") -> Response:
         """The apps' reports as JSON lines, each with the account's `subject` pseudonym and
         the turn's id, so they join the training set's lines; no account id."""
@@ -2612,27 +2971,27 @@ def create_app(
             headers={"Content-Disposition": f'attachment; filename="{name}.jsonl"', "Cache-Control": "no-store"},
         )
 
-    @app.get("/v1/admin/client-events/summary", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/client-events/summary", dependencies=[Depends(admin_data_read)])
     async def admin_client_events_summary(days: int = 30) -> dict:
         """By day and kind: how many reports and from how many accounts, and what the
         Sentinel decided, how approvals went, why replies were stopped and how the thumbs
         fell over the period. Figures only."""
         return await asyncio.to_thread(cloud.reads.client_events_summary, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/deletions", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/deletions", dependencies=[Depends(admin_users_read)])
     async def admin_deletions(since: int = 0) -> dict:
         """The deletions ledger (0.31): the `subject` pseudonym of every account that deleted
         its kept data (`samples`) or itself (`account`) since the time given, oldest first.
         A training set built from an export drops those subjects' lines in its next build."""
         return {"deletions": await asyncio.to_thread(cloud.reads.deletions_since, max(0, since))}
 
-    @app.get("/v1/admin/sync", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/sync", dependencies=[Depends(admin_users_read)])
     async def admin_sync() -> dict:
         """Conversation sync in aggregate (0.19): accounts with it on and off, how many
         conversations and messages are stored and their size. Never a text, never an account."""
         return sync_store.admin_totals()
 
-    @app.post("/v1/admin/grant", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/grant", dependencies=[Depends(admin_users_write)])
     async def admin_grant(request: Request) -> dict:
         body = await _json(request)
         account_id = cloud.admin_resolve(str(body.get("account_id", "")), str(body.get("identifier", "")))
@@ -2642,7 +3001,7 @@ def create_app(
             raise CloudError(400, "bad_request", "tokens is a whole number") from e
         return cloud.admin_grant(account_id, tokens, actor=_actor(request))
 
-    @app.post("/v1/admin/credit", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/credit", dependencies=[Depends(admin_users_write)])
     async def admin_credit(request: Request) -> dict:
         """{account_id | identifier, cny, note?}: credit into the account's pool — for a
         merged pull request, a good bug report."""
@@ -2654,7 +3013,7 @@ def create_app(
             raise CloudError(400, "bad_request", "cny is a number") from e
         return cloud.admin_credit(account_id, cny, str(body.get("note", ""))[:200], actor=_actor(request))
 
-    @app.post("/v1/admin/credit-all", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/credit-all", dependencies=[Depends(admin_users_write)])
     async def admin_credit_all(request: Request) -> dict:
         """{cny, note?}: the same credit into every limited account's pool (0.15)."""
         body = await _json(request)
@@ -2664,7 +3023,7 @@ def create_app(
             raise CloudError(400, "bad_request", "cny is a number") from e
         return cloud.admin_credit_all(cny, str(body.get("note", ""))[:200], actor=_actor(request))
 
-    @app.post("/v1/admin/pool", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/pool", dependencies=[Depends(admin_users_write)])
     async def admin_pool(request: Request) -> dict:
         """{account_id | identifier, left_cny | grant_cny | delta_cny, note?}: set one account's
         pool (0.16) — to what should be left now, to a lifetime total, or by a difference up or
@@ -2673,19 +3032,19 @@ def create_app(
         account_id = cloud.admin_resolve(str(body.get("account_id", "")), str(body.get("identifier", "")))
         return cloud.admin_set_pool(account_id, body, actor=_actor(request))
 
-    @app.post("/v1/admin/pool/batch", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/pool/batch", dependencies=[Depends(admin_users_write)])
     async def admin_pool_batch(request: Request) -> dict:
         """{account_ids: [...] | all: true, left_cny | grant_cny | delta_cny, note?}: the same
         change to a set of accounts, or to every limited one (0.16)."""
         return cloud.admin_set_pool_many(await _json(request), actor=_actor(request))
 
-    @app.get("/v1/admin/settings", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/settings", dependencies=[Depends(admin_sys_read)])
     async def admin_settings_get() -> dict:
         """The settings the page may change (0.15): the value in force, the environment's,
         whether the page set it, and how many accounts a raised allowance would reach."""
         return cloud.runtime_settings()
 
-    @app.post("/v1/admin/settings", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/settings", dependencies=[Depends(admin_sys_write)])
     async def admin_settings_set(request: Request) -> dict:
         """{allowance_cny?, invite_bonus_cny?, signup_open?}: set (a value) or clear back to
         the environment (null). In force at once, kept across restarts."""
@@ -2694,21 +3053,24 @@ def create_app(
     # -- 0.22: the Controls page — switches, thresholds, the audit log -------------------------
 
     def _actor(request: Request) -> str:
-        """Who flipped it, for the audit line: the page sends `actor` (a name typed once), the
-        CLI its user, else the word console."""
+        """Who flipped it, for the audit line: authenticated admin session username, else
+        `X-Admin-Actor` for master-token calls, else `console`."""
+        principal: AdminPrincipal | None = getattr(request.state, "admin", None)
+        if principal is not None and principal.via == "session":
+            return principal.actor_label()
         return str(request.headers.get("x-admin-actor") or "console")[:80]
 
-    @app.get("/v1/admin/controls", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/controls", dependencies=[Depends(admin_sys_read)])
     async def admin_controls() -> dict:
         """Every switch with who set it and when, every threshold rule with when it last fired,
         the account count the rules are measured against, the last audit lines."""
         return cloud.controls.view(cloud.db.account_counts()["total"])
 
-    @app.get("/v1/admin/controls/rules", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/controls/rules", dependencies=[Depends(admin_sys_read)])
     async def admin_rules() -> dict:
         return {"rules": cloud.controls.rules(), "accounts_total": cloud.db.account_counts()["total"]}
 
-    @app.post("/v1/admin/controls/rules", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/controls/rules", dependencies=[Depends(admin_sys_write)])
     async def admin_rule_add(request: Request) -> dict:
         """{threshold: N, action: close_signups|pause_allowance|pause_sync|notify, enabled?, note?}.
         A rule fires once, when the account count reaches N (checked as an account is made and
@@ -2716,27 +3078,27 @@ def create_app(
         body = await _json(request)
         return cloud.controls.add_rule(body, str(body.get("actor") or _actor(request))[:80])
 
-    @app.put("/v1/admin/controls/rules/{rule_id}", dependencies=[Depends(admin_dep)])
+    @app.put("/v1/admin/controls/rules/{rule_id}", dependencies=[Depends(admin_sys_write)])
     async def admin_rule_update(rule_id: int, request: Request) -> dict:
         body = await _json(request)
         if cloud.db.rule(rule_id) is None:
             raise CloudError(404, "not_found", "No such rule")
         return cloud.controls.update_rule(rule_id, body, str(body.get("actor") or _actor(request))[:80])
 
-    @app.delete("/v1/admin/controls/rules/{rule_id}", status_code=204, dependencies=[Depends(admin_dep)])
+    @app.delete("/v1/admin/controls/rules/{rule_id}", status_code=204, dependencies=[Depends(admin_sys_write)])
     async def admin_rule_delete(rule_id: int, request: Request) -> Response:
         if cloud.db.rule(rule_id) is None:
             raise CloudError(404, "not_found", "No such rule")
         cloud.controls.delete_rule(rule_id, _actor(request))
         return Response(status_code=204)
 
-    @app.post("/v1/admin/controls/evaluate", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/controls/evaluate", dependencies=[Depends(admin_sys_write)])
     async def admin_rules_evaluate() -> dict:
         """Check the rules against the account count now (what the minute timer does)."""
         fired = await asyncio.to_thread(cloud.evaluate_thresholds)
         return {"fired": fired, "accounts_total": cloud.db.account_counts()["total"]}
 
-    @app.post("/v1/admin/controls/notify-test", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/controls/notify-test", dependencies=[Depends(admin_sys_write)])
     async def admin_notify_test(request: Request) -> dict:
         """Send a test notice to ADMIN_EMAIL the way a *notify* rule would."""
         ok = await asyncio.to_thread(
@@ -2747,11 +3109,11 @@ def create_app(
         )
         return {"sent": ok, "configured": cloud.controls.can_notify}
 
-    @app.get("/v1/admin/controls/audit", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/controls/audit", dependencies=[Depends(admin_sys_read)])
     async def admin_controls_audit(limit: int = 200) -> dict:
         return {"audit": cloud.controls.audit(max(1, min(limit, 1000)))}
 
-    @app.post("/v1/admin/controls/{key}", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/controls/{key}", dependencies=[Depends(admin_sys_write)])
     async def admin_control_set(key: str, request: Request) -> dict:
         """{enabled: bool, actor?, note?}: flip one switch — free_allowance, signups,
         cloud_service, sync or hub. In force at once, kept across restarts, written to the
@@ -2771,25 +3133,25 @@ def create_app(
     stats = Stats(cloud, sync_store, collector, lambda: getattr(app.state, "hub", None))
     app.state.stats = stats
 
-    @app.get("/v1/admin/github", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/github", dependencies=[Depends(admin_analytics_read)])
     async def admin_github(days: int = 30) -> dict:
         """Stars, forks, watchers and release downloads per UTC day with what each day added,
         the latest figures per platform and per asset, and how the collector's last run went."""
         return collector.series(max(1, min(days, 365)))
 
-    @app.post("/v1/admin/github/refresh", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/github/refresh", dependencies=[Depends(admin_sys_write)])
     async def admin_github_refresh() -> dict:
         """Read GitHub now and write today's snapshot (what the daily task does)."""
         out = await collector.collect()
         return {**out, "status": collector.status()}
 
-    @app.get("/v1/admin/stats", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/stats", dependencies=[Depends(admin_analytics_read)])
     async def admin_stats(days: int = 30) -> dict:
         """Every metric of stats.py with its rows for the last `days` UTC days (1–365), its
         columns and how it is computed."""
         return await asyncio.to_thread(stats.all, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/stats/{metric_id}.csv", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/stats/{metric_id}.csv", dependencies=[Depends(admin_analytics_read)])
     async def admin_stat_csv(metric_id: str, days: int = 30) -> Response:
         m = stats.metric(metric_id)
         if m is None:
@@ -2797,7 +3159,7 @@ def create_app(
         text = await asyncio.to_thread(stats.csv, m, max(1, min(days, 365)))
         return Response(text, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{m.id}.csv"'})
 
-    @app.get("/v1/admin/stats/{metric_id}", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/stats/{metric_id}", dependencies=[Depends(admin_analytics_read)])
     async def admin_stat(metric_id: str, days: int = 30) -> dict:
         m = stats.metric(metric_id)
         if m is None:
@@ -2806,7 +3168,7 @@ def create_app(
 
     # -- 0.28: the live view and the analytics pages (analytics.py) --------------------------------
 
-    @app.get("/v1/admin/live", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/live", dependencies=[Depends(admin_analytics_read)])
     async def admin_live() -> dict:
         """The model endpoint right now: the provider gate (active, waiting, limit), the
         requests under way with their phase and age, the hub, per-minute throughput and
@@ -2814,65 +3176,104 @@ def create_app(
         calls. Memory only; the page polls it every few seconds."""
         return {**analytics.live(), "model_gates": model_gate_snapshot()}
 
-    @app.get("/v1/admin/analytics/usage", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/analytics/usage", dependencies=[Depends(admin_analytics_read)])
     async def admin_analytics_usage(days: int = 30) -> dict:
         """Per local day and model: requests, tokens, money, accounts (the matrix)."""
         return await asyncio.to_thread(analytics.usage, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/analytics/day", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/analytics/day", dependencies=[Depends(admin_analytics_read)])
     async def admin_analytics_day(day: int = 0) -> dict:
         """One local day in full (`day` is any UNIX time in it; now by default): by hour and
         model, by platform, how the calls went and how long they took, the errors' reasons,
         the accounts that cost most."""
         return await asyncio.to_thread(analytics.day, int(day) if day else int(time.time()))
 
-    @app.get("/v1/admin/analytics/platforms", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/analytics/platforms", dependencies=[Depends(admin_analytics_read)])
     async def admin_analytics_platforms(days: int = 30) -> dict:
         return await asyncio.to_thread(analytics.platforms, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/analytics/cohorts", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/analytics/cohorts", dependencies=[Depends(admin_analytics_read)])
     async def admin_analytics_cohorts(days: int = 14) -> dict:
         return await asyncio.to_thread(analytics.cohorts, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/analytics/hands", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/analytics/hands", dependencies=[Depends(admin_analytics_read)])
     async def admin_analytics_hands(days: int = 30) -> dict:
         return await asyncio.to_thread(analytics.hands, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/analytics/quality", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/analytics/quality", dependencies=[Depends(admin_analytics_read)])
     async def admin_analytics_quality(days: int = 30) -> dict:
         return await asyncio.to_thread(analytics.quality, max(1, min(days, 365)))
 
-    @app.get("/v1/admin/analytics/abuse", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/analytics/abuse", dependencies=[Depends(admin_analytics_read)])
     async def admin_analytics_abuse(days: int = 30) -> dict:
         return with_places(await asyncio.to_thread(analytics.abuse, max(1, min(days, 365))))
 
-    @app.get("/v1/admin/announcements", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/abuse/auto", dependencies=[Depends(admin_analytics_read)])
+    async def admin_abuse_auto() -> dict:
+        """Automated black-market detection configuration, dynamic domain blocklist, and recent actions."""
+        return await asyncio.to_thread(cloud.reads.admin_auto_abuse_view)
+
+    @app.post("/v1/admin/abuse/sweep", dependencies=[Depends(admin_users_write)])
+    async def admin_abuse_sweep(request: Request) -> dict:
+        """{dry_run?: bool, since_days?: int}: scan recent enabled accounts for bulk-registration
+        farms, subdomain-rotation rings, invite farms, and headless bot accounts, and disable them."""
+        body = await _json(request)
+        dry_run = bool(body.get("dry_run", False))
+        try:
+            since_days = max(1, min(int(body.get("since_days", 14)), 90))
+        except (TypeError, ValueError) as e:
+            raise CloudError(400, "bad_request", "since_days is a whole number") from e
+        return await asyncio.to_thread(
+            cloud.abuse.sweep,
+            since_days=since_days,
+            dry_run=dry_run,
+            actor=_actor(request),
+        )
+
+    @app.post("/v1/admin/abuse/domains", dependencies=[Depends(admin_sys_write)])
+    async def admin_abuse_domains(request: Request) -> dict:
+        """{add?: [...], remove?: [...]}: manage the dynamic runtime disposable-domain blocklist."""
+        body = await _json(request)
+        actor = _actor(request)
+        add = body.get("add") or []
+        remove = body.get("remove") or []
+        if not isinstance(add, list) or not isinstance(remove, list):
+            raise CloudError(400, "bad_request", "add and remove must be lists of domain names")
+        added = await asyncio.to_thread(cloud.abuse.add_blocked_domains, add, actor=actor, reason="manual")
+        removed = await asyncio.to_thread(cloud.abuse.remove_blocked_domains, remove, actor=actor)
+        return {
+            "added": added,
+            "removed": removed,
+            "dynamic_blocked_domains": sorted(cloud.abuse.dynamic_blocked_domains()),
+        }
+
+    @app.get("/v1/admin/announcements", dependencies=[Depends(admin_ann_read)])
     async def admin_announcements() -> dict:
         return await asyncio.to_thread(announcements.list, admin=True)
 
-    @app.put("/v1/admin/announcements/{identifier}", dependencies=[Depends(admin_dep)])
+    @app.put("/v1/admin/announcements/{identifier}", dependencies=[Depends(admin_ann_write)])
     async def admin_announcement_put(identifier: str, request: Request) -> dict:
         return await asyncio.to_thread(announcements.put, identifier, await _json(request), _actor(request))
 
-    @app.get("/v1/admin/nudges", dependencies=[Depends(admin_dep)])
+    @app.get("/v1/admin/nudges", dependencies=[Depends(admin_ann_read)])
     async def admin_nudges_get() -> dict:
         """The nudges policy (0.18): what is served, the defaults beside it, whether the page
         set it and when."""
         return cloud.admin_nudges()
 
-    @app.put("/v1/admin/nudges", dependencies=[Depends(admin_dep)])
+    @app.put("/v1/admin/nudges", dependencies=[Depends(admin_ann_write)])
     async def admin_nudges_put(request: Request) -> dict:
         """The whole policy (the shape of GET /v1/nudges; unknown keys dropped, values checked,
         400 with a plain message otherwise); `version` is bumped by the server. `{"reset":
         true}` goes back to the defaults. In force at once, kept across restarts."""
         return cloud.admin_put_nudges(await _json(request))
 
-    @app.post("/v1/admin/allowance/apply", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/allowance/apply", dependencies=[Depends(admin_sys_write)])
     async def admin_allowance_apply(request: Request) -> dict:
         """Bring every account given a smaller allowance up to the current one (0.15)."""
         return cloud.admin_apply_allowance(actor=_actor(request))
 
-    @app.post("/v1/admin/disable", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/disable", dependencies=[Depends(admin_users_write)])
     async def admin_disable(request: Request) -> Response:
         body = await _json(request)
         account_id = cloud.admin_resolve(str(body.get("account_id", "")), str(body.get("identifier", "")))
@@ -2883,14 +3284,14 @@ def create_app(
             await hub.drop_account(account_id)
         return Response(status_code=204)
 
-    @app.post("/v1/admin/unlimited", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/unlimited", dependencies=[Depends(admin_users_write)])
     async def admin_unlimited(request: Request) -> Response:
         body = await _json(request)
         account_id = cloud.admin_resolve(str(body.get("account_id", "")), str(body.get("identifier", "")))
         cloud.admin_unlimited(account_id, bool(body.get("unlimited", True)), actor=_actor(request))
         return Response(status_code=204)
 
-    @app.post("/v1/admin/delete", dependencies=[Depends(admin_dep)])
+    @app.post("/v1/admin/delete", dependencies=[Depends(admin_users_write)])
     async def admin_delete(request: Request) -> Response:
         body = await _json(request)
         account_id = cloud.admin_resolve(str(body.get("account_id", "")), str(body.get("identifier", "")))
@@ -2967,9 +3368,14 @@ def create_app(
         # 400s about the request itself, which are the caller's to see.
         status = 400 if r.status_code == 400 else 502
         log.warning("upstream HTTP %s: %s", r.status_code, r.text[:300])
-        body = relay_error_body(r.status_code, r.content)
+        retry_after = _parse_retry_after(r.headers.get("retry-after"))
+        body = relay_error_body(r.status_code, r.content, retry_after=retry_after)
         if request is not None:
             request.state.error_code = str(body["error"]["code"])
-        return JSONResponse(status_code=status, content=body)
+        hdrs = {}
+        ra = body["error"].get("retry_after")
+        if isinstance(ra, int) and ra > 0 and (r.status_code == 429 or r.status_code >= 500):
+            hdrs["Retry-After"] = str(ra)
+        return JSONResponse(status_code=status, content=body, headers=hdrs)
 
     return app

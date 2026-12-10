@@ -365,8 +365,8 @@ export interface ActivityRecord {
   turns: number
 }
 
-/** The agent's own documents: who it is, how it carries itself, and what it remembers. */
-export type DocName = 'identity' | 'soul' | 'memory'
+/** The agent's own documents: who it is, how it carries itself, who the user is, and what it remembers. */
+export type DocName = 'identity' | 'soul' | 'user' | 'memory'
 
 /** The feed's daily routine (C5): on by default, 08:00, ensured when the Feed is first opened. */
 export interface FeedRoutine {
@@ -414,8 +414,8 @@ interface Store {
   goals: Goal[]
   library: LibraryItem[]
   memory: MemoryItem[]
-  /** IDENTITY.md and SOUL.md as the person last wrote them (empty = the template). */
-  docs: { identity: string; soul: string; identityAt: number; soulAt: number }
+  /** IDENTITY.md, SOUL.md and USER.md as last written (empty = the template). */
+  docs: { identity: string; soul: string; user: string; identityAt: number; soulAt: number; userAt: number }
   activity: ActivityRecord[]
   /** When the first-run introduction was posted, so it happens once. */
   introducedAt: number
@@ -489,7 +489,7 @@ const EMPTY: Store = {
   goals: [],
   library: [],
   memory: [],
-  docs: { identity: '', soul: '', identityAt: 0, soulAt: 0 },
+  docs: { identity: '', soul: '', user: '', identityAt: 0, soulAt: 0, userAt: 0 },
   activity: [],
   introducedAt: 0,
   batches: [],
@@ -560,6 +560,19 @@ export default class NanomuseRooms extends Service {
 
   private store: Store = structuredClone(EMPTY)
   private readonly streams = new Set<ServerResponse>()
+  private readonly docListeners = new Set<(doc: DocName, text: string) => void>()
+
+  /** Subscribe to local edits of IDENTITY.md, SOUL.md, USER.md or MEMORY.md (used by Cloud docs sync). */
+  onDocChange(fn: (doc: DocName, text: string) => void): () => void {
+    this.docListeners.add(fn)
+    return () => { this.docListeners.delete(fn) }
+  }
+
+  private emitDocChange(doc: DocName, text: string): void {
+    for (const fn of this.docListeners) {
+      try { fn(doc, text) } catch { /* listener errors never block local saves */ }
+    }
+  }
   private readonly runs = new Map<SessionId, Run>()
   /** Goal sessions → goal, and the last words the agent said in each (the next activity entry). */
   private readonly goalBySession = new Map<string, string>()
@@ -658,6 +671,8 @@ export default class NanomuseRooms extends Service {
     }, 'nanomuse rooms: stop')
     // the schedule service may come up after us: read the automations once it is there, and again on demand
     this.ctx.inject(['schedule' as never], () => void this.refreshAutomations().catch(() => undefined))
+    this.ctx.effect(() => this.onDocChange((doc) => this.ctx.nanomuseCloud.docsSync.schedulePush(doc)), 'nanomuse rooms: docs sync push')
+    void this.ctx.nanomuseCloud.docsSync.syncAll().catch((error: unknown) => this.warn('docs sync', error))
   }
 
   // ---- the view --------------------------------------------------------------------
@@ -950,31 +965,76 @@ export default class NanomuseRooms extends Service {
     return activity
   }
 
-  // ---- the agent's documents: IDENTITY.md, SOUL.md, MEMORY.md -------------------------------
+  // ---- the agent's documents: IDENTITY.md, SOUL.md, USER.md, MEMORY.md ----------------------
 
-  /** The three documents as the editor shows them; the templates are ours, in the person's language. */
+  /** The four documents as the editor shows them; the templates are ours, in the person's language. */
   docs(): Record<DocName, { text: string; updatedAt: number; template: boolean }> {
     const profile = this.ctx.nanomuseCloud.profile.current()
     const zh = this.lang.startsWith('zh')
     const identity = this.store.docs.identity || identityTemplate(profile.name, profile.description, zh)
     const soul = this.store.docs.soul || soulTemplate(profile.name, zh)
+    const user = this.store.docs.user || userTemplate(zh)
     const memoryAt = this.store.memory.reduce((max, m) => Math.max(max, m.at), 0)
     return {
       identity: { text: identity, updatedAt: this.store.docs.identityAt, template: !this.store.docs.identity },
       soul: { text: soul, updatedAt: this.store.docs.soulAt, template: !this.store.docs.soul },
+      user: { text: user, updatedAt: this.store.docs.userAt, template: !this.store.docs.user },
       memory: { text: memoryDoc(this.store.memory, zh), updatedAt: memoryAt, template: this.store.memory.length === 0 },
     }
   }
 
-  /** What the prompt carries of IDENTITY.md and SOUL.md once the person has written them (the templates say nothing new). */
+  /** Raw stored doc text without falling back to starter templates (used by multi-device sync). */
+  rawDoc(doc: DocName): { text: string; updatedAt: number; untouched: boolean } {
+    if (doc === 'memory') {
+      const zh = this.lang.startsWith('zh')
+      const updatedAt = this.store.memory.reduce((max, m) => Math.max(max, m.at), 0)
+      return { text: this.store.memory.length ? memoryDoc(this.store.memory, zh) : '', updatedAt, untouched: this.store.memory.length === 0 }
+    }
+    if (doc === 'identity') return { text: this.store.docs.identity, updatedAt: this.store.docs.identityAt, untouched: !this.store.docs.identity.trim() }
+    if (doc === 'user') return { text: this.store.docs.user, updatedAt: this.store.docs.userAt, untouched: !this.store.docs.user.trim() }
+    return { text: this.store.docs.soul, updatedAt: this.store.docs.soulAt, untouched: !this.store.docs.soul.trim() }
+  }
+
+  /** What the prompt carries of IDENTITY.md and SOUL.md once written (starter templates cost zero tokens). */
   get persona(): string {
     const parts: string[] = []
     if (this.store.docs.identity.trim()) parts.push(stripDoc(this.store.docs.identity).slice(0, 1500))
-    if (this.store.docs.soul.trim()) parts.push(stripDoc(this.store.docs.soul).slice(0, 2500))
+    if (this.store.docs.soul.trim()) parts.push(stripDoc(this.store.docs.soul).slice(0, 16000))
     return parts.join('\n\n')
   }
 
-  async writeDoc(doc: DocName, text: string): Promise<void> {
+  /** What the prompt carries of USER.md once written (durable user profile & preferences). */
+  get userDoc(): string {
+    return this.store.docs.user.trim() ? stripDoc(this.store.docs.user).slice(0, 4000) : ''
+  }
+
+  async writeDoc(doc: DocName, text: string, options?: { notifySync?: boolean }): Promise<void> {
+    const notifySync = options?.notifySync !== false
+    const body = text.replace(/\r\n/g, '\n').slice(0, DOC_MAX)
+    if (doc === 'memory') {
+      await this.applyMemoryDoc(body)
+      if (notifySync && typeof this.emitDocChange === 'function' && typeof this.rawDoc === 'function') {
+        this.emitDocChange('memory', this.rawDoc('memory').text)
+      }
+      return
+    }
+    const now = Date.now()
+    if (doc === 'identity') {
+      this.store.docs.identity = body
+      this.store.docs.identityAt = now
+    } else if (doc === 'user') {
+      this.store.docs.user = body
+      this.store.docs.userAt = now
+    } else {
+      this.store.docs.soul = body
+      this.store.docs.soulAt = now
+    }
+    await this.save()
+    if (notifySync && typeof this.emitDocChange === 'function') this.emitDocChange(doc, body)
+  }
+
+  /** Apply a synced document pulled from nanoMuse Cloud without re-emitting a sync push. */
+  async applyRemoteDoc(doc: DocName, text: string, updatedAt = Date.now()): Promise<void> {
     const body = text.replace(/\r\n/g, '\n').slice(0, DOC_MAX)
     if (doc === 'memory') {
       await this.applyMemoryDoc(body)
@@ -982,10 +1042,13 @@ export default class NanomuseRooms extends Service {
     }
     if (doc === 'identity') {
       this.store.docs.identity = body
-      this.store.docs.identityAt = Date.now()
+      this.store.docs.identityAt = updatedAt
+    } else if (doc === 'user') {
+      this.store.docs.user = body
+      this.store.docs.userAt = updatedAt
     } else {
       this.store.docs.soul = body
-      this.store.docs.soulAt = Date.now()
+      this.store.docs.soulAt = updatedAt
     }
     await this.save()
   }
@@ -1216,13 +1279,37 @@ export default class NanomuseRooms extends Service {
     this.store.memory.push(item)
     if (this.store.memory.length > MEMORY_MAX) this.store.memory.splice(0, this.store.memory.length - MEMORY_MAX)
     await this.save()
+    if (typeof this.emitDocChange === 'function' && typeof this.rawDoc === 'function') {
+      this.emitDocChange('memory', this.rawDoc('memory').text)
+    }
     return item
   }
 
   async forget(id: string): Promise<void> {
     const before = this.store.memory.length
     this.store.memory = this.store.memory.filter((m) => m.id !== id)
-    if (this.store.memory.length !== before) await this.save()
+    if (this.store.memory.length !== before) {
+      await this.save()
+      if (typeof this.emitDocChange === 'function' && typeof this.rawDoc === 'function') {
+        this.emitDocChange('memory', this.rawDoc('memory').text)
+      }
+    }
+  }
+
+  /** Remove every memory whose text contains `query` (case-insensitive). Returns how many were removed. */
+  async forgetMatching(query: string): Promise<number> {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return 0
+    const before = this.store.memory.length
+    this.store.memory = this.store.memory.filter((m) => !m.text.toLowerCase().includes(needle))
+    const removed = before - this.store.memory.length
+    if (removed > 0) {
+      await this.save()
+      if (typeof this.emitDocChange === 'function' && typeof this.rawDoc === 'function') {
+        this.emitDocChange('memory', this.rawDoc('memory').text)
+      }
+    }
+    return removed
   }
 
   /** Validate a whole import before changing memory; an import never evicts existing lines. */
@@ -2826,7 +2913,7 @@ You planned this for today. Would you like help preparing the next step?`
           return send(res, 200, await this.updateGoal(String(body.id ?? ''), body as Parameters<NanomuseRooms['updateGoal']>[1]))
         case '/docs/write': {
           const doc = String(body.doc ?? '')
-          if (doc !== 'identity' && doc !== 'soul' && doc !== 'memory') return send(res, 400, { error: { code: 'bad_request', message: 'doc is identity, soul or memory' } })
+          if (doc !== 'identity' && doc !== 'soul' && doc !== 'user' && doc !== 'memory') return send(res, 400, { error: { code: 'bad_request', message: 'doc is identity, soul, user or memory' } })
           await this.writeDoc(doc, String(body.text ?? ''))
           return send(res, 200, this.docs()[doc])
         }
@@ -3231,6 +3318,43 @@ export function soulTemplate(name: string, zh: boolean): string {
         '',
         '- Decide for you, or send anything out in your name.',
         '- Tell anyone else what I know about you.',
+        '',
+      ].join('\n')
+}
+
+/** USER.md before the person or agent fills it in: compact user profile and standing preferences. */
+export function userTemplate(zh: boolean): string {
+  return zh
+    ? [
+        '# USER.md',
+        '',
+        '<!-- 关于你的长期背景与偏好（你和智能体共同维护）。不要在这里写密码或密钥。 -->',
+        '',
+        '## 基本信息',
+        '',
+        '- 称呼：',
+        '- 时区 / 常用语言：',
+        '- 正在做的事：',
+        '',
+        '## 协作与表达偏好',
+        '',
+        '- 偏好的回答风格、详略程度或输出格式：',
+        '',
+      ].join('\n')
+    : [
+        '# USER.md',
+        '',
+        '<!-- Durable background and preferences about you (maintained by you and the agent). Never write passwords or secrets here. -->',
+        '',
+        '## Basics',
+        '',
+        '- Call me:',
+        '- Timezone / languages:',
+        '- Current focus:',
+        '',
+        '## Working preferences',
+        '',
+        '- Preferred tone, detail level, or output habits:',
         '',
       ].join('\n')
 }

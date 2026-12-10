@@ -104,6 +104,8 @@ object Hub {
             onDevices = { list -> _devices.value = list },
             onState = { on, detail -> _connected.value = on; _detail.value = detail },
             onProfile = { frame -> io.github.nanomuse.cloud.ProfileSync.onFrame(app, frame) },
+            onDocs = { frame -> io.github.nanomuse.sync.DocsSync.onFrame(app, frame) },
+            onProviders = { frame -> io.github.nanomuse.sync.ProviderSync.onFrame(app, frame) },
             onSync = { frame -> io.github.nanomuse.sync.ConversationSync.onFrame(app, frame) },
             onWorking = { frame -> io.github.nanomuse.sync.ConversationSync.onWorkingFrame(app, frame) },
             onPush = { frame -> ComputerCards.onPush(app, frame) },

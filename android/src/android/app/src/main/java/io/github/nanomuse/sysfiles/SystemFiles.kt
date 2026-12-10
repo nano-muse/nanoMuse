@@ -46,6 +46,17 @@ enum class SystemFiles(
                 file(context).parentFile?.mkdirs()
                 file(context).writeText(text)
                 com.openminis.app.agent.SoulStore.refreshCache(context)
+                io.github.nanomuse.sync.DocsSync.changed("soul")
+            }
+            USER -> {
+                file(context).parentFile?.mkdirs()
+                file(context).writeText(text)
+                io.github.nanomuse.sync.DocsSync.changed("user")
+            }
+            MEMORY -> {
+                file(context).parentFile?.mkdirs()
+                file(context).writeText(text)
+                io.github.nanomuse.sync.DocsSync.changed("memory")
             }
             else -> {
                 file(context).parentFile?.mkdirs()
@@ -132,14 +143,15 @@ enum class SystemFiles(
     }
 }
 
-/** USER.md in the system prompt — one paragraph, only when the file has content. */
+/** USER.md in the system prompt — always includes concise maintenance routing so empty USER.md still evolves. */
 object UserFile {
-    fun promptFragment(context: Context): String? {
+    fun promptFragment(context: Context): String {
         val text = SystemFiles.USER.read(context).trim()
-        if (text.isEmpty()) return null
-        return "## About the user (USER.md — maintained by you and the user)\n" +
-            "Read at the start of every conversation. Fill it in over time from what the user tells you (name, how to address them, timezone, what they are working on, preferences); edit it with your shell at /var/minis/memory/USER.md when you learn something durable, and tell the user in one line when you do. Never write secrets into it.\n" +
-            text.take(4000)
+        val header = "## About the user (USER.md — maintained by you and the user)\n" +
+            "Store durable user profile facts here (preferred name/address, timezone, role, communication style, standing preferences). " +
+            "Update via `memory_write` with `target=\"user\"` (or edit `/var/minis/memory/USER.md`) when the user shares durable profile facts or corrects how they want you to work — one fact in one place (do not duplicate in GLOBAL.md), never infer personality traits from one-off tasks, and never store secrets. Mention updates in one short line."
+        if (text.isEmpty()) return "$header\n(Currently empty — populate once the user shares durable personal preferences or profile details.)"
+        return "$header\n${text.take(4000)}"
     }
 }
 
@@ -171,6 +183,7 @@ object MemoryImport {
         return runCatching {
             file.parentFile?.mkdirs()
             file.writeText(updated)
+            io.github.nanomuse.sync.DocsSync.changed("memory")
         }.isSuccess
     }
 }

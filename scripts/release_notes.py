@@ -89,8 +89,17 @@ def merged_numbers(previous: str, target: str) -> list[int]:
     return [number for number, _ in sorted(found.items(), key=lambda kv: (kv[1], kv[0]))]
 
 
-def pull_request(number: int) -> PullRequest:
-    raw = run("gh", "pr", "view", str(number), "--repo", REPO, "--json", "number,title,author,url")
+def pull_request(number: int) -> PullRequest | None:
+    try:
+        raw = run(
+            "gh", "pr", "view", str(number), "--repo", REPO, "--json", "number,title,author,url"
+        )
+    except subprocess.CalledProcessError as exc:
+        err = (exc.stderr or "").strip()
+        if "Could not resolve to a PullRequest" in err:
+            print(f"skipping unavailable PR #{number}: {err}", file=sys.stderr)
+            return None
+        raise
     data = json.loads(raw)
     # gh reports a GitHub App as "app/dependabot"; GitHub itself writes "@dependabot".
     author = str((data.get("author") or {}).get("login") or "ghost")
@@ -198,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         target = tag if exists.returncode == 0 else "HEAD"
     previous = args.previous or previous_tag(target)
-    prs = [pull_request(n) for n in merged_numbers(previous, target)]
+    prs = [pr for n in merged_numbers(previous, target) if (pr := pull_request(n)) is not None]
     body = assemble(notes_path.read_text(encoding="utf-8"), generated(previous, target, prs))
     if args.output:
         args.output.write_text(body, encoding="utf-8")

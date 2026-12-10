@@ -9,6 +9,8 @@ struct NanoMuseCloudView: View {
     @State private var identifier = ""
     @State private var code = ""
     @State private var codeSent = false
+    @State private var resendSeconds = 0
+    @State private var resendTask: Task<Void, Never>?
     /// The other way in: the account's password instead of a code.
     @State private var usePassword = false
     @State private var password = ""
@@ -60,6 +62,10 @@ struct NanoMuseCloudView: View {
         .task {
             account = NanoMuseCloud.account
             if signedIn { await refresh(quiet: true) } else { config = await NanoMuseCloud.config() }
+        }
+        .onDisappear {
+            resendTask?.cancel()
+            resendTask = nil
         }
     }
 
@@ -307,13 +313,22 @@ struct NanoMuseCloudView: View {
                         if busy { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(busy || NanoMuseCloud.sanitizeCode(code).isEmpty)
+                Button {
+                    Task { await sendCode() }
+                } label: {
+                    Text(resendSeconds > 0
+                         ? String(format: AppLocalized("Send again in %ds"), resendSeconds)
+                         : AppLocalized("Send again"))
+                }
+                .disabled(busy || resendSeconds > 0)
                 Button(AppLocalized("Use a password instead")) {
                     usePassword = true
                     message = nil
                 }
                 .disabled(busy)
                 Button(AppLocalized("Use another number or address")) {
+                    stopResendCooldown()
                     codeSent = false
                     code = ""
                     message = nil
@@ -371,6 +386,24 @@ struct NanoMuseCloudView: View {
         pickingRelay = true
     }
 
+    private func startResendCooldown() {
+        resendTask?.cancel()
+        resendSeconds = 60
+        resendTask = Task { @MainActor in
+            while resendSeconds > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                resendSeconds -= 1
+            }
+        }
+    }
+
+    private func stopResendCooldown() {
+        resendTask?.cancel()
+        resendTask = nil
+        resendSeconds = 0
+    }
+
     private func sendCode() async {
         // A number outside mainland China gets no text message; say so before asking the relay
         // (whose `phone_region` answer is the same sentence).
@@ -385,6 +418,7 @@ struct NanoMuseCloudView: View {
         do {
             try await NanoMuseCloud.requestCode(identifier: identifier)
             codeSent = true
+            startResendCooldown()
             message = AppLocalized("Code sent. Enter it below.")
         } catch {
             failed = true
@@ -398,6 +432,7 @@ struct NanoMuseCloudView: View {
         defer { busy = false }
         do {
             account = try await NanoMuseCloud.verify(identifier: identifier, code: code, invite: invite)
+            stopResendCooldown()
             message = nil
             code = ""
             invite = ""

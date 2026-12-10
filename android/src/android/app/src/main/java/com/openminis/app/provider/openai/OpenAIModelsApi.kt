@@ -58,9 +58,23 @@ object OpenAIModelsApi {
         LLMModel(id, name, "OpenAI", inputModalities = listOf("text", "image"), outputModalities = listOf("image"))
     }
 
+    // nanoMuse: Codex OAuth chat models always answer in text; keep "text" if external catalog enrichment drops it.
+    internal fun ensureCodexChatTextOutput(models: List<LLMModel>): List<LLMModel> {
+        val imageIds = codexImageModels.map { it.id.lowercase() }.toSet()
+        return models.map { model ->
+            if (model.id.lowercase() in imageIds || model.id.startsWith("gpt-image-", ignoreCase = true)) {
+                model
+            } else {
+                val out = model.outputModalities.normalizeModalities()
+                if (out == null || "text" in out) model
+                else model.copy(outputModalities = listOf("text") + out)
+            }
+        }
+    }
+
     fun fetchModelsOAuth(): List<LLMModel> = builtInCodexOAuthModels.let {
         AppLogger.info(TAG, "Codex OAuth model list (${it.size} models): ${it.joinToString { m -> m.id }}")
-        ModelsDevApi.enrichModels(it)
+        ensureCodexChatTextOutput(ModelsDevApi.enrichModels(it))
     } + codexImageModels
 
     // nanoMuse: use the same Codex client version for model discovery and responses.
@@ -88,7 +102,7 @@ object OpenAIModelsApi {
         } ?: return@withContext null
         // nanoMuse: a live catalogue is authoritative for this account/client.
         // Do not append built-in entries that may be rejected with HTTP 400.
-        ModelsDevApi.enrichModels(live.filterNot { row -> codexImageModels.any { it.id == row.id } }) + codexImageModels
+        ensureCodexChatTextOutput(ModelsDevApi.enrichModels(live.filterNot { row -> codexImageModels.any { it.id == row.id } })) + codexImageModels
     }
 
     // nanoMuse: parse `{"models":[{"slug":"gpt-6.1-sol","display_name":"...","visibility":"list"}, ...]}`

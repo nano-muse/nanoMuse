@@ -1230,7 +1230,7 @@
     <string name="nm_backup_run_started">Yedekleme kabuktan başlatıldı.</string>
 
     <!-- The line under the typing dots while the model has not said anything yet -->
-    <string name="nm_wait_busy">Model meşgul, şimdiye kadar %1$d sn</string>
+    <string name="nm_wait_busy">Model yanıtı bekleniyor, şimdiye kadar %1$d sn</string>
     <string name="nm_wait_queued">Önünüzde %1$d istek var, şimdiye kadar %2$d sn</string>
     <string name="nm_wait_next">Sıradaki sizsiniz, şimdiye kadar %1$d sn</string>
     <string name="nm_fb_up">İyi yanıt</string>
@@ -1480,8 +1480,56 @@
     <string name="nm_safety_unattended">Gözetimsiz</string>
     <string name="nm_safety_cautious_detail">Hassas işlemleri ve yazılım kurulumlarını onayla.</string>
     <string name="nm_safety_balanced_detail">Olağan kuralları ve kayıtlı izinleri kullan.</string>
-    <string name="nm_safety_unattended_detail">Yerel işlemleri ilk seferde de onay istemeden gerçekleştirir. Sistem izinleri ve korumalı işlemler için ayrı onay gerekir.</string>
+    <string name="nm_safety_unattended_detail">Yerel rutin işlemleri ilk seferde de onay istemeden gerçekleştirir. Tarayıcıda oturum açma veya eksik bilgi gibi zorunlu adımlar size sorulmaya devam eder. Sistem izinleri ve korumalı işlemler için ayrı onay gerekir.</string>
     <string name="nm_safety_unattended_upgrade">Önceki ayarınız hâlâ geçerli. Yeni yerel işlemleri onay istemeden çalıştırmak için «Gözetimsiz» seçeneğini seçin.</string>
     <string name="nm_risk_decline_reason">Reddetme nedeni (isteğe bağlı)</string>
     <string name="nm_risk_previous_decline">Önceki neden: %1$s</string>
+    <string name="nm_hands_capsule_expand">Genişlet</string>
+    <string name="nm_hands_capsule_collapse">Gizle</string>
+    <string name="nm_hands_overlay_section">Arka plan penceresi</string>
+    <string name="nm_hands_overlay_footer">Arka plan ekran çalışmasının diğer uygulamaların üzerinde nasıl görüneceğini seçin. İlerlemeyi her zaman sohbetten izleyebilir veya durdurabilirsiniz.</string>
+    <string name="nm_hands_overlay_compact_title">Kompakt kapsül</string>
+    <string name="nm_hands_overlay_compact_sub">Genişlet ve Durdur düğmeleriyle küçük bir kapsül olarak başlar</string>
+    <string name="nm_hands_overlay_preview_title">Canlı önizleme</string>
+    <string name="nm_hands_overlay_preview_sub">Salt okunur arka plan ekran penceresiyle açık başlar</string>
+    <string name="nm_hands_overlay_chat_only_title">Yalnızca sohbet</string>
+    <string name="nm_hands_overlay_chat_only_sub">Çalışırken yüzen pencere yok; yalnızca onay veya devralma gerektiğinde açılır</string>
+    <string name="nm_tts_final_only_title">Yalnızca son yanıtı oku</string>
+    <string name="nm_tts_final_only_sub">Yanıtları oku açıkken araç duyurularını ve ara notları atla</string>
+    <string name="nm_table_fullscreen_title">Tablo</string>
+    <string name="nm_table_fullscreen_open">Tabloyu tam ekran görüntüle</string>
+    <string name="nm_table_landscape">Yatay moda geç</string>
+    <string name="nm_table_portrait">Dikey moda geç</string>
+    <string name="nm_table_close">Kapat</string>
+    <string name="nm_table_copy">Kopyala</string>
+    <string name="nm_composer_expand">Düzenleyiciyi genişlet</string>
+    <string name="nm_composer_collapse">Düzenleyiciyi daralt</string>
+    <string name="nm_composer_send">Gönder</string>
+    <string name="nm_composer_enqueue">Sıraya ekle</string>
+    <string name="nm_voice_input_button_title">Yerleşik sesli giriş düğmesi</string>
+    <string name="nm_voice_input_button_sub">Varsayılan olarak kapalıdır; sesle yazmak için klavye diktesini kullanın veya yerleşik ses panelini açmak için etkinleştirin</string>
+    <string name="nm_psync_title">API sağlayıcılarını cihazlarım arasında eşitle</string>
+    <string name="nm_psync_caption">API uç noktalarınız, modelleriniz ve anahtarlarınız oturum açmış tüm cihazların paylaşabilmesi için nanoMuse Cloud üzerinde AES-256-GCM ile şifrelenerek saklanır. Yerel loopback adresleri ve OAuth oturumları bu cihazda kalır.</string>
+    <string name="nm_psync_sign_in">Eşitlemek için oturum açın.</string>
+    <string name="nm_psync_kept">Şu ana kadar %1$d eşitlendi.</string>
+    <string name="nm_psync_on_toast">Açık. API sağlayıcılarınız eşitleniyor.</string>
+    <string name="nm_psync_off_toast">Kapalı. Eşitlenen API sağlayıcıları nanoMuse Cloud üzerinden silindi.</string>
+    <string name="nm_psync_off_confirm">Kapatıldığında eşitlenen tüm API sağlayıcıları nanoMuse Cloud üzerinden hemen silinir. Her cihazdaki yerel ayarlar korunur.</string>
+    <string name="nm_psync_turn_off">Kapat</string>
+    <string name="nm_psync_delete">Eşitlenen API sağlayıcılarını sil</string>
+    <string name="nm_psync_delete_sub">Şifrelenmiş kopyaları nanoMuse Cloud üzerinden kaldırır. Her cihaz mevcut ayarlarını korur; eşitleme açık kalır.</string>
+    <string name="nm_psync_delete_confirm">Eşitlenen API sağlayıcıları ve şifrelenmiş anahtarlar nanoMuse Cloud üzerinden kaldırılacak. Cihazlarınızdaki ayarlar olduğu gibi kalır.</string>
+    <string name="nm_psync_deleted">Eşitlenen API sağlayıcıları silindi.</string>
+
+    <string name="nm_data_deleted_simple">Kaydedilen kayıtlar silindi.</string>
+    <string name="nm_data_keep_on">Açık tut</string>
+    <string name="nm_data_off_action">Kapat</string>
+    <string name="nm_data_off_confirm">Bunu kapatmak hesabınızı sınırsız ücretsiz kotadan standart sınırlı ücretsiz kotaya geçirir. İstediğiniz zaman yeniden açabilirsiniz. Yine de kapatılsın mı?</string>
+    <string name="nm_data_off_title">“nanoMuse geliştirilmesine yardımcı ol” kapatılsın mı?</string>
+    <string name="nm_hands_overlay_scale_title">Kayan önizleme boyutu</string>
+    <string name="nm_sync_media_sub">Varsayılan olarak açıktır. Sohbetlerdeki fotoğrafları, ekran görüntülerini ve ses ya da video dosyalarını cihazlar arasında eşitler. Yalnızca metin ve dosya adlarını eşitlemek için kapatın.</string>
+    <string name="nm_sync_media_title">Görselleri ve medyayı eşitle</string>
+    <string name="nm_wait_relay_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d sn)…</string>
+    <string name="nm_wait_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d/%2$d)…</string>
+    <string name="nm_wait_retrying_countdown">Model meşgul, %3$d sn sonra yeniden deneniyor (%1$d/%2$d)…</string>
 </resources>

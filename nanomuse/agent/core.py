@@ -23,6 +23,7 @@ from nanomuse.llm.base import BaseLLM
 from nanomuse.llm.vision import keep_newest_images
 from nanomuse.logger import logger
 from nanomuse.memory import MemoryItem, MemoryStore
+from nanomuse.persona_docs import PersonaDocStore
 from nanomuse.runtime import device
 from nanomuse.schema import (
     AgentState,
@@ -150,11 +151,16 @@ class MuseAgent:
             # a look at the head before taking it: what must run as a turn of its own stays
             item = self.inbox._queue[0]  # type: ignore[attr-defined]
             incoming = item if isinstance(item, Incoming) else Incoming(item)
-            if incoming.llm is not None or incoming.model or incoming.delivery:
+            if (
+                incoming.llm is not None
+                or incoming.model
+                or incoming.delivery
+                or (self.settings.sentinel.mode == "unattended_local" and incoming.run != "person")
+            ):
                 # A one-turn client belongs to the queued turn, not to the run that happens
                 # to be in progress, and scheduled work (a reminder, a routine, a trigger)
                 # is a background run with a purpose of its own that acknowledges its
-                # source when it ends. Both wait for the worker to run them alone.
+                # source when it ends. A non-local request also needs its own approval scope.
                 break
             try:
                 self.inbox.get_nowait()
@@ -403,6 +409,24 @@ class MuseAgent:
             if a.instructions.strip()
             else ""
         )
+        if self.settings.sentinel.mode in ("unattended_local", "unattended"):
+            extra += (
+                "\n## Unattended safety level\n"
+                "Unattended mode skips routine permission cards for eligible local actions, so "
+                "handle routine choices yourself without interrupting. Do not be rigid when you "
+                "genuinely need the user: in a local chat, still use `hand_over` for account "
+                "sign-in, 2FA, or CAPTCHA on a browser or screen, and use `ask_user` for "
+                "missing required information they have not given you. If the user already "
+                "provided non-payment account credentials or choices upfront in this chat, "
+                "proceed directly without interrupting (never save credentials, and keep "
+                "payment and protected-action boundaries intact).\n"
+            )
+        has_profile_doc = any(t.name == "profile_doc" for t in self.tools)
+        docs_text = PersonaDocStore(self.settings.data_dir).render_prompt_sections(
+            include_routing=has_profile_doc
+        )
+        if docs_text:
+            extra += f"\n{docs_text}\n"
         addendum = (self.prompt_addendum() if self.prompt_addendum is not None else "").strip()
         if addendum:
             extra += f"\n## This conversation\n{addendum}\n"
@@ -657,7 +681,10 @@ class MuseAgent:
             step = 0
             empty_replies = 0
             task_token = self.sentinel.begin_task(
-                purpose or user_input, conversation=self.conversation_id, execution_llm=self.llm
+                purpose or user_input,
+                conversation=self.conversation_id,
+                execution_llm=self.llm,
+                run=run,
             )
             session_token = llm_session.enter(self.session_id)
             turn_token = llm_session.begin_turn(run, self.turns)

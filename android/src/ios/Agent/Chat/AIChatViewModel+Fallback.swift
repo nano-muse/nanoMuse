@@ -8,7 +8,7 @@ extension AIChatViewModel {
 
     // MARK: - Auto-Retry on Network Errors
 
-    static let retryDelays = [3, 5, 10, 15, 30]
+    static let retryDelays = [2, 4, 8, 12, 16]
 
     func streamWithAutoRetry(
         provider initialProvider: any AgentProvider,
@@ -24,11 +24,8 @@ extension AIChatViewModel {
             if attempt > 0 {
                 let delay = Self.retryDelays[attempt - 1]
                 self.autoRetryAttempt = attempt
-                // Show the network error on the message during countdown
-                if let lastError {
-                    let desc = (lastError as? LocalizedError)?.errorDescription ?? String(describing: lastError)
-                    chatMessage?.error = desc
-                }
+                // Keep UI calm via NanoMuseWaitLine rather than flashing a red error banner.
+                chatMessage?.error = nil
                 for remaining in stride(from: delay, through: 1, by: -1) {
                     self.autoRetryCountdown = remaining
                     try await Task.sleep(nanoseconds: 1_000_000_000)

@@ -472,7 +472,7 @@ extension AIChatViewModel {
                     // This is the FINAL flush before a tool block — must bypass
                     // streamingUIUpdatesSuspended to prevent "swallowed text" when
                     // the user is scrolling during streaming.
-                    if let textIdx, !assistantText.isEmpty {
+                    if let textIdx, NanoMuseSteps.hasVisibleText(assistantText) { // nanoMuse: skip whitespace-only text separators before a tool call
                         lastTextDeltaFlushedLength = assistantText.count
                         let prepared = prepareMarkdownForRender(assistantText)
                         let parsed = MarkdownContent(prepared)
@@ -480,7 +480,7 @@ extension AIChatViewModel {
                             guard msgIdx < messages.count, textIdx < messages[msgIdx].blocks.count else { return }
                             // Write content directly, bypassing suspend check
                             let block = messages[msgIdx].blocks[textIdx]
-                            let wasEmpty = block.content.isEmpty
+                            let wasBlank = !NanoMuseSteps.hasVisibleText(block.content) // nanoMuse:
                             block.content = assistantText
                             block.cachedMarkdown = parsed
                             cacheAttributedString(for: block)
@@ -492,7 +492,7 @@ extension AIChatViewModel {
                             // `transitionSuspended`: that one exists solely to
                             // keep publishes out of a hosting-subgraph teardown.
                             publishUnlessTransitioning()
-                            if wasEmpty {
+                            if wasBlank {
                                 blockContentFilledSignal.send((
                                     messageId: messages[msgIdx].id,
                                     blockId: block.id
@@ -539,7 +539,7 @@ extension AIChatViewModel {
                     // so toggling read-replies ON mid-reply takes effect this turn.
                     // `speakQueued` itself re-checks `canSpeakNow`, so when off this
                     // just advances the spoken offset cheaply.
-                    let liveSpeak = await MainActor.run { self.speakEnabled }
+                    let liveSpeak = await MainActor.run { self.speakEnabled && !NanoMuseVoicePrefs.finalReplyOnly } // nanoMuse: skip mid-stream TTS when reading final reply only
                     if liveSpeak {
                         // On the FIRST textDelta of this TURN, clear THIS session's
                         // previous reply from the TTS queue so the new content takes
@@ -759,7 +759,7 @@ extension AIChatViewModel {
 
                 // Force-flush any dynamically-buffered (extracted but un-sent) TTS
                 // text before the tool announcement, so it isn't lost / reordered.
-                if !result.pendingSpeakBuffer.isEmpty {
+                if !NanoMuseVoicePrefs.finalReplyOnly, !result.pendingSpeakBuffer.isEmpty { // nanoMuse:
                     let buf = result.pendingSpeakBuffer
                     result.pendingSpeakBuffer = ""
                     _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
@@ -854,12 +854,14 @@ extension AIChatViewModel {
                         logger.debug("[TOOL:RUNNING] \(name) id:\(id.prefix(8)) displayText=\"\(speakDesc)\" content=\"\(blk.content.prefix(120))\"")
                         #endif
                     }
-                    if !remainingTextForTool.isEmpty { self.speakQueued(remainingTextForTool) }
-                    // Read a spoken announcement for the tool — e.g. "正在执行脚本:…"
-                    // — instead of the terse on-screen preview, so listeners get a
-                    // natural cue about what's running. Queued (ordered) so it
-                    // follows any preceding text and precedes the next text.
-                    self.speakQueued(Self.makeToolSpeech(name: name, args: args, title: messages[msgIdx].blocks[blockIdx].toolSummary))
+                    if !NanoMuseVoicePrefs.finalReplyOnly { // nanoMuse: skip intermediate tool narration when reading final reply only
+                        if !remainingTextForTool.isEmpty { self.speakQueued(remainingTextForTool) }
+                        // Read a spoken announcement for the tool — e.g. "正在执行脚本:…"
+                        // — instead of the terse on-screen preview, so listeners get a
+                        // natural cue about what's running. Queued (ordered) so it
+                        // follows any preceding text and precedes the next text.
+                        self.speakQueued(Self.makeToolSpeech(name: name, args: args, title: messages[msgIdx].blocks[blockIdx].toolSummary))
+                    }
                     scrollToBottomSignal.send()
 
                     // Flush the fresh snapshot + its freshly-parsed markdown
@@ -1011,33 +1013,30 @@ extension AIChatViewModel {
         // number+period ("Total: 100.") leaves that final unit un-extracted.
         // Now that no more deltas are coming, extract with the complete text so
         // it isn't dropped, then merge into the pending buffer for the flush.
-        if result.spokenTextOffset < result.assistantText.count {
-            let (tail, newOffset) = extractNewSentences(from: result.assistantText, spokenOffset: result.spokenTextOffset)
-            result.spokenTextOffset = newOffset
-            let leftover = tail.joined(separator: "\n")
-            if !leftover.isEmpty {
-                if !result.pendingSpeakBuffer.isEmpty { result.pendingSpeakBuffer += "\n" }
-                result.pendingSpeakBuffer += leftover
-            }
-            // Even after re-extraction a lone trailing "100." can remain unemitted
-            // (still the last char, digit before it) — sweep the raw remainder so
-            // the tail is never silently lost.
+        if !NanoMuseVoicePrefs.finalReplyOnly { // nanoMuse: defer TTS to final no-tool turn exit
             if result.spokenTextOffset < result.assistantText.count {
-                let startIdx = result.assistantText.index(result.assistantText.startIndex, offsetBy: result.spokenTextOffset)
-                let rawTail = String(result.assistantText[startIdx...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                result.spokenTextOffset = result.assistantText.count
-                if !rawTail.isEmpty {
+                let (tail, newOffset) = extractNewSentences(from: result.assistantText, spokenOffset: result.spokenTextOffset)
+                result.spokenTextOffset = newOffset
+                let leftover = tail.joined(separator: "\n")
+                if !leftover.isEmpty {
                     if !result.pendingSpeakBuffer.isEmpty { result.pendingSpeakBuffer += "\n" }
-                    result.pendingSpeakBuffer += rawTail
+                    result.pendingSpeakBuffer += leftover
+                }
+                if result.spokenTextOffset < result.assistantText.count {
+                    let startIdx = result.assistantText.index(result.assistantText.startIndex, offsetBy: result.spokenTextOffset)
+                    let rawTail = String(result.assistantText[startIdx...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    result.spokenTextOffset = result.assistantText.count
+                    if !rawTail.isEmpty {
+                        if !result.pendingSpeakBuffer.isEmpty { result.pendingSpeakBuffer += "\n" }
+                        result.pendingSpeakBuffer += rawTail
+                    }
                 }
             }
-        }
-        // Force-flush any dynamically-buffered TTS text that didn't reach the
-        // window size, so the reply's tail is still read.
-        if !result.pendingSpeakBuffer.isEmpty {
-            let buf = result.pendingSpeakBuffer
-            result.pendingSpeakBuffer = ""
-            _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
+            if !result.pendingSpeakBuffer.isEmpty {
+                let buf = result.pendingSpeakBuffer
+                result.pendingSpeakBuffer = ""
+                _ = await MainActor.run { self.feedDynamicTTS(buf, force: true) }
+            }
         }
         return result
     }
