@@ -3,10 +3,12 @@ import XCTest
 
 final class NanoMuseIOSHandsTests: XCTestCase {
 
+    @MainActor
     func testNormalizedBaseURL() {
+        let expectedDefault = NanoMuseIOSHands.defaultEndpoint
         XCTAssertEqual(NanoMuseIOSHands.normalizedBaseURL("10.7.0.1:8100")?.absoluteString, "http://10.7.0.1:8100")
         XCTAssertEqual(NanoMuseIOSHands.normalizedBaseURL("http://10.7.0.1:8100///")?.absoluteString, "http://10.7.0.1:8100")
-        XCTAssertEqual(NanoMuseIOSHands.normalizedBaseURL("   ")?.absoluteString, NanoMuseIOSHands.defaultEndpoint)
+        XCTAssertEqual(NanoMuseIOSHands.normalizedBaseURL("   ")?.absoluteString, expectedDefault)
         XCTAssertNil(NanoMuseIOSHands.normalizedBaseURL("ftp://10.7.0.1:8100"))
     }
 
