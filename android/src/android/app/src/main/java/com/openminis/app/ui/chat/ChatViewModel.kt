@@ -4131,8 +4131,8 @@ class ChatViewModel(
                     if (toolResults.isNotEmpty()) {
                         for (i in chatUi.indices) {
                             val m = chatUi[i]
-                            if (m.blocks.any { it.kind == "tool_use" && it.content.isEmpty() && it.id in toolResults }) {
-                                val patched = m.blocks.map { blk ->
+                            if (m.toolBlocks.any { it.kind == "tool_use" && it.content.isEmpty() && it.id in toolResults }) {
+                                val patched = m.toolBlocks.map { blk ->
                                     if (blk.kind == "tool_use" && blk.content.isEmpty()) {
                                         val res = toolResults[blk.id]
                                         if (res != null) {
@@ -4151,7 +4151,7 @@ class ChatViewModel(
                                         } else blk
                                     } else blk
                                 }
-                                chatUi[i] = m.copy(blocks = patched)
+                                chatUi[i] = m.copy(toolBlocks = patched)
                             }
                         }
                     }

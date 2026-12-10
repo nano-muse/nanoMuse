@@ -218,7 +218,7 @@ class ReadAloudPlayer(context: Context, private val manualSelection: Boolean = f
         // #951: if the user explicitly tapped "Read aloud" on a message/selection while muted,
         // unmute so their deliberate action produces sound instead of failing silently.
         if (manualSelection && VoiceOutputState.isMuted.value) {
-            VoiceOutputState.isMuted.value = false
+            VoiceOutputState.setMuted(false)
         }
         if (!VoiceOutputState.permitsPlayback(manualSelection)) return
         // [T-android-tts-scope-align] Mic-capture suppression, from iOS
