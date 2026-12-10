@@ -161,7 +161,7 @@ from .controls import ControlError
 from .geo import Geo, collect_ips, group_places
 from .github_stats import GitHubCollector
 from .hub import Hub
-from .identifiers import BadIdentifier, parse
+from .identifiers import BadIdentifier, normalize_code, parse
 from .record import StreamAssembler, is_sha256
 from .service import Caller, Cloud, CloudError, Usage, dumps, estimate_tokens, prompt_chars, usage_from_json
 from .stats import Stats, api_group
@@ -705,12 +705,21 @@ def create_app(
         geo.ensure()
         if settings.github_collect:
             collector.start()
+        loop = asyncio.get_running_loop()
+
+        def _drop_disabled_account(account_id: str) -> None:
+            hub = getattr(app.state, "hub", None)
+            if hub is not None and not loop.is_closed():
+                loop.call_soon_threadsafe(lambda aid=account_id: asyncio.create_task(hub.drop_account(aid)))
+
+        cloud._on_disable = _drop_disabled_account
         rules_task = asyncio.create_task(_rules_loop(), name="control-rules")
         video_task = asyncio.create_task(_video_loop(), name="video-settle")
         analytics_task = asyncio.create_task(_analytics_loop(), name="analytics")
         try:
             yield
         finally:
+            cloud._on_disable = None
             rules_task.cancel()
             video_task.cancel()
             analytics_task.cancel()
@@ -859,8 +868,8 @@ def create_app(
             ident = parse(str(body.get("identifier", "")))
         except BadIdentifier as e:
             raise CloudError(400, "bad_identifier", "Enter a mainland phone number or an e-mail address") from e
-        code = str(body.get("code", "")).strip()
-        if not code.isdigit() or len(code) != 6:
+        code = normalize_code(str(body.get("code", "")))
+        if not code.isascii() or not code.isdigit() or len(code) != 6:
             raise CloudError(400, "code_wrong", "The code is six digits")
         device = str(body.get("device", ""))[:80]
         invite = str(body.get("invite", ""))[:32]
@@ -2032,8 +2041,24 @@ def create_app(
         s = (size or "1024x1024").lower().replace("x", "*")
         return s if "*" in s else "1024*1024"
 
+    def _enforce_apps_only_media(caller: Caller, kind: str) -> None:
+        """Apply the ``apps_only`` switch to hosted image and video endpoints too, preventing
+        scripts refused on chat from draining media endpoints."""
+        who = client_info.current()
+        if cloud.controls.on("apps_only") and not caller.member and not client_info.is_nanomuse_client(who.platform):
+            family = client_info.ua_family(who.ua)
+            cloud.note(caller.account_id, "client.refused", f"{family} ({kind})"[:200])
+            raise CloudError(
+                403,
+                "client_not_supported",
+                "nanoMuse Cloud answers the nanoMuse apps only. In other software, use a model key of your own; "
+                "your sign-in and your allowance are kept for the apps.",
+                {"client": family},
+            )
+
     @app.post("/v1/images/generations")
     async def images_generations(request: Request, caller: Caller = Depends(caller_dep)) -> Response:
+        _enforce_apps_only_media(caller, "image")
         body = await _json(request)
         spec = cloud.model_for(str(body.get("model", "")), "image", caller)
         size = _size_param(body.get("size"))
@@ -2050,8 +2075,10 @@ def create_app(
         if spec.upstream.startswith("qwen-image"):
             params["prompt_extend"] = False
         request_id = uuid.uuid4().hex[:16]
+        img_cost = spec.image_cost_uy(size)
+        cloud.check_media_daily_cap(caller, img_cost)
         cloud.check_budget(
-            caller, minimum=spec.per_image, cost_uy=spec.image_cost_uy(size), request_id=request_id, place=client_place(request)
+            caller, minimum=spec.per_image, cost_uy=img_cost, request_id=request_id, place=client_place(request)
         )
         try:
             if settings.qianfan_enabled:
@@ -2077,6 +2104,7 @@ def create_app(
         size: str | None = Form(None),
         image: UploadFile = File(...),
     ) -> Response:
+        _enforce_apps_only_media(caller, "image")
         spec = cloud.model_for(model, "image", caller)
         if settings.qianfan_enabled:
             raise CloudError(
@@ -2101,10 +2129,12 @@ def create_app(
         content = [{"image": f"data:{mime};base64," + base64.b64encode(data).decode()}, {"text": prompt}]
         request_id = uuid.uuid4().hex[:16]
         # the picture sent in is billed too (price_image_in), on top of the one drawn
+        edit_cost = spec.image_cost_uy(_size_param(size), inputs=1)
+        cloud.check_media_daily_cap(caller, edit_cost)
         cloud.check_budget(
             caller,
             minimum=spec.per_image,
-            cost_uy=spec.image_cost_uy(_size_param(size), inputs=1),
+            cost_uy=edit_cost,
             request_id=request_id,
             place=client_place(request),
         )
@@ -2167,6 +2197,7 @@ def create_app(
     @app.post("/v1/videos/generations")
     @app.post("/api/v1" + VIDEO_PATH)
     async def video_synthesis(request: Request, caller: Caller = Depends(caller_dep)) -> Response:
+        _enforce_apps_only_media(caller, "video")
         body = await _json(request)
         spec = cloud.model_for(str(body.get("model", "")), "video", caller)
         if settings.qianfan_enabled:
@@ -2174,6 +2205,7 @@ def create_app(
             headers = upstream_headers()
             clip_cost = spec.video_cost_uy(reserve_seconds, "1080P")
             request_id = uuid.uuid4().hex[:16]
+            cloud.check_media_daily_cap(caller, clip_cost)
             cloud.check_budget(caller, minimum=spec.per_clip, cost_uy=clip_cost, request_id=request_id, place=client_place(request))
             try:
                 task_id = await qianfan_media.create_video(http, settings.upstream_base.rstrip("/"), headers, payload)
@@ -2188,6 +2220,8 @@ def create_app(
         # price against the allowance (db.pending_video_cost) until the clip is charged
         headers = dashscope_headers()  # before the hold, as for chat: no key, nothing held
         request_id = uuid.uuid4().hex[:16]
+        if not probe:
+            cloud.check_media_daily_cap(caller, clip_cost)
         cloud.check_budget(caller, minimum=spec.per_clip, cost_uy=clip_cost, request_id=request_id, place=client_place(request))
         body["model"] = spec.upstream
         headers["X-DashScope-Async"] = "enable"
@@ -3146,6 +3180,45 @@ def create_app(
     @app.get("/v1/admin/analytics/abuse", dependencies=[Depends(admin_analytics_read)])
     async def admin_analytics_abuse(days: int = 30) -> dict:
         return with_places(await asyncio.to_thread(analytics.abuse, max(1, min(days, 365))))
+
+    @app.get("/v1/admin/abuse/auto", dependencies=[Depends(admin_analytics_read)])
+    async def admin_abuse_auto() -> dict:
+        """Automated black-market detection configuration, dynamic domain blocklist, and recent actions."""
+        return await asyncio.to_thread(cloud.reads.admin_auto_abuse_view)
+
+    @app.post("/v1/admin/abuse/sweep", dependencies=[Depends(admin_users_write)])
+    async def admin_abuse_sweep(request: Request) -> dict:
+        """{dry_run?: bool, since_days?: int}: scan recent enabled accounts for bulk-registration
+        farms, subdomain-rotation rings, invite farms, and headless bot accounts, and disable them."""
+        body = await _json(request)
+        dry_run = bool(body.get("dry_run", False))
+        try:
+            since_days = max(1, min(int(body.get("since_days", 14)), 90))
+        except (TypeError, ValueError) as e:
+            raise CloudError(400, "bad_request", "since_days is a whole number") from e
+        return await asyncio.to_thread(
+            cloud.abuse.sweep,
+            since_days=since_days,
+            dry_run=dry_run,
+            actor=_actor(request),
+        )
+
+    @app.post("/v1/admin/abuse/domains", dependencies=[Depends(admin_sys_write)])
+    async def admin_abuse_domains(request: Request) -> dict:
+        """{add?: [...], remove?: [...]}: manage the dynamic runtime disposable-domain blocklist."""
+        body = await _json(request)
+        actor = _actor(request)
+        add = body.get("add") or []
+        remove = body.get("remove") or []
+        if not isinstance(add, list) or not isinstance(remove, list):
+            raise CloudError(400, "bad_request", "add and remove must be lists of domain names")
+        added = await asyncio.to_thread(cloud.abuse.add_blocked_domains, add, actor=actor, reason="manual")
+        removed = await asyncio.to_thread(cloud.abuse.remove_blocked_domains, remove, actor=actor)
+        return {
+            "added": added,
+            "removed": removed,
+            "dynamic_blocked_domains": sorted(cloud.abuse.dynamic_blocked_domains()),
+        }
 
     @app.get("/v1/admin/announcements", dependencies=[Depends(admin_ann_read)])
     async def admin_announcements() -> dict:

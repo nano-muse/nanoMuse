@@ -16,8 +16,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from nanomuse_cloud.api import create_app
 from nanomuse_cloud.config import Settings
 from nanomuse_cloud.db import Database
-from nanomuse_cloud.identifiers import BadIdentifier, parse
-from nanomuse_cloud.senders import LogSender
+from nanomuse_cloud.identifiers import BadIdentifier, normalize_code, parse
+from nanomuse_cloud.senders import LogSender, SendError
 from nanomuse_cloud.service import Cloud, CloudError
 
 # the tests call the models as one of the apps would; `apps_only` (0.28) refuses other software
@@ -274,12 +274,46 @@ def test_identifiers():
     assert parse("138 0013 8000").value == "+8613800138000"
     assert parse("+8613800138000").hint == "138****8000"
     assert parse("0086 13800138000").value == "+8613800138000"
+    assert parse("\u202d+86 138-0013-8000\u202c").value == "+8613800138000"
+    assert parse("\u200b＋８６　１３８．００１３–８０００\ufeff").value == "+8613800138000"
     assert parse("+14155552671").channel == "phone"
     assert parse("Someone@Example.COM").value == "someone@example.com"
     assert parse("someone@example.com").hint == "so***@example.com"
+    assert normalize_code("\u200b１２３ ４５６") == "123456"
     for bad in ("", "12345", "not an address", "@x.com", "1234567890123456789"):
         with pytest.raises(BadIdentifier):
             parse(bad)
+
+
+async def test_failed_sms_send_rolls_back_and_preserves_prior_live_code(stack):
+    app, client, sender, up, cloud = stack
+    r = await client.post("/v1/auth/code", json={"identifier": "13800138000"})
+    assert r.status_code == 204
+    _, first_code = sender.sent[-1]
+
+    original_send = sender.send
+
+    def fail_frequency(ident, code):
+        raise SendError("biz.FREQUENCY", reason="too_often")
+
+    sender.send = fail_frequency
+    try:
+        # Three consecutive carrier frequency rejections must NOT burn the 10-min rate limit
+        # and must NOT invalidate the first delivered SMS code.
+        for _ in range(4):
+            r = await client.post("/v1/auth/code", json={"identifier": "13800138000"})
+            assert r.status_code == 429 and r.json()["error"]["code"] == "code_too_often"
+    finally:
+        sender.send = original_send
+
+    # The original SMS code is still valid and verifies even with full-width digits/spaces.
+    formatted = f"\u200b{first_code[:3]} {first_code[3:]}"
+    r = await client.post(
+        "/v1/auth/verify",
+        json={"identifier": "\u202d＋８６ 138-0013-8000\u202c", "code": formatted, "device": "iphone"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["account"]["hint"] == "138****8000"
 
 
 async def test_hosted_default_is_one_multimodal_chat_model_and_retires_media(monkeypatch):

@@ -725,6 +725,7 @@ class Database:
         # aggregates) and the sign-ups of the last day (the per-domain limit), without a scan
         self._conn.execute("CREATE INDEX IF NOT EXISTS accounts_invited_by ON accounts(invited_by) WHERE invited_by<>''")
         self._conn.execute("CREATE INDEX IF NOT EXISTS accounts_created_at ON accounts(created_at)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS accounts_first_ip ON accounts(first_ip, created_at) WHERE first_ip<>''")
         # 0.28: the model a device runs under a key of its own, as its hub hello may say
         # (docs/hub.md: `device.llm`); a provider id and a model id, never a key
         add("devices", "llm_provider", "TEXT NOT NULL DEFAULT ''")
@@ -1109,12 +1110,14 @@ class Database:
         ttl_s: int,
         identifier_limit: int,
         ip_limit: int,
-    ) -> str:
+    ) -> tuple[str, int, list[int]]:
         """Insert one code while holding the same transaction as both window counts.
 
-        Returns ``identifier`` or ``ip`` when that window is already full, otherwise
-        ``""``. Keeping the counts and insert together prevents simultaneous requests
-        from all observing the last free slot.
+        Returns ``(limited, inserted_id, superseded_ids)``. ``limited`` is ``identifier``
+        or ``ip`` when that window is already full, otherwise ``""``. Keeping the counts
+        and insert together prevents simultaneous requests from all observing the last
+        free slot, and returning the inserted / superseded row ids lets callers roll back
+        a failed SMS/mail send without invalidating an already-delivered live code.
         """
         t = now()
         with self.tx() as c:
@@ -1124,22 +1127,44 @@ class Database:
                     (id_hash, t - 600),
                 ).fetchone()
                 if int(count[0]) >= identifier_limit:
-                    return "identifier"
+                    return ("identifier", 0, [])
             if ip and ip_limit > 0:
                 count = c.execute(
                     "SELECT COUNT(*) FROM codes WHERE ip=? AND created_at>=?",
                     (ip, t - 3600),
                 ).fetchone()
                 if int(count[0]) >= ip_limit:
-                    return "ip"
-            # A new code supersedes the old ones for this identifier.
+                    return ("ip", 0, [])
+            # A new code supersedes any still-live ones for this identifier. Record their
+            # ids so a carrier rejection (e.g. biz.FREQUENCY) can restore them.
+            superseded_rows = c.execute(
+                "SELECT id FROM codes WHERE id_hash=? AND used=0 AND expires_at>=?",
+                (id_hash, t),
+            ).fetchall()
+            superseded_ids = [int(r["id"]) for r in superseded_rows]
             c.execute("UPDATE codes SET used=1 WHERE id_hash=? AND used=0", (id_hash,))
-            c.execute(
+            cur = c.execute(
                 "INSERT INTO codes(id_hash, code_hash, ip, created_at, expires_at) VALUES (?,?,?,?,?)",
                 (id_hash, code_hash, ip, t, t + ttl_s),
             )
+            inserted_id = int(cur.lastrowid or 0)
             c.execute("DELETE FROM codes WHERE expires_at < ?", (t - 86400,))
-        return ""
+        return ("", inserted_id, superseded_ids)
+
+    def rollback_failed_code(self, code_id: int, superseded_ids: list[int]) -> None:
+        """Undo an unsent code row after a delivery failure and restore still-live prior
+        code(s) so a carrier frequency error neither consumes the 10-minute send quota
+        nor breaks the SMS the user already received."""
+        t = now()
+        with self.tx() as c:
+            if code_id > 0:
+                c.execute("DELETE FROM codes WHERE id=? AND used=0", (code_id,))
+            if superseded_ids:
+                marks = ",".join("?" for _ in superseded_ids)
+                c.execute(
+                    f"UPDATE codes SET used=0 WHERE id IN ({marks}) AND expires_at>=?",
+                    (*superseded_ids, t),
+                )
 
     def check_code(self, id_hash: str, code_hash: str, max_attempts: int) -> str:
         """Atomically count one attempt and consume a matching live code.
@@ -1252,32 +1277,104 @@ class Database:
         grant_uy: int,
         *,
         domain: str = "",
+        base_domain: str = "",
         domain_limit: int = 0,
         domain_since: int = 0,
     ) -> tuple[sqlite3.Row | None, bool]:
-        """Create an account unless it exists or its domain has filled today's quota.
+        """Backwards-compatible wrapper over :meth:`create_account_guarded`."""
+        account, created, _reason = self.create_account_guarded(
+            id_hash,
+            channel,
+            hint,
+            grant,
+            identifier_enc,
+            account_id,
+            grant_uy,
+            domain=domain,
+            base_domain=base_domain,
+            domain_limit=domain_limit,
+            domain_since=domain_since,
+        )
+        return account, created
 
-        The existing-account check, domain count and insert share one transaction.
-        ``(None, False)`` means the domain is full; otherwise the boolean says whether
-        this call inserted the returned account.
+    def create_account_guarded(
+        self,
+        id_hash: str,
+        channel: str,
+        hint: str,
+        grant: int,
+        identifier_enc: str,
+        account_id: str,
+        grant_uy: int,
+        *,
+        domain: str = "",
+        base_domain: str = "",
+        domain_limit: int = 0,
+        domain_since: int = 0,
+        ip: str = "",
+        ip_day_limit: int = 0,
+        ip_day_since: int = 0,
+        ip_7d_limit: int = 0,
+        ip_7d_since: int = 0,
+    ) -> tuple[sqlite3.Row | None, bool, str]:
+        """Create an account unless it exists or hits today's domain/base-domain or IP quota.
+
+        The existing-account check, domain/base-domain count, IP velocity counts, and insert
+        share one transaction. Returns ``(account, created, refused_reason)``.
         """
         t = now()
         grant_uy = max(0, int(grant_uy))
         who = _client.current()
+        check_ip = ip or who.ip
         with self.tx() as c:
             existing = c.execute("SELECT * FROM accounts WHERE id_hash=?", (id_hash,)).fetchone()
             if existing is not None:
-                return existing, False
-            if channel == "email" and domain and domain_limit > 0:
-                tail = "@" + domain.lower()
+                return existing, False, ""
+            if channel == "email" and domain_limit > 0:
+                exact_dom = domain.lower().strip(".")
+                if exact_dom:
+                    tail = "@" + exact_dom
+                    count = c.execute(
+                        """SELECT COUNT(*) FROM accounts
+                           WHERE created_at>=? AND channel='email'
+                             AND SUBSTR(LOWER(hint), -LENGTH(?))=?""",
+                        (domain_since, tail, tail),
+                    ).fetchone()
+                    if int(count[0]) >= domain_limit:
+                        return None, False, "domain_limited"
+                base = base_domain.lower().strip(".")
+                if base and base != exact_dom:
+                    sub = "." + base
+                    rows = c.execute(
+                        """SELECT DISTINCT SUBSTR(LOWER(hint), INSTR(hint, '@') + 1) AS d FROM accounts
+                           WHERE created_at>=? AND channel='email'
+                             AND (SUBSTR(LOWER(hint), -LENGTH(?))=? OR SUBSTR(LOWER(hint), -LENGTH(?))=?)""",
+                        (domain_since, "@" + base, "@" + base, sub, sub),
+                    ).fetchall()
+                    distinct_subs = {str(r[0]) for r in rows if r[0] and str(r[0]) != base}
+                    if len(distinct_subs) >= 3:
+                        total_base = c.execute(
+                            """SELECT COUNT(*) FROM accounts
+                               WHERE created_at>=? AND channel='email'
+                                 AND (SUBSTR(LOWER(hint), -LENGTH(?))=? OR SUBSTR(LOWER(hint), -LENGTH(?))=?)""",
+                            (domain_since, "@" + base, "@" + base, sub, sub),
+                        ).fetchone()
+                        if int(total_base[0]) >= domain_limit:
+                            return None, False, "domain_limited"
+            if check_ip and ip_day_limit > 0:
                 count = c.execute(
-                    """SELECT COUNT(*) FROM accounts
-                       WHERE created_at>=? AND channel='email'
-                         AND SUBSTR(hint, -LENGTH(?))=?""",
-                    (domain_since, tail, tail),
+                    "SELECT COUNT(*) FROM accounts WHERE first_ip=? AND created_at>=?",
+                    (check_ip, ip_day_since),
                 ).fetchone()
-                if int(count[0]) >= domain_limit:
-                    return None, False
+                if int(count[0]) >= ip_day_limit:
+                    return None, False, "ip_limited"
+            if check_ip and ip_7d_limit > 0:
+                count = c.execute(
+                    "SELECT COUNT(*) FROM accounts WHERE first_ip=? AND created_at>=?",
+                    (check_ip, ip_7d_since),
+                ).fetchone()
+                if int(count[0]) >= ip_7d_limit:
+                    return None, False, "ip_limited"
             c.execute(
                 "INSERT INTO accounts(id, id_hash, channel, hint, created_at, granted, identifier_enc, grant_uy, allowance_uy, "
                 "first_ip, last_ip, last_ua, last_seen_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -1294,7 +1391,7 @@ class Database:
                     (account_id, t, "credit", 0, json.dumps({"credit_uy": grant_uy, "from": "signup"})),
                 )
             created = c.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
-            return created, True
+            return created, True, ""
 
     def delete_account(self, account_id: str) -> None:
         """Everything about one person: keys, ledger, devices, pending codes, the row itself."""
@@ -2362,10 +2459,125 @@ class Database:
         tail = "@" + domain.lower()
         with self._lock:
             r = self._conn.execute(
-                "SELECT COUNT(*) FROM accounts WHERE created_at>=? AND channel='email' AND SUBSTR(hint, -LENGTH(?))=?",
+                "SELECT COUNT(*) FROM accounts WHERE created_at>=? AND channel='email' AND SUBSTR(LOWER(hint), -LENGTH(?))=?",
                 (since, tail, tail),
             ).fetchone()
         return int(r[0] or 0)
+
+    def signups_from_base_domain_since(self, base_domain: str, since: int) -> int:
+        """How many e-mail accounts under ``base_domain`` (exact ``@base`` or any subdomain
+        ``*.base``) were created since ``since``."""
+        d = base_domain.lower().strip(".")
+        if not d:
+            return 0
+        exact = "@" + d
+        sub = "." + d
+        with self._lock:
+            r = self._conn.execute(
+                """SELECT COUNT(*) FROM accounts
+                   WHERE created_at>=? AND channel='email'
+                     AND (SUBSTR(LOWER(hint), -LENGTH(?))=? OR SUBSTR(LOWER(hint), -LENGTH(?))=?)""",
+                (since, exact, exact, sub, sub),
+            ).fetchone()
+        return int(r[0] or 0)
+
+    def distinct_subdomains_since(self, base_domain: str, since: int) -> int:
+        """How many distinct subdomains (excluding the apex ``base_domain``) under
+        ``base_domain`` had e-mail sign-ups since ``since``."""
+        d = base_domain.lower().strip(".")
+        if not d:
+            return 0
+        sub = "." + d
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT DISTINCT SUBSTR(LOWER(hint), INSTR(hint, '@') + 1) AS dom FROM accounts
+                   WHERE created_at>=? AND channel='email'
+                     AND SUBSTR(LOWER(hint), -LENGTH(?))=?""",
+                (since, sub, sub),
+            ).fetchall()
+        return sum(1 for r in rows if r[0] and str(r[0]) != d)
+
+    def signups_from_ip_since(self, ip: str, since: int) -> int:
+        """How many new accounts were created from ``ip`` since ``since`` (uses ``accounts_first_ip``)."""
+        if not ip:
+            return 0
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT COUNT(*) FROM accounts WHERE first_ip=? AND created_at>=?",
+                (ip, since),
+            ).fetchone()
+        return int(r[0] or 0)
+
+    def invitees_since(self, inviter_id: str, since: int) -> int:
+        """How many accounts signed up with ``inviter_id``'s code since ``since``."""
+        if not inviter_id:
+            return 0
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT COUNT(*) FROM accounts WHERE invited_by=? AND created_at>=?",
+                (inviter_id, since),
+            ).fetchone()
+        return int(r[0] or 0)
+
+    def recent_enabled_accounts(
+        self,
+        since: int,
+        *,
+        focus_ip: str = "",
+        focus_inviter: str = "",
+    ) -> list[sqlite3.Row]:
+        """Enabled accounts created since ``since`` (optionally narrowed by indexed ``first_ip``
+        or ``invited_by``) for automated black-market cohort scanning."""
+        with self._lock:
+            if focus_ip:
+                return self._conn.execute(
+                    "SELECT id, id_hash, channel, hint, first_ip, last_ua, unlimited, invited_by, created_at "
+                    "FROM accounts WHERE first_ip=? AND created_at>=? AND disabled=0",
+                    (focus_ip, since),
+                ).fetchall()
+            if focus_inviter:
+                return self._conn.execute(
+                    "SELECT id, id_hash, channel, hint, first_ip, last_ua, unlimited, invited_by, created_at "
+                    "FROM accounts WHERE invited_by=? AND created_at>=? AND disabled=0",
+                    (focus_inviter, since),
+                ).fetchall()
+            return self._conn.execute(
+                "SELECT id, id_hash, channel, hint, first_ip, last_ua, unlimited, invited_by, created_at "
+                "FROM accounts WHERE created_at>=? AND disabled=0",
+                (since,),
+            ).fetchall()
+
+    def device_counts_for(self, account_ids: list[str]) -> dict[str, int]:
+        """Registered Hub device count per account id, queried in bounded chunks."""
+        out: dict[str, int] = {}
+        with self._lock:
+            for i in range(0, len(account_ids), 400):
+                chunk = account_ids[i : i + 400]
+                marks = ",".join("?" for _ in chunk)
+                rows = self._conn.execute(
+                    f"SELECT account_id, COUNT(*) AS n FROM devices WHERE account_id IN ({marks}) GROUP BY account_id",
+                    chunk,
+                ).fetchall()
+                for r in rows:
+                    out[str(r["account_id"])] = int(r["n"] or 0)
+        return out
+
+    def first_ua_for(self, account_ids: list[str]) -> dict[str, str]:
+        """Earliest non-empty API-key User-Agent per account id, queried in bounded chunks."""
+        out: dict[str, str] = {}
+        with self._lock:
+            for i in range(0, len(account_ids), 400):
+                chunk = account_ids[i : i + 400]
+                marks = ",".join("?" for _ in chunk)
+                rows = self._conn.execute(
+                    f"SELECT account_id, ua FROM api_keys WHERE account_id IN ({marks}) AND ua<>'' ORDER BY created_at ASC",
+                    chunk,
+                ).fetchall()
+                for r in rows:
+                    aid = str(r["account_id"])
+                    if aid not in out:
+                        out[aid] = str(r["ua"])
+        return out
 
     def add_credit(self, account_id: str, credit_uy: int, note: str = "") -> None:
         """Credit from the operator — a merged pull request, a good issue, a hand at a bad day."""
@@ -3050,6 +3262,15 @@ class Database:
         with self._lock:
             r = self._conn.execute(
                 "SELECT COALESCE(SUM(cost_uy),0) FROM ledger WHERE account_id=? AND ts>=? AND cost_uy>0",
+                (account_id, since),
+            ).fetchone()
+        return int(r[0])
+
+    def media_spent_since(self, account_id: str, since: int) -> int:
+        """Money (micro-yuan) spent on hosted image and video generation since ``since``."""
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT COALESCE(SUM(cost_uy),0) FROM ledger WHERE account_id=? AND ts>=? AND kind IN ('image','video') AND cost_uy>0",
                 (account_id, since),
             ).fetchone()
         return int(r[0])

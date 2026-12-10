@@ -28,8 +28,16 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import __version__, provenance, turnview
+from . import __version__, client as client_info, provenance, turnview
 from .analytics import sample_shape
+from .anti_abuse import (
+    AbuseDetector,
+    ip_signup_cap,
+    is_excessive_subdomain,
+    is_public_ip,
+    registrable_domain,
+    signup_bot_ua,
+)
 from .client import client_version, platform_from, platform_of
 from .config import ModelSpec, Settings, menu_warnings
 from .controls import Controls
@@ -450,6 +458,10 @@ class Cloud:
         self.provider_crypto = IdentifierCrypto(settings.provider_sync_key)
         # 0.22: the operator's switches and thresholds (settings table, applied at once)
         self.controls = Controls(self.db, settings)
+        # Automated black-market detection & runtime domain blocklist
+        self.abuse = AbuseDetector(self)
+        self._on_disable: Callable[[str], None] | None = None
+        self._last_abuse_sweep_at: float = 0.0
         # 0.29: the record's files — next to the database unless MEDIA_DIR says otherwise;
         # a relay on an in-memory database (the tests) writes them to a temporary directory
         media_dir = settings.media_dir
@@ -792,30 +804,35 @@ class Cloud:
         )
 
     def _is_blocked_domain(self, domain: str) -> bool:
-        """Whether ``domain`` or one of its parent domains is on the disposable-mail blocklist
-        and not explicitly allowed in ``signup_domain_allow_set``."""
-        if domain in self.s.signup_domain_allow_set:
+        """Whether ``domain`` or one of its parent domains is on the static or dynamic
+        disposable-mail blocklist and not explicitly allowed in ``signup_domain_allow_set``."""
+        d = domain.lower().strip(".")
+        if not d:
             return False
-        blocked = self.s.signup_domain_block_set
+        allow = self.s.signup_domain_allow_set
+        if d in allow or registrable_domain(d) in allow:
+            return False
+        blocked = self.s.signup_domain_block_set | (self.abuse.dynamic_blocked_domains() - allow)
         if not blocked:
             return False
-        if domain in blocked:
+        if d in blocked:
             return True
-        return any(domain.endswith("." + b) for b in blocked)
+        return any(d.endswith("." + b) for b in blocked)
 
     def _refuse_if_domain_limited(self, ident: Identifier) -> None:
-        """At most SIGNUP_PER_DOMAIN_DAY new accounts per e-mail domain per rolling day, for
-        domains that are not a well known provider or on the allow list: an address of such
-        a domain without an account yet is turned away (`domain_limited`) once the day's
-        count is reached, and domains on the disposable blocklist are refused for new
-        sign-ups right away. An existing account always gets its code; phone numbers are
-        never limited; the reviewer's address is never limited."""
+        """At most SIGNUP_PER_DOMAIN_DAY new accounts per registrable e-mail base domain per
+        rolling day, for domains that are not a well known provider or on the allow list: an
+        address of such a domain (or rotating subdomains of it) without an account yet is
+        turned away (`domain_limited`) once the day's count is reached, and domains on the
+        static/dynamic disposable blocklist or with abnormally deep subdomain chains are
+        refused for new sign-ups right away. An existing account always gets its code; phone
+        numbers are never limited; the reviewer's address is never limited."""
         if ident.channel != "email" or self.is_review(ident):
             return
         domain = ident.value.rpartition("@")[2].lower()
         if not domain:
             return
-        if self._is_blocked_domain(domain):
+        if is_excessive_subdomain(domain) or self._is_blocked_domain(domain):
             if self._account_for(ident) is not None:
                 return
             self.db.add_event("", "signup.domain_limited", domain[:200])
@@ -825,11 +842,24 @@ class Cloud:
                 "This address's domain has reached today's sign-up limit on this relay; try again tomorrow or use another address",
             )
         limit = self.s.signup_per_domain_day
-        if limit <= 0 or domain in self.s.signup_domain_allow_set:
+        base = registrable_domain(domain)
+        allow = self.s.signup_domain_allow_set
+        if limit <= 0 or domain in allow or base in allow:
             return
         if self._account_for(ident) is not None:
             return
-        if self.db.signups_from_domain_since(domain, now() - 86400) < limit:
+        since = now() - 86400
+        limited = self.db.signups_from_domain_since(domain, since) >= limit
+        if not limited and base != domain:
+            # Wildcard subdomain rotation (e.g. a1.farm.org, b2.farm.org, c3.farm.org):
+            # once >= 3 distinct subdomains have signed up under the same non-major base domain
+            # and their combined 24h sign-ups hit the domain quota, refuse further subdomains too.
+            if (
+                self.db.distinct_subdomains_since(base, since) >= self.s.auto_subdomain_min_distinct
+                and self.db.signups_from_base_domain_since(base, since) >= limit
+            ):
+                limited = True
+        if not limited:
             return
         self.db.add_event("", "signup.domain_limited", domain[:200])
         raise CloudError(
@@ -837,6 +867,46 @@ class Cloud:
             "domain_limited",
             "This address's domain has reached today's sign-up limit on this relay; try again tomorrow or use another address",
         )
+
+    def _refuse_if_signup_abusive(self, ident: Identifier, ip: str = "") -> None:
+        """Refuse new-account sign-ups coming from explicit bot/bulk-registrar User-Agents
+        or public IPs that exceeded rolling 24h / 7d new-account caps. Existing accounts,
+        listed members and app-store reviewers are never refused here."""
+        if self.is_review(ident) or self.listed(ident) or self._account_for(ident) is not None:
+            return
+        who = client_info.current()
+        if self.s.auto_abuse_guard:
+            bot_tag = signup_bot_ua(who.ua, who.platform_hint, channel=ident.channel)
+            if bot_tag:
+                self.db.add_event("", "signup.bot_ua", bot_tag[:80])
+                raise CloudError(
+                    403,
+                    "client_not_supported",
+                    "Please sign up from the nanoMuse app or web console.",
+                    {"client": bot_tag},
+                )
+        check_ip = (ip or who.ip or "").strip()
+        if not is_public_ip(check_ip):
+            return
+        domain = ident.value.rpartition("@")[2].lower() if ident.channel == "email" else ""
+        allow = self.s.signup_domain_allow_set
+        day_cap = ip_signup_cap(self.s.signup_per_ip_day, channel=ident.channel, ua=who.ua, domain=domain, allow_set=allow)
+        week_cap = ip_signup_cap(self.s.signup_per_ip_7d, channel=ident.channel, ua=who.ua, domain=domain, allow_set=allow)
+        t = now()
+        if day_cap > 0 and self.db.signups_from_ip_since(check_ip, t - 86400) >= day_cap:
+            self.db.add_event("", "signup.ip_limited", f"{check_ip} 24h>={day_cap}"[:200])
+            raise CloudError(
+                429,
+                "ip_limited",
+                "Too many new accounts were created from this network today; try again later or sign in to an existing account",
+            )
+        if week_cap > 0 and self.db.signups_from_ip_since(check_ip, t - 7 * 86400) >= week_cap:
+            self.db.add_event("", "signup.ip_limited", f"{check_ip} 7d>={week_cap}"[:200])
+            raise CloudError(
+                429,
+                "ip_limited",
+                "Too many new accounts were created from this network recently; try again later or sign in to an existing account",
+            )
 
     def request_code(self, ident: Identifier, ip: str) -> None:
         review = self.is_review(ident)
@@ -857,13 +927,14 @@ class Cloud:
         if not self.allowed(ident):
             raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
         self._refuse_if_signups_closed(ident)
+        self._refuse_if_signup_abusive(ident, ip)
         self._refuse_if_domain_limited(ident)
         account = self._account_for(ident)
         disabled = account is not None and bool(account["disabled"])
         # The reviewer's code is the fixed one and goes nowhere: the row is written like
         # anyone's, so the lifetime, the attempt limit and the rate limits are the same.
         code = self.s.review_code.strip() if review else f"{secrets.randbelow(1_000_000):06d}"
-        limited = self.db.insert_code_limited(
+        limited, code_id, superseded_ids = self.db.insert_code_limited(
             ident.hash(self.s.hmac_key),
             _code_hash(self.s.hmac_key, code),
             ip,
@@ -890,6 +961,7 @@ class Cloud:
         try:
             self.sender.send(ident, code)
         except SendError as e:
+            self.db.rollback_failed_code(code_id, superseded_ids)
             if e.reason == "too_often":
                 # the carrier's own limit for the number, tighter than ours: the same answer
                 # as our limit, so the app says "wait" and not that the relay is broken
@@ -934,16 +1006,33 @@ class Cloud:
         id_hash = ident.hash(self.s.hmac_key)
         account = self._account_for(ident)
         created = account is None
+        created_domain = ""
         if account is None:
             self._refuse_if_signups_closed(ident)
+            self._refuse_if_signup_abusive(ident)
             self._refuse_if_domain_limited(ident)
             account_id = self.db.new_account_id()
             enc = self.crypto.encrypt(account_id, ident.value)
             domain = ident.value.rpartition("@")[2].lower() if ident.channel == "email" else ""
-            domain_limit = (
-                self.s.signup_per_domain_day if domain and not self.is_review(ident) and domain not in self.s.signup_domain_allow_set else 0
+            created_domain = domain
+            base = registrable_domain(domain) if domain else ""
+            allow = self.s.signup_domain_allow_set
+            exempt = self.is_review(ident) or self.listed(ident)
+            domain_limit = self.s.signup_per_domain_day if domain and not exempt and domain not in allow and base not in allow else 0
+            who = client_info.current()
+            pub_ip = who.ip if (not exempt and is_public_ip(who.ip)) else ""
+            ip_day_limit = (
+                ip_signup_cap(self.s.signup_per_ip_day, channel=ident.channel, ua=who.ua, domain=domain, allow_set=allow)
+                if pub_ip
+                else 0
             )
-            account, created = self.db.create_account_limited(
+            ip_7d_limit = (
+                ip_signup_cap(self.s.signup_per_ip_7d, channel=ident.channel, ua=who.ua, domain=domain, allow_set=allow)
+                if pub_ip
+                else 0
+            )
+            t_now = now()
+            account, created, refused_reason = self.db.create_account_guarded(
                 id_hash,
                 ident.channel,
                 ident.hint,
@@ -952,10 +1041,23 @@ class Cloud:
                 account_id,
                 self.s.allowance_uy,
                 domain=domain,
+                base_domain=base,
                 domain_limit=domain_limit,
-                domain_since=now() - 86400,
+                domain_since=t_now - 86400,
+                ip=pub_ip,
+                ip_day_limit=ip_day_limit,
+                ip_day_since=t_now - 86400,
+                ip_7d_limit=ip_7d_limit,
+                ip_7d_since=t_now - 7 * 86400,
             )
             if account is None:
+                if refused_reason == "ip_limited":
+                    self.db.add_event("", "signup.ip_limited", f"{pub_ip}"[:200])
+                    raise CloudError(
+                        429,
+                        "ip_limited",
+                        "Too many new accounts were created from this network; try again later or sign in to an existing account",
+                    )
                 self.db.add_event("", "signup.domain_limited", domain[:200])
                 raise CloudError(
                     429,
@@ -965,6 +1067,7 @@ class Cloud:
             account_id = str(account["id"])
         else:
             account_id = str(account["id"])
+        linked_inviter = ""
         if created:
             self.db.add_event(account_id, "account.created", ident.channel)
             if self.s.improve_default:
@@ -972,7 +1075,7 @@ class Cloud:
                 # choice the person made); it is theirs to turn off under Data controls
                 self.db.set_contribute(account_id, True)
                 self.db.add_event(account_id, "contribute.default", "on")
-            self._accept_invite(account_id, invite)
+            linked_inviter = self._accept_invite(account_id, invite)
         elif account["disabled"]:
             raise CloudError(403, "account_disabled", "This account is disabled")
 
@@ -989,6 +1092,19 @@ class Cloud:
             # the switches flip now; a notify rule's e-mail goes on its own thread, so this
             # sign-in does not wait on SMTP
             self.evaluate_thresholds(defer_mail=True)
+            who = client_info.current()
+            try:
+                self.abuse.evaluate_after_signup(
+                    ip=who.ip,
+                    domain=created_domain,
+                    invited_by=linked_inviter,
+                    ua=who.ua,
+                )
+            except Exception as e:  # noqa: BLE001 — detector error must never break a legitimate sign-in
+                log.warning("anti_abuse: post-signup check failed: %s", e)
+            fresh = self.db.account(account_id)
+            if fresh is not None and fresh["disabled"]:
+                raise CloudError(403, "account_disabled", "This account is disabled")
         return key, caller, created
 
     def evaluate_thresholds(self, *, defer_mail: bool = False) -> list[dict[str, Any]]:
@@ -1006,13 +1122,21 @@ class Cloud:
             return []
 
     def rules_tick(self) -> list[dict[str, Any]]:
-        """The minute timer's call: evaluate, then send any notice a sign-in queued whose
-        thread did not get to it."""
+        """The minute timer's call: evaluate, send any notice a sign-in queued whose thread
+        did not get to it, and periodically sweep recent sign-ups for black-market farms."""
         fired = self.evaluate_thresholds()
         try:
             self.controls.flush_notices()
         except Exception as e:  # noqa: BLE001
             log.warning("thresholds: could not send a queued notice: %s", e)
+        if self.s.auto_abuse_guard:
+            mono = time.monotonic()
+            if self._last_abuse_sweep_at == 0.0 or mono - self._last_abuse_sweep_at >= 600.0:
+                self._last_abuse_sweep_at = mono
+                try:
+                    self.abuse.sweep(since_days=14, dry_run=False, actor="auto.abuse.sweep")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("anti_abuse: periodic sweep failed: %s", e)
         return fired
 
     # -- invitations ------------------------------------------------------------------
@@ -1022,21 +1146,22 @@ class Cloud:
         """Codes are eight letters and digits, shown in upper case; typed any way."""
         return re.sub(r"[^A-Z0-9]", "", (code or "").upper())[:8]
 
-    def _accept_invite(self, new_account_id: str, invite: str) -> None:
+    def _accept_invite(self, new_account_id: str, invite: str) -> str:
         code = self.normalize_invite(invite)
         if not code:
-            return
+            return ""
         inviter = self.db.account_by_invite_code(code)
         if inviter is None or inviter["id"] == new_account_id or inviter["disabled"]:
             # a wrong code is not an error: the person is signed in either way
             self.db.add_event(new_account_id, "invite.unknown")
-            return
+            return ""
         # the link and the counter now; the bonus (the same to both sides, 0.9) when the
         # newcomer first uses the relay (settle_invite), so a sign-up alone pays nobody
         self.db.link_invite(inviter["id"], new_account_id)
         self.db.add_event(inviter["id"], "invite.accepted", new_account_id[:8])
         self.db.add_event(new_account_id, "invite.used", inviter["id"][:8])
         log.info("invite: %s brought %s (+¥%.2f each at first use)", inviter["id"][:8], new_account_id[:8], self.s.invite_bonus_cny)
+        return str(inviter["id"])
 
     def settle_invite(self, account_id: str) -> bool:
         """Called after every charged request: when the account came through a code and its
@@ -1886,6 +2011,24 @@ class Cloud:
             held = self.in_flight.reserved(caller.account_id) + self.db.pending_video_cost(caller.account_id)
             if spent + held >= grant or (cost_uy > 0 and spent + held + cost_uy > grant):
                 raise self._exhausted(caller, a, self.region(caller, place))
+
+    def check_media_daily_cap(self, caller: Caller, cost_uy: int) -> None:
+        """Per-account daily spend ceiling on hosted image + video generation for non-members.
+        Guards against video/image draining even when the free chat allowance is unlimited."""
+        cap = self.s.daily_media_cap_uy
+        if caller.member or cap <= 0:
+            return
+        day_start = self.s.day_start(now())
+        spent_today = self.db.media_spent_since(caller.account_id, day_start) + self.db.pending_video_cost(caller.account_id)
+        if spent_today + max(0, int(cost_uy)) > cap:
+            self.db.add_event(caller.account_id, "budget.refused", "daily_media_cap")
+            raise CloudError(
+                429,
+                "daily_media_cap",
+                f"Today's image and video generation limit (¥{self.s.daily_media_cap_cny:g}) has been reached; "
+                "it resets at midnight. Chat remains available.",
+                {"daily_media_cap_cny": self.s.daily_media_cap_cny, "spent_today_cny": self.s.uy_to_cny(spent_today)},
+            )
 
     def chat_reserve_uy(self, model: ModelSpec) -> int:
         """What a chat on `model` is held at while it runs."""
@@ -4196,6 +4339,50 @@ class Cloud:
             "model_lanes": {m.id: list(m.lanes) for m in self.s.models},
             "recommended_for": {m.id: list(m.recommended_lanes) for m in self.s.models if m.recommended_lanes},
             "prices": {m.id: m.to_public()["nanomuse"]["price_cny"] for m in self.s.models},
+        }
+
+    def auto_disable_account(self, account_id: str, *, rule: str, detail: str = "", actor: str = "auto.abuse") -> bool:
+        """Automatically disable a non-member account caught by an anti-abuse rule.
+        Idempotent, audited, reversible via ``/v1/admin/disable``, and notifies any registered
+        Hub callback to disconnect live WebSockets."""
+        row = self.db.account(account_id)
+        if row is None or row["disabled"] or row["unlimited"]:
+            return False
+        id_hash = str(row["id_hash"] or "")
+        if id_hash in self.member_hashes or id_hash in self.review_hashes:
+            return False
+        self.db.set_disabled(account_id, True)
+        note = f"{rule}: {detail}" if detail else rule
+        self.db.add_event(account_id, "account.disabled", f"by {actor} ({note})"[:200])
+        self.db.add_event(account_id, "abuse.auto_disabled", note[:200])
+        self.db.audit_add(actor, "abuse.auto_disabled", account_id[:8], note[:300])
+        if self._on_disable is not None:
+            try:
+                self._on_disable(account_id)
+            except Exception as e:  # noqa: BLE001
+                log.warning("anti_abuse: on_disable hook failed for %s: %s", account_id[:8], e)
+        return True
+
+    def admin_auto_abuse_view(self) -> dict[str, Any]:
+        """Current automated anti-abuse configuration, dynamic blocked domains, and recent actions."""
+        return {
+            "enabled": self.s.auto_abuse_guard,
+            "signup_per_domain_day": self.s.signup_per_domain_day,
+            "signup_per_ip_day": self.s.signup_per_ip_day,
+            "signup_per_ip_7d": self.s.signup_per_ip_7d,
+            "daily_media_cap_cny": self.s.daily_media_cap_cny,
+            "thresholds": {
+                "ip_farm_24h": self.s.auto_ip_farm_24h,
+                "ip_farm_7d": self.s.auto_ip_farm_7d,
+                "subdomain_min_accounts": self.s.auto_subdomain_min_accounts,
+                "subdomain_min_distinct": self.s.auto_subdomain_min_distinct,
+                "domain_burst_7d": self.s.auto_domain_burst_7d,
+                "invite_farm_24h": self.s.auto_invite_farm_24h,
+                "invite_farm_7d": self.s.auto_invite_farm_7d,
+            },
+            "static_blocked_domains": len(self.s.signup_domain_block_set),
+            "dynamic_blocked_domains": sorted(self.abuse.dynamic_blocked_domains()),
+            "recent_events": self.admin_events(limit=60, kinds=("abuse.auto_disabled", "abuse.domain_blocked", "signup.bot_ua", "signup.ip_limited")),
         }
 
     def admin_disable(self, account_id: str, disabled: bool, actor: str = "console") -> None:
