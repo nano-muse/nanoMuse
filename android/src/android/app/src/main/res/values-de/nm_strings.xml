@@ -1532,4 +1532,9 @@
     <string name="nm_wait_relay_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d s)…</string>
     <string name="nm_wait_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modell ausgelastet, Neuversuch in %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Update wird heruntergeladen (%1$d%%)…</string>
+    <string name="nm_version_verifying">Paket wird geprüft…</string>
+    <string name="nm_version_ready">%1$s heruntergeladen, zum Installieren tippen</string>
+    <string name="nm_version_install">Installieren</string>
+    <string name="nm_version_download_failed">Download fehlgeschlagen, zum Öffnen der Downloadseite tippen</string>
 </resources>

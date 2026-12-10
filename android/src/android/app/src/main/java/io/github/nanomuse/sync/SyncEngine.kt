@@ -189,8 +189,15 @@ class SyncEngine(
                 titles[map.cid] = map to s.title
             }
         }
-        // chats deleted here: a tombstone, then the relay's delete route (side chats only while the switch is on)
-        val deletedMaps = store.conversations().filter { it.mine() && it.sessionId !in liveIds && (side || it.kind == "main") }
+        // chats deleted here: a tombstone, then the relay's delete route (side chats only while the switch is on).
+        // #1041: NEVER auto-tombstone the permanent `main` home conversation merely because a local
+        // session id was swapped or absent during startup/migration; drop the stale local map quietly instead.
+        val missingMaps = store.conversations().filter { it.mine() && it.sessionId !in liveIds }
+        for (staleMain in missingMaps.filter { it.kind == "main" }) {
+            store.removeMessagesOf(staleMain.sessionId)
+            store.removeConversation(staleMain.sessionId)
+        }
+        val deletedMaps = missingMaps.filter { side && it.kind != "main" }
         for (map in deletedMaps) {
             if (!map.pushed) {
                 // the relay never saw it; nothing to tell
@@ -301,6 +308,10 @@ class SyncEngine(
         var skipped = 0
         val touched = mutableSetOf<String>()
         val replied = mutableSetOf<String>()
+        // #1041: track conversations that started this pull completely empty so a device
+        // recovering from a local DB wipe/reinstall restores ALL its own non-deleted messages
+        // across every page of the pull (not just the first one).
+        val emptyAtPullStart = mutableSetOf<String>()
         val scope = if (sideChats()) SyncApi.SCOPE_ALL else SyncApi.SCOPE_MAIN
         while (true) {
             val page = api.changes(cursor, PAGE, scope, if (first && cursor == 0L) TAIL else 0)
@@ -311,8 +322,15 @@ class SyncEngine(
                 for (c in page.conversations) {
                     if (applyConversation(c, touched)) n++
                 }
+                for (conv in store.conversations()) {
+                    if (conv.mine() && !conv.deleted && conv.sessionId !in emptyAtPullStart &&
+                        store.messages(conv.sessionId).isEmpty() && chats.messages(conv.sessionId).isEmpty()
+                    ) {
+                        emptyAtPullStart += conv.sessionId
+                    }
+                }
                 for (m in page.messages) {
-                    if (applyMessage(m, touched, replied, blobs)) n++
+                    if (applyMessage(m, touched, replied, blobs, emptyAtPullStart)) n++
                 }
                 n
             }
@@ -414,6 +432,7 @@ class SyncEngine(
         touched: MutableSet<String>,
         replied: MutableSet<String>,
         blobs: Map<String, Pair<ByteArray, String>> = emptyMap(),
+        emptyAtPullStart: Set<String> = emptySet(),
     ): Boolean {
         val known = store.messageByMid(m.mid)
         if (m.deleted) {
@@ -425,11 +444,14 @@ class SyncEngine(
             return true
         }
         if (known != null) return false // ours, or seen before: never a second row for one mid
-        if (m.device == deviceId) return false // our own echo under a mid this phone no longer maps
         if (m.role != "user" && m.role != "assistant") return false
         val conv = store.conversationByCid(m.cid) ?: return false
         if (conv.deleted || !conv.mine()) return false
         if (conv.kind != "main" && !sideChats()) return false // C9: a side row while the switch is off
+        // #1041: ignore own echoes when we already have local history (prevents resurrecting a
+        // locally edited/deleted turn), EXCEPT when the local conversation started this pull
+        // completely empty (e.g. reinstall/DB reset with the same device id).
+        if (m.device == deviceId && conv.sessionId !in emptyAtPullStart) return false
         val materialized = if (mediaEnabled() && m.attachments.isNotEmpty()) {
             m.attachments.map { a ->
                 val blob = a.sha256?.let { blobs[it] } ?: return@map a

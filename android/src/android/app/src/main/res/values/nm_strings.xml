@@ -1511,4 +1511,9 @@
     <string name="nm_psync_delete_sub">Removes encrypted API provider copies from nanoMuse Cloud. Each device keeps what it already has; sync stays on.</string>
     <string name="nm_psync_delete_confirm">The synced API providers and encrypted keys are removed from nanoMuse Cloud. Providers configured on your devices stay as they are.</string>
     <string name="nm_psync_deleted">Synced API providers deleted.</string>
+    <string name="nm_version_downloading">Downloading update (%1$d%%)…</string>
+    <string name="nm_version_verifying">Verifying package…</string>
+    <string name="nm_version_ready">%1$s downloaded, tap to install</string>
+    <string name="nm_version_install">Install</string>
+    <string name="nm_version_download_failed">Download failed, tap to open download page</string>
 </resources>

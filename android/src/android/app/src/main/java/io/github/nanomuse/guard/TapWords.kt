@@ -15,7 +15,7 @@ object TapWords {
         RegexOption.IGNORE_CASE,
     )
     private val moneyTap = Regex(
-        "支付|付款|立即购买|确认购买|去支付|确认支付|结算|下单|提交订单|立即下单|买单|充值|转账|打赏|购买|订阅|开通|续费|确认付款|立即支付|\\bpay\\b|pay now|payment|checkout|place order|buy now|purchase|(?<!un)subscribe|donate|transfer|top ?up|confirm order|complete order|confirm purchase|book now|reserve",
+        "支付|付款|立即购买|确认购买|去支付|去付款|确认支付|结算|去结算|立即结算|下单|提交订单|确认订单|立即下单|买单|充值|转账|打赏|购买|订阅|开通|续费|确认付款|立即支付|免密支付|极速支付|拼单|发起拼单|去拼单|立即拼单|现在买|立即抢|抢购|\\bpay\\b|pay now|payment|checkout|place order|buy now|purchase|(?<!un)subscribe|donate|transfer|top ?up|confirm order|complete order|confirm purchase|book now|reserve",
         RegexOption.IGNORE_CASE,
     )
     private val destructiveTap = Regex(
@@ -65,6 +65,63 @@ object TapWords {
         val a = classify(reported)
         val b = onScreen?.let { classify(it) }
         return listOfNotNull(a, b).minByOrNull { rank(it) }
+    }
+
+    /** E-commerce apps whose bottom action bar commonly renders unlabelled buy/order buttons. */
+    private val commerceApps = setOf(
+        "com.xunmeng.pinduoduo",
+        "com.taobao.taobao",
+        "com.tmall.wireless",
+        "com.jingdong.app.mall",
+        "com.sankuai.meituan",
+        "com.sankuai.meituan.takeoutnew",
+        "me.ele",
+        "com.taobao.idlefish",
+        "com.achievo.vipshop",
+        "com.shizhuang.duapp",
+        "com.xingin.xhs",
+        "com.ss.android.ugc.aweme",
+    )
+
+    private val paymentActivityHints = Regex(
+        "walletpay|payui|cashier|checkout|remittance|alipaysdk|msppay|flybird|payment|payactivity|unionpay|biometricpay",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isCommerceApp(packageName: String?): Boolean =
+        packageName != null && packageName in commerceApps
+
+    /** True when the foreground package/activity looks like a live payment or cashier surface. */
+    fun isPaymentSurface(packageName: String?, activityClass: String?): Boolean {
+        if (packageName == "com.eg.android.AlipayGphone" &&
+            !activityClass.isNullOrBlank() &&
+            paymentActivityHints.containsMatchIn(activityClass)
+        ) {
+            return true
+        }
+        return !activityClass.isNullOrBlank() && paymentActivityHints.containsMatchIn(activityClass)
+    }
+
+    /**
+     * Strict tap classification combining label text with a bottom-bar guard for e-commerce apps
+     * whose custom-drawn buy/order buttons expose no accessibility text (#1040).
+     */
+    fun classifyTap(
+        reported: String,
+        onScreen: String?,
+        packageName: String?,
+        y: Int,
+        screenHeight: Int,
+    ): RiskClass? {
+        classify(reported, onScreen)?.let { return it }
+        if (onScreen.isNullOrBlank() &&
+            isCommerceApp(packageName) &&
+            screenHeight > 0 &&
+            y >= (screenHeight * 0.85f).toInt()
+        ) {
+            return RiskClass.MONEY
+        }
+        return null
     }
 
     /** The label worth showing on the card: the model's, or the screen's when it has none. */

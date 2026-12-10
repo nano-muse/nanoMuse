@@ -1533,4 +1533,9 @@
     <string name="nm_wait_relay_retrying">Modèle occupé, nouvelle tentative automatique (%1$d s)…</string>
     <string name="nm_wait_retrying">Modèle occupé, nouvelle tentative automatique (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modèle occupé, nouvelle tentative dans %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Téléchargement de la mise à jour (%1$d%%)…</string>
+    <string name="nm_version_verifying">Vérification du paquet…</string>
+    <string name="nm_version_ready">%1$s téléchargé, appuyez pour installer</string>
+    <string name="nm_version_install">Installer</string>
+    <string name="nm_version_download_failed">Échec du téléchargement, appuyez pour ouvrir la page de téléchargement</string>
 </resources>

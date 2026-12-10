@@ -1498,4 +1498,9 @@
     <string name="nm_wait_relay_retrying">模型繁忙，正在自動重試（%1$d 秒）…</string>
     <string name="nm_wait_retrying">模型繁忙，正在自動重試（%1$d/%2$d）…</string>
     <string name="nm_wait_retrying_countdown">模型繁忙，%3$d 秒後自動重試（%1$d/%2$d）…</string>
+    <string name="nm_version_downloading">正在下載更新（%1$d%%）…</string>
+    <string name="nm_version_verifying">正在驗證安裝包…</string>
+    <string name="nm_version_ready">%1$s 已下載，點此安裝</string>
+    <string name="nm_version_install">安裝</string>
+    <string name="nm_version_download_failed">下載失敗，點此開啟下載頁</string>
 </resources>

@@ -3259,7 +3259,10 @@ class ChatViewModel(
      * a signal to invoke `/compact` explicitly without blocking their turn.
      */
     private fun checkContextBeforeSend(): PreSendContextAction {
-        val tokens = _lastTurnContextTokens.value
+        // #921: on a freshly reopened long chat _lastTurnContextTokens is 0 until a turn finishes;
+        // fall back to ContextEstimate so pre-send auto-compact fires instead of blindly overflowing.
+        val reported = _lastTurnContextTokens.value
+        val tokens = if (reported > 0) reported else ContextEstimate.request(effectiveAgentHistory())
         if (tokens <= 0) return PreSendContextAction.PROCEED
         // [T-context-window-live-read] Live window (entry re-resolved + group
         // contextLimitTokens folded in) — not the currentModel snapshot.
@@ -3502,6 +3505,7 @@ class ChatViewModel(
             viewModelScope.coroutineContext[io.github.nanomuse.cloud.Provenance.Session]?.turns = { _messages.value.count { it.role == "user" } }
             var nmWasStreaming = false
             _isStreaming.collect { streaming ->
+                ChatViewModelStore.setStreaming(realSessionId.ifEmpty { sessionId }, streaming)
                 // the turn is over: the reply goes up and the other devices hear "done" (C9)
                 if (!streaming) io.github.nanomuse.sync.ConversationSync.turnEnded(realSessionId.ifEmpty { sessionId })
                 // …and the record hears how it ended, when it ended short (TurnFeedback: a Stop was told at the Stop);
@@ -4099,8 +4103,12 @@ class ChatViewModel(
                     val headers = ArrayList<io.github.nanomuse.chat.RestoredMessageHeader>()
                     val llm = ArrayList<LLMMessage>()
                     val toolResults = mutableMapOf<String, ToolResultData>()
+                    val chatUi = ArrayList<ChatMessage>()
                     var totalPartsChars = 0L
                     var maxChars = 0
+                    // #921: single-pass DB page scan instead of reading & decoding the whole
+                    // session twice. Tool results that arrive in a subsequent page are patched
+                    // onto their matching tool_use blocks in one fast in-memory pass below.
                     chatRepository.visitMessagePages(sessionId) { page ->
                         ensureActive()
                         for (entity in page) {
@@ -4111,20 +4119,41 @@ class ChatViewModel(
                             maxChars = maxOf(maxChars, entity.partsJson.length)
                             val modelMessage = entity.toLLMMessage()
                             llm.add(modelMessage)
-                            // nanoMuse: reuse parsed result strings instead of parsing and retaining
-                            // another full copy of every tool output just for the UI previews.
                             for (part in modelMessage.contentParts) {
                                 if (part is AgentContentPart.ToolResult && part.id.isNotEmpty()) {
                                     toolResults[part.id] = ToolResultData(part.content, !part.isError)
                                 }
                             }
                         }
+                        chatUi.addAll(page.toChatMessages(toolResults))
                     }
                     val tIoAfterLoad = System.currentTimeMillis()
-                    val chatUi = ArrayList<ChatMessage>()
-                    chatRepository.visitMessagePages(sessionId) { page ->
-                        ensureActive()
-                        chatUi.addAll(page.toChatMessages(toolResults))
+                    if (toolResults.isNotEmpty()) {
+                        for (i in chatUi.indices) {
+                            val m = chatUi[i]
+                            if (m.blocks.any { it.kind == "tool_use" && it.content.isEmpty() && it.id in toolResults }) {
+                                val patched = m.blocks.map { blk ->
+                                    if (blk.kind == "tool_use" && blk.content.isEmpty()) {
+                                        val res = toolResults[blk.id]
+                                        if (res != null) {
+                                            blk.copy(
+                                                handsRunId = blk.handsRunId ?: io.github.nanomuse.hands.HandsReplay.receiptId(blk.toolName, blk.toolArgs, res.output),
+                                                content = res.output.lines().takeLast(80).joinToString("\n"),
+                                                toolStatus = when {
+                                                    !res.success && (
+                                                        res.output.startsWith(CANCELLED_MARKER) ||
+                                                            res.output.startsWith(LEGACY_CANCELLED_MARKER)
+                                                    ) -> ToolBlockStatus.CANCELLED
+                                                    res.success -> ToolBlockStatus.SUCCESS
+                                                    else -> ToolBlockStatus.FAILED
+                                                },
+                                            )
+                                        } else blk
+                                    } else blk
+                                }
+                                chatUi[i] = m.copy(blocks = patched)
+                            }
+                        }
                     }
                     val ordered = mergeAssistantMessages(chatUi)
                     println("[T-HANG-DIAG] messages-shape session=$sessionId total=${headers.size} " +
@@ -12299,6 +12328,10 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
 
     override fun onCleared() {
         super.onCleared()
+        ChatViewModelStore.setStreaming(activeSessionId, false)
+        if (activeSessionId != sessionId) {
+            ChatViewModelStore.setStreaming(sessionId, false)
+        }
         // Tear down whichever shell was actually serving this VM. Terminate
         // both ids when the rename happened, since a draft shell may still
         // linger if the agent ran a tool before `ensureSession()`.
@@ -12331,14 +12364,21 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
         if (sid.isEmpty()) return
         // nanoMuse: explicitly protected empty conversations are intentional saved rows.
         if (io.github.nanomuse.guard.SessionAccess.isProtected(sid)) return
+        // #959 / #1041: never delete the Main home conversation or a tracked Goal's session on exit.
+        if (io.github.nanomuse.home.MainChat.persisted(context) == sid) return
+        if (io.github.nanomuse.goals.GoalStore.get(context).forSession(sid) != null) return
         if (_isStreaming.value) return
         if (_attachments.value.isNotEmpty()) return
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val count = chatRepository.messageCount(sid)
                 if (count > 0) return@launch
-                // nanoMuse: protection may have been enabled while the message count was loading.
+                val sessionRow = chatRepository.getSession(sid)
+                if (sessionRow != null && (sessionRow.source == "scheduled" || sessionRow.source == "sync")) return@launch
+                // nanoMuse: protection/goal binding may have been updated while querying.
                 if (io.github.nanomuse.guard.SessionAccess.isProtected(sid)) return@launch
+                if (io.github.nanomuse.home.MainChat.persisted(context) == sid) return@launch
+                if (io.github.nanomuse.goals.GoalStore.get(context).forSession(sid) != null) return@launch
                 AppLogger.info(
                     TAG,
                     "cleanupIfEmptyOnExit: deleting empty session $sid (no persisted messages)",

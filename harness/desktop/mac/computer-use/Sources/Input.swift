@@ -2,6 +2,7 @@
 // vocabulary (src/operator.ts). Coordinates are points of the main display, top-left origin —
 // what CGEvent wants and what the operator's screen space is on a Mac.
 
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -11,11 +12,23 @@ enum Input {
     }
 
     static func perform(_ body: [String: Any]) throws {
+        guard CGPreflightPostEventAccess() else {
+            throw Failure.message("macOS denied synthetic input (PostEvent access is off for nanoMuse Computer Use)")
+        }
         try mouseButtons.checkCanPerform()
         try Mouse.recover()
         // Retry a failed up once before returning from this action. If it still
         // cannot be posted, the marker survives for the next action or launch.
         defer { try? Mouse.recover() }
+        // #967: when the caller specifies targetPid, activate that application first so
+        // clicks and typing do not silently land on nanoMuse Desktop itself.
+        if let rawPid = Service.number(body["targetPid"]), rawPid > 0 {
+            let pid = pid_t(Int(rawPid))
+            if let app = NSRunningApplication(processIdentifier: pid), !app.isActive {
+                _ = DispatchQueue.main.sync { app.activate(options: [.activateIgnoringOtherApps]) }
+                pause(ms: 80)
+            }
+        }
         let kind = body["action"] as? String ?? ""
         let start = point(body, "x", "y")
         let end = point(body, "x2", "y2")
@@ -26,7 +39,7 @@ enum Input {
         switch kind {
         case "move", "hover":
             let at = try needsPoint()
-            Mouse.move(to: at)
+            try Mouse.move(to: at)
         case "click", "left_click":
             let at = try needsPoint()
             try Mouse.click(at: at, button: .left)
@@ -47,9 +60,9 @@ enum Input {
             // `dy` in points, positive = down (the runtime's dialect)
             let dy = Service.number(body["dy"]) ?? 300
             if let start = start {
-                Mouse.move(to: start)
+                try Mouse.move(to: start)
             }
-            Mouse.scroll(dy: dy)
+            try Mouse.scroll(dy: dy)
         case "type":
             let raw = body["text"] as? String ?? ""
             guard !raw.isEmpty else { throw Failure.message("type needs text") }
@@ -64,9 +77,9 @@ enum Input {
                 try Keyboard.hotkey(["cmd", "a"])
                 pause(ms: 50)
             }
-            Keyboard.type(text)
+            try Keyboard.type(text)
             if submit {
-                Keyboard.tap(Keys.returnKey)
+                try Keyboard.tap(Keys.returnKey)
             }
         case "key", "hotkey":
             let names = (body["keys"] as? [Any] ?? []).map { "\($0)" }
@@ -142,13 +155,15 @@ enum Mouse {
         return true
     }
 
-    static func move(to point: CGPoint) {
-        post(.mouseMoved, at: point, button: .left)
+    static func move(to point: CGPoint) throws {
+        guard post(.mouseMoved, at: point, button: .left) else {
+            throw Input.Failure.message("failed to post mouse move event (check Accessibility permission)")
+        }
         pause(ms: 30)
     }
 
     static func click(at point: CGPoint, button: CGMouseButton, count: Int = 1) throws {
-        move(to: point)
+        try move(to: point)
         pause(ms: 100)
         let down: CGEventType
         let up: CGEventType
@@ -172,7 +187,7 @@ enum Mouse {
     }
 
     static func drag(from: CGPoint, to: CGPoint) throws {
-        move(to: from)
+        try move(to: from)
         pause(ms: 100)
         try mouseButtons.press(CGMouseButton.left.rawValue) { post(.leftMouseDown, at: from, button: .left) }
         pause(ms: 60)
@@ -180,7 +195,9 @@ enum Mouse {
         for index in 1...steps {
             let t = Double(index) / Double(steps)
             let p = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
-            post(.leftMouseDragged, at: p, button: .left)
+            guard post(.leftMouseDragged, at: p, button: .left) else {
+                throw Input.Failure.message("failed to post mouse drag event")
+            }
             pause(ms: 15)
         }
         try mouseButtons.release(CGMouseButton.left.rawValue) { post(.leftMouseUp, at: to, button: .left) }
@@ -189,11 +206,16 @@ enum Mouse {
 
     /// `dy` points, positive = down; CGEvent's wheel1 is positive for up. In chunks, so the
     /// receiving app sees a wheel turning rather than one jump.
-    static func scroll(dy: Double) {
+    static func scroll(dy: Double) throws {
+        guard CGPreflightPostEventAccess() else {
+            throw Input.Failure.message("macOS denied synthetic scroll (PostEvent access is off)")
+        }
         var remaining = Int32(max(-3000, min(3000, -dy)))
         while remaining != 0 {
             let step = max(-120, min(120, remaining))
-            guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: step, wheel2: 0, wheel3: 0) else { return }
+            guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: step, wheel2: 0, wheel3: 0) else {
+                throw Input.Failure.message("failed to create scroll event")
+            }
             if !Keyboard.heldFlags.isEmpty {
                 event.flags = Keyboard.heldFlags
             }
@@ -210,17 +232,26 @@ enum Keyboard {
     private(set) static var heldFlags: CGEventFlags = []
     private static var heldCodes: [CGKeyCode] = []
 
-    private static func post(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) {
-        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { return }
+    @discardableResult
+    private static func postBestEffort(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) -> Bool {
+        guard CGPreflightPostEventAccess(),
+              let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { return false }
         event.flags = flags.union(heldFlags)
         event.post(tap: .cghidEventTap)
+        return true
+    }
+
+    private static func post(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) throws {
+        guard postBestEffort(code, down: down, flags: flags) else {
+            throw Input.Failure.message("failed to post keyboard event (check Accessibility permission)")
+        }
     }
 
     /// One key down and up, with the modifier flags on both events.
-    static func tap(_ code: CGKeyCode, flags: CGEventFlags = []) {
-        post(code, down: true, flags: flags)
+    static func tap(_ code: CGKeyCode, flags: CGEventFlags = []) throws {
+        try post(code, down: true, flags: flags)
         pause(ms: 8)
-        post(code, down: false, flags: flags)
+        try post(code, down: false, flags: flags)
         pause(ms: 8)
     }
 
@@ -251,7 +282,7 @@ enum Keyboard {
         heldFlags.formUnion(flags)
         for code in Keys.modifierCodes(flags) + codes where !heldCodes.contains(code) {
             heldCodes.append(code)
-            post(code, down: true, flags: [])
+            try post(code, down: true, flags: [])
             pause(ms: 8)
         }
     }
@@ -262,7 +293,7 @@ enum Keyboard {
         heldFlags.subtract(flags)
         for code in (Keys.modifierCodes(flags) + codes).reversed() where heldCodes.contains(code) {
             heldCodes.removeAll { $0 == code }
-            post(code, down: false, flags: [])
+            try post(code, down: false, flags: [])
             pause(ms: 8)
         }
     }
@@ -271,7 +302,7 @@ enum Keyboard {
     static func releaseAll() {
         for code in heldCodes.reversed() {
             heldFlags = []
-            post(code, down: false, flags: [])
+            _ = postBestEffort(code, down: false, flags: [])
             pause(ms: 8)
         }
         heldCodes.removeAll()
@@ -284,14 +315,14 @@ enum Keyboard {
         let (flags, codes) = try parse(names)
         let held = Keys.modifierCodes(flags)
         for code in held {
-            post(code, down: true, flags: flags)
+            try post(code, down: true, flags: flags)
             pause(ms: 8)
         }
         for code in codes {
-            tap(code, flags: flags)
+            try tap(code, flags: flags)
         }
         for code in held.reversed() {
-            post(code, down: false, flags: [])
+            try post(code, down: false, flags: [])
             pause(ms: 8)
         }
     }
@@ -299,12 +330,17 @@ enum Keyboard {
     /// Text of any script: keyboard events carrying the characters themselves
     /// (`CGEventKeyboardSetUnicodeString`), a few at a time, never split inside a character.
     /// Newlines and tabs are the Return and Tab keys.
-    static func type(_ text: String) {
+    static func type(_ text: String) throws {
+        guard CGPreflightPostEventAccess() else {
+            throw Input.Failure.message("macOS denied synthetic typing (PostEvent access is off)")
+        }
         var chunk: [UniChar] = []
-        func flush() {
+        func flush() throws {
             guard !chunk.isEmpty else { return }
             guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
-                  let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else { return }
+                  let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else {
+                throw Input.Failure.message("failed to create unicode keyboard event")
+            }
             chunk.withUnsafeBufferPointer { units in
                 down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units.baseAddress)
                 up.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units.baseAddress)
@@ -317,19 +353,19 @@ enum Keyboard {
         }
         for character in text {
             if character == "\n" || character == "\r\n" {
-                flush()
-                tap(Keys.returnKey)
+                try flush()
+                try tap(Keys.returnKey)
             } else if character == "\t" {
-                flush()
-                tap(Keys.tab)
+                try flush()
+                try tap(Keys.tab)
             } else {
                 let units = Array(String(character).utf16)
                 if chunk.count + units.count > 16 {
-                    flush()
+                    try flush()
                 }
                 chunk.append(contentsOf: units)
             }
         }
-        flush()
+        try flush()
     }
 }

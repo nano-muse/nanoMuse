@@ -10,6 +10,7 @@
  */
 import { createElement as h, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Translate } from './api.ts'
+import { bridge } from './bridge.ts'
 import { prefillComposer } from './composer.ts'
 import { IconMic, IconReply } from './icons.tsx'
 
@@ -41,6 +42,9 @@ export function makeMicButton(t: Translate, openDictation: () => void) {
       setListening(false)
     }
     const start = () => {
+      // Electron ships a non-functional Web Speech stub that always fails with `network`
+      // without Google's proprietary API key; open Dictation guidance immediately instead.
+      if (bridge()) { openDictation(); return }
       const Ctor = recognitionClass()
       if (!Ctor) { openDictation(); return }
       let heard = false

@@ -215,6 +215,11 @@ class ReadAloudPlayer(context: Context, private val manualSelection: Boolean = f
         // playback keeps a long mute from piling up a backlog that would all
         // blurt out on un-mute.
         // nanoMuse: keep the same selection/reply policy when resuming after capture.
+        // #951: if the user explicitly tapped "Read aloud" on a message/selection while muted,
+        // unmute so their deliberate action produces sound instead of failing silently.
+        if (manualSelection && VoiceOutputState.isMuted.value) {
+            VoiceOutputState.isMuted.value = false
+        }
         if (!VoiceOutputState.permitsPlayback(manualSelection)) return
         // [T-android-tts-scope-align] Mic-capture suppression, from iOS
         // canSpeakNow (feedDynamicTTS logs "DROP — read-replies off
@@ -553,58 +558,41 @@ class ReadAloudPlayer(context: Context, private val manualSelection: Boolean = f
         if (ownsCapsule()) {
             VoiceOutputState.activeModelLabel.value = VoiceOutputState.systemVoiceLabel.value
         }
+        // #951: acquire audio focus for on-device TTS too (some OEM ROMs mute focus-less TTS).
+        requestAudioFocus()
         system.speak(text)
-        // [T-android-tts-rom-compat] speak() may have been REJECTED by the
-        // engine (missing language data on AOSP/OEM engines) — the manager
-        // clears isSpeaking in that case, so the loop below exits immediately
-        // and we report failure instead of pretending the text was spoken.
-        if (!system.isSpeaking.value) return false
-        // Poll rather than plumb a callback through: utterances are short and
-        // this keeps TextToSpeechManager's public surface unchanged.
-        //
-        // [T-android-tts-rom-compat] BOUNDED. Some OEM engines accept the
-        // utterance but never deliver UtteranceProgressListener callbacks
-        // (fragmented listener support), which left this loop spinning forever
-        // and wedged the whole read-aloud queue. Budget scales with length —
-        // generous enough for 0.5× zh speech — and on expiry we log and move
-        // on rather than freeze the worker for the rest of the process.
-        // [T-android-tts-broken-listener] Once this engine has proved its
-        // progress listener never fires, stop paying the budget on EVERY
-        // sentence. Estimate the duration instead and let the utterance run to
-        // completion — crucially without stop(), which is what used to cut
-        // words in half.
-        if (progressListenerBroken) {
-            kotlinx.coroutines.delay(estimatedSpeechMs(text))
-            return true
-        }
-        val budgetMs = (text.length * 600L + 10_000L).coerceAtMost(180_000L)
-        val deadline = System.currentTimeMillis() + budgetMs
-        var timedOut = false
-        while (system.isSpeaking.value) {
-            if (System.currentTimeMillis() > deadline) {
-                AppLogger.error(
-                    TAG,
-                    "system TTS completion never reported (len=${text.length}, " +
-                        "waited ${budgetMs}ms) — engine's progress listener is broken; moving on",
-                )
-                timedOut = true
-                break
-            }
-            kotlinx.coroutines.delay(POLL_MS)
-        }
-        if (timedOut) {
-            // Do NOT system.stop() here. The engine is very likely still
-            // speaking correctly — only its CALLBACKS are broken — so stopping
-            // truncates the sentence mid-word. The next utterance uses
-            // QUEUE_FLUSH anyway, so ordering is preserved without it.
-            //
-            // Report failure so the "read-aloud unavailable" path runs ONCE,
-            // and latch the flag so subsequent sentences take the estimated
-            // -duration path above instead of burning >=10 s of dead air each.
-            progressListenerBroken = true
+        if (!system.isSpeaking.value) {
+            abandonAudioFocus()
             return false
         }
-        return true
+        try {
+            if (progressListenerBroken) {
+                kotlinx.coroutines.delay(estimatedSpeechMs(text))
+                return true
+            }
+            val budgetMs = (text.length * 600L + 10_000L).coerceAtMost(180_000L)
+            val deadline = System.currentTimeMillis() + budgetMs
+            var timedOut = false
+            while (system.isSpeaking.value) {
+                if (System.currentTimeMillis() > deadline) {
+                    AppLogger.error(
+                        TAG,
+                        "system TTS completion never reported (len=${text.length}, " +
+                            "waited ${budgetMs}ms) — engine's progress listener is broken; moving on",
+                    )
+                    timedOut = true
+                    break
+                }
+                kotlinx.coroutines.delay(POLL_MS)
+            }
+            if (timedOut) {
+                progressListenerBroken = true
+                return false
+            }
+            return true
+        } finally {
+            abandonAudioFocus()
+        }
     }
 
     /**

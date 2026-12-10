@@ -54,4 +54,28 @@ class UpdateCheckTest {
         assertEquals("0.1.35", UpdateCheck.normalize("V0.1.35"))
         assertEquals("0.1.35", UpdateCheck.normalize("0.1.35"))
     }
+
+    @Test
+    fun `index release picks ABI-matched mirror APK and sha256 sidecar`() {
+        val index = """
+            {"repo":"nano-muse/nanoMuse","releases":[
+              {"tag":"v1.0.12","assets":[
+                {"name":"nanoMuse-Desktop-1.0.12-mac-arm64.dmg","size":500},
+                {"name":"nanoMuse-1.0.12-arm64.apk","size":40745701},
+                {"name":"nanoMuse-1.0.12-arm64.apk.sha256","size":92}
+              ]}
+            ]}
+        """.trimIndent()
+        val rel = UpdateCheck.parseIndexRelease(index, supportedAbis = listOf("arm64-v8a"))!!
+        assertEquals("1.0.12", rel.version)
+        assertEquals("https://nanomuse.cn/dl/v1.0.12/nanoMuse-1.0.12-arm64.apk", rel.apkUrl)
+        assertEquals("https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-1.0.12-arm64.apk", rel.fallbackApkUrl)
+        assertEquals("https://nanomuse.cn/dl/v1.0.12/nanoMuse-1.0.12-arm64.apk.sha256", rel.sha256Url)
+        assertEquals(40745701L, rel.apkSize)
+        assertEquals(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            UpdateCheck.parseSha256Text("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  nanoMuse-1.0.12-arm64.apk\n"),
+        )
+        assertNull(UpdateCheck.parseSha256Text("not-a-hash"))
+    }
 }

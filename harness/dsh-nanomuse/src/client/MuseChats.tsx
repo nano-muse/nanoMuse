@@ -196,12 +196,20 @@ function ChatRow({ t, chat, label, main, pinned, selected, checkInUnread, useSes
     if (event.key === 'Enter' && !composing(event)) { event.preventDefault(); commit() }
     if (event.key === 'Escape') { event.preventDefault(); cancel() }
   }
-  // Muse's row menu: pin, rename, archive (Muse says delete; the harness keeps
-  // archived chats under the column's menu) — and ours: make this the main chat.
+  // Muse's row menu: pin, rename, archive, delete (tombstones synced copy too, #490) — and make main.
+  const remove = () => {
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (!window.confirm(t('chDeleteConfirm', { title: label }))) return
+    }
+    void call('sync/delete-conversation', { sessionId: chat.id })
+      .catch(() => undefined)
+      .finally(() => { void actions.archiveSession(chat.id).catch(() => undefined) })
+  }
   const items: MenuItem[] = [
     ...(main ? [] : [{ id: 'pin', label: pinned ? t('chUnpin') : t('chPin'), onSelect: () => { void (pinned ? actions.unpinSession(chat.id) : actions.pinSession(chat.id)).catch(() => undefined) } }]),
     { id: 'rename', label: t('chRename'), onSelect: begin },
     ...(main ? [] : [{ id: 'archive', label: t('chArchive'), onSelect: () => { void actions.archiveSession(chat.id).catch(() => undefined) } }]),
+    ...(main ? [] : [{ id: 'delete', label: t('chDelete'), onSelect: remove }]),
     ...(main ? [] : [{ id: 'main', label: t('chMakeMain'), onSelect: onMakeMain }]),
   ]
 

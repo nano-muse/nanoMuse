@@ -1532,4 +1532,9 @@
     <string name="nm_wait_relay_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d sn)…</string>
     <string name="nm_wait_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model meşgul, %3$d sn sonra yeniden deneniyor (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Güncelleme indiriliyor (%1$d%%)…</string>
+    <string name="nm_version_verifying">Paket doğrulanıyor…</string>
+    <string name="nm_version_ready">%1$s indirildi, yüklemek için dokunun</string>
+    <string name="nm_version_install">Yükle</string>
+    <string name="nm_version_download_failed">İndirme başarısız, indirme sayfasını açmak için dokunun</string>
 </resources>

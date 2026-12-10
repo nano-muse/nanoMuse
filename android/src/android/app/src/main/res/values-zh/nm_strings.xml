@@ -1504,4 +1504,9 @@
     <string name="nm_psync_delete_sub">从 nanoMuse Cloud 删除已加密的 API 服务商副本，每台设备本地配置保留，同步开关保持开启。</string>
     <string name="nm_psync_delete_confirm">已同步的 API 服务商与加密密钥将从 nanoMuse Cloud 删除，你设备上的本地配置保持不变。</string>
     <string name="nm_psync_deleted">已删除已同步的 API 服务商。</string>
+    <string name="nm_version_downloading">正在下载更新（%1$d%%）…</string>
+    <string name="nm_version_verifying">正在校验安装包…</string>
+    <string name="nm_version_ready">%1$s 已下载，点此安装</string>
+    <string name="nm_version_install">安装</string>
+    <string name="nm_version_download_failed">下载失败，点此打开下载页</string>
 </resources>

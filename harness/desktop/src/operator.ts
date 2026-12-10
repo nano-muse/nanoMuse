@@ -222,21 +222,38 @@ export class Operator {
     return this.nut;
   }
 
-  /** The primary display in the operator's pixels (UI-TARS's getScreenSize). */
+  /** The primary display in the operator's pixels (calibrated via Win32 dipToScreenRect on Windows mixed-DPI). */
   screenSpace(): ScreenSpace {
     const display = electronScreen.getPrimaryDisplay();
     const logical = display.size;
     // macOS: libnut moves in points, which is what Electron calls logical pixels there
     const scaleFactor = process.platform === "darwin" ? 1 : display.scaleFactor || 1;
+    let width = Math.round(logical.width * scaleFactor);
+    let height = Math.round(logical.height * scaleFactor);
+    let originX = Math.round(display.bounds.x * scaleFactor);
+    let originY = Math.round(display.bounds.y * scaleFactor);
+    if (process.platform === "win32" && typeof electronScreen.dipToScreenRect === "function") {
+      try {
+        const phys = electronScreen.dipToScreenRect(null, display.bounds);
+        if (phys && phys.width > 0 && phys.height > 0) {
+          width = Math.round(phys.width);
+          height = Math.round(phys.height);
+          originX = Math.round(phys.x);
+          originY = Math.round(phys.y);
+        }
+      } catch {
+        // fallback to logical * scaleFactor
+      }
+    }
     return {
       id: display.id,
-      width: Math.round(logical.width * scaleFactor),
-      height: Math.round(logical.height * scaleFactor),
+      width,
+      height,
       scaleFactor,
       logical: { width: logical.width, height: logical.height },
       bounds: { ...display.bounds },
-      originX: Math.round(display.bounds.x * scaleFactor),
-      originY: Math.round(display.bounds.y * scaleFactor),
+      originX,
+      originY,
     };
   }
 
@@ -428,8 +445,19 @@ export class Operator {
     if (!nut) throw new OperatorError(`no screenshot: ${this.loadError}`, 500);
     const grabbed = await nut.screen.grab();
     if (grabbed.channels !== 4) throw new OperatorError(`no screenshot: libnut returned ${grabbed.channels}-channel pixels`, 500);
-    const bitmap = nativeImage.createFromBitmap(Buffer.from(grabbed.data), { width: grabbed.width, height: grabbed.height });
+    let bitmap = nativeImage.createFromBitmap(Buffer.from(grabbed.data), { width: grabbed.width, height: grabbed.height });
     if (bitmap.isEmpty()) throw new OperatorError("no screenshot: the capture came back empty", 500);
+    // Windows multi-monitor fallback: libnut grabs the entire virtual desktop, which would
+    // otherwise be squeezed into the primary display's dimensions and break click coordinates.
+    if (process.platform === "win32" && (grabbed.width > space.width + 4 || grabbed.height > space.height + 4)) {
+      const cx = Math.max(0, Math.min(grabbed.width - 1, Math.max(0, space.originX)));
+      const cy = Math.max(0, Math.min(grabbed.height - 1, Math.max(0, space.originY)));
+      const cw = Math.min(space.width, grabbed.width - cx);
+      const ch = Math.min(space.height, grabbed.height - cy);
+      if (cw > 0 && ch > 0) {
+        bitmap = bitmap.crop({ x: cx, y: cy, width: cw, height: ch });
+      }
+    }
     if (mac && isBlackImage(bitmap)) throw new OperatorError(`no screenshot: the picture is black. ${SCREEN_PERMISSION_TEXT}`, 403);
     return bitmap;
   }

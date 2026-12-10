@@ -1563,6 +1563,11 @@ actor ChatStore {
             let action = str("action") ?? "browse"
             if let url = str("url") { return cap("\(action) \(url)") }
             return cap("browser_use \(action)")
+        case "iphone_hands":
+            let action = str("action") ?? "screen"
+            if let app = str("bundle_id") { return cap("iPhone \(action) \(app)") }
+            if let lbl = str("target_label") { return cap("iPhone \(action) \(lbl)") }
+            return cap("iPhone \(action)")
         case "memory_write":
             if let content = str("content") { return cap("memory_write: " + content) }
         case "memory_get":

@@ -1,6 +1,7 @@
 package com.openminis.app.speech
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -113,9 +114,16 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
         if (status == TextToSpeech.SUCCESS) {
             isInitialized = true
             tts?.apply {
+                // #951: explicit media/speech audio attributes so OEM ROMs route system TTS cleanly.
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
                 setSpeechRate(speechRate)
                 setPitch(speechPitch)
-                setLanguage(Locale.US)
+                setLanguageWithFallback(Locale.getDefault())
                 setOnUtteranceProgressListener(createProgressListener())
             }
             Log.d(TAG, "TTS initialized successfully")
@@ -385,12 +393,43 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
                 Log.w(TAG, "preferred voice '$wanted' not found on this engine — falling back to auto language")
             }
         }
-        val locale = if (HAN_REGEX.containsMatchIn(text)) {
+        val primary = if (HAN_REGEX.containsMatchIn(text)) {
             Locale.SIMPLIFIED_CHINESE
         } else {
             Locale.US
         }
-        tts?.setLanguage(locale)
+        setLanguageWithFallback(primary)
+    }
+
+    /** #951: check setLanguage() return code and walk clean fallbacks instead of silently speaking nothing. */
+    private fun setLanguageWithFallback(primary: Locale) {
+        val engine = tts ?: return
+        val candidates = buildList {
+            add(primary)
+            if (primary.language == Locale.CHINESE.language) {
+                add(Locale.CHINESE)
+                add(Locale.TRADITIONAL_CHINESE)
+            }
+            add(Locale.getDefault())
+            add(Locale.US)
+            add(Locale.ENGLISH)
+        }.distinct()
+        for (loc in candidates) {
+            val rc = runCatching { engine.setLanguage(loc) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+            if (rc != TextToSpeech.LANG_MISSING_DATA && rc != TextToSpeech.LANG_NOT_SUPPORTED && rc != TextToSpeech.ERROR) {
+                return
+            }
+        }
+        // Final fallback: pick any locally installed voice on OEM engines that reject generic locales.
+        val installed = runCatching {
+            engine.voices?.firstOrNull { !it.isNetworkConnectionRequired } ?: engine.voices?.firstOrNull()
+        }.getOrNull()
+        if (installed != null) {
+            runCatching { engine.setVoice(installed) }
+            Log.i(TAG, "fell back to installed voice '${installed.name}' (${installed.locale})")
+        } else {
+            Log.w(TAG, "no supported TTS language/voice found for primary=${primary.toLanguageTag()}")
+        }
     }
 
     private fun buildSpeechParams(): android.os.Bundle {

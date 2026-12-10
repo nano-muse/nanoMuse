@@ -642,13 +642,12 @@ export async function checkForUpdate(current: string, fetchImpl: Fetch = fetch a
     const rel = (index.releases ?? []).find((r) => r.tag)
     const latest = String(rel?.tag ?? '').replace(/^v/, '')
     if (!rel || !latest) throw new Error('no release')
-    const repo = index.repo || 'nano-muse/nanoMuse'
     return {
       ...base,
       latest,
       newer: compareVersions(latest, current) > 0,
-      page: `https://github.com/${repo}/releases/tag/${rel.tag}`,
-      assets: (rel.assets ?? []).flatMap((a) => (a.name ? [{ name: a.name, url: `https://github.com/${repo}/releases/download/${rel.tag}/${a.name}`, size: Number(a.size ?? 0) || 0 }] : [])),
+      page: `https://nanomuse.cn/dl/${rel.tag}/`,
+      assets: (rel.assets ?? []).flatMap((a) => (a.name ? [{ name: a.name, url: `https://nanomuse.cn/dl/${rel.tag}/${a.name}`, size: Number(a.size ?? 0) || 0 }] : [])),
       source: 'nanomuse.cn',
     }
   } catch (error: unknown) {

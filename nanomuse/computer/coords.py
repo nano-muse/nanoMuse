@@ -130,6 +130,8 @@ class Mapping:
     image_h: int
     screen_w: int
     screen_h: int
+    origin_x: int = 0
+    origin_y: int = 0
 
     @property
     def scale(self) -> tuple[float, float]:
@@ -146,7 +148,7 @@ class Mapping:
             x = min(max(x, 0.0), float(self.image_w))
         if self.image_h:
             y = min(max(y, 0.0), float(self.image_h))
-        return round(x * sx, 2), round(y * sy, 2)
+        return round(self.origin_x + x * sx, 2), round(self.origin_y + y * sy, 2)
 
     def fractions(self, x: float, y: float) -> tuple[float, float]:
         """Picture pixels → fractions of the screen (0–1), for an overlay that is sized to

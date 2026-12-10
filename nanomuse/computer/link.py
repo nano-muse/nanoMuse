@@ -459,8 +459,19 @@ class ComputerLink:
             and before is not None
             and before == self._picture_digest
         ):
-            unchanged = "The new screenshot is identical to the previous one. Verify the effect before repeating this action."
+            streak = getattr(self, "_unchanged_streak", 0) + 1
+            self._unchanged_streak = streak
+            if streak >= 3:
+                unchanged = (
+                    "The screen has been byte-identical for 3 consecutive input actions. "
+                    "Input may be blocked by OS Accessibility permission or the target window is not focused; "
+                    "stop retrying the same click and tell the user to check Accessibility or switch focus."
+                )
+            else:
+                unchanged = "The new screenshot is identical to the previous one. Verify the effect before repeating this action."
             note = f"{note} {unchanged}".strip()
+        elif action not in {"open_app", "move", "wait"}:
+            self._unchanged_streak = 0
         return {"note": note, "looked": True}
 
     def _capture_window(self) -> dict[str, Any] | None:

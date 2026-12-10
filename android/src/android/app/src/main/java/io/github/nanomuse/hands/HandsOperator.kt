@@ -626,7 +626,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                         val onScreen = ScreenWords.at(roots(svc), px, py)
                         val packageName = foregroundPackage(svc)
                         val gate = approveTap(
-                            svc, opts.sessionId, packageName, target, onScreen, actionWord(action), px, py,
+                            svc, opts.sessionId, packageName, target, onScreen, actionWord(action), px, py, screenH,
                         )
                         if (gate.denied != null) {
                             trace(traceDir, steps, parsed.thought, reply, "refused: ${gate.denied}", lastScreen)
@@ -645,6 +645,15 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                         val ok = tapAction(svc, action, px, py, packageName, onScreen)
                         lastResult = if (ok) "${action.describe()} at ($px, $py) was performed." else "the gesture at ($px, $py) was rejected by the system; try again or another way."
                         Thread.sleep(TAP_SETTLE_MS)
+                        // #1040: if an unapproved tap opened a live payment/cashier surface,
+                        // hand control straight to the user rather than continuing autonomously.
+                        val (afterPkg, afterCls) = if (background) (display.foregroundPackage() to null) else svc.foregroundPackage()
+                        if (ok && TapWords.isPaymentSurface(afterPkg, afterCls)) {
+                            if (background) throw ManualStep(context.getString(R.string.nm_hands_background_protected))
+                            val cont = waitForUser(context.getString(com.openminis.app.R.string.nm_hands_secret_field))
+                            if (!cont) return finish(Outcome.Stopped(stopReason.get() ?: "stopped"), steps, runId, lastScreen, traceDir, log, model.label)
+                            lastResult = "a payment or checkout screen opened; the user handled it directly and says to continue."
+                        }
                     }
                     is HandsAction.Swipe -> {
                         val (x1, y1) = action.from.toPixels(screenW, screenH)
@@ -914,12 +923,13 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         action: String,
         x: Int,
         y: Int,
+        screenHeight: Int,
     ): TapGate {
         val shown = TapWords.shown(target, onScreen)
         if (TapWords.blocksTap(SafetyLevels.level.value, pkg, context.packageName, onScreen)) {
             return TapGate(denied = SafetyLevels.NEEDS_PERMISSION, shown = shown)
         }
-        val cls = TapWords.classify(target, onScreen) ?: return TapGate(shown = shown)
+        val cls = TapWords.classifyTap(target, onScreen, pkg, y, screenHeight) ?: return TapGate(shown = shown)
         val appLabel = HandsApps.labelOf(context, pkg)
         val short = shown.take(40)
         val assessment = RiskAssessment(cls, TapWords.reason(cls, short, appLabel), appLabel?.let { "app:$it" })

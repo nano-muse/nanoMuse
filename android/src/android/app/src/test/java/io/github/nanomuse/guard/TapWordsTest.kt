@@ -87,4 +87,23 @@ class TapWordsTest {
         assertFalse(TapWords.entersSend(null, null))
         assertFalse(TapWords.entersSend("com.termux", ""))
     }
+
+    @Test fun `ecommerce order verbs and unlabelled bottom bar taps require money approval`() {
+        for (label in listOf("发起拼单", "去拼单", "立即拼单", "拼单", "现在买", "立即抢", "抢购", "去付款", "确认订单", "免密支付", "极速支付", "去结算")) {
+            assertEquals(label, RiskClass.MONEY, TapWords.classify(label))
+        }
+        // #1040: Pinduoduo custom canvas button exposes blank accessibility text in bottom bar
+        assertEquals(
+            RiskClass.MONEY,
+            TapWords.classifyTap("继续", "", "com.xunmeng.pinduoduo", y = 2100, screenHeight = 2400),
+        )
+        // Normal top-half tap with blank accessibility node stays ordinary
+        assertNull(
+            TapWords.classifyTap("商品图片", "", "com.xunmeng.pinduoduo", y = 600, screenHeight = 2400),
+        )
+        // Payment activity detection
+        assertTrue(TapWords.isPaymentSurface("com.tencent.mm", "com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI"))
+        assertTrue(TapWords.isPaymentSurface("com.eg.android.AlipayGphone", "com.alipay.android.msp.ui.views.MspPayActivity"))
+        assertFalse(TapWords.isPaymentSurface("com.xunmeng.pinduoduo", "com.xunmeng.pinduoduo.ui.activity.HomeActivity"))
+    }
 }

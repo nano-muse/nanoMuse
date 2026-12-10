@@ -310,6 +310,42 @@ final class NanoMuseRemoteApprovals: ObservableObject {
         }
     }
 
+    /// Local confirmation for an experimental on-device iPhone Hands step.
+    /// When `critical` is true (payments, orders, deletions), it ALWAYS prompts even in Unattended mode.
+    func askLocalHandsApproval(preview: String, reason: String, risk: Risk, critical: Bool) async -> Bool {
+        if !critical && NanoMuseSafetyLevel.current == .unattended {
+            return true
+        }
+        let id = "ios-hands|\(UUID().uuidString)"
+        let request = Request(
+            id: id,
+            deviceId: "local-iphone",
+            deviceName: AppLocalized("This iPhone"),
+            sessionId: "",
+            risk: risk,
+            wireRisk: risk.rawValue,
+            preview: preview,
+            reason: reason,
+            grantTarget: nil,
+            timeout: 120,
+            schedule: nil
+        )
+        queue.append(request)
+        timers[id] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 120 * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.resolve(id, .timeout)
+        }
+        let decision = await withCheckedContinuation { (cont: CheckedContinuation<Decision, Never>) in
+            waiters[id] = cont
+        }
+        queue.removeAll { $0.id == id }
+        switch decision {
+        case .once, .session, .always, .task: return true
+        case .deny, .timeout, .elsewhere: return false
+        }
+    }
+
     /// The computer's `approval_result`: decided there or on another phone. False when this phone was not asking.
     func close(deviceId: String, approvalId: String) -> Bool {
         let id = Self.scheduledId(deviceId: deviceId, approvalId: approvalId)

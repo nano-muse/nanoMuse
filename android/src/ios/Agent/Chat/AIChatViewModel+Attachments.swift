@@ -19,7 +19,17 @@ extension AIChatViewModel {
     /// When you have the original file bytes (e.g. from PhotosPicker `loadTransferable`),
     /// prefer ``addImageAttachment(data:fileExtension:originalDate:)`` so the original
     /// encoding is preserved verbatim.
+    static let maxDraftAttachments = 12
+
+    private var remainingAttachmentSlots: Int {
+        max(0, Self.maxDraftAttachments - attachments.count)
+    }
+
     func addImageAttachment(_ image: UIImage, originalDate: Date? = nil) {
+        guard remainingAttachmentSlots > 0 else {
+            logger.warning("Draft attachment cap (\(Self.maxDraftAttachments)) reached; dropping extra camera image")
+            return
+        }
         let fm = FileManager.default
         let dir = attachmentCacheDir
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -57,6 +67,10 @@ extension AIChatViewModel {
     /// `fileExtension` should be the lowercase extension (e.g. "png", "heic", "jpg");
     /// if missing/unrecognised, magic bytes are sniffed.
     func addImageAttachment(data: Data, fileExtension: String?, originalDate: Date? = nil) {
+        guard remainingAttachmentSlots > 0 else {
+            logger.warning("Draft attachment cap (\(Self.maxDraftAttachments)) reached; dropping extra image")
+            return
+        }
         let fm = FileManager.default
         let dir = attachmentCacheDir
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -86,7 +100,12 @@ extension AIChatViewModel {
     /// before any bytes load. Returns the placeholder IDs in order so the caller
     /// can resolve each one as its concurrent load finishes.
     func addLoadingPlaceholders(kinds: [InputAttachment.Kind]) -> [UUID] {
-        let placeholders = kinds.map { InputAttachment.loadingPlaceholder(id: UUID(), kind: $0) }
+        let allowed = Array(kinds.prefix(remainingAttachmentSlots))
+        guard !allowed.isEmpty else {
+            logger.warning("Draft attachment cap (\(Self.maxDraftAttachments)) reached; skipping placeholders")
+            return []
+        }
+        let placeholders = allowed.map { InputAttachment.loadingPlaceholder(id: UUID(), kind: $0) }
         attachments.append(contentsOf: placeholders)
         return placeholders.map(\.id)
     }

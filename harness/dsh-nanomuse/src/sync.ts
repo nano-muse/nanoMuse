@@ -1168,6 +1168,35 @@ export class SyncEngine {
     if (cid) void this.options.relay.working(token, this.options.deviceId(), cid, working).catch(() => undefined)
   }
 
+  /** Permanently delete one side chat: tombstone it on the relay (so other devices drop it)
+   *  and mark it cleared locally so it never reappears in the chats column (#490). */
+  async deleteSession(sessionId: string): Promise<SyncView> {
+    const id = sessionId.trim()
+    if (!id || id === this.state.mainSession) return this.view()
+    const scope = this.accountScope()
+    const cid = this.state.cids[id]
+    if (cid && !this.explicitlySignedOut) {
+      const token = await this.options.token().catch(() => null)
+      if (token && this.currentAccount(scope)) {
+        await this.options.relay.deleteConversation(token, cid, this.options.deviceId()).catch(() => undefined)
+      }
+      delete this.state.conversations[cid]
+      delete this.state.cids[id]
+      delete this.state.titles[id]
+      for (const [mid, sid] of Object.entries(this.state.pulled)) {
+        if (sid === id) delete this.state.pulled[mid]
+      }
+    }
+    this.state.cleared[id] = cid ?? ''
+    if (!this.state.toArchive.includes(id)) this.state.toArchive.push(id)
+    await this.options.onCleared?.([id])
+    this.dirty.delete(id)
+    this.running.delete(id)
+    await this.save()
+    this.changed()
+    return this.view()
+  }
+
   /** "Delete synced conversations": the relay's store emptied; what it knew is forgotten here, the sessions stay. */
   async deleteRemote(): Promise<SyncView> {
     const scope = this.accountScope()

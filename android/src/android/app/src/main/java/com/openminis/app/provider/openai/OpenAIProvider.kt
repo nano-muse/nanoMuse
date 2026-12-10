@@ -2100,53 +2100,46 @@ class OpenAIProvider private constructor(
                         val textParts = msg.contentParts.filterIsInstance<AgentContentPart.Text>()
                         val imageParts = msg.contentParts.filterIsInstance<AgentContentPart.ImageData>()
 
+                        // #1039: emit ALL tool messages consecutively BEFORE attaching any
+                        // tool-returned images as a trailing user message, otherwise parallel
+                        // tool calls interleave role="user" between role="tool" messages and
+                        // trigger HTTP 400 on OpenAI/DeepSeek/Qwen endpoints.
+                        val deferredToolImages = mutableListOf<Triple<String, ByteArray, String>>()
                         for (tr in toolResults) {
                             messagesArray.put(JSONObject().apply {
                                 put("role", "tool")
                                 put("tool_call_id", capChatToolCallId(tr.id))
                                 put("content", tr.content)
                             })
-                            // [T-android-toolresult-image-dropped] THE reported bug.
-                            // read_image hands its pixels back on the ToolResult
-                            // (ChatViewModel sets imageData on the part), but this
-                            // loop only ever emitted `content`, so on a native-vision
-                            // model the bytes were dropped at the provider boundary
-                            // and the model answered "I can't actually see pixels" —
-                            // with a green, successful-looking tool card above it.
-                            //
-                            // Chat Completions has no image block inside a `tool`
-                            // message (the schema takes a plain string), so the
-                            // pixels ride on a following USER message that references
-                            // the call. Anthropic can nest the image directly in its
-                            // tool_result and does (AnthropicProvider ~L600); this is
-                            // the same intent expressed in the shape this API allows.
                             val trBytes = tr.imageData
                             if (trBytes != null && trBytes.isNotEmpty() && supportsImages) {
+                                deferredToolImages.add(
+                                    Triple(tr.name, trBytes, tr.imageMimeType ?: "image/jpeg"),
+                                )
+                            }
+                        }
+                        if (deferredToolImages.isNotEmpty()) {
+                            val imgContent = JSONArray()
+                            for ((toolName, trBytes, origMime) in deferredToolImages) {
                                 val safeBytes = com.openminis.app.provider.ImageBudget
                                     .compressUnderBudget(trBytes)
-                                val safeMime = if (safeBytes === trBytes) {
-                                    tr.imageMimeType ?: "image/jpeg"
-                                } else "image/jpeg"
+                                val safeMime = if (safeBytes === trBytes) origMime else "image/jpeg"
                                 val b64 = Base64.encodeToString(safeBytes, Base64.NO_WRAP)
-                                messagesArray.put(JSONObject().apply {
-                                    put("role", "user")
-                                    put("content", JSONArray().apply {
-                                        put(JSONObject().apply {
-                                            put("type", "text")
-                                            put(
-                                                "text",
-                                                "[Image returned by ${tr.name}]",
-                                            )
-                                        })
-                                        put(JSONObject().apply {
-                                            put("type", "image_url")
-                                            put("image_url", JSONObject().apply {
-                                                put("url", "data:$safeMime;base64,$b64")
-                                            })
-                                        })
+                                imgContent.put(JSONObject().apply {
+                                    put("type", "text")
+                                    put("text", "[Image returned by $toolName]")
+                                })
+                                imgContent.put(JSONObject().apply {
+                                    put("type", "image_url")
+                                    put("image_url", JSONObject().apply {
+                                        put("url", "data:$safeMime;base64,$b64")
                                     })
                                 })
                             }
+                            messagesArray.put(JSONObject().apply {
+                                put("role", "user")
+                                put("content", imgContent)
+                            })
                         }
                         // T132: emit text + image_url parts as a structured user
                         // message. The previous structured-contentParts branch
@@ -3082,6 +3075,9 @@ class OpenAIProvider private constructor(
                         }
                     }
                     LLMMessage.Role.USER -> {
+                        // #1039: emit ALL function_call_output items first, then attach any
+                        // tool-returned images in a single trailing user item.
+                        val deferredResponsesImages = mutableListOf<Triple<String, ByteArray, String>>()
                         for (tr in msg.contentParts.filterIsInstance<AgentContentPart.ToolResult>()) {
                             val (callId, _) = splitResponsesAPIIds(tr.id)
                             input.put(JSONObject().apply {
@@ -3089,31 +3085,33 @@ class OpenAIProvider private constructor(
                                 put("call_id", capResponsesId(callId))
                                 put("output", tr.content)
                             })
-                            // [T-android-toolresult-image-dropped] Same defect as the
-                            // Chat Completions branch: function_call_output takes a
-                            // string `output`, so read_image's pixels had nowhere to
-                            // go and were silently dropped. Emit them as a following
-                            // user turn carrying an input_image block.
                             val trBytes = tr.imageData
                             if (trBytes != null && trBytes.isNotEmpty() && supportsImages) {
-                                input.put(JSONObject().apply {
-                                    put("role", "user")
-                                    put("content", JSONArray().apply {
-                                        put(JSONObject().apply {
-                                            put("type", "input_text")
-                                            put("text", "[Image returned by ${tr.name}]")
-                                        })
-                                        put(
-                                            responsesImageBlock(
-                                                trBytes,
-                                                tr.imageMimeType ?: "image/jpeg",
-                                                supportsImages,
-                                                null,
-                                            ),
-                                        )
-                                    })
-                                })
+                                deferredResponsesImages.add(
+                                    Triple(tr.name, trBytes, tr.imageMimeType ?: "image/jpeg"),
+                                )
                             }
+                        }
+                        if (deferredResponsesImages.isNotEmpty()) {
+                            val imgContent = JSONArray()
+                            for ((toolName, trBytes, origMime) in deferredResponsesImages) {
+                                imgContent.put(JSONObject().apply {
+                                    put("type", "input_text")
+                                    put("text", "[Image returned by $toolName]")
+                                })
+                                imgContent.put(
+                                    responsesImageBlock(
+                                        trBytes,
+                                        origMime,
+                                        supportsImages,
+                                        null,
+                                    ),
+                                )
+                            }
+                            input.put(JSONObject().apply {
+                                put("role", "user")
+                                put("content", imgContent)
+                            })
                         }
                         // T132: emit text + input_image content for the user
                         // turn so vision-capable Responses-API models actually

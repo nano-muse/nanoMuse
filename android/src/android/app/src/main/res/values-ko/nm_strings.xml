@@ -1528,4 +1528,9 @@
     <string name="nm_wait_relay_retrying">모델이 혼잡해 자동으로 다시 시도 중입니다 (%1$d초)…</string>
     <string name="nm_wait_retrying">모델이 혼잡해 자동으로 다시 시도 중입니다 (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">모델이 혼잡해 %3$d초 후 자동 재시도합니다 (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">업데이트 다운로드 중(%1$d%%)…</string>
+    <string name="nm_version_verifying">패키지 확인 중…</string>
+    <string name="nm_version_ready">%1$s 다운로드 완료, 탭하여 설치</string>
+    <string name="nm_version_install">설치</string>
+    <string name="nm_version_download_failed">다운로드 실패, 탭하여 다운로드 페이지 열기</string>
 </resources>

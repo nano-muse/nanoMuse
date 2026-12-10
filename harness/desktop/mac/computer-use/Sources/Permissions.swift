@@ -78,8 +78,12 @@ enum Permissions {
                 // the result is the current grant, which /status reports — the call is for the prompt
                 _ = CGRequestScreenCaptureAccess()
             } else {
+                // #955/#967: always prompt both Accessibility and PostEvent access on macOS
+                // (never gate CGRequestPostEventAccess behind AXIsProcessTrustedWithOptions returning true).
+                NSApp.activate(ignoringOtherApps: true)
                 let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-                if AXIsProcessTrustedWithOptions(options) && !CGPreflightPostEventAccess() {
+                _ = AXIsProcessTrustedWithOptions(options)
+                if !CGPreflightPostEventAccess() {
                     _ = CGRequestPostEventAccess()
                 }
             }

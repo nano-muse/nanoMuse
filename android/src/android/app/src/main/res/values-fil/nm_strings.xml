@@ -1532,4 +1532,9 @@
     <string name="nm_wait_relay_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d s)…</string>
     <string name="nm_wait_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Abala ang modelo, susubok muli sa %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Dina-download ang update (%1$d%%)…</string>
+    <string name="nm_version_verifying">Vine-verify ang package…</string>
+    <string name="nm_version_ready">Na-download na ang %1$s, i-tap para i-install</string>
+    <string name="nm_version_install">I-install</string>
+    <string name="nm_version_download_failed">Nabigo ang pag-download, i-tap para buksan ang pahina ng download</string>
 </resources>

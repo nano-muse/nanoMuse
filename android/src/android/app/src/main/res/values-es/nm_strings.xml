@@ -1532,4 +1532,9 @@
     <string name="nm_wait_relay_retrying">Modelo ocupado, reintentando automáticamente (%1$d s)…</string>
     <string name="nm_wait_retrying">Modelo ocupado, reintentando automáticamente (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modelo ocupado, reintentando en %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Descargando actualización (%1$d%%)…</string>
+    <string name="nm_version_verifying">Verificando paquete…</string>
+    <string name="nm_version_ready">%1$s descargado, toca para instalar</string>
+    <string name="nm_version_install">Instalar</string>
+    <string name="nm_version_download_failed">Error de descarga, toca para abrir la página de descargas</string>
 </resources>

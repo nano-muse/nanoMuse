@@ -1528,4 +1528,9 @@
     <string name="nm_wait_relay_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d วินาที)…</string>
     <string name="nm_wait_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">โมเดลไม่ว่าง จะลองใหม่อัตโนมัติใน %3$d วินาที (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">กำลังดาวน์โหลดอัปเดต (%1$d%%)…</string>
+    <string name="nm_version_verifying">กำลังตรวจสอบแพ็กเกจ…</string>
+    <string name="nm_version_ready">ดาวน์โหลด %1$s แล้ว แตะเพื่อติดตั้ง</string>
+    <string name="nm_version_install">ติดตั้ง</string>
+    <string name="nm_version_download_failed">ดาวน์โหลดไม่สำเร็จ แตะเพื่อเปิดหน้าดาวน์โหลด</string>
 </resources>

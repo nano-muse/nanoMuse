@@ -1528,4 +1528,9 @@
     <string name="nm_wait_relay_retrying">Model sibuk, mencoba ulang otomatis (%1$d dtk)…</string>
     <string name="nm_wait_retrying">Model sibuk, mencoba ulang otomatis (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model sibuk, mencoba ulang dalam %3$d dtk (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Mengunduh pembaruan (%1$d%%)…</string>
+    <string name="nm_version_verifying">Memverifikasi paket…</string>
+    <string name="nm_version_ready">%1$s selesai diunduh, ketuk untuk memasang</string>
+    <string name="nm_version_install">Pasang</string>
+    <string name="nm_version_download_failed">Unduhan gagal, ketuk untuk membuka halaman unduhan</string>
 </resources>

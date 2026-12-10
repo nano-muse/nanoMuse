@@ -5302,6 +5302,10 @@ export default class NanomuseCloud extends Service {
           return
         }
         if (req.method === 'POST' && route === '/sync/delete') return send(res, 200, await sync.deleteRemote())
+        if (req.method === 'POST' && route === '/sync/delete-conversation') {
+          const body = await json(req)
+          return send(res, 200, await sync.deleteSession(String(body.sessionId ?? '')))
+        }
         if (req.method === 'POST' && route === '/sync/pull') return send(res, 200, { applied: await sync.pull(), ...sync.view() })
         if (req.method === 'POST' && route === '/sync/access') {
           const body = await json(req)

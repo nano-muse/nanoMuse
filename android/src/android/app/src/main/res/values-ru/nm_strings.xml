@@ -1540,4 +1540,9 @@
     <string name="nm_wait_relay_retrying">Модель занята, автоматический повтор (%1$d с)…</string>
     <string name="nm_wait_retrying">Модель занята, автоматический повтор (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Модель занята, повтор через %3$d с (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Загрузка обновления (%1$d%%)…</string>
+    <string name="nm_version_verifying">Проверка пакета…</string>
+    <string name="nm_version_ready">%1$s загружено, нажмите для установки</string>
+    <string name="nm_version_install">Установить</string>
+    <string name="nm_version_download_failed">Ошибка загрузки, нажмите чтобы открыть страницу загрузок</string>
 </resources>

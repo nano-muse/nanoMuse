@@ -3651,6 +3651,8 @@ struct AIChatView: View {
                     isProcessing: vm.isProcessing,
                     canSend: canSend,
                     canEnqueue: canEnqueue,
+                    attachments: vm.attachments,
+                    onRemoveAttachment: { att in vm.removeAttachment(att) },
                     onSend: { performSend() },
                     onEnqueue: { performEnqueue() }
                 )
@@ -4753,7 +4755,9 @@ struct AIChatView: View {
     }
 
     private var canEnqueue: Bool {
-        vm.isProcessing && !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasReadyAttachment = vm.attachments.contains { $0.loadState == .ready }
+        return vm.isProcessing && !vm.hasLoadingAttachments && (hasText || hasReadyAttachment)
     }
 
     /// Whether the composer actually holds something worth moving to another

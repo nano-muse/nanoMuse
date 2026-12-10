@@ -1871,6 +1871,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             + "- file_edit: Edit existing files with exact string replacement (old_string → new_string). Preferred over file_write for modifications — always file_read first.\n"
             + "- browser_use: Web browsing (navigate, screenshot, click, type, get_text, scroll, scroll_and_collect, get_readable, get_backbone, fetch, hand_over, etc.). "
             + "Starts with a desktop Safari user agent. Use screenshot to see the page. Whenever a webpage requires login, QR scan, SMS/email code, CAPTCHA, or human confirmation (and credentials were not given upfront in this chat), ALWAYS call browser_use(action=\"hand_over\", reason=\"...\") to open the live browser sheet for the user instead of replying in prose asking them to log in.\n"
+            + (NanoMuseIOSHands.shared.isEnabled
+                ? "- iphone_hands (Experimental): Control this iPhone's screen and other apps via WebDriverAgent (screenshot, ui_tree, tap, double_tap, long_press, swipe, type, press_button, launch_app, activate_app, active_app, wait). Always inspect with screenshot/ui_tree first, use logical iOS point coordinates matching the reported screen size, pass target_label on taps, and never complete payments, orders, or deletions without user confirmation.\n"
+                : "")
             + "- memory_write: Save a memory entry to today's daily log (YYYY-MM-DD.md). Use proactively to note user preferences, project patterns, and important context.\n"
             + "- memory_get: Recall memories with keyword search. Check memory at the start of new topics to leverage past knowledge.\n\n"
             + "Shared directory /var/minis/ (bidirectional read/write between shell and app):\n"

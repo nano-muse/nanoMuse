@@ -1533,4 +1533,9 @@
     <string name="nm_wait_relay_retrying">Modelo ocupado, tentando novamente (%1$d s)…</string>
     <string name="nm_wait_retrying">Modelo ocupado, tentando novamente (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modelo ocupado, tentando novamente em %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Baixando atualização (%1$d%%)…</string>
+    <string name="nm_version_verifying">Verificando pacote…</string>
+    <string name="nm_version_ready">%1$s baixado, toque para instalar</string>
+    <string name="nm_version_install">Instalar</string>
+    <string name="nm_version_download_failed">Falha no download, toque para abrir a página de downloads</string>
 </resources>

@@ -591,4 +591,28 @@ class SyncEngineTest {
         assertEquals(listOf(listOf("phone-a", cid, "working", "打开携程网站"), listOf("phone-a", cid, "waiting", "")), relay.stepCalls)
         assertTrue(relay.workingCalls.isEmpty())
     }
+
+    @Test fun `missing local main session never tombstones main on relay and empty device recovers own turns`() = runTest {
+        val relay = FakeRelay()
+        val p1 = phone(relay, "phone-a")
+        p1.chats.addSession("main"); p1.chats.main = "main"
+        p1.chats.user("main", "first question")
+        p1.chats.assistant("main", "first answer")
+        p1.engine.push()
+        val cid = p1.store.convs.getValue("main").cid
+
+        // Even if the local main session row disappears transiently, push must NOT tombstone main on relay
+        p1.chats.deleteSession("main")
+        p1.chats.main = null
+        p1.engine.push()
+        assertFalse(relay.convs.getValue(cid).deleted)
+        assertTrue(relay.deletes.isEmpty())
+
+        // A freshly wiped install using the same device id restores all non-deleted main messages
+        val freshSameDevice = phone(relay, "phone-a")
+        freshSameDevice.engine.pull()
+        val restoredMain = freshSameDevice.chats.main!!
+        val texts = freshSameDevice.chats.messages(restoredMain).map { it.text }
+        assertEquals(listOf("first question", "first answer"), texts)
+    }
 }

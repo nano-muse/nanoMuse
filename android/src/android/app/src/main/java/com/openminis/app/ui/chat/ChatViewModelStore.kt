@@ -16,14 +16,19 @@ import androidx.lifecycle.ViewModelStoreOwner
 object ChatViewModelStore {
 
     private const val TAG = "ChatVMStore"
+    /** #921: cap idle cached ChatViewModels so opening many long chats cannot exhaust heap. */
+    private const val MAX_IDLE_STORES = 6
 
     /**
-     * One ViewModelStore per canonical sessionId. Each store contains at most
+     * One ViewModelStore per canonical sessionId, in LRU access order. Each store contains at most
      * one ChatViewModel (the one created by our factory). When we want to drop
      * a session's VM, we call `clear()` on its store which triggers
      * `onCleared`.
      */
-    private val stores = mutableMapOf<String, ViewModelStore>()
+    private val stores = LinkedHashMap<String, ViewModelStore>(16, 0.75f, true)
+
+    /** Sessions currently streaming in the background — never evicted by LRU. */
+    private val streamingSessions = mutableSetOf<String>()
 
     /**
      * Draft → canonical mapping. When a draft ("__new__...") session is
@@ -94,8 +99,36 @@ object ChatViewModelStore {
             Log.d(TAG, "allocate store for $key (total=${stores.size + 1})")
             ViewModelStore()
         }
+        evictIdleLocked(keep = key)
         return object : ViewModelStoreOwner {
             override val viewModelStore: ViewModelStore = store
+        }
+    }
+
+    @Synchronized
+    fun setStreaming(sessionId: String, streaming: Boolean) {
+        val key = resolveKey(sessionId)
+        if (streaming) {
+            streamingSessions.add(key)
+        } else {
+            streamingSessions.remove(key)
+            evictIdleLocked(keep = activeSessionId)
+        }
+    }
+
+    private fun evictIdleLocked(keep: String?) {
+        val active = activeSessionId
+        var idleCount = stores.keys.count { it != active && it != keep && it !in streamingSessions }
+        if (idleCount <= MAX_IDLE_STORES) return
+        val iter = stores.entries.iterator()
+        while (iter.hasNext() && idleCount > MAX_IDLE_STORES) {
+            val (id, vmStore) = iter.next()
+            if (id == active || id == keep || id in streamingSessions) continue
+            iter.remove()
+            aliases.entries.removeAll { it.value == id }
+            vmStore.clear()
+            idleCount--
+            Log.d(TAG, "evicted idle store for $id (remaining=${stores.size})")
         }
     }
 
@@ -107,6 +140,7 @@ object ChatViewModelStore {
     @Synchronized
     fun release(sessionId: String) {
         val key = resolveKey(sessionId)
+        streamingSessions.remove(key)
         aliases.entries.removeAll { it.value == key }
         aliasGeneration.intValue++
         stores.remove(key)?.let {
@@ -147,6 +181,9 @@ object ChatViewModelStore {
         val store = stores.remove(fromSessionId)
         if (store != null) {
             stores[toSessionId] = store
+        }
+        if (streamingSessions.remove(fromSessionId)) {
+            streamingSessions.add(toSessionId)
         }
         aliases[fromSessionId] = toSessionId
         // Invalidate anything resolving through the alias map — see

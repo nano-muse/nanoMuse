@@ -4251,7 +4251,7 @@ fun ChatScreen(
                                         coroutineScope.launch {
                                             tracedScrollToItem("EDIT-MSG", 0, 0)
                                         }
-                                        inputFocusRequester.requestFocus()
+                                        try { inputFocusRequester.requestFocus() } catch (_: IllegalStateException) {}
                                     }
                                 }),
                                 onWithdraw = if (item.message.isQueued) {
@@ -5512,7 +5512,7 @@ fun ChatScreen(
                                 // up the keyboard. If the keyboard is
                                 // already open, do nothing so a stray drag
                                 // doesn't re-trigger anything.
-                                inputFocusRequester.requestFocus()
+                                try { inputFocusRequester.requestFocus() } catch (_: IllegalStateException) {}
                                 keyboardController?.show()
                                 sendSwipeProgress = 0f
                             } else {

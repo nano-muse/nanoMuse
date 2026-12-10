@@ -1528,4 +1528,9 @@
     <string name="nm_wait_relay_retrying">モデルが混雑しています。自動で再試行中（%1$d 秒）…</string>
     <string name="nm_wait_retrying">モデルが混雑しています。自動で再試行中（%1$d/%2$d）…</string>
     <string name="nm_wait_retrying_countdown">モデルが混雑しています。%3$d 秒後に自動再試行（%1$d/%2$d）…</string>
+    <string name="nm_version_downloading">アップデートをダウンロード中（%1$d%%）…</string>
+    <string name="nm_version_verifying">パッケージを確認中…</string>
+    <string name="nm_version_ready">%1$s をダウンロードしました。タップしてインストール</string>
+    <string name="nm_version_install">インストール</string>
+    <string name="nm_version_download_failed">ダウンロードに失敗しました。タップしてダウンロードページを開く</string>
 </resources>
