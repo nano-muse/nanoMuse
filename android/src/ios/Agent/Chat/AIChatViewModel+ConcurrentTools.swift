@@ -830,6 +830,33 @@ extension AIChatViewModel {
             toolOutput = memResult.output
             toolSuccess = memResult.success
 
+        case "iphone_hands":
+            let handsResult = await NanoMuseIOSHands.shared.execute(args: toolArgs)
+            toolOutput = handsResult.text
+            toolSuccess = handsResult.success
+            var handsImagePath: String? = nil
+            if let data = handsResult.imageData {
+                toolImageData = Self.resizedImageData(data, maxLongEdge: 2000) ?? data
+                toolImageMimeType = handsResult.imageMimeType ?? "image/jpeg"
+                let timestamp = Int(Date().timeIntervalSince1970)
+                let filename = "ios_hands_\(timestamp).jpg"
+                let sid = sessionId ?? "unknown"
+                let persistDir = Self.minisBrowserPersistentDir(for: sid)
+                try? FileManager.default.createDirectory(at: persistDir, withIntermediateDirectories: true)
+                let persistPath = persistDir.appendingPathComponent(filename)
+                try? data.write(to: persistPath)
+                handsImagePath = persistPath.path
+                let linuxPath = "\(Self.minisBrowserLinuxDir)/\(filename)"
+                toolImageLinuxPath = linuxPath
+                if let minisURL = linuxPathToMinisURL(linuxPath) {
+                    toolOutput += "\nminis_url: \(minisURL)"
+                }
+            }
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = toolOutput
+                messages[msgIdx].blocks[blockIdx].imageFilePath = handsImagePath
+            }
+
         default:
             toolOutput = "Error: Unknown tool '\(tu.name)'"
             toolSuccess = false
@@ -888,33 +915,6 @@ extension AIChatViewModel {
                 let lastLines = lines.suffix(20).joined(separator: "\n")
                 snapshot = ToolSnapshot(type: .text, text: lastLines, mediaRef: nil, duration: toolDuration)
             }
-        case "iphone_hands":
-            let handsResult = await NanoMuseIOSHands.shared.execute(args: toolArgs)
-            toolOutput = handsResult.text
-            toolSuccess = handsResult.success
-            var handsImagePath: String? = nil
-            if let data = handsResult.imageData {
-                toolImageData = Self.resizedImageData(data, maxLongEdge: 2000) ?? data
-                toolImageMimeType = handsResult.imageMimeType ?? "image/jpeg"
-                let timestamp = Int(Date().timeIntervalSince1970)
-                let filename = "ios_hands_\(timestamp).jpg"
-                let sid = sessionId ?? "unknown"
-                let persistDir = Self.minisBrowserPersistentDir(for: sid)
-                try? FileManager.default.createDirectory(at: persistDir, withIntermediateDirectories: true)
-                let persistPath = persistDir.appendingPathComponent(filename)
-                try? data.write(to: persistPath)
-                handsImagePath = persistPath.path
-                let linuxPath = "\(Self.minisBrowserLinuxDir)/\(filename)"
-                toolImageLinuxPath = linuxPath
-                if let minisURL = linuxPathToMinisURL(linuxPath) {
-                    toolOutput += "\nminis_url: \(minisURL)"
-                }
-            }
-            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
-                messages[msgIdx].blocks[blockIdx].content = toolOutput
-                messages[msgIdx].blocks[blockIdx].imageFilePath = handsImagePath
-            }
-
         case "read_image":
             if let imagePath = (msgIdx < messages.count && blockIdx < messages[msgIdx].blocks.count)
                 ? messages[msgIdx].blocks[blockIdx].imageFilePath : nil,

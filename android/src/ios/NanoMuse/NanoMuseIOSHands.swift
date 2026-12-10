@@ -534,19 +534,16 @@ final class NanoMuseIOSHands: ObservableObject {
 
         do {
             let summary: String
-            var includeScreenshot = true
 
             switch action {
             case "screenshot":
                 summary = "Captured iPhone screen."
 
             case "active_app":
-                includeScreenshot = false
                 let info = await fetchActiveApp(base: base)
                 return .ok("Active app: bundleId=\(info.bundleId ?? "unknown"), name=\(info.name ?? "unknown")")
 
             case "ui_tree":
-                includeScreenshot = false
                 let url = URL(string: base.absoluteString + "/source?format=json") ?? base.appendingPathComponent("source")
                 let data = try await httpRequest(method: "GET", url: url, body: nil, timeout: 10)
                 let treeText = NanoMuseWDAHierarchyParser.summarizeJSON(data)
@@ -639,11 +636,8 @@ final class NanoMuseIOSHands: ObservableObject {
 
             let afterApp = await fetchActiveApp(base: base)
             let meta = "\(summary)\nScreen: \(Int(screenSize.width))x\(Int(screenSize.height)) pt | Active app: \(afterApp.bundleId ?? "unknown")"
-            if includeScreenshot {
-                let shot = try? await captureScreenshot(base: base)
-                return .ok(meta, imageData: shot, imageMimeType: "image/jpeg")
-            }
-            return .ok(meta)
+            let shot = try? await captureScreenshot(base: base)
+            return .ok(meta, imageData: shot, imageMimeType: "image/jpeg")
         } catch {
             return .failure("iPhone Hands error (\(action)): \(error.localizedDescription). Check that LocalDevVPN / loopback VPN and WebDriverAgent are running at \(endpoint).")
         }
