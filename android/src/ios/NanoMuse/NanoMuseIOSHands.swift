@@ -443,10 +443,17 @@ final class NanoMuseIOSHands: ObservableObject {
             cachedScreenSize = (w, h)
             return (w, h)
         }
-        let bounds = UIScreen.main.bounds
-        let fallback = (Double(bounds.width), Double(bounds.height))
+        let fallback = Self.fallbackScreenSize()
         cachedScreenSize = fallback
         return fallback
+    }
+
+    private static func fallbackScreenSize() -> (width: Double, height: Double) {
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            let bounds = scene.screen.bounds
+            return (Double(bounds.width), Double(bounds.height))
+        }
+        return (393.0, 852.0)
     }
 
     private func fetchActiveApp(base: URL) async -> (bundleId: String?, name: String?) {
@@ -499,7 +506,7 @@ final class NanoMuseIOSHands: ObservableObject {
         let tapY = number(args["y"])
         let activeApp = await fetchActiveApp(base: base)
         let screenSize = (try? await fetchWindowSize(base: base))
-            ?? (Double(UIScreen.main.bounds.width), Double(UIScreen.main.bounds.height))
+            ?? Self.fallbackScreenSize()
 
         // Mandatory safety check before any mutating screen operation.
         let verdict = NanoMuseIOSHandsSafety.classify(
