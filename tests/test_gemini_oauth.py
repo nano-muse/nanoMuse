@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -112,7 +113,8 @@ async def test_exchange_refresh_store_and_project_discovery(tmp_path: Path) -> N
 
         store = TokenStore.in_dir(tmp_path)
         store.save(tok)
-        assert store.path.stat().st_mode & 0o777 == 0o600
+        if os.name != "nt":
+            assert store.path.stat().st_mode & 0o777 == 0o600
         loaded = store.load()
         assert loaded is not None and loaded.project_id == "my-gcp-proj"
 

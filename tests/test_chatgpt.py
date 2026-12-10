@@ -575,7 +575,7 @@ async def test_a_401_refreshes_the_token_once_and_retries(tmp_path: Path):
         client = CodexClient(
             Auth(store, http=http, token_url=TOKEN_URL), http=http, url=RESPONSES_URL
         )
-        llm = CodexLLM(LLMSettings(provider="chatgpt"), client=client)
+        llm = CodexLLM(LLMSettings(provider="chatgpt", max_retries=0), client=client)
         reply = await llm.ask([Message.system("You are a test."), Message.user("Say OK")])
     assert reply.content == "OK" and reply.finish_reason == "stop"
     assert reply.usage["prompt_tokens"] == 1
@@ -598,7 +598,7 @@ async def test_a_second_401_is_an_error_and_keeps_the_store(tmp_path: Path):
         client = CodexClient(
             Auth(store, http=http, token_url=TOKEN_URL), http=http, url=RESPONSES_URL
         )
-        llm = CodexLLM(LLMSettings(provider="chatgpt"), client=client)
+        llm = CodexLLM(LLMSettings(provider="chatgpt", max_retries=0), client=client)
         with pytest.raises(RuntimeError, match="ChatGPT: The ChatGPT sign-in is no longer valid"):
             await llm.ask([Message.user("hi")])
     assert store.load() is not None
@@ -710,7 +710,7 @@ async def test_an_unreachable_host_is_one_sentence_and_the_headers_carry_the_win
         client = CodexClient(
             Auth(store, http=http, token_url=TOKEN_URL), http=http, url=RESPONSES_URL
         )
-        llm = CodexLLM(LLMSettings(provider="chatgpt"), client=client)
+        llm = CodexLLM(LLMSettings(provider="chatgpt", max_retries=0), client=client)
         with pytest.raises(RuntimeError) as info:
             await llm.ask([Message.user("hi")])
         assert "chatgpt.com cannot be reached from this network" in str(info.value)
