@@ -6,12 +6,14 @@ Serply, SpecStream or AI/ML API with a key, You.com with or without one (keyless
 with or without one (keyless, 1,000 searches an hour), Parallel's
 Search MCP with or without one, or a SearXNG instance you run yourself — in ``[connectors.search]`` or from *Connections →
 Web search*. Whatever is picked, a failed search falls back to DuckDuckGo once, with a
-note in the result, so a lapsed key does not stop a task.
+note in the result, so a lapsed key does not stop a task. WebRouter, in the ``webrouter``
+extra, needs no key: it tries several keyless services one after another.
 """
 
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import uuid
 from dataclasses import dataclass
@@ -88,8 +90,24 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "host": "tools.aimlapi.com",
         "keys_url": "https://aimlapi.com/app/keys",
     },
+    # WebRouter: a library, in the `webrouter` extra, that tries the keyless services of
+    # WEBROUTER_CHAIN in order until one answers. `host` lists all of them, since any may be
+    # reached; the note on the results names the one that answered.
+    "webrouter": {"label": "WebRouter", "needs_key": False, "host": ""},
     "searxng": {"label": "SearXNG", "needs_key": False, "host": ""},
 }
+# WebRouter's keyless services, in the order it tries them: its id for each, the options it
+# takes, the host a search goes to and the name shown in a note. Pinned here rather than left
+# to the library's default, so the Sentinel shows exactly the hosts a search can reach.
+WEBROUTER_CHAIN: tuple[tuple[str, dict[str, Any], str, str], ...] = (
+    ("nimble", {"allow_keyless": True}, "sdk.nimbleway.com", "Nimble"),
+    ("tavily", {"allow_keyless": True}, "api.tavily.com", "Tavily"),
+    ("you-mcp", {}, "api.you.com", "You.com"),
+    ("exa-mcp", {}, "mcp.exa.ai", "Exa"),
+    ("parallel-mcp", {}, "search.parallel.ai", "Parallel"),
+    ("keenable", {"allow_keyless": True}, "api.keenable.ai", "Keenable"),
+)
+WEBROUTER_INSTALL = "pip install 'nanomuse[webrouter]'"
 TIMEOUT = 20.0
 # On You.com requests only, at the vendor's request, so they can tell nanoMuse's traffic apart.
 YOU_USER_AGENT = "youdotcom-integration/nano-muse-nanomuse"
@@ -104,6 +122,20 @@ AIMLAPI_MAX_COST_USD = 0.05
 
 def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=TIMEOUT)
+
+
+def _webrouter() -> Any:
+    """A WebRouter client on WEBROUTER_CHAIN. ``use_environment=False``: it reads no key or
+    setting from the process environment, so a key exported for something else is never sent
+    or billed, and every service in the chain runs keyless."""
+    from web_router import AsyncWebRouter
+
+    chain = [(name, dict(options)) for name, options, _host, _label in WEBROUTER_CHAIN]
+    return AsyncWebRouter(use_environment=False, provider_config={"auto": {"chain": chain}})
+
+
+def _webrouter_installed() -> bool:
+    return importlib.util.find_spec("web_router") is not None
 
 
 @dataclass
@@ -154,6 +186,9 @@ class WebSearchProvider:
             return urlparse(self.settings.base_url).hostname or "searxng"
         if self.name == "you" and self.api_key():
             return str(PROVIDERS[self.name]["keyed_host"])
+        if self.name == "webrouter":
+            # every host the chain can reach, in the order it tries them
+            return ", ".join(host for _name, _options, host, _label in WEBROUTER_CHAIN)
         return str(PROVIDERS[self.name]["host"])
 
     def api_key(self) -> str:
@@ -171,7 +206,18 @@ class WebSearchProvider:
             return bool(self.api_key())
         if self.name == "searxng":
             return bool(self.settings.base_url)
+        if self.name == "webrouter":
+            return _webrouter_installed()
         return True
+
+    @property
+    def missing(self) -> str:
+        """What an unconfigured provider lacks, for the note and the error."""
+        if PROVIDERS[self.name]["needs_key"]:
+            return "no API key"
+        if self.name == "webrouter":
+            return f"the webrouter extra is not installed ({WEBROUTER_INSTALL})"
+        return "no instance URL"
 
     def describe(self) -> str:
         if self.name == "duckduckgo":
@@ -184,17 +230,21 @@ class WebSearchProvider:
             return "Parallel (no key: free, lower limits)"
         if self.name == "keenable" and not self.api_key():
             return "Keenable (no key: 1,000 searches an hour)"
+        if self.name == "webrouter":
+            if not self.configured:
+                return f"WebRouter (not installed: {WEBROUTER_INSTALL})"
+            return f"WebRouter (no key: {len(WEBROUTER_CHAIN)} keyless services, one after another)"
         return f"{self.label} ({'key set' if self.api_key() else 'no key'})"
 
     async def search(
         self, query: str, max_results: int = 6, region: str = ""
     ) -> tuple[list[SearchResult], str]:
-        """Results and a note: empty when the configured provider answered, otherwise why
-        DuckDuckGo answered instead."""
+        """Results and a note: empty when the configured provider answered (for WebRouter, the
+        service that answered), otherwise why DuckDuckGo answered instead."""
         if self.name == "duckduckgo":
             return await self._ddg(query, max_results, region), ""
         if not self.configured:
-            missing = "no API key" if PROVIDERS[self.name]["needs_key"] else "no instance URL"
+            missing = self.missing
             if not self.settings.fallback:
                 raise RuntimeError(f"{self.label}: {missing}")
             logger.warning(
@@ -204,6 +254,9 @@ class WebSearchProvider:
                 query, max_results, region
             ), f"{self.label}: {missing}; results from DuckDuckGo"
         try:
+            if self.name == "webrouter":
+                results, host, label = await self._webrouter(query, max_results)
+                return results, f"WebRouter: answered by {label} ({host})"
             return await self._call(query, max_results, region), ""
         except Exception as exc:  # noqa: BLE001 — a failed provider must not stop the task
             reason = self.explain(exc)
@@ -262,6 +315,8 @@ class WebSearchProvider:
             return await self._specstream(query, max_results, region)
         if self.name == "aimlapi":
             return await self._aimlapi(query, max_results)
+        if self.name == "webrouter":
+            return (await self._webrouter(query, max_results))[0]
         if self.name == "searxng":
             return await self._searxng(query, max_results, region)
         return await self._ddg(query, max_results, region)
@@ -595,6 +650,29 @@ class WebSearchProvider:
             if len(results) >= max_results:
                 break
         return results
+
+    async def _webrouter(self, query: str, max_results: int) -> tuple[list[SearchResult], str, str]:
+        """WebRouter: one search through WEBROUTER_CHAIN, keyless, the next service tried when
+        one fails or finds nothing. Returns the results with the host and the name of the
+        service that answered. No region is sent: a service that does not take one would be
+        passed over, which would shorten the chain."""
+        router = _webrouter()
+        try:
+            resp = await router.search(query, max_results=min(max_results, 20), timeout=TIMEOUT)
+        finally:
+            await router.aclose()
+        hosts = {name: (host, label) for name, _options, host, label in WEBROUTER_CHAIN}
+        host, label = hosts.get(str(resp.provider), (str(resp.provider), str(resp.provider)))
+        results = [
+            SearchResult(
+                title=r.title or "",
+                url=r.url or "",
+                # Some services give page text over several lines; one line keeps it readable.
+                snippet=" ".join((r.description or r.content or "").split())[:400],
+            )
+            for r in (resp.results or [])[:max_results]
+        ]
+        return results, host, label
 
     async def _searxng(self, query: str, max_results: int, region: str) -> list[SearchResult]:
         country, lang = _region(region)
