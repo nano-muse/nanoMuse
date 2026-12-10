@@ -25,8 +25,6 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt
 from nanomuse import __version__
 from nanomuse.config import DEFAULT_DATA_DIR, LLMSettings
 from nanomuse.llm.base import BaseLLM, DeltaCallback, begin_call, end_call
-from nanomuse.llm.openai_chat import PartialStreamError
-from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.chatgpt import (
     DEFAULT_MODEL,
     ORIGINATOR,
@@ -40,6 +38,8 @@ from nanomuse.llm.chatgpt import (
     classify_transport,
     http_client,
 )
+from nanomuse.llm.openai_chat import PartialStreamError
+from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.vision import content_parts, has_images, without_images
 from nanomuse.schema import Function, LLMResponse, Message, ToolCall
 
@@ -723,7 +723,9 @@ class CodexLLM(BaseLLM):
                     if state.error:
                         err_msg = str(state.error.get("message") or "request failed")
                         err_code = str(state.error.get("code") or "upstream")
-                        err_status = 429 if "rate" in err_code.lower() or "busy" in err_code.lower() else 502
+                        err_status = (
+                            429 if "rate" in err_code.lower() or "busy" in err_code.lower() else 502
+                        )
                         exc_obj = UpstreamError(err_status, err_msg, code=err_code)
                         if shown_output:
                             raise PartialStreamError(

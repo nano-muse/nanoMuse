@@ -204,7 +204,14 @@ def signup_bot_ua(ua: str, platform_hint: str = "", *, channel: str = "email") -
         return "bare_mozilla" if channel == "email" else ""
     for prefix, tag in _SIGNUP_BOT_PREFIXES:
         if low.startswith(prefix):
-            if channel == "phone" and tag not in ("nanoMuseRegister", "nanoMuse-Pool-Worker", "Nox-Android", "RikkaHub", "FBox", "nanoMuse-app"):
+            if channel == "phone" and tag not in (
+                "nanoMuseRegister",
+                "nanoMuse-Pool-Worker",
+                "Nox-Android",
+                "RikkaHub",
+                "FBox",
+                "nanoMuse-app",
+            ):
                 return ""
             return tag
     return ""
@@ -413,10 +420,7 @@ class AbuseDetector:
             zero_dev_share = len(zero_dev) / n
             non_native_share = len(non_native) / n
 
-            is_farm = (
-                non_major_share >= 0.80
-                or (zero_dev_share >= 0.70 and (non_major_share >= 0.50 or non_native_share >= 0.80))
-            )
+            is_farm = non_major_share >= 0.80 or (zero_dev_share >= 0.70 and (non_major_share >= 0.50 or non_native_share >= 0.80))
             if not is_farm:
                 continue
 
@@ -504,10 +508,7 @@ class AbuseDetector:
             shared_ip_kids = sum(c for c in ip_counts.values() if c >= 2)
             same_ip_as_inviter = sum(1 for a in cohort if is_public_ip(inviter_ip) and a["first_ip"] == inviter_ip)
             max_single_ip_24h = max(
-                (
-                    sum(1 for a in k24 if a["first_ip"] == ip)
-                    for ip in {a["first_ip"] for a in k24 if is_public_ip(a["first_ip"])}
-                ),
+                (sum(1 for a in k24 if a["first_ip"] == ip) for ip in {a["first_ip"] for a in k24 if is_public_ip(a["first_ip"])}),
                 default=0,
             )
 
@@ -535,7 +536,9 @@ class AbuseDetector:
                 if a["channel"] == "phone" and a["devices"] > 0 and not sig_same_ip_burst:
                     continue
                 mark(a["id"], "auto.invite_farm", detail)
-            findings.append({"rule": "auto.invite_farm", "key": inviter_id[:8], "count": len(cohort) + (0 if inviter_exempt else 1), "detail": detail})
+            findings.append(
+                {"rule": "auto.invite_farm", "key": inviter_id[:8], "count": len(cohort) + (0 if inviter_exempt else 1), "detail": detail}
+            )
 
         # ---- Rule 4: Headless script / pool-worker UA accounts ---------------------------
         if not focus_inviter:
@@ -562,7 +565,9 @@ class AbuseDetector:
                     mark(a["id"], "auto.script_ua_farm", f"ua={tag} domain={a['domain'] or '-'}")
                     bot_hits += 1
             if bot_hits:
-                findings.append({"rule": "auto.script_ua_farm", "key": "bot_ua", "count": bot_hits, "detail": f"{bot_hits} headless bot account(s)"})
+                findings.append(
+                    {"rule": "auto.script_ua_farm", "key": "bot_ua", "count": bot_hits, "detail": f"{bot_hits} headless bot account(s)"}
+                )
 
         # ---- Execute mitigations unless dry_run ------------------------------------------
         disabled_ids: list[str] = []
@@ -571,9 +576,7 @@ class AbuseDetector:
 
         if not dry_run:
             if domains_to_block:
-                blocked_added = self.add_blocked_domains(
-                    domains_to_block, actor=actor, reason="auto subdomain/bulk domain farm"
-                )
+                blocked_added = self.add_blocked_domains(domains_to_block, actor=actor, reason="auto subdomain/bulk domain farm")
             for inviter_id, detail in inviters_to_clawback.items():
                 try:
                     reclaimed_uy += self.cloud.db.clawback_invite(inviter_id, note=f"auto invite farm ({detail[:120]})")

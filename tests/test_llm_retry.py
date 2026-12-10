@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import httpx
 import openai
-import pytest
 
 from nanomuse.llm.codex import UpstreamError
 from nanomuse.llm.gemini_oauth import GeminiOAuthError
@@ -41,7 +40,9 @@ def test_permanent_refusals_and_partial_stream_are_never_retried() -> None:
     exhausted = openai.RateLimitError(
         "The free allowance is used up.",
         response=httpx.Response(429, request=_req()),
-        body={"error": {"code": "allowance_exhausted", "message": "The free allowance is used up."}},
+        body={
+            "error": {"code": "allowance_exhausted", "message": "The free allowance is used up."}
+        },
     )
     assert is_retryable_llm_error(exhausted) is False
 
@@ -79,8 +80,16 @@ def test_transient_http_429_5xx_empty_and_oauth_backends_are_retryable() -> None
     assert extract_retry_after_seconds(busy_429) == 9.0
 
     assert is_retryable_llm_error(EmptyCompletion("empty")) is True
-    assert is_retryable_llm_error(UpstreamError(503, "overloaded", retry_after="4", code="upstream")) is True
-    assert extract_retry_after_seconds(UpstreamError(503, "overloaded", retry_after="4", code="upstream")) == 4.0
+    assert (
+        is_retryable_llm_error(UpstreamError(503, "overloaded", retry_after="4", code="upstream"))
+        is True
+    )
+    assert (
+        extract_retry_after_seconds(
+            UpstreamError(503, "overloaded", retry_after="4", code="upstream")
+        )
+        == 4.0
+    )
     assert is_retryable_llm_error(UpstreamError(429, "quota", code="quota")) is False
     assert is_retryable_llm_error(GeminiOAuthError("http_503", "busy", status=503)) is True
     assert is_retryable_llm_error(GeminiOAuthError("http_400", "bad request", status=400)) is False

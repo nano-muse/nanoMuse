@@ -332,9 +332,7 @@ async def test_detector_auto_disables_invite_farm_and_ip_farm_but_spares_legit_k
             )
 
         # 3. Single-IP bulk farm on 47.92.211.99 (6 throwaway zero-device accounts) + 1 legit VPN user with device
-        legit_vpn_r, legit_vpn_data = await _register(
-            client, sender, "normalvpn@gmail.com", ip="47.92.211.99", ua="nanoMuse-iOS/1.0.10"
-        )
+        legit_vpn_r, legit_vpn_data = await _register(client, sender, "normalvpn@gmail.com", ip="47.92.211.99", ua="nanoMuse-iOS/1.0.10")
         assert legit_vpn_r.status_code == 200
         legit_vpn_id = legit_vpn_data["account"]["id"]
         cloud.db.upsert_device(legit_vpn_id, "dev-vpn-1", "iPhone", "phone", "iOS", "1.0.10", "[]")

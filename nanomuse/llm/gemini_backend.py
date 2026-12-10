@@ -19,8 +19,6 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt
 
 from nanomuse.config import LLMSettings
 from nanomuse.llm.base import BaseLLM, DeltaCallback
-from nanomuse.llm.openai_chat import PartialStreamError
-from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.gemini_oauth import (
     CLI_USER_AGENT,
     CLOUD_CODE_BASE,
@@ -31,6 +29,8 @@ from nanomuse.llm.gemini_oauth import (
     TokenStore,
     http_client,
 )
+from nanomuse.llm.openai_chat import PartialStreamError
+from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.schema import Function, LLMResponse, Message, Role, ToolCall, new_id
 
 

@@ -215,8 +215,7 @@ class AdminAuth:
         ip: str = "",
     ) -> None:
         c.execute(
-            "INSERT INTO admin_audit_logs(ts, actor_id, actor_username, actor_role, ip, action, target, detail) "
-            "VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO admin_audit_logs(ts, actor_id, actor_username, actor_role, ip, action, target, detail) VALUES (?,?,?,?,?,?,?,?)",
             (
                 _now(),
                 actor.id if actor else "",
@@ -268,8 +267,7 @@ class AdminAuth:
         t = _now()
         exp = t + ADMIN_SESSION_TTL_S
         c.execute(
-            "INSERT INTO admin_sessions(token_hash, admin_id, created_at, last_seen_at, expires_at, ip, ua) "
-            "VALUES (?,?,?,?,?,?,?)",
+            "INSERT INTO admin_sessions(token_hash, admin_id, created_at, last_seen_at, expires_at, ip, ua) VALUES (?,?,?,?,?,?,?)",
             (_sha256(raw), admin_id, t, t, exp, (ip or "")[:80], (ua or "")[:240]),
         )
         return raw, exp
@@ -368,7 +366,19 @@ class AdminAuth:
                    (id, username, display_name, password_hash, role, permissions, disabled, must_change_password,
                     created_at, updated_at, last_login_at, last_login_ip, created_by)
                    VALUES (?,?,?,?,?,?,0,0,?,?,?,?,?)""",
-                (aid, uname, dname, hash_password(pw), "super_admin", json.dumps(list(ALL_PERMISSIONS)), t, t, t, (ip or "")[:80], "bootstrap"),
+                (
+                    aid,
+                    uname,
+                    dname,
+                    hash_password(pw),
+                    "super_admin",
+                    json.dumps(list(ALL_PERMISSIONS)),
+                    t,
+                    t,
+                    t,
+                    (ip or "")[:80],
+                    "bootstrap",
+                ),
             )
             token, exp = self._issue_session(c, aid, ip=ip, ua=ua)
             principal = AdminPrincipal(
@@ -597,7 +607,9 @@ class AdminAuth:
             new_dname = str(patch["display_name"]).strip()[:80] if "display_name" in patch else str(row["display_name"])
             if "role" in patch or "permissions" in patch:
                 role_in = patch.get("role", row["role"])
-                perms_in = patch["permissions"] if "permissions" in patch else (None if "role" in patch else _parse_perms(row["permissions"]))
+                perms_in = (
+                    patch["permissions"] if "permissions" in patch else (None if "role" in patch else _parse_perms(row["permissions"]))
+                )
                 new_role, new_perms = normalize_role_and_permissions(role_in, perms_in)
             else:
                 new_role = str(row["role"])

@@ -141,9 +141,25 @@ def is_retryable_llm_error(exc: BaseException) -> bool:
         return False
     if cls_name == "EmptyCompletion":
         return True
-    if isinstance(exc, (openai.APIConnectionError, openai.APITimeoutError, httpx.TransportError, httpx.TimeoutException)):
+    if isinstance(
+        exc,
+        (
+            openai.APIConnectionError,
+            openai.APITimeoutError,
+            httpx.TransportError,
+            httpx.TimeoutException,
+        ),
+    ):
         return True
-    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError, openai.BadRequestError, openai.NotFoundError)):
+    if isinstance(
+        exc,
+        (
+            openai.AuthenticationError,
+            openai.PermissionDeniedError,
+            openai.BadRequestError,
+            openai.NotFoundError,
+        ),
+    ):
         return False
 
     code = extract_error_code(exc)

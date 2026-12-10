@@ -28,7 +28,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import __version__, client as client_info, provenance, turnview
+from . import __version__, provenance, turnview
+from . import client as client_info
 from .analytics import sample_shape
 from .anti_abuse import (
     AbuseDetector,
@@ -1022,14 +1023,10 @@ class Cloud:
             who = client_info.current()
             pub_ip = who.ip if (not exempt and is_public_ip(who.ip)) else ""
             ip_day_limit = (
-                ip_signup_cap(self.s.signup_per_ip_day, channel=ident.channel, ua=who.ua, domain=domain, allow_set=allow)
-                if pub_ip
-                else 0
+                ip_signup_cap(self.s.signup_per_ip_day, channel=ident.channel, ua=who.ua, domain=domain, allow_set=allow) if pub_ip else 0
             )
             ip_7d_limit = (
-                ip_signup_cap(self.s.signup_per_ip_7d, channel=ident.channel, ua=who.ua, domain=domain, allow_set=allow)
-                if pub_ip
-                else 0
+                ip_signup_cap(self.s.signup_per_ip_7d, channel=ident.channel, ua=who.ua, domain=domain, allow_set=allow) if pub_ip else 0
             )
             t_now = now()
             account, created, refused_reason = self.db.create_account_guarded(
@@ -4382,7 +4379,9 @@ class Cloud:
             },
             "static_blocked_domains": len(self.s.signup_domain_block_set),
             "dynamic_blocked_domains": sorted(self.abuse.dynamic_blocked_domains()),
-            "recent_events": self.admin_events(limit=60, kinds=("abuse.auto_disabled", "abuse.domain_blocked", "signup.bot_ua", "signup.ip_limited")),
+            "recent_events": self.admin_events(
+                limit=60, kinds=("abuse.auto_disabled", "abuse.domain_blocked", "signup.bot_ua", "signup.ip_limited")
+            ),
         }
 
     def admin_disable(self, account_id: str, disabled: bool, actor: str = "console") -> None:

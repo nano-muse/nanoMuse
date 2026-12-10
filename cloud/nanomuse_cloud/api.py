@@ -122,7 +122,6 @@ import json
 import logging
 import math
 import os
-import secrets
 import tempfile
 import time
 import uuid
@@ -1912,7 +1911,16 @@ def create_app(
                     status, detail, message = _broken_status(e), type(e).__name__, "The model provider stopped answering"
                 cloud.note(caller.account_id, "upstream.error", f"chat stream broke {spec.id}: {detail}")
                 cloud.db.daily_add("error", "upstream")
-                err = {"error": {"message": message, "type": "nanomuse_cloud", "code": "upstream", "status": 502, "retryable": True, "retry_after": 3}}
+                err = {
+                    "error": {
+                        "message": message,
+                        "type": "nanomuse_cloud",
+                        "code": "upstream",
+                        "status": 502,
+                        "retryable": True,
+                        "retry_after": 3,
+                    }
+                }
                 yield f"data: {dumps(err)}\n\n".encode()
                 yield b"data: [DONE]\n\n"
             finally:
@@ -2085,9 +2093,7 @@ def create_app(
         request_id = uuid.uuid4().hex[:16]
         img_cost = spec.image_cost_uy(size)
         cloud.check_media_daily_cap(caller, img_cost)
-        cloud.check_budget(
-            caller, minimum=spec.per_image, cost_uy=img_cost, request_id=request_id, place=client_place(request)
-        )
+        cloud.check_budget(caller, minimum=spec.per_image, cost_uy=img_cost, request_id=request_id, place=client_place(request))
         try:
             if settings.qianfan_enabled:
                 async with image_gate:
@@ -2467,7 +2473,6 @@ def create_app(
 
         return dep
 
-    admin_dep = _require_admin()
     admin_health_dep = _require_admin(allow_master_loopback_health=True)
     admin_analytics_read = _require_admin("analytics.read")
     admin_users_read = _require_admin("users.read")
