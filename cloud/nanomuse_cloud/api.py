@@ -2043,9 +2043,17 @@ def create_app(
 
     def _enforce_apps_only_media(caller: Caller, kind: str) -> None:
         """Apply the ``apps_only`` switch to hosted image and video endpoints too, preventing
-        scripts refused on chat from draining media endpoints."""
+        scripts refused on chat from draining media endpoints. Released Desktop 1.0.x builds
+        send Node undici's default ``User-Agent: node`` without ``X-NanoMuse-Platform`` on
+        image/video calls, so bare ``node`` stays allowed here for old-client compatibility
+        (still bounded by ``daily_media_cap_cny`` and the account allowance)."""
         who = client_info.current()
-        if cloud.controls.on("apps_only") and not caller.member and not client_info.is_nanomuse_client(who.platform):
+        if (
+            cloud.controls.on("apps_only")
+            and not caller.member
+            and not client_info.is_nanomuse_client(who.platform)
+            and who.ua.strip() != "node"
+        ):
             family = client_info.ua_family(who.ua)
             cloud.note(caller.account_id, "client.refused", f"{family} ({kind})"[:200])
             raise CloudError(

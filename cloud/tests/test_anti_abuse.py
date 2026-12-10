@@ -246,13 +246,19 @@ async def test_apps_only_and_daily_media_cap_on_image_and_video(monkeypatch):
         r_vid_bot = await client.post("/v1/videos/generations", json=vid_body, headers={**key, "User-Agent": "Python-urllib/3.12"})
         assert r_vid_bot.status_code == 403 and r_vid_bot.json()["error"]["code"] == "client_not_supported"
 
-        # Desktop Node fetch with X-NanoMuse-Platform: desktop is allowed
+        # Desktop Node fetch (both 1.0.11 with X-NanoMuse-Platform and legacy 1.0.x bare `node`) is allowed
         r_desk = await client.post(
             "/v1/images/generations",
             json=img_body,
             headers={**key, "User-Agent": "node", "X-NanoMuse-Platform": "desktop"},
         )
         assert r_desk.status_code == 200, r_desk.text
+        r_desk_legacy = await client.post(
+            "/v1/images/generations",
+            json=img_body,
+            headers={**key, "User-Agent": "node"},
+        )
+        assert r_desk_legacy.status_code == 200, r_desk_legacy.text
 
         # First video (¥3.50 hold) fits under ¥5.00 daily media cap
         r_v1 = await client.post("/v1/videos/generations", json=vid_body, headers=key)
