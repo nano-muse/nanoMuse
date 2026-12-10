@@ -612,7 +612,7 @@ class SyncEngineTest {
         val freshSameDevice = phone(relay, "phone-a")
         freshSameDevice.engine.pull()
         val restoredMain = freshSameDevice.chats.main!!
-        val texts = freshSameDevice.chats.messages(restoredMain).map { it.text }
+        val texts = freshSameDevice.chats.messages(restoredMain).map { Transcript.items(listOf(it)).firstOrNull()?.text }
         assertEquals(listOf("first question", "first answer"), texts)
     }
 }
