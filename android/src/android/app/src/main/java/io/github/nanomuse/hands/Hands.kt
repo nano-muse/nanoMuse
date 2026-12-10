@@ -38,7 +38,7 @@ object Hands {
     private const val PREFS = "nanomuse"
     private const val KEY_ENABLED = "hands.enabled"
     private const val KEY_BACKGROUND = "hands.background_screen"
-    private const val KEY_BACKGROUND_OVERLAY = "hands.background_overlay"
+    private const val KEY_BACKGROUND_OVERLAY = "hands.background_overlay.v2"
     private const val KEY_OVERLAY_SCALE = "hands.overlay_scale"
     private const val KEY_MODEL = "hands.model_entry"
     const val MIN_OVERLAY_SCALE = 0.7f

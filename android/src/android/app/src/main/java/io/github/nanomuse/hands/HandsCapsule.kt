@@ -78,15 +78,22 @@ class HandsCapsule(
     private var openBtn: TextView? = null
     private var allowBtn: TextView? = null
     private var denyBtn: TextView? = null
+    private var offerPhoneBtn: TextView? = null
     private var ring: RingView? = null
     private var bars: BarsView? = null
     private var pane: HandsPreviewPanel? = null
-    private var togglePreview: TextView? = null
-    private var pauseButton: TextView? = null
-    private var phoneButton: TextView? = null
+    private var previewHost: FrameLayout? = null
+    private var previewMenuBtn: IconGlyphView? = null
+    private var previewActionBar: LinearLayout? = null
+    private var compactExpandBtn: IconGlyphView? = null
+    private var compactStopBtn: IconGlyphView? = null
+    private var cardStopBtn: TextView? = null
+    private var pauseBtn: IconGlyphView? = null
+    private var phoneBtn: IconGlyphView? = null
+    private var overlayMenuVisible = false
+    private val hideOverlayMenu = Runnable { setOverlayMenuVisible(false) }
     var canHandOff: () -> Boolean = { false }
     var onPhone: (() -> Unit)? = null
-    private var controls: LinearLayout? = null
     private var paused = false
     private var workingTitle = ""
     private var overlayScale = Hands.overlayScale(context)
@@ -95,53 +102,103 @@ class HandsCapsule(
     internal var capturePreview: () -> PreviewCapture<Bitmap> = { PreviewCapture.Pending }
     var togglePause: () -> Boolean = { false }
 
+    private fun setOverlayMenuVisible(visible: Boolean) {
+        main.removeCallbacks(hideOverlayMenu)
+        overlayMenuVisible = visible
+        previewActionBar?.visibility = if (visible) View.VISIBLE else View.GONE
+        previewMenuBtn?.alpha = if (visible) 0.96f else 0.72f
+        if (visible) {
+            phoneBtn?.visibility = if (canHandOff()) View.VISIBLE else View.GONE
+            phoneBtn?.isEnabled = canHandOff()
+            main.postDelayed(hideOverlayMenu, OVERLAY_MENU_TIMEOUT_MS)
+        }
+    }
+
     private fun collapsePreview() {
+        setOverlayMenuVisible(false)
         pane?.expanded(false)
-        controls?.visibility = View.GONE
-        togglePreview?.setText(R.string.nm_hands_capsule_expand)
+        previewHost?.visibility = View.GONE
     }
 
-    private fun backgroundExpandedWidth(): Int {
+    private fun backgroundCardWidth(): Int {
         val maxW = context.resources.displayMetrics.widthPixels - dp(24)
-        return (dp(176) * overlayScale).toInt().coerceIn(dp(132), minOf(maxW, dp(264)))
+        return (dp(236) * overlayScale).toInt().coerceIn(dp(196), minOf(maxW, dp(300)))
     }
 
-    private fun backgroundPreviewHeight(): Int {
+    private fun backgroundPreviewSize(): Pair<Int, Int> {
         val dm = context.resources.displayMetrics
-        val scaled = (minOf((dm.heightPixels * 0.30f), dp(236).toFloat()) * overlayScale).toInt()
-        return scaled.coerceIn(dp(150), (dm.heightPixels * 0.48f).toInt())
+        val maxW = minOf(dm.widthPixels - dp(24), dp(240))
+        val w = (dp(148) * overlayScale).toInt().coerceIn(dp(112), maxW)
+        val ratio = if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+            (dm.heightPixels.toFloat() / dm.widthPixels.toFloat()).coerceIn(1.35f, 2.25f)
+        } else {
+            1.9f
+        }
+        val maxH = (dm.heightPixels * 0.46f).toInt().coerceAtLeast(dp(180))
+        val h = (w * ratio).toInt().coerceIn(dp(168), maxH)
+        return w to h
     }
 
     private fun applyOverlayScale(nextScale: Float) {
         overlayScale = Hands.setOverlayScale(context, nextScale)
-        pane?.layoutParams = (pane?.layoutParams as? LinearLayout.LayoutParams
-            ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, backgroundPreviewHeight())).apply {
-            height = backgroundPreviewHeight()
+        val (_, previewH) = backgroundPreviewSize()
+        previewHost?.layoutParams = (previewHost?.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, previewH)).apply {
+            height = previewH
         }
-        pane?.requestLayout()
+        previewHost?.requestLayout()
         applyBackgroundLayout(cardMode = decisionsRow?.visibility == View.VISIBLE)
     }
 
     /**
-     * Switches the background overlay between its slim floating pill (`!expanded && !cardMode`)
-     * and the compact live preview or approval/handover card.
+     * Switches the background overlay between:
+     * - Frameless live screen preview (`!cardMode && previewExpanded`): edge-to-edge rounded screen
+     *   with zero step/goal text and only a single compact corner icon that reveals an icon-only
+     *   control strip inside the preview.
+     * - Slim compact pill (`!cardMode && !previewExpanded`): breathing ring + concise icon controls.
+     * - Decision / handover card (`cardMode`): full approval or takeover prompt with clear buttons.
      */
     private fun applyBackgroundLayout(cardMode: Boolean) {
         if (!backgroundPreview) return
         val showPreview = !cardMode && previewExpanded
         val compact = !cardMode && !previewExpanded
+        val (previewW, previewH) = backgroundPreviewSize()
+        previewHost?.layoutParams = (previewHost?.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, previewH)).apply {
+            width = LinearLayout.LayoutParams.MATCH_PARENT
+            height = previewH
+        }
+        previewHost?.visibility = if (showPreview) View.VISIBLE else View.GONE
         pane?.expanded(showPreview)
-        controls?.visibility = if (showPreview) View.VISIBLE else View.GONE
+        if (!showPreview) setOverlayMenuVisible(false)
+
+        headerPill?.visibility = if (showPreview) View.GONE else View.VISIBLE
         decisionsRow?.visibility = if (cardMode) View.VISIBLE else View.GONE
-        detailView?.visibility = if (detailView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
         ring?.visibility = if (compact) View.VISIBLE else View.GONE
-        togglePreview?.visibility = if (cardMode) View.GONE else View.VISIBLE
-        togglePreview?.setText(if (showPreview) R.string.nm_hands_capsule_collapse else R.string.nm_hands_capsule_expand)
+        compactExpandBtn?.visibility = if (compact) View.VISIBLE else View.GONE
+        compactStopBtn?.visibility = if (compact) View.VISIBLE else View.GONE
+        cardStopBtn?.visibility = if (cardMode) View.VISIBLE else View.GONE
+
+        if (compact) {
+            val detail = detailView?.text?.toString().orEmpty()
+            titleView?.visibility = if (detail.isBlank()) View.VISIBLE else View.GONE
+            detailView?.visibility = if (detail.isBlank()) View.GONE else View.VISIBLE
+            detailView?.maxLines = 1
+            detailView?.maxWidth = dp(148)
+            titleView?.maxWidth = dp(148)
+        } else if (cardMode) {
+            titleView?.visibility = View.VISIBLE
+            detailView?.visibility = if (detailView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            detailView?.maxLines = 3
+            detailView?.maxWidth = Int.MAX_VALUE
+            titleView?.maxWidth = Int.MAX_VALUE
+        }
+
         headerPill?.setPadding(
-            dp(if (compact) 8 else 7),
-            dp(if (compact) 5 else 5),
-            dp(if (compact) 6 else 7),
-            dp(if (compact) 5 else 5),
+            dp(if (compact) 8 else 10),
+            dp(if (compact) 6 else 8),
+            dp(if (compact) 6 else 10),
+            dp(if (compact) 6 else 8),
         )
         textsBox?.layoutParams = if (compact) {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -150,17 +207,22 @@ class HandsCapsule(
             }
         } else {
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(3)
-                marginEnd = dp(4)
+                marginStart = dp(2)
+                marginEnd = dp(6)
             }
         }
-        titleView?.maxWidth = if (compact) dp(156) else Int.MAX_VALUE
-        detailView?.maxWidth = if (compact) dp(164) else Int.MAX_VALUE
-        detailView?.maxLines = if (compact) 2 else 3
-        (root?.background as? GradientDrawable)?.cornerRadius = dp(if (compact) 20 else 14).toFloat()
+        (root?.background as? GradientDrawable)?.apply {
+            cornerRadius = dp(if (compact) 22 else if (showPreview) 18 else 16).toFloat()
+            setColor(if (showPreview) Color.BLACK else INK)
+            setStroke(dp(1), if (showPreview) PREVIEW_EDGE else EDGE)
+        }
         val p = params ?: return
         val v = root ?: return
-        val desiredWidth = if (compact) WindowManager.LayoutParams.WRAP_CONTENT else backgroundExpandedWidth()
+        val desiredWidth = when {
+            compact -> WindowManager.LayoutParams.WRAP_CONTENT
+            showPreview -> previewW
+            else -> backgroundCardWidth()
+        }
         if (p.width != desiredWidth) {
             p.width = desiredWidth
             runCatching { wm.updateViewLayout(v, p) }
@@ -169,10 +231,13 @@ class HandsCapsule(
 
     /** Removes the floating window without marking the run ended (used by CHAT_ONLY mode while working). */
     private fun detachWindowOnly() {
+        main.removeCallbacks(hideOverlayMenu)
         windowAnimator?.cancel()
         windowAnimator = null
         collapsePreview()
-        pane = null; controls = null; togglePreview = null; pauseButton = null; phoneButton = null
+        pane = null; previewHost = null; previewMenuBtn = null; previewActionBar = null
+        compactExpandBtn = null; compactStopBtn = null; cardStopBtn = null
+        pauseBtn = null; phoneBtn = null; offerPhoneBtn = null
         headerPill = null; textsBox = null; decisionsRow = null
         val v = root
         root = null; params = null; titleView = null; detailView = null; continueBtn = null; openBtn = null; allowBtn = null; denyBtn = null
@@ -218,9 +283,11 @@ class HandsCapsule(
         }
         ensure()
         stage?.mood(HandsStage.Mood.WORKING)
-        pauseButton?.isEnabled = true
-        pauseButton?.visibility = View.VISIBLE
-        phoneButton?.isEnabled = canHandOff()
+        pauseBtn?.isEnabled = true
+        pauseBtn?.visibility = View.VISIBLE
+        pauseBtn?.glyph = if (paused) Glyph.RESUME else Glyph.PAUSE
+        phoneBtn?.isEnabled = canHandOff()
+        phoneBtn?.visibility = if (canHandOff()) View.VISIBLE else View.GONE
         ring?.turning(!paused)
         bars?.visibility = if (paused) View.GONE else View.VISIBLE
         titleView?.text = if (paused) context.getString(R.string.nm_goal_status_paused) else workingTitle
@@ -229,6 +296,7 @@ class HandsCapsule(
         openBtn?.visibility = View.GONE
         allowBtn?.visibility = View.GONE
         denyBtn?.visibility = View.GONE
+        offerPhoneBtn?.visibility = View.GONE
         if (backgroundPreview) {
             applyBackgroundLayout(cardMode = false)
         }
@@ -248,6 +316,7 @@ class HandsCapsule(
         openBtn?.visibility = View.GONE
         allowBtn?.visibility = View.GONE
         denyBtn?.visibility = View.GONE
+        offerPhoneBtn?.visibility = View.GONE
     }
 
     /** An explicit choice before the selected app can replace what the user is doing. */
@@ -256,10 +325,8 @@ class HandsCapsule(
         collapsePreview()
         takeOver(reason)
         continueBtn?.visibility = View.GONE
-        togglePreview?.visibility = View.GONE
-        pauseButton?.visibility = View.GONE
-        controls?.visibility = View.VISIBLE
-        phoneButton?.isEnabled = canHandOff()
+        offerPhoneBtn?.visibility = View.VISIBLE
+        offerPhoneBtn?.isEnabled = canHandOff()
     }
 
     /**
@@ -271,8 +338,7 @@ class HandsCapsule(
         ensure()
         collapsePreview()
         if (backgroundPreview) applyBackgroundLayout(cardMode = true)
-        togglePreview?.visibility = View.GONE
-        pauseButton?.isEnabled = false
+        pauseBtn?.isEnabled = false
         stage?.mood(HandsStage.Mood.WAITING)
         ring?.turning(false)
         bars?.visibility = View.GONE
@@ -282,14 +348,18 @@ class HandsCapsule(
         openBtn?.visibility = if (decidable) View.GONE else View.VISIBLE
         allowBtn?.visibility = if (decidable) View.VISIBLE else View.GONE
         denyBtn?.visibility = if (decidable) View.VISIBLE else View.GONE
+        offerPhoneBtn?.visibility = View.GONE
     }
 
     fun hide() = onMain {
         ended = true
+        main.removeCallbacks(hideOverlayMenu)
         windowAnimator?.cancel()
         windowAnimator = null
         collapsePreview()
-        pane = null; controls = null; togglePreview = null; pauseButton = null; phoneButton = null
+        pane = null; previewHost = null; previewMenuBtn = null; previewActionBar = null
+        compactExpandBtn = null; compactStopBtn = null; cardStopBtn = null
+        pauseBtn = null; phoneBtn = null; offerPhoneBtn = null
         headerPill = null; textsBox = null; decisionsRow = null
         val v = root
         root = null; params = null; titleView = null; detailView = null; continueBtn = null; openBtn = null; allowBtn = null; denyBtn = null
@@ -502,75 +572,171 @@ class HandsCapsule(
         }
         pill.addView(texts)
         val panelRoot = if (backgroundPreview) {
+            val (_, previewH) = backgroundPreviewSize()
             val container = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = GradientDrawable().apply {
                     cornerRadius = dp(if (previewExpanded) 18 else 22).toFloat()
-                    setColor(INK)
-                    setStroke(dp(1), EDGE)
+                    setColor(if (previewExpanded) Color.BLACK else INK)
+                    setStroke(dp(1), if (previewExpanded) PREVIEW_EDGE else EDGE)
                 }
                 clipToOutline = true
                 elevation = dp(10).toFloat()
             }
             val preview = HandsPreviewPanel(context, java.util.concurrent.ForkJoinPool.commonPool(),
                 { previewAllowed() }, { capturePreview() })
+            val host = FrameLayout(context).apply {
+                setBackgroundColor(Color.BLACK)
+                visibility = View.GONE
+                addView(preview, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
+            val menuBtn = iconButton(
+                glyph = Glyph.MENU,
+                sizeDp = 26,
+                bgColor = OVERLAY_CHIP_BG,
+                description = context.getString(R.string.nm_hands_background_screen),
+            ) {
+                setOverlayMenuVisible(!overlayMenuVisible)
+            }.apply {
+                alpha = 0.72f
+            }
+            host.addView(
+                menuBtn,
+                FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.END).apply {
+                    topMargin = dp(6)
+                    marginEnd = dp(6)
+                },
+            )
+            val actionBar = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(5), dp(4), dp(5), dp(4))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(18).toFloat()
+                    setColor(OVERLAY_BAR_BG)
+                    setStroke(dp(1), EDGE)
+                }
+                visibility = View.GONE
+            }
+            val collapseBtn = iconButton(
+                glyph = Glyph.COLLAPSE,
+                sizeDp = 28,
+                bgColor = SUBTLE_BTN,
+                description = context.getString(R.string.nm_hands_capsule_collapse),
+            ) {
+                setOverlayMenuVisible(false)
+                previewExpanded = false
+                applyBackgroundLayout(cardMode = false)
+            }
+            val pauseIcon = iconButton(
+                glyph = if (paused) Glyph.RESUME else Glyph.PAUSE,
+                sizeDp = 28,
+                bgColor = SUBTLE_BTN,
+                description = context.getString(if (paused) R.string.nm_hands_preview_resume else R.string.nm_hands_preview_pause),
+            ) {
+                if (previewAllowed()) {
+                    paused = togglePause()
+                    pauseBtn?.glyph = if (paused) Glyph.RESUME else Glyph.PAUSE
+                    pauseBtn?.contentDescription = context.getString(if (paused) R.string.nm_hands_preview_resume else R.string.nm_hands_preview_pause)
+                    ring?.turning(!paused)
+                    bars?.visibility = if (paused) View.GONE else View.VISIBLE
+                    titleView?.text = if (paused) context.getString(R.string.nm_goal_status_paused) else workingTitle
+                    setOverlayMenuVisible(true)
+                }
+            }.apply {
+                (layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(4)
+            }
+            val phoneIcon = iconButton(
+                glyph = Glyph.PHONE,
+                sizeDp = 28,
+                bgColor = SUBTLE_BTN,
+                description = context.getString(R.string.nm_hands_handoff_phone),
+            ) {
+                setOverlayMenuVisible(false)
+                if (canHandOff()) onPhone?.invoke()
+            }.apply {
+                filterTouchesWhenObscured = true
+                (layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(4)
+            }
+            val previewStopIcon = iconButton(
+                glyph = Glyph.STOP,
+                sizeDp = 28,
+                bgColor = STOP_RED,
+                description = context.getString(R.string.nm_hands_stop),
+            ) {
+                setOverlayMenuVisible(false)
+                onStop?.invoke()
+            }.apply {
+                (layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(4)
+            }
+            actionBar.addView(collapseBtn)
+            actionBar.addView(pauseIcon)
+            actionBar.addView(phoneIcon)
+            actionBar.addView(previewStopIcon)
+            host.addView(
+                actionBar,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                    bottomMargin = dp(8)
+                },
+            )
+
             val decisions = LinearLayout(context).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(6), 0, dp(6), dp(6))
                 visibility = View.GONE
             }
-            val actions = LinearLayout(context).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(5), dp(4), dp(5), dp(5))
+            val offerPhoneAction = compactButton(context.getString(R.string.nm_hands_handoff_phone), ACCENT) {
+                if (canHandOff()) onPhone?.invoke()
+            }.apply {
+                filterTouchesWhenObscured = true
                 visibility = View.GONE
             }
-            val toggle = compactButton(
-                context.getString(if (previewExpanded) R.string.nm_hands_capsule_collapse else R.string.nm_hands_capsule_expand),
-                SUBTLE_BTN,
+            val expandIcon = iconButton(
+                glyph = Glyph.EXPAND,
+                sizeDp = 26,
+                bgColor = SUBTLE_BTN,
+                description = context.getString(R.string.nm_hands_capsule_expand),
             ) {
-                previewExpanded = !previewExpanded
+                previewExpanded = true
                 applyBackgroundLayout(cardMode = false)
+            }.apply {
+                (layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(4)
             }
-            val shrink = compactButton("−", SUBTLE_BTN) {
-                applyOverlayScale(overlayScale - 0.15f)
+            val stopIcon = iconButton(
+                glyph = Glyph.STOP,
+                sizeDp = 26,
+                bgColor = STOP_RED,
+                description = context.getString(R.string.nm_hands_stop),
+            ) {
+                onStop?.invoke()
+            }.apply {
+                (layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(4)
             }
-            val grow = compactButton("+", SUBTLE_BTN) {
-                applyOverlayScale(overlayScale + 0.15f)
-            }
-            val pause = compactButton(context.getString(R.string.nm_hands_preview_pause), SUBTLE_BTN) {
-                if (previewAllowed()) {
-                    paused = togglePause()
-                    pauseButton?.setText(if (paused) R.string.nm_hands_preview_resume else R.string.nm_hands_preview_pause)
-                    ring?.turning(!paused)
-                    bars?.visibility = if (paused) View.GONE else View.VISIBLE
-                    titleView?.text = if (paused) context.getString(R.string.nm_goal_status_paused) else workingTitle
-                }
-            }
-            val phone = compactButton(context.getString(R.string.nm_hands_handoff_phone), SUBTLE_BTN) {
-                if (canHandOff()) onPhone?.invoke()
-            }.apply { filterTouchesWhenObscured = true }
+
             pane = preview
-            controls = actions
+            previewHost = host
+            previewMenuBtn = menuBtn
+            previewActionBar = actionBar
+            compactExpandBtn = expandIcon
+            compactStopBtn = stopIcon
+            cardStopBtn = stop
+            pauseBtn = pauseIcon
+            phoneBtn = phoneIcon
+            offerPhoneBtn = offerPhoneAction
             headerPill = pill
             textsBox = texts
             decisionsRow = decisions
-            togglePreview = toggle
-            pauseButton = pause
-            phoneButton = phone
-            pill.addView(toggle)
+            pill.addView(expandIcon)
+            pill.addView(stopIcon)
             pill.addView(stop)
             decisions.addView(cont)
             decisions.addView(open)
             decisions.addView(allow)
             decisions.addView(deny)
-            actions.addView(shrink)
-            actions.addView(grow)
-            actions.addView(pause)
-            actions.addView(phone)
+            decisions.addView(offerPhoneAction)
             container.addView(pill)
             container.addView(decisions)
-            container.addView(preview, LinearLayout.LayoutParams(-1, backgroundPreviewHeight()))
-            container.addView(actions)
+            container.addView(host, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, previewH))
             container
         } else pill
         if (!backgroundPreview) {
@@ -584,10 +750,10 @@ class HandsCapsule(
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
         val dm = context.resources.displayMetrics
-        val backgroundWidth = backgroundExpandedWidth()
+        val (previewWidth, _) = backgroundPreviewSize()
         val initialWidth = when {
             !backgroundPreview -> minOf((dm.widthPixels * 0.94f).toInt(), dp(420))
-            previewExpanded -> backgroundWidth
+            previewExpanded -> previewWidth
             else -> WindowManager.LayoutParams.WRAP_CONTENT
         }
         val params = WindowManager.LayoutParams(
@@ -600,7 +766,7 @@ class HandsCapsule(
         ).apply {
             if (backgroundPreview) {
                 gravity = Gravity.TOP or Gravity.START
-                x = dm.widthPixels - backgroundWidth - dp(12)
+                x = dm.widthPixels - previewWidth - dp(12)
                 y = statusBarHeight() + dp(12)
             } else {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -631,6 +797,7 @@ class HandsCapsule(
                 handles = listOfNotNull(pane, pill, texts, compactRing),
                 window = panelRoot,
                 params = params,
+                onTapPreview = { setOverlayMenuVisible(!overlayMenuVisible) },
             )
             applyBackgroundLayout(cardMode = false)
         } else {
@@ -643,13 +810,14 @@ class HandsCapsule(
 
     /**
      * Dragging either the compact pill header or the live preview moves the whole secure window;
-     * release projects the gesture and snaps to Mika's nearest safe corner. Buttons stay ordinary
-     * taps because only non-button regions carry this touch listener.
+     * release projects the gesture and snaps to Mika's nearest safe corner. Tapping the frameless
+     * preview without dragging toggles its compact icon-only overlay strip.
      */
     private fun installBackgroundDrag(
         handles: List<View>,
         window: View,
         params: WindowManager.LayoutParams,
+        onTapPreview: () -> Unit,
     ) {
         var corner = HandsPipPhysics.Corner.BOTTOM_END
         var downX = 0f
@@ -713,9 +881,15 @@ class HandsCapsule(
             val (x, y) = bounds().position(corner)
             place(x, y, animate = false)
         }
+        var scaledThisGesture = false
         val scaleDetector = ScaleGestureDetector(
             context,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                    scaledThisGesture = true
+                    return previewExpanded
+                }
+
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
                     if (!previewExpanded) return false
                     applyOverlayScale(overlayScale * detector.scaleFactor)
@@ -723,7 +897,7 @@ class HandsCapsule(
                 }
             },
         )
-        val listener = View.OnTouchListener { _, event ->
+        val listener = View.OnTouchListener { target, event ->
             scaleDetector.onTouchEvent(event)
             if (scaleDetector.isInProgress) {
                 dragging = false
@@ -740,6 +914,7 @@ class HandsCapsule(
                     startX = params.x
                     startY = params.y
                     dragging = false
+                    scaledThisGesture = false
                 }
                 MotionEvent.ACTION_MOVE -> {
                     velocity?.addMovement(tracked)
@@ -768,6 +943,8 @@ class HandsCapsule(
                         )
                         val (x, y) = safe.position(corner)
                         place(x, y, animate = true)
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP && !scaledThisGesture && target === pane && previewExpanded) {
+                        onTapPreview()
                     }
                 }
             }
@@ -802,6 +979,122 @@ class HandsCapsule(
         background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(color) }
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
         setOnClickListener { onClick() }
+    }
+
+    private fun iconButton(
+        glyph: Glyph,
+        sizeDp: Int,
+        bgColor: Int,
+        description: String,
+        onClick: () -> Unit,
+    ): IconGlyphView = IconGlyphView(context, glyph).apply {
+        val px = dp(sizeDp)
+        layoutParams = LinearLayout.LayoutParams(px, px)
+        contentDescription = description
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(bgColor)
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private enum class Glyph { MENU, COLLAPSE, EXPAND, PAUSE, RESUME, PHONE, STOP }
+
+    private class IconGlyphView(context: Context, initial: Glyph) : View(context) {
+        var glyph: Glyph = initial
+            set(value) {
+                if (field != value) {
+                    field = value
+                    invalidate()
+                }
+            }
+
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val path = android.graphics.Path()
+        private val rect = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val cx = w / 2f
+            val cy = h / 2f
+            val u = minOf(w, h)
+            val d = resources.displayMetrics.density
+            strokePaint.strokeWidth = maxOf(1.5f * d, u * 0.068f)
+            val alphaInt = if (isEnabled) 255 else 110
+            fillPaint.alpha = alphaInt
+            strokePaint.alpha = alphaInt
+
+            when (glyph) {
+                Glyph.MENU -> {
+                    val r = u * 0.07f
+                    val step = u * 0.22f
+                    canvas.drawCircle(cx - step, cy, r, fillPaint)
+                    canvas.drawCircle(cx, cy, r, fillPaint)
+                    canvas.drawCircle(cx + step, cy, r, fillPaint)
+                }
+                Glyph.STOP -> {
+                    val half = u * 0.17f
+                    val rad = u * 0.06f
+                    rect.set(cx - half, cy - half, cx + half, cy + half)
+                    canvas.drawRoundRect(rect, rad, rad, fillPaint)
+                }
+                Glyph.PAUSE -> {
+                    val barW = u * 0.105f
+                    val barH = u * 0.36f
+                    val gap = u * 0.09f
+                    val rad = barW / 2f
+                    rect.set(cx - gap / 2f - barW, cy - barH / 2f, cx - gap / 2f, cy + barH / 2f)
+                    canvas.drawRoundRect(rect, rad, rad, fillPaint)
+                    rect.set(cx + gap / 2f, cy - barH / 2f, cx + gap / 2f + barW, cy + barH / 2f)
+                    canvas.drawRoundRect(rect, rad, rad, fillPaint)
+                }
+                Glyph.RESUME -> {
+                    val halfH = u * 0.20f
+                    val left = cx - u * 0.13f
+                    val right = cx + u * 0.20f
+                    path.reset()
+                    path.moveTo(left, cy - halfH)
+                    path.lineTo(right, cy)
+                    path.lineTo(left, cy + halfH)
+                    path.close()
+                    canvas.drawPath(path, fillPaint)
+                }
+                Glyph.COLLAPSE -> {
+                    val span = u * 0.20f
+                    val arm = u * 0.11f
+                    // Downward chevron indicating minimize to compact capsule
+                    path.reset()
+                    path.moveTo(cx - span, cy - arm * 0.55f)
+                    path.lineTo(cx, cy + arm * 0.95f)
+                    path.lineTo(cx + span, cy - arm * 0.55f)
+                    canvas.drawPath(path, strokePaint)
+                }
+                Glyph.EXPAND -> {
+                    val half = u * 0.21f
+                    val corner = u * 0.08f
+                    rect.set(cx - half, cy - half * 0.78f, cx + half, cy + half * 0.78f)
+                    canvas.drawRoundRect(rect, corner, corner, strokePaint)
+                }
+                Glyph.PHONE -> {
+                    val halfW = u * 0.14f
+                    val halfH = u * 0.22f
+                    val corner = u * 0.06f
+                    rect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+                    canvas.drawRoundRect(rect, corner, corner, strokePaint)
+                    canvas.drawCircle(cx, cy + halfH * 0.58f, u * 0.032f, fillPaint)
+                }
+            }
+        }
     }
 
     /**
@@ -946,6 +1239,10 @@ class HandsCapsule(
         /** The pill's ink and its hairline edge, as on the desktop: rgba(17,18,24,.82) and white at 10 %. */
         private const val INK = 0xD1111218.toInt()
         private const val EDGE = 0x1AFFFFFF
+        private const val PREVIEW_EDGE = 0x38FFFFFF
+        private const val OVERLAY_CHIP_BG = 0x80111218.toInt()
+        private const val OVERLAY_BAR_BG = 0xCC111218.toInt()
+        private const val OVERLAY_MENU_TIMEOUT_MS = 3500L
         /** Stop: a low-saturation red, not an alarm. */
         private const val STOP_RED = 0xFF9B3B3B.toInt()
         /** Subtle translucent action button inside the compact background pill. */

@@ -204,7 +204,10 @@ class SyncEngine(
 
         if (convs.isEmpty() && msgs.isEmpty()) return 0
 
-        val preparedMsgs = if (mediaEnabled()) uploadAttachments(msgs) else msgs
+        val preparedMsgs = if (mediaEnabled()) {
+            val sessionByCid = store.conversations().associate { it.cid to it.sessionId }
+            uploadAttachments(msgs, sessionByCid)
+        } else msgs
 
         var accepted = 0
         val rejected = mutableListOf<Rejection>()
@@ -252,13 +255,14 @@ class SyncEngine(
         return accepted
     }
 
-    private suspend fun uploadAttachments(messages: List<OutMessage>): List<OutMessage> {
+    private suspend fun uploadAttachments(messages: List<OutMessage>, sessionByCid: Map<String, String>): List<OutMessage> {
         val uploaded = HashSet<String>()
         return messages.map { m ->
             if (m.deleted || m.attachments.isEmpty()) return@map m
+            val sid = sessionByCid[m.cid]
             val enriched = m.attachments.map { a ->
                 if (!a.sha256.isNullOrBlank() || a.localPath.isNullOrBlank()) return@map a
-                val loaded = runCatching { chats.readMedia(a.localPath) }.getOrNull() ?: return@map a
+                val loaded = runCatching { chats.readMedia(sid, a.localPath) }.getOrNull() ?: return@map a
                 val (bytes, inferredMime) = loaded
                 val mime = a.mime.takeIf { it.startsWith("image/") || it.startsWith("audio/") || it.startsWith("video/") }
                     ?: inferredMime

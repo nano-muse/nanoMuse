@@ -739,7 +739,14 @@ final class NanoMuseSync: ObservableObject {
                 // What came down from another device is theirs to push, not ours.
                 guard !entry.knownMids.contains(mid), store.remoteMids[mid] == nil else { continue }
                 let extraRefs = message.role == .assistant ? turnMedia : []
-                guard let record = await Self.record(message, cid: entry.cid, extraRefs: extraRefs, uploadMedia: uploadMedia, uploadedShas: &uploadedShas) else { continue }
+                guard let record = await Self.record(
+                    message,
+                    sessionId: session.id,
+                    cid: entry.cid,
+                    extraRefs: extraRefs,
+                    uploadMedia: uploadMedia,
+                    uploadedShas: &uploadedShas
+                ) else { continue }
                 if message.role == .assistant { turnMedia = [] }
                 messages.append(record)
                 pending.append((session.id, mid))
@@ -825,6 +832,7 @@ final class NanoMuseSync: ObservableObject {
     /// The record for a text (and optional verified media blobs) the relay should have, or nil for what is not synced.
     private static func record(
         _ message: RawMessage,
+        sessionId: String,
         cid: String,
         extraRefs: [MediaRef] = [],
         uploadMedia: Bool = false,
@@ -855,27 +863,48 @@ final class NanoMuseSync: ObservableObject {
             }
             collectedRefs.append(contentsOf: deduped.suffix(Self.maxTurnScreenshots))
         }
-        var attachments: [[String: Any]] = []
+        // The model's `<system-reminder>` notes ride inside the person's text here and are
+        // hidden by every screen; the other devices store the record as is, so they go before
+        // the push (Android's Transcript does the same). A turn that was only a reminder, such
+        // as the stop-and-continue nudge, is not a message at all.
+        let trimmed = RawMessage.stripSystemReminders(text).trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var seenPaths = Set<String>()
+        var mediaSources: [(name: String, mime: String, fileURL: URL)] = []
         for ref in collectedRefs {
             let name = ref.originalFileName ?? (ref.relativePath as NSString).lastPathComponent
             let mime = ref.mimeType.isEmpty ? Self.inferMime(name) : ref.mimeType
-            var a: [String: Any] = ["name": name, "mime": mime]
             let url = ChatStore.shared.minisBaseURL.appendingPathComponent(ref.relativePath)
-            if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+            seenPaths.insert(url.standardizedFileURL.path)
+            mediaSources.append((name: name, mime: mime, fileURL: url))
+        }
+        if message.role == .assistant {
+            for item in Self.extractMarkdownLocalMedia(from: trimmed, sessionId: sessionId) {
+                let key = item.fileURL.standardizedFileURL.path
+                if seenPaths.contains(key) { continue }
+                seenPaths.insert(key)
+                mediaSources.append(item)
+            }
+        }
+
+        var attachments: [[String: Any]] = []
+        for source in mediaSources {
+            var a: [String: Any] = ["name": source.name, "mime": source.mime]
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: source.fileURL.path),
                let size = attrs[.size] as? Int {
                 a["size"] = size
                 if uploadMedia,
                    size > 0,
                    size <= Self.maxSyncMediaBytes,
-                   Self.isSyncableMediaMime(mime),
-                   let data = try? Data(contentsOf: url) {
+                   Self.isSyncableMediaMime(source.mime),
+                   let data = try? Data(contentsOf: source.fileURL) {
                     let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                     var ok = uploadedShas.contains(sha)
                     if !ok {
                         if (try? await NanoMuseRelayMedia.hasBlob(sha)) == true {
                             ok = true
                             uploadedShas.insert(sha)
-                        } else if (try? await NanoMuseRelayMedia.putBlob(sha, mime: mime, data: data)) != nil {
+                        } else if (try? await NanoMuseRelayMedia.putBlob(sha, mime: source.mime, data: data)) != nil {
                             ok = true
                             uploadedShas.insert(sha)
                         }
@@ -885,11 +914,6 @@ final class NanoMuseSync: ObservableObject {
             }
             attachments.append(a)
         }
-        // The model's `<system-reminder>` notes ride inside the person's text here and are
-        // hidden by every screen; the other devices store the record as is, so they go before
-        // the push (Android's Transcript does the same). A turn that was only a reminder, such
-        // as the stop-and-continue nudge, is not a message at all.
-        let trimmed = RawMessage.stripSystemReminders(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty else { return nil }
         var record: [String: Any] = [
             "mid": message.id.lowercased(),
@@ -900,6 +924,79 @@ final class NanoMuseSync: ObservableObject {
         ]
         if !attachments.isEmpty { record["attachments"] = attachments }
         return record
+    }
+
+    private static let markdownImageRegex = try? NSRegularExpression(pattern: #"!\[([^\]]*)\]\(([^)\s]+)\)"#)
+
+    private static func isDeviceLocalImageURL(_ rawURL: String) -> Bool {
+        let lower = rawURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("data:") { return false }
+        return lower.hasPrefix("minis://")
+            || lower.hasPrefix("file://")
+            || lower.hasPrefix("/var/minis/")
+            || lower.hasPrefix("/data/")
+            || lower.hasPrefix("/storage/")
+            || lower.hasPrefix("/users/")
+            || lower.hasPrefix("/var/mobile/")
+            || lower.hasPrefix("/private/var/")
+            || lower.hasPrefix("/tmp/")
+            || (lower.hasPrefix("/") && Self.isSyncableMediaMime(Self.inferMime(lower)))
+    }
+
+    private static func resolveLocalMediaURL(_ rawURL: String, sessionId: String) -> URL? {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let withoutQuery = trimmed.split(separator: "?", maxSplits: 1).first.map(String.init) ?? trimmed
+        let fm = FileManager.default
+        if withoutQuery.lowercased().hasPrefix("minis://"), let url = URL(string: withoutQuery), let host = url.host {
+            let subPaths = MinisURLPathDecoding.subPathCandidates(for: url)
+            for subPath in subPaths {
+                let sessionCandidate = AIChatViewModel.minisPersistentBase
+                    .appendingPathComponent(sessionId, isDirectory: true)
+                    .appendingPathComponent(host, isDirectory: true)
+                    .appendingPathComponent(subPath)
+                if fm.fileExists(atPath: sessionCandidate.path) { return sessionCandidate }
+                let directCandidate = ChatStore.shared.minisBaseURL
+                    .appendingPathComponent(host, isDirectory: true)
+                    .appendingPathComponent(subPath)
+                if fm.fileExists(atPath: directCandidate.path) { return directCandidate }
+            }
+            return resolveMinisFileURL(url: url)
+        }
+        if withoutQuery.lowercased().hasPrefix("file://"), let url = URL(string: withoutQuery), url.isFileURL {
+            return fm.fileExists(atPath: url.path) ? url : nil
+        }
+        if withoutQuery.hasPrefix("/var/minis/") {
+            let suffix = String(withoutQuery.dropFirst("/var/minis/".count))
+            let parts = suffix.split(separator: "/", maxSplits: 1)
+            if parts.count == 2 {
+                let candidate = AIChatViewModel.minisPersistentBase
+                    .appendingPathComponent(sessionId, isDirectory: true)
+                    .appendingPathComponent(String(parts[0]), isDirectory: true)
+                    .appendingPathComponent(String(parts[1]))
+                if fm.fileExists(atPath: candidate.path) { return candidate }
+            }
+        }
+        if withoutQuery.hasPrefix("/"), fm.fileExists(atPath: withoutQuery) {
+            return URL(fileURLWithPath: withoutQuery)
+        }
+        return nil
+    }
+
+    private static func extractMarkdownLocalMedia(from text: String, sessionId: String) -> [(name: String, mime: String, fileURL: URL)] {
+        guard let regex = markdownImageRegex else { return [] }
+        let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        var out: [(name: String, mime: String, fileURL: URL)] = []
+        for match in matches where match.numberOfRanges >= 3 {
+            let rawURL = ns.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isDeviceLocalImageURL(rawURL),
+                  let resolved = resolveLocalMediaURL(rawURL, sessionId: sessionId) else { continue }
+            let name = resolved.lastPathComponent.isEmpty ? "image.png" : resolved.lastPathComponent
+            let mime = inferMime(name)
+            guard isSyncableMediaMime(mime) else { continue }
+            out.append((name: name, mime: mime, fileURL: resolved))
+        }
+        return out
     }
 
     private static func isSyncableMediaMime(_ mime: String) -> Bool {
@@ -1119,7 +1216,9 @@ final class NanoMuseSync: ObservableObject {
         var userFileTags: [String] = []
         var fallbackNames: [String] = []
         let downloadMedia = mediaEnabled
-        for att in pending.attachments ?? [] {
+        let rawAttachments = pending.attachments ?? []
+        var resolvedAttachments: [(att: PendingAttachment, saved: (ref: MediaRef, size: Int, mime: String)?)] = []
+        for att in rawAttachments {
             var saved: (ref: MediaRef, size: Int, mime: String)?
             if downloadMedia, let sha = att.sha256, !sha.isEmpty,
                let blob = try? await NanoMuseRelayMedia.getBlob(sha),
@@ -1131,14 +1230,80 @@ final class NanoMuseSync: ObservableObject {
                 )
                 saved = (ref, blob.data.count, mime)
             }
-            if let saved {
+            resolvedAttachments.append((att, saved))
+        }
+
+        var consumed = Set<Int>()
+        if pending.role != "user", let regex = Self.markdownImageRegex, !finalText.isEmpty {
+            let ns = finalText as NSString
+            let matches = regex.matches(in: finalText, range: NSRange(location: 0, length: ns.length))
+            if !matches.isEmpty {
+                var rebuilt = ""
+                var cursor = 0
+                for match in matches where match.numberOfRanges >= 3 {
+                    let fullRange = match.range
+                    if fullRange.location > cursor {
+                        rebuilt += ns.substring(with: NSRange(location: cursor, length: fullRange.location - cursor))
+                    }
+                    let alt = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let rawURL = ns.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !Self.isDeviceLocalImageURL(rawURL) {
+                        rebuilt += ns.substring(with: fullRange)
+                        cursor = fullRange.location + fullRange.length
+                        continue
+                    }
+                    let pathOnly = rawURL.split(separator: "?", maxSplits: 1).first.map(String.init) ?? rawURL
+                    let rawBase = (pathOnly as NSString).lastPathComponent
+                    let urlBase = rawBase.removingPercentEncoding ?? rawBase
+                    var matchedIdx = resolvedAttachments.indices.first { idx in
+                        !consumed.contains(idx) && (
+                            (!urlBase.isEmpty && resolvedAttachments[idx].att.name.caseInsensitiveCompare(urlBase) == .orderedSame) ||
+                            (!alt.isEmpty && resolvedAttachments[idx].att.name.caseInsensitiveCompare(alt) == .orderedSame)
+                        )
+                    }
+                    if matchedIdx == nil {
+                        matchedIdx = resolvedAttachments.indices.first { idx in
+                            guard !consumed.contains(idx) else { return false }
+                            let m = resolvedAttachments[idx].saved?.mime ?? resolvedAttachments[idx].att.mime
+                            return Self.isSyncableMediaMime(m)
+                        }
+                    }
+                    if let idx = matchedIdx {
+                        consumed.insert(idx)
+                        let entry = resolvedAttachments[idx]
+                        if let saved = entry.saved, Self.isSyncableMediaMime(saved.mime) {
+                            let fileName = (saved.ref.relativePath as NSString).lastPathComponent
+                            let safeAlt = (alt.isEmpty ? entry.att.name : alt)
+                                .replacingOccurrences(of: "[", with: "")
+                                .replacingOccurrences(of: "]", with: "")
+                            rebuilt += "![\(safeAlt)](minis://attachments/\(fileName))"
+                        } else {
+                            let label = entry.att.name.isEmpty ? (urlBase.isEmpty ? alt : urlBase) : entry.att.name
+                            rebuilt += String(format: AppLocalized("Files on the other device: %@"), label.isEmpty ? "image" : label)
+                        }
+                    } else {
+                        let label = urlBase.isEmpty ? (alt.isEmpty ? "image" : alt) : urlBase
+                        rebuilt += String(format: AppLocalized("Files on the other device: %@"), label)
+                    }
+                    cursor = fullRange.location + fullRange.length
+                }
+                if cursor < ns.length {
+                    rebuilt += ns.substring(from: cursor)
+                }
+                finalText = rebuilt
+            }
+        }
+
+        for (idx, entry) in resolvedAttachments.enumerated() where !consumed.contains(idx) {
+            let att = entry.att
+            if let saved = entry.saved {
                 let fileName = (saved.ref.relativePath as NSString).lastPathComponent
                 let linuxPath = "/var/minis/attachments/\(fileName)"
                 if pending.role == "user" {
                     let escapedPath = linuxPath.replacingOccurrences(of: "\"", with: "&quot;")
                     userFileTags.append("<file path=\"\(escapedPath)\" size=\"\(saved.size)\" />")
                     mediaParts.append(.mediaRef(saved.ref))
-                } else if saved.mime.lowercased().hasPrefix("image/") || saved.mime.lowercased().hasPrefix("audio/") || saved.mime.lowercased().hasPrefix("video/") {
+                } else if Self.isSyncableMediaMime(saved.mime) {
                     let safeAlt = att.name.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
                     let md = "![\(safeAlt)](minis://attachments/\(fileName))"
                     finalText = finalText.isEmpty ? md : finalText + "\n\n" + md

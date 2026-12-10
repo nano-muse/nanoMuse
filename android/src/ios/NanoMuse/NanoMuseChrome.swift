@@ -166,9 +166,9 @@ struct NanoMuseNamePill: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .frame(maxWidth: 260)
         .background(NanoMuseTones.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
+        .frame(maxWidth: 260)
         .animation(.easeInOut(duration: 0.2), value: status)
     }
 }

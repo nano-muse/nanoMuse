@@ -105,6 +105,15 @@ test('verify trims the code, caps the device name and maps the key', async () =>
   assert.equal(last.body.device.length, 80)
 })
 
+test('requestCode and verify sanitize Unicode bidi markers and full-width digits', async () => {
+  await relay.requestCode('\u202d＋８６ 138-0013-8000\u202c')
+  assert.equal(seen.at(-1).body.identifier, '+86 138-0013-8000')
+  const signIn = await relay.verify('\u200b＋８６ 13800138000\ufeff', '\u200b１２３ ４５６', 'desk')
+  assert.equal(signIn.apiKey, 'sk-test-device-key')
+  assert.equal(seen.at(-1).body.identifier, '+86 13800138000')
+  assert.equal(seen.at(-1).body.code, '123456')
+})
+
 test('a relay error carries the relay code and message', async () => {
   await assert.rejects(relay.verify('dev-a@example.com', '000000', 'desk'), (err) => {
     assert.ok(err instanceof RelayError)

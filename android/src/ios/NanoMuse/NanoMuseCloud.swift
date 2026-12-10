@@ -242,10 +242,28 @@ enum NanoMuseCloud {
     /// Whether a phone number cannot get a text-message code before the relay is asked: a
     /// number with a country code other than China's (+86). Bare digits are left to the relay
     /// (its `phone_region` says the same sentence); an e-mail address never qualifies.
+    /// Strip invisible Unicode format scalars (bidi markers, zero-width spaces, BOM)
+    /// and fold full-width digits/punctuation copied from mobile contacts or SMS.
+    nonisolated static func sanitizeIdentifier(_ raw: String) -> String {
+        let stripped = String(raw.unicodeScalars.filter { $0.properties.generalCategory != .format })
+        return stripped.precomposedStringWithCompatibilityMapping
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Normalize a 6-digit verification code pasted with spaces, dashes, or full-width digits.
+    nonisolated static func sanitizeCode(_ raw: String) -> String {
+        let cleaned = sanitizeIdentifier(raw)
+        let separators = CharacterSet.whitespacesAndNewlines
+            .union(CharacterSet(charactersIn: "-–—‐‑‒−"))
+        return String(cleaned.unicodeScalars.filter { !separators.contains($0) })
+    }
+
     nonisolated static func needsEmailInstead(identifier raw: String) -> Bool {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = sanitizeIdentifier(raw)
         if text.isEmpty || text.contains("@") { return false }
-        let compact = text.filter { !" -()".contains($0) }
+        let separators = CharacterSet.whitespacesAndNewlines
+            .union(CharacterSet(charactersIn: "-.()–—‐‑‒−"))
+        let compact = String(text.unicodeScalars.filter { !separators.contains($0) })
         guard compact.allSatisfy({ $0.isNumber || $0 == "+" }) else { return false }
         if compact.hasPrefix("+") { return !compact.hasPrefix("+86") }
         if compact.hasPrefix("00") { return !compact.hasPrefix("0086") }
@@ -328,7 +346,7 @@ enum NanoMuseCloud {
 
     /// Ask the relay to send a code. Throws `CloudError` with the relay's `code`.
     static func requestCode(identifier: String) async throws {
-        _ = try await call("POST", "/v1/auth/code", body: ["identifier": trimmed(identifier)], token: nil)
+        _ = try await call("POST", "/v1/auth/code", body: ["identifier": sanitizeIdentifier(identifier)], token: nil)
     }
 
     /// Exchange the code for a key and make the relay a usable provider: instance, key, models
@@ -336,12 +354,13 @@ enum NanoMuseCloud {
     /// Returns the account as the relay sees it.
     static func verify(identifier: String, code: String, invite: String = "") async throws -> Account {
         var body: [String: Any] = [
-            "identifier": trimmed(identifier),
-            "code": trimmed(code),
+            "identifier": sanitizeIdentifier(identifier),
+            "code": sanitizeCode(code),
             "device": deviceName,
         ]
         // A friend's code on a first sign-in (relay 0.12+): both get credit once this account makes its first request; older relays ignore it.
-        if !trimmed(invite).isEmpty { body["invite"] = trimmed(invite).uppercased() }
+        let cleanInvite = sanitizeIdentifier(invite)
+        if !cleanInvite.isEmpty { body["invite"] = cleanInvite.uppercased() }
         let reply = try await call("POST", "/v1/auth/verify", body: body, token: nil)
         return try await adopt(reply)
     }
@@ -350,7 +369,7 @@ enum NanoMuseCloud {
     static func login(identifier: String, password: String) async throws -> Account {
         let reply = try await call(
             "POST", "/v1/auth/login",
-            body: ["identifier": trimmed(identifier), "password": password, "device": deviceName],
+            body: ["identifier": sanitizeIdentifier(identifier), "password": password, "device": deviceName],
             token: nil
         )
         return try await adopt(reply)

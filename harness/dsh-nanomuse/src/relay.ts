@@ -287,6 +287,15 @@ export interface RelayProviderStateResponse {
 
 const JSON_HEADERS = { 'content-type': 'application/json' }
 
+/** Strip invisible Unicode format characters (bidi markers, ZWSP, BOM) and fold full-width digits/punctuation. */
+export function sanitizeAuthIdentifier(raw: string): string {
+  return raw.replace(/\p{Cf}/gu, '').normalize('NFKC').trim()
+}
+
+export function sanitizeAuthCode(raw: string): string {
+  return sanitizeAuthIdentifier(raw).replace(/[\s\-\u2010-\u2015]/g, '')
+}
+
 async function fail(res: Response): Promise<never> {
   let code = `http_${res.status}`
   let message = `${res.status} ${res.statusText}`.trim()
@@ -403,7 +412,7 @@ export class Relay {
     const res = await this.fetchImpl(`${this.origin}/v1/auth/code`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ identifier }),
+      body: JSON.stringify({ identifier: sanitizeAuthIdentifier(identifier) }),
       signal: signal ?? null,
     })
     if (!res.ok) await fail(res)
@@ -411,10 +420,16 @@ export class Relay {
 
   /** Trade the code for this device's key. */
   async verify(identifier: string, code: string, device: string, signal?: AbortSignal, invite = ''): Promise<SignIn> {
+    const cleanInvite = sanitizeAuthIdentifier(invite)
     const res = await this.fetchImpl(`${this.origin}/v1/auth/verify`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ identifier, code: code.trim(), device: device.slice(0, 80), ...(invite.trim() ? { invite: invite.trim() } : {}) }),
+      body: JSON.stringify({
+        identifier: sanitizeAuthIdentifier(identifier),
+        code: sanitizeAuthCode(code),
+        device: device.slice(0, 80),
+        ...(cleanInvite ? { invite: cleanInvite } : {}),
+      }),
       signal: signal ?? null,
     })
     if (!res.ok) await fail(res)
@@ -427,7 +442,7 @@ export class Relay {
     const res = await this.fetchImpl(`${this.origin}/v1/auth/login`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ identifier, password, device: device.slice(0, 80) }),
+      body: JSON.stringify({ identifier: sanitizeAuthIdentifier(identifier), password, device: device.slice(0, 80) }),
       signal: signal ?? null,
     })
     if (!res.ok) await fail(res)

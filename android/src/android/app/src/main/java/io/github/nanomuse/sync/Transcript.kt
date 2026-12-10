@@ -83,12 +83,15 @@ object Transcript {
         val markdownImages: List<Attachment> = markdownImage.findAll(text).mapNotNull { match ->
             val alt = match.groupValues[1].trim()
             val rawUrl = match.groupValues[2].trim()
-            val hostPath = when {
-                rawUrl.startsWith("file://") -> rawUrl.removePrefix("file://")
-                else -> null
-            } ?: return@mapNotNull null
-            val name = alt.ifBlank { hostPath.substringAfterLast('/') }.ifBlank { "image.png" }
-            Attachment(name = name, mime = inferMime(hostPath).takeIf { it.startsWith("image/") } ?: "image/png", size = 0, localPath = hostPath)
+            if (!isDeviceLocalImageUrl(rawUrl)) return@mapNotNull null
+            val pathPart = rawUrl.substringBefore('?').substringBefore('#')
+            val decodedBase = runCatching { java.net.URLDecoder.decode(pathPart.substringAfterLast('/'), "UTF-8") }
+                .getOrDefault(pathPart.substringAfterLast('/'))
+            val mime = inferMime(decodedBase).takeIf { it.startsWith("image/") } ?: "image/png"
+            val name = decodedBase.takeIf { it.isNotBlank() && '.' in it }
+                ?: alt.takeIf { it.isNotBlank() }
+                ?: "image.png"
+            Attachment(name = name, mime = mime, size = 0, localPath = rawUrl)
         }.toList()
         val hasToolUse = parts.any { it.optString("type") == "toolUse" }
         val hasToolResult = parts.any { it.optString("type") == "toolResult" }
@@ -141,13 +144,68 @@ object Transcript {
         return JSONArray().put(JSONObject().put("type", "text").put("value", body)).toString()
     }
 
+    internal fun isDeviceLocalImageUrl(rawUrl: String): Boolean {
+        val lower = rawUrl.trim().lowercase()
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("data:")) return false
+        return lower.startsWith("file://") ||
+            lower.startsWith("minis://") ||
+            lower.startsWith("/var/minis/") ||
+            lower.startsWith("/data/") ||
+            lower.startsWith("/storage/") ||
+            lower.startsWith("/users/") ||
+            lower.startsWith("/var/mobile/") ||
+            lower.startsWith("/private/var/") ||
+            lower.startsWith("/tmp/") ||
+            (lower.startsWith("/") && inferMime(lower.substringBefore('?')).startsWith("image/"))
+    }
+
     /** Build Room `partsJson` preserving synced media files as native `mediaRef` (user) or inline markdown images (assistant). */
     fun partsJson(role: String, text: String, attachments: List<Attachment>, fallbackNote: (String) -> String): String {
         val parts = JSONArray()
         val notes = mutableListOf<String>()
         val syncedUserMedia = mutableListOf<SyncedMedia>()
         val inlineAssistant = mutableListOf<String>()
-        for (a in attachments) {
+        val consumed = BooleanArray(attachments.size)
+
+        val rewrittenText = if (role != "user") {
+            markdownImage.replace(text) { match ->
+                val alt = match.groupValues[1].trim()
+                val rawUrl = match.groupValues[2].trim()
+                if (!isDeviceLocalImageUrl(rawUrl)) return@replace match.value
+                val pathPart = rawUrl.substringBefore('?').substringBefore('#')
+                val urlBase = runCatching { java.net.URLDecoder.decode(pathPart.substringAfterLast('/'), "UTF-8") }
+                    .getOrDefault(pathPart.substringAfterLast('/'))
+                var idx = attachments.indices.firstOrNull { i ->
+                    !consumed[i] && (
+                        (urlBase.isNotBlank() && attachments[i].name.equals(urlBase, ignoreCase = true)) ||
+                            (alt.isNotBlank() && attachments[i].name.equals(alt, ignoreCase = true))
+                        )
+                }
+                if (idx == null) {
+                    idx = attachments.indices.firstOrNull { i ->
+                        !consumed[i] && (attachments[i].savedMedia?.mime?.startsWith("image/") == true || attachments[i].mime.startsWith("image/"))
+                    }
+                }
+                if (idx != null) {
+                    consumed[idx] = true
+                    val matched = attachments[idx]
+                    val saved = matched.savedMedia
+                    if (saved != null && saved.mime.startsWith("image/")) {
+                        val safeAlt = alt.ifBlank { matched.name }.replace("]", "").replace("[", "")
+                        "![$safeAlt](file://${saved.hostPath})"
+                    } else {
+                        fallbackNote(matched.name)
+                    }
+                } else {
+                    fallbackNote(urlBase.ifBlank { alt.ifBlank { "image" } })
+                }
+            }
+        } else {
+            text
+        }
+
+        attachments.forEachIndexed { idx, a ->
+            if (consumed[idx]) return@forEachIndexed
             val saved = a.savedMedia
             if (saved == null) {
                 notes += fallbackNote(a.name)
@@ -161,7 +219,7 @@ object Transcript {
             }
         }
         val body = buildString {
-            append(text)
+            append(rewrittenText)
             for (md in inlineAssistant) {
                 if (isNotEmpty()) append("\n\n")
                 append(md)

@@ -317,6 +317,8 @@ fun BrowserSheet(
                     BrowserWebView(
                         webView = selectedTab.manager.webView,
                         modifier = Modifier.fillMaxSize(),
+                        onAttach = { selectedTab.manager.onAttachedToSheet() },
+                        onDetach = { selectedTab.manager.restoreViewportAfterSheet() },
                     )
                 } else {
                     Box(

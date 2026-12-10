@@ -3323,7 +3323,8 @@ fun ChatScreen(
             }
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        // nanoMuse: SnackbarHost is positioned inside NmChatBottomLayout above
+        // bottomChromeHeight so it is never hidden behind the floating MuseBottomBar.
     ) { padding ->
         // [T-android-scroll-fab-content-inset] The chat pane's own width, used
         // below to inset the scroll buttons to the capped content column.
@@ -4890,6 +4891,15 @@ fun ChatScreen(
                         )
                     }
                 }
+
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = bottomChromeHeight + 12.dp)
+                        .zIndex(25f),
+                )
 
                 // T51 / T185: the "Move to…" capsule was previously rendered
                 // here, on top of the message list. After the user actually

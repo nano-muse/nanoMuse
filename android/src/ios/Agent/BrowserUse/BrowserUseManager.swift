@@ -200,7 +200,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
                 metas.forEach(function(m) { m.parentNode.removeChild(m); });
                 var m = document.createElement('meta');
                 m.name = 'viewport';
-                m.content = 'width=' + w + ', initial-scale=1.0, user-scalable=yes';
+                m.content = 'width=' + w + ', minimum-scale=0.25, user-scalable=yes';
                 (document.head || document.documentElement).appendChild(m);
             }
             apply();

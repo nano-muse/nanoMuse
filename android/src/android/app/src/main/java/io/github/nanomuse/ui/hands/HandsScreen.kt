@@ -166,6 +166,7 @@ fun HandsScreen(
                         R.string.nm_hands_overlay_preview_sub,
                     ),
                 )
+                val showScaleSlider = overlayMode != Hands.BackgroundOverlayMode.CHAT_ONLY
                 modes.forEachIndexed { idx, (mode, titleRes, subRes) ->
                     val selected = overlayMode == mode
                     SettingsRow(
@@ -176,7 +177,7 @@ fun HandsScreen(
                             tick++
                         }),
                         showChevron = false,
-                        showDivider = true,
+                        showDivider = idx < modes.lastIndex || showScaleSlider,
                         minHeight = 64.dp,
                         trailing = {
                             if (selected) {
@@ -189,32 +190,34 @@ fun HandsScreen(
                         },
                     )
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(R.string.nm_hands_overlay_scale_title),
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "${(overlayScale * 100).toInt()}%",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (showScaleSlider) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = stringResource(R.string.nm_hands_overlay_scale_title),
+                                fontSize = 15.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${(overlayScale * 100).toInt()}%",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Slider(
+                            value = overlayScale,
+                            onValueChange = {
+                                overlayScale = Hands.setOverlayScale(context, it)
+                            },
+                            valueRange = Hands.MIN_OVERLAY_SCALE..Hands.MAX_OVERLAY_SCALE,
+                            steps = 5,
                         )
                     }
-                    Slider(
-                        value = overlayScale,
-                        onValueChange = {
-                            overlayScale = Hands.setOverlayScale(context, it)
-                        },
-                        valueRange = Hands.MIN_OVERLAY_SCALE..Hands.MAX_OVERLAY_SCALE,
-                        steps = 5,
-                    )
                 }
             }
         }

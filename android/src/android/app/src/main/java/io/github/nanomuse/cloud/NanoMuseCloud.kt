@@ -658,7 +658,7 @@ object NanoMuseCloud {
 
     /** Ask the relay to send a code. Throws [CloudException] with the relay's `code`. */
     suspend fun requestCode(context: Context, identifier: String) = withContext(Dispatchers.IO) {
-        call(context, "POST", "/v1/auth/code", JSONObject().put("identifier", identifier.trim()), token = null)
+        call(context, "POST", "/v1/auth/code", JSONObject().put("identifier", SignInIdentifier.sanitize(identifier)), token = null)
         Unit
     }
 
@@ -669,8 +669,8 @@ object NanoMuseCloud {
      */
     suspend fun verify(context: Context, identifier: String, code: String, invite: String = ""): Account = withContext(Dispatchers.IO) {
         val body = JSONObject()
-            .put("identifier", identifier.trim())
-            .put("code", code.trim())
+            .put("identifier", SignInIdentifier.sanitize(identifier))
+            .put("code", SignInIdentifier.sanitizeCode(code))
             .put("device", deviceName())
         // a friend's code counts for a new account only; the relay ignores it otherwise
         if (invite.isNotBlank()) body.put("invite", invite.trim())
@@ -680,7 +680,7 @@ object NanoMuseCloud {
     /** The password way in — for people who set one under Account; no code to wait for. */
     suspend fun login(context: Context, identifier: String, password: String): Account = withContext(Dispatchers.IO) {
         val body = JSONObject()
-            .put("identifier", identifier.trim())
+            .put("identifier", SignInIdentifier.sanitize(identifier))
             .put("password", password)
             .put("device", deviceName())
         adopt(context, call(context, "POST", "/v1/auth/login", body, token = null))

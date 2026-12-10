@@ -97,7 +97,7 @@ function CodeBoxes({ value, onChange, disabled, label }: { value: string; onChan
       maxLength: 6,
       disabled,
       'aria-label': label,
-      onChange: (e: FormEvent<HTMLInputElement>) => onChange(e.currentTarget.value.replace(/\D/g, '').slice(0, 6)),
+      onChange: (e: FormEvent<HTMLInputElement>) => onChange(e.currentTarget.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6)),
     }),
     Array.from({ length: 6 }, (_, i) =>
       h('div', { key: i, className: `nm-code-box${i === Math.min(digits.length, 5) ? ' nm-code-caret' : ''}${digits[i] ? ' nm-code-filled' : ''}`, 'aria-hidden': true }, digits[i] ?? '')))
@@ -125,6 +125,12 @@ export function makeOnboarding(t: Translate, _actions: OnboardingActions) {
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState<string | undefined>()
     const [resent, setResent] = useState(false)
+    const [cooldown, setCooldown] = useState(0)
+    useEffect(() => {
+      if (cooldown <= 0) return
+      const timer = window.setTimeout(() => setCooldown((s) => Math.max(0, s - 1)), 1000)
+      return () => window.clearTimeout(timer)
+    }, [cooldown])
     // a sign-in that created the account owes the password page; answered (or skipped) once
     const [fresh, setFresh] = useState(false)
     const [passwordSeen, setPasswordSeen] = useState(false)
@@ -224,12 +230,15 @@ export function makeOnboarding(t: Translate, _actions: OnboardingActions) {
       void run(async () => {
         await call('code', { identifier: identifier.trim() })
         setCode('')
+        setCooldown(60)
         setSignIn('code')
       })
     }
     const resend = () => {
+      if (cooldown > 0) return
       void run(async () => {
         await call('code', { identifier: identifier.trim() })
+        setCooldown(60)
         setResent(true)
         window.setTimeout(() => setResent(false), 4000)
       })
@@ -319,7 +328,8 @@ export function makeOnboarding(t: Translate, _actions: OnboardingActions) {
         h('h1', { className: 'nm-ob-title' }, t('obCodeTitle')),
         h('p', { className: 'nm-ob-fine' },
           t('obCodeSent', { identifier: identifier.trim() }), ' ',
-          h('button', { type: 'button', className: 'nm-ob-link nm-inline', disabled: busy, onClick: resend }, resent ? t('obResent') : t('obResend'))),
+          h('button', { type: 'button', className: 'nm-ob-link nm-inline', disabled: busy || cooldown > 0, onClick: resend },
+            resent ? t('obResent') : cooldown > 0 ? `${t('obResend')} (${cooldown}s)` : t('obResend'))),
         h(CodeBoxes, { value: code, disabled: busy, label: t('code'), onChange: (next) => { setCode(next); if (next.length === 6) verify(next) } }),
         inviteOpen
           ? h('input', { className: 'nm-field', value: invite, placeholder: t('obInviteCode'), autoComplete: 'off', autoCapitalize: 'characters', 'aria-label': t('obInviteCode'), onChange: (e: FormEvent<HTMLInputElement>) => setInvite(e.currentTarget.value.replace(/[^0-9a-zA-Z-]/g, '').slice(0, 16)) })

@@ -25,11 +25,11 @@
  * (`/events`) carrying the live state — registered when the web server is
  * present; the headless and SDK profiles get the service without routes.
  */
-import { chmod, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ApprovalDesk, appLabel, appOf, type ApprovalScope, isOwnApp, checkForUpdate, compareVersions, DEVICE_GRANT_PREFIX, grantCovers, HoldDesk, modelFor, pickChatModel, pickHandsModel, REMOTE_CONTROL_GRANT_ID, scheduleRunIds, sharedConnectors, standingGrants, takesImages, UPDATE_RETRY_MS, updateCacheFresh, withGrant, type Grant, type Hold, type HoldTool, type PendingApproval, type StandingGrant, type UpdateInfo } from './desk.ts'
 import { arch, homedir, hostname, release, type, userInfo } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -4744,6 +4744,42 @@ export default class NanomuseCloud extends Service {
         }
         return out
       }
+      const extractMarkdownLocalImages = (text: string): LocalMediaAttachment[] => {
+        if (!text) return []
+        const out: LocalMediaAttachment[] = []
+        const seen = new Set<string>()
+        const re = /!\[([^\]]*)\]\(([^)\s]+)\)/g
+        for (const match of text.matchAll(re)) {
+          const rawUrl = (match[2] ?? '').trim()
+          const pathOnly = rawUrl.split('?')[0] ?? rawUrl
+          let localPath = ''
+          if (pathOnly.startsWith('file://')) {
+            try { localPath = decodeURIComponent(pathOnly.slice('file://'.length)) } catch { localPath = pathOnly.slice('file://'.length) }
+          } else if (pathOnly.startsWith('/')) {
+            localPath = pathOnly
+          }
+          if (!localPath || seen.has(localPath)) continue
+          const ext = localPath.split('.').pop()?.toLowerCase() ?? ''
+          const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+            : ext === 'png' ? 'image/png'
+            : ext === 'webp' ? 'image/webp'
+            : ext === 'gif' ? 'image/gif'
+            : ''
+          if (!mime) continue
+          seen.add(localPath)
+          const filePath = localPath
+          out.push({
+            name: basename(filePath) || `image.${ext}`,
+            mime,
+            read: async () => {
+              const info = await stat(filePath).catch(() => null)
+              if (!info?.isFile() || info.size <= 0 || info.size > 16 * 1024 * 1024) return undefined
+              return new Uint8Array(await readFile(filePath))
+            },
+          })
+        }
+        return out
+      }
       // the final assistant text of a turn is the last `assistant/message` before its `turn/end`
       let lastAssistant: SessionLine | undefined
       let turnScreenshots: LocalMediaAttachment[] = []
@@ -4770,7 +4806,7 @@ export default class NanomuseCloud extends Service {
         } else if (event.type === 'assistant/message') {
           const data = event.data as unknown as { message?: { id?: string; content?: readonly ContentBlock[] }; interrupted?: true }
           const text = textOf(data.message?.content)
-          const imgs = extractImages(data.message?.content)
+          const imgs = [...extractImages(data.message?.content), ...extractMarkdownLocalImages(text)]
           if (imgs.length > 0) turnScreenshots.push(...imgs)
           if ((text || turnScreenshots.length > 0) && data.interrupted !== true) {
             lastAssistant = { id: String(data.message?.id ?? `a${event.seq}`), role: 'assistant', text, at: event.time }

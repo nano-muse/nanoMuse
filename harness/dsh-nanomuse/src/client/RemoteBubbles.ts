@@ -81,26 +81,74 @@ function el(tag: string, className: string, text?: string): HTMLElement {
   return node
 }
 
+const MD_IMAGE = /!\[([^\]]*)\]\(([^)\s]+)\)/g
+
+function isDeviceLocalImageUrl(rawUrl: string): boolean {
+  const lower = rawUrl.trim().toLowerCase()
+  if (lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('data:') || lower.startsWith('/nanomuse/')) return false
+  return lower.startsWith('minis://') ||
+    lower.startsWith('file://') ||
+    lower.startsWith('/var/minis/') ||
+    lower.startsWith('/data/') ||
+    lower.startsWith('/storage/') ||
+    lower.startsWith('/users/') ||
+    lower.startsWith('/var/mobile/') ||
+    lower.startsWith('/private/var/') ||
+    lower.startsWith('/tmp/') ||
+    (lower.startsWith('/') && /\.(png|jpe?g|webp|gif|bmp)(\?|$)/i.test(lower))
+}
+
 function bubble(t: Translate, row: RemoteRow, markdownRoots: Map<HTMLElement, Root>): HTMLElement {
   const root = el('div', `nm-remote nm-remote-${row.role}`)
   if (row.localCheckIn) root.setAttribute('data-nm-checkin', '')
   root.setAttribute(KEY, nodeKey(row.id))
   root.setAttribute('data-nm-remote-mid', row.mid)
   const body = el('div', 'nm-remote-bubble')
-  if (row.text) {
+  const attachments = row.attachments ?? []
+  const consumed = new Set<number>()
+  let displayText = row.text
+  if (displayText && row.role === 'assistant' && !row.localCheckIn) {
+    displayText = displayText.replace(MD_IMAGE, (full, rawAlt: string, rawUrl: string) => {
+      if (!isDeviceLocalImageUrl(rawUrl)) return full
+      const alt = rawAlt.trim()
+      const pathOnly = rawUrl.split('?')[0] ?? rawUrl
+      const rawBase = pathOnly.slice(pathOnly.lastIndexOf('/') + 1)
+      let urlBase = rawBase
+      try { urlBase = decodeURIComponent(rawBase) } catch { /* keep raw */ }
+      let idx = attachments.findIndex((a, i) => !consumed.has(i) && (
+        (urlBase && a.name.toLowerCase() === urlBase.toLowerCase()) ||
+        (alt && a.name.toLowerCase() === alt.toLowerCase())
+      ))
+      if (idx < 0) {
+        idx = attachments.findIndex((a, i) => !consumed.has(i) && a.mime.startsWith('image/'))
+      }
+      if (idx >= 0) {
+        consumed.add(idx)
+        const att = attachments[idx]!
+        if (att.sha256 && att.mime.startsWith('image/')) {
+          const safeAlt = (alt || att.name).replace(/[\[\]]/g, '')
+          return `![${safeAlt}](/nanomuse/cloud/sync/blob/${encodeURIComponent(att.sha256)})`
+        }
+        return `[${att.name || urlBase || alt || 'image'}]`
+      }
+      return `[${urlBase || alt || 'image'}]`
+    })
+  }
+  if (displayText) {
     if (row.role === 'assistant' && !row.localCheckIn) {
       const mdWrap = el('div', 'nm-remote-text')
       const markdown = createRoot(mdWrap)
       markdownRoots.set(mdWrap, markdown)
-      markdown.render(h(Markdown, { text: row.text }))
+      markdown.render(h(Markdown, { text: displayText }))
       body.append(mdWrap)
     } else {
-      body.append(el('div', 'nm-remote-text', row.text))
+      body.append(el('div', 'nm-remote-text', displayText))
     }
   }
-  if (row.attachments?.length) {
+  const remainingAttachments = attachments.filter((_, idx) => !consumed.has(idx))
+  if (remainingAttachments.length) {
     const media = el('div', 'nm-remote-media')
-    for (const att of row.attachments) {
+    for (const att of remainingAttachments) {
       const blobUrl = att.sha256 ? `/nanomuse/cloud/sync/blob/${encodeURIComponent(att.sha256)}` : ''
       if (blobUrl && att.mime.startsWith('image/')) {
         const link = document.createElement('a')
