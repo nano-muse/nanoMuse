@@ -134,16 +134,26 @@ async def test_apps_only_refuses_other_software_at_the_models_and_nothing_else()
         "python-requests/2.32",
         "",
         "Minis/1.14 (iOS 26; iPhone)",
+        "Mozilla/5.0 (Macintosh) AppleWebKit/605 Safari/605",
     ):
         r = await client.post("/v1/chat/completions", json=CHAT, headers={**key, "User-Agent": ua})
         assert r.status_code == 403, (ua, r.text)
         err = r.json()["error"]
         assert err["code"] == "client_not_supported" and "nanoMuse apps" in err["message"] and "key of your own" in err["message"]
-        assert err["client"] == (ua.split("/")[0] or "(empty)")
-    # the refusals cost nothing and the account page still answers the refused client
+        expected_client = "Mozilla" if ua.startswith("Mozilla/") else (ua.split("/")[0] or "(empty)")
+        assert err["client"] == expected_client
+    # Spoofing X-NanoMuse-Platform cannot launder an external SDK into a desktop client
+    r_spoof = await client.post(
+        "/v1/chat/completions",
+        json=CHAT,
+        headers={**key, "User-Agent": "OpenAI/Python 2.54.0", "X-NanoMuse-Platform": "desktop"},
+    )
+    assert r_spoof.status_code == 403 and r_spoof.json()["error"]["code"] == "client_not_supported"
+    # the refusals cost nothing and the account page still answers the refused client (and browsers)
     me = (await client.get("/v1/me", headers={**key, "User-Agent": "Go-http-client/1.1"})).json()
     assert me["spend"]["total"] == 0 and me["paused"] == []
-    # the apps, the runtime and the web console in a browser are answered
+    assert (await client.get("/v1/me", headers={**key, "User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/605 Safari/605"})).status_code == 200
+    # the apps and the runtime are answered
     for ua in (
         "nanoMuse/1.0.6 (Android 15; Pixel 9)",
         "nanoMuse/1.0.6 (iOS 26.1; iPhone)",
@@ -152,7 +162,6 @@ async def test_apps_only_refuses_other_software_at_the_models_and_nothing_else()
         "nanoMuse-Desktop/1.0.6",
         "nanoMuse/1.0.6",
         "AsyncOpenAI/Python 1.109.1",  # the runtime of 1.0.6 and earlier
-        "Mozilla/5.0 (Macintosh) AppleWebKit/605 Safari/605",
     ):
         r = await client.post("/v1/chat/completions", json=CHAT, headers={**key, "User-Agent": ua})
         assert r.status_code == 200, (ua, r.text)
@@ -162,10 +171,10 @@ async def test_apps_only_refuses_other_software_at_the_models_and_nothing_else()
     # a refusal is its own event, never a budget refusal
     events = (await client.get("/v1/me/events", headers=key)).json()["events"]
     kinds = [e["kind"] for e in events]
-    assert kinds.count("client.refused") == 6 and "budget.refused" not in kinds
+    assert kinds.count("client.refused") == 8 and "budget.refused" not in kinds
     assert [e["detail"] for e in events if e["kind"] == "client.refused"][-1] == "Go-http-client"
     refused = [c for c in cloud.db.calls_since(0) if c["status"] == "refused"]
-    assert len(refused) == 6 and {c["detail"] for c in refused} == {"client_not_supported"}
+    assert len(refused) == 8 and {c["detail"] for c in refused} == {"client_not_supported"}
     assert all(c["prompt_tokens"] == 0 for c in refused)
     # the Non-app traffic page shows whom the switch turned away, by family
     abuse = (await client.get("/v1/admin/analytics/abuse?days=1", headers=ADMIN)).json()
@@ -173,10 +182,11 @@ async def test_apps_only_refuses_other_software_at_the_models_and_nothing_else()
     assert {(r["family"], r["requests"], r["accounts"]) for r in abuse["refused"]} == {
         ("Go-http-client", 1, 1),
         ("nanoMuse-Pool-Worker", 1, 1),
-        ("OpenAI", 1, 1),
+        ("OpenAI", 2, 1),
         ("python-requests", 1, 1),
         ("(empty)", 1, 1),
         ("Minis", 1, 1),
+        ("Mozilla", 1, 1),
     }
     # the switch is a policy, not a pause: the health check does not list it
     assert (await client.get("/healthz")).json()["paused"] == []

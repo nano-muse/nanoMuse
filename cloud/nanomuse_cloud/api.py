@@ -671,6 +671,15 @@ def create_app(
                     # through (a file with no own turns is through at once): on to the hourly work
                     await asyncio.sleep(0.5 if analytics.figures_done else pause(t0, n))
                     continue
+                if not analytics.summaries_done:
+                    # 0.34: materialize turn_summaries for the last 30 days (newest first) so
+                    # Turn-based browsing loads in milliseconds without touching old blob rows
+                    t0 = time.monotonic()
+                    n = await asyncio.to_thread(analytics.turn_summaries_step, 80, 30)
+                    if n and (analytics.summaries_rows - n) // 5000 != analytics.summaries_rows // 5000:
+                        log.info("analytics: %d turn summaries materialized so far", analytics.summaries_rows)
+                    await asyncio.sleep(0.5 if analytics.summaries_done else pause(t0, n))
+                    continue
                 if optimized_at is None or time.monotonic() - optimized_at > 3600:
                     # the planner's statistics (Database.optimize): milliseconds, once an hour
                     optimized_at = time.monotonic()
@@ -1629,6 +1638,15 @@ def create_app(
         call.family = client_info.ua_family(who.ua)
         # 0.31: who started the turn and where it sits (provenance.py), from the app's headers
         call.run = where["run"]
+        call.request_id = request_id
+        call.hint = getattr(caller, "hint", "") or ""
+        call.conversation = (request.headers.get("x-nanomuse-conversation") or "")[:80]
+        call.turn_no = where["turn"]
+        call.step = where["step"]
+        q_text = provenance.last_user_text(body.get("messages"))
+        if q_text:
+            call.question_preview = q_text[:600]
+            call.question_full = q_text[:4000]
         # 0.28 `apps_only`: the allowance is for nanoMuse; a pool worker, an SDK or another
         # app on a nanoMuse key is told where to go instead. Members are on the operator's
         # own bill by choice and may call from whatever they like.
@@ -1732,6 +1750,11 @@ def create_app(
                     raise CloudError(502, "upstream", "The model provider returned an empty reply")
                 usage = usage_from_json(obj)
                 text = _reply_text(obj)
+                if text:
+                    call.append_reply(text)
+                non_stream_tools = reply_tool_names(obj)
+                if non_stream_tools:
+                    call.tools_called.extend(non_stream_tools[:12])
                 if usage is None:
                     usage = Usage(fallback_prompt_tokens, estimate_tokens(generated))
                 charged = cloud.charge_chat(caller, spec, usage.prompt, usage.completion, request_id, cached_tokens=usage.cached)
@@ -1881,7 +1904,15 @@ def create_app(
                                             generated_parts.append(piece)
                                             has_output |= bool(piece.strip())
                                             call.tokens_out += 1
-                                    called.extend(delta_tool_names(obj))
+                                            delta = ch.get("delta") if isinstance(ch, dict) else None
+                                            content_piece = delta.get("content") if isinstance(delta, dict) else None
+                                            if isinstance(content_piece, str) and content_piece:
+                                                call.append_reply(content_piece)
+                                    step_tools = delta_tool_names(obj)
+                                    if step_tools:
+                                        called.extend(step_tools)
+                                        if len(call.tools_called) < 20:
+                                            call.tools_called.extend(step_tools)
                                     obj["model"] = spec.id
                                     yield f"data: {dumps(obj)}\n\n".encode()
                                 elif line.startswith((":", "event:", "id:", "retry:")):
@@ -2588,16 +2619,19 @@ def create_app(
         accounts = await asyncio.to_thread(cloud.reads.admin_accounts)
         hub = getattr(app.state, "hub", None)
         if hub is not None:
+            devs_map = await asyncio.to_thread(hub.devices_batch, cloud.reads.db)
             for a in accounts:
-                a["devices"] = [{k: d[k] for k in ("id", "name", "kind", "os", "online", "last_seen")} for d in hub.devices(a["id"])]
+                a["devices"] = devs_map.get(a["id"], [])
         return with_places({"accounts": accounts, "settings": {**cloud.admin_settings(), "version": __version__}})
 
     @app.get("/v1/admin/usage", dependencies=[Depends(admin_analytics_read)])
     async def admin_usage(days: int = 14) -> dict:
         return {"days": await asyncio.to_thread(cloud.reads.admin_usage, max(1, min(days, 90)))}
 
+    health_probe_cache: dict[str, Any] = {"at": 0.0, "val": None}
+
     @app.get("/v1/admin/health", dependencies=[Depends(admin_health_dep)])
-    async def admin_health() -> dict:
+    async def admin_health(probe: int = 0) -> dict:
         """What the self-check timer reads (deploy/nanomuse-hk/selfcheck.sh): aggregates
         only — requests under way, the hub's counters, the last hour's refusals, upstream
         errors and content-check refusals, the database — never an account. `ok` is false
@@ -2611,7 +2645,13 @@ def create_app(
         requests_hour = await asyncio.to_thread(reads.requests_since_all, t - 3600)
         in_flight = cloud.in_flight.snapshot()
         upstream_errors = int(hour.get("upstream.error", 0))
-        db_health = cloud.db.health()
+        now_m = time.monotonic()
+        if probe or health_probe_cache["val"] is None or (now_m - health_probe_cache["at"]) >= 60.0:
+            db_health = await asyncio.to_thread(cloud.db.health)
+            health_probe_cache["at"] = now_m
+            health_probe_cache["val"] = db_health
+        else:
+            db_health = dict(health_probe_cache["val"])
         out: dict[str, Any] = {
             "ok": True,
             "version": __version__,
@@ -2856,18 +2896,20 @@ def create_app(
         source: str = "",
         model: str = "",
         script: str = "",
+        q: str = "",
         media: int = 0,
         hands: int = 0,
+        multi: int = 0,
+        partial: int = 0,
+        summary: int = 0,
         since: int = 0,
         limit: int = 20,
         before: int = 0,
         before_key: str = "",
     ) -> dict:
-        """The record one question at a time (0.31): each turn with every model call it
-        took, laid out as steps — the person's message, what the model said and what came
-        back at each call, the reply; pictures as references into /v1/admin/blobs. Pages
-        with `before` (the last turn's `ts1`) and `before_key`. `pending` counts the calls
-        the backfill has not yet assigned to a turn."""
+        """The record one question at a time: each turn with every model call it took.
+        With ``summary=1``, reads materialized ``turn_summaries`` in milliseconds for fast
+        card browsing and expands individual turns on demand via GET /v1/admin/record/turns/{key}."""
         return with_places(
             await asyncio.to_thread(
                 lambda: cloud.reads.admin_turn_groups(
@@ -2882,11 +2924,30 @@ def create_app(
                     source=source,
                     media=bool(media),
                     hands=bool(hands),
+                    multi=bool(multi),
+                    partial=bool(partial),
                     script=script,
                     model=model,
+                    q=q,
+                    summary=bool(summary),
                 )
             )
         )
+
+    @app.get("/v1/admin/record/turns/{turn_key}", dependencies=[Depends(admin_data_read)])
+    async def admin_record_turn_one(turn_key: str) -> dict:
+        """One Turn (user question + all tool steps + screenshots + final reply) on demand."""
+        found = await asyncio.to_thread(cloud.reads.admin_turn_group_one, turn_key[:96])
+        if found is None:
+            raise CloudError(404, "not_found", "No such turn")
+        return with_places({"turn": found})
+
+    @app.get("/v1/admin/record/conversations", dependencies=[Depends(admin_data_read)])
+    async def admin_record_conversations(account_id: str = "", since: int = 0, limit: int = 50) -> dict:
+        """Conversations for an account grouped cleanly from materialized ``turn_summaries``."""
+        if not account_id:
+            return {"conversations": []}
+        return {"conversations": await asyncio.to_thread(cloud.reads.admin_conversations, account_id[:64], since, max(1, min(limit, 200)))}
 
     @app.get("/v1/admin/turns/export", dependencies=[Depends(admin_data_read)])
     async def admin_turns_export(since: int = 0, account_id: str = "") -> Response:
@@ -2916,7 +2977,7 @@ def create_app(
 
     @app.get("/v1/admin/blobs/{sha256}", dependencies=[Depends(admin_data_read)])
     async def admin_blob(sha256: str) -> Response:
-        found = cloud.blob_for(sha256.lower())
+        found = await asyncio.to_thread(cloud.reads.blob_for, sha256.lower())
         if found is None:
             raise CloudError(404, "not_found", "No such file")
         path, mime = found
@@ -2989,7 +3050,7 @@ def create_app(
     async def admin_sync() -> dict:
         """Conversation sync in aggregate (0.19): accounts with it on and off, how many
         conversations and messages are stored and their size. Never a text, never an account."""
-        return sync_store.admin_totals()
+        return await asyncio.to_thread(sync_store.admin_totals, cloud.reads.db)
 
     @app.post("/v1/admin/grant", dependencies=[Depends(admin_users_write)])
     async def admin_grant(request: Request) -> dict:
@@ -3169,12 +3230,31 @@ def create_app(
     # -- 0.28: the live view and the analytics pages (analytics.py) --------------------------------
 
     @app.get("/v1/admin/live", dependencies=[Depends(admin_analytics_read)])
-    async def admin_live() -> dict:
+    async def admin_live(request: Request) -> dict:
         """The model endpoint right now: the provider gate (active, waiting, limit), the
         requests under way with their phase and age, the hub, per-minute throughput and
         latency for the last hour, the last ten minutes and the hour in summary, the newest
-        calls. Memory only; the page polls it every few seconds."""
-        return {**analytics.live(), "model_gates": model_gate_snapshot()}
+        calls. Memory only; when the admin holds ``data.read``, includes live question previews."""
+        principal: AdminPrincipal | None = getattr(request.state, "admin", None)
+        can_read_data = bool(principal and principal.has("data.read"))
+        return {**analytics.live(include_content=can_read_data), "model_gates": model_gate_snapshot()}
+
+    @app.get("/v1/admin/live/call/{request_id}", dependencies=[Depends(admin_data_read)])
+    async def admin_live_call(request_id: str) -> dict:
+        """Inspect one live (in-flight) or recently finished request: shows the user's question
+        and streaming reply from memory immediately, plus the persisted Turn detail once stored."""
+        rid = request_id[:96]
+        live = meter.call_detail(rid)
+        turn_group = await asyncio.to_thread(cloud.reads.admin_turn_group_one, rid)
+        if live is None and turn_group is None:
+            raise CloudError(404, "not_found", "No such live call")
+        return with_places(
+            {
+                "live": live,
+                "turn": turn_group,
+                "recorded": turn_group is not None,
+            }
+        )
 
     @app.get("/v1/admin/analytics/usage", dependencies=[Depends(admin_analytics_read)])
     async def admin_analytics_usage(days: int = 30) -> dict:

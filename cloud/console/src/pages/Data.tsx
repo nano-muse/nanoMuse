@@ -1,18 +1,20 @@
 /** "Help improve" in aggregate and the latest kept turns, the export, and conversation
  *  sync's counts. */
 
+import { useState } from "react";
 import type { PageProps } from "../App";
 import { download } from "../lib/api";
 import { bytes, compact, dateOf, fmt, nowS } from "../lib/format";
 import { useData } from "../lib/hooks";
 import { nameOf, useT } from "../lib/i18n";
 import { hashOf } from "../lib/router";
-import type { ClientEventsSummary, DataView, Deletions, Overview, RecordView, Sync } from "../lib/types";
+import type { ClientEventsSummary, DataView, Deletions, Overview, RecordView, Sync, TurnGroups } from "../lib/types";
 import { Bars, Legend, Ranks, modelColor, platformColor } from "../ui/charts";
-import { Btn, DataTable, Grid, Kpi, Kpis, Note, Panel, Pill, useToast } from "../ui/primitives";
+import { Btn, Chips, DataTable, Grid, Kpi, Kpis, Loading, Note, Panel, Pill, useToast } from "../ui/primitives";
 import { Ago, Who } from "../ui/who";
 import { Loaded, dayLabels, dayTitles } from "./common";
 import { SampleCard } from "./SampleCard";
+import { CallDrawer, TurnCard } from "./Turns";
 
 export function Data({ days }: PageProps) {
   const T = useT();
@@ -20,9 +22,12 @@ export function Data({ days }: PageProps) {
   const q = useData<DataView>(`/v1/admin/data?days=${days}`, { poll: 120_000 });
   const sy = useData<Sync>("/v1/admin/sync", { poll: 300_000 });
   const re = useData<RecordView>(`/v1/admin/record?days=${days}`, { poll: 300_000 });
+  const recentTurns = useData<TurnGroups>("/v1/admin/record/turns?summary=1&limit=12", { poll: 120_000 });
   const ev = useData<ClientEventsSummary>(`/v1/admin/client-events/summary?days=${days}`, { poll: 300_000 });
   const de = useData<Deletions>("/v1/admin/deletions", { poll: 600_000 });
   const ov = useData<Overview>("/v1/admin/overview?days=7", { maxAge: 300_000 });
+  const [recentMode, setRecentMode] = useState<"turns" | "samples">("turns");
+  const [wholeCall, setWholeCall] = useState<string | null>(null);
   const offsetH = Number(ov.data?.settings.day_offset_h || 0);
   const expEvents = (since: number) => download(`/v1/admin/client-events/export?since=${since}`, `nanomuse-client-events-${since}.jsonl`).catch((e) => toast(String(e.message || e), "bad"));
   const exp = (since: number) => download(`/v1/admin/samples/export?since=${since}`, `nanomuse-samples-${since}.jsonl`).catch((e) => toast(String(e.message || e), "bad"));
@@ -103,13 +108,53 @@ export function Data({ days }: PageProps) {
                 />
               </Panel>
             </Grid>
-            <Panel title={T.da.recent}>
-              <div className="flex flex-col gap-2">
-                {d.recent.map((s) => (
-                  <SampleCard key={s.id} s={s} withWho />
-                ))}
-                {!d.recent.length && <div className="hint py-6 text-center">{T.g.none}</div>}
-              </div>
+            <Panel
+              title={T.da.recent}
+              right={
+                <div className="flex flex-wrap items-center gap-2">
+                  <Chips
+                    options={[
+                      { id: "turns" as const, label: T.da.recentByTurn },
+                      { id: "samples" as const, label: T.da.recentBySample },
+                    ]}
+                    value={recentMode}
+                    onChange={setRecentMode}
+                  />
+                  <a className="text-accent text-sm whitespace-nowrap" href={hashOf("turns")}>
+                    {T.da.reBrowse} →
+                  </a>
+                </div>
+              }
+            >
+              {recentMode === "turns" ? (
+                <div className="flex flex-col gap-2">
+                  {recentTurns.loading && !recentTurns.data ? (
+                    <Loading />
+                  ) : recentTurns.data?.turns?.length ? (
+                    recentTurns.data.turns.map((t) => (
+                      <TurnCard
+                        key={t.key}
+                        t={t}
+                        onWhole={setWholeCall}
+                        onConversation={(cid, aid) => {
+                          location.hash = hashOf("turns", { account: aid, conversation: cid });
+                        }}
+                      />
+                    ))
+                  ) : d.recent.length ? (
+                    d.recent.map((s) => <SampleCard key={s.id} s={s} withWho />)
+                  ) : (
+                    <div className="hint py-6 text-center">{T.g.none}</div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {d.recent.map((s) => (
+                    <SampleCard key={s.id} s={s} withWho />
+                  ))}
+                  {!d.recent.length && <div className="hint py-6 text-center">{T.g.none}</div>}
+                </div>
+              )}
             </Panel>
           </>
         )}
@@ -251,6 +296,7 @@ export function Data({ days }: PageProps) {
           </Panel>
         )}
       </Loaded>
+      {wholeCall && <CallDrawer id={wholeCall} onClose={() => setWholeCall(null)} />}
     </>
   );
 }

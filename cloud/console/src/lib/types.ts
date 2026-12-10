@@ -179,8 +179,15 @@ export interface LiveSummary {
 }
 export interface RunningCall {
   id: number;
+  request_id?: string;
   ts: number;
   account: string;
+  account_id?: string;
+  hint?: string;
+  conversation?: string;
+  turn_no?: number;
+  step?: number;
+  run?: string;
   model: string;
   platform: string;
   stream: boolean;
@@ -190,12 +197,23 @@ export interface RunningCall {
   ttft_ms: number | null;
   tokens_out: number;
   retries: number;
+  messages?: number;
   images: number;
   hands: boolean;
+  tools_called?: string[];
+  question_preview?: string;
+  reply_preview?: string;
 }
 export interface RecentCall {
   ts: number;
+  request_id?: string;
   account: string;
+  account_id?: string;
+  hint?: string;
+  conversation?: string;
+  turn_no?: number;
+  step?: number;
+  run?: string;
   model: string;
   platform: string;
   status: string;
@@ -206,10 +224,97 @@ export interface RecentCall {
   total_ms: number;
   prompt_tokens: number;
   completion_tokens: number;
+  messages?: number;
   images: number;
   tools: number;
+  tools_called?: string[];
   hands: boolean;
   retries: number;
+  question_preview?: string;
+  reply_preview?: string;
+}
+export interface LiveCallDetail {
+  request_id: string;
+  ts: number;
+  account_id: string;
+  account: string;
+  hint: string;
+  conversation: string;
+  turn_no: number;
+  step: number;
+  run: string;
+  model: string;
+  platform: string;
+  status?: string;
+  detail?: string;
+  phase?: "waiting" | "upstream" | "streaming";
+  stream: boolean;
+  age_ms?: number;
+  wait_ms: number;
+  ttft_ms: number | null;
+  total_ms?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  tokens_out?: number;
+  messages?: number;
+  images: number;
+  hands: boolean;
+  retries: number;
+  tools_called?: string[];
+  question: string;
+  reply: string;
+  in_flight: boolean;
+}
+export interface LiveCallResponse {
+  live: LiveCallDetail | null;
+  turn: TurnGroup | null;
+  recorded: boolean;
+}
+export interface TurnConversation {
+  conversation: string;
+  turns: number;
+  calls: number;
+  first_ts: number;
+  last_ts: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  media: number;
+  hands: number;
+  platform: string;
+  model: string;
+  last_question: string;
+}
+export interface AutoAbuseEvent extends EventRow {
+  account_id: string;
+  hint?: string;
+}
+export interface AutoAbuseView {
+  enabled: boolean;
+  signup_per_domain_day: number;
+  signup_per_ip_day: number;
+  signup_per_ip_7d: number;
+  daily_media_cap_cny: number;
+  thresholds: Record<string, number>;
+  static_blocked_domains: number;
+  dynamic_blocked_domains: string[];
+  recent_events: AutoAbuseEvent[];
+}
+export interface AbuseSweepFinding {
+  rule: string;
+  target: string;
+  accounts: number;
+  detail?: string;
+}
+export interface AbuseSweepResult {
+  dry_run: boolean;
+  scanned: number;
+  matched: number;
+  disabled: number;
+  disabled_ids: string[];
+  domains_to_block: string[];
+  domains_blocked: string[];
+  reclaimed_cny: number;
+  findings: AbuseSweepFinding[];
 }
 export interface HubStats {
   online: number;
@@ -239,6 +344,7 @@ export interface Live {
   recent: RecentCall[];
   since_start: { started_at: number; counts: Record<string, number> };
   models: string[];
+  can_read_data?: boolean;
   settings: { chat_concurrency: number; max_in_flight: number; upstream_timeout_s: number; chat_retries: number };
 }
 
@@ -815,11 +921,14 @@ export interface TurnGroup {
   reply: string;
   /** the tools called, in order */
   tools: string[];
+  /** true when loaded from fast turn_summaries; expand fetches GET /v1/admin/record/turns/{key} */
+  summary_only?: boolean;
 }
 export interface TurnGroups {
   turns: TurnGroup[];
   pending: number;
   total: number;
+  mode?: string;
 }
 /** One call of the record in full — GET /v1/admin/turns/{id}. */
 export interface TurnFull {

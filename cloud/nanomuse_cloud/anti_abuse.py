@@ -107,6 +107,8 @@ _SIGNUP_BOT_PREFIXES: tuple[tuple[str, str], ...] = (
     ("python-urllib", "Python-urllib"),
     ("python-requests", "python-requests"),
     ("python-httpx", "python-httpx"),
+    ("openai/", "OpenAI-SDK"),
+    ("opencode/", "opencode"),
     ("curl/", "curl"),
     ("go-http-client", "Go-http-client"),
     ("wget/", "Wget"),
@@ -137,7 +139,10 @@ _STRICT_FARM_BOT_TAGS: frozenset[str] = frozenset(
         "RikkaHub",
         "FBox",
         "nanoMuse-app",
+        "opencode",
+        "OpenAI-SDK",
         "bare_mozilla",
+        "spoofed_nanomuse_1_0",
     }
 )
 
@@ -190,18 +195,18 @@ def signup_bot_ua(ua: str, platform_hint: str = "", *, channel: str = "email") -
     bulk-registration client, else ``""``.
 
     Empty strings (internal calls/tests), ``testclient``, real nanoMuse apps, the desktop
-    Node fetch runtime, full browsers, and clients bearing a valid ``X-NanoMuse-Platform``
-    claim are never flagged here. Carrier-verified mainland ``phone`` sign-ups only reject
-    explicit bulk-registrar / emulator pool signatures.
+    Node fetch runtime, and full browsers are never flagged here. Spoofing
+    ``X-NanoMuse-Platform`` never exempts an explicit bot/script User-Agent. Carrier-verified
+    mainland ``phone`` sign-ups only reject explicit bulk-registrar / emulator pool signatures.
     """
-    if platform_hint:
-        return ""
     s = (ua or "").strip()
     if not s:
         return ""
     low = s.lower()
     if low == "mozilla/5.0":
         return "bare_mozilla" if channel == "email" else ""
+    if low in ("nanomuse/1.0", "nanomuse/1.0 (android)", "nanomuse/1.0 (hospital-sign-in)"):
+        return "spoofed_nanomuse_1_0"
     for prefix, tag in _SIGNUP_BOT_PREFIXES:
         if low.startswith(prefix):
             if channel == "phone" and tag not in (
@@ -211,9 +216,12 @@ def signup_bot_ua(ua: str, platform_hint: str = "", *, channel: str = "email") -
                 "RikkaHub",
                 "FBox",
                 "nanoMuse-app",
+                "opencode",
             ):
                 return ""
             return tag
+    if platform_hint:
+        return ""
     return ""
 
 
@@ -332,15 +340,21 @@ class AbuseDetector:
         id_hash = str(row["id_hash"] or "")
         return id_hash in self.cloud.member_hashes or id_hash in self.cloud.review_hashes
 
+    def _rdb(self):
+        """Read-only database handle when available so cohort scans never contend with writes."""
+        reads = getattr(self.cloud, "reads", None)
+        return reads.db if reads is not None else self.cloud.db
+
     def _account_snapshot(self, since: int, *, focus_ip: str = "", focus_inviter: str = "") -> list[dict[str, Any]]:
         """Load enabled non-exempt accounts relevant to the scan, enriched with device count
         and first-seen User-Agent, using strictly indexed queries."""
-        rows = self.cloud.db.recent_enabled_accounts(since, focus_ip=focus_ip, focus_inviter=focus_inviter)
+        rdb = self._rdb()
+        rows = rdb.recent_enabled_accounts(since, focus_ip=focus_ip, focus_inviter=focus_inviter)
         if not rows:
             return []
         ids = [str(r["id"]) for r in rows]
-        dev_counts = self.cloud.db.device_counts_for(ids)
-        first_uas = self.cloud.db.first_ua_for(ids)
+        dev_counts = rdb.device_counts_for(ids)
+        first_uas = rdb.first_ua_for(ids)
         out: list[dict[str, Any]] = []
         for r in rows:
             if self._exempt(r):
@@ -409,7 +423,18 @@ class AbuseDetector:
         for ip, group in by_ip.items():
             g24 = [a for a in group if a["created_at"] >= d1]
             g7 = [a for a in group if a["created_at"] >= d7]
-            cohort = g24 if len(g24) >= s.auto_ip_farm_24h else (g7 if len(g7) >= s.auto_ip_farm_7d else None)
+            # Fast-path catch for tight disposable zero-device bursts (e.g. 4+ accounts/24h
+            # from one IP all on non-major domains with zero registered devices).
+            strict_disposable_24h = (
+                len(g24) >= min(4, s.auto_ip_farm_24h)
+                and all(is_non_major_domain(a["domain"], allow_set) for a in g24)
+                and all(a["devices"] == 0 for a in g24)
+            )
+            cohort = (
+                g24
+                if (len(g24) >= s.auto_ip_farm_24h or strict_disposable_24h)
+                else (g7 if len(g7) >= s.auto_ip_farm_7d else None)
+            )
             if cohort is None:
                 continue
             n = len(cohort)
@@ -420,9 +445,17 @@ class AbuseDetector:
             zero_dev_share = len(zero_dev) / n
             non_native_share = len(non_native) / n
 
-            is_farm = non_major_share >= 0.80 or (zero_dev_share >= 0.70 and (non_major_share >= 0.50 or non_native_share >= 0.80))
+            is_farm = (
+                strict_disposable_24h
+                or non_major_share >= 0.80
+                or (zero_dev_share >= 0.70 and (non_major_share >= 0.50 or non_native_share >= 0.80))
+            )
             if not is_farm:
                 continue
+            if strict_disposable_24h:
+                for a in cohort:
+                    if a["base_domain"] and is_non_major_domain(a["domain"], allow_set):
+                        domains_to_block.add(a["base_domain"])
 
             # Only disable the burst accounts that fit the farm profile (if a lone major-email
             # user with a registered device happens to share a VPN exit, leave them untouched).
@@ -569,6 +602,79 @@ class AbuseDetector:
                     {"rule": "auto.script_ua_farm", "key": "bot_ua", "count": bot_hits, "detail": f"{bot_hits} headless bot account(s)"}
                 )
 
+        # ---- Rule 5: Tainted inviters (most invitees already disabled for abuse) ---------
+        if not focus_ip and not focus_base_domain:
+            rdb = self._rdb()
+            for row in rdb.tainted_inviters(min_disabled=4, min_ratio=0.75, focus_inviter=focus_inviter):
+                if self._exempt(row):
+                    continue
+                inv_id = str(row["id"])
+                dis_n = int(row["dis_inv"] or 0)
+                tot_n = int(row["tot_inv"] or 0)
+                detail = f"inviter={inv_id[:8]} disabled_invitees={dis_n}/{tot_n}"
+                inviters_to_clawback[inv_id] = detail
+                mark(inv_id, "auto.tainted_inviter", detail)
+                findings.append({"rule": "auto.tainted_inviter", "key": inv_id[:8], "count": 1, "detail": detail})
+
+        # ---- Rule 6: Active stockpiled API-proxy / headless resale pools (72h calls) -----
+        if not focus_ip and not focus_base_domain and not focus_inviter:
+            rdb = self._rdb()
+            blocked_all = s.signup_domain_block_set | self.dynamic_blocked_domains()
+            d3 = now_ts - 3 * 86400
+            call_rows = rdb.recent_call_abuse_candidates(d3)
+            if call_rows:
+                cand_ids = [str(r["account_id"]) for r in call_rows]
+                cand_devs = rdb.device_counts_for(cand_ids)
+                # Group zero-device non-major-domain callers by active last_ip to catch rotating
+                # proxy pools even when each stockpiled account was registered months earlier.
+                by_proxy_ip: dict[str, list[dict[str, Any]]] = defaultdict(list)
+                parsed: list[dict[str, Any]] = []
+                for r in call_rows:
+                    if self._exempt(r):
+                        continue
+                    aid = str(r["account_id"])
+                    dom = hint_domain(str(r["hint"] or ""))
+                    base = registrable_domain(dom) if dom else ""
+                    devs = int(cand_devs.get(aid, 0))
+                    ip = str(r["last_ip"] or "").strip()
+                    item = {
+                        "id": aid,
+                        "channel": str(r["channel"] or ""),
+                        "domain": dom,
+                        "base": base,
+                        "devs": devs,
+                        "ip": ip,
+                        "calls": int(r["calls"] or 0),
+                        "browser_calls": int(r["browser_calls"] or 0),
+                        "refused_cns": int(r["refused_cns"] or 0),
+                        "non_major": str(r["channel"] or "") == "email" and is_non_major_domain(dom, allow_set),
+                    }
+                    parsed.append(item)
+                    if devs == 0 and item["non_major"] and is_public_ip(ip):
+                        by_proxy_ip[ip].append(item)
+
+                proxy_hits = 0
+                for item in parsed:
+                    aid = item["id"]
+                    reason = ""
+                    if item["devs"] == 0 and item["browser_calls"] >= 10:
+                        reason = f"browser_proxy calls={item['browser_calls']} devs=0 ip={item['ip'] or '-'}"
+                    elif item["devs"] == 0 and item["non_major"] and item["base"] in blocked_all and item["calls"] >= 3:
+                        reason = f"blocked_domain={item['base']} calls={item['calls']} devs=0"
+                    elif item["refused_cns"] >= 10 and (item["non_major"] or item["devs"] == 0):
+                        reason = f"client_probe refused={item['refused_cns']} devs={item['devs']}"
+                    elif item["ip"] and len(by_proxy_ip.get(item["ip"], ())) >= 3 and item["devs"] == 0 and item["non_major"]:
+                        reason = f"proxy_ip_pool ip={item['ip']} accts={len(by_proxy_ip[item['ip']])}"
+                    if reason:
+                        mark(aid, "auto.api_proxy_pool", reason)
+                        proxy_hits += 1
+                        if item["non_major"] and item["base"]:
+                            domains_to_block.add(item["base"])
+                if proxy_hits:
+                    findings.append(
+                        {"rule": "auto.api_proxy_pool", "key": "proxy_pool", "count": proxy_hits, "detail": f"{proxy_hits} headless API proxy account(s)"}
+                    )
+
         # ---- Execute mitigations unless dry_run ------------------------------------------
         disabled_ids: list[str] = []
         blocked_added: list[str] = []
@@ -627,7 +733,7 @@ class AbuseDetector:
         trigger_ip = ""
         if check_ip:
             n7 = self.cloud.db.signups_from_ip_since(check_ip, now_ts - 7 * 86400)
-            if n7 >= min(s.auto_ip_farm_24h, s.auto_ip_farm_7d):
+            if n7 >= min(4, s.auto_ip_farm_24h, s.auto_ip_farm_7d):
                 trigger_ip = check_ip
 
         trigger_base = ""

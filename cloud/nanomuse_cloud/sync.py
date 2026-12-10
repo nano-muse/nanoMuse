@@ -692,16 +692,23 @@ class SyncStore:
 
     # -- the operator --
 
-    def admin_totals(self) -> dict[str, Any]:
-        """Aggregates only — how many accounts have it on, how much is stored — never a text."""
-        with self.db.tx() as c:
-            acc = c.execute(
+    def admin_totals(self, db: Database | None = None, *, ttl_s: float = 60.0) -> dict[str, Any]:
+        """Aggregates only — how many accounts have it on, how much is stored — never a text.
+        Runs on the read-only pool with a short TTL cache on disk DBs so it never holds the write lock."""
+        rdb = db if db is not None else self.db.reader()
+        use_cache = ttl_s > 0 and rdb.path != ":memory:"
+        now_m = time.monotonic()
+        cached = getattr(self, "_totals_cache", None)
+        if use_cache and cached is not None and (now_m - cached[0]) < ttl_s:
+            return dict(cached[1])
+        with rdb._lock:
+            acc = rdb._conn.execute(
                 "SELECT SUM(CASE WHEN sync_enabled=1 THEN 1 ELSE 0 END) AS on_, SUM(CASE WHEN sync_enabled=0 THEN 1 ELSE 0 END) AS off FROM accounts"
             ).fetchone()
-            convs = c.execute("SELECT COUNT(*) FROM sync_conversations WHERE deleted=0").fetchone()[0]
-            msgs = c.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(text AS BLOB))),0) FROM sync_messages WHERE deleted=0").fetchone()
-            accounts_with = c.execute("SELECT COUNT(DISTINCT account_id) FROM sync_messages WHERE deleted=0").fetchone()[0]
-        return {
+            convs = rdb._conn.execute("SELECT COUNT(*) FROM sync_conversations WHERE deleted=0").fetchone()[0]
+            msgs = rdb._conn.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(text AS BLOB))),0) FROM sync_messages WHERE deleted=0").fetchone()
+            accounts_with = rdb._conn.execute("SELECT COUNT(DISTINCT account_id) FROM sync_messages WHERE deleted=0").fetchone()[0]
+        out = {
             "accounts_enabled": int(acc["on_"] or 0),
             "accounts_disabled": int(acc["off"] or 0),
             "accounts_with_data": int(accounts_with),
@@ -710,3 +717,6 @@ class SyncStore:
             "bytes": int(msgs[1]),
             "limits": dict(LIMITS),
         }
+        if use_cache:
+            self._totals_cache = (now_m, out)
+        return dict(out)

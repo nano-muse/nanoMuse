@@ -2833,7 +2833,15 @@ class Cloud:
             # the row is written)
             "turn_start": provenance.turn_start(req.get("messages"), where["step"]),
         }
-        self.db.add_turn(row, media, existing_refs=referenced)
+        # Build lightweight Turn summary fields right from in-memory request/response (zero extra unpack).
+        msgs_for_sum = [m for m in (req.get("messages") or []) if isinstance(m, dict)] if isinstance(req.get("messages"), list) else []
+        last_u = turnview.last_user(msgs_for_sum)
+        summary_payload = {
+            "user_preview": turnview.text_of(last_u.get("content"))[:600] if last_u else "",
+            "reply_preview": turnview.text_of(message.get("content"))[:600] if isinstance(message, dict) else "",
+            "tools": turnview.tool_names(message) if isinstance(message, dict) else [],
+        }
+        self.db.add_turn(row, media, existing_refs=referenced, summary=summary_payload)
         return request_id
 
     #: the fields of an uploaded turn that are about the turn, not part of the request
@@ -3199,8 +3207,10 @@ class Cloud:
         return d
 
     def record_view(self, caller: Caller) -> dict:
-        """Data controls' second line: what the record holds of this account."""
-        totals = self.db.record_totals(0, caller.account_id) if self.s.record_turns else {}
+        """Data controls' second line: what the record holds of this account.
+        Reads from the read-only pool so GET /v1/me never blocks on the write lock."""
+        rdb = self.db.reader()
+        totals = rdb.record_totals(0, caller.account_id) if self.s.record_turns else {}
         return {
             "on": self.s.record_turns,
             "turns": int(totals.get("n") or 0),
@@ -3225,6 +3235,73 @@ class Cloud:
         d["hint"] = hints.get(d["account_id"], "?")
         return d
 
+    def admin_turn_group_one(self, turn_key: str) -> dict | None:
+        """One Turn (question) laid out in full by its ``turn_key`` — on-demand expansion."""
+        key = (turn_key or "").strip()[:96]
+        if not key:
+            return None
+        raw = self.db.turns_of([key])
+        if not raw:
+            # Also allow looking up by a single call id whose turn_key might be empty or itself
+            one = self.db.turn(key)
+            if one is None:
+                return None
+            tk = str(one["turn_key"] or "")
+            raw = self.db.turns_of([tk]) if tk else [one]
+            key = tk or str(one["id"])
+        rows = [self._turn_view(r) for r in raw]
+        first = rows[0]
+        last = rows[-1]
+        laid = turnview.lay_out(rows)
+        aid = str(first["account_id"])
+        hints, _ = self._labels([aid], decrypt=False)
+        return {
+            "key": key,
+            "account_id": aid,
+            "hint": hints.get(aid, "?"),
+            "ts0": min(int(r["ts"]) for r in rows),
+            "ts1": max(int(r["ts"]) for r in rows),
+            "calls": len(rows),
+            "conversation": first.get("conversation", ""),
+            "device": first.get("device", ""),
+            "platform": first.get("platform", ""),
+            "run": first.get("run", ""),
+            "turn": first.get("turn", 0),
+            "source": first.get("source", "cloud"),
+            "sources": sorted({str(c.get("source") or "cloud") for c in rows}),
+            "models": sorted({str(c.get("model") or "") for c in rows if c.get("model")}),
+            "script": first.get("script", ""),
+            "trajectory": next((str(c["trajectory"]) for c in rows if c.get("trajectory")), ""),
+            "prompt_tokens": sum(int(c.get("prompt_tokens") or 0) for c in rows),
+            "completion_tokens": sum(int(c.get("completion_tokens") or 0) for c in rows),
+            "media": sum(int(c.get("media") or 0) for c in rows),
+            "partial": sum(1 for c in rows if c.get("status") == "partial"),
+            "status": last.get("status", "ok"),
+            "ended": (last.get("meta") or {}).get("ended", "") if isinstance(last.get("meta"), dict) else "",
+            **laid,
+        }
+
+    def admin_conversations(self, account_id: str, since: int = 0, limit: int = 50) -> list[dict]:
+        """Conversations for an account grouped from materialized ``turn_summaries``."""
+        rows = self.db.conversations_for_account(account_id, since=since, limit=limit)
+        return [
+            {
+                "conversation": str(r["conversation"]),
+                "turns": int(r["turns"] or 0),
+                "calls": int(r["calls"] or 0),
+                "first_ts": int(r["first_ts"] or 0),
+                "last_ts": int(r["last_ts"] or 0),
+                "prompt_tokens": int(r["prompt_tokens"] or 0),
+                "completion_tokens": int(r["completion_tokens"] or 0),
+                "media": int(r["media"] or 0),
+                "hands": int(r["hands"] or 0),
+                "platform": str(r["platform"] or ""),
+                "model": str(r["model"] or ""),
+                "last_question": str(r["last_question"] or "")[:240],
+            }
+            for r in rows
+        ]
+
     def admin_turn_groups(
         self,
         since: int = 0,
@@ -3239,20 +3316,106 @@ class Cloud:
         source: str = "",
         media: bool = False,
         hands: bool = False,
+        multi: bool = False,
+        partial: bool = False,
         script: str = "",
         model: str = "",
+        q: str = "",
+        summary: bool = False,
     ) -> dict:
-        """The record one question at a time (0.31): the newest turns matching the filters,
-        each with its figures and laid out as its steps (turnview.lay_out) — the person's
-        message, what the model said and what came back at each call, the reply. Pages on
-        the last call's time and the key. ``pending`` is how many calls the backfill has
-        not yet told which turn they belong to; they are not shown here."""
+        """The record one question at a time: newest turns matching the filters.
+        When ``summary=True``, reads materialized ``turn_summaries`` in milliseconds (no blob
+        decompression on list pages), falling back cleanly to ``turns`` if an older range is
+        not yet backfilled. Account filter supports exact ID, ID prefix, or hint substring."""
+        resolved_ids: list[str] | None = None
+        exact_account = account_id
+        if account_id:
+            found_ids = self.db.find_account_ids(account_id, limit=50)
+            if len(found_ids) == 1:
+                exact_account = found_ids[0]
+            else:
+                resolved_ids = found_ids
+                exact_account = None
+
+        if summary:
+            sum_rows = self.db.turn_summaries_page(
+                since,
+                limit,
+                before,
+                before_key,
+                account_id=exact_account,
+                account_ids=resolved_ids,
+                conversation=conversation[:80],
+                platform=platform[:24],
+                run=run[:24],
+                source=source[:8],
+                media=media,
+                hands=hands,
+                multi=multi,
+                partial=partial,
+                script=script[:8],
+                model=model[:120],
+                q=q[:120],
+            )
+            if sum_rows or q or multi or partial or before or resolved_ids is not None:
+                hints, _ = self._labels([str(r["account_id"]) for r in sum_rows], decrypt=False)
+                out = []
+                for r in sum_rows:
+                    try:
+                        tools_list = json.loads(r["tools_json"] or "[]")
+                        if not isinstance(tools_list, list):
+                            tools_list = []
+                    except ValueError:
+                        tools_list = []
+                    u_prev = str(r["user_preview"] or "")
+                    r_prev = str(r["reply_preview"] or "")
+                    out.append(
+                        {
+                            "key": str(r["turn_key"]),
+                            "account_id": str(r["account_id"]),
+                            "hint": hints.get(str(r["account_id"]), "?"),
+                            "ts0": int(r["ts0"]),
+                            "ts1": int(r["ts1"]),
+                            "calls": int(r["calls"]),
+                            "conversation": str(r["conversation"] or ""),
+                            "device": str(r["device"] or ""),
+                            "platform": str(r["platform"] or ""),
+                            "run": str(r["run"] or ""),
+                            "turn": 0,
+                            "source": str(r["source"] or "cloud"),
+                            "sources": [str(r["source"] or "cloud")],
+                            "models": [str(r["model"])] if r["model"] else [],
+                            "script": str(r["script"] or ""),
+                            "trajectory": str(r["trajectory"] or ""),
+                            "prompt_tokens": int(r["prompt_tokens"] or 0),
+                            "completion_tokens": int(r["completion_tokens"] or 0),
+                            "media": int(r["media"] or 0),
+                            "partial": int(r["partial"] or 0),
+                            "status": str(r["status"] or "ok"),
+                            "ended": str(r["ended"] or ""),
+                            "person": {"role": "user", "content": u_prev} if u_prev else None,
+                            "reply": r_prev,
+                            "tools": tools_list,
+                            "steps": [],
+                            "summary_only": True,
+                        }
+                    )
+                total = self.db.turn_summaries_count(
+                    since,
+                    account_id=exact_account,
+                    account_ids=resolved_ids,
+                    conversation=conversation[:80],
+                )
+                return {"turns": out, "pending": 0, "total": total, "mode": "summary"}
+
+        if resolved_ids is not None and not resolved_ids:
+            return {"turns": [], "pending": 0, "total": 0}
         groups = self.db.turn_groups(
             since,
             limit,
             before,
             before_key,
-            account_id=account_id,
+            account_id=exact_account,
             conversation=conversation[:80],
             platform=platform[:24],
             run=run[:24],
@@ -3301,12 +3464,19 @@ class Cloud:
                     **laid,
                 }
             )
-        figures = self.db.turn_figures(since, account_id)
+        figures = self.db.turn_figures(since, exact_account)
         return {"turns": out, "pending": figures["pending"], "total": figures["turns"]}
 
     def admin_record(self, days: int = 30) -> dict:
         """The operator's figures: turns and files in all and over ``days``, by day, and the
-        store against its cap."""
+        store against its cap. Cached for 45s per ``days`` window to keep 300 GB queries crisp."""
+        use_cache = str(self.db.path) != ":memory:"
+        now_m = time.monotonic()
+        cache: dict[int, tuple[float, dict]] = getattr(self, "_admin_record_cache", None) or {}
+        self._admin_record_cache = cache
+        hit = cache.get(days) if use_cache else None
+        if hit is not None and (now_m - hit[0]) < 45.0:
+            return hit[1]
         t = now()
         off = self.s.day_offset_h * 3600
         since = self.s.day_start(t) - 86400 * max(0, days - 1)
@@ -3337,7 +3507,7 @@ class Cloud:
             per_turn[provenance.call_bucket(n_calls)] += n_turns
             calls_in_turns += n_calls * n_turns
             turns_keyed += n_turns
-        return {
+        result = {
             "on": self.s.record_turns,
             "keep_days": self.s.record_keep_days,
             "media_dir": str(self.media.root),
@@ -3365,6 +3535,9 @@ class Cloud:
             },
             "days": rows,
         }
+        if use_cache:
+            cache[days] = (now_m, result)
+        return result
 
     def export_turns(self, since: int = 0, account_id: str | None = None):
         """The record as JSON lines, the operator reading it whole (account ids included:

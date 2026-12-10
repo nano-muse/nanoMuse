@@ -496,6 +496,38 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
     detail               TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS admin_audit_ts ON admin_audit_logs(ts);
+-- Materialized per-question (Turn) summary index so Turn-based admin views load in milliseconds
+-- without scanning millions of call rows or decompressing request/response blobs on list pages.
+CREATE TABLE IF NOT EXISTS turn_summaries (
+    turn_key          TEXT PRIMARY KEY,
+    account_id        TEXT NOT NULL,
+    conversation      TEXT NOT NULL DEFAULT '',
+    device            TEXT NOT NULL DEFAULT '',
+    ts0               INTEGER NOT NULL,
+    ts1               INTEGER NOT NULL,
+    calls             INTEGER NOT NULL DEFAULT 1,
+    prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cached_tokens     INTEGER NOT NULL DEFAULT 0,
+    media             INTEGER NOT NULL DEFAULT 0,
+    media_bytes       INTEGER NOT NULL DEFAULT 0,
+    hands             INTEGER NOT NULL DEFAULT 0,
+    partial           INTEGER NOT NULL DEFAULT 0,
+    platform          TEXT NOT NULL DEFAULT '',
+    run               TEXT NOT NULL DEFAULT '',
+    source            TEXT NOT NULL DEFAULT 'cloud',
+    model             TEXT NOT NULL DEFAULT '',
+    script            TEXT NOT NULL DEFAULT '',
+    trajectory        TEXT NOT NULL DEFAULT '',
+    status            TEXT NOT NULL DEFAULT 'ok',
+    ended             TEXT NOT NULL DEFAULT '',
+    user_preview      TEXT NOT NULL DEFAULT '',
+    reply_preview     TEXT NOT NULL DEFAULT '',
+    tools_json        TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS turn_summaries_ts1 ON turn_summaries(ts1 DESC, turn_key DESC);
+CREATE INDEX IF NOT EXISTS turn_summaries_account_ts1 ON turn_summaries(account_id, ts1 DESC, turn_key DESC);
+CREATE INDEX IF NOT EXISTS turn_summaries_conv_ts1 ON turn_summaries(account_id, conversation, ts1 DESC, turn_key DESC);
 """
 
 # How long a deleted account's key hashes are remembered. Long enough for every device of the
@@ -558,10 +590,13 @@ class Database:
         # defaults to five seconds; the SQLite library's own default is 0, so the PRAGMA
         # below says the same figure in one place for both, and a change here is the whole
         # change.
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=BUSY_TIMEOUT_S)
-        self._conn.row_factory = sqlite3.Row
-        self._lock = threading.RLock()
+        self._conn_store = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=BUSY_TIMEOUT_S)
+        self._conn_store.row_factory = sqlite3.Row
+        self._lock_store = threading.RLock()
         self._reader: Database | None = None
+        self._ro_local: threading.local | None = None
+        self._ro_conns: list[tuple[sqlite3.Connection, threading.RLock]] = []
+        self._ro_guard = threading.Lock()
         self.read_only = False
         # columns this open added to an older file ("accounts.grant_uy"): the service seeds
         # what a column's default cannot know (see seed_grants)
@@ -575,30 +610,67 @@ class Database:
             # may lose the last commits, never the file's consistency.
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
+            # 32 MB page cache & in-memory temp B-trees (safe on 7+ GB hosts, huge speedup over 2 MB default)
+            self._conn.execute("PRAGMA cache_size=-32768")
+            self._conn.execute("PRAGMA temp_store=MEMORY")
             # what `optimize()` lets ANALYZE read of each index, so the planner's statistics
             # cost milliseconds under the lock, never a pass over a table
             self._conn.execute(f"PRAGMA analysis_limit={ANALYSIS_LIMIT}")
             self._conn.executescript(SCHEMA)
             self._migrate()
 
+    @property
+    def _conn(self) -> sqlite3.Connection:
+        if not self.read_only or self._ro_local is None:
+            return self._conn_store
+        conn = getattr(self._ro_local, "conn", None)
+        if conn is None:
+            uri = Path(self.path).resolve().as_uri() + "?mode=ro"
+            conn = sqlite3.connect(uri, uri=True, check_same_thread=False, isolation_level=None, timeout=BUSY_TIMEOUT_S)
+            conn.row_factory = sqlite3.Row
+            conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT_S * 1000)}")
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("PRAGMA cache_size=-16384")
+            conn.execute("PRAGMA temp_store=MEMORY")
+            lock = threading.RLock()
+            self._ro_local.conn = conn
+            self._ro_local.lock = lock
+            with self._ro_guard:
+                self._ro_conns.append((conn, lock))
+        return conn
+
+    @_conn.setter
+    def _conn(self, value: sqlite3.Connection) -> None:
+        self._conn_store = value
+
+    @property
+    def _lock(self) -> threading.RLock:
+        if not self.read_only or self._ro_local is None:
+            return self._lock_store
+        lock = getattr(self._ro_local, "lock", None)
+        if lock is None:
+            _ = self._conn
+            lock = self._ro_local.lock
+        return lock
+
+    @_lock.setter
+    def _lock(self, value: threading.RLock) -> None:
+        self._lock_store = value
+
     def reader(self) -> Database:
-        """The same file for the long reads that run off the event loop: the console's pages,
-        the analytics, the exports, the backfills' page reads. A second connection, read-only,
-        behind a lock of its own, so a query that takes seconds never holds `_lock` and the
-        requests behind it (every handler takes that lock for its own few rows). WAL gives it
-        a consistent snapshot while the first connection writes; a write through it fails
-        with "attempt to write a readonly database", which is the point. An in-memory
-        database (the tests) has one connection to share, so there it is the database itself."""
+        """Read-only connection pool (one WAL snapshot connection per worker thread) for the
+        console's pages, analytics, exports, and backfills so concurrent admin views never
+        head-of-line block each other or the writer. An in-memory database shares itself."""
         if self.path == ":memory:":
             return self
         if self._reader is None:
             r = Database.__new__(Database)
             r.path = self.path
-            uri = Path(self.path).resolve().as_uri() + "?mode=ro"  # as_uri() escapes what a path may hold
-            r._conn = sqlite3.connect(uri, uri=True, check_same_thread=False, isolation_level=None, timeout=BUSY_TIMEOUT_S)
-            r._conn.row_factory = sqlite3.Row
-            r._conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT_S * 1000)}")
-            r._lock = threading.RLock()
+            r._conn_store = self._conn_store
+            r._lock_store = threading.RLock()
+            r._ro_local = threading.local()
+            r._ro_conns = []
+            r._ro_guard = threading.Lock()
             r._reader = r
             r.read_only = True
             r.added = set()
@@ -792,6 +864,13 @@ class Database:
             "CREATE INDEX IF NOT EXISTS turns_figures ON turns(ts, account_id, turn_start, turn_key, media, media_bytes, "
             "source, status, prompt_tokens, completion_tokens, trajectory, conversation, script, platform, run, model)"
         )
+        # Fast targeted indexes on small/medium tables for budget checks, cohorts, and account drawers
+        self._conn.execute("CREATE INDEX IF NOT EXISTS video_tasks_account_status ON video_tasks(account_id, status)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS api_keys_created_at ON api_keys(created_at)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS devices_last_seen ON devices(last_seen)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS sync_messages_role_ts ON sync_messages(deleted, role, created_at, account_id)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS ledger_account_id ON ledger(account_id, id)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS events_account_id ON events(account_id, id)")
 
     # -- 0.15: settings the operator changes while the relay runs ------------------------------
 
@@ -1077,11 +1156,18 @@ class Database:
         closed under it, which sqlite answers with a crash rather than an error."""
         reader = self._reader if self._reader is not self else None
         if reader is not None:
-            with reader._lock:
-                reader._conn.close()
+            with reader._ro_guard:
+                conns = list(reader._ro_conns)
+                reader._ro_conns.clear()
+            for conn, lock in conns:
+                with lock:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
             self._reader = None
-        with self._lock:
-            self._conn.close()
+        with self._lock_store:
+            self._conn_store.close()
 
     # -- codes -------------------------------------------------------------
 
@@ -1614,6 +1700,7 @@ class Database:
         media: list[dict[str, Any]],
         *,
         existing_refs: set[str] | None = None,
+        summary: dict[str, Any] | None = None,
     ) -> None:
         """One turn and the files it references: a file's row is made on first sight and its
         ``last_used_at`` moved on every later one (the sweep and the trim go by it); the
@@ -1711,6 +1798,294 @@ class Database:
                 )
             for m in kept_media:
                 self._reference_blob(c, m, row["account_id"], "turn", t)
+            if key:
+                self._upsert_turn_summary_in_tx(c, key, row, t, kept_media, meta_raw, summary)
+
+    @staticmethod
+    def _upsert_turn_summary_in_tx(
+        c: sqlite3.Cursor,
+        key: str,
+        row: dict[str, Any],
+        t: int,
+        kept_media: list[dict[str, Any]],
+        meta_raw: str,
+        summary: dict[str, Any] | None,
+    ) -> None:
+        """Maintain the materialized ``turn_summaries`` row for ``key`` inside ``add_turn``."""
+        try:
+            meta_obj = json.loads(meta_raw or "{}")
+        except ValueError:
+            meta_obj = {}
+        ended = str(meta_obj.get("ended") or "")[:40] if isinstance(meta_obj, dict) else ""
+        user_preview = str((summary or {}).get("user_preview") or "")[:600]
+        reply_preview = str((summary or {}).get("reply_preview") or "")[:600]
+        new_tools = [str(x)[:64] for x in ((summary or {}).get("tools") or []) if x]
+        hands = 1 if row.get("trajectory") else 0
+        partial = 1 if row.get("status") == "partial" else 0
+        media_n = len(kept_media)
+        media_b = sum(int(m.get("bytes") or 0) for m in kept_media)
+        existing = c.execute(
+            "SELECT ts0, ts1, calls, prompt_tokens, completion_tokens, cached_tokens, media, media_bytes, "
+            "hands, partial, user_preview, reply_preview, tools_json, trajectory, script "
+            "FROM turn_summaries WHERE turn_key=?",
+            (key,),
+        ).fetchone()
+        if existing is None:
+            c.execute(
+                "INSERT INTO turn_summaries(turn_key, account_id, conversation, device, ts0, ts1, calls, "
+                "prompt_tokens, completion_tokens, cached_tokens, media, media_bytes, hands, partial, "
+                "platform, run, source, model, script, trajectory, status, ended, user_preview, reply_preview, tools_json) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    key,
+                    row["account_id"],
+                    row.get("conversation", ""),
+                    row.get("device", ""),
+                    t,
+                    t,
+                    1,
+                    int(row.get("prompt_tokens") or 0),
+                    int(row.get("completion_tokens") or 0),
+                    int(row.get("cached_tokens") or 0),
+                    media_n,
+                    media_b,
+                    hands,
+                    partial,
+                    row.get("platform", ""),
+                    str(row.get("run") or "")[:24],
+                    row.get("source", "cloud"),
+                    row.get("model", ""),
+                    str(row.get("script") or "")[:8],
+                    str(row.get("trajectory") or "")[:80],
+                    row.get("status", "ok"),
+                    ended,
+                    user_preview,
+                    reply_preview,
+                    json.dumps(new_tools[:40], ensure_ascii=False),
+                ),
+            )
+        else:
+            try:
+                old_tools = json.loads(existing["tools_json"] or "[]")
+                if not isinstance(old_tools, list):
+                    old_tools = []
+            except ValueError:
+                old_tools = []
+            merged_tools = (old_tools + new_tools)[:40]
+            kept_user = str(existing["user_preview"] or "") or user_preview
+            kept_reply = reply_preview or str(existing["reply_preview"] or "")
+            c.execute(
+                "UPDATE turn_summaries SET ts0=MIN(ts0,?), ts1=MAX(ts1,?), calls=calls+1, "
+                "prompt_tokens=prompt_tokens+?, completion_tokens=completion_tokens+?, cached_tokens=cached_tokens+?, "
+                "media=media+?, media_bytes=media_bytes+?, hands=hands+?, partial=partial+?, "
+                "model=CASE WHEN ?<>'' THEN ? ELSE model END, "
+                "trajectory=CASE WHEN trajectory='' THEN ? ELSE trajectory END, "
+                "script=CASE WHEN script='' THEN ? ELSE script END, "
+                "status=?, ended=?, user_preview=?, reply_preview=?, tools_json=? "
+                "WHERE turn_key=?",
+                (
+                    t,
+                    t,
+                    int(row.get("prompt_tokens") or 0),
+                    int(row.get("completion_tokens") or 0),
+                    int(row.get("cached_tokens") or 0),
+                    media_n,
+                    media_b,
+                    hands,
+                    partial,
+                    row.get("model", ""),
+                    row.get("model", ""),
+                    str(row.get("trajectory") or "")[:80],
+                    str(row.get("script") or "")[:8],
+                    row.get("status", "ok"),
+                    ended,
+                    kept_user,
+                    kept_reply,
+                    json.dumps(merged_tools, ensure_ascii=False),
+                    key,
+                ),
+            )
+
+    def put_turn_summaries(self, rows: list[dict[str, Any]]) -> int:
+        """Bulk-insert materialized ``turn_summaries`` rows produced by the background backfill."""
+        if not rows:
+            return 0
+        n = 0
+        with self.tx() as c:
+            for r in rows:
+                n += c.execute(
+                    "INSERT OR REPLACE INTO turn_summaries(turn_key, account_id, conversation, device, ts0, ts1, calls, "
+                    "prompt_tokens, completion_tokens, cached_tokens, media, media_bytes, hands, partial, "
+                    "platform, run, source, model, script, trajectory, status, ended, user_preview, reply_preview, tools_json) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        r["turn_key"],
+                        r["account_id"],
+                        r.get("conversation", ""),
+                        r.get("device", ""),
+                        int(r["ts0"]),
+                        int(r["ts1"]),
+                        int(r["calls"]),
+                        int(r["prompt_tokens"]),
+                        int(r["completion_tokens"]),
+                        int(r.get("cached_tokens") or 0),
+                        int(r["media"]),
+                        int(r.get("media_bytes") or 0),
+                        int(r["hands"]),
+                        int(r["partial"]),
+                        r.get("platform", ""),
+                        r.get("run", ""),
+                        r.get("source", "cloud"),
+                        r.get("model", ""),
+                        r.get("script", ""),
+                        r.get("trajectory", ""),
+                        r.get("status", "ok"),
+                        r.get("ended", ""),
+                        str(r.get("user_preview") or "")[:600],
+                        str(r.get("reply_preview") or "")[:600],
+                        json.dumps(list(r.get("tools") or [])[:40], ensure_ascii=False),
+                    ),
+                ).rowcount
+        return n
+
+    def turn_summaries_missing_keys(self, since: int, limit: int = 120) -> list[str]:
+        """Newest ``turn_key`` values since ``since`` that are not yet in ``turn_summaries``."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT t.turn_key FROM turns AS t INDEXED BY turns_figures "
+                "WHERE t.ts>=? AND t.turn_key<>'' "
+                "AND NOT EXISTS (SELECT 1 FROM turn_summaries s WHERE s.turn_key=t.turn_key) "
+                "ORDER BY t.ts DESC LIMIT ?",
+                (since, max(1, min(limit, 500))),
+            ).fetchall()
+            return [str(r[0]) for r in rows]
+
+    def turn_summaries_page(
+        self,
+        since: int = 0,
+        limit: int = 20,
+        before: int = 0,
+        before_key: str = "",
+        *,
+        account_id: str | None = None,
+        account_ids: list[str] | None = None,
+        conversation: str = "",
+        platform: str = "",
+        run: str = "",
+        source: str = "",
+        media: bool = False,
+        hands: bool = False,
+        multi: bool = False,
+        partial: bool = False,
+        script: str = "",
+        model: str = "",
+        q: str = "",
+    ) -> list[sqlite3.Row]:
+        """Fast keyset-paged query over materialized ``turn_summaries`` (milliseconds on 300 GB DB)."""
+        where = ["ts1>=?"]
+        args: list[Any] = [since]
+        if account_ids is not None:
+            if not account_ids:
+                return []
+            where.append(f"account_id IN ({','.join('?' * len(account_ids))})")
+            args.extend(account_ids)
+        elif account_id is not None:
+            where.append("account_id=?")
+            args.append(account_id)
+        if conversation:
+            where.append("conversation=?")
+            args.append(conversation)
+        if platform:
+            where.append("platform=?")
+            args.append(platform)
+        if run:
+            where.append("run=?")
+            args.append(run)
+        if source:
+            where.append("source=?")
+            args.append(source)
+        if model:
+            where.append("model=?")
+            args.append(model)
+        if script:
+            where.append("script=?")
+            args.append(script)
+        if media:
+            where.append("media>0")
+        if hands:
+            where.append("hands>0")
+        if multi:
+            where.append("calls>1")
+        if partial:
+            where.append("partial>0")
+        if q:
+            pat = _like(q)
+            where.append("(user_preview LIKE ? ESCAPE '\\' OR reply_preview LIKE ? ESCAPE '\\')")
+            args.extend([pat, pat])
+        if before:
+            where.append("(ts1<? OR (ts1=? AND turn_key<?))")
+            args.extend([before, before, before_key])
+        sql = f"SELECT * FROM turn_summaries WHERE {' AND '.join(where)} ORDER BY ts1 DESC, turn_key DESC LIMIT ?"
+        args.append(max(1, min(limit, 200)))
+        with self._lock:
+            return self._conn.execute(sql, args).fetchall()
+
+    def turn_summaries_count(
+        self,
+        since: int = 0,
+        *,
+        account_id: str | None = None,
+        account_ids: list[str] | None = None,
+        conversation: str = "",
+    ) -> int:
+        where = ["ts1>=?"]
+        args: list[Any] = [since]
+        if account_ids is not None:
+            if not account_ids:
+                return 0
+            where.append(f"account_id IN ({','.join('?' * len(account_ids))})")
+            args.extend(account_ids)
+        elif account_id is not None:
+            where.append("account_id=?")
+            args.append(account_id)
+        if conversation:
+            where.append("conversation=?")
+            args.append(conversation)
+        with self._lock:
+            r = self._conn.execute(f"SELECT COUNT(*) FROM turn_summaries WHERE {' AND '.join(where)}", args).fetchone()
+            return int(r[0] or 0)
+
+    def conversations_for_account(self, account_id: str, since: int = 0, limit: int = 50) -> list[sqlite3.Row]:
+        """Conversations of one account grouped cleanly from ``turn_summaries``, newest first."""
+        with self._lock:
+            return self._conn.execute(
+                "SELECT conversation, COUNT(*) AS turns, SUM(calls) AS calls, MIN(ts0) AS first_ts, MAX(ts1) AS last_ts, "
+                "SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens, "
+                "SUM(media) AS media, SUM(hands) AS hands, MAX(platform) AS platform, MAX(model) AS model, "
+                "(SELECT s2.user_preview FROM turn_summaries s2 WHERE s2.account_id=turn_summaries.account_id "
+                " AND s2.conversation=turn_summaries.conversation ORDER BY s2.ts1 DESC LIMIT 1) AS last_question "
+                "FROM turn_summaries WHERE account_id=? AND conversation<>'' AND ts1>=? "
+                "GROUP BY conversation ORDER BY last_ts DESC LIMIT ?",
+                (account_id, since, max(1, min(limit, 200))),
+            ).fetchall()
+
+    def find_account_ids(self, query: str, limit: int = 50) -> list[str]:
+        """Resolve an account filter that may be a full ID, ID prefix, or hint substring."""
+        q = (query or "").strip()
+        if not q:
+            return []
+        with self._lock:
+            exact = self._conn.execute("SELECT id FROM accounts WHERE id=?", (q,)).fetchone()
+            if exact is not None:
+                return [str(exact[0])]
+            pref = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            pat = _like(q)
+            rows = self._conn.execute(
+                "SELECT id FROM accounts WHERE id LIKE ? ESCAPE '\\' OR LOWER(hint) LIKE LOWER(?) ESCAPE '\\' "
+                "ORDER BY created_at DESC LIMIT ?",
+                (pref, pat, max(1, min(limit, 100))),
+            ).fetchall()
+            return [str(r[0]) for r in rows]
 
     @staticmethod
     def _add_own_figures(c: sqlite3.Cursor, rows: list[dict[str, Any]]) -> int:
@@ -2058,7 +2433,7 @@ class Database:
             f"SUM(CASE WHEN status='partial' THEN 1 ELSE 0 END) AS partial, {self._TURNS} "
             "FROM turns INDEXED BY turns_figures WHERE ts>=?"
         )
-        args: list = [since]
+        args: list[Any] = [since]
         if account_id is not None:
             q += " AND account_id=?"
             args.append(account_id)
@@ -2093,6 +2468,7 @@ class Database:
         with self.tx() as c:
             held = [r[0] for r in c.execute("SELECT DISTINCT sha256 FROM blob_refs WHERE account_id=?", (account_id,)).fetchall()]
             n = c.execute("DELETE FROM turns WHERE account_id=?", (account_id,)).rowcount
+            c.execute("DELETE FROM turn_summaries WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM own_figures WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM blob_refs WHERE account_id=?", (account_id,))
             return n, self._drop_orphans(c, held)
@@ -2110,6 +2486,7 @@ class Database:
                 page = ids[i : i + 500]
                 n += c.execute(f"DELETE FROM turns WHERE id IN ({','.join('?' * len(page))})", page).rowcount
                 c.execute(f"DELETE FROM own_figures WHERE turn_id IN ({','.join('?' * len(page))})", page)
+            c.execute("DELETE FROM turn_summaries WHERE ts1<?", (before,))
             if len(ids) >= limit:
                 return n, []  # more turns to go first; the files follow on the last page
             gone = [
@@ -2578,6 +2955,40 @@ class Database:
                     if aid not in out:
                         out[aid] = str(r["ua"])
         return out
+
+    def tainted_inviters(self, min_disabled: int = 4, min_ratio: float = 0.75, *, focus_inviter: str = "") -> list[sqlite3.Row]:
+        """Active non-unlimited inviters whose invitees have mostly been disabled for abuse."""
+        where = ["a.disabled=0", "a.unlimited=0"]
+        args: list[Any] = []
+        if focus_inviter:
+            where.append("a.id=?")
+            args.append(focus_inviter)
+        args.extend([int(min_disabled), float(min_ratio)])
+        with self._lock:
+            return self._conn.execute(
+                f"SELECT a.id, a.id_hash, a.unlimited, COUNT(inv.id) AS tot_inv, "
+                f"SUM(CASE WHEN inv.disabled=1 THEN 1 ELSE 0 END) AS dis_inv "
+                f"FROM accounts a JOIN accounts inv ON inv.invited_by=a.id "
+                f"WHERE {' AND '.join(where)} "
+                f"GROUP BY a.id "
+                f"HAVING dis_inv>=? AND (CAST(dis_inv AS REAL)/COUNT(inv.id))>=?",
+                args,
+            ).fetchall()
+
+    def recent_call_abuse_candidates(self, since: int) -> list[sqlite3.Row]:
+        """Active enabled accounts with recent model calls, aggregated for headless proxy-pool detection."""
+        with self._lock:
+            return self._conn.execute(
+                "SELECT c.account_id, a.id_hash, a.unlimited, a.channel, a.hint, a.last_ip, "
+                "COUNT(*) AS calls, "
+                "SUM(CASE WHEN c.platform='browser' THEN 1 ELSE 0 END) AS browser_calls, "
+                "SUM(CASE WHEN c.detail='client_not_supported' THEN 1 ELSE 0 END) AS refused_cns "
+                "FROM calls c INDEXED BY calls_ts "
+                "JOIN accounts a ON a.id=c.account_id "
+                "WHERE c.ts>=? AND a.disabled=0 AND a.unlimited=0 "
+                "GROUP BY c.account_id",
+                (since,),
+            ).fetchall()
 
     def add_credit(self, account_id: str, credit_uy: int, note: str = "") -> None:
         """Credit from the operator — a merged pull request, a good issue, a hand at a bad day."""
@@ -3469,6 +3880,13 @@ class Database:
             return self._conn.execute(
                 "SELECT id, name, kind, os, version, actions, first_seen, last_seen, ip FROM devices WHERE account_id=? ORDER BY last_seen DESC",
                 (account_id,),
+            ).fetchall()
+
+    def devices_all(self) -> list[sqlite3.Row]:
+        """All remembered devices across all accounts in one indexed pass (replaces N+1 in /v1/admin/accounts)."""
+        with self._lock:
+            return self._conn.execute(
+                "SELECT account_id, id, name, kind, os, last_seen FROM devices ORDER BY last_seen DESC"
             ).fetchall()
 
     def forget_device(self, account_id: str, device_id: str) -> None:

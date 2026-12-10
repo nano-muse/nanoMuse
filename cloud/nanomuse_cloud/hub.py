@@ -308,6 +308,47 @@ class Hub:
         out.sort(key=lambda d: (not d["online"], d["kind"] == "web", -d["last_seen"]))
         return out
 
+    def devices_batch(self, reads_db: Database) -> dict[str, list[dict]]:
+        """Remembered + currently online devices for ALL accounts in one read-only SQL query."""
+        # Snapshot online map briefly on caller thread; dict.items() iteration is safe when copied
+        online_snap = {aid: dict(devs) for aid, devs in self.online.items() if devs}
+        by_account: dict[str, list[dict]] = {}
+        seen: dict[str, set[str]] = {}
+        t = now()
+        for row in reads_db.devices_all():
+            aid = str(row["account_id"])
+            did = str(row["id"])
+            c = online_snap.get(aid, {}).get(did)
+            seen.setdefault(aid, set()).add(did)
+            by_account.setdefault(aid, []).append(
+                {
+                    "id": did,
+                    "name": c.name if c else row["name"],
+                    "kind": row["kind"],
+                    "os": c.os if c else row["os"],
+                    "online": c is not None,
+                    "last_seen": t if c else int(row["last_seen"]),
+                }
+            )
+        for aid, devs in online_snap.items():
+            seen_ids = seen.get(aid, set())
+            for c in devs.values():
+                if c.device_id in seen_ids:
+                    continue
+                by_account.setdefault(aid, []).append(
+                    {
+                        "id": c.device_id,
+                        "name": c.name,
+                        "kind": c.kind,
+                        "os": c.os,
+                        "online": True,
+                        "last_seen": t,
+                    }
+                )
+        for lst in by_account.values():
+            lst.sort(key=lambda d: (not d["online"], d["kind"] == "web", -d["last_seen"]))
+        return by_account
+
     async def broadcast_devices(self, account_id: str) -> None:
         conns = list(self.online.get(account_id, {}).values())
         if not conns:

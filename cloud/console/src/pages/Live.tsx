@@ -1,15 +1,18 @@
 /** The model endpoint right now: the gate, the requests under way, the last hour minute by
- *  minute, latency percentiles, and the calls that just ended. Polls every 3 seconds. */
+ *  minute, latency percentiles, and the calls that just ended. Click any running or recent row
+ *  to inspect the user's question, live streaming output, and full Turn details immediately. */
 
-import { useMemo } from "react";
-import { clock, compact, fmt, ms, pct } from "../lib/format";
+import { useMemo, useState } from "react";
+import { clock, compact, fmt, ms, pct, when } from "../lib/format";
 import { useData, useNow } from "../lib/hooks";
 import { nameOf, useT } from "../lib/i18n";
-import type { Live, LiveSummary, UpstreamGate } from "../lib/types";
+import { hashOf } from "../lib/router";
+import type { Live, LiveCallResponse, LiveSummary, UpstreamGate } from "../lib/types";
 import { Bars, Legend, Lines, statusColor } from "../ui/charts";
-import { Grid, Kpi, Note, Panel, Pill, cx } from "../ui/primitives";
-import { Flags, PlatformPill, StatusPill } from "../ui/who";
+import { Btn, Drawer, Failed, Grid, Kpi, Loading, Note, Panel, Pill, Search, cx } from "../ui/primitives";
+import { Flags, PlatformPill, StatusPill, Who } from "../ui/who";
 import { GatePanel } from "./GatePanel";
+import { CallDrawer, TurnCard } from "./Turns";
 import { Loaded, Updated } from "./common";
 
 type Verdict = "smooth" | "busy" | "saturated";
@@ -51,11 +54,145 @@ function Summary({ s, title }: { s: LiveSummary; title: string }) {
   );
 }
 
+/** Slide-over drawer for inspecting any live (in-flight) or recently finished request:
+ *  immediately shows what question the user asked, live streaming reply, tools called,
+ *  and once recorded, embeds the full Turn view. */
+function LiveCallDrawer({ requestId, onClose, onWhole }: { requestId: string; onClose: () => void; onWhole: (id: string) => void }) {
+  const T = useT();
+  const q = useData<LiveCallResponse>(`/v1/admin/live/call/${encodeURIComponent(requestId)}`, { poll: 1500, maxAge: 500 });
+  const live = q.data?.live ?? null;
+  const turn = q.data?.turn ?? null;
+  const inFlight = Boolean(live?.in_flight);
+  const accountId = live?.account_id || turn?.account_id || "";
+  const hint = live?.hint || turn?.hint || "";
+  const conv = live?.conversation || turn?.conversation || "";
+  const model = live?.model || turn?.models?.[0] || "";
+  const platform = live?.platform || turn?.platform || "";
+
+  return (
+    <Drawer
+      title={
+        <span className="inline-flex items-center gap-2">
+          <span>{T.lv.liveDetail}</span>
+          {inFlight ? (
+            <Pill tone={live?.phase === "waiting" ? "bad" : live?.phase === "streaming" ? "ok" : "accent"} className={live?.phase === "waiting" ? "pulse" : ""}>
+              {live?.phase ? T.phases[live.phase] : T.lv.liveRunning}
+            </Pill>
+          ) : live?.status ? (
+            <StatusPill status={live.status} detail={live.detail} />
+          ) : null}
+        </span>
+      }
+      sub={
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <code>{requestId}</code>
+          <span>· {inFlight ? T.lv.liveRunning : T.lv.liveDone}</span>
+        </span>
+      }
+      onClose={onClose}
+      width={860}
+    >
+      {q.error && !q.data ? (
+        <Failed error={q.error.status === 403 ? T.lv.noDataPerm : q.error.message} onRetry={() => void q.reload()} />
+      ) : !q.data ? (
+        <Loading />
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2 text-[12px] text-ink-3">
+            {live?.ts ? <span>{when(live.ts)}</span> : turn?.ts0 ? <span>{when(turn.ts0)}</span> : null}
+            {accountId && <Who id={accountId} hint={hint} />}
+            {platform && <PlatformPill platform={platform} />}
+            {model && <code>{model}</code>}
+            {live && (
+              <>
+                <span>{T.g.wait} {ms(live.wait_ms)}</span>
+                <span>{T.g.ttft} {live.ttft_ms === null ? "·" : ms(live.ttft_ms)}</span>
+                {live.in_flight && live.age_ms !== undefined && <span>{T.g.age} {ms(live.age_ms)}</span>}
+                {!live.in_flight && live.total_ms !== undefined && <span>{T.g.totalTime} {ms(live.total_ms)}</span>}
+                {live.in_flight && <span>{fmt(live.tokens_out ?? 0)} {T.lv.tokens}</span>}
+                {!live.in_flight && (
+                  <span>{T.tu.tokens(compact(live.prompt_tokens ?? 0), compact(live.completion_tokens ?? 0))}</span>
+                )}
+              </>
+            )}
+            <div className="ml-auto flex flex-wrap gap-2">
+              {accountId && (
+                <a className="text-accent text-[12px]" href={hashOf("turns", { account: accountId, conversation: conv || undefined })} onClick={onClose}>
+                  {conv ? T.lv.viewConversation : T.lv.viewFullTurn} →
+                </a>
+              )}
+              {q.data.recorded && (
+                <button type="button" className="text-accent text-[12px]" onClick={() => onWhole(requestId)}>
+                  {T.tu.whole}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {live && (
+            <>
+              <div className="rounded-lg border border-accent/30 bg-accent-soft/40 px-3 py-2.5">
+                <div className="mb-1 flex items-center gap-2 text-[11.5px] font-medium text-accent">
+                  <span>{T.lv.question}</span>
+                  {live.images > 0 && <Pill tone="accent">{T.g.images} {live.images}</Pill>}
+                  {live.hands && <Pill tone="violet">{T.g.hands}</Pill>}
+                  {live.messages ? <span className="hint font-normal">· {T.tu.saw(live.messages)}</span> : null}
+                </div>
+                {live.question ? (
+                  <pre className="font-sans text-[13px] leading-relaxed whitespace-pre-wrap break-words">{live.question}</pre>
+                ) : (
+                  <div className="hint text-[12.5px]">{T.lv.noQuestion}</div>
+                )}
+              </div>
+
+              {live.tools_called && live.tools_called.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                  <span className="hint">{T.lv.toolsCalled}:</span>
+                  {live.tools_called.map((name, i) => (
+                    <code key={`${name}-${i}`} className="rounded border border-violet/30 bg-violet-soft/40 px-1.5 py-0.5 text-violet">
+                      {name}
+                    </code>
+                  ))}
+                </div>
+              )}
+
+              {(live.reply || live.in_flight) && (
+                <div className="rounded-lg border border-ok/30 bg-ok-soft/30 px-3 py-2.5">
+                  <div className="mb-1 text-[11.5px] font-medium text-ok">{T.lv.streamingReply}</div>
+                  {live.reply ? (
+                    <pre className="font-sans text-[13px] leading-relaxed whitespace-pre-wrap break-words">{live.reply}</pre>
+                  ) : (
+                    <div className="hint text-[12.5px]">{live.phase ? T.phases[live.phase] : "…"}</div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {turn && (
+            <div className="mt-1 flex flex-col gap-2">
+              <div className="text-[12px] font-medium text-ink-2">{T.lv.fullTurnSection}</div>
+              <TurnCard t={turn} onWhole={onWhole} defaultOpen />
+            </div>
+          )}
+        </div>
+      )}
+    </Drawer>
+  );
+}
+
 export function LivePage() {
   const T = useT();
-  const q = useData<Live>("/v1/admin/live", { poll: 3000, maxAge: 1000 });
+  const [paused, setPaused] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [onlyIssues, setOnlyIssues] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [wholeId, setWholeId] = useState<string | null>(null);
+  const q = useData<Live>("/v1/admin/live", { poll: paused ? 0 : 3000, maxAge: 1000 });
   const nowS = useNow(1000);
   const view = useMemo(() => q.data, [q.data]);
+  const needle = filter.trim().toLowerCase();
+
   return (
     <Loaded q={q}>
       {() => {
@@ -65,14 +202,42 @@ export function LivePage() {
         const labels = d.minutes.map((m) => clock(m.t));
         const now = nowS * 1000;
         const drift = Math.max(0, Math.round((now - q.at) / 1000));
+        const showQ = Boolean(d.can_read_data);
+
+        const matchRow = (r: { account?: string; account_id?: string; hint?: string; model?: string; platform?: string; question_preview?: string }) => {
+          if (!needle) return true;
+          return [r.account, r.account_id, r.hint, r.model, r.platform, r.question_preview].some((v) => String(v || "").toLowerCase().includes(needle));
+        };
+
+        const runningRows = d.running.filter((r) => {
+          if (!matchRow(r)) return false;
+          if (onlyIssues) return r.phase === "waiting" || r.wait_ms > 500 || r.retries > 0 || r.age_ms > 15_000;
+          return true;
+        });
+
+        const recentRows = d.recent.filter((r) => {
+          if (!matchRow(r)) return false;
+          if (onlyIssues) return r.status !== "ok" || r.wait_ms > 500 || r.retries > 0 || r.total_ms > 20_000;
+          return true;
+        });
+
+        const openRow = (reqId?: string) => {
+          if (!reqId) return;
+          setSelectedId(reqId);
+        };
+
         return (
           <>
             <Note tone={verdict === "smooth" ? "ok" : verdict === "busy" ? "warn" : "bad"}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium">{verdict === "smooth" ? T.lv.verdictSmooth : verdict === "busy" ? T.lv.verdictBusy : T.lv.verdictSaturated}</span>
-                <span className="ml-auto opacity-70">
-                  <Updated at={q.at} />
-                  {drift > 6 && <span className="ml-2">({drift} s)</span>}
+                {paused && <Pill tone="warn">{T.lv.pausedTag}</Pill>}
+                <span className="ml-auto flex items-center gap-2">
+                  <Btn size="sm" onClick={() => setPaused((p) => !p)}>{paused ? T.lv.resume : T.lv.pause}</Btn>
+                  <span className="opacity-70">
+                    <Updated at={q.at} />
+                    {drift > 6 && !paused && <span className="ml-2">({drift} s)</span>}
+                  </span>
                 </span>
               </div>
               <div className="mt-1 text-[12px] opacity-80">{T.lv.verdictHow}</div>
@@ -114,6 +279,168 @@ export function LivePage() {
                 </div>
               </Panel>
             </Grid>
+            <Panel
+              title={T.lv.running(runningRows.length)}
+              sub={showQ ? T.lv.clickRowHint : T.lv.noDataPerm}
+              right={
+                <div className="flex flex-wrap items-center gap-2">
+                  <Search value={filter} onChange={setFilter} placeholder={T.lv.searchHint} className="w-52" />
+                  <button type="button" className={cx("chip", onlyIssues && "on")} onClick={() => setOnlyIssues((v) => !v)}>
+                    {T.lv.onlyIssues}
+                  </button>
+                </div>
+              }
+              pad={false}
+            >
+              {runningRows.length ? (
+                <div className="scroll-x">
+                  <table className="tbl">
+                    <thead>
+                      <tr>
+                        <th>{T.g.time}</th>
+                        <th>{T.lv.account}</th>
+                        {showQ && <th>{T.lv.question}</th>}
+                        <th>{T.g.platform}</th>
+                        <th>{T.g.model}</th>
+                        <th>{T.g.phase}</th>
+                        <th className="num">{T.g.age}</th>
+                        <th className="num">{T.g.wait}</th>
+                        <th className="num">{T.g.ttft}</th>
+                        <th className="num">{T.lv.tokens}</th>
+                        <th>{T.lv.flags}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {runningRows.map((r) => {
+                        const clickable = showQ && Boolean(r.request_id || r.id);
+                        return (
+                          <tr
+                            key={r.request_id || r.id}
+                            className={cx(clickable && "cursor-pointer hover:bg-accent-soft/20")}
+                            onClick={() => clickable && openRow(r.request_id || String(r.id))}
+                          >
+                            <td>{clock(r.ts, true)}</td>
+                            <td onClick={(e) => e.stopPropagation()}>
+                              {r.account_id ? <Who id={r.account_id} hint={r.hint} /> : <code>{r.account}</code>}
+                            </td>
+                            {showQ && (
+                              <td className="max-w-[320px]">
+                                <div className="truncate text-[12.5px] text-ink" title={r.question_preview || ""}>
+                                  {r.question_preview || <span className="hint">·</span>}
+                                </div>
+                              </td>
+                            )}
+                            <td>
+                              <PlatformPill platform={r.platform} />
+                            </td>
+                            <td>
+                              <code>{r.model}</code>
+                            </td>
+                            <td>
+                              <Pill tone={r.phase === "waiting" ? "bad" : r.phase === "streaming" ? "ok" : "accent"} className={r.phase === "waiting" ? "pulse" : ""}>
+                                {T.phases[r.phase]}
+                              </Pill>
+                            </td>
+                            <td className="num">{ms(r.age_ms)}</td>
+                            <td className={cx("num", r.wait_ms > 500 && "text-warn")}>{ms(r.wait_ms)}</td>
+                            <td className="num">{r.ttft_ms === null ? "·" : ms(r.ttft_ms)}</td>
+                            <td className="num">{fmt(r.tokens_out)}</td>
+                            <td>
+                              <Flags hands={r.hands} images={r.images} stream={r.stream} retries={r.retries} />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="hint px-4 py-6 text-center">{T.lv.noneRunning}</div>
+              )}
+            </Panel>
+            <Panel
+              title={T.lv.recent}
+              sub={
+                (showQ ? T.lv.clickRowHint + " · " : "") +
+                T.lv.sinceStart(clock(d.since_start.started_at)) +
+                " · " +
+                Object.entries(d.since_start.counts)
+                  .filter(([, v]) => v)
+                  .map(([k, v]) => `${nameOf(T.statuses, k)} ${fmt(v)}`)
+                  .join(" · ")
+              }
+              pad={false}
+            >
+              <div className="scroll-x" style={{ maxHeight: 520, overflowY: "auto" }}>
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>{T.g.time}</th>
+                      <th>{T.lv.account}</th>
+                      {showQ && <th>{T.lv.question}</th>}
+                      <th>{T.g.platform}</th>
+                      <th className="hide-sm">{T.g.model}</th>
+                      <th>{T.g.status}</th>
+                      <th className="num">{T.g.wait}</th>
+                      <th className="num">{T.g.ttft}</th>
+                      <th className="num">{T.g.totalTime}</th>
+                      <th className="num">{T.lv.tokens}</th>
+                      <th>{T.lv.flags}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentRows.map((r, i) => {
+                      const clickable = showQ && Boolean(r.request_id);
+                      return (
+                        <tr
+                          key={`${r.request_id || r.ts}-${i}`}
+                          className={cx(clickable && "cursor-pointer hover:bg-accent-soft/20")}
+                          onClick={() => clickable && openRow(r.request_id)}
+                        >
+                          <td>{clock(r.ts, true)}</td>
+                          <td onClick={(e) => e.stopPropagation()}>
+                            {r.account_id ? <Who id={r.account_id} hint={r.hint} /> : <code>{r.account}</code>}
+                          </td>
+                          {showQ && (
+                            <td className="max-w-[320px]">
+                              <div className="truncate text-[12.5px] text-ink" title={r.question_preview || ""}>
+                                {r.question_preview || <span className="hint">{r.request_id ? T.tu.expand : "·"}</span>}
+                              </div>
+                            </td>
+                          )}
+                          <td>
+                            <PlatformPill platform={r.platform} />
+                          </td>
+                          <td className="hide-sm">
+                            <code>{r.model}</code>
+                          </td>
+                          <td>
+                            <StatusPill status={r.status} detail={r.detail} />
+                            {r.detail && r.status !== "ok" && <span className="hint ml-1.5 inline-block max-w-[180px] truncate align-middle">{r.detail}</span>}
+                          </td>
+                          <td className={cx("num", r.wait_ms > 500 && "text-warn")}>{ms(r.wait_ms)}</td>
+                          <td className="num">{r.status === "ok" ? ms(r.ttft_ms) : "·"}</td>
+                          <td className="num">{ms(r.total_ms)}</td>
+                          <td className="num" title={`${fmt(r.prompt_tokens)} in`}>
+                            {fmt(r.completion_tokens)}
+                          </td>
+                          <td>
+                            <Flags hands={r.hands} images={r.images} tools={r.tools} stream={r.stream} retries={r.retries} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {!recentRows.length && (
+                      <tr>
+                        <td colSpan={showQ ? 11 : 10} className="hint py-6 text-center">
+                          {T.g.none}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
             <Grid cols={2}>
               <Summary s={d.last_10m} title={T.lv.last10} />
               <Summary s={d.last_hour} title={T.lv.lastHour} />
@@ -166,114 +493,16 @@ export function LivePage() {
                 <Bars series={[{ name: T.g.tokensOut, values: d.minutes.map((m) => m.tokens_out), color: "var(--c5)" }]} labels={labels} format={compact} height={150} />
               </Panel>
             </Grid>
-            <Panel title={T.lv.running(d.running.length)} pad={false}>
-              {d.running.length ? (
-                <div className="scroll-x">
-                  <table className="tbl">
-                    <thead>
-                      <tr>
-                        <th>{T.g.time}</th>
-                        <th>{T.lv.account}</th>
-                        <th>{T.g.platform}</th>
-                        <th>{T.g.model}</th>
-                        <th>{T.g.phase}</th>
-                        <th className="num">{T.g.age}</th>
-                        <th className="num">{T.g.wait}</th>
-                        <th className="num">{T.g.ttft}</th>
-                        <th className="num">{T.lv.tokens}</th>
-                        <th>{T.lv.flags}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {d.running.map((r) => (
-                        <tr key={r.id}>
-                          <td>{clock(r.ts, true)}</td>
-                          <td>
-                            <code>{r.account}</code>
-                          </td>
-                          <td>
-                            <PlatformPill platform={r.platform} />
-                          </td>
-                          <td>
-                            <code>{r.model}</code>
-                          </td>
-                          <td>
-                            <Pill tone={r.phase === "waiting" ? "bad" : r.phase === "streaming" ? "ok" : "accent"} className={r.phase === "waiting" ? "pulse" : ""}>
-                              {T.phases[r.phase]}
-                            </Pill>
-                          </td>
-                          <td className="num">{ms(r.age_ms)}</td>
-                          <td className={cx("num", r.wait_ms > 500 && "text-warn")}>{ms(r.wait_ms)}</td>
-                          <td className="num">{r.ttft_ms === null ? "·" : ms(r.ttft_ms)}</td>
-                          <td className="num">{fmt(r.tokens_out)}</td>
-                          <td>
-                            <Flags hands={r.hands} images={r.images} stream={r.stream} retries={r.retries} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="hint px-4 py-6 text-center">{T.lv.noneRunning}</div>
-              )}
-            </Panel>
-            <Panel title={T.lv.recent} sub={T.lv.sinceStart(clock(d.since_start.started_at)) + " · " + Object.entries(d.since_start.counts).filter(([, v]) => v).map(([k, v]) => `${nameOf(T.statuses, k)} ${fmt(v)}`).join(" · ")} pad={false}>
-              <div className="scroll-x" style={{ maxHeight: 520, overflowY: "auto" }}>
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th>{T.g.time}</th>
-                      <th>{T.lv.account}</th>
-                      <th>{T.g.platform}</th>
-                      <th className="hide-sm">{T.g.model}</th>
-                      <th>{T.g.status}</th>
-                      <th className="num">{T.g.wait}</th>
-                      <th className="num">{T.g.ttft}</th>
-                      <th className="num">{T.g.totalTime}</th>
-                      <th className="num">{T.lv.tokens}</th>
-                      <th>{T.lv.flags}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.recent.map((r, i) => (
-                      <tr key={`${r.ts}-${i}`}>
-                        <td>{clock(r.ts, true)}</td>
-                        <td>
-                          <code>{r.account}</code>
-                        </td>
-                        <td>
-                          <PlatformPill platform={r.platform} />
-                        </td>
-                        <td className="hide-sm">
-                          <code>{r.model}</code>
-                        </td>
-                        <td>
-                          <StatusPill status={r.status} detail={r.detail} />
-                          {r.detail && r.status !== "ok" && <span className="hint ml-1.5 inline-block max-w-[220px] truncate align-middle">{r.detail}</span>}
-                        </td>
-                        <td className={cx("num", r.wait_ms > 500 && "text-warn")}>{ms(r.wait_ms)}</td>
-                        <td className="num">{r.status === "ok" ? ms(r.ttft_ms) : "·"}</td>
-                        <td className="num">{ms(r.total_ms)}</td>
-                        <td className="num" title={`${fmt(r.prompt_tokens)} in`}>
-                          {fmt(r.completion_tokens)}
-                        </td>
-                        <td>
-                          <Flags hands={r.hands} images={r.images} tools={r.tools} stream={r.stream} retries={r.retries} />
-                        </td>
-                      </tr>
-                    ))}
-                    {!d.recent.length && (
-                      <tr>
-                        <td colSpan={10} className="hint py-6 text-center">
-                          {T.g.none}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </Panel>
+            {selectedId && (
+              <LiveCallDrawer
+                requestId={selectedId}
+                onClose={() => setSelectedId(null)}
+                onWhole={(id) => {
+                  setWholeId(id);
+                }}
+              />
+            )}
+            {wholeId && <CallDrawer id={wholeId} onClose={() => setWholeId(null)} />}
           </>
         );
       }}

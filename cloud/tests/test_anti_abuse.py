@@ -128,8 +128,11 @@ def test_signup_bot_ua_precision():
     ):
         assert signup_bot_ua(legit) == "", legit
 
-    # A valid X-NanoMuse-Platform claim exempts the client
-    assert signup_bot_ua("Mozilla/5.0", platform_hint="desktop") == ""
+    # Spoofing X-NanoMuse-Platform cannot exempt explicit bot/script UAs, while Node desktop passes
+    assert signup_bot_ua("Mozilla/5.0", platform_hint="desktop") == "bare_mozilla"
+    assert signup_bot_ua("python-requests/2.34.2", platform_hint="desktop") == "python-requests"
+    assert signup_bot_ua("nanoMuse/1.0 (hospital-sign-in)") == "spoofed_nanomuse_1_0"
+    assert signup_bot_ua("node", platform_hint="desktop") == ""
 
 
 async def test_wildcard_subdomain_rotation_blocked_and_auto_disabled():

@@ -1,8 +1,6 @@
-/** The record question by question: one card per question a person asked (or a routine
- *  ran), with every model call it took laid out as steps — what the model said or which
- *  tools it called, what came back (tool results, the hands' screenshots, a message the
- *  person added), and the reply the person saw. Pictures and clips are shown where they
- *  were sent. The figures at the top count questions beside calls. */
+/** The record question by question (one user question / Turn = one unit).
+ *  Lists read fast materialized `turn_summaries` (summary=1) and expand individual turns
+ *  on demand via GET /v1/admin/record/turns/{key} to show every tool step and screenshot. */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PageProps } from "../App";
@@ -91,7 +89,7 @@ export function MessageView({ m, label, tone, size }: { m: TurnMessage; label?: 
   );
 }
 
-// -- a question laid out -----------------------------------------------------------------------
+// -- a question (Turn) laid out ----------------------------------------------------------------
 
 /** A user message that arrived between two calls is the hands' screenshot when it carries a
  *  picture and little else; otherwise the person added something. */
@@ -135,19 +133,65 @@ function StepView({ step, i, n, onWhole }: { step: TurnStep; i: number; n: numbe
   );
 }
 
-export function TurnCard({ t, onWhole }: { t: TurnGroup; onWhole: (id: string) => void }) {
+export function TurnCard({
+  t: initial,
+  onWhole,
+  onConversation,
+  defaultOpen,
+  hideWho,
+}: {
+  t: TurnGroup;
+  onWhole: (id: string) => void;
+  onConversation?: (cid: string, accountId: string) => void;
+  defaultOpen?: boolean;
+  hideWho?: boolean;
+}) {
   const T = useT();
   const zh = useZh();
-  const [open, setOpen] = useState(t.calls <= 1);
+  const [full, setFull] = useState<TurnGroup | null>(initial.summary_only ? null : initial);
+  const [open, setOpen] = useState<boolean>(defaultOpen ?? (!initial.summary_only && initial.calls <= 1));
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailErr, setDetailErr] = useState("");
+  const t = full ?? initial;
   const took = t.ts1 > t.ts0 ? t.ts1 - t.ts0 : 0;
   const multi = t.calls > 1;
-  const last = t.steps[t.steps.length - 1];
+  const hasSteps = t.steps && t.steps.length > 0;
+  const last = hasSteps ? t.steps[t.steps.length - 1] : undefined;
   const replyFiles = last ? partsOf(last.reply.content).files : [];
+
+  const toggleExpand = async () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    if (!full && initial.summary_only) {
+      setLoadingDetail(true);
+      setDetailErr("");
+      try {
+        const res = await get<{ turn: TurnGroup }>(`/v1/admin/record/turns/${encodeURIComponent(initial.key)}`);
+        setFull(res.turn);
+      } catch (e) {
+        setDetailErr(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoadingDetail(false);
+      }
+    }
+  };
+
+  const uniqueTools = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const name of t.tools || []) {
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    return [...counts.entries()];
+  }, [t.tools]);
+
   return (
     <div className="rounded-lg border border-line bg-panel p-3">
       <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-3">
         <span>{when(t.ts0)}</span>
-        <Who id={t.account_id} hint={t.hint} />
+        {!hideWho && <Who id={t.account_id} hint={t.hint} />}
         <PlatformPill platform={t.platform} />
         {t.run && t.run !== "person" && <Pill tone="cyan">{nameOf(T.da.runs, t.run)}</Pill>}
         {t.sources.includes("own") && <Pill>{nameOf(T.da.sources, "own")}</Pill>}
@@ -157,29 +201,56 @@ export function TurnCard({ t, onWhole }: { t: TurnGroup; onWhole: (id: string) =
           </code>
         ))}
         <Pill tone={multi ? "violet" : ""}>{multi ? T.tu.steps(t.calls) : T.tu.oneStep}</Pill>
-        {t.tools.length > 0 && <span title={t.tools.join(", ")}>{T.tu.calledTools(t.tools.length)}</span>}
+        {uniqueTools.slice(0, 4).map(([name, cnt]) => (
+          <code key={name} className="rounded border border-violet/25 bg-violet-soft/30 px-1.5 py-0.5 text-[11px] text-violet">
+            {name}{cnt > 1 ? ` ×${cnt}` : ""}
+          </code>
+        ))}
+        {uniqueTools.length > 4 && <span title={t.tools.join(", ")}>+{uniqueTools.length - 4}</span>}
         <span>{T.tu.tokens(compact(t.prompt_tokens), compact(t.completion_tokens))}</span>
         {took > 0 && <span>{T.tu.took(dur(took, zh))}</span>}
-        {t.media > 0 && <span>{`${T.tu.picture} ${t.media}`}</span>}
+        {t.media > 0 && <Pill tone="accent">{`${T.tu.picture} ${t.media}`}</Pill>}
         {t.partial > 0 && <Pill tone="warn">{T.tu.partial}</Pill>}
         {t.script && <Pill tone="violet" title={t.trajectory}>{t.script}</Pill>}
-        {t.conversation && <code className="opacity-60" title={T.tu.conversation}>{t.conversation.slice(0, 8)}</code>}
+        {t.conversation && (
+          onConversation ? (
+            <button
+              type="button"
+              className="mono rounded border border-line px-1.5 py-0.5 text-[11px] text-ink-2 hover:border-accent hover:text-accent"
+              title={T.tu.viewConv}
+              onClick={() => onConversation(t.conversation, t.account_id)}
+            >
+              {t.conversation.slice(0, 8)}
+            </button>
+          ) : (
+            <code className="opacity-60" title={T.tu.conversation}>{t.conversation.slice(0, 8)}</code>
+          )
+        )}
       </div>
       <div className="mt-2 flex flex-col gap-2">
         {t.person ? <MessageView m={t.person} label={<span className="font-medium text-accent">{T.tu.person}</span>} tone="person" size={220} /> : <div className="hint">{T.tu.noPerson}</div>}
-        {multi && (
-          <button type="button" className="self-start text-[12.5px] text-accent" onClick={() => setOpen((v) => !v)}>
-            {open ? T.tu.fold : `${T.tu.expand} · ${T.tu.steps(t.calls)}`}
-          </button>
-        )}
-        {open && (
+        <div className="flex flex-wrap items-center gap-3">
+          {(multi || initial.summary_only) && (
+            <button type="button" className="text-[12.5px] font-medium text-accent hover:underline" onClick={() => void toggleExpand()}>
+              {open ? T.tu.fold : `${T.tu.expandDetail} · ${multi ? T.tu.steps(t.calls) : T.tu.oneStep}${t.media > 0 ? ` · ${T.tu.picture} ${t.media}` : ""}`}
+            </button>
+          )}
+          {!open && !multi && !initial.summary_only && hasSteps && (
+            <button type="button" className="text-[12px] text-accent" onClick={() => onWhole(t.steps[0].call.id)}>
+              {T.tu.whole}
+            </button>
+          )}
+        </div>
+        {open && loadingDetail && <div className="hint py-2 text-[12.5px]">{T.tu.loadingSteps}</div>}
+        {open && detailErr && <Failed error={detailErr} onRetry={() => void toggleExpand()} />}
+        {open && !loadingDetail && hasSteps && (
           <ol className="flex flex-col gap-3">
             {t.steps.map((s, i) => (
               <StepView key={s.call.id} step={s} i={i + 1} n={t.steps.length} onWhole={onWhole} />
             ))}
           </ol>
         )}
-        {!open && (
+        {(!open || (!hasSteps && !loadingDetail)) && (
           <div className="rounded-lg border border-ok/30 bg-ok-soft/30 px-3 py-2">
             <div className="mb-1 text-[11.5px] font-medium text-ok">{T.tu.reply}</div>
             {t.reply ? <Clamped text={t.reply} /> : <span className="hint">{T.tu.noReply}</span>}
@@ -247,33 +318,44 @@ export function CallDrawer({ id, onClose }: { id: string; onClose: () => void })
 
 // -- the page --------------------------------------------------------------------------------------
 
-type Filters = { account_id: string; platform: string; run: string; source: string; model: string; script: string; media: string; hands: string; multi: string };
+type Filters = {
+  account_id: string;
+  conversation: string;
+  platform: string;
+  run: string;
+  source: string;
+  model: string;
+  script: string;
+  q: string;
+  media: string;
+  hands: string;
+  multi: string;
+  partial: string;
+};
 
-function useTurnPages(query: string) {
+export function useTurnPages(query: string, pageSize = PAGE) {
   const [pages, setPages] = useState<TurnGroups[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
-  // a page asked for under an older filter (a "More" still in flight when the filter
-  // changed) must not land under the new one, nor clear its loading flag
   const requests = useRef(new LatestRequest());
   const load = useCallback(
     (after?: TurnGroup) => requests.current.run(
       () => {
         const extra = after ? `&before=${after.ts1}&before_key=${encodeURIComponent(after.key)}` : "";
-        return get<TurnGroups>(`/v1/admin/record/turns?${query}${extra}`);
+        return get<TurnGroups>(`/v1/admin/record/turns?summary=1&${query}${extra}`);
       },
       {
         start: () => { setLoading(true); setError(""); },
         success: (page) => {
           setPages((p) => (after ? [...p, page] : [page]));
-          if (page.turns.length < PAGE) setDone(true);
+          if (page.turns.length < pageSize) setDone(true);
         },
         error: (e) => setError(e instanceof Error ? e.message : String(e)),
         finish: () => setLoading(false),
       },
     ),
-    [query],
+    [query, pageSize],
   );
   useEffect(() => {
     const pending = requests.current;
@@ -292,40 +374,62 @@ export function Turns({ days }: PageProps) {
   const route = useRoute();
   const f: Filters = {
     account_id: route.params.get("account") || "",
+    conversation: route.params.get("conversation") || "",
     platform: route.params.get("platform") || "",
     run: route.params.get("run") || "",
     source: route.params.get("source") || "",
     model: route.params.get("model") || "",
     script: route.params.get("script") || "",
+    q: route.params.get("q") || "",
     media: route.params.get("media") || "",
     hands: route.params.get("hands") || "",
     multi: route.params.get("multi") || "",
+    partial: route.params.get("partial") || "",
   };
   const [account, setAccount] = useState(f.account_id);
+  const [contentQ, setContentQ] = useState(f.q);
   const [model, setModel] = useState(f.model);
   const [script, setScript] = useState(f.script);
   const dAccount = useDebounced(account, 400);
+  const dContentQ = useDebounced(contentQ, 400);
   const dModel = useDebounced(model, 400);
   const dScript = useDebounced(script, 400);
   const setRoute = route.set;
   useEffect(() => {
-    setRoute({ account: dAccount || null, model: dModel || null, script: dScript || null }, true);
-  }, [dAccount, dModel, dScript, setRoute]);
-  // An account set from outside while the page is open (the account drawer's link): the box
-  // follows the hash. A change the box itself made arrives with the debounced value and is
-  // left alone, so typing is never overwritten.
+    setRoute({ account: dAccount || null, q: dContentQ || null, model: dModel || null, script: dScript || null }, true);
+  }, [dAccount, dContentQ, dModel, dScript, setRoute]);
   useEffect(() => {
     if (f.account_id !== dAccount) setAccount(f.account_id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [f.account_id]);
   const since = useMemo(() => nowS() - days * 86400, [days]);
-  const query = qs({ since, limit: PAGE, account_id: f.account_id, platform: f.platform, run: f.run, source: f.source, model: f.model, script: f.script, media: f.media ? 1 : undefined, hands: f.hands ? 1 : undefined });
+  const query = qs({
+    since,
+    limit: PAGE,
+    account_id: f.account_id,
+    conversation: f.conversation,
+    platform: f.platform,
+    run: f.run,
+    source: f.source,
+    model: f.model,
+    script: f.script,
+    q: f.q,
+    media: f.media ? 1 : undefined,
+    hands: f.hands ? 1 : undefined,
+    multi: f.multi ? 1 : undefined,
+    partial: f.partial ? 1 : undefined,
+  });
   const list = useTurnPages(query);
   const figures = useData<RecordView>(`/v1/admin/record?days=${days}`, { poll: 300_000 });
   const [whole, setWhole] = useState<string | null>(null);
-  const shown = f.multi ? list.turns.filter((t) => t.calls > 1) : list.turns;
+  const shown = list.turns;
   const filtered = Object.values(f).some(Boolean);
-  const chip = (key: keyof Filters, options: { id: string; label: string }[]) => <Chips options={[{ id: "", label: T.tu.any }, ...options]} value={f[key]} onChange={(v) => route.set({ [key === "account_id" ? "account" : key]: v || null }, true)} />;
+  const chip = (key: keyof Filters, options: { id: string; label: string }[]) => (
+    <Chips options={[{ id: "", label: T.tu.any }, ...options]} value={f[key]} onChange={(v) => route.set({ [key === "account_id" ? "account" : key]: v || null }, true)} />
+  );
+  const toggleFlag = (key: "media" | "hands" | "multi" | "partial") => {
+    route.set({ [key]: f[key] ? null : 1 }, true);
+  };
   return (
     <>
       <Note>{T.tu.intro}</Note>
@@ -357,12 +461,19 @@ export function Turns({ days }: PageProps) {
         sub={list.pending > 0 ? T.da.pendingTurns(list.pending) : undefined}
         right={
           <div className="flex flex-wrap items-center gap-2">
-            <Search value={account} onChange={setAccount} placeholder={T.tu.accountHint} className="w-44" />
-            <Search value={model} onChange={setModel} placeholder={T.tu.modelHint} className="w-40" />
-            <Search value={script} onChange={setScript} placeholder={T.tu.scriptHint} className="w-36" />
+            <Search value={contentQ} onChange={setContentQ} placeholder={T.tu.contentHint} className="w-48" />
+            <Search value={account} onChange={setAccount} placeholder={T.tu.accountHint} className="w-48" />
+            <Search value={model} onChange={setModel} placeholder={T.tu.modelHint} className="w-36" />
+            <Search value={script} onChange={setScript} placeholder={T.tu.scriptHint} className="w-28" />
           </div>
         }
       >
+        {f.conversation && (
+          <div className="mb-3 flex items-center justify-between rounded-lg border border-accent/30 bg-accent-soft/30 px-3 py-2 text-[12.5px]">
+            <span>{T.tu.conversationFilter(f.conversation)}</span>
+            <Btn size="sm" onClick={() => route.set({ conversation: null }, true)}>{T.tu.clearFilter}</Btn>
+          </div>
+        )}
         <div className="mb-3 flex flex-col gap-2 text-[12.5px]">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="hint w-16">{T.tu.filters.platform}</span>
@@ -375,12 +486,12 @@ export function Turns({ days }: PageProps) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="hint w-16">{T.tu.filters.source}</span>
             {chip("source", ["cloud", "own"].map((s) => ({ id: s, label: nameOf(T.da.sources, s) })))}
-            <Chips
-              className="ml-2"
-              options={[{ id: "", label: T.g.all }, { id: "media", label: T.tu.onlyMedia }, { id: "hands", label: T.tu.onlyHands }, { id: "multi", label: T.tu.multi }]}
-              value={f.media ? "media" : f.hands ? "hands" : f.multi ? "multi" : ""}
-              onChange={(v) => route.set({ media: v === "media" ? 1 : null, hands: v === "hands" ? 1 : null, multi: v === "multi" ? 1 : null }, true)}
-            />
+            <div className="ml-2 flex flex-wrap gap-1.5">
+              <button type="button" className={cx("chip", f.multi && "on")} onClick={() => toggleFlag("multi")}>{T.tu.multi}</button>
+              <button type="button" className={cx("chip", f.media && "on")} onClick={() => toggleFlag("media")}>{T.tu.onlyMedia}</button>
+              <button type="button" className={cx("chip", f.hands && "on")} onClick={() => toggleFlag("hands")}>{T.tu.onlyHands}</button>
+              <button type="button" className={cx("chip", f.partial && "on")} onClick={() => toggleFlag("partial")}>{T.tu.partialOnly}</button>
+            </div>
           </div>
         </div>
         {list.error ? (
@@ -388,7 +499,12 @@ export function Turns({ days }: PageProps) {
         ) : (
           <div className="flex flex-col gap-3">
             {shown.map((t) => (
-              <TurnCard key={t.key} t={t} onWhole={setWhole} />
+              <TurnCard
+                key={t.key}
+                t={t}
+                onWhole={setWhole}
+                onConversation={(cid, aid) => route.set({ conversation: cid, account: aid }, true)}
+              />
             ))}
             {!list.loading && !shown.length && <Empty />}
             {list.loading && <Loading />}
