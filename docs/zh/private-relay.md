@@ -74,3 +74,26 @@ hub 就是中继上的 `/v1/hub`：一条在同一账号的设备之间转发帧
 （tailnet 点对点、SSH 隧道、文件邮箱）要改两侧，中继侧的 `cloud/nanomuse_cloud/hub.py`
 和设备侧的 `nanomuse/hub/client.py`。`nanomuse/sync/` 下的会话同步是另一条链路，可以单独替换。
 在直连出现之前，把中继放在 tailnet 上，是"让 hub 离开公网"这件事里最小的改动。
+
+## 放在反向代理后面
+
+中继自己只说 HTTP，TLS 交给前面的代理，这是常见的部署方式。代理终止 TLS 时，hub 有两点要注意：
+
+- **升级头。** hub 是 WebSocket。代理如果不转发 `Upgrade` 和 `Connection`，每条 hub 连接都会
+  变成一次失败握手，看起来像客户端的问题。nginx 里一个 location 就够：
+
+  ```nginx
+  location /v1/hub {
+      proxy_pass http://127.0.0.1:8000;
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection "upgrade";
+      proxy_read_timeout 3600s;
+  }
+  ```
+
+- **转发出去的协议。** 中继按它看到的请求拼绝对地址。在 TLS 终止后面它看到的是 `http`，于是吐出
+  `http://` 链接，浏览器会按混合内容拦住。把协议也转发下去，或者显式设置对外地址，控制台和
+  OAuth 回调才会留在 `https` 上。
+
+只从 tailnet 访问的中继两条都不需要：代理的存在是为了让某个地址可达，而 tailnet 地址本来就可达。

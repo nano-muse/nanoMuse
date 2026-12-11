@@ -87,3 +87,31 @@ file mailbox) is a change on two sides, `cloud/nanomuse_cloud/hub.py` on the rel
 `nanomuse/hub/client.py` on the device. Conversation sync under `nanomuse/sync/` is a separate
 path that can be replaced on its own. Until that exists, a relay on a tailnet is the smallest
 change that keeps the hub off the public internet.
+
+## Putting a reverse proxy in front
+
+The relay speaks plain HTTP and leaves TLS to whatever sits in front of it, which is the usual
+deployment. Two things matter for the hub when a proxy terminates TLS:
+
+- **Upgrade headers.** The hub is a WebSocket. A proxy that does not forward `Upgrade` and
+  `Connection` turns every hub connection into a failed handshake that looks like a client bug.
+  In nginx, one location is enough:
+
+  ```nginx
+  location /v1/hub {
+      proxy_pass http://127.0.0.1:8000;
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection "upgrade";
+      proxy_read_timeout 3600s;
+  }
+  ```
+
+- **The forwarded scheme.** The relay builds absolute URLs from the request it sees. Behind a
+  TLS terminator it sees `http`, so it emits `http://` links and the browser refuses mixed
+  content. Forward the scheme as well, or set the public URL explicitly, so the console and the
+  OAuth callbacks stay on `https`.
+
+A relay reached only over a tailnet needs neither of these: the proxy exists to make one address
+reachable, and a tailnet address already is one.
+
