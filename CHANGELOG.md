@@ -10,7 +10,11 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Web
 
+- Added a Japanese locale to the web console, with the account actions reviewed so sign-in, sign-out, registration, password and account deletion read as distinct actions.
+
 ### Desktop
+
+- Added a Japanese locale to the desktop client, with the same account-action review as the web console.
 
 ### Android
 
