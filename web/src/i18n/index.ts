@@ -8,23 +8,25 @@
  */
 import { useSyncExternalStore } from "react";
 import zhCN from "./zh-CN";
+import ja from "./ja";
 
-export type Locale = "en" | "zh-CN";
+export type Locale = "en" | "zh-CN" | "ja";
 export type LocaleSetting = Locale | "auto";
 
 export const LOCALES: Array<{ value: LocaleSetting; label: string }> = [
   { value: "auto", label: "Auto" },
   { value: "en", label: "English" },
   { value: "zh-CN", label: "简体中文" },
+  { value: "ja", label: "日本語" },
 ];
 
 const STORAGE_KEY = "nanomuse_locale";
-const DICTS: Record<Locale, Record<string, string>> = { en: {}, "zh-CN": zhCN };
+const DICTS: Record<Locale, Record<string, string>> = { en: {}, "zh-CN": zhCN, ja };
 
 function load(): LocaleSetting {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
-    if (v === "en" || v === "zh-CN" || v === "auto") return v;
+    if (v === "en" || v === "zh-CN" || v === "ja" || v === "auto") return v;
   } catch {
     // private mode / no storage: stay on auto
   }
@@ -37,7 +39,9 @@ const listeners = new Set<() => void>();
 /** What the browser is set to, reduced to a locale we have. */
 export function detectLocale(): Locale {
   const langs = typeof navigator === "undefined" ? [] : [navigator.language, ...(navigator.languages ?? [])];
-  return langs.some((l) => /^zh\b/i.test(l ?? "")) ? "zh-CN" : "en";
+  if (langs.some((l) => /^zh\b/i.test(l ?? ""))) return "zh-CN";
+  if (langs.some((l) => /^ja\b/i.test(l ?? ""))) return "ja";
+  return "en";
 }
 
 export function getLocaleSetting(): LocaleSetting {
@@ -154,7 +158,8 @@ export function useT(): typeof t {
 
 /** Locale tag for Intl / toLocale*String, so dates and numbers follow the UI language. */
 export function intlLocale(): string {
-  return getLocale() === "zh-CN" ? "zh-CN" : "en-US";
+  const locale = getLocale();
+  return locale === "zh-CN" ? "zh-CN" : locale === "ja" ? "ja-JP" : "en-US";
 }
 
 /** Names of translated keys, for tests and for spotting strings that lack a translation. */
