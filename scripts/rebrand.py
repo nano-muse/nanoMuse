@@ -48,8 +48,8 @@ IOS = ROOT / "android" / "src" / "ios"
 
 APP_ID = "io.github.solinaprojects.agent"
 NAME = "Solina Agent"
-VERSION_NAME = "1.0.12"
-VERSION_CODE = 59
+VERSION_NAME = "0.0.1"
+VERSION_CODE = 60
 REPO = "nano-muse/nanoMuse"
 REPO_URL = f"https://github.com/{REPO}"
 PRIVACY_URL = f"{REPO_URL}/blob/main/docs/privacy.md"
