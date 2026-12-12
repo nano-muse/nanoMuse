@@ -18,6 +18,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Project
 
+- Added `docs/private-relay.md`, a recipe for running the relay on a private network and pointing runtimes at it.
+
 ## [1.0.11] - 2026-12-10 · Lantern
 
 Lantern: multi-device sync now covers living Markdown documents (`SOUL.md`, `USER.md`, `MEMORY.md`, `IDENTITY.md`, `AGENTS.md`), encrypted own-key and custom API providers, unlimited conversation history and chat media. Local safety levels (Cautious, Balanced, Unattended) ship across every client with iOS browser hand-over, resilient transient LLM retries, frameless Android background Hands PiP defaulting to Chat only, native Linux ARM64 `.deb` packaging, secret-free Gemini OAuth, mobile wide-table fullscreen and expanded composer, and multi-admin RBAC plus automated anti-abuse defense on Cloud. The relay is 0.33.0; 1.0.10 clients remain compatible.
