@@ -184,10 +184,16 @@ class ReadAloudPlayer(context: Context, private val manualSelection: Boolean = f
         if (tail.isNotEmpty()) enqueue(tail)
     }
 
-    /** Speak [text] as a single utterance, after stopping anything in flight. */
+    /** Speak [text] in bounded chunks, after stopping anything in flight. */
     fun speak(text: String) {
         stop()
-        enqueue(text)
+        if (text.isBlank()) return
+        val buf = StringBuilder(text)
+        for (sentence in SpeechSentenceSplitter.extractCompleteSentences(buf, streaming = false)) {
+            enqueue(sentence)
+        }
+        val tail = buf.toString().trim()
+        if (tail.isNotEmpty()) enqueue(tail)
     }
 
     /**
@@ -236,10 +242,54 @@ class ReadAloudPlayer(context: Context, private val manualSelection: Boolean = f
         // fenced code block) sanitizes to empty and must not occupy the queue.
         val clean = VoiceTextSanitizer.sanitize(raw, linkPhrases)
         if (clean.isBlank()) return
-        pending.incrementAndGet()
-        _isSpeaking.value = true
-        if (ownsCapsule()) VoiceOutputState.isSpeaking.value = true
-        queue.trySend(clean)
+        // #951: Android TextToSpeech rejects inputs > TextToSpeech.getMaxSpeechInputLength() (4000 chars)
+        // synchronously with ERROR; chunk long passages before queuing so system & provider TTS never go silent.
+        val maxLen = runCatching { android.speech.tts.TextToSpeech.getMaxSpeechInputLength() }
+            .getOrDefault(3500)
+            .coerceIn(500, 3500)
+        for (chunk in splitOverlongUtterance(clean, maxLen)) {
+            pending.incrementAndGet()
+            _isSpeaking.value = true
+            if (ownsCapsule()) VoiceOutputState.isSpeaking.value = true
+            queue.trySend(chunk)
+        }
+    }
+
+    private fun splitOverlongUtterance(text: String, maxLen: Int): List<String> {
+        if (text.length <= maxLen) return listOf(text)
+        val out = ArrayList<String>()
+        var start = 0
+        while (start < text.length) {
+            val remaining = text.length - start
+            if (remaining <= maxLen) {
+                val tail = text.substring(start).trim()
+                if (tail.isNotEmpty()) out.add(tail)
+                break
+            }
+            val limit = start + maxLen
+            var cut = -1
+            for (i in limit downTo start + (maxLen / 2)) {
+                val ch = text[i - 1]
+                if (ch == '。' || ch == '！' || ch == '？' || ch == '；' || ch == '\n' || ch == '.' || ch == '!' || ch == '?' || ch == ';') {
+                    cut = i
+                    break
+                }
+            }
+            if (cut < 0) {
+                for (i in limit downTo start + (maxLen / 2)) {
+                    val ch = text[i - 1]
+                    if (ch == '，' || ch == ',' || ch == '、' || ch.isWhitespace()) {
+                        cut = i
+                        break
+                    }
+                }
+            }
+            if (cut <= start) cut = limit
+            val part = text.substring(start, cut).trim()
+            if (part.isNotEmpty()) out.add(part)
+            start = cut
+        }
+        return out
     }
 
     /**
@@ -587,6 +637,11 @@ class ReadAloudPlayer(context: Context, private val manualSelection: Boolean = f
             }
             if (timedOut) {
                 progressListenerBroken = true
+                return false
+            }
+            val errCode = system.lastUtteranceErrorCode
+            if (errCode != null) {
+                AppLogger.error(TAG, "system TTS reported async utterance error (code=$errCode len=${text.length})")
                 return false
             }
             return true

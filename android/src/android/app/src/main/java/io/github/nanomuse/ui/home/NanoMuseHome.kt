@@ -201,7 +201,7 @@ fun NanoMuseHome(
     val sessions by chatRepository.observeSessions().collectAsState(initial = null)
     // contract C12: the account left and took the open chat with it (or the chat was deleted
     // under the home) — the home shows this account's main chat, resolved afresh if need be
-    LaunchedEffect(sessions, mainSessionId) {
+    LaunchedEffect(sessions, mainSessionId, chatSessionId) {
         val shown = chatSessionId ?: return@LaunchedEffect
         val list = sessions ?: return@LaunchedEffect
         if (MainChat.isDraftId(shown) || list.any { it.id == shown }) return@LaunchedEffect
@@ -253,8 +253,9 @@ fun NanoMuseHome(
     // setup is over: a ViewModel resolves its model when it is built, and one built while the
     // default group did not exist yet would keep talking to whatever entry it found first.
     val mainVm: ChatViewModel? = if (phase != HomePhase.HOME) null else mainSessionId?.let { id ->
+        val mainOwner = remember(id) { ChatViewModelStore.ownerFor(id) }
         viewModel(
-            viewModelStoreOwner = ChatViewModelStore.ownerFor(id),
+            viewModelStoreOwner = mainOwner,
             factory = ChatViewModel.factory(
                 sessionId = id,
                 chatRepository = chatRepository,

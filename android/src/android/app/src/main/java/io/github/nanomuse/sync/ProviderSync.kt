@@ -252,17 +252,21 @@ object ProviderSync {
     }
 
     private fun syncAllBlocking(context: Context) {
+        val expectedAccount = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() } ?: return
         if (_unsupported.value || !NanoMuseCloud.isSignedIn(context)) return
         val pulled = pullBlocking(context, force = true)
         if (!pulled || !_enabled.value) return
+        if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
         val r = repo(context) ?: return
         runBlocking { r.awaitConfigLoaded() }
         for (entry in collectSyncable(context, r)) {
+            if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
             pushEntryBlocking(context, entry)
         }
     }
 
     private fun pullBlocking(context: Context, force: Boolean): Boolean {
+        val expectedAccount = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() } ?: return false
         val p = prefs(context)
         val since = if (force) 0 else p.getInt(KEY_SINCE_REV, 0)
         val reply = try {
@@ -275,6 +279,8 @@ object ProviderSync {
             }
             throw e
         }
+        // Guard against account switch or sign-out while the network call was in flight.
+        if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return false
         _unsupported.value = false
         val remoteEnabled = reply.optBoolean("enabled", true)
         val remoteRev = reply.optInt("rev", 0)
@@ -405,8 +411,9 @@ object ProviderSync {
                     useResponsesAPI = mapping.useResponsesAPI,
                     azureMode = azureMode,
                 )
-                r.addInstance(created)
+                // Save the credential before publishing the instance so observers see a ready provider.
                 if (apiKey.isNotEmpty()) r.saveApiKey(created.id, apiKey)
+                r.addInstance(created)
                 created
             }
         } finally {

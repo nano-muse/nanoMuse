@@ -427,7 +427,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         // nanoMuse: recover before repositories expose partially restored data.
         io.github.nanomuse.backup.AndroidRestoreRecovery.recover(this)
         database = AppDatabase.getInstance(this)
-        chatRepository = ChatRepository(database.chatDao())
+        chatRepository = ChatRepository(database.chatDao(), applicationContext)
         providerRepository = ProviderRepository(this)
         // nanoMuse: Settings → Network — the proxy for own providers and the ChatGPT plan is
         // the process's proxy selector, so it must be in place before the first OkHttp client.

@@ -137,6 +137,8 @@ fun SideChatDrawer(
     val codingComputers = remember(hubDevices) {
         hubDevices.count { it.online && it.actions.contains("coding.sessions") && it.id != io.github.nanomuse.hub.Hub.deviceId(context) }
     }
+    val trackedGoals by remember(context) { io.github.nanomuse.goals.GoalStore.get(context).goals }.collectAsState()
+    val goalSessionIds = remember(trackedGoals) { trackedGoals.mapNotNull { it.sessionId }.toSet() }
     // nanoMuse: a chat from another device of the account is the same chat here (contract C8) — no
     // badge per chat; the turns written elsewhere carry "From Pixel 8" in the bubble instead
     val sideChats = remember(sessions, mainSessionId, query) {
@@ -144,6 +146,10 @@ fun SideChatDrawer(
             .filter { it.id != mainSessionId }
             .filter { query.isBlank() || (it.title ?: "").contains(query, ignoreCase = true) }
             .sortedWith(compareByDescending<ChatSessionEntity> { it.pinnedAt ?: 0L }.thenByDescending { it.updatedAt })
+    }
+    // #959: bulk "Delete all side chats" must never wipe tracked goal sessions.
+    val deletableSideChatIds = remember(sideChats, goalSessionIds) {
+        sideChats.map { it.id }.filterNot { it in goalSessionIds }
     }
 
     Column(
@@ -321,7 +327,7 @@ fun SideChatDrawer(
                 color = nmMuted,
                 modifier = Modifier.weight(1f),
             )
-            if (sideChats.size >= 2 && query.isBlank()) {
+            if (deletableSideChatIds.size >= 2 && query.isBlank()) {
                 Text(
                     text = stringResource(R.string.nm_drawer_delete_all_side),
                     fontSize = 12.sp,
@@ -516,7 +522,7 @@ fun SideChatDrawer(
     }
 
     if (deleteAllConfirm) {
-        val ids = sideChats.map { it.id }
+        val ids = deletableSideChatIds
         AlertDialog(
             onDismissRequest = { deleteAllConfirm = false },
             title = { Text(stringResource(R.string.nm_drawer_delete_all_side_title)) },

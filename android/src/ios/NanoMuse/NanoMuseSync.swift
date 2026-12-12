@@ -491,7 +491,11 @@ final class NanoMuseSync: ObservableObject {
     /// The chat is about to be deleted locally: remember its cid for the tombstone.
     func conversationWillBeDeleted(_ sessionId: String) {
         load()
-        guard let entry = store.entries.removeValue(forKey: sessionId) else { return }
+        guard let entry = store.entries[sessionId] else { return }
+        // #1041: never tombstone the shared main chat (or side chats while side-chat sync is off).
+        if entry.kind == "main" || sessionId == ownMainSessionId() { return }
+        if entry.kind == "side" && !sideChats { return }
+        store.entries.removeValue(forKey: sessionId)
         store.pendingDeletes.append(entry.cid)
         save()
         schedulePush()
@@ -667,7 +671,10 @@ final class NanoMuseSync: ObservableObject {
         }
 
         // Sessions that vanished without passing through the drawer's delete (Clear-all, upstream list).
+        // #1041: never auto-tombstone the shared main chat, and leave side chats alone while side-chat sync is off.
         for (id, entry) in store.entries where !alive.contains(id) {
+            if entry.kind == "main" || id == mainId { continue }
+            if entry.kind == "side" && !sideChats { continue }
             store.entries.removeValue(forKey: id)
             store.pendingDeletes.append(entry.cid)
         }
@@ -772,11 +779,6 @@ final class NanoMuseSync: ObservableObject {
                 store.entries[session]?.knownMids.insert(mid)
             }
             if first {
-                for session in sessions {
-                    guard store.entries[session.id] != nil else { continue }
-                    store.entries[session.id]?.pushedTitle = session.title ?? ""
-                    store.entries[session.id]?.pushedUpdatedAt = Int(session.updatedAt.timeIntervalSince1970)
-                }
                 if let mainId, let entry = store.entries[mainId], entry.kind == "main", store.mainCid == nil { store.mainCid = entry.cid }
             }
             save()
@@ -790,6 +792,14 @@ final class NanoMuseSync: ObservableObject {
             first = false
             offset += Self.pushLimit
         } while offset < messages.count
+        // Stamp pushedTitle/pushedUpdatedAt only AFTER every batch succeeded so a mid-push
+        // offline error retries remaining batches instead of permanently skipping them.
+        for session in sessions {
+            guard store.entries[session.id] != nil else { continue }
+            store.entries[session.id]?.pushedTitle = session.title ?? ""
+            store.entries[session.id]?.pushedUpdatedAt = Int(session.updatedAt.timeIntervalSince1970)
+        }
+        save()
     }
 
     /// The relay keeps one main conversation; the session we pushed as `rejectedCid` re-posts under it.
@@ -1043,10 +1053,13 @@ final class NanoMuseSync: ObservableObject {
                 let full = fullPullWanted || store.cursor == 0
                 fullPullWanted = false
                 var since = full ? 0 : store.cursor
+                // #1041: track conversations that started this pull completely empty so a device
+                // recovering from a reinstall/wipe restores its own messages across all pages.
+                var emptyAtPullStart = Set<String>()
                 while more {
                     let path = Self.pullPath(since: since, sideChats: sideChats, tail: full ? Self.tail : nil)
                     let reply = try await NanoMuseCloud.call("GET", path, body: nil, token: token)
-                    let changed = await apply(changes: reply)
+                    let changed = await apply(changes: reply, emptyAtPullStart: &emptyAtPullStart)
                     touched = touched || changed
                     let cursor = (reply["cursor"] as? Int) ?? Int((reply["cursor"] as? Double) ?? 0)
                     if cursor > store.cursor { store.cursor = cursor }
@@ -1074,7 +1087,7 @@ final class NanoMuseSync: ObservableObject {
     }
 
     /// One page. Returns true when something changed locally.
-    private func apply(changes reply: [String: Any]) async -> Bool {
+    private func apply(changes reply: [String: Any], emptyAtPullStart: inout Set<String>) async -> Bool {
         var changed = false
         let me = NanoMuseHub.shared.deviceId
         // C10: the account's main joins the shell's main chat only when that chat is this
@@ -1095,11 +1108,18 @@ final class NanoMuseSync: ObservableObject {
 
             if deleted {
                 if let local {
-                    store.entries.removeValue(forKey: local.key)
-                    await ChatStore.shared.deleteSession(local.key)
+                    if local.value.kind == "main" || local.key == mainId {
+                        // #1041: keep the home conversation row; clear what was said in it.
+                        await ChatStore.shared.deleteMessages(sessionId: local.key)
+                        store.entries[local.key]?.knownMids = []
+                        store.entries[local.key]?.pushedTitle = nil
+                    } else {
+                        store.entries.removeValue(forKey: local.key)
+                        await ChatStore.shared.deleteSession(local.key)
+                    }
                     changed = true
                 }
-                if store.mainCid == cid { store.mainCid = nil }
+                if store.mainCid == cid && kind != "main" { store.mainCid = nil }
                 continue
             }
 
@@ -1144,6 +1164,13 @@ final class NanoMuseSync: ObservableObject {
             }
         }
 
+        // #1041: snapshot conversations that are empty before messages land on this page.
+        for (sessionId, entry) in store.entries where !emptyAtPullStart.contains(sessionId) {
+            if entry.knownMids.isEmpty, await ChatStore.shared.loadMessages(sessionId: sessionId).isEmpty {
+                emptyAtPullStart.insert(sessionId)
+            }
+        }
+
         // Texts, grouped by conversation so each session's ids are read once.
         var presentBySession: [String: Set<String>] = [:]
         for record in reply["messages"] as? [[String: Any]] ?? [] {
@@ -1163,7 +1190,12 @@ final class NanoMuseSync: ObservableObject {
                 continue
             }
             // Our own texts are here already (or were deleted here, which the push says): the echo.
-            if (record["device"] as? String) == me { store.entries[sessionId]?.knownMids.insert(mid); continue }
+            // #1041: on reinstall/empty DB, restore our own messages instead of skipping them.
+            let isOwnEcho = (record["device"] as? String) == me
+            if isOwnEcho && !emptyAtPullStart.contains(sessionId) {
+                store.entries[sessionId]?.knownMids.insert(mid)
+                continue
+            }
             if store.entries[sessionId]?.knownMids.contains(mid) == true || store.deferred.contains(where: { $0.mid == mid }) { continue }
             if presentBySession[sessionId] == nil {
                 presentBySession[sessionId] = Set(await ChatStore.shared.loadMessages(sessionId: sessionId).map { $0.id.lowercased() })
@@ -1195,6 +1227,7 @@ final class NanoMuseSync: ObservableObject {
                 attachments: parsedAttachments.isEmpty ? nil : parsedAttachments
             )
             if await insert(pending, into: sessionId) {
+                if isOwnEcho { store.remoteMids.removeValue(forKey: mid) }
                 presentBySession[sessionId]?.insert(mid)
                 changed = true
             }
@@ -1432,7 +1465,7 @@ final class NanoMuseSync: ObservableObject {
                 lastError = AppLocalized("Sign in to sync")
                 return
             }
-            if cloud.status == 409 || cloud.code == "sync_off" {
+            if cloud.status == 409 && cloud.code == "sync_off" {
                 enabled = false
                 serverEnabled = false
                 lastError = nil

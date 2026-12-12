@@ -118,12 +118,16 @@ object ChatViewModelStore {
 
     private fun evictIdleLocked(keep: String?) {
         val active = activeSessionId
-        var idleCount = stores.keys.count { it != active && it != keep && it !in streamingSessions }
+        // #959: NanoMuseHome permanently holds mainVm while composed; never evict main's store.
+        val pinnedMain = io.github.nanomuse.home.MainChat.sessionId.value?.let { resolveKey(it) }
+        fun isProtected(id: String): Boolean =
+            id == active || id == keep || id == pinnedMain || id in streamingSessions
+        var idleCount = stores.keys.count { !isProtected(it) }
         if (idleCount <= MAX_IDLE_STORES) return
         val iter = stores.entries.iterator()
         while (iter.hasNext() && idleCount > MAX_IDLE_STORES) {
             val (id, vmStore) = iter.next()
-            if (id == active || id == keep || id in streamingSessions) continue
+            if (isProtected(id)) continue
             iter.remove()
             aliases.entries.removeAll { it.value == id }
             vmStore.clear()

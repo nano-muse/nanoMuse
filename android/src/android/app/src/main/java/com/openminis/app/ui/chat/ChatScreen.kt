@@ -549,9 +549,9 @@ fun ChatScreen(
     //   - configuration changes (rotation — NavBackStackEntry still alive)
     //   - leaving the chat screen via popBackStack (NavBackStackEntry destroyed)
     // The VM is released only when the session is deleted (see SessionListViewModel).
+    val owner = remember(sessionId) { ChatViewModelStore.ownerFor(sessionId) }
     val viewModel: ChatViewModel = viewModel(
-        key = sessionId,
-        viewModelStoreOwner = ChatViewModelStore.ownerFor(sessionId),
+        viewModelStoreOwner = owner,
         factory = ChatViewModel.factory(
             sessionId = sessionId,
             chatRepository = chatRepository,
@@ -607,7 +607,7 @@ fun ChatScreen(
     val nmReadReplies = nmTtsEnabled && !nmTtsMuted
     val nmTtsFinalOnly by io.github.nanomuse.speech.rememberFinalReplyOnly()
     val nmShowVoiceInput by io.github.nanomuse.speech.rememberShowVoiceInputButton() // nanoMuse: off by default so keyboard dictation is preferred
-    val nmReplyTts = remember { com.openminis.app.speech.ReadAloudPlayer(context) }
+    val nmReplyTts = remember { LazyReadAloudPlayer(context, manualSelection = false) }
     DisposableEffect(nmReplyTts) { onDispose { nmReplyTts.shutdown() } }
     val nmLastAssistantId = messages.lastOrNull { it.role == "assistant" }?.id
     var nmSpokenUpTo by remember(nmLastAssistantId) { mutableStateOf(0) }

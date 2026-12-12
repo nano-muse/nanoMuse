@@ -419,7 +419,9 @@ struct NanoMuseCloudView: View {
             try await NanoMuseCloud.requestCode(identifier: identifier)
             codeSent = true
             startResendCooldown()
-            message = AppLocalized("Code sent. Enter it below.")
+            message = identifier.contains("@")
+                ? AppLocalized("Code sent. If it does not arrive within a minute, check your spam or junk folder.")
+                : AppLocalized("Code sent. Enter it below.")
         } catch {
             failed = true
             message = NanoMuseCloud.describe(error)
