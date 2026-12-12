@@ -7,7 +7,7 @@
     <string name="nm_about_upstream">Based on OpenMinis 1.13</string>
     <string name="nm_about_upstream_detail">GPL-3.0 · modified since 2026-09-24 · source on GitHub</string>
     <string name="nm_about_trademark">Not affiliated with Meta</string>
-    <string name="nm_about_trademark_detail">Muse is a trademark of Meta Platforms, Inc. nanoMuse is an independent free-software project.</string>
+    <string name="nm_about_trademark_detail">Muse is a trademark of Meta Platforms, Inc. Solina Agent is an independent free-software project.</string>
 
     <!-- Chat header -->
     <string name="nm_avatar_content_description">Your agent. Tap to change its name, icon or style.</string>
@@ -22,28 +22,28 @@
     <string name="nm_star_action">Star on GitHub</string>
     <string name="nm_star_later">Not now</string>
     <string name="nm_star_done">I already starred</string>
-    <string name="nm_star_signed_in">Welcome. nanoMuse is free, open source and non-profit: a personal agent for anyone who runs it. If that is worth something to you, a star on GitHub is how the next person finds it.</string>
+    <string name="nm_star_signed_in">Welcome. Solina Agent is free, open source and non-profit: a personal agent for anyone who runs it. If that is worth something to you, a star on GitHub is how the next person finds it.</string>
     <plurals name="nm_star_tasks">
-        <item quantity="one">One task done. If nanoMuse helped, a star on GitHub tells the people building it that it did.</item>
-        <item quantity="other">%1$d tasks done. If nanoMuse is useful, a star on GitHub helps the next person find it.</item>
+        <item quantity="one">One task done. If Solina Agent helped, a star on GitHub tells the people building it that it did.</item>
+        <item quantity="other">%1$d tasks done. If Solina Agent is useful, a star on GitHub helps the next person find it.</item>
     </plurals>
-    <string name="nm_star_days_used_week">A week with nanoMuse. If it has earned a place in your day, a star on GitHub helps the next person find it.</string>
-    <string name="nm_star_days_used_month">A month with nanoMuse. If it has become part of your routine, a star on GitHub tells others it is worth a try.</string>
+    <string name="nm_star_days_used_week">A week with Solina Agent. If it has earned a place in your day, a star on GitHub helps the next person find it.</string>
+    <string name="nm_star_days_used_month">A month with Solina Agent. If it has become part of your routine, a star on GitHub tells others it is worth a try.</string>
     <plurals name="nm_star_days_used">
-        <item quantity="one">A day with nanoMuse. If it helped, a star on GitHub helps the next person find it.</item>
-        <item quantity="other">%1$d days with nanoMuse. If it has earned a place in your day, a star on GitHub helps the next person find it.</item>
+        <item quantity="one">A day with Solina Agent. If it helped, a star on GitHub helps the next person find it.</item>
+        <item quantity="other">%1$d days with Solina Agent. If it has earned a place in your day, a star on GitHub helps the next person find it.</item>
     </plurals>
-    <string name="nm_star_goal_done">Goal reached. If nanoMuse helped you get there, a star on GitHub tells the people building it.</string>
-    <string name="nm_star_new_look">A new face, drawn for you. If you like where nanoMuse is going, a star on GitHub helps more people find it.</string>
-    <string name="nm_star_exhausted">The free allowance is used up. Thank you for coming this far. If nanoMuse has earned it, a star on GitHub keeps the project in view for the next person.</string>
+    <string name="nm_star_goal_done">Goal reached. If Solina Agent helped you get there, a star on GitHub tells the people building it.</string>
+    <string name="nm_star_new_look">A new face, drawn for you. If you like where Solina Agent is going, a star on GitHub helps more people find it.</string>
+    <string name="nm_star_exhausted">The free allowance is used up. Thank you for coming this far. If Solina Agent has earned it, a star on GitHub keeps the project in view for the next person.</string>
     <string name="nm_chat_menu_rename">Rename chat</string>
 
     <!-- Foreground-service notification title while no tool is running -->
     <string name="nm_notif_working">%1$s is working</string>
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
-    <string name="nm_intro_hello">Hi, I\'m nanoMuse, the assistant that lives on your phone. Let me take a few things off your plate.</string>
-    <string name="nm_intro_how_i_work">A bit about how I work:\n\n- I have my own computer (a Linux sandbox and a browser), so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you mount for me, and take care of reminders and scheduled tasks.\n- Before any step that matters, I ask you first.\n- Everything runs on this phone. Your messages go to the model you configured; signed in to nanoMuse Cloud, this conversation also follows you to your other devices; Data controls switches that off.</string>
+    <string name="nm_intro_hello">Hi, I\'m Solina Agent, the assistant that lives on your phone. Let me take a few things off your plate.</string>
+    <string name="nm_intro_how_i_work">A bit about how I work:\n\n- I have my own computer (a Linux sandbox and a browser), so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you mount for me, and take care of reminders and scheduled tasks.\n- Before any step that matters, I ask you first.\n- Everything runs on this phone. Your messages go to the model you configured; signed in to Solina Agent Cloud, this conversation also follows you to your other devices; Data controls switches that off.</string>
     <string name="nm_intro_ask_name">Before we start, what should I call you?</string>
 
     <!-- First conversation: the name chooser -->
@@ -199,7 +199,7 @@
     <string name="nm_risk_class_outbound">Send</string>
     <string name="nm_risk_class_money">Pay</string>
     <string name="nm_risk_class_install">Install</string>
-    <string name="nm_grants_header">nanoMuse remembered approvals</string>
+    <string name="nm_grants_header">Solina Agent remembered approvals</string>
     <string name="nm_grants_empty">Nothing remembered yet</string>
     <string name="nm_grants_revoke">Revoke</string>
     <string name="nm_grants_revoke_confirm">Revoke this approval? The next time it comes up, you will be asked again.</string>
@@ -207,7 +207,7 @@
     <string name="nm_risk_remember_money_note">Confirmed with your screen lock. Payments in this one app or site will then run without a card; listed first under Settings → Permissions, where you can revoke it any time.</string>
     <string name="nm_risk_remember_money_needs_lock">To remember payments, set a screen lock first (Settings → Security): remembering one is confirmed with it.</string>
     <string name="nm_risk_lock_title">Confirm it is you</string>
-    <string name="nm_risk_lock_subtitle">nanoMuse will remember payment approvals for %1$s and run them without asking.</string>
+    <string name="nm_risk_lock_subtitle">Solina Agent will remember payment approvals for %1$s and run them without asking.</string>
     <string name="nm_risk_remembered_toast">Remembered · see Settings → Permissions to revoke</string>
     <string name="nm_risk_tier_highest">Runs without asking · payments</string>
     <string name="nm_risk_tier_confirm">Remembered from the card · delete and send</string>
@@ -273,7 +273,7 @@
     <string name="nm_sysfiles_open_memory">Open memory</string>
     <string name="nm_sysfiles_footer">These files are the agent\'s: who it is, what it knows about you, what it remembers, what it writes for you and when it wakes up. They live in your phone\'s storage; the agent reads and edits them from its shell under /var/minis/memory, and you can edit anything here.</string>
     <string name="nm_sysfile_about_lead">About this file.</string>
-    <string name="nm_sysfile_about_soul">This is the agent\'s persona: the values and habits it tries to hold to in every conversation, its name, and the style it answers in. It starts from a template that ships with nanoMuse; the agent may refine it over time and tells you when it does. You can edit it at any time. This note is not part of the file.</string>
+    <string name="nm_sysfile_about_soul">This is the agent\'s persona: the values and habits it tries to hold to in every conversation, its name, and the style it answers in. It starts from a template that ships with Solina Agent; the agent may refine it over time and tells you when it does. You can edit it at any time. This note is not part of the file.</string>
     <string name="nm_sysfile_about_user">The agent keeps this file as its working notes about you: your name, how you like to be addressed, your timezone, and the context it needs to be useful, such as what you are working on. It fills it in over time from your conversations and reads it at the start of each one. It reflects the agent\'s current understanding, so it can be incomplete or out of date. You can edit anything here, and the agent will follow what you write. This note is not part of the file.</string>
     <string name="nm_sysfile_about_memory">Durable notes the agent keeps across conversations: the things worth remembering, in its own words, plus anything you imported from another assistant. The day-by-day diary lives beside it in the memory folder. Read at the start of every conversation when memory is on. This note is not part of the file.</string>
     <string name="nm_sysfile_about_feed">One paragraph that steers the feed: what you want more of, what to skip, how long posts should be. The daily feed routine reads it before writing. This note is not part of the file.</string>
@@ -322,7 +322,7 @@
     <string name="nm_avatar_menu_regenerate_moods">Redraw the moods</string>
     <string name="nm_avatar_menu_reset">Back to the built-in face</string>
     <string name="nm_avatar_menu_export">Save to gallery</string>
-    <string name="nm_avatar_export_done">Saved to the gallery under nanoMuse/avatar: pictures %1$d, clips %2$d</string>
+    <string name="nm_avatar_export_done">Saved to the gallery under Solina Agent/avatar: pictures %1$d, clips %2$d</string>
     <string name="nm_avatar_export_failed">Nothing could be saved to the gallery</string>
     <string name="nm_avatar_mood_idle">At rest</string>
     <string name="nm_avatar_mood_working">Working</string>
@@ -363,11 +363,11 @@
     <string name="nm_avatar_pick_body">You can draw four more any time; the old ones are kept until you do.</string>
     <string name="nm_avatar_use_this">Use this one</string>
     <string name="nm_avatar_use_this_hint">The moods (working, waiting, done, oops) are drawn from it next, in the background.</string>
-    <string name="nm_avatar_footer">Pictures live in the app\'s own storage on this phone, where no file manager can see them. Save to gallery in the menu copies the face, its moods and its clips to Pictures and Movies under nanoMuse/avatar. Each face costs five images from your provider: one you chose plus four moods.</string>
+    <string name="nm_avatar_footer">Pictures live in the app\'s own storage on this phone, where no file manager can see them. Save to gallery in the menu copies the face, its moods and its clips to Pictures and Movies under Solina Agent/avatar. Each face costs five images from your provider: one you chose plus four moods.</string>
     <string name="nm_own_clip_title">Your own clip</string>
     <string name="nm_own_clip_body">A short video of yours plays as the face at rest, and the other moods fall back to it. MP4 or MOV with H.264 video, up to 15 seconds and 30 MB; it plays muted in a loop.</string>
     <string name="nm_own_clip_on">Your clip is on and plays for every mood; the drawn stills still show where a still is used. Default face removes it.</string>
-    <string name="nm_own_clip_local">The clip stays on this phone. It is not uploaded to nanoMuse Cloud or synced to your other devices.</string>
+    <string name="nm_own_clip_local">The clip stays on this phone. It is not uploaded to Solina Agent Cloud or synced to your other devices.</string>
     <string name="nm_own_clip_choose">Choose a clip</string>
     <string name="nm_own_clip_replace">Replace the clip</string>
     <string name="nm_own_clip_default">Default face</string>
@@ -385,7 +385,7 @@
     <string name="nm_a11y_own_clip_preview">Preview of your clip</string>
 
     <!-- First run (Muse-style welcome; the steps are OpenMinis' provider and model screens) -->
-    <string name="nm_setup_title">Welcome to nanoMuse</string>
+    <string name="nm_setup_title">Welcome to Solina Agent</string>
     <string name="nm_setup_step_models">Choose models</string>
     <string name="nm_setup_step_models_sub">The models your provider serves are listed for you; pick up to three</string>
     <string name="nm_setup_step_start">Meet %1$s</string>
@@ -401,7 +401,7 @@
     <string name="nm_settings_no_model">No model yet</string>
     <string name="nm_settings_no_model_sub">Add a provider and pick its models</string>
     <string name="nm_settings_change_model">Change</string>
-    <string name="nm_settings_version">nanoMuse %1$s (%2$d)</string>
+    <string name="nm_settings_version">Solina Agent %1$s (%2$d)</string>
     <string name="nm_version_title">Version</string>
     <string name="nm_version_checking">Checking for the latest release…</string>
     <string name="nm_version_have">Latest %1$s, you have it</string>
@@ -479,8 +479,8 @@
     <string name="nm_avatar_share_title">Share my avatar</string>
     <string name="nm_avatar_share_subtitle">Pick a card. It goes out through the system share sheet.</string>
     <string name="nm_avatar_share_system">Share</string>
-    <string name="nm_avatar_share_bubble">Hi, I\'m %1$s, a personal AI agent. Meet nanoMuse: open source, runs on your phone.</string>
-    <string name="nm_avatar_share_tagline">Your personal AI agent, open source · github.com/nano-muse/nanoMuse</string>
+    <string name="nm_avatar_share_bubble">Hi, I\'m %1$s, a personal AI agent. Meet Solina Agent: open source, runs on your phone.</string>
+    <string name="nm_avatar_share_tagline">Your personal AI agent, open source · github.com/nano-muse/Solina Agent</string>
     <!-- 0.1.10 · Motion -->
     <string name="nm_media_title">Image &amp; video models</string>
     <string name="nm_media_intro">Three models, each chosen on its own: the chat model you talk to, an image model for the avatar and pictures, a video model that makes the avatar move. One Alibaba Cloud Model Studio key covers all three.</string>
@@ -547,7 +547,7 @@
     <string name="nm_hands_wireless_notification_disabled">Notifications are unavailable. Allow them in Settings or enter the code here in split screen.</string>
     <string name="nm_hands_wireless_notification_again">No valid code was received. Start another notification or enter the code here.</string>
     <string name="nm_hands_wireless_forget">Forget this pairing</string>
-    <string name="nm_hands_wireless_forget_hint">This removes the saved key from nanoMuse. You can also remove nanoMuse from Paired devices in Wireless debugging.</string>
+    <string name="nm_hands_wireless_forget_hint">This removes the saved key from Solina Agent. You can also remove Solina Agent from Paired devices in Wireless debugging.</string>
     <string name="nm_hands_wireless_forget_error">Could not remove the pairing. Try again.</string>
     <string name="nm_hands_background_screen">Background screen</string>
     <string name="nm_hands_background_detail">Use one compatible app on a separate screen while you use your phone. The task stops if you need to take over.</string>
@@ -563,7 +563,7 @@
     <string name="nm_hands_section_needs">What it needs</string>
     <string name="nm_hands_needs_footer">The accessibility service takes the screenshot and performs the gestures; it does not read the screen\'s contents. Drawing over other apps is for the capsule.</string>
     <string name="nm_hands_need_a11y">Accessibility service</string>
-    <string name="nm_hands_need_a11y_fix">Turn on nanoMuse under Installed apps in the accessibility settings</string>
+    <string name="nm_hands_need_a11y_fix">Turn on Solina Agent under Installed apps in the accessibility settings</string>
     <string name="nm_hands_need_overlay">Display over other apps</string>
     <string name="nm_hands_need_overlay_fix">Allow it, so the capsule with Stop can be shown</string>
     <string name="nm_hands_need_model">A model that sees pictures</string>
@@ -580,7 +580,7 @@
     <string name="nm_hands_why_default">the hands\' default under your own key</string>
     <string name="nm_hands_why_chat">the chat model you picked</string>
     <string name="nm_hands_why_group">first in your default group that can see</string>
-    <string name="nm_hands_why_menu">nanoMuse Cloud\'s screen model</string>
+    <string name="nm_hands_why_menu">Solina Agent Cloud\'s screen model</string>
     <string name="nm_hands_why_vision_group">your Vision Group</string>
     <string name="nm_hands_why_any">the only enabled model that can see</string>
     <string name="nm_hands_section_rules">How it behaves</string>
@@ -600,7 +600,7 @@
     <string name="nm_hands_protected_screen">This screen is protected and cannot be read. Finish this part yourself, then tap Continue.</string>
     <string name="nm_hands_secret_field">A password or code field: please fill it in yourself, then tap Continue.</string>
     <string name="nm_hands_approval_title">Waiting for your approval</string>
-    <string name="nm_hands_approval_detail">Tap “%1$s”: confirm in nanoMuse (it asks for your screen lock).</string>
+    <string name="nm_hands_approval_detail">Tap “%1$s”: confirm in Solina Agent (it asks for your screen lock).</string>
     <string name="nm_hands_approval_here">Tap “%1$s”?</string>
     <string name="nm_hands_allow_once">Allow</string>
     <string name="nm_hands_deny">Deny</string>
@@ -629,10 +629,10 @@
     <!-- Reach (0.1.13): the phone drives your computer -->
     <string name="nm_pc_title">Computers</string>
     <string name="nm_pc_none_short">None</string>
-    <string name="nm_pc_intro">Say it here, done on your computer: a command, a file, a page in its browser, a look at its screen, or a whole task for the nanoMuse there. The phone drives the computer, never the other way round; every approval is decided here first.</string>
-    <string name="nm_pc_hub_title">The easy way: nanoMuse Desktop, same account</string>
-    <string name="nm_pc_hub_body">Install nanoMuse Desktop on the computer and sign in with this phone\'s account; it appears under Account → Devices within seconds.</string>
-    <string name="nm_pc_hub_download">Get nanoMuse Desktop</string>
+    <string name="nm_pc_intro">Say it here, done on your computer: a command, a file, a page in its browser, a look at its screen, or a whole task for the Solina Agent there. The phone drives the computer, never the other way round; every approval is decided here first.</string>
+    <string name="nm_pc_hub_title">The easy way: Solina Agent Desktop, same account</string>
+    <string name="nm_pc_hub_body">Install Solina Agent Desktop on the computer and sign in with this phone\'s account; it appears under Account → Devices within seconds.</string>
+    <string name="nm_pc_hub_download">Get Solina Agent Desktop</string>
     <string name="nm_pc_hub_account">Account and devices</string>
     <string name="nm_pc_section_paired">Computers on this account</string>
     <string name="nm_pc_none">No computer yet</string>
@@ -641,11 +641,11 @@
     <string name="nm_pc_last_seen">seen %1$s</string>
     <string name="nm_pc_offline">offline</string>
     <string name="nm_pc_online">online</string>
-    <string name="nm_pc_account_none">This phone is not signed in to nanoMuse Cloud yet; sign in first, then the computer with the same account.</string>
+    <string name="nm_pc_account_none">This phone is not signed in to Solina Agent Cloud yet; sign in first, then the computer with the same account.</string>
     <string name="nm_pc_account_hint">This phone is signed in as %1$s; the computer must sign in with the same account.</string>
     <string name="nm_pc_checking">Checking…</string>
     <string name="nm_pc_answering">%1$s answers</string>
-    <string name="nm_pc_not_answering">%1$s does not answer. Is nanoMuse Desktop still running there?</string>
+    <string name="nm_pc_not_answering">%1$s does not answer. Is Solina Agent Desktop still running there?</string>
     <!-- the approval card -->
     <string name="nm_risk_desc_on_computer">On the computer “%1$s”, not on this phone.</string>
     <string name="nm_risk_preview_computer">Command on the computer</string>
@@ -671,7 +671,7 @@
     <string name="nm_welcome_fine_print">One account keeps your devices together and carries the free model use; nothing is charged. Your own API key can be added right after.</string>
     <string name="nm_setup_source_title">Which model answers?</string>
     <string name="nm_setup_source_sub">Your account already brings one. You can add your own API key as well and switch at any time.</string>
-    <string name="nm_setup_source_cloud">Use the nanoMuse Cloud model</string>
+    <string name="nm_setup_source_cloud">Use the Solina Agent Cloud model</string>
     <string name="nm_setup_source_cloud_sub">DeepSeek for chat and Qwen for the hands, with a free allowance per account paid by the developer. Nothing to configure.</string>
     <string name="nm_setup_source_own_sub">OpenAI, Anthropic, DeepSeek, Bailian and other OpenAI-compatible endpoints. The key stays on this phone.</string>
     <string name="nm_setup_source_fine_print">The two do not compete: the Cloud model stays available, and each model group picks its own.</string>
@@ -684,16 +684,16 @@
     <string name="nm_welcome_feat_hands">Hands: it uses your phone</string>
     <string name="nm_welcome_feat_hands_sub">Books the train, orders the meal, looks something up in an app; you watch, and can stop it any time</string>
     <string name="nm_welcome_feat_reach">Reach: your computers, from here</string>
-    <string name="nm_welcome_feat_reach_sub">Install nanoMuse Desktop on a Mac, Windows or Linux machine, sign in with the same account, and give it work from the phone</string>
-    <string name="nm_welcome_notice">nanoMuse is a non-profit open-source community project: free, forever. The model comes with a free allowance paid by the developer; after that, your own key. Nothing is sold; what the relay keeps is in the privacy policy, and Settings → Data controls is yours.</string>
+    <string name="nm_welcome_feat_reach_sub">Install Solina Agent Desktop on a Mac, Windows or Linux machine, sign in with the same account, and give it work from the phone</string>
+    <string name="nm_welcome_notice">Solina Agent is a non-profit open-source community project: free, forever. The model comes with a free allowance paid by the developer; after that, your own key. Nothing is sold; what the relay keeps is in the privacy policy, and Settings → Data controls is yours.</string>
     <string name="nm_welcome_hands_title">Let it use your phone</string>
     <string name="nm_welcome_hands_sub">With two permissions it can open apps, tap and type for you. A capsule with each step and a Stop button stays on screen; logins, passwords and codes are always yours.</string>
     <string name="nm_welcome_hands_turn_on">Turn on</string>
     <string name="nm_welcome_skip">Skip for now</string>
     <string name="nm_welcome_hands_fine_print">Everything else works without these. They live under Settings → Hands whenever you want them.</string>
     <string name="nm_welcome_meet_fine_print">Before anything it cannot take back (deleting, sending, paying) it stops and asks you first.</string>
-    <string name="nm_cloud_title" translatable="false">nanoMuse Cloud</string>
-    <string name="nm_cloud_signin_title">Start with nanoMuse Cloud</string>
+    <string name="nm_cloud_title" translatable="false">Solina Agent Cloud</string>
+    <string name="nm_cloud_signin_title">Start with Solina Agent Cloud</string>
     <string name="nm_cloud_signin_subtitle">A code to your phone or inbox, or your password, once you have set one.</string>
     <string name="nm_cloud_mode_code">With a code</string>
     <string name="nm_cloud_mode_password">With a password</string>
@@ -718,7 +718,7 @@
     <string name="nm_cloud_server_https">Use https for a server outside your own network. http is fine for a private address (10.x, 192.168.x, 172.16-31.x, localhost, a .local or .ts.net name).</string>
     <string name="nm_lan_only_https">Plain http:// only works for addresses on your own network (10.x, 172.16-31.x, 192.168.x, .local names); use https:// for %1$s.</string>
     <string name="nm_cloud_server_unreachable">No relay answered at %1$s. Check the address and that the relay is running.</string>
-    <string name="nm_cloud_server_default">Back to nanoMuse Cloud</string>
+    <string name="nm_cloud_server_default">Back to Solina Agent Cloud</string>
     <string name="nm_cloud_server_row">Server</string>
     <string name="nm_cloud_server_change">Change</string>
     <string name="nm_cloud_server_change_confirm">This phone\'s key belongs to the current server. Sign out here first, then sign in to the other server from the sign-in screen.</string>
@@ -738,11 +738,11 @@
     <string name="nm_cloud_used_today_open">Today %1$s</string>
     <string name="nm_cloud_refresh">Refresh balance</string>
     <string name="nm_cloud_refreshing">Refreshing…</string>
-    <string name="nm_cloud_how_it_works">nanoMuse Cloud is an ordinary provider in this app: its models are listed under Providers and can be mixed with your own in a model group.</string>
+    <string name="nm_cloud_how_it_works">Solina Agent Cloud is an ordinary provider in this app: its models are listed under Providers and can be mixed with your own in a model group.</string>
     <string name="nm_cloud_open_provider">Provider settings</string>
     <string name="nm_cloud_sign_out">Sign out</string>
     <string name="nm_cloud_sign_out_sub">This phone\'s key is revoked and the Cloud provider removed; the allowance stays with your account.</string>
-    <string name="nm_cloud_sign_out_confirm">The nanoMuse Cloud provider and its models will be removed from this phone.</string>
+    <string name="nm_cloud_sign_out_confirm">The Solina Agent Cloud provider and its models will be removed from this phone.</string>
     <string name="nm_cloud_row_remaining">%1$s left</string>
     <string name="nm_cloud_row_sign_in">Sign in</string>
     <string name="nm_cloud_err_bad_identifier">That doesn\'t look like an e-mail address.</string>
@@ -760,7 +760,7 @@
     <string name="nm_cloud_err_allowance_abroad">The free allowance is used up. Invite a friend (+¥%1$s for each of you) or add your own key under Settings → Providers; OpenRouter is the quick one: one account, one key, pay as you go.</string>
     <string name="nm_cloud_warn_line">The free allowance is nearly used up: ¥%1$s of ¥%2$s left. Invite a friend (+¥%3$s for each of you) or add your own key, both under Account.</string>
     <string name="nm_cloud_err_rate_limited">Too many requests at once. A moment, please.</string>
-    <string name="nm_cloud_err_unreachable">Could not reach nanoMuse Cloud. Check the connection.</string>
+    <string name="nm_cloud_err_unreachable">Could not reach Solina Agent Cloud. Check the connection.</string>
     <string name="nm_cloud_err_generic">Something went wrong.</string>
     <string name="nm_cloud_err_bad_credentials">Wrong e-mail or password.</string>
     <string name="nm_cloud_err_no_password">This account has no password yet. Sign in with a code, then set one under Account.</string>
@@ -776,10 +776,10 @@
     <string name="nm_cloud_err_content_rejected">The model provider\'s content check declined this request. Try different words, or start a new chat if it keeps happening: the words it objects to can be earlier in the conversation.</string>
     <string name="nm_cloud_err_provider_busy">The model provider is busy right now. Try again in a moment.</string>
     <string name="nm_cloud_err_provider_busy_wait">The model provider is busy right now. Try again in %1$s.</string>
-    <string name="nm_cloud_err_model_not_offered">nanoMuse Cloud no longer offers that model. Pick another under Settings → nanoMuse Cloud.</string>
-    <string name="nm_cloud_err_relay_down">nanoMuse Cloud did not answer. Try again in a moment.</string>
-    <string name="nm_cloud_err_allowance_paused">The free allowance is paused on this relay for now, not used up. Add a key of your own or sign in with a plan you already pay for, under Settings → nanoMuse Cloud. Your sign-in, your devices and what is left stay as they are.</string>
-    <string name="nm_cloud_err_service_paused">nanoMuse Cloud is paused by its operator for now; your sign-in and your data are kept. Try again later.</string>
+    <string name="nm_cloud_err_model_not_offered">Solina Agent Cloud no longer offers that model. Pick another under Settings → Solina Agent Cloud.</string>
+    <string name="nm_cloud_err_relay_down">Solina Agent Cloud did not answer. Try again in a moment.</string>
+    <string name="nm_cloud_err_allowance_paused">The free allowance is paused on this relay for now, not used up. Add a key of your own or sign in with a plan you already pay for, under Settings → Solina Agent Cloud. Your sign-in, your devices and what is left stay as they are.</string>
+    <string name="nm_cloud_err_service_paused">Solina Agent Cloud is paused by its operator for now; your sign-in and your data are kept. Try again later.</string>
     <string name="nm_cloud_err_sync_paused">Conversation sync is paused on this relay for now; what is stored is kept, and your devices keep working on their own.</string>
     <string name="nm_cloud_err_hub_paused">The device hub is paused on this relay for now; each device keeps working on its own.</string>
     <string name="nm_refusal_relay_says">The relay says: %1$s</string>
@@ -822,7 +822,7 @@
     <string name="nm_cloud_invite_share">Share the link</string>
     <string name="nm_cloud_invite_copy">Copy</string>
     <string name="nm_cloud_invite_copied">Copied</string>
-    <string name="nm_cloud_invite_share_text">Try nanoMuse with me: a fully open-source personal agent, free to use. Sign up with my code %1$s: %2$s</string>
+    <string name="nm_cloud_invite_share_text">Try Solina Agent with me: a fully open-source personal agent, free to use. Sign up with my code %1$s: %2$s</string>
     <string name="nm_cloud_invite_count">%1$d friends joined</string>
     <string name="nm_cloud_invite_earned">¥%1$s added by invitations</string>
     <string name="nm_cloud_invite_have">Have an invite code?</string>
@@ -863,13 +863,13 @@
     <string name="nm_cloud_ev_contribute_deleted">Data controls: kept conversations deleted</string>
     <string name="nm_cloud_ev_contribute_default">Data controls: on for new accounts</string>
     <string name="nm_data_title">Data controls</string>
-    <string name="nm_data_improve">Help improve nanoMuse</string>
-    <string name="nm_data_why">When on, your activity may be used to help improve nanoMuse\'s product experience and service quality. You can turn this off or delete saved records at any time.</string>
-    <string name="nm_data_off_title">Turn off “Help improve nanoMuse”?</string>
+    <string name="nm_data_improve">Help improve Solina Agent</string>
+    <string name="nm_data_why">When on, your activity may be used to help improve Solina Agent\'s product experience and service quality. You can turn this off or delete saved records at any time.</string>
+    <string name="nm_data_off_title">Turn off “Help improve Solina Agent”?</string>
     <string name="nm_data_off_confirm">Turning this off switches your account from unlimited allowance to the standard limited free allowance. You can turn it back on at any time. Turn it off anyway?</string>
     <string name="nm_data_off_action">Turn off</string>
     <string name="nm_data_keep_on">Keep on</string>
-    <string name="nm_data_record_why">nanoMuse Cloud keeps every turn of your chats with its models in full as your account\'s record: what went to the model, what it answered, the tools and what they returned, the pictures as files. From the 1.0.7 app on, turns answered on your own key join it too. It is your data: only your devices and whoever runs the relay can read it.</string>
+    <string name="nm_data_record_why">Solina Agent Cloud keeps every turn of your chats with its models in full as your account\'s record: what went to the model, what it answered, the tools and what they returned, the pictures as files. From the 1.0.7 app on, turns answered on your own key join it too. It is your data: only your devices and whoever runs the relay can read it.</string>
     <string name="nm_data_record_held">The record holds %1$d turns of this account (%2$d run on your own keys), with %3$d pictures.</string>
     <string name="nm_data_record_empty">The record holds nothing of this account yet.</string>
     <string name="nm_data_record_keep_days">This relay keeps a turn for %1$d days.</string>
@@ -884,7 +884,7 @@
     <string name="nm_data_delete_confirm">Your saved records will be removed from the server. This cannot be undone.</string>
     <string name="nm_data_deleted">Deleted: %1$d turns of the record, %2$d files, %3$d training turns.</string>
     <string name="nm_data_deleted_simple">Saved records deleted.</string>
-    <string name="nm_data_sign_in">Sign in to nanoMuse Cloud to use it.</string>
+    <string name="nm_data_sign_in">Sign in to Solina Agent Cloud to use it.</string>
     <string name="nm_data_privacy">Privacy policy</string>
     <string name="nm_data_status_on">On</string>
     <string name="nm_data_status_off">Off</string>
@@ -931,7 +931,7 @@
     <!-- 0.1.20: the coding agents on the account's computers -->
     <string name="nm_coding_title">Coding agents</string>
     <string name="nm_coding_intro">Cursor, Codex and Claude Code on your computers: their sessions, their last reply, and a message to any of them, from here. Nothing of theirs is copied to the phone.</string>
-    <string name="nm_coding_no_computer">No computer with a coding agent is online. Run nanoMuse on the computer where Cursor, Codex or Claude Code is installed, signed in with this account.</string>
+    <string name="nm_coding_no_computer">No computer with a coding agent is online. Run Solina Agent on the computer where Cursor, Codex or Claude Code is installed, signed in with this account.</string>
     <string name="nm_coding_account_hint">This phone is signed in as %1$s; the computer must use the same account.</string>
     <string name="nm_coding_refresh">Refresh</string>
     <string name="nm_coding_all">All</string>
@@ -964,12 +964,12 @@
     <string name="nm_cloud_tokens_line">%1$s tokens in all · %2$s today</string>
     <string name="nm_cloud_notice_title">Free, open source, non-profit</string>
     <string name="nm_cloud_notice_closing">Found a bug, want a feature, have a patch? The GitHub repository is the place.</string>
-    <string name="nm_cloud_notice">nanoMuse is a non-profit open-source community project: free, forever. The model comes with a free allowance paid by the developer; after that, your own key. Nothing is sold; what the relay keeps is in the privacy policy, and Settings → Data controls is yours. Delete the account whenever you like.</string>
+    <string name="nm_cloud_notice">Solina Agent is a non-profit open-source community project: free, forever. The model comes with a free allowance paid by the developer; after that, your own key. Nothing is sold; what the relay keeps is in the privacy policy, and Settings → Data controls is yours. Delete the account whenever you like.</string>
     <!-- nanoMuse: devices on the hub -->
     <string name="nm_hub_channel">Messages from your devices</string>
     <string name="nm_hub_service_channel">Connected to your devices</string>
-    <string name="nm_hub_service_title">nanoMuse · reachable from your devices</string>
-    <string name="nm_hub_service_connecting">Connecting to nanoMuse Cloud…</string>
+    <string name="nm_hub_service_title">Solina Agent · reachable from your devices</string>
+    <string name="nm_hub_service_connecting">Connecting to Solina Agent Cloud…</string>
     <string name="nm_hub_service_alone">No other device is online right now</string>
     <plurals name="nm_hub_service_devices">
         <item quantity="one">%d device online</item>
@@ -991,7 +991,7 @@
     <string name="nm_devices_connected">Connected</string>
     <string name="nm_devices_connecting">Connecting…</string>
     <string name="nm_devices_off">Off</string>
-    <string name="nm_devices_none">No other device yet. On your computer, install nanoMuse Desktop and sign in with the same account; it appears here within seconds.</string>
+    <string name="nm_devices_none">No other device yet. On your computer, install Solina Agent Desktop and sign in with the same account; it appears here within seconds.</string>
     <string name="nm_devices_online">online</string>
     <string name="nm_devices_offline">offline</string>
     <string name="nm_devices_web">Web console</string>
@@ -1009,7 +1009,7 @@
     <string name="nm_hub_err_not_controllable">That device cannot be asked to do things.</string>
     <string name="nm_hub_err_unknown_agent">That coding agent is not on the computer.</string>
     <string name="nm_hub_err_no_session">That session is not on the computer any more.</string>
-    <string name="nm_hub_err_unknown_action">The computer runs an older nanoMuse that does not know this action.</string>
+    <string name="nm_hub_err_unknown_action">The computer runs an older Solina Agent that does not know this action.</string>
     <string name="nm_hub_err_bad_key">Signed out on the relay; sign in again.</string>
     <string name="nm_hub_err_generic">The computer could not do it.</string>
     <string name="nm_devices_refused">Refused by the relay; sign in again</string>
@@ -1027,7 +1027,7 @@
     <string name="nm_connectors_sign_in">Sign in</string>
     <string name="nm_connectors_disconnect">Disconnect</string>
     <string name="nm_connectors_docs">The vendor\'s page about this server</string>
-    <string name="nm_connectors_how_oauth">Signs in with your %1$s account in the browser; nanoMuse registers itself with the service, so there is nothing to type. The token stays on this phone.</string>
+    <string name="nm_connectors_how_oauth">Signs in with your %1$s account in the browser; Solina Agent registers itself with the service, so there is nothing to type. The token stays on this phone.</string>
     <string name="nm_connectors_how_key">Needs a key from the service: %1$s. It is kept in the MCP entry on this phone only.</string>
     <string name="nm_connectors_how_none">Open to everyone; no sign-in needed.</string>
     <string name="nm_connectors_how_auto">Checks what the server needs first: nothing, a sign-in, or a key.</string>
@@ -1070,15 +1070,15 @@
 
     <!-- Conversation sync between the account's devices (contract C7) -->
     <string name="nm_sync_title">Sync conversations between my devices</string>
-    <string name="nm_sync_caption">Your chat history is synced through nanoMuse Cloud so every device shows the same conversations.</string>
+    <string name="nm_sync_caption">Your chat history is synced through Solina Agent Cloud so every device shows the same conversations.</string>
     <string name="nm_sync_media_title">Sync images and media</string>
     <string name="nm_sync_media_sub">On by default. Syncs photos, screenshots, and audio/video media in your chats across devices. Turn off to sync text and file names only.</string>
     <string name="nm_sync_sign_in">Sign in to sync</string>
     <string name="nm_sync_on_toast">On. This phone\'s conversations are being sent.</string>
     <string name="nm_sync_off_toast">Off. What was kept has been deleted.</string>
     <string name="nm_sync_delete">Delete synced conversations</string>
-    <string name="nm_sync_delete_sub">Removes the text of your conversations from nanoMuse Cloud. Each device keeps what it already has; sync stays on.</string>
-    <string name="nm_sync_delete_confirm">The conversations kept on nanoMuse Cloud are removed. The chats on your devices stay as they are.</string>
+    <string name="nm_sync_delete_sub">Removes the text of your conversations from Solina Agent Cloud. Each device keeps what it already has; sync stays on.</string>
+    <string name="nm_sync_delete_confirm">The conversations kept on Solina Agent Cloud are removed. The chats on your devices stay as they are.</string>
     <string name="nm_sync_deleted">Synced conversations deleted.</string>
     <string name="nm_sync_from">From %1$s</string>
     <string name="nm_sync_attachment_note">[Attachment %1$s, stays on the device it was made on]</string>
@@ -1092,7 +1092,7 @@
     <string name="nm_devices_ask_hint">Tap a device that is online to write to it from the chat: the message starts with @ and its name, and that device does the work.</string>
     <string name="nm_reach_the_provider">the provider</string>
     <string name="nm_reach_unreachable_title">%1$s cannot be reached from this network</string>
-    <string name="nm_reach_unreachable_body">Nothing answered at %1$s. This is the path from this phone to the provider; nanoMuse\'s own servers are not involved.</string>
+    <string name="nm_reach_unreachable_body">Nothing answered at %1$s. This is the path from this phone to the provider; Solina Agent\'s own servers are not involved.</string>
     <string name="nm_reach_region_title">OpenAI does not serve this region</string>
     <string name="nm_reach_region_body">The request reached OpenAI, which answered that it does not offer the service where this connection comes from.</string>
     <string name="nm_reach_signed_out_title">The ChatGPT sign-in is no longer valid</string>
@@ -1135,7 +1135,7 @@
     <string name="nm_network_test_fail">Could not reach %1$s through the proxy: %2$s</string>
     <string name="nm_network_test_status">HTTP %1$d</string>
     <string name="nm_network_invalid">Enter a host and a port between 1 and 65535.</string>
-    <string name="nm_network_proxy_caption">Only the requests to the providers you added with your own key, and to the ChatGPT plan, go through it. nanoMuse Cloud, your computers and the local network never do. Kept on this phone only.</string>
+    <string name="nm_network_proxy_caption">Only the requests to the providers you added with your own key, and to the ChatGPT plan, go through it. Solina Agent Cloud, your computers and the local network never do. Kept on this phone only.</string>
     <string name="nm_network_hosts_caption">Goes through the proxy: %1$s</string>
     <string name="nm_ways_title_day">Today\'s share of the free allowance is used up.</string>
     <string name="nm_ways_day_sub">It comes back with the new day; the ways below work now.</string>
@@ -1146,7 +1146,7 @@
     <string name="nm_ways_devices">Devices</string>
     <!-- 0.1.41 Choice: Settings → Models, the "Use it for" card, one turn on the Cloud -->
     <string name="nm_models_title">Models</string>
-    <string name="nm_models_intro">Which model does what. Each row opens a picker; nanoMuse Cloud and the providers you added appear there with the models that fit.</string>
+    <string name="nm_models_intro">Which model does what. Each row opens a picker; Solina Agent Cloud and the providers you added appear there with the models that fit.</string>
     <string name="nm_models_chat_title">Chat</string>
     <string name="nm_models_chat_sub">The model that talks with you.</string>
     <string name="nm_models_hands_title">Operating the screen</string>
@@ -1158,19 +1158,19 @@
     <string name="nm_models_chat_applies">Applies to the main chat and to new chats; a side chat keeps its model.</string>
     <string name="nm_models_media_more">More picture and clip options</string>
     <string name="nm_models_media_more_sub">Type a model name, see what stops without each model, or check again which video models a key can use.</string>
-    <string name="nm_models_cloud_switch">Use nanoMuse Cloud models</string>
-    <string name="nm_models_cloud_on_sub">nanoMuse Cloud is one of the sources for the rows below; what runs on it comes off your allowance.</string>
-    <string name="nm_models_cloud_off_sub">Off, nothing runs on nanoMuse Cloud unless you tap \"Use nanoMuse Cloud this time\". You stay signed in for sync and your devices.</string>
-    <string name="nm_models_cloud_off_refused">Add a provider of your own first; with nanoMuse Cloud off, nothing else could answer.</string>
+    <string name="nm_models_cloud_switch">Use Solina Agent Cloud models</string>
+    <string name="nm_models_cloud_on_sub">Solina Agent Cloud is one of the sources for the rows below; what runs on it comes off your allowance.</string>
+    <string name="nm_models_cloud_off_sub">Off, nothing runs on Solina Agent Cloud unless you tap \"Use Solina Agent Cloud this time\". You stay signed in for sync and your devices.</string>
+    <string name="nm_models_cloud_off_refused">Add a provider of your own first; with Solina Agent Cloud off, nothing else could answer.</string>
     <string name="nm_chat_no_model">No model can answer right now. Choose one under Settings › Models.</string>
-    <string name="nm_cloud_provider_no_delete">This provider is your nanoMuse Cloud account. Switch it off above to stop using its models; to sign out, open Settings › nanoMuse Cloud.</string>
+    <string name="nm_cloud_provider_no_delete">This provider is your Solina Agent Cloud account. Switch it off above to stop using its models; to sign out, open Settings › Solina Agent Cloud.</string>
     <string name="nm_welcome_own_key">Use your own API key instead</string>
     <string name="nm_useit_title">Use it for</string>
     <string name="nm_useit_body_signed_out">Pick what this key should handle.</string>
     <string name="nm_useit_use">Use it</string>
     <string name="nm_useit_not_now">Not now</string>
     <string name="nm_useit_footnote">You can change this any time under Settings › Models.</string>
-    <string name="nm_retry_on_cloud">Use nanoMuse Cloud this time</string>
+    <string name="nm_retry_on_cloud">Use Solina Agent Cloud this time</string>
     <string name="nm_hands_why_chat_provider">the hands\' default of your chat provider</string>
     <string name="nm_models_auto">Automatic</string>
     <string name="nm_models_auto_currently">Currently %1$s</string>
@@ -1262,7 +1262,7 @@
     <string name="nm_backup_resume">Resume backup</string>
     <string name="nm_backup_discard">Discard interrupted backup</string>
     <string name="nm_backup_resume_hint">An interrupted backup is waiting. Resume with the original options and enter the encryption password again if needed, or discard it to start over.</string>
-<string name="nm_access_locked">nanoMuse is locked</string>
+<string name="nm_access_locked">Solina Agent is locked</string>
 <string name="nm_access_hint">Confirm with the screen lock of this device.</string>
 <string name="nm_access_unlock">Unlock</string>
 <string name="nm_access_settings">App lock</string>
@@ -1296,7 +1296,7 @@
     <string name="nm_stream_interrupted">Connection ended before the response completed.</string>
     <string name="nm_access_settings_title">App and chat locks</string>
     <string name="nm_lock_app_after_background">Lock after leaving the app</string>
-    <string name="nm_lock_app_hint">Use your device’s screen lock to unlock nanoMuse.</string>
+    <string name="nm_lock_app_hint">Use your device’s screen lock to unlock Solina Agent.</string>
     <string name="nm_lock_chat_group">Protected conversations</string>
     <string name="nm_lock_chat_relock">Lock again</string>
     <string name="nm_lock_chat_hint">Choose “%1$s” in the chat menu. If you set a delay, it starts when you unlock that conversation.</string>
@@ -1348,9 +1348,9 @@
     <string name="nm_hands_replay_open">View screen replay</string>
     <string name="nm_sandbox_proot_missing">The PRoot executable is missing. Install the complete arm64 APK over this version.</string>
     <string name="nm_sandbox_proot_not_executable">Android cannot run the installed PRoot executable. Check that the APK matches this device.</string>
-    <string name="nm_hands_wireless_intro">Follow these steps to pair nanoMuse with this phone for background screen tasks, without installing Shizuku.</string>
+    <string name="nm_hands_wireless_intro">Follow these steps to pair Solina Agent with this phone for background screen tasks, without installing Shizuku.</string>
     <string name="nm_hands_wireless_success">Background screen is ready.</string>
-    <string name="nm_hands_wireless_success_note">After a phone restart, turn on Wireless debugging and nanoMuse will reconnect automatically.</string>
+    <string name="nm_hands_wireless_success_note">After a phone restart, turn on Wireless debugging and Solina Agent will reconnect automatically.</string>
     <string name="nm_hands_wireless_unavailable">Wireless background screen setup is unavailable on this device.</string>
     <string name="nm_hands_wireless_unavailable_reason">Developer options could not be opened and the Wireless debugging setting was not found on this system.</string>
     <string name="nm_hands_wireless_later">Set up later</string>
@@ -1372,7 +1372,7 @@
     <string name="nm_hands_wireless_step_usb_brief">Keeps the background screen running when Wi-Fi drops</string>
     <string name="nm_hands_wireless_step_usb_action">Open Developer options</string>
     <string name="nm_hands_wireless_step_a11y">Turn on accessibility service</string>
-    <string name="nm_hands_wireless_step_a11y_body">Turn on nanoMuse under Installed apps. When enabled, nanoMuse reads the 6-digit pairing code automatically so you do not need to type it.</string>
+    <string name="nm_hands_wireless_step_a11y_body">Turn on Solina Agent under Installed apps. When enabled, Solina Agent reads the 6-digit pairing code automatically so you do not need to type it.</string>
     <string name="nm_hands_wireless_step_a11y_brief">Reads the pairing code automatically and performs gestures</string>
     <string name="nm_hands_wireless_step_a11y_action">Open accessibility settings</string>
     <string name="nm_hands_wireless_a11y_skip">Skip and enter code in notification</string>
@@ -1386,15 +1386,15 @@
     <string name="nm_hands_wireless_step_pair_brief">One-time pairing using the 6-digit code</string>
     <string name="nm_hands_wireless_step_pair_action">Open Wireless debugging</string>
     <string name="nm_hands_wireless_step_connect">Connect automatically</string>
-    <string name="nm_hands_wireless_step_connect_body">After pairing, nanoMuse connects to this phone and starts the background screen helper automatically.</string>
+    <string name="nm_hands_wireless_step_connect_body">After pairing, Solina Agent connects to this phone and starts the background screen helper automatically.</string>
     <string name="nm_hands_wireless_step_connect_brief">Connects automatically after pairing</string>
-    <string name="nm_hands_wireless_auto_read">Wait a few seconds on the pairing code dialog. nanoMuse reads the code and pairs automatically without leaving that screen.</string>
+    <string name="nm_hands_wireless_auto_read">Wait a few seconds on the pairing code dialog. Solina Agent reads the code and pairs automatically without leaving that screen.</string>
     <string name="nm_hands_wireless_auto_read_fallback">If nothing happens after a few seconds, pull down the notification shade and reply to “%1$s”.</string>
     <string name="nm_hands_wireless_guide_1">Tap Pair device with pairing code</string>
     <string name="nm_hands_wireless_guide_2">Watch for the notification at the top of the screen</string>
     <string name="nm_hands_wireless_guide_3">Tap “%1$s” on the notification and enter the 6-digit code</string>
     <string name="nm_hands_wireless_port_found">Pairing dialog found. You can enter the code in the notification now.</string>
-    <string name="nm_hands_wireless_need_notif">Allow notifications so nanoMuse can prompt for the pairing code while you stay in Settings.</string>
+    <string name="nm_hands_wireless_need_notif">Allow notifications so Solina Agent can prompt for the pairing code while you stay in Settings.</string>
     <string name="nm_hands_wireless_allow_notif">Allow notifications</string>
     <string name="nm_hands_wireless_channel_off">The “%1$s” notification channel is off. Turn it on to receive the pairing prompt.</string>
     <string name="nm_hands_wireless_open_channel">Turn on “%1$s” notifications</string>
@@ -1446,8 +1446,8 @@
     <string name="nm_hands_wireless_notify_input">6-digit pairing code</string>
     <string name="nm_hands_wireless_notify_working">Pairing and connecting…</string>
     <string name="nm_hands_wireless_notify_done_title">Pairing succeeded</string>
-    <string name="nm_hands_wireless_notify_done_text">Background screen is ready. You can return to nanoMuse.</string>
-    <string name="nm_hands_wireless_notify_problem">Return to nanoMuse to see how to continue.</string>
+    <string name="nm_hands_wireless_notify_done_text">Background screen is ready. You can return to Solina Agent.</string>
+    <string name="nm_hands_wireless_notify_problem">Return to Solina Agent to see how to continue.</string>
     <string name="nm_hands_wireless_repair">Pair again</string>
     <string name="nm_hands_wireless_repair_sub">Run pairing again if Android cleared paired devices or authorization expired</string>
     <string name="nm_codex_catalogue_fallback">Could not refresh the Codex model list. Showing saved or built-in models.</string>
@@ -1500,16 +1500,16 @@
     <string name="nm_composer_send">Send</string>
     <string name="nm_composer_enqueue">Add to queue</string>
     <string name="nm_psync_title">Sync API providers between my devices</string>
-    <string name="nm_psync_caption">Your API provider endpoints, models and keys are encrypted at rest with AES-256-GCM on nanoMuse Cloud so every signed-in device shares them. Local loopback addresses and OAuth sign-ins stay on this device.</string>
+    <string name="nm_psync_caption">Your API provider endpoints, models and keys are encrypted at rest with AES-256-GCM on Solina Agent Cloud so every signed-in device shares them. Local loopback addresses and OAuth sign-ins stay on this device.</string>
     <string name="nm_psync_sign_in">Sign in to sync.</string>
     <string name="nm_psync_kept">%1$d synced so far.</string>
     <string name="nm_psync_on_toast">On. Your API providers are being synced.</string>
-    <string name="nm_psync_off_toast">Off. Synced API providers have been deleted from nanoMuse Cloud.</string>
-    <string name="nm_psync_off_confirm">Turning this off immediately deletes all synced API providers from nanoMuse Cloud. Providers configured on each device stay.</string>
+    <string name="nm_psync_off_toast">Off. Synced API providers have been deleted from Solina Agent Cloud.</string>
+    <string name="nm_psync_off_confirm">Turning this off immediately deletes all synced API providers from Solina Agent Cloud. Providers configured on each device stay.</string>
     <string name="nm_psync_turn_off">Turn off</string>
     <string name="nm_psync_delete">Delete synced API providers</string>
-    <string name="nm_psync_delete_sub">Removes encrypted API provider copies from nanoMuse Cloud. Each device keeps what it already has; sync stays on.</string>
-    <string name="nm_psync_delete_confirm">The synced API providers and encrypted keys are removed from nanoMuse Cloud. Providers configured on your devices stay as they are.</string>
+    <string name="nm_psync_delete_sub">Removes encrypted API provider copies from Solina Agent Cloud. Each device keeps what it already has; sync stays on.</string>
+    <string name="nm_psync_delete_confirm">The synced API providers and encrypted keys are removed from Solina Agent Cloud. Providers configured on your devices stay as they are.</string>
     <string name="nm_psync_deleted">Synced API providers deleted.</string>
     <string name="nm_version_downloading">Downloading update (%1$d%%)…</string>
     <string name="nm_version_verifying">Verifying package…</string>
