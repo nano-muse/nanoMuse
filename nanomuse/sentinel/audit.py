@@ -29,7 +29,7 @@ def channel_of(tool: str) -> str:
     servers and connectors, ``local`` for everything that stays in the workspace and memory.
     Recorded with every ``tool_call`` so the Activity view can show how much of the work needed
     the screen."""
-    if tool.startswith("phone_"):
+    if tool.startswith(("phone_", "computer_")):
         return "gui"
     if tool.startswith("browser"):
         return "browser"

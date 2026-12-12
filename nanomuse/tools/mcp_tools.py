@@ -197,8 +197,8 @@ class MCPManager:
                         self._scrub(reason),
                     )
                     continue
-                await self._stack.enter_async_context(stack)
                 if self._add_tools(cfg, session, listed):
+                    await self._stack.enter_async_context(stack)
                     if has_resources:
                         self.resource_readers[cfg.name] = MCPResourceReader(
                             resolved, session, self._scrub
@@ -206,6 +206,8 @@ class MCPManager:
                     logger.info(
                         "MCP server '{}' connected with {} tools", cfg.name, len(listed.tools)
                     )
+                else:
+                    await _close_quietly(stack)
                 break
         return self.tools
 

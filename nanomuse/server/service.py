@@ -57,7 +57,7 @@ from nanomuse.nudges import NudgesPolicy
 from nanomuse.phone import PhoneLink
 from nanomuse.private import keep_private
 from nanomuse.reminders import Reminder
-from nanomuse.schema import Attachment, Message, Role
+from nanomuse.schema import Attachment, Message
 from nanomuse.sentinel.grants import normalize_scope
 from nanomuse.server import firstrun, preparations
 from nanomuse.server.connections import Connections, check_base_url
@@ -1117,17 +1117,17 @@ class MuseService:
         return True
 
     def _settle_stopped(self, thread: Thread) -> None:
-        """After a cancelled run: the transcript must not end on a tool call the model never
-        saw answered, and the agent goes back to idle so the next message runs cleanly."""
+        """After a cancelled run: preserve already-completed tool results, rewrite any
+        synthetic cancellation placeholder to the clearer user-stop message, and fill
+        any remaining unanswered tool calls so the transcript and task ledger stay intact."""
         agent = thread.agent
-        msgs = agent.messages
-        while msgs and msgs[-1].role == Role.TOOL:
-            msgs.pop()
-        if msgs and msgs[-1].role == Role.ASSISTANT and msgs[-1].tool_calls:
-            for tc in msgs[-1].tool_calls:
-                msgs.append(
-                    Message.tool("Stopped by the user before this ran.", tc.id, tc.function.name)
-                )
+        stop_msg = "Stopped by the user before this ran."
+        for m in reversed(agent.messages):
+            if m.role.value != "tool":
+                break
+            if m.content == "Cancelled before this tool finished.":
+                m.content = stop_msg
+        agent._repair_dangling_tool_calls(reason=stop_msg)
         agent.state = agent.state.__class__.IDLE
         agent._save_session()
         thread.stopping = False
@@ -1575,6 +1575,8 @@ class MuseService:
                     was_user_stop = thread.stopping
                     thread.stopping = False
                     notice = failure_notice(exc, thread.id)
+                    if notice.get("detail"):
+                        notice["detail"] = self.app.vault.redact(str(notice["detail"]))
                     if incoming.model:
                         notice["model_used"] = incoming.model
                     self.ui.emit(notice)

@@ -588,11 +588,15 @@ class PlaywrightBackend(BrowserBackend):
     async def close(self) -> None:
         try:
             if self._context is not None:
-                await self._context.close()
+                try:
+                    await self._context.close()
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("browser context cleanup: {}", exc)
             if self._pw is not None:
-                await self._pw.stop()
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("browser cleanup: {}", exc)
+                try:
+                    await self._pw.stop()
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("playwright cleanup: {}", exc)
         finally:
             self._context = self._page = self._pw = None
             self._guard_installed = False

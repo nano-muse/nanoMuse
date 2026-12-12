@@ -32,7 +32,13 @@ from nanomuse.llm.base import (
 )
 from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.session import cache_key, client_headers, new_fallback, session_id
-from nanomuse.llm.vision import content_parts, has_images, model_takes_images, without_images
+from nanomuse.llm.vision import (
+    content_parts,
+    has_images,
+    model_takes_images,
+    says_no_images,
+    without_images,
+)
 from nanomuse.logger import logger
 from nanomuse.schema import Function, LLMResponse, Message, ToolCall, new_id
 
@@ -130,7 +136,7 @@ class OpenAIChatLLM(BaseLLM):
         except openai.BadRequestError as e:
             if tools and says_no_tools(str(e)):
                 raise ToolsUnsupported(str(e)) from e
-            if with_images and self.settings.vision == "auto":
+            if with_images and self.settings.vision == "auto" and says_no_images(str(e)):
                 # the endpoint refused the request with pictures in it: the same request
                 # with the text only, and no pictures for the rest of this run
                 logger.warning(
@@ -232,6 +238,7 @@ class OpenAIChatLLM(BaseLLM):
         model: str | None = None
 
         try:
+            next_unindexed = 0
             async for chunk in stream:
                 if chunk.usage:
                     usage = chunk.usage.model_dump(exclude_none=True)
@@ -256,7 +263,15 @@ class OpenAIChatLLM(BaseLLM):
                         if on_delta:
                             on_delta(visible)
                 for tc in delta.tool_calls or []:
-                    idx = tc.index if tc.index is not None else 0
+                    if tc.index is not None:
+                        idx = tc.index
+                    elif tc.id:
+                        idx = next_unindexed
+                        while idx in tool_acc:
+                            idx += 1
+                        next_unindexed = idx + 1
+                    else:
+                        idx = max(tool_acc) if tool_acc else 0
                     acc = tool_acc.setdefault(idx, {"id": None, "name": "", "arguments": ""})
                     if tc.id:
                         acc["id"] = tc.id
@@ -266,13 +281,23 @@ class OpenAIChatLLM(BaseLLM):
                         if tc.function.arguments:
                             acc["arguments"] += tc.function.arguments
         except Exception as exc:
-            # what the person already saw is not shown twice: text, or the thinking
-            # streamed live (the reasoning callback is set only while it is displayed)
-            if content_parts or (reasoning_parts and on_reasoning_delta is not None):
+            # what the person already saw is not shown twice: text or thinking streamed live
+            if (content_parts and on_delta is not None) or (
+                reasoning_parts and on_reasoning_delta is not None
+            ):
                 raise PartialStreamError(
                     "the model stream failed after visible text was shown; it was not retried"
                 ) from exc
             raise
+        finally:
+            closer = getattr(stream, "close", None) or getattr(stream, "aclose", None)
+            if callable(closer):
+                try:
+                    res = closer()
+                    if hasattr(res, "__await__"):
+                        await res
+                except Exception:  # noqa: BLE001
+                    pass
 
         tail = think.flush()
         if tail:

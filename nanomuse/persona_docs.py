@@ -16,7 +16,9 @@ rendering ``SOUL.md`` into the system prompt, and never silently drop a long
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -196,8 +198,13 @@ class PersonaDocStore:
             )
         self.root.mkdir(parents=True, exist_ok=True)
         if p.is_file() and existing.strip() and existing != next_text:
-            p.with_suffix(p.suffix + ".bak").write_text(existing, encoding="utf-8")
-        p.write_text(next_text, encoding="utf-8")
+            bak = p.with_suffix(p.suffix + ".bak")
+            bak_tmp = p.with_name(f".{bak.name}.{uuid.uuid4().hex[:8]}.tmp")
+            bak_tmp.write_text(existing, encoding="utf-8")
+            os.replace(bak_tmp, bak)
+        tmp = p.with_name(f".{p.name}.{uuid.uuid4().hex[:8]}.tmp")
+        tmp.write_text(next_text, encoding="utf-8")
+        os.replace(tmp, p)
         doc = self.get(key)
         if notify:
             for cb in list(self._listeners):

@@ -569,7 +569,7 @@ class MuseAgent:
         # A long turn pushes the request out of the message window; without it the model
         # forgets what it was asked and guesses, so it stays in view whatever the limits,
         # and so do the previous turn's.
-        present = {m.meta.get("request_id") for m in window}
+        present = {rid for m in window if (rid := m.meta.get("request_id")) is not None}
         window = [m for m in protected if m.meta.get("request_id") not in present] + window
         if tail:
             window.append(tail)
@@ -813,7 +813,10 @@ class MuseAgent:
                             else "normal"
                         )
                         stop = True
+                        break
                 if stop:
+                    # Keep tool_calls/tool-result parity if the model bundled another call after terminate.
+                    self._repair_dangling_tool_calls(reason="Skipped after terminate.")
                     break
                 if (
                     pictures
@@ -855,7 +858,12 @@ class MuseAgent:
             self._repair_dangling_tool_calls(reason="Cancelled before this tool finished.")
             self.state = AgentState.IDLE
             raise
-        except Exception:
+        except task_budget.BudgetExceeded:
+            raise
+        except Exception as exc:
+            self._repair_dangling_tool_calls(
+                reason=f"Tool failed unexpectedly: {type(exc).__name__}"
+            )
             self.state = AgentState.ERROR
             raise
         finally:

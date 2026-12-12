@@ -13,6 +13,7 @@ from the terminal edition's actions module (dropped in 0.1.39).
 from __future__ import annotations
 
 import base64
+import binascii
 import getpass
 import mimetypes
 import os
@@ -22,6 +23,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -195,15 +197,29 @@ def file_get(path: str) -> dict[str, Any]:
 
 def file_put(path: str, data: str, force: bool = False) -> dict[str, Any]:
     p = expand(path)
-    raw = base64.b64decode(data or "")
+    try:
+        raw = base64.b64decode(data or "", validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise ActionError("bad_data", f"invalid base64 payload: {exc}") from None
+    if len(raw) > FILE_LIMIT:
+        raise ActionError(
+            "too_large", f"{p.name} is {len(raw)} bytes; the limit over the hub is {FILE_LIMIT}"
+        )
     if p.is_dir():
         raise ActionError("is_dir", f"{p} is a folder")
     if p.exists() and not force:
         raise ActionError("exists", f"{p} already exists; force replaces it")
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".nanomuse-part")
-    tmp.write_bytes(raw)
-    os.replace(tmp, p)
+    tmp = p.with_name(f".{p.name}.{uuid.uuid4().hex[:8]}.nanomuse-part")
+    try:
+        tmp.write_bytes(raw)
+        os.replace(tmp, p)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return {"path": str(p), "bytes": len(raw)}
 
 

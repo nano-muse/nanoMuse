@@ -1005,9 +1005,15 @@ class HubService:
             # here): the call fails, it does not hand back an older reply as the answer
             await call.fail("cancelled", "the task was stopped before it answered")
             return
+        except HubError as exc:
+            await call.fail(exc.code, exc.message)
+            return
         finally:
             self.svc.bus.unsubscribe(queue)
             self._incoming.pop(call.id, None)
+            for aid, owner_id in list(self._relayed_approvals.items()):
+                if owner_id == call.id:
+                    self._relayed_approvals.pop(aid, None)
         await call.result(
             {
                 "text": final,
@@ -1055,7 +1061,14 @@ class HubService:
         stopped = False
         final = ""
         while True:
-            msg = await queue.get()
+            try:
+                msg = await asyncio.wait_for(queue.get(), timeout=2.0)
+            except TimeoutError:
+                if not self.svc.bus.subscribed(queue):
+                    raise HubError("failed", "event stream overflowed while relaying task") from None
+                if started and not thread.busy and thread.inbox.empty():
+                    break
+                continue
             kind = msg.get("kind")
             if kind in ("event", "update"):
                 # "event": a new card; "update": one that changed (a tool finishing, an
@@ -1063,12 +1076,11 @@ class HubService:
                 ev = msg.get("event") or {}
                 if ev.get("thread") != thread.id:
                     continue
-                if (
-                    isinstance(call, LiveTurn)
-                    and ev.get("type") == "notice"
-                    and ev.get("level") == "error"
-                ):
-                    raise HubError(str(ev.get("code") or "failed"), "The model turn failed")
+                if ev.get("type") == "notice" and ev.get("level") == "error":
+                    raise HubError(
+                        str(ev.get("code") or "failed"),
+                        str(ev.get("text") or "The model turn failed"),
+                    )
                 if ev.get("type") == "assistant" and ev.get("text") and not ev.get("quiet"):
                     final = str(ev["text"])
                 elif ev.get("type") == "notice" and ev.get("text") == STOPPED_NOTICE:
@@ -1183,6 +1195,8 @@ class HubService:
         return thread
 
     def run_remote(self, thread: Thread, text: str) -> None:
+        thread.busy = True
+        self.svc.bus.publish({"kind": "thread", "thread": thread.meta()})
         task = asyncio.create_task(self._run_remote(thread, text), name=f"remote-{thread.id}")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -1192,8 +1206,9 @@ class HubService:
         tid = thread.id
         device_id = thread.device or ""
         name = thread.device_name or device_id
-        thread.busy = True
-        self.svc.bus.publish({"kind": "thread", "thread": thread.meta()})
+        if not thread.busy:
+            thread.busy = True
+            self.svc.bus.publish({"kind": "thread", "thread": thread.meta()})
         ui.set_status("working", f"Asking {name}…", tid)
         tool_events: dict[str, str] = {}
 

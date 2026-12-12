@@ -586,6 +586,7 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
             allow_origins=settings.server.cors_origins,
             allow_methods=["*"],
             allow_headers=["*"],
+            expose_headers=["X-Nanomuse-Code"],
         )
 
     # ------------------------------------------------------------------ auth
@@ -713,7 +714,9 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         return {
             "thread": thread.meta(),
             "events": events,
-            "has_more": len(thread.timeline.events) > len(events),
+            "has_more": bool(events)
+            and bool(thread.timeline.events)
+            and events[0].get("id") != thread.timeline.events[0].get("id"),
         }
 
     @app.post("/api/threads/{thread_id}/send", dependencies=dep)
@@ -2175,7 +2178,6 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
             await ws.close(code=4401)
             return
         queue = svc.bus.subscribe()
-        await ws.send_json({"kind": "hello", "state": svc.state()})
         conn_id = f"ws-{uuid.uuid4().hex[:8]}"
         # one writer for this socket: the pump and the device requests share it
         lock = asyncio.Lock()
@@ -2189,19 +2191,26 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
                 msg = await queue.get()
                 await send(msg)
 
-        pump_task = asyncio.create_task(pump())
+        pump_task: asyncio.Task[None] | None = None
         try:
+            await send({"kind": "hello", "state": svc.state()})
+            pump_task = asyncio.create_task(pump())
             while True:
                 data = await ws.receive_json()
+                if not isinstance(data, dict):
+                    await send({"kind": "error", "error": "expected a JSON object"})
+                    continue
                 await _handle_ws_message(svc, ws, data, conn_id=conn_id, send=send)
         except WebSocketDisconnect:
             pass
         except Exception as exc:  # noqa: BLE001
             logger.debug("websocket closed: {}", exc)
         finally:
-            pump_task.cancel()
             svc.bus.unsubscribe(queue)
             svc.phone.detach(conn_id)
+            if pump_task is not None:
+                pump_task.cancel()
+                await asyncio.gather(pump_task, return_exceptions=True)
 
     # ------------------------------------------------------------------ static SPA
     if STATIC_DIR.is_dir():

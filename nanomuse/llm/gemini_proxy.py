@@ -90,7 +90,7 @@ def create_proxy_app(
 
     def _check(request: Request) -> None:
         got = request.headers.get("authorization", "")
-        if got != f"Bearer {bearer}":
+        if not secrets.compare_digest(got.encode(), f"Bearer {bearer}".encode()):
             raise HTTPException(status_code=401, detail="invalid loopback token")
 
     @app.get("/v1/models")

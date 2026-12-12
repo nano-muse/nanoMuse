@@ -30,7 +30,7 @@ from nanomuse.hub import actions
 from nanomuse.hub.client import TASK_CALL_TIMEOUT_S, HubError
 from nanomuse.schema import RiskLevel, ToolResult
 from nanomuse.tools.base import BaseTool, CallAssessment, int_arg
-from nanomuse.tools.shell import _DANGEROUS, programs_of
+from nanomuse.tools.shell import _DANGEROUS, _spliced, programs_of
 from nanomuse.ui import ApprovalRequest
 
 if TYPE_CHECKING:
@@ -140,7 +140,8 @@ class DeviceShell(_DeviceTool):
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         command = str(args.get("command") or "")
-        warnings = [label for pattern, label in _DANGEROUS if pattern.search(command)]
+        spliced = _spliced(command)
+        warnings = [label for pattern, label in _DANGEROUS if pattern.search(spliced)]
         return CallAssessment(
             risk=RiskLevel.SENSITIVE,
             egress=True,
@@ -243,10 +244,15 @@ class DeviceGet(_DeviceTool):
     async def _run(self, device: str = "", path: str = "", **_: Any) -> ToolResult:
         d = self._device(device)
         r = await self._call(d, "file.get", {"path": path}, timeout=300)
-        name = re.sub(r"[/\\]", "_", str(r.get("name") or Path(path).name or "file"))
-        folder = self.workspace / "from-devices" / _slug(str(d["name"]))
+        raw_name = Path(str(r.get("name") or Path(path).name or "file")).name
+        name = re.sub(r"[/\\]", "_", raw_name).strip()
+        if not name or name in (".", ".."):
+            name = "file"
+        folder = (self.workspace / "from-devices" / _slug(str(d["name"]))).resolve()
         folder.mkdir(parents=True, exist_ok=True)
-        dest = folder / name
+        dest = (folder / name).resolve()
+        if not dest.is_relative_to(folder):
+            dest = folder / "file"
         i = 1
         while dest.exists():
             dest = folder / f"{Path(name).stem}-{i}{Path(name).suffix}"
@@ -256,7 +262,7 @@ class DeviceGet(_DeviceTool):
         except (ValueError, OSError) as exc:
             return ToolResult.fail(f"could not save {name}: {exc}")
         mime = str(r.get("mime") or "")
-        rel = dest.relative_to(self.workspace).as_posix()
+        rel = dest.relative_to(self.workspace.resolve()).as_posix()
         return ToolResult(
             output=_json({"device": d["name"], "saved_to": rel, "bytes": r.get("bytes")}),
             images=[str(dest)] if mime.startswith("image/") else None,

@@ -29,9 +29,20 @@ from nanomuse.llm.gemini_oauth import (
     TokenStore,
     http_client,
 )
-from nanomuse.llm.openai_chat import PartialStreamError
+from nanomuse.llm.openai_chat import EmptyCompletion, PartialStreamError
 from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
+from nanomuse.llm.vision import image_data_url, without_images
 from nanomuse.schema import Function, LLMResponse, Message, Role, ToolCall, new_id
+
+
+def _append_user_parts(contents: list[dict[str, Any]], parts: list[dict[str, Any]]) -> None:
+    """Append user-role parts, coalescing consecutive user turns as Gemini requires."""
+    if not parts:
+        return
+    if contents and contents[-1].get("role") == "user":
+        contents[-1]["parts"].extend(parts)
+    else:
+        contents.append({"role": "user", "parts": parts})
 
 
 def to_gemini_payload(
@@ -40,13 +51,15 @@ def to_gemini_payload(
     tools: list[dict[str, Any]] | None = None,
     max_tokens: int | None = None,
     temperature: float | None = None,
+    with_images: bool = True,
 ) -> dict[str, Any]:
     """Translate nanoMuse :class:`Message` history & OpenAI-style tool schemas to Gemini JSON."""
+    wire = messages if with_images else without_images(messages)
     system_parts: list[str] = []
     contents: list[dict[str, Any]] = []
     tool_names: dict[str, str] = {}
 
-    for msg in messages:
+    for msg in wire:
         if msg.role == Role.SYSTEM:
             if msg.content:
                 system_parts.append(msg.content)
@@ -55,8 +68,14 @@ def to_gemini_payload(
             parts: list[dict[str, Any]] = []
             if msg.content:
                 parts.append({"text": msg.content})
-            if parts:
-                contents.append({"role": "user", "parts": parts})
+            if with_images and msg.images:
+                for path in msg.images:
+                    url = image_data_url(path)
+                    if url and url.startswith("data:") and ";base64," in url:
+                        header, b64 = url.split(";base64,", 1)
+                        mime = header[5:] or "image/jpeg"
+                        parts.append({"inlineData": {"mimeType": mime, "data": b64}})
+            _append_user_parts(contents, parts)
             continue
         if msg.role == Role.ASSISTANT:
             parts = []
@@ -76,18 +95,16 @@ def to_gemini_payload(
             continue
         if msg.role == Role.TOOL:
             fn_name = msg.name or tool_names.get(msg.tool_call_id or "", "tool")
-            contents.append(
-                {
-                    "role": "user",
-                    "parts": [
-                        {
-                            "functionResponse": {
-                                "name": fn_name,
-                                "response": {"output": msg.content or ""},
-                            }
+            _append_user_parts(
+                contents,
+                [
+                    {
+                        "functionResponse": {
+                            "name": fn_name,
+                            "response": {"output": msg.content or ""},
                         }
-                    ],
-                }
+                    }
+                ],
             )
 
     payload: dict[str, Any] = {"contents": contents}
@@ -226,11 +243,16 @@ class GeminiOAuthClient:
         tools: list[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        with_images: bool = True,
         on_delta: DeltaCallback | None = None,
         on_reasoning_delta: DeltaCallback | None = None,
     ) -> LLMResponse:
         payload = to_gemini_payload(
-            messages, tools=tools, max_tokens=max_tokens, temperature=temperature
+            messages,
+            tools=tools,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            with_images=with_images,
         )
         text_parts: list[str] = []
         reasoning_parts: list[str] = []
@@ -283,10 +305,14 @@ class GeminiOAuthClient:
 
         if tool_calls:
             finish_reason = "tool_calls"
+        content_text = "".join(text_parts) or None
+        reasoning_text = "".join(reasoning_parts) or None
+        if content_text is None and reasoning_text is None and not tool_calls:
+            raise EmptyCompletion("Gemini OAuth returned an empty response")
         return LLMResponse(
-            content="".join(text_parts) or None,
+            content=content_text,
             tool_calls=tool_calls,
-            reasoning="".join(reasoning_parts) or None,
+            reasoning=reasoning_text,
             finish_reason=finish_reason,
             usage=usage,
             model=model,
@@ -367,6 +393,7 @@ class GeminiOAuthLLM(BaseLLM):
                         tools=tools if tool_choice != "none" else None,
                         max_tokens=max_tokens or self.settings.max_tokens,
                         temperature=self.settings.temperature,
+                        with_images=self.settings.vision != "off",
                         on_delta=_delta if on_delta is not None else None,
                         on_reasoning_delta=_reasoning if on_reasoning_delta is not None else None,
                     )
