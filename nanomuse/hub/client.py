@@ -12,8 +12,10 @@ import asyncio
 import contextlib
 import json
 import platform
+import random
 import re
 import ssl
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -206,9 +208,11 @@ class HubClient:
         delay = 1.0
         while not self._stop.is_set():
             refused = False  # a bad key, a paused hub, a certificate: a minute, not a backoff
+            started = time.monotonic()
             try:
                 await self._session()
-                delay = 1.0
+                if time.monotonic() - started >= 15.0:
+                    delay = 1.0
                 if not self._stop.is_set():
                     # the socket closed without an error (the relay restarting, an idle
                     # close): the state says so until the next session is up
@@ -269,9 +273,13 @@ class HubClient:
             if refused:
                 # a minute every time, as docs/hub.md says; the network's backoff below
                 # starts over once the relay lets the device in again
-                delay = 60.0
+                wait_for = 60.0
+            elif delay <= 1.0:
+                wait_for = delay
+            else:
+                wait_for = delay * random.uniform(0.75, 1.25)
             with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self._stop.wait(), delay)
+                await asyncio.wait_for(self._stop.wait(), wait_for)
             delay = 1.0 if refused else min(delay * 2, 30.0)
 
     async def _session(self) -> None:
@@ -479,10 +487,16 @@ class HubClient:
             ):
                 # Both the local deadline and the relay's timeout abandon the same run.
                 # An exact call id prevents a delayed stop from ending its successor.
-                with contextlib.suppress(HubError, TimeoutError):
+                # Keep user-initiated cancellation crisp (2s) so stopping never hangs 15s.
+                stop_wait = (
+                    min(TASK_STOP_TIMEOUT_S, 2.0)
+                    if isinstance(exc, asyncio.CancelledError)
+                    else TASK_STOP_TIMEOUT_S
+                )
+                with contextlib.suppress(HubError, TimeoutError, asyncio.CancelledError):
                     await asyncio.wait_for(
-                        self.call(to, "stop", {"call": call_id}, timeout=TASK_STOP_TIMEOUT_S),
-                        timeout=TASK_STOP_TIMEOUT_S,
+                        self.call(to, "stop", {"call": call_id}, timeout=stop_wait),
+                        timeout=stop_wait,
                     )
             raise
         body = frame.get("body")

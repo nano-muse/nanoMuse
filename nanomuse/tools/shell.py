@@ -401,6 +401,10 @@ async def _run(
             return ToolResult.fail(f"timed out after {timeout:.0f}s")
         except asyncio.CancelledError:
             kill_tree(proc)
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=2.0)
+            except (TimeoutError, ProcessLookupError, OSError):
+                pass
             raise
     except FileNotFoundError as exc:
         return ToolResult.fail(str(exc))

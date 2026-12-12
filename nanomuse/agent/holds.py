@@ -211,7 +211,17 @@ class Holds:
                 hold.done_ts = time.time()
                 hold.released.set()
                 self._emit(hold, timed_out=True)
+            self.forget_closed()
             return False
+        except asyncio.CancelledError:
+            if hold.open:
+                hold.status = "off"
+                hold.done_ts = time.time()
+                hold.released.set()
+                self._emit(hold)
+            self.forget_closed()
+            raise
+        self.forget_closed()
         return True
 
     # ------------------------------------------------------------------ events

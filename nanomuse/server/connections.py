@@ -793,7 +793,14 @@ class Connections:
             if not t.busy:
                 t.agent.llm = new
         if not any(t.busy and t.agent.llm is old for t in self.svc.threads.values()):
-            keep_task(asyncio.get_running_loop().create_task(old.close()))
+            try:
+                keep_task(asyncio.get_running_loop().create_task(old.close()))
+            except RuntimeError:
+                pass
+        for attr in ("phone_operator", "computer_operator"):
+            op = getattr(self.svc.app, attr, None)
+            if op is not None:
+                op.reset_llm()
         logger.info(
             "model switched to {} @ {}", self.settings.llm.model, self.settings.llm.base_url
         )
@@ -1498,9 +1505,10 @@ class Connections:
         apply_app_settings(self.settings, {"gui": gui})
         if "enabled" in gui:
             self.svc.app.set_gui_enabled(bool(gui["enabled"]))
-        operator = getattr(self.svc.app, "phone_operator", None)
-        if operator is not None:
-            operator.reset_llm()
+        for attr in ("phone_operator", "computer_operator"):
+            operator = getattr(self.svc.app, attr, None)
+            if operator is not None:
+                operator.reset_llm()
         self._publish()
         self.svc.publish_phone()
         return self._gui_view()
@@ -1679,7 +1687,13 @@ class Connections:
             tools.add(self.svc.app.browser_tool())
             self.svc.watch_browser()
         elif not enabled:
+            browser = tools.get("browser")
             tools.remove("browser")
+            if browser is not None and hasattr(browser, "cleanup"):
+                try:
+                    keep_task(asyncio.get_running_loop().create_task(browser.cleanup()))
+                except RuntimeError:
+                    pass
         self._publish()
         return self.view()["browser"]
 

@@ -201,11 +201,12 @@ class WebFetch(BaseTool):
     timeout: float = 30.0
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
-        url = str(args.get("url", ""))
+        url = str(args.get("url", "")).strip()
+        norm_url = url if not url or "://" in url else "https://" + url
         return CallAssessment(
             risk=RiskLevel.MODERATE,
             egress=True,
-            egress_target=host_of(url),
+            egress_target=host_of(norm_url),
             summary=f"web_fetch: {url[:160]}",
         )
 
