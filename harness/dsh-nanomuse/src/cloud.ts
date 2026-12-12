@@ -1144,6 +1144,27 @@ export default class NanomuseCloud extends Service {
         },
         closed: () => this.gateClosed,
         began: (sessionId) => this.provenance.setRun(sessionId, 'hub'),
+        prepareSession: async (sessionId, { bound }) => {
+          const slot = this.defaultModelService()?.currentSelection()
+          const current = await this.sessionSelection(String(sessionId)).catch(() => undefined)
+          const knownProviders = new Set(this.providers().map((p) => p.id))
+          const currentMissing = Boolean(current?.provider && !knownProviders.has(current.provider))
+          // Reused non-bound Reach task sessions follow the desktop default chat model just like
+          // the main chat does (#1046), so changing default provider (e.g. DeepSeek -> ChatGPT)
+          // never leaves `nanomuse-pc task` stuck calling a stale provider. Bound device chats
+          // keep their explicit model unless that provider no longer exists.
+          if (slot?.provider && slot.model && (!bound || currentMissing)) {
+            if (!current || current.provider !== slot.provider || current.model !== slot.model) {
+              await ctx.sessionController.selectModel({ sessionId, provider: slot.provider, model: slot.model }).catch((error: unknown) => {
+                this.ctx.logger.warn('nanomuse task: could not align session %s to %s/%s: %s', String(sessionId), slot.provider, slot.model, message(error))
+              })
+              // dsh's selectModel updates the default slot in the background; keep it pinned to `slot`.
+              await this.defaultModelService()?.saveSelection(slot).catch(() => undefined)
+              return { provider: slot.provider, model: slot.model }
+            }
+          }
+          return current?.provider && current.model ? { provider: current.provider, model: current.model } : slot
+        },
         approvalSettled: (sessionId, toolName, callId, status, waitedMs) => {
           if (status === 'cancelled') return
           this.decided.set(`${sessionId}\n${callId || toolName}`, { decision: status === 'approved' ? 'allow' : 'deny', by: status === 'expired' ? 'timeout' : 'other_device', waitedMs })

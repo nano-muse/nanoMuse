@@ -3868,6 +3868,9 @@ class Database:
     def admit_request(self, account_id: str, limit: int, *, at: int | None = None) -> int:
         """Count one accepted model request, or return seconds until a rate slot opens.
 
+        Returns ``-1`` if ``account_id`` was deleted concurrently so the caller can turn the
+        foreign-key race into a clean ``401 invalid_key`` instead of an unhandled 500.
+
         An upstream failure or client cancellation does not undo admission. The first
         DELETE takes SQLite's write lock before the count, including across connections.
         A disabled limit neither reads nor writes this window.
@@ -3880,7 +3883,12 @@ class Database:
             row = c.execute("SELECT COUNT(*), MIN(ts) FROM request_admissions WHERE account_id=?", (account_id,)).fetchone()
             if row[0] >= limit:
                 return max(1, int(row[1]) + 60 - ts)
-            c.execute("INSERT INTO request_admissions(account_id, ts) VALUES (?,?)", (account_id, ts))
+            try:
+                c.execute("INSERT INTO request_admissions(account_id, ts) VALUES (?,?)", (account_id, ts))
+            except sqlite3.IntegrityError:
+                if c.execute("SELECT 1 FROM accounts WHERE id=?", (account_id,)).fetchone() is None:
+                    return -1
+                raise
         return 0
 
     @staticmethod

@@ -55,7 +55,7 @@ export function makeFeedPanel(t: Translate) {
 
     return h('div', { className: 'nm-room' },
       h('div', { className: 'nm-room-top', 'data-window-drag': true }),
-      h('div', { className: 'nm-room-head' },
+      h('div', { className: 'nm-room-head', 'data-window-drag': true },
         h(RoomToggle, { t, panel: FEED_PANEL }),
         h('h1', { className: 'nm-room-title' }, t('railFeed')),
         h('div', { className: 'nm-room-actions' },

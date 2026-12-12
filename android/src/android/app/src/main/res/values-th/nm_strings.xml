@@ -1533,4 +1533,8 @@
     <string name="nm_version_ready">ดาวน์โหลด %1$s แล้ว แตะเพื่อติดตั้ง</string>
     <string name="nm_version_install">ติดตั้ง</string>
     <string name="nm_version_download_failed">ดาวน์โหลดไม่สำเร็จ แตะเพื่อเปิดหน้าดาวน์โหลด</string>
+    <string name="nm_drawer_delete_all_side">ลบทั้งหมด</string>
+    <string name="nm_drawer_delete_all_side_title">ลบแชตรองทั้งหมดหรือไม่?</string>
+    <string name="nm_drawer_delete_all_side_confirm">ลบแชตรอง %1$d รายการหรือไม่? แชตหลักของคุณจะยังคงอยู่</string>
+    <string name="nm_cloud_code_email_hint">ส่งรหัสแล้ว หากไม่ได้รับภายในหนึ่งนาที โปรดตรวจสอบโฟลเดอร์สแปมหรืออีเมลขยะ</string>
 </resources>

@@ -548,7 +548,7 @@
     <string name="nm_hands_background_screen">后台独立屏幕</string>
     <string name="nm_hands_background_detail">让助手在独立屏幕上操作一个兼容的应用，你可以继续使用手机。需要你接手时，任务会停止。</string>
     <string name="nm_hands_background_unsupported">需要 Android 14 或更高版本，且手机支持在副屏打开应用。</string>
-    <string name="nm_hands_background_input_rejected">Android 无法向后台应用发送操作。请检查调试输入权限，或在手机上接手。</string>
+    <string name="nm_hands_background_input_rejected">Android 无法向后台应用发送操作。请检查调试输入权限（小米 / 澎湃 OS 请开启「USB 调试（安全设置）」），或在手机上接手。</string>
     <string name="nm_hands_background_protected">这个界面需要你接手，请自行打开应用。</string>
     <string name="nm_hands_background_secret">请自行打开应用，在里面填写私密信息。</string>
     <string name="nm_hands_status_off">已关闭；任务需要用到屏幕时它会告诉你</string>
@@ -1361,7 +1361,7 @@
     <string name="nm_hands_wireless_step_dev_brief">在「关于手机」连续点按七次版本号</string>
     <string name="nm_hands_wireless_step_dev_action">打开关于手机</string>
     <string name="nm_hands_wireless_step_usb">打开 USB 调试</string>
-    <string name="nm_hands_wireless_step_usb_body">不用插数据线。打开 USB 调试后，就算断开 Wi-Fi，后台屏幕也能继续运行。</string>
+    <string name="nm_hands_wireless_step_usb_body">不用插数据线。打开 USB 调试后，就算断开 Wi-Fi，后台屏幕也能继续运行。小米 / 澎湃 OS 手机请同时开启「USB 调试（安全设置）」，否则后台屏幕会拒收点击。</string>
     <string name="nm_hands_wireless_step_usb_brief">断开 Wi-Fi 时也能保持后台屏幕运行</string>
     <string name="nm_hands_wireless_step_usb_action">去开发者选项</string>
     <string name="nm_hands_wireless_step_a11y">打开无障碍服务</string>
@@ -1509,4 +1509,8 @@
     <string name="nm_version_ready">%1$s 已下载，点此安装</string>
     <string name="nm_version_install">安装</string>
     <string name="nm_version_download_failed">下载失败，点此打开下载页</string>
+    <string name="nm_drawer_delete_all_side">全部删除</string>
+    <string name="nm_drawer_delete_all_side_title">删除全部旁聊？</string>
+    <string name="nm_drawer_delete_all_side_confirm">将删除 %1$d 个旁聊会话，主对话会保留。</string>
+    <string name="nm_cloud_code_email_hint">验证码已发送。如果一分钟内未收到，请检查垃圾邮件或广告邮件箱。</string>
 </resources>

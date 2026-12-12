@@ -145,7 +145,7 @@ export function makeLibraryPanel(t: Translate) {
       h('div', { className: 'nm-lib-spacer' }),
       h('button', { type: 'button', className: 'nm-lib-shelf', onClick: () => { roomsCall('library/folder', {}).catch(fail) } }, h(IconFolder, { size: 17 }), h('span', null, t('libSystemFiles'))))
 
-    const head = h('div', { className: 'nm-room-head' },
+    const head = h('div', { className: 'nm-room-head', 'data-window-drag': true },
       h('h1', { className: 'nm-room-title' }, selecting ? t('libSelected', { n: selected.size }) : t(current.heading)),
       h('div', { className: 'nm-room-actions' },
         selecting
@@ -261,7 +261,7 @@ function Viewer({ t, item, lang, onBack, onOpen, onReveal, onRemove, onFail }: {
 
   return h('div', { className: 'nm-room nm-view' },
     h('div', { className: 'nm-room-top', 'data-window-drag': true }),
-    h('div', { className: 'nm-view-bar' },
+    h('div', { className: 'nm-view-bar', 'data-window-drag': true },
       h('button', { type: 'button', className: 'nm-icon-btn', 'aria-label': t('goBack'), title: t('goBack'), onClick: onBack }, h(IconChevronLeft, { size: 20 })),
       h('span', { className: 'nm-view-icon' }, h(Icon, { size: 16 })),
       h('span', { className: 'nm-view-name' }, item.name),

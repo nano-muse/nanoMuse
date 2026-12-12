@@ -1533,4 +1533,8 @@
     <string name="nm_version_ready">%1$s selesai diunduh, ketuk untuk memasang</string>
     <string name="nm_version_install">Pasang</string>
     <string name="nm_version_download_failed">Unduhan gagal, ketuk untuk membuka halaman unduhan</string>
+    <string name="nm_drawer_delete_all_side">Hapus semua</string>
+    <string name="nm_drawer_delete_all_side_title">Hapus semua obrolan sampingan?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Hapus %1$d obrolan sampingan? Obrolan utama Anda tetap disimpan.</string>
+    <string name="nm_cloud_code_email_hint">Kode terkirim. Jika belum masuk dalam satu menit, periksa folder spam atau sampah Anda.</string>
 </resources>

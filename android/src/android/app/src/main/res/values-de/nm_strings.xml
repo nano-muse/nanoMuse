@@ -1537,4 +1537,8 @@
     <string name="nm_version_ready">%1$s heruntergeladen, zum Installieren tippen</string>
     <string name="nm_version_install">Installieren</string>
     <string name="nm_version_download_failed">Download fehlgeschlagen, zum Öffnen der Downloadseite tippen</string>
+    <string name="nm_drawer_delete_all_side">Alle löschen</string>
+    <string name="nm_drawer_delete_all_side_title">Alle Nebenchats löschen?</string>
+    <string name="nm_drawer_delete_all_side_confirm">%1$d Nebenchats löschen? Dein Hauptchat bleibt erhalten.</string>
+    <string name="nm_cloud_code_email_hint">Code gesendet. Falls er nicht innerhalb einer Minute ankommt, prüfe den Spam-Ordner.</string>
 </resources>
