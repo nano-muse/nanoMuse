@@ -806,14 +806,17 @@ function showWindow(): BrowserWindow | null {
 }
 
 /** The quick-chat key: the window comes up with a fresh chat and the composer focused; pressed while it is in front, it steps aside. */
+function sendToWindow(win: BrowserWindow | null | undefined, channel: string, ...args: unknown[]): void {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+}
+
 function quickChat(): void {
   if (mainWindow && mainWindow.isFocused() && mainWindow.isVisible()) {
     if (process.platform === "darwin") app.hide();
     else mainWindow.minimize();
     return;
   }
-  const win = showWindow();
-  win?.webContents.send("nanomuse:quick-chat");
+  sendToWindow(showWindow(), "nanomuse:quick-chat");
 }
 
 function applyQuickChat(): void {
@@ -850,7 +853,7 @@ function applyMenuBar(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: T.open, click: () => void showWindow() },
-      { label: T.newChat, accelerator: prefs.quickChat ? quickChatKey() : undefined, click: () => showWindow()?.webContents.send("nanomuse:quick-chat") },
+      { label: T.newChat, accelerator: prefs.quickChat ? quickChatKey() : undefined, click: () => sendToWindow(showWindow(), "nanomuse:quick-chat") },
       { type: "separator" },
       { label: T.quit, click: () => protectedQuit() },
     ]),
@@ -1537,12 +1540,12 @@ function registerOverlays(): void {
     applyOverlay();
   });
   ipcMain.on("nanomuse:overlay:ready", (e) => {
-    if (e.sender === glowWindow?.webContents) sendOverlay(glowWindow, overlayState.hands ? { ...overlayState.hands } : { active: false });
+    if (e.sender === glowWindow?.webContents) sendOverlay(glowWindow, overlayUp() ? glowState() : { active: false });
     if (e.sender === capsuleWindow?.webContents) sendOverlay(capsuleWindow, { hands: overlayState.hands && (overlayState.hands.active || overlayState.hands.held) ? overlayState.hands : null, cards: overlayState.cards });
   });
   ipcMain.on("nanomuse:overlay:act", (e, payload: { card?: string; action?: string }) => {
     if (e.sender !== capsuleWindow?.webContents || !payload) return;
-    mainWindow?.webContents.send("nanomuse:overlay:action", { card: String(payload.card ?? ""), action: String(payload.action ?? "") });
+    sendToWindow(mainWindow, "nanomuse:overlay:action", { card: String(payload.card ?? ""), action: String(payload.action ?? "") });
   });
   ipcMain.on("nanomuse:overlay:leak", (e, leak: unknown) => {
     // Linux: the glow's page saw the pointer — only possible when its input shape is gone
@@ -1714,7 +1717,9 @@ function watchScreenGrant(): void {
   const started = Date.now();
   screenGrantWatch = setInterval(() => {
     // the helper gone meanwhile (the switch's "Quit & Reopen" ends it): back, so its grant is what is read
-    if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) void macHelper.ready();
+    if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) {
+      void macHelper.ready().catch((exc: unknown) => log(`permissions: helper ready failed: ${String(exc)}`));
+    }
     if (permissionState("screen") !== "granted") {
       if (Date.now() - started > 5 * 60_000 && screenGrantWatch) {
         clearInterval(screenGrantWatch);
@@ -1727,7 +1732,7 @@ function watchScreenGrant(): void {
     if (macPermissions.helperInUse()) {
       // the grant is the helper's: a quiet restart of that one process, nothing to ask
       log("permissions: Screen Recording granted to the helper while running — restarting it");
-      void macHelper?.restart();
+      void macHelper?.restart().catch((exc: unknown) => log(`permissions: helper restart failed: ${String(exc)}`));
       return;
     }
     log("permissions: Screen Recording granted while running — offering a relaunch");
@@ -1789,8 +1794,8 @@ function createWindow(): BrowserWindow {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, preload: join(__dirname, "preload.js") },
   });
   win.once("ready-to-show", () => win.show());
-  win.on("enter-full-screen", () => win.webContents.send("nanomuse:fullscreen", true));
-  win.on("leave-full-screen", () => win.webContents.send("nanomuse:fullscreen", false));
+  win.on("enter-full-screen", () => sendToWindow(win, "nanomuse:fullscreen", true));
+  win.on("leave-full-screen", () => sendToWindow(win, "nanomuse:fullscreen", false));
   // the harness names its document after itself; the window keeps ours
   win.on("page-title-updated", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -1954,8 +1959,8 @@ function buildMenu(): void {
     {
       label: T.view,
       submenu: [
-        { label: T.reload, accelerator: "CmdOrCtrl+R", click: () => mainWindow?.webContents.reload() },
-        { label: T.devtools, accelerator: process.platform === "darwin" ? "Alt+Cmd+I" : "Ctrl+Shift+I", click: () => mainWindow?.webContents.toggleDevTools() },
+        { label: T.reload, accelerator: "CmdOrCtrl+R", click: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } },
+        { label: T.devtools, accelerator: process.platform === "darwin" ? "Alt+Cmd+I" : "Ctrl+Shift+I", click: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.toggleDevTools(); } },
         { type: "separator" },
         { role: "resetZoom" },
         { role: "zoomIn" },
@@ -2029,13 +2034,16 @@ if (!app.requestSingleInstanceLock({ version: app.getVersion() })) {
           } : undefined),
           cancelHandoff: async () => { await exitGuard?.cancelHandoff(); },
         });
-        windowsUpdates.subscribe((state) => { mainWindow?.webContents.send("nanomuse:updates:state", state); });
+        windowsUpdates.subscribe((state) => { sendToWindow(mainWindow, "nanomuse:updates:state", state); });
         windowsUpdates.start();
       }
     } catch (exc) {
       await reportStartupFailure(exc);
       app.quit();
     }
+  }).catch((exc: unknown) => {
+    log(`startup: fatal error: ${String(exc)}`);
+    app.quit();
   });
   app.on("activate", () => {
     // the Dock icon on macOS: the window again when it was closed
@@ -2048,6 +2056,10 @@ if (!app.requestSingleInstanceLock({ version: app.getVersion() })) {
     if (process.platform !== "darwin" && !tray) protectedQuit();
   });
   app.on("before-quit", (e) => {
+    if (typeof screenGrantWatch !== "undefined" && screenGrantWatch) {
+      clearInterval(screenGrantWatch);
+      screenGrantWatch = null;
+    }
     glowRearm.cancel();
     releaseAwake();
     globalShortcut.unregisterAll();

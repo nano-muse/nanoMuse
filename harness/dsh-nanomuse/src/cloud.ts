@@ -878,6 +878,8 @@ export default class NanomuseCloud extends Service {
   private updateCheck: Promise<UpdateInfo> | undefined
   /** The hourly retry after a check that read nothing; one at a time, dropped at shutdown. */
   private updateRetry: ReturnType<typeof setTimeout> | undefined
+  private initialUpdateTimer: ReturnType<typeof setTimeout> | undefined
+  private ownRowsTimer: ReturnType<typeof setTimeout> | undefined
   private lastSharedConnectors = ''
   /** The face's clips (desk-b). */
   readonly motion: AvatarMotion
@@ -1485,6 +1487,10 @@ export default class NanomuseCloud extends Service {
       this.chatgpt.stop()
       if (this.updateRetry) clearTimeout(this.updateRetry)
       this.updateRetry = undefined
+      if (this.initialUpdateTimer) clearTimeout(this.initialUpdateTimer)
+      this.initialUpdateTimer = undefined
+      if (this.ownRowsTimer) clearTimeout(this.ownRowsTimer)
+      this.ownRowsTimer = undefined
       for (const res of this.streams) res.end()
       this.streams.clear()
     }, 'nanomuse cloud: hub')
@@ -1509,7 +1515,11 @@ export default class NanomuseCloud extends Service {
     // Once a day, quietly: a newer release puts a badge on Settings and a row in the ••• menu.
     // A check that read nothing (the network down at start) counts for an hour, not a day.
     if (!updateCacheFresh(this.state.update, BUNDLE_VERSION)) {
-      setTimeout(() => void this.update(false).catch(() => undefined), 15_000).unref?.()
+      this.initialUpdateTimer = setTimeout(() => {
+        this.initialUpdateTimer = undefined
+        void this.update(false).catch(() => undefined)
+      }, 15_000)
+      this.initialUpdateTimer.unref?.()
     }
   }
 
@@ -2360,6 +2370,7 @@ export default class NanomuseCloud extends Service {
     }
     await this.writeOwnAdapterRow(row, ownProviderRow(row, entry.reasoning))
     this.state = { ...this.state, providers: { ...this.state.providers, [rowId]: row } }
+    this.reconcileOwnRows()
     await this.writeState()
     await this.adoptOwnDefault(rowId, row)
     await this.alignTrimmedChatSelection(this.state.providers ?? {})
@@ -2389,6 +2400,7 @@ export default class NanomuseCloud extends Service {
     const renamed: OwnProvider = { ...row, label: name, at: Date.now() }
     await this.writeOwnAdapterRow(renamed, ownProviderRow(renamed, entry?.reasoning))
     this.state = { ...this.state, providers: { ...this.state.providers, [id]: renamed } }
+    this.reconcileOwnRows()
     await this.writeState()
     this.broadcast()
     if (!this.providerSync.isApplying) this.providerSync.schedulePush(id)
@@ -2547,7 +2559,14 @@ export default class NanomuseCloud extends Service {
       current = undefined
     }
     if (!current) {
-      if (attempt < 4) setTimeout(() => this.refreshOwnRows(attempt + 1), 3000 * (attempt + 1)).unref?.()
+      if (attempt < 4) {
+        if (this.ownRowsTimer) clearTimeout(this.ownRowsTimer)
+        this.ownRowsTimer = setTimeout(() => {
+          this.ownRowsTimer = undefined
+          this.refreshOwnRows(attempt + 1)
+        }, 3000 * (attempt + 1))
+        this.ownRowsTimer.unref?.()
+      }
       return
     }
     const written = (current.value as { providers?: Record<string, unknown> } | undefined)?.providers ?? {}
@@ -2830,6 +2849,7 @@ export default class NanomuseCloud extends Service {
       }
       await this.writeOwnAdapterRow(row, ownProviderRow(row, catEntry?.reasoning))
       this.state = { ...this.state, providers: { ...this.state.providers, [rowId]: row } }
+      this.reconcileOwnRows()
       await this.writeState()
       await this.adoptOwnDefault(rowId, row)
       await this.alignTrimmedChatSelection(this.state.providers ?? {})
@@ -5286,7 +5306,7 @@ export default class NanomuseCloud extends Service {
         const sync = this.sync
         if (!sync) return send(res, 503, { error: { code: 'not_ready', message: 'The session API is not up yet' } })
         if (req.method === 'GET' && route === '/sync/state') {
-          await sync.relayStatus()
+          if (url.searchParams.get('refresh') === '1') await sync.relayStatus()
           return send(res, 200, sync.view())
         }
         if (req.method === 'POST' && route === '/sync/state') {

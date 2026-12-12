@@ -95,9 +95,13 @@ export function DeviceConversationPanel({ t, devices }: { t: Translate; devices:
       } finally { busy = false }
     }
     void refresh()
-    const timer = setInterval(() => { void refresh() }, 2500)
+    if (!pending) return () => { active = false }
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      void refresh()
+    }, 2500)
     return () => { active = false; clearInterval(timer) }
-  }, [selected, activeTarget?.online, t])
+  }, [selected, activeTarget?.online, pending, t])
 
   const run = (work: Promise<unknown>) => {
     setError('')
@@ -128,7 +132,7 @@ export function DeviceConversationPanel({ t, devices }: { t: Translate; devices:
     h(Button, { disabled: !devices.some((device) => device.id === destination && canStartBoundDeviceChat(device)), onClick: () =>
       run(api<DeviceConversation>('create', { device: destination }).then((row) => { save(row); select(row.id) })) }, t('deviceChatStart')),
     h('ul', null, ...chats.map((row) => h('li', { key: row.id },
-      h('button', { onClick: () => select(row.id), 'aria-pressed': row.id === selected, style: { borderInlineStart: `3px solid ${color(row.device)}` } },
+      h('button', { type: 'button', onClick: () => select(row.id), 'aria-pressed': row.id === selected, style: { borderInlineStart: `3px solid ${color(row.device)}` } },
         `${label(row.device, row.name)} · ${row.turns[0]?.text.slice(0, 48) ?? row.id.slice(0, 8)}`)))),
     chat ? h('article', null,
       h('h3', { style: { borderInlineStart: `3px solid ${color(chat.device)}`, paddingInlineStart: 8 } }, label(chat.device, chat.name)),

@@ -55,7 +55,7 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
   const [error, setError] = useState<string | undefined>()
   useEffect(() => {
     let alive = true
-    call<SyncView>('sync/state').then((v) => { if (alive) setView(v) }).catch(() => { if (alive) setError(t('syncNotReady')) })
+    call<SyncView>('sync/state?refresh=1').then((v) => { if (alive) setView(v) }).catch(() => { if (alive) setError(t('syncNotReady')) })
     return () => { alive = false }
   }, [t])
   const run = async (work: () => Promise<SyncView>, said?: string) => {

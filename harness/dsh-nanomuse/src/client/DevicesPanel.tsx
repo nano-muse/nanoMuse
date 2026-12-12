@@ -154,7 +154,7 @@ export function makeDevicesPanel(t: Translate) {
           ? h(EmptyDevices, { t, signedIn, connected: hub.connected })
           : h('div', { className: 'nm-dv-grid' },
               others.map((d) => h(DeviceCard, { key: d.id, t, device: d, busy, onForget: () => run(() => call('devices/forget', { device_id: d.id })) }))),
-        signedIn ? h(DeviceConversationPanel, { key: live.cloud.hint, t, devices: others }) : null,
+        signedIn ? h(DeviceConversationPanel, { key: live.cloud.announcementScope || live.cloud.hint, t, devices: others }) : null,
         error ? h('div', { style: errorStyle }, error) : null,
         h('p', { className: 'nm-lead', style: { fontSize: 13 } }, t('devicesHint')),
         h('div', null,

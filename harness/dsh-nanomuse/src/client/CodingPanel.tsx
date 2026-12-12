@@ -138,18 +138,43 @@ function take(raw: string): void {
   for (const listener of listeners) listener()
 }
 
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+let retryDelay = 1000
+
+function clearRetry(): void {
+  if (retryTimer !== undefined) {
+    clearTimeout(retryTimer)
+    retryTimer = undefined
+  }
+}
+
 function openStream(): void {
   if (source || typeof EventSource === 'undefined') return
+  clearRetry()
   const es = new EventSource(EVENTS_URL)
   source = es
-  es.onmessage = (event: MessageEvent<string>) => take(event.data)
+  es.onopen = () => {
+    if (source !== es) return
+    retryDelay = 1000
+  }
+  es.onmessage = (event: MessageEvent<string>) => {
+    if (source !== es) return
+    retryDelay = 1000
+    take(event.data)
+  }
   es.onerror = () => {
+    if (source !== es) return
     if (es.readyState === 2) {
       source = undefined
-      // only while someone still listens: the last unsubscribe may land inside these 3 s
-      setTimeout(() => {
-        if (listeners.size > 0) openStream()
-      }, 3000)
+      if (listeners.size > 0) {
+        const wait = Math.round(retryDelay * (0.75 + Math.random() * 0.5))
+        retryDelay = Math.min(retryDelay * 2, 30_000)
+        clearRetry()
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined
+          if (listeners.size > 0) openStream()
+        }, wait)
+      }
     }
   }
 }
@@ -159,9 +184,12 @@ function subscribe(listener: () => void): () => void {
   openStream()
   return () => {
     listeners.delete(listener)
-    if (listeners.size === 0 && source) {
-      source.close()
-      source = undefined
+    if (listeners.size === 0) {
+      clearRetry()
+      if (source) {
+        source.close()
+        source = undefined
+      }
     }
   }
 }
@@ -254,13 +282,19 @@ export function makeCodingPanel(t: Translate) {
       return () => { loadSeq.current++ }
     }, [load])
 
-    // a finished run means a transcript on disk changed: refresh quietly
+    // a finished run means a transcript on disk changed: refresh quietly (keyed by finished run IDs so >20 runs never saturate and initial mount doesn't double-fetch)
     const here = runsOn(liveRuns, deviceName)
-    const finished = here.filter((l) => l.run.status !== 'running').length
+    const finishedKey = here
+      .filter((l) => l.run.status !== 'running')
+      .map((l) => `${l.run.id}:${l.run.status}`)
+      .sort()
+      .join('|')
+    const prevFinishedKey = useRef(finishedKey)
     useEffect(() => {
-      if (finished) void load()
+      if (finishedKey && finishedKey !== prevFinishedKey.current) void load()
+      prevFinishedKey.current = finishedKey
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [finished])
+    }, [finishedKey])
     useEffect(() => {
       if (!toast) return
       const timer = setTimeout(() => setToast(undefined), 4000)

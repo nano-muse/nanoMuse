@@ -94,6 +94,7 @@ export interface AppState {
   version: string;
   profile: Profile | null;
   status: Status;
+  threadStatuses: Record<string, Status>;
   threads: ThreadMeta[];
   activeThread: string;
   events: Record<string, TimelineEvent[]>;
@@ -220,6 +221,7 @@ const initial: AppState = {
   version: "",
   profile: null,
   status: { state: "idle", detail: "", thread: "main" },
+  threadStatuses: {},
   threads: [],
   activeThread: "main",
   events: {},
@@ -321,14 +323,17 @@ function reducer(state: AppState, action: Action): AppState {
     case "hello": {
       const s = action.state;
       // a fresh snapshot: what was streaming or working before the socket dropped is gone
-      for (const k of Object.keys(perThread)) delete perThread[k];
+      const threadStatuses: Record<string, Status> =
+        s.status.state !== "idle" ? { [s.status.thread || "main"]: s.status } : {};
       return {
         ...state,
         loaded: true,
         authError: false,
+        error: null,
         version: s.version,
         profile: s.profile,
         status: s.status,
+        threadStatuses,
         streams: {},
         threads: s.threads,
         goals: s.goals,
@@ -471,18 +476,27 @@ function applyWs(state: AppState, msg: WsMessage): AppState {
       const streams = { ...state.streams };
       const s = streams[st.thread];
       if (s?.ended && st.state !== "working") streams[st.thread] = undefined;
-      const overall = pickOverall(state.status, st);
+      const threadStatuses = { ...state.threadStatuses, [st.thread]: st };
+      const overall = pickOverall(threadStatuses, state.status);
       const finished = state.status.state === "working" && overall.state === "idle";
-      return { ...state, status: overall, streams, finishedAt: finished ? Date.now() : state.finishedAt };
+      return { ...state, status: overall, threadStatuses, streams, finishedAt: finished ? Date.now() : state.finishedAt };
     }
     case "thread":
       return { ...state, threads: upsertThread(state.threads, msg.thread) };
     case "thread_deleted": {
       const events = { ...state.events };
       delete events[msg.thread];
+      const threadStatuses = { ...state.threadStatuses };
+      delete threadStatuses[msg.thread];
+      const streams = { ...state.streams };
+      delete streams[msg.thread];
+      const status = pickOverall(threadStatuses, { state: "idle", detail: "", thread: "main" });
       return {
         ...state,
         events,
+        streams,
+        threadStatuses,
+        status,
         holds: state.holds.filter((h) => h.thread !== msg.thread),
         threads: state.threads.filter((t) => t.id !== msg.thread),
         pendingApprovals: state.pendingApprovals.filter((a) => a.thread !== msg.thread),
@@ -575,13 +589,11 @@ function applyWs(state: AppState, msg: WsMessage): AppState {
 }
 
 /** Per-thread statuses arrive one at a time; show the busiest one under the avatar. */
-const perThread: Record<string, Status> = {};
-function pickOverall(prev: Status, incoming: Status): Status {
-  perThread[incoming.thread] = incoming;
-  const working = Object.values(perThread).filter((s) => s.state !== "idle");
+function pickOverall(threadStatuses: Record<string, Status>, fallback: Status): Status {
+  const working = Object.values(threadStatuses).filter((s) => s.state !== "idle");
   if (!working.length) return { state: "idle", detail: "", thread: "main" };
   working.sort((a, b) => Number(a.thread !== "main") - Number(b.thread !== "main"));
-  return working[0] ?? prev;
+  return working[0] ?? fallback;
 }
 
 interface StoreValue {
@@ -788,68 +800,101 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [state.loaded, state.pendingApprovals.length]);
 
   const setTab = useCallback((tab: Tab) => dispatch({ type: "tab", tab }), []);
+  const send = useCallback(async (thread: string, text: string, files: string[] = []) => {
+    if (!text.trim() && files.length === 0) return;
+    // the locale of these screens rides along: the agent answers in it rather than
+    // guessing from the script of one message
+    const language = getLocale();
+    try {
+      // attachments go over REST so a failure (a path gone, a full disk) comes back as an error
+      if (files.length > 0 || !wsRef.current?.send({ kind: "send", thread, text, language })) {
+        await api.send(thread, text, files, language);
+      }
+    } catch (e) {
+      if (e instanceof AuthError) dispatch({ type: "authError" });
+      throw e;
+    }
+  }, []);
+  const sendViaCloud = useCallback(async (thread: string, text: string, files: string[] = []) => {
+    if (!text.trim() && files.length === 0) return;
+    try {
+      // over REST: a refusal (signed out, the relay down) comes back as an error with its sentence
+      await api.send(thread, text, files, getLocale(), "cloud");
+    } catch (e) {
+      if (e instanceof AuthError) dispatch({ type: "authError" });
+      throw e;
+    }
+  }, []);
+  const decide = useCallback(async (id: string, approved: boolean, scope = "once", reason = "") => {
+    try {
+      if (!wsRef.current?.send({ kind: "approval", id, approved, scope, reason })) {
+        await api.decide(id, approved, scope, reason);
+      }
+    } catch (e) {
+      if (e instanceof AuthError) dispatch({ type: "authError" });
+      throw e;
+    }
+  }, []);
+  const openGoal = useCallback((id: string) => dispatch({ type: "openGoal", id }), []);
+  const setDrawer = useCallback((open: boolean) => dispatch({ type: "drawer", open }), []);
+  const openThread = useCallback((thread: string) => dispatch({ type: "activeThread", thread }), []);
+  const markFeedSeen = useCallback((at: string) => dispatch({ type: "feedSeen", at }), []);
+  const openFile = useCallback((path: string | null) => dispatch({ type: "viewer", path }), []);
+  const draftFiles = useCallback((files: AttachmentInfo[] | null) => dispatch({ type: "draftFiles", files }), []);
+  const draft = useCallback((text: string | null) => {
+    dispatch({ type: "draft", text });
+    if (text !== null) dispatch({ type: "tab", tab: "chat" });
+  }, []);
+  const dismissOnboarding = useCallback(() => dispatch({ type: "onboardingDismissed" }), []);
+  const skipSignIn = useCallback(() => {
+    writeStorage(SIGN_IN_SKIPPED_KEY, "1");
+    dispatch({ type: "signInSkipped" });
+  }, []);
+  const toast = useCallback((text: string) => dispatch({ type: "toast", toast: t(text) }), []);
   const value = useMemo<StoreValue>(
     () => ({
       state,
       dispatch,
-      send: async (thread, text, files = []) => {
-        if (!text.trim() && files.length === 0) return;
-        // the locale of these screens rides along: the agent answers in it rather than
-        // guessing from the script of one message
-        const language = getLocale();
-        try {
-          // attachments go over REST so a failure (a path gone, a full disk) comes back as an error
-          if (files.length > 0 || !wsRef.current?.send({ kind: "send", thread, text, language })) {
-            await api.send(thread, text, files, language);
-          }
-        } catch (e) {
-          if (e instanceof AuthError) dispatch({ type: "authError" });
-          throw e;
-        }
-      },
-      sendViaCloud: async (thread, text, files = []) => {
-        if (!text.trim() && files.length === 0) return;
-        try {
-          // over REST: a refusal (signed out, the relay down) comes back as an error with its sentence
-          await api.send(thread, text, files, getLocale(), "cloud");
-        } catch (e) {
-          if (e instanceof AuthError) dispatch({ type: "authError" });
-          throw e;
-        }
-      },
-      decide: async (id, approved, scope = "once", reason = "") => {
-        try {
-          if (!wsRef.current?.send({ kind: "approval", id, approved, scope, reason })) {
-            await api.decide(id, approved, scope, reason);
-          }
-        } catch (e) {
-          if (e instanceof AuthError) dispatch({ type: "authError" });
-          throw e;
-        }
-      },
+      send,
+      sendViaCloud,
+      decide,
       loadEvents,
       refreshGoals,
       refreshSettings,
       refreshHub,
-      openGoal: (id) => dispatch({ type: "openGoal", id }),
+      openGoal,
       setTab,
-      setDrawer: (open) => dispatch({ type: "drawer", open }),
-      openThread: (thread) => dispatch({ type: "activeThread", thread }),
-      markFeedSeen: (at) => dispatch({ type: "feedSeen", at }),
-      openFile: (path) => dispatch({ type: "viewer", path }),
-      draftFiles: (files) => dispatch({ type: "draftFiles", files }),
-      draft: (text) => {
-        dispatch({ type: "draft", text });
-        if (text !== null) dispatch({ type: "tab", tab: "chat" });
-      },
-      dismissOnboarding: () => dispatch({ type: "onboardingDismissed" }),
-      skipSignIn: () => {
-        writeStorage(SIGN_IN_SKIPPED_KEY, "1");
-        dispatch({ type: "signInSkipped" });
-      },
-      toast: (text) => dispatch({ type: "toast", toast: t(text) }),
+      setDrawer,
+      openThread,
+      markFeedSeen,
+      openFile,
+      draftFiles,
+      draft,
+      dismissOnboarding,
+      skipSignIn,
+      toast,
     }),
-    [state, setTab, loadEvents, refreshGoals, refreshSettings, refreshHub],
+    [
+      state,
+      send,
+      sendViaCloud,
+      decide,
+      loadEvents,
+      refreshGoals,
+      refreshSettings,
+      refreshHub,
+      openGoal,
+      setTab,
+      setDrawer,
+      openThread,
+      markFeedSeen,
+      openFile,
+      draftFiles,
+      draft,
+      dismissOnboarding,
+      skipSignIn,
+      toast,
+    ],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

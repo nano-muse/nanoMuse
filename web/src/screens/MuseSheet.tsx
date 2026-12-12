@@ -930,19 +930,34 @@ function useActivity(open: boolean): [ActivityData | null, () => Promise<void>, 
   const [data, setData] = useState<ActivityData | null>(null);
   // the first failure is shown; later ones (the poll every four seconds) keep the last good list
   const [error, setError] = useState<string | null>(null);
+  const inflightRef = useRef(false);
+  const aliveRef = useRef(true);
   const load = async () => {
+    if (inflightRef.current) return;
+    inflightRef.current = true;
     try {
-      setData(await api.activity(150));
+      const next = await api.activity(150);
+      if (!aliveRef.current) return;
+      setData(next);
       setError(null);
     } catch (e) {
+      if (!aliveRef.current) return;
       setError((e as Error).message || "Could not load.");
+    } finally {
+      inflightRef.current = false;
     }
   };
   useEffect(() => {
     if (!open) return;
+    aliveRef.current = true;
     void load();
-    const t = window.setInterval(() => void load(), 4000);
-    return () => window.clearInterval(t);
+    const t = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 4000);
+    return () => {
+      aliveRef.current = false;
+      window.clearInterval(t);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   return [data, load, error];

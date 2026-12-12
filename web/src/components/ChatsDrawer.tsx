@@ -217,7 +217,7 @@ function SideRow({
         {thread.busy && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" />}
         <span className="shrink-0 text-[12px] text-muted">{relativeDay(thread.updated_at)}</span>
       </button>
-      <button type="button" aria-label={t("Delete")} onClick={onAskDelete} className="p-1.5 text-muted/70 opacity-0 hover:text-rose-500 focus:opacity-100 group-hover:opacity-100">
+      <button type="button" aria-label={t("Delete")} onClick={onAskDelete} className="p-1.5 text-muted/70 opacity-70 hover:text-rose-500 focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
         <Trash2 size={15} />
       </button>
     </li>

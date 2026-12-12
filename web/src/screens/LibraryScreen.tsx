@@ -58,7 +58,7 @@ export function LibraryScreen() {
         {(files?.length ?? 0) > 8 && (
           <label className="mt-2.5 flex items-center gap-2 rounded-full bg-surface-2 px-3.5 py-2">
             <Search size={16} className="text-muted" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search files")} className="flex-1 bg-transparent text-[14.5px] outline-none" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("Search files")} placeholder={t("Search files")} className="flex-1 bg-transparent text-[14.5px] outline-none" />
           </label>
         )}
       </div>

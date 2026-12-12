@@ -41,20 +41,24 @@ export function CodingScreen() {
     [state.hub?.devices],
   );
 
+  const loadGen = useRef(0);
   const load = useCallback(async () => {
+    const gen = ++loadGen.current;
     setLoading(true);
     setError(null);
     try {
       const [a, s] = await Promise.all([api.coding(device), api.codingSessions({ device, limit: 40 })]);
+      if (loadGen.current !== gen) return;
       setAgents(a.agents);
       setRuns(a.runs ?? []);
       setSessions(s.sessions);
     } catch (e) {
+      if (loadGen.current !== gen) return;
       setError((e as Error).message);
       setAgents([]);
       setSessions([]);
     } finally {
-      setLoading(false);
+      if (loadGen.current === gen) setLoading(false);
     }
   }, [device]);
 
@@ -64,11 +68,18 @@ export function CodingScreen() {
 
   // a finished run means the transcript on disk changed: refresh quietly
   const liveRuns = Object.values(state.codingLive);
-  const finished = liveRuns.filter((l) => l.run.status !== "running").length;
+  const finishedKey = liveRuns
+    .filter((l) => l.run.status !== "running")
+    .map((l) => `${l.run.id}:${l.run.status}`)
+    .sort()
+    .join(",");
+  const prevFinishedKey = useRef(finishedKey);
   useEffect(() => {
-    if (finished) void load();
+    if (finishedKey === prevFinishedKey.current) return;
+    prevFinishedKey.current = finishedKey;
+    if (finishedKey) void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finished]);
+  }, [finishedKey]);
 
   // empty chats (a window opened and closed) are noise unless something is running in them
   const shown = (sessions ?? []).filter((s) => (!filter || s.agent === filter) && (s.messages > 0 || s.status === "running"));
@@ -261,15 +272,22 @@ function SessionSheet({ agent, id, device, deviceLabel, onClose }: { agent: stri
   // runs on this chat, live
   const live = Object.values(state.codingLive).filter((l) => l.run.agent === agent && (l.run.session_id === id || l.run.asked_session_id === id));
   const running = live.find((l) => l.run.status === "running");
-  const lastFinished = live.filter((l) => l.run.status !== "running").length;
+  const finishedKey = live
+    .filter((l) => l.run.status !== "running")
+    .map((l) => `${l.run.id}:${l.run.status}`)
+    .sort()
+    .join(",");
+  const prevFinishedKey = useRef(finishedKey);
   useEffect(() => {
-    if (lastFinished) void load();
+    if (finishedKey === prevFinishedKey.current) return;
+    prevFinishedKey.current = finishedKey;
+    if (finishedKey) void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastFinished]);
+  }, [finishedKey]);
 
   useEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    el?.lastElementChild?.scrollIntoView({ block: "end" });
   }, [session?.transcript?.length, running?.events.length, running?.current.length]);
 
   const send = async () => {
@@ -324,7 +342,7 @@ function SessionSheet({ agent, id, device, deviceLabel, onClose }: { agent: stri
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void send();
               }

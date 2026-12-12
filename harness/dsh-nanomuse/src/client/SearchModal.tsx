@@ -32,6 +32,9 @@ export function SearchModal({ t, useSessions, actions }: SearchModalProps): Reac
   return h(Modal, { t, useSessions, actions })
 }
 
+const EMPTY_SESSIONS: Parameters<Parameters<UseSessionList>[0]>[0] = { phase: 'ready', ids: [], byId: {} }
+const useNoSessions: UseSessionList = (sel) => sel(EMPTY_SESSIONS)
+
 function Modal({ t, useSessions, actions }: SearchModalProps): ReactNode {
   const rooms = useRooms()
   const [query, setQuery] = useState('')
@@ -40,9 +43,17 @@ function Modal({ t, useSessions, actions }: SearchModalProps): ReactNode {
   const list = useRef<HTMLDivElement>(null)
   // another account's chats are not searched either (C10)
   const sync = useSyncList()
-  const chats = typeof useSessions === 'function'
-    ? useSessions((s) => s.ids.map((id) => s.byId[id]).filter((c) => c !== undefined && c.origin !== 'subagent' && !c.blank).map((c) => ({ id: c!.id, title: c!.displayTitle, at: c!.updatedAt })))
-    : []
+  const useList = typeof useSessions === 'function' ? useSessions : useNoSessions
+  const ids = useList((s) => s.ids)
+  const byId = useList((s) => s.byId)
+  const chats = useMemo(
+    () =>
+      ids
+        .map((id) => byId[id])
+        .filter((c) => c !== undefined && c.origin !== 'subagent' && !c.blank)
+        .map((c) => ({ id: c!.id, title: c!.displayTitle, at: c!.updatedAt })),
+    [ids, byId],
+  )
   const hits = useMemo<Hit[]>(() => {
     // nor are the rooms' running batches (the feed being written)
     const rows = chats

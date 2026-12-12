@@ -94,6 +94,7 @@ export class DocsSync {
   private unsupported = false
   private timers = new Map<DocName, ReturnType<typeof setTimeout>>()
   private chain: Promise<void> = Promise.resolve()
+  private epoch = 0
 
   constructor(
     private readonly relay: Pick<Relay, 'docs' | 'putDoc'>,
@@ -108,28 +109,34 @@ export class DocsSync {
   }
 
   reset(): void {
+    this.epoch += 1
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
     this.state = { ...EMPTY_STATE, revs: {}, hashes: {} }
     this.unsupported = false
   }
 
-  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.chain.then(fn, fn)
+  private enqueue<T>(fn: (epoch: number) => Promise<T>): Promise<T> {
+    const mine = this.epoch
+    const next = this.chain.then(
+      () => fn(mine),
+      () => fn(mine),
+    )
     this.chain = next.then(() => undefined, () => undefined)
     return next
   }
 
   /** Pull remote changes and push any local non-template docs missing from the relay. */
   syncAll(tokenOverride?: string): Promise<void> {
-    return this.enqueue(async () => {
-      if (this.unsupported) return
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine || this.unsupported) return
       const tok = tokenOverride ?? (await this.token())
       const local = this.local()
-      if (!tok || !local) return
+      if (this.epoch !== mine || !tok || !local) return
       const pulled = await this.pullLocked(tok, local, true)
-      if (!pulled) return
+      if (this.epoch !== mine || !pulled) return
       for (const doc of SYNCED_DOCS) {
+        if (this.epoch !== mine) return
         const cur = local.rawDoc(doc)
         if (cur.untouched || !cur.text.trim()) continue
         const hash = docSha256(cur.text)
@@ -140,21 +147,21 @@ export class DocsSync {
   }
 
   pull(force = false, tokenOverride?: string): Promise<void> {
-    return this.enqueue(async () => {
-      if (this.unsupported) return
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine || this.unsupported) return
       const tok = tokenOverride ?? (await this.token())
       const local = this.local()
-      if (!tok || !local) return
+      if (this.epoch !== mine || !tok || !local) return
       await this.pullLocked(tok, local, force)
     })
   }
 
   push(doc: DocName, tokenOverride?: string): Promise<void> {
-    return this.enqueue(async () => {
-      if (this.unsupported) return
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine || this.unsupported) return
       const tok = tokenOverride ?? (await this.token())
       const local = this.local()
-      if (!tok || !local) return
+      if (this.epoch !== mine || !tok || !local) return
       await this.pushLocked(tok, local, doc)
     })
   }
