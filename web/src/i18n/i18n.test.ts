@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { dictionaryKeys, getLocale, setLocaleSetting, t } from "./index";
 import zhCN from "./zh-CN";
+import ja from "./ja";
 
 // The app's source, as text, so the dictionary can be checked against what is actually rendered.
 const SOURCES = import.meta.glob<string>(["../**/*.ts", "../**/*.tsx", "!../**/*.test.ts", "!../i18n/**"], {
@@ -24,6 +25,14 @@ describe("t", () => {
     expect(t("Feed")).toBe("动态");
     expect(t("Hi, I'm {name}.", { name: "Muse" })).toBe("你好，我是 Muse。");
     expect(t("{n} frames", { n: 3 })).toBe("3 帧");
+  });
+
+  it("translates to Japanese and keeps placeholders", () => {
+    setLocaleSetting("ja");
+    expect(getLocale()).toBe("ja");
+    expect(t("Feed")).toBe("フィードバック");
+    expect(t("Hi, I'm {name}.", { name: "Muse" })).toBe("こんにちは、私は Muse です。");
+    expect(t("{n} frames", { n: 3 })).toBe("3 フレーム");
   });
 
   it("leaves unknown placeholders alone rather than printing undefined", () => {
@@ -60,6 +69,23 @@ describe("zh-CN dictionary", () => {
 
   it("has no empty translations", () => {
     expect(dictionaryKeys("zh-CN").filter((k) => !zhCN[k].trim())).toEqual([]);
+  });
+});
+
+describe("ja dictionary", () => {
+  it("covers every literal string the app translates", () => {
+    const missing = [...sourceKeys()].filter((k) => !(k in ja)).sort();
+    expect(missing, `strings without a 日本語 translation:\n${missing.join("\n")}`).toEqual([]);
+  });
+
+  it("keeps the same placeholders as the English text", () => {
+    const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    const broken = dictionaryKeys("ja").filter((k) => JSON.stringify(vars(k)) !== JSON.stringify(vars(ja[k])));
+    expect(broken, `placeholders differ:\n${broken.join("\n")}`).toEqual([]);
+  });
+
+  it("has no empty translations", () => {
+    expect(dictionaryKeys("ja").filter((k) => !ja[k].trim())).toEqual([]);
   });
 });
 
