@@ -10,25 +10,52 @@ import { useT } from "../lib/i18n";
 import { shaOf } from "../lib/turns";
 import { cx } from "./primitives";
 
+const MAX_BLOBS = 200;
 const urls = new Map<string, Promise<{ url: string; mime: string }>>();
 
-/** The object URL of a file, fetched once per page. */
+function revokeLater(p: Promise<{ url: string; mime: string }>): void {
+  p.then(
+    (v) => {
+      try {
+        URL.revokeObjectURL(v.url);
+      } catch {
+        /* ignore */
+      }
+    },
+    () => undefined,
+  );
+}
+
+/** The object URL of a file, fetched once per page and bounded by an LRU cap. */
 export function blobUrl(sha: string): Promise<{ url: string; mime: string }> {
   let p = urls.get(sha);
-  if (!p) {
-    p = fetch(`/v1/admin/blobs/${sha}`, { headers: headers() }).then(async (r) => {
-      if (!r.ok) throw new ApiError(r.status, `http_${r.status}`, r.statusText);
-      const b = await r.blob();
-      return { url: URL.createObjectURL(b), mime: b.type || r.headers.get("content-type") || "" };
-    });
+  if (p) {
+    // Refresh recency in insertion-ordered Map
+    urls.delete(sha);
     urls.set(sha, p);
-    p.catch(() => urls.delete(sha));
+    return p;
+  }
+  p = fetch(`/v1/admin/blobs/${sha}`, { headers: headers() }).then(async (r) => {
+    if (!r.ok) throw new ApiError(r.status, `http_${r.status}`, r.statusText);
+    const b = await r.blob();
+    return { url: URL.createObjectURL(b), mime: b.type || r.headers.get("content-type") || "" };
+  });
+  urls.set(sha, p);
+  p.catch(() => {
+    if (urls.get(sha) === p) urls.delete(sha);
+  });
+  while (urls.size > MAX_BLOBS) {
+    const oldest = urls.entries().next().value;
+    if (!oldest) break;
+    urls.delete(oldest[0]);
+    revokeLater(oldest[1]);
   }
   return p;
 }
 
-/** For tests: forget what was fetched. */
+/** Revoke object URLs and forget what was fetched (on sign-out and in tests). */
 export function resetBlobs(): void {
+  for (const p of urls.values()) revokeLater(p);
   urls.clear();
 }
 

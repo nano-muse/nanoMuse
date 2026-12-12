@@ -972,7 +972,11 @@ def create_app(
     async def me_contribute(request: Request, caller: Caller = Depends(caller_dep)) -> dict:
         """Opt in (or out of) contributing chat turns to the community's training set."""
         body = await _json(request)
-        return cloud.set_contribute(caller, bool(body.get("on")))
+        on = bool(body.get("on"))
+        out = cloud.set_contribute(caller, on)
+        if not on:
+            meter.redact_account(caller.account_id)
+        return out
 
     @app.get("/v1/me/profile")
     async def me_profile(face: bool = True, caller: Caller = Depends(caller_dep)) -> dict:
@@ -1115,7 +1119,9 @@ def create_app(
     @app.delete("/v1/me/samples")
     async def me_delete_samples(caller: Caller = Depends(caller_dep)) -> dict:
         """Data controls' delete: the training turns and (0.29) the record, files included."""
-        return cloud.delete_samples(caller)
+        out = cloud.delete_samples(caller)
+        meter.redact_account(caller.account_id)
+        return out
 
     # -- 0.29: the record and its files (docs/cloud.md, "The record") ------------------------
 
@@ -1297,6 +1303,7 @@ def create_app(
         sync = getattr(app.state, "sync", None)
         if sync is not None:
             sync.presence.forget(account_id)
+        meter.redact_account(account_id)
 
     @app.post("/v1/auth/delete", status_code=204)
     async def delete_account(caller: Caller = Depends(caller_dep)) -> Response:
@@ -1627,7 +1634,7 @@ def create_app(
         spec = cloud.model_for(str(body.get("model", "")), "chat", caller)
         if settings.qianfan_enabled and spec.id == QIANFAN_CHAT and (where["trajectory"] or legacy_hands_request(body.get("messages"))):
             spec = cloud.model_for(QIANFAN_GUI, "chat", caller)
-        gate = model_gates[spec.upstream] if model_gates else shared_gate
+        gate = model_gates.get(spec.upstream, shared_gate) if model_gates else shared_gate
         # a relay without a key answers before anything is held: a hold taken here and never
         # settled would count against the account's in-flight limit until it timed out
         headers = upstream_headers()
@@ -1834,7 +1841,14 @@ def create_app(
                                 break
                             yield b": keepalive\n\n"
                     except BaseException:
-                        opening.cancel()
+                        if opening.done():
+                            if not opening.cancelled() and opening.exception() is None:
+                                try:
+                                    await opening.result().aclose()
+                                except Exception:
+                                    pass
+                        else:
+                            opening.cancel()
                         raise
                     try:
                         r = opening.result()
@@ -2526,7 +2540,8 @@ def create_app(
     async def admin_auth_bootstrap(request: Request, x_admin_token: str | None = Header(default=None)) -> dict:
         body = await _json(request)
         master = (x_admin_token or str(body.get("master_token") or "")).strip()
-        return admin_auth.bootstrap(
+        return await asyncio.to_thread(
+            admin_auth.bootstrap,
             master_token=master,
             username=str(body.get("username") or ""),
             password=str(body.get("password") or ""),
@@ -2538,7 +2553,8 @@ def create_app(
     @app.post("/v1/admin/auth/login")
     async def admin_auth_login(request: Request) -> dict:
         body = await _json(request)
-        return admin_auth.login(
+        return await asyncio.to_thread(
+            admin_auth.login,
             username=str(body.get("username") or ""),
             password=str(body.get("password") or ""),
             ip=_client_ip(request),
@@ -2562,7 +2578,8 @@ def create_app(
     @app.post("/v1/admin/auth/password")
     async def admin_auth_password(request: Request, principal: AdminPrincipal = Depends(admin_auth_self)) -> dict:
         body = await _json(request)
-        return admin_auth.change_own_password(
+        return await asyncio.to_thread(
+            admin_auth.change_own_password,
             principal=principal,
             raw_token=getattr(request.state, "admin_token", ""),
             current_password=str(body.get("current_password") or ""),
@@ -2572,12 +2589,13 @@ def create_app(
 
     @app.get("/v1/admin/admins", dependencies=[Depends(admin_manage)])
     async def admin_users_list() -> dict:
-        return admin_auth.list_admins()
+        return await asyncio.to_thread(admin_auth.list_admins)
 
     @app.post("/v1/admin/admins")
     async def admin_users_create(request: Request, principal: AdminPrincipal = Depends(admin_manage)) -> dict:
         body = await _json(request)
-        return admin_auth.create_admin(
+        return await asyncio.to_thread(
+            admin_auth.create_admin,
             actor=principal,
             username=str(body.get("username") or ""),
             display_name=str(body.get("display_name") or ""),
@@ -2591,12 +2609,12 @@ def create_app(
     @app.put("/v1/admin/admins/{admin_id}")
     async def admin_users_update(admin_id: str, request: Request, principal: AdminPrincipal = Depends(admin_manage)) -> dict:
         body = await _json(request)
-        return admin_auth.update_admin(principal, admin_id, body, ip=_client_ip(request))
+        return await asyncio.to_thread(admin_auth.update_admin, principal, admin_id, body, ip=_client_ip(request))
 
     @app.post("/v1/admin/admins/{admin_id}/reset-password")
     async def admin_users_reset_password(admin_id: str, request: Request, principal: AdminPrincipal = Depends(admin_manage)) -> dict:
         body = await _json(request)
-        return admin_auth.reset_password(principal, admin_id, body.get("password"), ip=_client_ip(request))
+        return await asyncio.to_thread(admin_auth.reset_password, principal, admin_id, body.get("password"), ip=_client_ip(request))
 
     @app.post("/v1/admin/admins/{admin_id}/revoke-sessions")
     async def admin_users_revoke_sessions(admin_id: str, request: Request, principal: AdminPrincipal = Depends(admin_manage)) -> dict:
@@ -2998,10 +3016,17 @@ def create_app(
         reads = cloud.reads
 
         def write() -> str:
-            with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".jsonl", delete=False) as f:
-                for line in reads.export_samples(since, account_id or None):
-                    f.write(line)
-                return f.name
+            path_out = ""
+            try:
+                with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".jsonl", delete=False) as f:
+                    path_out = f.name
+                    for line in reads.export_samples(since, account_id or None):
+                        f.write(line)
+                    return path_out
+            except Exception:
+                if path_out:
+                    _unlink_quietly(path_out)
+                raise
 
         path = await asyncio.to_thread(write)
         return FileResponse(
@@ -3133,20 +3158,26 @@ def create_app(
     async def admin_rules() -> dict:
         return {"rules": cloud.controls.rules(), "accounts_total": cloud.db.account_counts()["total"]}
 
+    def _control_actor(request: Request, body: dict) -> str:
+        principal: AdminPrincipal | None = getattr(request.state, "admin", None)
+        if principal is not None and principal.via == "session":
+            return _actor(request)
+        return str(body.get("actor") or _actor(request))[:80]
+
     @app.post("/v1/admin/controls/rules", dependencies=[Depends(admin_sys_write)])
     async def admin_rule_add(request: Request) -> dict:
         """{threshold: N, action: close_signups|pause_allowance|pause_sync|notify, enabled?, note?}.
         A rule fires once, when the account count reaches N (checked as an account is made and
         once a minute); `rearm` on PUT lets it fire again."""
         body = await _json(request)
-        return cloud.controls.add_rule(body, str(body.get("actor") or _actor(request))[:80])
+        return cloud.controls.add_rule(body, _control_actor(request, body))
 
     @app.put("/v1/admin/controls/rules/{rule_id}", dependencies=[Depends(admin_sys_write)])
     async def admin_rule_update(rule_id: int, request: Request) -> dict:
         body = await _json(request)
         if cloud.db.rule(rule_id) is None:
             raise CloudError(404, "not_found", "No such rule")
-        return cloud.controls.update_rule(rule_id, body, str(body.get("actor") or _actor(request))[:80])
+        return cloud.controls.update_rule(rule_id, body, _control_actor(request, body))
 
     @app.delete("/v1/admin/controls/rules/{rule_id}", status_code=204, dependencies=[Depends(admin_sys_write)])
     async def admin_rule_delete(rule_id: int, request: Request) -> Response:
@@ -3184,7 +3215,7 @@ def create_app(
         body = await _json(request)
         if "enabled" not in body:
             raise CloudError(400, "bad_request", "Say enabled: true or false")
-        cloud.controls.set(key, bool(body["enabled"]), str(body.get("actor") or _actor(request))[:80], str(body.get("note") or "")[:200])
+        cloud.controls.set(key, bool(body["enabled"]), _control_actor(request, body), str(body.get("note") or "")[:200])
         hub = getattr(app.state, "hub", None)
         closed = 0
         if hub is not None and key in ("hub", "cloud_service") and not body["enabled"]:

@@ -347,6 +347,7 @@ class InFlight:
         self.ttl_s = ttl_s  # a request nobody settled (a client gone before its stream began) lapses
         self.clock = clock
         self._held: dict[str, dict[str, tuple[int, float]]] = {}
+        self._lock = threading.Lock()
 
     def _live(self, account_id: str) -> dict[str, tuple[int, float]]:
         held = self._held.get(account_id)
@@ -360,27 +361,37 @@ class InFlight:
         return held
 
     def count(self, account_id: str) -> int:
-        return len(self._live(account_id))
+        with self._lock:
+            return len(self._live(account_id))
 
     def reserved(self, account_id: str) -> int:
-        return sum(cost for cost, _ in self._live(account_id).values())
+        with self._lock:
+            return sum(cost for cost, _ in self._live(account_id).values())
 
     def full(self, account_id: str) -> bool:
         return self.limit > 0 and self.count(account_id) >= self.limit
 
     def reserve(self, account_id: str, request_id: str, cost_uy: int) -> None:
-        self._held.setdefault(account_id, {})[request_id] = (max(0, int(cost_uy)), self.clock() + self.ttl_s)
+        with self._lock:
+            self._held.setdefault(account_id, {})[request_id] = (max(0, int(cost_uy)), self.clock() + self.ttl_s)
 
     def settle(self, account_id: str, request_id: str) -> None:
-        held = self._held.get(account_id)
-        if held is not None:
-            held.pop(request_id, None)
-            if not held:
-                del self._held[account_id]
+        with self._lock:
+            held = self._held.get(account_id)
+            if held is not None:
+                held.pop(request_id, None)
+                if not held:
+                    del self._held[account_id]
 
     def snapshot(self) -> dict[str, int]:
         """For the admin view: accounts with something under way, and how many requests."""
-        return {account_id: len(self._live(account_id)) for account_id in list(self._held) if self._live(account_id)}
+        with self._lock:
+            out: dict[str, int] = {}
+            for account_id in list(self._held):
+                n = len(self._live(account_id))
+                if n:
+                    out[account_id] = n
+            return out
 
 
 class Pace:
@@ -396,26 +407,28 @@ class Pace:
         self.window_s = window_s
         self.clock = clock
         self._seen: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
 
     def allow(self, key: str) -> bool:
         """Count one more for ``key``; False when it is over the limit (nothing counted then).
         A limit of 0 allows everything."""
         if self.limit <= 0:
             return True
-        t = self.clock()
-        edge = t - self.window_s
-        hits = self._seen.get(key)
-        if hits is None:
-            if len(self._seen) >= self.MAX_KEYS:
-                self._prune(edge)
-            hits = self._seen[key] = []
-        else:
-            while hits and hits[0] <= edge:
-                hits.pop(0)
-        if len(hits) >= self.limit:
-            return False
-        hits.append(t)
-        return True
+        with self._lock:
+            t = self.clock()
+            edge = t - self.window_s
+            hits = self._seen.get(key)
+            if hits is None:
+                if len(self._seen) >= self.MAX_KEYS:
+                    self._prune(edge)
+                hits = self._seen[key] = []
+            else:
+                while hits and hits[0] <= edge:
+                    hits.pop(0)
+            if len(hits) >= self.limit:
+                return False
+            hits.append(t)
+            return True
 
     def _prune(self, edge: float) -> None:
         for key in [k for k, v in self._seen.items() if not v or v[-1] <= edge]:
@@ -495,6 +508,9 @@ class Cloud:
         self.event_pace = Pace(self.EVENT_REQUESTS_PER_MINUTE, 60.0)
         self._login_windows: dict[str, _PasswordWindow] = {}
         self._login_lock = threading.Lock()
+        # Shared across shallow copies made by `self.reads` so admin_record() hits its 45s cache.
+        self._admin_record_cache: dict[int, tuple[float, dict]] = {}
+        self._admin_record_lock = threading.Lock()
         if settings.dev_mode:
             log.warning("CLOUD_SECRET is not set: development mode, identifiers hashed with a fixed key")
         if settings.unlimited:
@@ -3399,7 +3415,22 @@ class Cloud:
                 q=q[:120],
                 contributed_only=True,
             )
-            if sum_rows or q or multi or partial or before or resolved_ids is not None:
+            if (
+                sum_rows
+                or q
+                or multi
+                or partial
+                or before
+                or platform
+                or run
+                or source
+                or model
+                or script
+                or media
+                or hands
+                or resolved_ids is not None
+                or self.db.turn_summaries_has_any()
+            ):
                 hints, _ = self._labels([str(r["account_id"]) for r in sum_rows], decrypt=False)
                 out = []
                 for r in sum_rows:
@@ -3447,6 +3478,16 @@ class Cloud:
                     account_id=exact_account,
                     account_ids=resolved_ids,
                     conversation=conversation[:80],
+                    platform=platform[:24],
+                    run=run[:24],
+                    source=source[:8],
+                    media=media,
+                    hands=hands,
+                    multi=multi,
+                    partial=partial,
+                    script=script[:8],
+                    model=model[:120],
+                    q=q[:120],
                     contributed_only=True,
                 )
                 return {"turns": out, "pending": 0, "total": total, "mode": "summary"}
@@ -3511,16 +3552,20 @@ class Cloud:
         figures = self.db.turn_figures(since, exact_account, contributed_only=True)
         return {"turns": out, "pending": figures["pending"], "total": figures["turns"]}
 
+    def _invalidate_admin_record_cache(self) -> None:
+        with self._admin_record_lock:
+            self._admin_record_cache.clear()
+
     def admin_record(self, days: int = 30) -> dict:
         """The operator's figures: turns and files in all and over ``days``, by day, and the
         store against its cap. Cached for 45s per ``days`` window to keep 300 GB queries crisp."""
         use_cache = str(self.db.path) != ":memory:"
         now_m = time.monotonic()
-        cache: dict[int, tuple[float, dict]] = getattr(self, "_admin_record_cache", None) or {}
-        self._admin_record_cache = cache
-        hit = cache.get(days) if use_cache else None
-        if hit is not None and (now_m - hit[0]) < 45.0:
-            return hit[1]
+        if use_cache:
+            with self._admin_record_lock:
+                hit = self._admin_record_cache.get(days)
+            if hit is not None and (now_m - hit[0]) < 45.0:
+                return hit[1]
         t = now()
         off = self.s.day_offset_h * 3600
         since = self.s.day_start(t) - 86400 * max(0, days - 1)
@@ -3580,7 +3625,8 @@ class Cloud:
             "days": rows,
         }
         if use_cache:
-            cache[days] = (now_m, result)
+            with self._admin_record_lock:
+                self._admin_record_cache[days] = (now_m, result)
         return result
 
     def export_turns(self, since: int = 0, account_id: str | None = None):
@@ -3601,6 +3647,8 @@ class Cloud:
         """The account's record gone: rows first, then the files whose last reference it held."""
         turns, orphans = self.db.delete_turns(account_id)
         removed = sum(1 for sha in orphans if self.media.delete(sha))
+        if turns or removed:
+            self._invalidate_admin_record_cache()
         return turns, removed
 
     def sweep_record(self) -> dict[str, int]:
@@ -3609,7 +3657,7 @@ class Cloud:
         out = {"turns": 0, "files": 0, "trimmed": 0}
         if not self.s.record_turns:
             return out
-        out["files"] += self.media.retry_deletes()  # what an earlier delete could not remove
+        out["files"] += self.media.retry_deletes(still_referenced=self.db.blob_exists)  # what an earlier delete could not remove
         if self.s.record_keep_days > 0:
             before = now() - self.s.record_keep_days * 86400
             for _ in range(20):
@@ -3625,6 +3673,8 @@ class Cloud:
                 if not gone:
                     break
                 out["trimmed"] += sum(1 for sha in gone if self.media.delete(sha))
+        if out["turns"] or out["files"] or out["trimmed"]:
+            self._invalidate_admin_record_cache()
         return out
 
     def admin_data(self, days: int = 30) -> dict:

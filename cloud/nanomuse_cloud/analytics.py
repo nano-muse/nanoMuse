@@ -26,6 +26,7 @@ import json
 import logging
 import math
 import re
+import threading
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable
@@ -446,6 +447,7 @@ class LiveMeter:
     the last hour. Warmed from `calls` after a restart so the hour is not blank."""
 
     def __init__(self, keep: int = 6000, keep_details: int = 250):
+        self._lock = threading.RLock()
         self.inflight: dict[int, InFlightCall] = {}
         self.finished: deque[dict[str, Any]] = deque(maxlen=keep)
         self.recent_details: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -455,19 +457,20 @@ class LiveMeter:
         self.counts = {s: 0 for s in STATUSES}  # since start
 
     def start(self, account_id: str, model: str, platform: str, stream: bool, shape: dict[str, Any] | None = None) -> InFlightCall:
-        call = InFlightCall(
-            id=self._next,
-            ts=int(time.time()),
-            started=time.monotonic(),
-            account_id=account_id,
-            model=model,
-            platform=platform,
-            stream=stream,
-            shape=dict(shape or {}),
-        )
-        self._next += 1
-        self.inflight[call.id] = call
-        return call
+        with self._lock:
+            call = InFlightCall(
+                id=self._next,
+                ts=int(time.time()),
+                started=time.monotonic(),
+                account_id=account_id,
+                model=model,
+                platform=platform,
+                stream=stream,
+                shape=dict(shape or {}),
+            )
+            self._next += 1
+            self.inflight[call.id] = call
+            return call
 
     def slot(self, call: InFlightCall) -> None:
         call.slot_at = time.monotonic()
@@ -479,57 +482,83 @@ class LiveMeter:
             call.phase = "streaming"
 
     def finish(self, call: InFlightCall, row: dict[str, Any]) -> None:
-        self.inflight.pop(call.id, None)
-        self.counts[row.get("status", "ok")] = self.counts.get(row.get("status", "ok"), 0) + 1
-        enriched = dict(row)
-        req_id = str(row.get("request_id") or call.request_id or "")
-        enriched["request_id"] = req_id
-        enriched["hint"] = call.hint
-        enriched["conversation"] = call.conversation
-        enriched["turn_no"] = call.turn_no
-        enriched["step"] = call.step
-        enriched["contribute"] = call.contribute
-        enriched["question_preview"] = call.question_preview[:240] if call.contribute else ""
-        reply_full = call.reply_text()
-        enriched["reply_preview"] = reply_full[:240] if call.contribute else ""
-        tools_list = [t for t in str(row.get("tool_names") or "").split(",") if t] or list(call.tools_called)
-        enriched["tools_called"] = tools_list[:12]
-        self.finished.append(enriched)
-        if req_id:
-            self.recent_details[req_id] = {
-                "request_id": req_id,
-                "ts": int(row.get("ts", call.ts)),
-                "account_id": call.account_id,
-                "account": call.account_id[:8],
-                "hint": call.hint,
-                "conversation": call.conversation,
-                "turn_no": call.turn_no,
-                "step": call.step,
-                "run": call.run,
-                "model": str(row.get("model") or call.model),
-                "platform": str(row.get("platform") or call.platform),
-                "status": str(row.get("status") or ""),
-                "detail": str(row.get("detail") or ""),
-                "stream": bool(row.get("stream")),
-                "wait_ms": int(row.get("wait_ms", 0)),
-                "ttft_ms": int(row.get("ttft_ms", 0)),
-                "total_ms": int(row.get("total_ms", 0)),
-                "prompt_tokens": int(row.get("prompt_tokens", 0)),
-                "completion_tokens": int(row.get("completion_tokens", 0)),
-                "messages": int(row.get("messages", 0)),
-                "images": int(row.get("images", 0)),
-                "hands": bool(row.get("hands")),
-                "retries": int(row.get("retries", 0)),
-                "tools_called": tools_list[:20],
-                "contribute": call.contribute,
-                "question": (call.question_full or call.question_preview) if call.contribute else "",
-                "reply": reply_full if call.contribute else "",
-                **({} if call.contribute else {"content_hidden": True}),
-                "in_flight": False,
-            }
-            self.recent_details.move_to_end(req_id)
-            while len(self.recent_details) > self._keep_details:
-                self.recent_details.popitem(last=False)
+        with self._lock:
+            self.inflight.pop(call.id, None)
+            self.counts[row.get("status", "ok")] = self.counts.get(row.get("status", "ok"), 0) + 1
+            enriched = dict(row)
+            req_id = str(row.get("request_id") or call.request_id or "")
+            enriched["request_id"] = req_id
+            enriched["hint"] = call.hint
+            enriched["conversation"] = call.conversation
+            enriched["turn_no"] = call.turn_no
+            enriched["step"] = call.step
+            enriched["contribute"] = call.contribute
+            enriched["question_preview"] = call.question_preview[:240] if call.contribute else ""
+            reply_full = call.reply_text()
+            enriched["reply_preview"] = reply_full[:240] if call.contribute else ""
+            tools_list = [t for t in str(row.get("tool_names") or "").split(",") if t] or list(call.tools_called)
+            enriched["tools_called"] = tools_list[:12]
+            self.finished.append(enriched)
+            if req_id:
+                self.recent_details[req_id] = {
+                    "request_id": req_id,
+                    "ts": int(row.get("ts", call.ts)),
+                    "account_id": call.account_id,
+                    "account": call.account_id[:8],
+                    "hint": call.hint,
+                    "conversation": call.conversation,
+                    "turn_no": call.turn_no,
+                    "step": call.step,
+                    "run": call.run,
+                    "model": str(row.get("model") or call.model),
+                    "platform": str(row.get("platform") or call.platform),
+                    "status": str(row.get("status") or ""),
+                    "detail": str(row.get("detail") or ""),
+                    "stream": bool(row.get("stream")),
+                    "wait_ms": int(row.get("wait_ms", 0)),
+                    "ttft_ms": int(row.get("ttft_ms", 0)),
+                    "total_ms": int(row.get("total_ms", 0)),
+                    "prompt_tokens": int(row.get("prompt_tokens", 0)),
+                    "completion_tokens": int(row.get("completion_tokens", 0)),
+                    "messages": int(row.get("messages", 0)),
+                    "images": int(row.get("images", 0)),
+                    "hands": bool(row.get("hands")),
+                    "retries": int(row.get("retries", 0)),
+                    "tools_called": tools_list[:20],
+                    "contribute": call.contribute,
+                    "question": (call.question_full or call.question_preview) if call.contribute else "",
+                    "reply": reply_full if call.contribute else "",
+                    **({} if call.contribute else {"content_hidden": True}),
+                    "in_flight": False,
+                }
+                self.recent_details.move_to_end(req_id)
+                while len(self.recent_details) > self._keep_details:
+                    self.recent_details.popitem(last=False)
+
+    def redact_account(self, account_id: str) -> None:
+        """Immediately scrub cached conversation previews/replies for an account that opted out
+        or deleted its data/account so live admin views never display stale private text."""
+        if not account_id:
+            return
+        with self._lock:
+            for c in self.inflight.values():
+                if c.account_id == account_id:
+                    c.contribute = False
+                    c.question_preview = ""
+                    c.question_full = ""
+                    c.reply_parts.clear()
+                    c.reply_chars = 0
+            for r in self.finished:
+                if str(r.get("account_id") or "") == account_id:
+                    r["contribute"] = False
+                    r["question_preview"] = ""
+                    r["reply_preview"] = ""
+            for detail in self.recent_details.values():
+                if str(detail.get("account_id") or "") == account_id:
+                    detail["contribute"] = False
+                    detail["question"] = ""
+                    detail["reply"] = ""
+                    detail["content_hidden"] = True
 
     def call_detail(self, request_id: str) -> dict[str, Any] | None:
         """Look up a live (in-flight) or recently finished call in memory by request_id."""
@@ -537,25 +566,44 @@ class LiveMeter:
         if not rid:
             return None
         now_mono = time.monotonic()
-        for c in list(self.inflight.values()):
-            if c.request_id == rid or str(c.id) == rid:
-                return c.detail(now_mono)
-        item = self.recent_details.get(rid)
-        return dict(item) if item is not None else None
+        with self._lock:
+            for c in list(self.inflight.values()):
+                if c.request_id == rid or str(c.id) == rid:
+                    return c.detail(now_mono)
+            item = self.recent_details.get(rid)
+            return dict(item) if item is not None else None
 
     def warm(self, rows: Iterable[Any]) -> int:
         n = 0
-        for r in rows:
-            self.finished.append({k: r[k] for k in r.keys()} if hasattr(r, "keys") else dict(r))
-            n += 1
+        with self._lock:
+            for r in rows:
+                self.finished.append({k: r[k] for k in r.keys()} if hasattr(r, "keys") else dict(r))
+                n += 1
         return n
 
-    def running(self, *, include_content: bool = False) -> list[dict[str, Any]]:
+    def running(
+        self,
+        *,
+        include_content: bool = False,
+        is_contributing: Callable[[str], bool] | None = None,
+    ) -> list[dict[str, Any]]:
         now_mono = time.monotonic()
-        return sorted((c.view(now_mono, include_content=include_content) for c in self.inflight.values()), key=lambda v: -v["age_ms"])
+        with self._lock:
+            snapshot = list(self.inflight.values())
+        out: list[dict[str, Any]] = []
+        for c in snapshot:
+            allow = include_content and c.contribute and (is_contributing is None or is_contributing(c.account_id))
+            item = c.view(now_mono, include_content=allow)
+            if not allow and include_content:
+                item["contribute"] = False
+            out.append(item)
+        out.sort(key=lambda v: -v["age_ms"])
+        return out
 
     def window(self, since: int) -> list[dict[str, Any]]:
-        return [r for r in self.finished if int(r.get("ts", 0)) >= since]
+        with self._lock:
+            rows = list(self.finished)
+        return [r for r in rows if int(r.get("ts", 0)) >= since]
 
     def minutes(self, now_ts: int, count: int = 60) -> list[dict[str, Any]]:
         """One bucket per minute for the last `count` minutes, oldest first: requests that
@@ -640,10 +688,19 @@ class LiveMeter:
             "stream_share": (sum(1 for r in rows if int(r.get("stream", 0))) / len(rows)) if rows else 0.0,
         }
 
-    def recent(self, limit: int = 60, *, include_content: bool = False) -> list[dict[str, Any]]:
+    def recent(
+        self,
+        limit: int = 60,
+        *,
+        include_content: bool = False,
+        is_contributing: Callable[[str], bool] | None = None,
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = list(self.finished)[-limit:][::-1]
         out = []
-        for r in list(self.finished)[-limit:][::-1]:
+        for r in rows:
             aid = str(r.get("account_id", ""))
+            contributes = bool(r.get("contribute")) and (is_contributing is None or is_contributing(aid))
             item: dict[str, Any] = {
                 "ts": int(r.get("ts", 0)),
                 "request_id": str(r.get("request_id", "")),
@@ -670,9 +727,9 @@ class LiveMeter:
                 "tools_called": list(r.get("tools_called") or []),
                 "hands": bool(r.get("hands")),
                 "retries": int(r.get("retries", 0)),
-                "contribute": bool(r.get("contribute")),
+                "contribute": contributes,
             }
-            if include_content and r.get("contribute"):
+            if include_content and contributes:
                 item["question_preview"] = str(r.get("question_preview", ""))[:240]
                 item["reply_preview"] = str(r.get("reply_preview", ""))[:240]
             out.append(item)
@@ -764,17 +821,31 @@ class Analytics:
         hub = self.hub_getter()
         in_flight = self.cloud.in_flight.snapshot()
         gate = self.gate_getter()
+        contrib_cache: dict[str, bool] = {}
+
+        def _is_contributing(aid: str) -> bool:
+            if not aid:
+                return False
+            cached = contrib_cache.get(aid)
+            if cached is None:
+                cached = self.db.account_contributes(aid)
+                contrib_cache[aid] = cached
+            return cached
+
+        check_contrib = _is_contributing if include_content else None
+        with self.meter._lock:
+            counts_copy = dict(self.meter.counts)
         return {
             "time": t,
             "gate": gate,
             "in_flight": {"requests": sum(in_flight.values()), "accounts": len(in_flight), "limit": self.cloud.in_flight.limit},
-            "running": self.meter.running(include_content=include_content),
+            "running": self.meter.running(include_content=include_content, is_contributing=check_contrib),
             "hub": hub.stats() if hub is not None else None,
             "minutes": self.meter.minutes(t, 60),
             "last_10m": self.meter.summary(t - 600),
             "last_hour": self.meter.summary(t - 3600),
-            "recent": self.meter.recent(80, include_content=include_content),
-            "since_start": {"started_at": self.meter.started_at, "counts": dict(self.meter.counts)},
+            "recent": self.meter.recent(80, include_content=include_content, is_contributing=check_contrib),
+            "since_start": {"started_at": self.meter.started_at, "counts": counts_copy},
             "models": [m.id for m in self.cloud.offered_models()],
             "can_read_data": include_content,
             "settings": {
@@ -1919,15 +1990,16 @@ class Analytics:
             }
             for r in self.db.shared_first_addresses(5, 60)
         ]
+        total_cost_cny = self._cny(total_cost) if by_family else 0.0
         return {
             "generated_at": int(time.time()),
             "days": days,
             "summary": {
                 "requests": total_requests if by_family else 0,
                 "non_app_requests": non_app_requests,
-                "non_app_request_share": non_app_requests / total_requests if by_family else 0.0,
+                "non_app_request_share": non_app_requests / total_requests if by_family and total_requests > 0 else 0.0,
                 "non_app_cost_cny": round(non_app_cost, 4),
-                "non_app_cost_share": (non_app_cost / self._cny(total_cost)) if by_family and total_cost > 1 else 0.0,
+                "non_app_cost_share": (non_app_cost / total_cost_cny) if by_family and total_cost_cny > 0 else 0.0,
                 "non_app_accounts": len(set().union(*(accounts_by_family.get(f["family"], set()) for f in families if not f["app"])))
                 if families
                 else 0,

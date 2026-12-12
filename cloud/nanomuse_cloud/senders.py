@@ -93,8 +93,9 @@ def smtp_send(s: Settings, msg: EmailMessage) -> None:
             server = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=20)
         else:
             server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=20)
-            server.starttls()
         with server:
+            if s.smtp_port != 465:
+                server.starttls()
             if s.smtp_user:
                 server.login(s.smtp_user, s.smtp_password)
             server.send_message(msg)
@@ -274,6 +275,9 @@ class AliyunSmsSender:
             # URL is cut at the question mark before it reaches the log
             log.error("aliyun sms request failed: %s: %s", type(e).__name__, str(e).split("?", 1)[0][:160])
             raise SendError("sms") from e
+        if not isinstance(body, dict):
+            log.error("aliyun sms (%s) unexpected response type: %s", self.api, type(body).__name__)
+            raise SendError("sms")
         answer = str(body.get("Code") or "")
         if answer != "OK":
             # never the number in the log. The carrier's limit for one number is the person's
