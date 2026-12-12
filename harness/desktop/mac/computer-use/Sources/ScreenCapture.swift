@@ -75,6 +75,9 @@ enum ScreenCapture {
     // MARK: the display
 
     static func display(_ id: CGDirectDisplayID) throws -> CGImage {
+        if Permissions.sessionLocked() {
+            throw Screenshot.Failure.sessionLocked
+        }
         if #available(macOS 14.0, *) {
             let content = try SCK.content(excludingDesktopWindows: false, onScreenWindowsOnly: true)
             guard let display = content.displays.first(where: { $0.displayID == id }) else {
@@ -118,6 +121,9 @@ enum ScreenCapture {
 
     /// One window's own pixels (no shadow) and its frame in screen points.
     static func window(_ id: UInt32) throws -> (CGImage, CGRect) {
+        if Permissions.sessionLocked() {
+            throw Screenshot.Failure.sessionLocked
+        }
         if #available(macOS 14.0, *) {
             let content = try SCK.content(excludingDesktopWindows: false, onScreenWindowsOnly: false)
             guard let window = content.windows.first(where: { $0.windowID == id }) else {

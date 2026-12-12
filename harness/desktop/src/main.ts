@@ -724,8 +724,10 @@ async function helperReady(): Promise<boolean> {
   return h ? h.ready() : false;
 }
 
-/** What the permission dialogs name as the switch to flip. */
+/** What the permission dialogs name as the switch to flip (prefers macOS's actual responsible app when known). */
 function permissionTarget(): string {
+  const responsible = macPermissions.helperDiagnostics()?.responsibleApp?.name;
+  if (responsible) return responsible;
   return macPermissions.helperInUse() ? HELPER_NAME : "nanoMuse Desktop";
 }
 
@@ -936,11 +938,17 @@ function registerBridge(): void {
     // "Quit & Reopen" the Screen Recording switch offers ends it); `helper` tells the page
     // which rows to name
     if (macHelper?.present() && (await helperReady())) await macHelper.status().catch(() => undefined);
+    const diag = macPermissions.helperDiagnostics();
     return {
       accessibility: permissionState("accessibility"),
       screen: permissionState("screen"),
       microphone: permissionState("microphone"),
       helper: macPermissions.helperInUse(),
+      ...(diag?.responsibleApp ? { responsibleApp: diag.responsibleApp } : {}),
+      ...(diag?.adhocSigned !== undefined ? { adhocSigned: diag.adhocSigned } : {}),
+      ...(diag?.screenNeedsRestart !== undefined ? { screenNeedsRestart: diag.screenNeedsRestart } : {}),
+      ...(diag?.accessibilityNeedsRestart !== undefined ? { accessibilityNeedsRestart: diag.accessibilityNeedsRestart } : {}),
+      ...(diag?.sessionLocked !== undefined ? { sessionLocked: diag.sessionLocked } : {}),
     };
   });
   ipcMain.handle("nanomuse:permissions:request", async (_e, kind: PermissionKind) => {
@@ -1210,6 +1218,8 @@ function glowStepBack(): void {
 let operator: Operator | null = null;
 let operatorServer: OperatorServer | null = null;
 let operatorStarting: Promise<OperatorServer | null> | null = null;
+/** True while `UserInputGuard` has paused foreground input because the user moved their physical mouse. */
+let operatorYielded = false;
 
 /** The operator and its loopback server, started once; null when the server could not bind (the runtime then uses its own backends). */
 function ensureOperator(): Promise<OperatorServer | null> {
@@ -1220,12 +1230,18 @@ function ensureOperator(): Promise<OperatorServer | null> {
     permissions: () => ({ accessibility: permissionState("accessibility") !== "denied", screen: permissionState("screen") === "granted" || permissionState("screen") === "not-needed" }),
     // macOS: "nanoMuse Computer Use" takes the screenshots and moves the mouse when it is there (src/mac-helper.ts)
     helper: helper() ?? undefined,
+    onYieldChange: (state) => {
+      if (operatorYielded !== state.yielded) {
+        operatorYielded = state.yielded;
+        applyOverlay();
+      }
+    },
     onAction: async (marker) => {
       if (quitting) throw new Error("The desktop app is shutting down.");
       setMarker(marker);
       await capsuleDodge(marker);
       if (quitting) throw new Error("The desktop app is shutting down.");
-      if (process.platform !== "linux") return;
+      if (process.platform !== "linux" || marker.background) return;
       // Linux: a pointer action must not land on the glow. It steps aside (unmapped, so it
       // takes no input whatever its X11 shape) and comes back in onActed; for the other
       // actions the glow stays up and is made click-through again before the operator goes on.
@@ -1301,6 +1317,7 @@ function ensureOperator(): Promise<OperatorServer | null> {
 }
 
 async function stopOperator(): Promise<void> {
+  operator?.abortYield("The desktop app is shutting down.");
   const server = operatorServer;
   operatorServer = null;
   if (server) await server.close().catch(() => undefined);
@@ -1408,7 +1425,7 @@ function capsulePlace(height: number): { x: number; y: number } {
  */
 async function capsuleDodge(marker: Marker): Promise<void> {
   const win = capsuleWindow;
-  if (!win || win.isDestroyed() || !win.isVisible() || !pointerAction(marker.kind)) return;
+  if (!win || win.isDestroyed() || !win.isVisible() || marker.background || !pointerAction(marker.kind)) return;
   const display = screen.getPrimaryDisplay();
   const b = win.getBounds();
   const under = (fx: number, fy: number) => {
@@ -1431,10 +1448,10 @@ function freshMarker(): (Marker & { at: number }) | null {
   return overlayMarker && Date.now() - overlayMarker.at < MARKER_MS ? overlayMarker : null;
 }
 
-/** Whether the glow should be on the screen: the web client says the hands are busy or held, or the operator just acted. */
+/** Whether the glow should be on the screen: the web client says the hands are busy or held, or the operator just acted or yielded. */
 function overlayUp(): boolean {
   const hands = overlayState.hands;
-  return Boolean((hands && (hands.active || hands.held)) || freshMarker());
+  return Boolean((hands && (hands.active || hands.held)) || operatorYielded || freshMarker());
 }
 
 /** Nothing on the hands yet: the shape the pages expect. */
@@ -1444,7 +1461,7 @@ const NO_HANDS: OverlayHands = { active: false, held: false, x: -1, y: -1, kind:
 function glowState(): Record<string, unknown> {
   const hands = overlayState.hands ?? NO_HANDS;
   const marker = freshMarker();
-  return { ...hands, active: true, marker: marker ? { x: marker.fx, y: marker.fy, x2: marker.fx2 ?? -1, y2: marker.fy2 ?? -1, kind: marker.kind, text: marker.text, at: marker.at } : null };
+  return { ...hands, active: true, held: hands.held || operatorYielded, marker: marker ? { x: marker.fx, y: marker.fy, x2: marker.fx2 ?? -1, y2: marker.fy2 ?? -1, kind: marker.kind, text: marker.text, at: marker.at } : null };
 }
 
 function applyOverlay(): void {
@@ -1472,9 +1489,22 @@ function applyOverlay(): void {
   // the capsule: the hands' pill and the cards, but only when the main window is not in front
   // (the chat shows the run and the cards itself then), and never while a capture is on (Linux)
   const mainInFront = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused() && mainWindow.isVisible());
-  const hands = overlayState.hands && (overlayState.hands.active || overlayState.hands.held) ? overlayState.hands : null;
-  const cards = mainInFront ? [] : overlayState.cards;
-  const capsuleUp = !mainInFront && !capsuleAside && (Boolean(hands) || cards.length > 0);
+  const rawHands = overlayState.hands && (overlayState.hands.active || overlayState.hands.held) ? overlayState.hands : null;
+  const hands = rawHands && operatorYielded ? { ...rawHands, held: true } : rawHands;
+  const yieldCard: OverlayCard | null = operatorYielded
+    ? {
+        id: "yield",
+        kind: "hold",
+        title: zh ? "检测到你在操作鼠标" : "Paused for your mouse",
+        text: zh ? "已自动让权，停手 2 秒或点「继续」恢复。" : "Auto-yielded so we do not fight over the cursor. Pause 2s or click Resume.",
+        actions: [
+          { id: "resume", label: zh ? "继续" : "Resume", tone: "on" },
+          { id: "stop", label: zh ? "停止" : "Stop", tone: "no" },
+        ],
+      }
+    : null;
+  const cards = mainInFront ? (yieldCard ? [yieldCard] : []) : [...(yieldCard ? [yieldCard] : []), ...overlayState.cards];
+  const capsuleUp = !capsuleAside && ((!mainInFront && (Boolean(hands) || overlayState.cards.length > 0)) || Boolean(yieldCard));
   if (capsuleUp) {
     if (capsuleHideTimer) { clearTimeout(capsuleHideTimer); capsuleHideTimer = null; }
     if (!capsuleWindow || capsuleWindow.isDestroyed()) {
@@ -1542,7 +1572,23 @@ function registerOverlays(): void {
   });
   ipcMain.on("nanomuse:overlay:act", (e, payload: { card?: string; action?: string }) => {
     if (e.sender !== capsuleWindow?.webContents || !payload) return;
-    mainWindow?.webContents.send("nanomuse:overlay:action", { card: String(payload.card ?? ""), action: String(payload.action ?? "") });
+    const card = String(payload.card ?? "");
+    const action = String(payload.action ?? "");
+    if (card === "yield") {
+      if (action === "resume") {
+        operator?.resumeYield();
+        return;
+      }
+      if (action === "stop") {
+        operator?.abortYield("Stopped from capsule.");
+        mainWindow?.webContents.send("nanomuse:overlay:action", { card: "hands", action: "stop" });
+        return;
+      }
+    }
+    if (card === "hands" && (action === "stop" || action === "take")) {
+      operator?.abortYield(action === "take" ? "You took over the screen." : "Stopped from capsule.");
+    }
+    mainWindow?.webContents.send("nanomuse:overlay:action", { card, action });
   });
   ipcMain.on("nanomuse:overlay:leak", (e, leak: unknown) => {
     // Linux: the glow's page saw the pointer — only possible when its input shape is gone
@@ -1637,6 +1683,7 @@ function requestAccessibility(openPane = true): void {
   if (macPermissions.helperInUse()) {
     // the helper's dialog and row; the pane when its grant is still off
     void macHelper?.request("accessibility", openPane && permissionState("accessibility") !== "granted").catch(() => undefined);
+    watchAccessibilityGrant();
     return;
   }
   const asked = macPermissions.askAccessibility();
@@ -1645,12 +1692,9 @@ function requestAccessibility(openPane = true): void {
 }
 
 /**
- * At launch on macOS (UI-TARS-desktop's `ensurePermissions`): when either permission the
- * hands need is not granted, the system's own dialogs — Screen Recording first, then
- * Accessibility — and the Screen Recording pane opened once per launch, so the person
- * finds the switch without hunting for it; `watchScreenGrant()` then offers the relaunch
- * the grant needs. Nothing is asked when both are already on, nor under `--operator-check`
- * / `--screenshot` (the checks must not block on a dialog). The status goes to the log.
+ * At launch on macOS: log live permission diagnostics (including responsible app and signing),
+ * and request at most ONE missing permission at a time so macOS TCC prompts never collide
+ * and drop an entry from the Privacy pane.
  */
 async function ensureMacPermissionsAtLaunch(): Promise<void> {
   if (process.platform !== "darwin") return;
@@ -1659,12 +1703,22 @@ async function ensureMacPermissionsAtLaunch(): Promise<void> {
   const accessibility = permissionState("accessibility");
   const screen = permissionState("screen");
   const status = macHelper?.cachedStatus();
+  const extra = [
+    status?.responsibleApp?.name ? `responsible=${status.responsibleApp.name}` : "",
+    status?.adhocSigned ? "ad-hoc signed" : "",
+    status?.screenNeedsRestart ? "screen_needs_restart" : "",
+    status?.accessibilityNeedsRestart ? "ax_needs_restart" : "",
+  ].filter(Boolean).join(", ");
   // the helper's word on the screen (ScreenCaptureKit on macOS 14+) goes next to the TCC state: `screen=granted (capture ScreenCaptureKit)` is the line to look for when a screenshot is in doubt
-  const source = macPermissions.helperInUse() ? `${HELPER_NAME} ${status?.version ?? ""}${status?.capture ? `, capture ${status.capture}` : ""}${status?.screenDetail ? `, ${status.screenDetail}` : ""}`.trim() : macPermissions.loaded() ? "native" : `systemPreferences — ${macPermissions.loadError()}`;
+  const source = macPermissions.helperInUse() ? `${HELPER_NAME} ${status?.version ?? ""}${status?.capture ? `, capture ${status.capture}` : ""}${status?.screenDetail ? `, ${status.screenDetail}` : ""}${extra ? `, ${extra}` : ""}`.trim() : macPermissions.loaded() ? "native" : `systemPreferences — ${macPermissions.loadError()}`;
   log(`permissions: accessibility=${accessibility} screen=${screen} (${source}${!macPermissions.helperInUse() && macHelper ? `; helper: ${macHelper.failure()}` : ""})`);
   if (accessibility === "granted" && screen === "granted") return;
-  if (screen !== "granted") void requestScreenRecording(true);
-  if (accessibility !== "granted") requestAccessibility(false);
+  // Stagger requests: never fire Screen Recording and Accessibility prompts at the exact same instant.
+  if (screen !== "granted") {
+    void requestScreenRecording(true);
+  } else if (accessibility !== "granted") {
+    requestAccessibility(true);
+  }
 }
 
 /** `app.relaunch()` asked for once; a second call before the quit would start two copies (0.1.38 did). */
@@ -1701,11 +1755,39 @@ async function relaunchNow(): Promise<boolean> {
 }
 
 let screenGrantWatch: NodeJS.Timeout | null = null;
+let accessibilityGrantWatch: NodeJS.Timeout | null = null;
+
+/**
+ * After Accessibility was requested for the helper: watch for `AXIsProcessTrusted()` flipping ON
+ * while `CGPreflightPostEventAccess()` stays cached OFF in the old process, and silently restart
+ * the helper so PostEvent picks up the grant immediately.
+ */
+function watchAccessibilityGrant(): void {
+  if (process.platform !== "darwin" || accessibilityGrantWatch || !macPermissions.helperInUse()) return;
+  if (permissionState("accessibility") === "granted") return;
+  const started = Date.now();
+  accessibilityGrantWatch = setInterval(() => {
+    if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) void macHelper.ready();
+    const diag = macPermissions.helperDiagnostics();
+    if (diag?.accessibilityNeedsRestart) {
+      if (accessibilityGrantWatch) clearInterval(accessibilityGrantWatch);
+      accessibilityGrantWatch = null;
+      log("permissions: Accessibility trusted while PostEvent cached off — restarting helper");
+      void macHelper?.restart();
+      return;
+    }
+    if (permissionState("accessibility") === "granted" || Date.now() - started > 5 * 60_000) {
+      if (accessibilityGrantWatch) clearInterval(accessibilityGrantWatch);
+      accessibilityGrantWatch = null;
+    }
+  }, 1500);
+}
 
 /**
  * After the Screen Recording pane was opened for the person: watch for the switch to flip
- * (the system has no event for it) and, when it does, say the one thing the pane does not —
- * that the grant reaches only freshly started apps — with the restart button right there.
+ * (the system has no event for it). When the helper is in use, break the ScreenCaptureKit
+ * restart deadlock by watching `screenNeedsRestart` (`CGPreflightScreenCaptureAccess()` ON
+ * while SCK still reports `userDeclined` until restart), then silently restarting the helper.
  * Gives up quietly after five minutes; the Computer-use page keeps its own notice.
  */
 function watchScreenGrant(): void {
@@ -1715,7 +1797,9 @@ function watchScreenGrant(): void {
   screenGrantWatch = setInterval(() => {
     // the helper gone meanwhile (the switch's "Quit & Reopen" ends it): back, so its grant is what is read
     if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) void macHelper.ready();
-    if (permissionState("screen") !== "granted") {
+    const diag = macPermissions.helperDiagnostics();
+    const helperPreflightFlipped = Boolean(macPermissions.helperInUse() && diag?.screenNeedsRestart);
+    if (!helperPreflightFlipped && permissionState("screen") !== "granted") {
       if (Date.now() - started > 5 * 60_000 && screenGrantWatch) {
         clearInterval(screenGrantWatch);
         screenGrantWatch = null;
