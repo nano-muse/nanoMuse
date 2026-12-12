@@ -32,11 +32,16 @@ import re
 import secrets
 import tempfile
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 #: the reference left in a message where a picture was; the hash is the file's name
 BLOB_PREFIX = "blob:sha256:"
+#: content-addressed message/tools deduplication markers stored inside packed turn requests
+CHUNK_REF_KEY = "__chunk__"
+TOOLS_REF_KEY = "__tools_ref__"
+CHUNK_MIN_BYTES = 256
 _DATA_URL = re.compile(r"^data:([\w.+-]+/[\w.+-]+)?(;[\w.=-]+)*;base64,(.*)$", re.DOTALL)
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 
@@ -61,6 +66,101 @@ def unpack(blob: bytes | None) -> Any:
         return json.loads(zlib.decompress(blob))
     except (zlib.error, ValueError, TypeError):
         return None
+
+
+def _pack_chunk(obj: Any) -> tuple[str, bytes] | None:
+    """Canonical JSON + SHA-256 + zlib bytes for a message or tool-schema list when large
+    enough to benefit from per-account deduplication (``CHUNK_MIN_BYTES``)."""
+    raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
+    if len(raw) < CHUNK_MIN_BYTES:
+        return None
+    return hashlib.sha256(raw).hexdigest(), zlib.compress(raw, 6)
+
+
+def dedup_request(req: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, bytes]]]:
+    """Replace large repeated ``messages`` items and ``tools`` schema arrays with per-account
+    content-addressed chunk references, returning ``(compact_req, chunks)`` where ``chunks``
+    is a deduplicated list of ``(sha256, compressed_bytes)`` pairs. Lossless on hydrate."""
+    out = dict(req)
+    chunks: dict[str, bytes] = {}
+    msgs = out.get("messages")
+    if isinstance(msgs, list) and msgs:
+        compact_msgs: list[Any] = []
+        changed = False
+        for m in msgs:
+            packed = _pack_chunk(m) if isinstance(m, dict) else None
+            if packed is not None:
+                sha, blob = packed
+                chunks.setdefault(sha, blob)
+                compact_msgs.append({CHUNK_REF_KEY: sha})
+                changed = True
+            else:
+                compact_msgs.append(m)
+        if changed:
+            out["messages"] = compact_msgs
+    tools = out.get("tools")
+    if isinstance(tools, list) and tools:
+        packed = _pack_chunk(tools)
+        if packed is not None:
+            sha, blob = packed
+            chunks.setdefault(sha, blob)
+            out.pop("tools", None)
+            out[TOOLS_REF_KEY] = sha
+    return out, list(chunks.items())
+
+
+def chunk_refs_in(req: Any) -> list[str]:
+    """Every chunk SHA-256 referenced by a packed turn request (empty for legacy turns)."""
+    if not isinstance(req, dict):
+        return []
+    shas: list[str] = []
+    seen: set[str] = set()
+    tref = req.get(TOOLS_REF_KEY)
+    if isinstance(tref, str) and is_sha256(tref):
+        seen.add(tref)
+        shas.append(tref)
+    msgs = req.get("messages")
+    if isinstance(msgs, list):
+        for m in msgs:
+            if isinstance(m, dict) and len(m) == 1:
+                cref = m.get(CHUNK_REF_KEY)
+                if isinstance(cref, str) and is_sha256(cref) and cref not in seen:
+                    seen.add(cref)
+                    shas.append(cref)
+    return shas
+
+
+def hydrate_request(req: Any, fetch: Callable[[list[str]], dict[str, bytes]]) -> Any:
+    """Resolve per-account chunk references back into the exact original request dict.
+    A legacy turn without chunk markers incurs zero lookups."""
+    if not isinstance(req, dict):
+        return req
+    shas = chunk_refs_in(req)
+    if not shas:
+        return req
+    raw_map = fetch(shas) or {}
+    decoded: dict[str, Any] = {}
+    for sha, blob in raw_map.items():
+        val = unpack(blob)
+        if val is not None:
+            decoded[sha] = val
+    out = dict(req)
+    tref = out.get(TOOLS_REF_KEY)
+    if isinstance(tref, str) and tref in decoded:
+        out.pop(TOOLS_REF_KEY, None)
+        out["tools"] = decoded[tref]
+    msgs = out.get("messages")
+    if isinstance(msgs, list):
+        restored: list[Any] = []
+        for m in msgs:
+            if isinstance(m, dict) and len(m) == 1:
+                cref = m.get(CHUNK_REF_KEY)
+                if isinstance(cref, str) and cref in decoded:
+                    restored.append(decoded[cref])
+                    continue
+            restored.append(m)
+        out["messages"] = restored
+    return out
 
 
 class MediaStore:

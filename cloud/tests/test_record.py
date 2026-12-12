@@ -227,7 +227,12 @@ async def test_every_cloud_turn_is_kept_whole_and_read_back_by_the_account(tmp_p
     assert (await client.get(f"/v1/blobs/{PNG_SHA}", headers=theirs)).status_code == 404
     assert (await client.head(f"/v1/blobs/{PNG_SHA}", headers=theirs)).status_code == 404
 
-    # the operator: the whole record, account ids and addresses included, and the files
+    # switch off: the operator sees aggregate storage totals, never raw turns or media blobs
+    assert (await client.get("/v1/admin/turns", headers=ADMIN)).json()["total"] == 0
+    assert (await client.get("/v1/admin/turns/export", headers=ADMIN)).text == ""
+    assert (await client.get(f"/v1/admin/blobs/{PNG_SHA}", headers=ADMIN)).status_code == 404
+    # once the account opts in, its prior saved turns and media become visible to the operator
+    assert (await client.post("/v1/me/contribute", headers=headers, json={"on": True})).status_code == 200
     got = (await client.get("/v1/admin/turns", headers=ADMIN)).json()
     assert got["total"] == 2 and got["turns"][1]["account_id"] == data["account"]["id"] and "ip" in got["turns"][1]["meta"]
     assert (await client.get(f"/v1/admin/turns?account_id={other['account']['id']}", headers=ADMIN)).json()["total"] == 0
@@ -250,7 +255,7 @@ async def test_every_cloud_turn_is_kept_whole_and_read_back_by_the_account(tmp_p
     }
     assert len(view["days"]) == 3 and view["days"][-1]["turns"] == 2 and view["days"][-1]["media"] == 1
     assert view["days"][-1]["questions"] == 1 and view["questions"]["n"] == 1 and view["questions"]["pending"] == 0
-    # the training view is untouched by all this: the switch was off, nothing is there
+    # the training view is untouched by all this: the turns happened while the switch was off
     assert (await client.get("/v1/admin/samples", headers=ADMIN)).json()["total"] == 0
 
 

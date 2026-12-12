@@ -26,7 +26,26 @@ from .catalog import Probe
 
 SESSION_HUB_RESERVATION_PREFIX = "session-"
 
-SCHEMA = """
+# Tables holding heavy immutable logs, full turn payloads, deduplicated message chunks,
+# legacy samples, telemetry calls, client events, and blob indexes. When CLOUD_RECORDS_DB
+# is set, these live in the attached `rec` SQLite file so the main `core.db` stays small
+# (< 2 GB) for continuous Litestream replication and rapid disaster recovery.
+RECORD_TABLES = frozenset(
+    {
+        "samples",
+        "sample_stats",
+        "calls",
+        "turns",
+        "turn_summaries",
+        "msg_chunks",
+        "own_figures",
+        "blobs",
+        "blob_refs",
+        "client_events",
+    }
+)
+
+CORE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id            TEXT PRIMARY KEY,
     id_hash       TEXT NOT NULL UNIQUE,
@@ -139,22 +158,6 @@ CREATE TABLE IF NOT EXISTS video_tasks (
     status        TEXT NOT NULL DEFAULT '',    -- the provider's last word: SUCCEEDED / FAILED / ...
     checks        INTEGER NOT NULL DEFAULT 0   -- 0.24: times the relay itself asked the provider (settle_video_tasks)
 );
--- 0.4: conversations an account chose to contribute (accounts.contribute=1). The only
--- place message content ever lands; empty for everyone else, and deleted with the account
--- or on request.
-CREATE TABLE IF NOT EXISTS samples (
-    id            TEXT PRIMARY KEY,
-    account_id    TEXT NOT NULL REFERENCES accounts(id),
-    ts            INTEGER NOT NULL,
-    model         TEXT NOT NULL DEFAULT '',
-    request       TEXT NOT NULL,               -- the messages sent, as JSON (pictures replaced by a marker)
-    response      TEXT NOT NULL DEFAULT '',    -- the assistant's reply text
-    prompt_tokens INTEGER NOT NULL DEFAULT 0,
-    completion_tokens INTEGER NOT NULL DEFAULT 0,
-    meta          TEXT NOT NULL DEFAULT '{}'   -- platform / language hints from the request headers
-);
-CREATE INDEX IF NOT EXISTS samples_account ON samples(account_id, ts);
-CREATE INDEX IF NOT EXISTS samples_ts ON samples(ts);
 -- 0.7: the agent's name and look, so every device of an account wears the same one.
 -- Never a key or a message: a name, which face (the dragon, an emoji on a colour, or
 -- one drawn in the studio) and, for a drawn face, its five stills as WebP.
@@ -302,147 +305,6 @@ CREATE TABLE IF NOT EXISTS deleted_keys (
     key_hash      TEXT PRIMARY KEY,
     deleted_at    INTEGER NOT NULL
 );
--- 0.28: one row per chat request the relay handled (analytics.py): how long it queued for a
--- provider slot, how long the provider took to the first token and to the end, how it
--- ended, what shape the request had (messages, pictures, tools) — never a word of it. The
--- console's live page and the usage drill-downs read this; rows older than CALLS_KEEP_DAYS
--- are swept. A refusal the relay made itself (over budget, too many in flight) is a row
--- too, so demand can be told from what was served.
-CREATE TABLE IF NOT EXISTS calls (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts            INTEGER NOT NULL,              -- when the request arrived
-    account_id    TEXT NOT NULL DEFAULT '',
-    model         TEXT NOT NULL DEFAULT '',
-    platform      TEXT NOT NULL DEFAULT '',      -- client.platform_of
-    family        TEXT NOT NULL DEFAULT '',      -- client.ua_family
-    status        TEXT NOT NULL,                 -- ok | upstream_error | upstream_timeout | content_rejected | broken | refused | client_gone
-    detail        TEXT NOT NULL DEFAULT '',      -- the provider's status, the refusal's code, the exception's name
-    stream        INTEGER NOT NULL DEFAULT 0,
-    wait_ms       INTEGER NOT NULL DEFAULT 0,    -- queued for a provider slot
-    ttft_ms       INTEGER NOT NULL DEFAULT 0,    -- slot taken → first token (a stream) or the whole reply
-    total_ms      INTEGER NOT NULL DEFAULT 0,    -- arrival → done
-    prompt_tokens INTEGER NOT NULL DEFAULT 0,
-    completion_tokens INTEGER NOT NULL DEFAULT 0,
-    cached_tokens INTEGER NOT NULL DEFAULT 0,    -- 0.31: of the prompt, served from the provider's cache
-    messages      INTEGER NOT NULL DEFAULT 0,    -- messages in the request
-    images        INTEGER NOT NULL DEFAULT 0,    -- pictures in the request
-    tools         INTEGER NOT NULL DEFAULT 0,    -- tool definitions the client offered
-    tool_names    TEXT NOT NULL DEFAULT '',      -- the tools the reply called, names only, comma-joined
-    hands         INTEGER NOT NULL DEFAULT 0,    -- a screen-operation turn: the operator's tools offered or called
-    retries       INTEGER NOT NULL DEFAULT 0,
-    request_id    TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS calls_ts ON calls(ts);
-CREATE INDEX IF NOT EXISTS calls_account_ts ON calls(account_id, ts);
--- 0.28: the shape of every kept turn (samples), one small row each, so the data quality
--- page never reads the turns themselves: how many messages, how long the person's last
--- message and the reply were, whether tools were called, pictures sent, the operator used,
--- and a hash of the person's message for finding repeats. Written with the turn; older
--- turns are filled in by the backfill task after start. Deleted with the turn.
-CREATE TABLE IF NOT EXISTS sample_stats (
-    sample_id     TEXT PRIMARY KEY,
-    account_id    TEXT NOT NULL,
-    ts            INTEGER NOT NULL,
-    model         TEXT NOT NULL DEFAULT '',
-    platform      TEXT NOT NULL DEFAULT '',
-    messages      INTEGER NOT NULL DEFAULT 0,
-    user_chars    INTEGER NOT NULL DEFAULT 0,    -- the person's last message
-    reply_chars   INTEGER NOT NULL DEFAULT 0,
-    tool_calls    INTEGER NOT NULL DEFAULT 0,
-    pictures      INTEGER NOT NULL DEFAULT 0,
-    hands         INTEGER NOT NULL DEFAULT 0,
-    trivial       INTEGER NOT NULL DEFAULT 0,    -- a greeting, a test, one word: nothing to learn from
-    user_hash     TEXT NOT NULL DEFAULT '',      -- of the person's last message, normalised
-    bytes         INTEGER NOT NULL DEFAULT 0,    -- request + response, as stored
-    prompt_tokens INTEGER NOT NULL DEFAULT -1,   -- 0.30: the turn's usage, as `samples` has it; -1 = not copied yet
-    completion_tokens INTEGER NOT NULL DEFAULT -1
-);
-CREATE INDEX IF NOT EXISTS sample_stats_account ON sample_stats(account_id, ts);
-CREATE INDEX IF NOT EXISTS sample_stats_ts ON sample_stats(ts);
-CREATE INDEX IF NOT EXISTS sample_stats_hash ON sample_stats(user_hash);
--- 0.29: the record (record.py) — every chat turn the relay answered, in full: the request as
--- the app sent it (the system prompt, the tools' results, every message; pictures, audio and
--- clips as blob:sha256 references into `blobs`) and the answer as the model gave it. A turn
--- a client ran on a key of its own and sent up afterwards (POST /v1/turns) is a row too,
--- with source 'own'. The person's own data: read back by their devices, deleted from Data
--- controls or with the account, swept after RECORD_KEEP_DAYS when the operator set one.
-CREATE TABLE IF NOT EXISTS turns (
-    id            TEXT PRIMARY KEY,            -- the request id the app saw (x-nanomuse-request)
-    account_id    TEXT NOT NULL,
-    ts            INTEGER NOT NULL,
-    model         TEXT NOT NULL DEFAULT '',
-    platform      TEXT NOT NULL DEFAULT '',    -- client.platform_of
-    device        TEXT NOT NULL DEFAULT '',    -- X-NanoMuse-Device when the app sent one
-    conversation  TEXT NOT NULL DEFAULT '',    -- X-NanoMuse-Conversation when the app sent one
-    source        TEXT NOT NULL DEFAULT 'cloud', -- cloud | own
-    status        TEXT NOT NULL DEFAULT 'ok',  -- ok | partial (the stream broke off; what arrived is kept)
-    request       BLOB NOT NULL,               -- record.pack: the request body, media detached
-    response      BLOB NOT NULL,               -- record.pack: {message, usage, finish_reason}
-    prompt_tokens INTEGER NOT NULL DEFAULT 0,
-    completion_tokens INTEGER NOT NULL DEFAULT 0,
-    cached_tokens INTEGER NOT NULL DEFAULT 0,  -- 0.31: of the prompt, from the provider's cache (0 before)
-    media         INTEGER NOT NULL DEFAULT 0,  -- distinct pictures / clips referenced
-    media_bytes   INTEGER NOT NULL DEFAULT 0,
-    meta          TEXT NOT NULL DEFAULT '{}'   -- ua, lang, ip, provider (own), media [{sha256, mime, bytes}]
-);
-CREATE INDEX IF NOT EXISTS turns_account ON turns(account_id, ts);
-CREATE INDEX IF NOT EXISTS turns_ts ON turns(ts);
-CREATE INDEX IF NOT EXISTS turns_conversation ON turns(account_id, conversation, ts);
--- 0.31.1: the figures of a turn run on a key of the person's own (source 'own'), one small
--- row each, so the Usage page's table by provider and model never reads the turns
--- themselves: the provider sits in `meta` and the cached count in a column added after the
--- bodies, and summing them over a week of turns walked every body (a 40 GB file took
--- minutes a call and held the console's reads behind it). Written with the turn; older own
--- turns are filled in by the backfill after start. Deleted with the turn.
-CREATE TABLE IF NOT EXISTS own_figures (
-    turn_id       TEXT PRIMARY KEY,
-    account_id    TEXT NOT NULL,
-    ts            INTEGER NOT NULL,
-    provider      TEXT NOT NULL DEFAULT '',
-    model         TEXT NOT NULL DEFAULT '',
-    prompt_tokens INTEGER NOT NULL DEFAULT 0,
-    completion_tokens INTEGER NOT NULL DEFAULT 0,
-    cached_tokens INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS own_figures_ts ON own_figures(ts);
-CREATE INDEX IF NOT EXISTS own_figures_account ON own_figures(account_id);
--- 0.29: the files under MEDIA_DIR, one row each, and who may read which. A file is
--- removed when its last reference goes (the account deleted its record) or when the
--- store is over MEDIA_MAX_GB, oldest use first; the turn then keeps a reference to nothing.
-CREATE TABLE IF NOT EXISTS blobs (
-    sha256        TEXT PRIMARY KEY,
-    mime          TEXT NOT NULL DEFAULT '',
-    bytes         INTEGER NOT NULL,
-    created_at    INTEGER NOT NULL,
-    last_used_at  INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS blobs_used ON blobs(last_used_at);
-CREATE TABLE IF NOT EXISTS blob_refs (
-    sha256        TEXT NOT NULL,
-    account_id    TEXT NOT NULL,
-    owner         TEXT NOT NULL,                -- turn | profile | upload: one row per account and kind,
-                                                -- however many turns name the file (the turn's meta lists its own)
-    PRIMARY KEY (sha256, account_id, owner)
-);
-CREATE INDEX IF NOT EXISTS blob_refs_account ON blob_refs(account_id, sha256);
--- 0.31: what the apps report around a turn (provenance.py, docs/cloud.md "Client events"):
--- the Sentinel's decision on a tool call, an approval's result, why a reply was stopped, a
--- thumb up or down. Codes and numbers only, never a message; tied to the turn's id when the
--- app knows it. Deleted with the account and with Data controls' delete, like the turns.
-CREATE TABLE IF NOT EXISTS client_events (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    account_id    TEXT NOT NULL,
-    ts            INTEGER NOT NULL,              -- when it happened, as the app says; else arrival
-    device        TEXT NOT NULL DEFAULT '',      -- X-NanoMuse-Device
-    platform      TEXT NOT NULL DEFAULT '',
-    kind          TEXT NOT NULL,                 -- sentinel.decision | approval.result | turn.stopped | turn.feedback | …
-    turn_id       TEXT NOT NULL DEFAULT '',      -- the record's id for the turn (x-nanomuse-request, or an own-… id)
-    conversation  TEXT NOT NULL DEFAULT '',
-    data          TEXT NOT NULL DEFAULT '{}'     -- a flat JSON object of codes, numbers and booleans
-);
-CREATE INDEX IF NOT EXISTS client_events_account ON client_events(account_id, ts);
-CREATE INDEX IF NOT EXISTS client_events_ts ON client_events(ts);
-CREATE INDEX IF NOT EXISTS client_events_turn ON client_events(turn_id) WHERE turn_id<>'';
 -- 0.31: the deletions ledger (docs/cloud.md "Deletions"): when an account deletes what the
 -- relay kept of it, or the account itself, the export's pseudonym for it (provenance.subject_of)
 -- is written here with the time, so a training set built from an earlier export can drop that
@@ -496,9 +358,149 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
     detail               TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS admin_audit_ts ON admin_audit_logs(ts);
+"""
+
+RECORD_SCHEMA_TEMPLATE = """
+-- 0.4: legacy stripped conversations (kept for backward compatibility; skipped when WRITE_LEGACY_SAMPLES=0).
+CREATE TABLE IF NOT EXISTS {rec}samples (
+    id            TEXT PRIMARY KEY,
+    account_id    TEXT NOT NULL,
+    ts            INTEGER NOT NULL,
+    model         TEXT NOT NULL DEFAULT '',
+    request       TEXT NOT NULL,               -- the messages sent, as JSON (pictures replaced by a marker)
+    response      TEXT NOT NULL DEFAULT '',    -- the assistant's reply text
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    meta          TEXT NOT NULL DEFAULT '{{}}'   -- platform / language hints from the request headers
+);
+CREATE INDEX IF NOT EXISTS {rec}samples_account ON samples(account_id, ts);
+CREATE INDEX IF NOT EXISTS {rec}samples_ts ON samples(ts);
+-- 0.28: one row per chat request the relay handled (analytics.py)
+CREATE TABLE IF NOT EXISTS {rec}calls (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts            INTEGER NOT NULL,
+    account_id    TEXT NOT NULL DEFAULT '',
+    model         TEXT NOT NULL DEFAULT '',
+    platform      TEXT NOT NULL DEFAULT '',
+    family        TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL,
+    detail        TEXT NOT NULL DEFAULT '',
+    stream        INTEGER NOT NULL DEFAULT 0,
+    wait_ms       INTEGER NOT NULL DEFAULT 0,
+    ttft_ms       INTEGER NOT NULL DEFAULT 0,
+    total_ms      INTEGER NOT NULL DEFAULT 0,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cached_tokens INTEGER NOT NULL DEFAULT 0,
+    messages      INTEGER NOT NULL DEFAULT 0,
+    images        INTEGER NOT NULL DEFAULT 0,
+    tools         INTEGER NOT NULL DEFAULT 0,
+    tool_names    TEXT NOT NULL DEFAULT '',
+    hands         INTEGER NOT NULL DEFAULT 0,
+    retries       INTEGER NOT NULL DEFAULT 0,
+    request_id    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS {rec}calls_ts ON calls(ts);
+CREATE INDEX IF NOT EXISTS {rec}calls_account_ts ON calls(account_id, ts);
+-- 0.28: the shape of every kept turn (samples), one small row each
+CREATE TABLE IF NOT EXISTS {rec}sample_stats (
+    sample_id     TEXT PRIMARY KEY,
+    account_id    TEXT NOT NULL,
+    ts            INTEGER NOT NULL,
+    model         TEXT NOT NULL DEFAULT '',
+    platform      TEXT NOT NULL DEFAULT '',
+    messages      INTEGER NOT NULL DEFAULT 0,
+    user_chars    INTEGER NOT NULL DEFAULT 0,
+    reply_chars   INTEGER NOT NULL DEFAULT 0,
+    tool_calls    INTEGER NOT NULL DEFAULT 0,
+    pictures      INTEGER NOT NULL DEFAULT 0,
+    hands         INTEGER NOT NULL DEFAULT 0,
+    trivial       INTEGER NOT NULL DEFAULT 0,
+    user_hash     TEXT NOT NULL DEFAULT '',
+    bytes         INTEGER NOT NULL DEFAULT 0,
+    prompt_tokens INTEGER NOT NULL DEFAULT -1,
+    completion_tokens INTEGER NOT NULL DEFAULT -1
+);
+CREATE INDEX IF NOT EXISTS {rec}sample_stats_account ON sample_stats(account_id, ts);
+CREATE INDEX IF NOT EXISTS {rec}sample_stats_ts ON sample_stats(ts);
+CREATE INDEX IF NOT EXISTS {rec}sample_stats_hash ON sample_stats(user_hash);
+-- 0.29: the record (record.py) — every chat turn in full
+CREATE TABLE IF NOT EXISTS {rec}turns (
+    id            TEXT PRIMARY KEY,
+    account_id    TEXT NOT NULL,
+    ts            INTEGER NOT NULL,
+    model         TEXT NOT NULL DEFAULT '',
+    platform      TEXT NOT NULL DEFAULT '',
+    device        TEXT NOT NULL DEFAULT '',
+    conversation  TEXT NOT NULL DEFAULT '',
+    source        TEXT NOT NULL DEFAULT 'cloud',
+    status        TEXT NOT NULL DEFAULT 'ok',
+    request       BLOB NOT NULL,
+    response      BLOB NOT NULL,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cached_tokens INTEGER NOT NULL DEFAULT 0,
+    media         INTEGER NOT NULL DEFAULT 0,
+    media_bytes   INTEGER NOT NULL DEFAULT 0,
+    meta          TEXT NOT NULL DEFAULT '{{}}'
+);
+CREATE INDEX IF NOT EXISTS {rec}turns_account ON turns(account_id, ts);
+CREATE INDEX IF NOT EXISTS {rec}turns_ts ON turns(ts);
+CREATE INDEX IF NOT EXISTS {rec}turns_conversation ON turns(account_id, conversation, ts);
+-- 0.35: content-addressed per-account message & tool-schema chunks to eliminate O(N^2)
+-- repeated history across multi-step agent turns while keeping per-account deletion O(1).
+CREATE TABLE IF NOT EXISTS {rec}msg_chunks (
+    account_id    TEXT NOT NULL,
+    sha256        TEXT NOT NULL,
+    body          BLOB NOT NULL,
+    PRIMARY KEY (account_id, sha256)
+);
+-- 0.31.1: figures of own-key turns
+CREATE TABLE IF NOT EXISTS {rec}own_figures (
+    turn_id       TEXT PRIMARY KEY,
+    account_id    TEXT NOT NULL,
+    ts            INTEGER NOT NULL,
+    provider      TEXT NOT NULL DEFAULT '',
+    model         TEXT NOT NULL DEFAULT '',
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cached_tokens INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS {rec}own_figures_ts ON own_figures(ts);
+CREATE INDEX IF NOT EXISTS {rec}own_figures_account ON own_figures(account_id);
+-- 0.29: media blobs under MEDIA_DIR and per-account references
+CREATE TABLE IF NOT EXISTS {rec}blobs (
+    sha256        TEXT PRIMARY KEY,
+    mime          TEXT NOT NULL DEFAULT '',
+    bytes         INTEGER NOT NULL,
+    created_at    INTEGER NOT NULL,
+    last_used_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS {rec}blobs_used ON blobs(last_used_at);
+CREATE TABLE IF NOT EXISTS {rec}blob_refs (
+    sha256        TEXT NOT NULL,
+    account_id    TEXT NOT NULL,
+    owner         TEXT NOT NULL,
+    PRIMARY KEY (sha256, account_id, owner)
+);
+CREATE INDEX IF NOT EXISTS {rec}blob_refs_account ON blob_refs(account_id, sha256);
+-- 0.31: structured client events around turns
+CREATE TABLE IF NOT EXISTS {rec}client_events (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id    TEXT NOT NULL,
+    ts            INTEGER NOT NULL,
+    device        TEXT NOT NULL DEFAULT '',
+    platform      TEXT NOT NULL DEFAULT '',
+    kind          TEXT NOT NULL,
+    turn_id       TEXT NOT NULL DEFAULT '',
+    conversation  TEXT NOT NULL DEFAULT '',
+    data          TEXT NOT NULL DEFAULT '{{}}'
+);
+CREATE INDEX IF NOT EXISTS {rec}client_events_account ON client_events(account_id, ts);
+CREATE INDEX IF NOT EXISTS {rec}client_events_ts ON client_events(ts);
+CREATE INDEX IF NOT EXISTS {rec}client_events_turn ON client_events(turn_id) WHERE turn_id<>'';
 -- Materialized per-question (Turn) summary index so Turn-based admin views load in milliseconds
--- without scanning millions of call rows or decompressing request/response blobs on list pages.
-CREATE TABLE IF NOT EXISTS turn_summaries (
+CREATE TABLE IF NOT EXISTS {rec}turn_summaries (
     turn_key          TEXT PRIMARY KEY,
     account_id        TEXT NOT NULL,
     conversation      TEXT NOT NULL DEFAULT '',
@@ -525,10 +527,12 @@ CREATE TABLE IF NOT EXISTS turn_summaries (
     reply_preview     TEXT NOT NULL DEFAULT '',
     tools_json        TEXT NOT NULL DEFAULT '[]'
 );
-CREATE INDEX IF NOT EXISTS turn_summaries_ts1 ON turn_summaries(ts1 DESC, turn_key DESC);
-CREATE INDEX IF NOT EXISTS turn_summaries_account_ts1 ON turn_summaries(account_id, ts1 DESC, turn_key DESC);
-CREATE INDEX IF NOT EXISTS turn_summaries_conv_ts1 ON turn_summaries(account_id, conversation, ts1 DESC, turn_key DESC);
+CREATE INDEX IF NOT EXISTS {rec}turn_summaries_ts1 ON turn_summaries(ts1 DESC, turn_key DESC);
+CREATE INDEX IF NOT EXISTS {rec}turn_summaries_account_ts1 ON turn_summaries(account_id, ts1 DESC, turn_key DESC);
+CREATE INDEX IF NOT EXISTS {rec}turn_summaries_conv_ts1 ON turn_summaries(account_id, conversation, ts1 DESC, turn_key DESC);
 """
+
+SCHEMA = CORE_SCHEMA + RECORD_SCHEMA_TEMPLATE.format(rec="")
 
 # How long a deleted account's key hashes are remembered. Long enough for every device of the
 # account to come back online and hear the answer; short enough that a deletion is a deletion.
@@ -580,10 +584,19 @@ def _like(text: str) -> str:
 
 
 class Database:
-    def __init__(self, path: str):
+    def __init__(self, path: str, records_path: str = ""):
         self.path = path
+        self.records_path = ""
+        self._rec_schema = ""
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
+            if records_path:
+                rec_resolved = str(Path(records_path).resolve())
+                main_resolved = str(Path(path).resolve())
+                if rec_resolved != main_resolved:
+                    Path(records_path).parent.mkdir(parents=True, exist_ok=True)
+                    self.records_path = records_path
+                    self._rec_schema = "rec"
         # One connection behind one lock serialises the relay's own writes; the busy timeout
         # is for the other writers that open the same file (a backup taken with the backup
         # API, the admin CLI, a checkpoint by another process). Python's `timeout` already
@@ -616,7 +629,13 @@ class Database:
             # what `optimize()` lets ANALYZE read of each index, so the planner's statistics
             # cost milliseconds under the lock, never a pass over a table
             self._conn.execute(f"PRAGMA analysis_limit={ANALYSIS_LIMIT}")
-            self._conn.executescript(SCHEMA)
+            if self._rec_schema:
+                self._conn.execute("ATTACH DATABASE ? AS rec", (self.records_path,))
+                self._conn.execute("PRAGMA rec.journal_mode=WAL")
+                self._conn.execute("PRAGMA rec.synchronous=NORMAL")
+                self._conn.execute("PRAGMA rec.cache_size=-32768")
+            self._conn.executescript(CORE_SCHEMA)
+            self._conn.executescript(RECORD_SCHEMA_TEMPLATE.format(rec=f"{self._rec_schema}." if self._rec_schema else ""))
             self._migrate()
 
     @property
@@ -632,6 +651,10 @@ class Database:
             conn.execute("PRAGMA query_only=ON")
             conn.execute("PRAGMA cache_size=-16384")
             conn.execute("PRAGMA temp_store=MEMORY")
+            if self._rec_schema and self.records_path:
+                rec_uri = Path(self.records_path).resolve().as_uri() + "?mode=ro"
+                conn.execute("ATTACH DATABASE ? AS rec", (rec_uri,))
+                conn.execute("PRAGMA rec.cache_size=-16384")
             lock = threading.RLock()
             self._ro_local.conn = conn
             self._ro_local.lock = lock
@@ -666,6 +689,8 @@ class Database:
         if self._reader is None:
             r = Database.__new__(Database)
             r.path = self.path
+            r.records_path = self.records_path
+            r._rec_schema = self._rec_schema
             r._conn_store = self._conn_store
             r._lock_store = threading.RLock()
             r._ro_local = threading.local()
@@ -688,13 +713,17 @@ class Database:
 
     def _migrate(self) -> None:
         """Columns added after the first release; CREATE TABLE IF NOT EXISTS leaves old files alone."""
+        rec = f"{self._rec_schema}." if self._rec_schema else ""
+
+        def schema_of(table: str) -> str:
+            return rec if table in RECORD_TABLES else ""
 
         def cols(table: str) -> set[str]:
-            return {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            return {r["name"] for r in self._conn.execute(f"PRAGMA {schema_of(table)}table_info({table})").fetchall()}
 
         def add(table: str, col: str, ddl: str) -> None:
             if col not in cols(table):
-                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+                self._conn.execute(f"ALTER TABLE {schema_of(table)}{table} ADD COLUMN {col} {ddl}")
                 self.added.add(f"{table}.{col}")
 
         if "identifier_enc" not in cols("accounts"):
@@ -836,8 +865,8 @@ class Database:
             ("turn_id", "TEXT NOT NULL DEFAULT ''"),
         ):
             add("sample_stats", col, ddl)
-        self._conn.execute("CREATE INDEX IF NOT EXISTS sample_stats_turn ON sample_stats(turn_id) WHERE turn_id<>''")
-        self._conn.execute("CREATE INDEX IF NOT EXISTS turns_trajectory ON turns(account_id, trajectory, ts) WHERE trajectory<>''")
+        self._conn.execute(f"CREATE INDEX IF NOT EXISTS {rec}sample_stats_turn ON sample_stats(turn_id) WHERE turn_id<>''")
+        self._conn.execute(f"CREATE INDEX IF NOT EXISTS {rec}turns_trajectory ON turns(account_id, trajectory, ts) WHERE trajectory<>''")
         # 0.31: one question, many calls (provenance.turn_start). `turn_start` is 1 for the
         # row that opens a turn, 0 for one that continues it, -1 until the backfill has read
         # the row; `turn_key` is the id of the row that opened the turn (its own, for the
@@ -849,9 +878,9 @@ class Database:
             add("sample_stats", col, ddl)
         add("sample_stats", "conversation", "TEXT NOT NULL DEFAULT ''")
         add("sample_stats", "turn_no", "INTEGER NOT NULL DEFAULT 0")
-        self._conn.execute("CREATE INDEX IF NOT EXISTS turns_key ON turns(turn_key) WHERE turn_key<>''")
-        self._conn.execute("CREATE INDEX IF NOT EXISTS sample_stats_key ON sample_stats(turn_key) WHERE turn_key<>''")
-        self._conn.execute("CREATE INDEX IF NOT EXISTS sample_stats_conversation ON sample_stats(account_id, conversation, ts)")
+        self._conn.execute(f"CREATE INDEX IF NOT EXISTS {rec}turns_key ON turns(turn_key) WHERE turn_key<>''")
+        self._conn.execute(f"CREATE INDEX IF NOT EXISTS {rec}sample_stats_key ON sample_stats(turn_key) WHERE turn_key<>''")
+        self._conn.execute(f"CREATE INDEX IF NOT EXISTS {rec}sample_stats_conversation ON sample_stats(account_id, conversation, ts)")
         # 0.31: the record's figures beside its rows, never through them. A turn's row carries
         # its request (tens to hundreds of kilobytes), and the columns the figures sum —
         # `media`, the tokens, `turn_start` — come after it, so reading one of them walks
@@ -861,7 +890,7 @@ class Database:
         # bytes a row; their queries name it (INDEXED BY) so the planner never trades it
         # for the key or account index and a look-up per row.
         self._conn.execute(
-            "CREATE INDEX IF NOT EXISTS turns_figures ON turns(ts, account_id, turn_start, turn_key, media, media_bytes, "
+            f"CREATE INDEX IF NOT EXISTS {rec}turns_figures ON turns(ts, account_id, turn_start, turn_key, media, media_bytes, "
             "source, status, prompt_tokens, completion_tokens, trajectory, conversation, script, platform, run, model)"
         )
         # Fast targeted indexes on small/medium tables for budget checks, cohorts, and account drawers
@@ -1500,6 +1529,8 @@ class Database:
             # the record's rows go here; the files whose last reference this was are removed
             # by the service (Cloud.delete_account → purge_record) before it gets here
             c.execute("DELETE FROM turns WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM turn_summaries WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM msg_chunks WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM own_figures WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM blob_refs WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM client_events WHERE account_id=?", (account_id,))
@@ -1559,6 +1590,14 @@ class Database:
         with self.tx() as c:
             c.execute("UPDATE accounts SET contribute=? WHERE id=?", (1 if on else 0, account_id))
 
+    def account_contributes(self, account_id: str) -> bool:
+        """Whether ``account_id`` currently opts in to Help improve nanoMuse (contribute=1)."""
+        if not account_id:
+            return False
+        with self._lock:
+            row = self._conn.execute("SELECT contribute FROM accounts WHERE id=?", (account_id,)).fetchone()
+        return bool(row and row["contribute"])
+
     def add_sample(
         self,
         account_id: str,
@@ -1578,14 +1617,40 @@ class Database:
             )
         return sid
 
-    def sample_count(self, account_id: str | None = None) -> int:
+    def sample_count(self, account_id: str | None = None, *, contributed_only: bool = False) -> int:
+        where: list[str] = []
+        args: list[Any] = []
+        if account_id is not None:
+            where.append("account_id=?")
+            args.append(account_id)
+        if contributed_only:
+            where.append("EXISTS (SELECT 1 FROM accounts a WHERE a.id=samples.account_id AND a.contribute=1)")
+        sql = "SELECT COUNT(*) FROM samples" + (f" WHERE {' AND '.join(where)}" if where else "")
         with self._lock:
-            if account_id is None:
-                return int(self._conn.execute("SELECT COUNT(*) FROM samples").fetchone()[0])
-            return int(self._conn.execute("SELECT COUNT(*) FROM samples WHERE account_id=?", (account_id,)).fetchone()[0])
+            return int(self._conn.execute(sql, args).fetchone()[0])
+
+    def sample_stats_count_for(self, account_id: str | None = None, *, contributed_only: bool = False) -> int:
+        """Count of contributed-turn shape rows (authoritative when WRITE_LEGACY_SAMPLES=0)."""
+        where: list[str] = []
+        args: list[Any] = []
+        if account_id is not None:
+            where.append("account_id=?")
+            args.append(account_id)
+        if contributed_only:
+            where.append("EXISTS (SELECT 1 FROM accounts a WHERE a.id=sample_stats.account_id AND a.contribute=1)")
+        sql = "SELECT COUNT(*) FROM sample_stats" + (f" WHERE {' AND '.join(where)}" if where else "")
+        with self._lock:
+            return int(self._conn.execute(sql, args).fetchone()[0])
 
     def samples(
-        self, account_id: str | None = None, since: int = 0, limit: int = 100, before: int = 0, before_id: str = ""
+        self,
+        account_id: str | None = None,
+        since: int = 0,
+        limit: int = 100,
+        before: int = 0,
+        before_id: str = "",
+        *,
+        contributed_only: bool = False,
     ) -> list[sqlite3.Row]:
         """Newest first (ties in ``ts`` by insertion order); ``before`` (a ts) pages further
         back. With ``before_id`` (the id of the last row seen, at that ts) the page continues
@@ -1598,6 +1663,8 @@ class Database:
         if account_id is not None:
             q += " AND account_id=?"
             args.append(account_id)
+        if contributed_only:
+            q += " AND EXISTS (SELECT 1 FROM accounts a WHERE a.id=samples.account_id AND a.contribute=1)"
         if before and before_id:
             q += " AND ts<=? AND (ts<? OR rowid<(SELECT rowid FROM samples WHERE id=?))"
             args.extend([before, before, before_id])
@@ -1611,9 +1678,10 @@ class Database:
 
     def delete_samples(self, account_id: str) -> int:
         with self.tx() as c:
-            c.execute("DELETE FROM sample_stats WHERE account_id=?", (account_id,))
+            stats_gone = c.execute("DELETE FROM sample_stats WHERE account_id=?", (account_id,)).rowcount
             c.execute("DELETE FROM client_events WHERE account_id=?", (account_id,))
-            return c.execute("DELETE FROM samples WHERE account_id=?", (account_id,)).rowcount
+            legacy_gone = c.execute("DELETE FROM samples WHERE account_id=?", (account_id,)).rowcount
+            return max(int(legacy_gone or 0), int(stats_gone or 0))
 
     # -- 0.31: what the apps report around a turn, and the deletions ledger ------------------
 
@@ -1701,6 +1769,7 @@ class Database:
         *,
         existing_refs: set[str] | None = None,
         summary: dict[str, Any] | None = None,
+        msg_chunks: list[tuple[str, bytes]] | None = None,
     ) -> None:
         """One turn and the files it references: a file's row is made on first sight and its
         ``last_used_at`` moved on every later one (the sweep and the trim go by it); the
@@ -1796,10 +1865,33 @@ class Database:
                         }
                     ],
                 )
+            if msg_chunks:
+                c.executemany(
+                    "INSERT OR IGNORE INTO msg_chunks(account_id, sha256, body) VALUES (?,?,?)",
+                    [(row["account_id"], sha, blob) for sha, blob in msg_chunks],
+                )
             for m in kept_media:
                 self._reference_blob(c, m, row["account_id"], "turn", t)
             if key:
                 self._upsert_turn_summary_in_tx(c, key, row, t, kept_media, meta_raw, summary)
+
+    def get_msg_chunks(self, account_id: str, shas: list[str]) -> dict[str, bytes]:
+        """Batch-fetch deduplicated message/tool chunks for one account by SHA-256."""
+        if not account_id or not shas:
+            return {}
+        out: dict[str, bytes] = {}
+        unique = list(dict.fromkeys(shas))
+        with self._lock:
+            for i in range(0, len(unique), 400):
+                page = unique[i : i + 400]
+                marks = ",".join("?" * len(page))
+                rows = self._conn.execute(
+                    f"SELECT sha256, body FROM msg_chunks WHERE account_id=? AND sha256 IN ({marks})",
+                    (account_id, *page),
+                ).fetchall()
+                for r in rows:
+                    out[str(r["sha256"])] = bytes(r["body"])
+        return out
 
     @staticmethod
     def _upsert_turn_summary_in_tx(
@@ -1980,10 +2072,13 @@ class Database:
         script: str = "",
         model: str = "",
         q: str = "",
+        contributed_only: bool = False,
     ) -> list[sqlite3.Row]:
         """Fast keyset-paged query over materialized ``turn_summaries`` (milliseconds on 300 GB DB)."""
         where = ["ts1>=?"]
         args: list[Any] = [since]
+        if contributed_only:
+            where.append("EXISTS (SELECT 1 FROM accounts a WHERE a.id=turn_summaries.account_id AND a.contribute=1)")
         if account_ids is not None:
             if not account_ids:
                 return []
@@ -2037,9 +2132,12 @@ class Database:
         account_id: str | None = None,
         account_ids: list[str] | None = None,
         conversation: str = "",
+        contributed_only: bool = False,
     ) -> int:
         where = ["ts1>=?"]
         args: list[Any] = [since]
+        if contributed_only:
+            where.append("EXISTS (SELECT 1 FROM accounts a WHERE a.id=turn_summaries.account_id AND a.contribute=1)")
         if account_ids is not None:
             if not account_ids:
                 return 0
@@ -2251,6 +2349,7 @@ class Database:
         hands: bool = False,
         script: str = "",
         model: str = "",
+        contributed_only: bool = False,
     ) -> list[sqlite3.Row]:
         """The record one question at a time: the turns (``turn_key`` groups) matching the
         filters, newest last call first, with the group's figures. Keyset paging on (last
@@ -2258,6 +2357,8 @@ class Database:
         (``media``: a picture or clip in some call; ``hands``: a screen-operation task)."""
         where = ["turn_key<>''", "ts>=?"]
         args: list[Any] = [since]
+        if contributed_only:
+            where.append("EXISTS (SELECT 1 FROM accounts a WHERE a.id=turns.account_id AND a.contribute=1)")
         if account_id is not None:
             where.append("account_id=?")
             args.append(account_id)
@@ -2323,7 +2424,7 @@ class Database:
         with self._lock:
             return [(int(r["n"]), int(r["turns"])) for r in self._conn.execute(q, args).fetchall()]
 
-    def turn_figures(self, since: int = 0, account_id: str | None = None) -> dict[str, int]:
+    def turn_figures(self, since: int = 0, account_id: str | None = None, *, contributed_only: bool = False) -> dict[str, int]:
         """The record counted by turns (0.31): how many questions, how many of them had a
         picture or a clip, how many ran the hands, and how many calls still wait for the
         backfill to tell which turn they belong to."""
@@ -2338,6 +2439,8 @@ class Database:
         if account_id is not None:
             q += " AND account_id=?"
             args.append(account_id)
+        if contributed_only:
+            q += " AND EXISTS (SELECT 1 FROM accounts a WHERE a.id=turns.account_id AND a.contribute=1)"
         with self._lock:
             r = self._conn.execute(q, args).fetchone()
             return {k: int(r[k] or 0) for k in r.keys()}
@@ -2383,6 +2486,16 @@ class Database:
             r = self._conn.execute("SELECT 1 FROM blob_refs WHERE account_id=? AND sha256=? LIMIT 1", (account_id, sha256)).fetchone()
             return r is not None
 
+    def blob_admin_readable(self, sha256: str) -> bool:
+        """Whether at least one opted-in account (contribute=1) references this blob.
+        Enforces strict admin isolation for users who turned off Help improve nanoMuse."""
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT 1 FROM blob_refs r JOIN accounts a ON a.id=r.account_id WHERE r.sha256=? AND a.contribute=1 LIMIT 1",
+                (sha256,),
+            ).fetchone()
+            return r is not None
+
     def turn(self, turn_id: str) -> sqlite3.Row | None:
         with self._lock:
             return self._conn.execute("SELECT * FROM turns WHERE id=?", (turn_id,)).fetchone()
@@ -2395,6 +2508,9 @@ class Database:
         before: int = 0,
         before_id: str = "",
         conversation: str = "",
+        *,
+        contributed_only: bool = False,
+        status: str = "",
     ) -> list[sqlite3.Row]:
         """Newest first; keyset paging on (ts, rowid) as ``samples`` does, so a page that ends
         inside a busy second continues there. ``conversation`` narrows to one chat."""
@@ -2406,6 +2522,11 @@ class Database:
         if conversation:
             q += " AND conversation=?"
             args.append(conversation)
+        if status:
+            q += " AND status=?"
+            args.append(status)
+        if contributed_only:
+            q += " AND EXISTS (SELECT 1 FROM accounts a WHERE a.id=turns.account_id AND a.contribute=1)"
         if before and before_id:
             q += " AND ts<=? AND (ts<? OR rowid<(SELECT rowid FROM turns WHERE id=?))"
             args.extend([before, before, before_id])
@@ -2417,11 +2538,17 @@ class Database:
         with self._lock:
             return self._conn.execute(q, args).fetchall()
 
-    def turn_count(self, account_id: str | None = None) -> int:
+    def turn_count(self, account_id: str | None = None, *, contributed_only: bool = False) -> int:
+        where: list[str] = []
+        args: list[Any] = []
+        if account_id is not None:
+            where.append("account_id=?")
+            args.append(account_id)
+        if contributed_only:
+            where.append("EXISTS (SELECT 1 FROM accounts a WHERE a.id=turns.account_id AND a.contribute=1)")
+        sql = "SELECT COUNT(*) FROM turns" + (f" WHERE {' AND '.join(where)}" if where else "")
         with self._lock:
-            if account_id is None:
-                return int(self._conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0])
-            return int(self._conn.execute("SELECT COUNT(*) FROM turns WHERE account_id=?", (account_id,)).fetchone()[0])
+            return int(self._conn.execute(sql, args).fetchone()[0])
 
     def record_totals(self, since: int = 0, account_id: str | None = None) -> dict[str, int]:
         """Turns, accounts, tokens and referenced media since ``since``, and the store's size
@@ -2469,6 +2596,7 @@ class Database:
             held = [r[0] for r in c.execute("SELECT DISTINCT sha256 FROM blob_refs WHERE account_id=?", (account_id,)).fetchall()]
             n = c.execute("DELETE FROM turns WHERE account_id=?", (account_id,)).rowcount
             c.execute("DELETE FROM turn_summaries WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM msg_chunks WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM own_figures WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM blob_refs WHERE account_id=?", (account_id,))
             return n, self._drop_orphans(c, held)
@@ -3701,12 +3829,18 @@ class Database:
         return int(r[0])
 
     def health(self) -> dict:
-        """The file: its size, and whether a write goes through right now."""
-        size = 0
+        """The database file(s): their size, split status, and whether a write goes through."""
+        core_size = 0
+        rec_size = 0
         try:
-            size = Path(self.path).stat().st_size if self.path != ":memory:" else 0
+            core_size = Path(self.path).stat().st_size if self.path != ":memory:" else 0
         except OSError:
             pass
+        if self._rec_schema and self.records_path:
+            try:
+                rec_size = Path(self.records_path).stat().st_size
+            except OSError:
+                pass
         writable = True
         try:
             with self.tx() as c:
@@ -3715,7 +3849,13 @@ class Database:
                 c.execute("INSERT INTO health_probe(ts) VALUES (?)", (now(),))
         except sqlite3.Error:
             writable = False
-        return {"size_bytes": size, "writable": writable}
+        return {
+            "size_bytes": core_size + rec_size,
+            "core_size_bytes": core_size,
+            "records_size_bytes": rec_size,
+            "split": bool(self._rec_schema),
+            "writable": writable,
+        }
 
     def requests_since(self, account_id: str, since: int) -> int:
         with self._lock:

@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any
 from . import provenance, turnview
 from .client import PLATFORMS, client_version, is_app, platform_from, platform_of, ua_family
 from .db import utc_day
-from .record import unpack
+from .record import hydrate_request, unpack
 
 if TYPE_CHECKING:
     from .hub import Hub
@@ -318,11 +318,13 @@ def _index(value: Any) -> int:
     return n if n > 0 else 0
 
 
-def _messages_of(request: Any) -> list:
+def _messages_of(request: Any, *, fetch_chunks: Callable[[list[str]], dict[str, bytes]] | None = None) -> list:
     """A kept call's messages from the stored request: the training view's JSON list, or
-    the record's packed body (record.unpack) with the list under ``messages``."""
+    the record's packed body (record.unpack + chunk hydration) with the list under ``messages``."""
     if isinstance(request, (bytes, memoryview)):
         body = unpack(bytes(request))
+        if fetch_chunks is not None:
+            body = hydrate_request(body, fetch_chunks)
         found = body.get("messages") if isinstance(body, dict) else body
     else:
         try:
@@ -381,16 +383,17 @@ class InFlightCall:
     reply_parts: list[str] = field(default_factory=list)
     reply_chars: int = 0
     tools_called: list[str] = field(default_factory=list)
+    contribute: bool = False
 
     def append_reply(self, piece: str) -> None:
-        if not piece or self.reply_chars >= 4000:
+        if not self.contribute or not piece or self.reply_chars >= 4000:
             return
         take = piece[: 4000 - self.reply_chars]
         self.reply_parts.append(take)
         self.reply_chars += len(take)
 
     def reply_text(self) -> str:
-        return "".join(self.reply_parts)
+        return "".join(self.reply_parts) if self.contribute else ""
 
     def view(self, now_mono: float, *, include_content: bool = False) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -417,16 +420,22 @@ class InFlightCall:
             "images": int(self.shape.get("images", 0)),
             "hands": bool(self.shape.get("hands")),
             "tools_called": list(self.tools_called[:12]),
+            "contribute": self.contribute,
         }
-        if include_content:
+        if include_content and self.contribute:
             out["question_preview"] = self.question_preview[:240]
             out["reply_preview"] = self.reply_text()[:240]
         return out
 
     def detail(self, now_mono: float) -> dict[str, Any]:
-        v = self.view(now_mono, include_content=True)
-        v["question"] = self.question_full or self.question_preview
-        v["reply"] = self.reply_text()
+        v = self.view(now_mono, include_content=self.contribute)
+        if self.contribute:
+            v["question"] = self.question_full or self.question_preview
+            v["reply"] = self.reply_text()
+        else:
+            v["question"] = ""
+            v["reply"] = ""
+            v["content_hidden"] = True
         v["in_flight"] = True
         return v
 
@@ -479,9 +488,10 @@ class LiveMeter:
         enriched["conversation"] = call.conversation
         enriched["turn_no"] = call.turn_no
         enriched["step"] = call.step
-        enriched["question_preview"] = call.question_preview[:240]
+        enriched["contribute"] = call.contribute
+        enriched["question_preview"] = call.question_preview[:240] if call.contribute else ""
         reply_full = call.reply_text()
-        enriched["reply_preview"] = reply_full[:240]
+        enriched["reply_preview"] = reply_full[:240] if call.contribute else ""
         tools_list = [t for t in str(row.get("tool_names") or "").split(",") if t] or list(call.tools_called)
         enriched["tools_called"] = tools_list[:12]
         self.finished.append(enriched)
@@ -511,8 +521,10 @@ class LiveMeter:
                 "hands": bool(row.get("hands")),
                 "retries": int(row.get("retries", 0)),
                 "tools_called": tools_list[:20],
-                "question": call.question_full or call.question_preview,
-                "reply": reply_full,
+                "contribute": call.contribute,
+                "question": (call.question_full or call.question_preview) if call.contribute else "",
+                "reply": reply_full if call.contribute else "",
+                **({} if call.contribute else {"content_hidden": True}),
                 "in_flight": False,
             }
             self.recent_details.move_to_end(req_id)
@@ -658,8 +670,9 @@ class LiveMeter:
                 "tools_called": list(r.get("tools_called") or []),
                 "hands": bool(r.get("hands")),
                 "retries": int(r.get("retries", 0)),
+                "contribute": bool(r.get("contribute")),
             }
-            if include_content:
+            if include_content and r.get("contribute"):
                 item["question_preview"] = str(r.get("question_preview", ""))[:240]
                 item["reply_preview"] = str(r.get("reply_preview", ""))[:240]
             out.append(item)
@@ -1471,8 +1484,8 @@ class Analytics:
         for lst in (top, low, scripted):
             self._label_rows(lst)
         n_period = int(totals["n"] or 0)
-        samples_total = self.db.sample_count()
         stats_total = self.db.sample_stats_count()
+        samples_total = max(self.db.sample_count(), stats_total) if (not self.s.write_legacy_samples and self.s.record_turns) else self.db.sample_count()
         return {
             "generated_at": int(time.time()),
             "days": days,
@@ -1638,7 +1651,13 @@ class Analytics:
                             "ts": int(r["ts"]),
                             "conversation": str(r["conversation"] or ""),
                             "turn_no": int(r["turn_no"] or 0),
-                            "start": provenance.turn_start(_messages_of(r["request"]), int(r["step"] or 0)),
+                            "start": provenance.turn_start(
+                                _messages_of(
+                                    r["request"],
+                                    fetch_chunks=lambda shas, aid=str(r["account_id"]): self.db.get_msg_chunks(aid, shas),
+                                ),
+                                int(r["step"] or 0),
+                            ),
                         }
                         for r in rows
                     ],
@@ -1731,7 +1750,8 @@ class Analytics:
                 continue
             first = rows[0]
             last = rows[-1]
-            req0 = unpack(first["request"])
+            aid0 = str(first["account_id"])
+            req0 = hydrate_request(unpack(first["request"]), lambda shas, aid=aid0: self.db.get_msg_chunks(aid, shas))
             msgs0 = req0.get("messages") if isinstance(req0, dict) else None
             person = turnview.last_user([m for m in msgs0 if isinstance(m, dict)]) if isinstance(msgs0, list) else None
             user_preview = turnview.text_of(person.get("content"))[:600] if person else ""
