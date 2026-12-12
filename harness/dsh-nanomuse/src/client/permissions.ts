@@ -44,6 +44,14 @@ export interface Permissions {
    * Recording lands — so `needsRelaunch` stays false.
    */
   helper: boolean
+  /** System-reported responsible application macOS attributes TCC grants to (macOS). */
+  responsibleApp?: { pid?: number; name: string; bundleId?: string; path?: string }
+  /** True when running a local ad-hoc signed helper build whose TCC entries can go stale after rebuilds. */
+  adhocSigned: boolean
+  /** True while a permission preflight just flipped ON and the helper is auto-restarting to activate it. */
+  restartingHelper: boolean
+  /** True when macOS screen is locked. */
+  sessionLocked: boolean
   /** When the system was last asked (ms); 0 before the first reading. The rows can say the status is live. */
   lastCheck: number
   /**
@@ -83,6 +91,10 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
   const [askedKinds, setAskedKinds] = useState<PermissionKind[]>([])
   const [needsRelaunch, setNeedsRelaunch] = useState(false)
   const [helper, setHelper] = useState(false)
+  const [responsibleApp, setResponsibleApp] = useState<{ pid?: number; name: string; bundleId?: string; path?: string } | undefined>(undefined)
+  const [adhocSigned, setAdhocSigned] = useState(false)
+  const [restartingHelper, setRestartingHelper] = useState(false)
+  const [sessionLocked, setSessionLocked] = useState(false)
   const [lastCheck, setLastCheck] = useState(0)
   const live = useLive()
   // the first reading of Screen Recording in this session: only a later change to granted
@@ -91,11 +103,15 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
   const refresh = useCallback(() => {
     if (!gated) return
     void bridge()?.permissions().then((next) => {
-      const { helper: viaHelper, ...rest } = next
+      const { helper: viaHelper, responsibleApp: resp, adhocSigned: adhoc, screenNeedsRestart, accessibilityNeedsRestart, sessionLocked: locked, ...rest } = next
       if (firstScreen.current === undefined) firstScreen.current = next.screen
       // with the helper the shell restarts it by itself; nothing for the person to do
       else if (firstScreen.current !== 'granted' && next.screen === 'granted' && viaHelper !== true) setNeedsRelaunch(true)
       setHelper(viaHelper === true)
+      setResponsibleApp(resp)
+      setAdhocSigned(adhoc === true)
+      setRestartingHelper(Boolean(screenNeedsRestart || accessibilityNeedsRestart))
+      setSessionLocked(locked === true)
       setStates(rest)
       setLastCheck(Date.now())
     }).catch(() => undefined)
@@ -147,6 +163,10 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
     needsRelaunch,
     relaunch,
     helper,
+    ...(responsibleApp ? { responsibleApp } : {}),
+    adhocSigned,
+    restartingHelper,
+    sessionLocked,
     lastCheck,
     blackScreen: live.blackScreenAt > 0,
     clearBlackScreen,

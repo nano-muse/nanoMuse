@@ -201,24 +201,35 @@ class ComputerLink:
 
     # ------------------------------------------------------------------ window mode
     def window_available(self) -> tuple[bool, str]:
-        """Whether window mode can run here (macOS with pyobjc, or a fake adapter)."""
+        """Whether window mode can run here (macOS helper with window input, pyobjc, or a fake adapter)."""
         if self._window is not None:
+            return True, ""
+        operator = self._operator()
+        if operator is not None and operator.helper_window_input:
             return True, ""
         return mac_window.available()
 
     def _window_hands(self) -> mac_window.MacWindowHands:
         """The window hands, made on first use: under the desktop app with its helper
-        bundle, the windows and their pictures come through the operator (the helper holds
-        Screen Recording and captures with ScreenCaptureKit); otherwise the runtime's own
-        Quartz path, which says so in the log."""
+        bundle, the windows, their pictures and (on upgraded helpers) background window input
+        all run through the helper (single TCC identity, zero pyobjc needed); otherwise the
+        runtime's own Quartz path, which says so in the log."""
         if self._window is None:
             operator = self._operator()
             adapter: mac_window.MacAdapter
             if operator is not None and operator.helper_present:
-                logger.info(
-                    "window mode: windows are listed and captured through the desktop app's helper"
+                if operator.helper_window_input:
+                    logger.info(
+                        "window mode: capture and background input run through nanoMuse Computer Use"
+                    )
+                else:
+                    logger.info(
+                        "window mode: windows are listed and captured through the desktop app's helper"
+                    )
+                adapter = mac_window.OperatorWindowAdapter(
+                    operator.client,
+                    use_helper_input=operator.helper_window_input,
                 )
-                adapter = mac_window.OperatorWindowAdapter(operator.client)
             else:
                 adapter = mac_window.QuartzAdapter()
             self._window = mac_window.MacWindowHands(adapter)
@@ -242,7 +253,7 @@ class ComputerLink:
             return True
         if self._window_broken:
             return False
-        return mac_window.available()[0] or self._window is not None
+        return self.window_available()[0]
 
     def _window_layer_failed(self, exc: BaseException) -> None:
         """A failure inside the Quartz layer (pyobjc, the window server) rather than a
@@ -357,10 +368,11 @@ class ComputerLink:
             except operator_mod.OperatorError as exc:
                 raise DeviceError(f"could not take a screenshot of this computer: {exc}") from exc
             if raw is not None:
-                try:
-                    raw["app"], raw["app_name"] = active_window()
-                except Exception:  # noqa: BLE001 — the picture matters, the name is a caption
-                    raw["app"], raw["app_name"] = "", ""
+                if not raw.get("app") and not raw.get("app_name"):
+                    try:
+                        raw["app"], raw["app_name"] = active_window()
+                    except Exception:  # noqa: BLE001 — the picture matters, the name is a caption
+                        raw["app"], raw["app_name"] = "", ""
                 return raw
         if operator_mod.operator_owns_the_screen():
             why = self._backend_error or "the desktop app's operator returned no picture"
@@ -493,26 +505,30 @@ class ComputerLink:
             return None
         self._window_error = ""
         data, mime = png, "image/png"
+        nodes = list(frame.nodes)
         max_width = self.settings.max_image_width or DEFAULT_MAX_WIDTH
         if max_width and frame.image_width > max_width:
             # a Retina window is twice its points; the model gets a lighter picture and
-            # the frame maps its pixels back to the screen
+            # the frame (plus any AX nodes) maps its pixels back to the screen
             try:
                 from PIL import Image
 
+                orig_w, orig_h = frame.image_width, frame.image_height
                 img = Image.open(io.BytesIO(png)).convert("RGB")
                 img = img.resize((max_width, int(img.height * max_width / img.width)))
                 buf = io.BytesIO()
                 img.save(buf, "JPEG", quality=80)
                 data, mime = buf.getvalue(), "image/jpeg"
-                frame = mac_window.WindowFrame(frame.window, img.width, img.height)
+                if nodes and orig_w > 0 and orig_h > 0:
+                    nodes = _scale_nodes(nodes, img.width / orig_w, img.height / orig_h)
+                frame = mac_window.WindowFrame(frame.window, img.width, img.height, nodes=nodes)
                 hands.frame = frame
             except Exception as exc:  # noqa: BLE001 — without Pillow the picture goes as it is
                 logger.debug("window picture not scaled: {}", exc)
         self.window_frame = frame
         w = frame.window
         where = f"window of {w.owner}" + (f": {w.title}" if w.title else "")
-        return {
+        raw: dict[str, Any] = {
             "app": w.app_id,
             "app_name": w.owner,
             "route": w.title[:160],
@@ -524,6 +540,9 @@ class ComputerLink:
             "mode": "window",
             "note": f"{where}; coordinates are pixels of this window picture",
         }
+        if nodes:
+            raw["nodes"] = nodes
+        return raw
 
     def _hands_for(self, action: str) -> hands_mod.HandsBackend:
         """The hands an action goes to: the window's process in window mode (when the
@@ -688,6 +707,29 @@ class ComputerLink:
             self.on_event({**body, "app": app, "title": title, "ts": time.time()})
         except Exception:  # noqa: BLE001
             logger.exception("hands on_event")
+
+
+def _scale_nodes(
+    nodes: list[dict[str, Any]], sx: float, sy: float
+) -> list[dict[str, Any]]:
+    """Scale AX node coordinates (`cx`, `cy`, `box`) when a Retina window screenshot is resized."""
+    scaled: list[dict[str, Any]] = []
+    for node in nodes:
+        item = dict(node)
+        if isinstance(item.get("cx"), (int, float)):
+            item["cx"] = round(float(item["cx"]) * sx)
+        if isinstance(item.get("cy"), (int, float)):
+            item["cy"] = round(float(item["cy"]) * sy)
+        box = item.get("box")
+        if isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box):
+            item["box"] = [
+                round(float(box[0]) * sx),
+                round(float(box[1]) * sy),
+                round(float(box[2]) * sx),
+                round(float(box[3]) * sy),
+            ]
+        scaled.append(item)
+    return scaled
 
 
 __all__ = ["ACTIONS", "POINTED", "ComputerLink"]

@@ -1,0 +1,454 @@
+// Tests for the cross-platform Desktop CUA upgrade:
+// 1. macOS permission restart deadlock auto-heal (Screen Recording preflight & Accessibility PostEvent)
+// 2. macOS background /window/execute, /window/show, /window/ax & AX nodes through OperatorServer
+// 3. Cross-platform foreground mouse auto-yield (UserInputGuard: idle resume, manual resume, abort, bg bypass)
+// 4. Windows UIPI elevation probe & Linux xprop/WM_CLASS parsing + non-macOS Electron window listing
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import Module, { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { MacHelper, HELPER_NAME } from "../out/mac-helper.js";
+import { UserInputGuard, UserYieldAbortedError } from "../out/input-yield.js";
+import { parseElectronWindowId, parseLinuxXprop, parseWindowsProbe, uipiErrorMessage } from "../out/platform-cua.js";
+
+const roots = [];
+const servers = [];
+after(() => {
+  for (const s of servers) s.close();
+  for (const d of roots) rmSync(d, { recursive: true, force: true });
+});
+
+function scratch() {
+  const dir = mkdtempSync(join(tmpdir(), "nm-cua-upgrade-"));
+  roots.push(dir);
+  return dir;
+}
+
+function fakeBundle(dir) {
+  const app = join(dir, `${HELPER_NAME}.app`);
+  mkdirSync(app, { recursive: true });
+  return app;
+}
+
+function fakeImage(width, height) {
+  return {
+    getSize: () => ({ width, height }),
+    isEmpty: () => false,
+    toBitmap: () => Buffer.alloc(width * height * 4, 0x80),
+    resize: ({ width: w, height: h }) => fakeImage(w, h),
+    toPNG: () => Buffer.from("png-win"),
+    toJPEG: () => Buffer.from("jpeg-win"),
+  };
+}
+
+let cursor = { x: 100, y: 100 };
+const electronFake = {
+  clipboard: { readText: () => "", writeText: () => undefined, readHTML: () => "", write: () => undefined },
+  screen: {
+    getPrimaryDisplay: () => ({ id: 1, size: { width: 1440, height: 900 }, scaleFactor: 2, bounds: { x: 0, y: 0, width: 1440, height: 900 } }),
+    getCursorScreenPoint: () => ({ ...cursor }),
+  },
+  desktopCapturer: {
+    getSources: async ({ types }) => {
+      if (types.includes("window")) {
+        return [
+          { id: "window:1001:0", name: "Visual Studio Code", thumbnail: fakeImage(800, 600) },
+          { id: "window:2002:0", name: "Chrome - Docs", thumbnail: fakeImage(1024, 768) },
+        ];
+      }
+      return [{ display_id: "1", thumbnail: fakeImage(1440, 900) }];
+    },
+  },
+  nativeImage: { createFromBitmap: (_buf, { width, height }) => fakeImage(width, height) },
+};
+
+const realLoad = Module._load;
+Module._load = function (request, ...rest) {
+  if (request === "electron") return electronFake;
+  return realLoad.call(this, request, ...rest);
+};
+const require = createRequire(import.meta.url);
+const { Operator } = require("../out/operator.js");
+const { startOperatorServer } = require("../out/operator-server.js");
+const realPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+
+async function onPlatform(platform, fn) {
+  Object.defineProperty(process, "platform", { value: platform, configurable: true });
+  try {
+    return await fn();
+  } finally {
+    Object.defineProperty(process, "platform", realPlatform);
+  }
+}
+
+// ---- 1. Permission restart deadlock auto-heal --------------------------------------------
+
+test("MacHelper automatically restarts when Screen Recording preflight flips ON while SCK still refuses", async (t) => {
+  const dir = scratch();
+  let generation = 0;
+  const reasons = [];
+  const helper = new MacHelper({
+    appPath: fakeBundle(dir),
+    dataDir: join(dir, "data"),
+    quarantine: () => ({ result: "none", detail: "" }),
+    autoRestartCooldownMs: 0,
+    onAutoRestart: (reason) => reasons.push(reason),
+    launch: async (_app, args) => {
+      generation += 1;
+      writeFileSync(args[args.indexOf("--port-file") + 1], JSON.stringify({ port: 4000 + generation }));
+    },
+    fetch: async (url) => {
+      if (url.endsWith("/quit")) return Response.json({ ok: true });
+      if (generation === 1) {
+        return Response.json({
+          screen: "denied",
+          screen_detail: "ScreenCaptureKit userDeclined (-3801)",
+          screen_preflight: true,
+          screen_live: false,
+          screen_needs_restart: true,
+          accessibility: true,
+          ax_trusted: true,
+          post_event: true,
+          accessibility_needs_restart: false,
+          adhoc_signed: true,
+          responsible_app: { pid: 99, name: "nanoMuse Computer Use", bundle_id: "io.github.nanomuse.desktop.computer-use" },
+          supports_window_input: true,
+          supports_skylight_routing: true,
+          pid: 101,
+        });
+      }
+      return Response.json({
+        screen: "granted",
+        screen_preflight: true,
+        screen_live: true,
+        screen_needs_restart: false,
+        accessibility: true,
+        ax_trusted: true,
+        post_event: true,
+        accessibility_needs_restart: false,
+        supports_window_input: true,
+        supports_skylight_routing: true,
+        pid: 102,
+      });
+    },
+  });
+  t.after(() => helper.stop());
+  assert.equal(await helper.ready(), true);
+  // Wait a tick for the queued microtask auto-restart to settle
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(reasons, ["screen"]);
+  assert.equal(generation, 2);
+  assert.equal(helper.cachedStatus().screen, "granted");
+  assert.equal(helper.cachedStatus().pid, 102);
+  assert.equal(helper.cachedStatus().supportsWindowInput, true);
+  assert.equal(helper.cachedStatus().supportsSkylightRouting, true);
+});
+
+test("MacHelper automatically restarts when Accessibility is trusted but PostEvent is cached OFF", async (t) => {
+  const dir = scratch();
+  let generation = 0;
+  const reasons = [];
+  const helper = new MacHelper({
+    appPath: fakeBundle(dir),
+    dataDir: join(dir, "data"),
+    quarantine: () => ({ result: "none", detail: "" }),
+    autoRestartCooldownMs: 0,
+    onAutoRestart: (reason) => reasons.push(reason),
+    launch: async (_app, args) => {
+      generation += 1;
+      writeFileSync(args[args.indexOf("--port-file") + 1], JSON.stringify({ port: 4100 + generation }));
+    },
+    fetch: async (url) => {
+      if (url.endsWith("/quit")) return Response.json({ ok: true });
+      if (generation === 1) {
+        return Response.json({
+          screen: "granted",
+          accessibility: false,
+          ax_trusted: true,
+          post_event: false,
+          accessibility_needs_restart: true,
+          pid: 201,
+        });
+      }
+      return Response.json({
+        screen: "granted",
+        accessibility: true,
+        ax_trusted: true,
+        post_event: true,
+        accessibility_needs_restart: false,
+        pid: 202,
+      });
+    },
+  });
+  t.after(() => helper.stop());
+  assert.equal(await helper.ready(), true);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(reasons, ["accessibility"]);
+  assert.equal(generation, 2);
+  assert.equal(helper.cachedStatus().accessibility, true);
+});
+
+// ---- 2. Background /window/execute & OperatorServer routes -------------------------------
+
+test("OperatorServer routes /window/execute, /window/show, /window/ax and /window AX nodes without triggering foreground yield", async (t) => {
+  const dir = scratch();
+  const seen = [];
+  let token = "";
+  const launch = async (_app, args) => {
+    token = readFileSync(args[args.indexOf("--token-file") + 1], "utf8").trim();
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const send = (st, obj) => {
+          res.writeHead(st, { "content-type": "application/json", connection: "close" });
+          res.end(JSON.stringify(obj));
+        };
+        if (req.headers.authorization !== `Bearer ${token}`) return send(401, { error: "unauthorized" });
+        const json = body ? JSON.parse(body) : {};
+        seen.push({ method: req.method, path: req.url, body: json });
+        if (req.url === "/status") {
+          return send(200, {
+            screen: "granted",
+            accessibility: true,
+            capture: "ScreenCaptureKit",
+            supports_window_input: true,
+            supports_skylight_routing: true,
+            pid: 555,
+            version: "1.0.12",
+          });
+        }
+        if (req.url === "/screenshot") {
+          return send(200, {
+            base64: Buffer.from("shot").toString("base64"),
+            mime: "image/jpeg",
+            width: 1440,
+            height: 900,
+            screen: { width: 1440, height: 900 },
+            scale: 2,
+            active_window: { pid: 500, app: "Safari", bundle_id: "com.apple.Safari", title: "Apple", window_id: 41 },
+          });
+        }
+        if (req.url === "/window") {
+          return send(200, {
+            base64: Buffer.from("win").toString("base64"),
+            mime: "image/png",
+            width: 800,
+            height: 600,
+            window: { id: 41, x: 100, y: 50, width: 800, height: 600 },
+            scale: 1,
+            nodes: [{ id: "ax-1", class: "AXButton", text: "Search", cx: 120, cy: 40, clickable: true }],
+          });
+        }
+        if (req.url === "/window/execute") return send(200, { ok: true, note: "pressed through accessibility", method: "ax" });
+        if (req.url === "/window/show") return send(200, { ok: true, note: "restored window in background", method: "ax" });
+        if (req.url === "/window/ax") return send(200, { id: 41, nodes: [{ id: "ax-1", text: "Search" }] });
+        if (req.url === "/quit") {
+          send(200, { ok: true });
+          setTimeout(() => server.close(), 20);
+          return;
+        }
+        send(404, { error: "not_found" });
+      });
+    });
+    servers.push(server);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    writeFileSync(args[args.indexOf("--port-file") + 1], JSON.stringify({ port: server.address().port }));
+  };
+
+  const helper = new MacHelper({
+    appPath: fakeBundle(dir),
+    dataDir: join(dir, "data"),
+    quarantine: () => ({ result: "none", detail: "" }),
+    launch,
+  });
+  const markers = [];
+  const yields = [];
+  const operator = new Operator({
+    helper,
+    permissions: () => ({ accessibility: true, screen: true }),
+    onAction: (m) => { markers.push(m); },
+    onYieldChange: (y) => { yields.push(y); },
+    yieldIdleResumeMs: 200,
+  });
+  const srv = await startOperatorServer(operator);
+  t.after(async () => {
+    await srv.close();
+    await helper.stop();
+  });
+
+  const api = async (method, path, body) => {
+    const res = await fetch(srv.url + path, {
+      method,
+      headers: { authorization: `Bearer ${srv.token}`, "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: await res.json() };
+  };
+
+  await onPlatform("darwin", async () => {
+    const shot = await api("POST", "/screenshot", {});
+    assert.equal(shot.status, 200);
+    assert.equal(shot.body.active_window.app_id, "com.apple.Safari");
+
+    const info = await api("GET", "/info");
+    assert.equal(info.body.helper.supports_window_input, true);
+    assert.equal(info.body.helper.supports_skylight_routing, true);
+
+    const win = await api("POST", "/window", { id: 41 });
+    assert.equal(win.status, 200);
+    assert.equal(win.body.nodes[0].text, "Search");
+
+    // Even if physical cursor jumps wildly across the screen, background /window/execute NEVER yields!
+    cursor = { x: 900, y: 700 };
+    const exec = await api("POST", "/window/execute", {
+      id: 41,
+      pid: 500,
+      action: "click",
+      x: 120,
+      y: 40,
+      expected_bounds: [100, 50, 800, 600],
+    });
+    assert.equal(exec.status, 200);
+    assert.equal(exec.body.method, "ax");
+    assert.equal(yields.length, 0);
+    assert.equal(markers.at(-1).background, true);
+
+    const shown = await api("POST", "/window/show", { id: 41 });
+    assert.equal(shown.status, 200);
+    const ax = await api("POST", "/window/ax", { id: 41 });
+    assert.equal(ax.status, 200);
+    assert.equal(ax.body.nodes.length, 1);
+  });
+});
+
+// ---- 3. Cross-Platform UserInputGuard Auto-Yield -----------------------------------------
+
+test("UserInputGuard pauses when user moves physical mouse and resumes after idle", async () => {
+  let t = 1000;
+  let pt = { x: 200, y: 200 };
+  const changes = [];
+  const guard = new UserInputGuard({
+    getCursorPoint: () => pt,
+    thresholdPx: 30,
+    settleJitterPx: 6,
+    idleResumeMs: 500,
+    pollMs: 100,
+    now: () => t,
+    sleep: async (ms) => {
+      t += ms;
+      // Keep moving once at 1100ms, then rest
+      if (t === 1100) pt = { x: 420, y: 260 };
+    },
+    onChange: (st) => changes.push(st.yielded),
+  });
+
+  guard.recordPoint({ x: 200, y: 200 });
+  // Small jitter does not trigger yield
+  pt = { x: 210, y: 205 };
+  assert.equal((await guard.beforeAction("click")).yielded, false);
+
+  // User moves mouse 200px away
+  pt = { x: 400, y: 250 };
+  const res = await guard.beforeAction("click");
+  assert.equal(res.yielded, true);
+  assert.equal(res.resumedBy, "idle");
+  assert.deepEqual(changes, [true, false]);
+});
+
+test("UserInputGuard supports immediate manual resume and clean abort", async () => {
+  let pt = { x: 500, y: 500 };
+  const guard = new UserInputGuard({
+    getCursorPoint: () => pt,
+    thresholdPx: 30,
+    idleResumeMs: 60_000,
+    pollMs: 25,
+  });
+
+  guard.recordPoint({ x: 100, y: 100 });
+  const waiting = guard.beforeAction("click");
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(guard.state().yielded, true);
+  assert.equal(guard.resumeNow(), true);
+  const res = await waiting;
+  assert.equal(res.yielded, true);
+  assert.equal(res.resumedBy, "manual");
+
+  guard.recordPoint({ x: 100, y: 100 });
+  pt = { x: 600, y: 600 };
+  const aborted = guard.beforeAction("click");
+  await new Promise((r) => setTimeout(r, 15));
+  guard.abort("Stopped by user");
+  await assert.rejects(aborted, (exc) => exc instanceof UserYieldAbortedError && exc.status === 409 && /Stopped by user/.test(exc.message));
+});
+
+// ---- 4. Windows UIPI & Linux X11/Electron Window Listing ---------------------------------
+
+test("Windows UIPI elevation parser detects elevated foreground windows accurately", () => {
+  const blocked = parseWindowsProbe(JSON.stringify({
+    pid: 4242,
+    hwnd: 999111,
+    app: "Task Manager",
+    exe: "Taskmgr.exe",
+    title: "Task Manager",
+    self_elevated: false,
+    target_elevated: true,
+    target_access_denied: false,
+  }));
+  assert.equal(blocked.uipi_blocked, true);
+  assert.equal(blocked.app_id, "Taskmgr.exe");
+  assert.match(uipiErrorMessage(blocked), /Administrator/);
+
+  const allowed = parseWindowsProbe(JSON.stringify({
+    pid: 4242,
+    app: "Task Manager",
+    exe: "Taskmgr.exe",
+    title: "Task Manager",
+    self_elevated: true,
+    target_elevated: true,
+    target_access_denied: false,
+  }));
+  assert.equal(allowed.uipi_blocked, false);
+
+  const denied = parseWindowsProbe(JSON.stringify({
+    pid: 1200,
+    app: "Registry Editor",
+    exe: "regedit.exe",
+    title: "Registry Editor",
+    self_elevated: false,
+    target_elevated: false,
+    target_access_denied: true,
+  }));
+  assert.equal(denied.uipi_blocked, true);
+});
+
+test("Linux xprop parser and Electron window listing work on Windows and Linux X11", async () => {
+  const info = parseLinuxXprop(
+    12345,
+    "README.md - Visual Studio Code\n",
+    'WM_CLASS(STRING) = "code", "Code"\n_NET_WM_PID(CARDINAL) = 8844\n',
+  );
+  assert.deepEqual(info, {
+    pid: 8844,
+    app: "Code",
+    app_id: "code",
+    title: "README.md - Visual Studio Code",
+    window_id: 12345,
+  });
+  assert.equal(parseElectronWindowId("window:98765:0", 0), 98765);
+  assert.equal(parseElectronWindowId("custom-src", 3), 4);
+
+  const op = new Operator({ inputYield: false });
+  await onPlatform("win32", async () => {
+    const wins = await op.windows();
+    assert.equal(wins.length, 2);
+    assert.equal(wins[0].id, 1001);
+    assert.equal(wins[0].title, "Visual Studio Code");
+    const shot = await op.windowShot({ id: 2002 });
+    assert.equal(shot.window.id, 2002);
+    assert.equal(Buffer.from(shot.base64, "base64").toString(), "png-win");
+  });
+});

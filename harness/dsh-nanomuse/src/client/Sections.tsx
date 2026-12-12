@@ -55,8 +55,9 @@ export function makeComputerSection(t: Translate) {
     }, [])
     const row = (kind: PermissionKind, title: string, sub: string) => {
       const granted = perms.granted(kind)
+      const restarting = !granted && perms.restartingHelper
       // live: re-read every second and a half, on focus and when the page comes back
-      const status = perms.lastCheck ? h('span', { className: `nm-hc-live${granted ? ' nm-hc-live-ok' : ''}` }, granted ? t('pmLiveOn') : t('pmLiveOff')) : null
+      const status = perms.lastCheck ? h('span', { className: `nm-hc-live${granted ? ' nm-hc-live-ok' : ''}` }, granted ? t('pmLiveOn') : restarting ? t('pmRelaunchRunning') : t('pmLiveOff')) : null
       return h('div', { key: kind, className: 'nm-row' },
         h('div', { className: 'nm-row-main' },
           h('span', { className: 'nm-row-title' }, title, status),
@@ -78,6 +79,14 @@ export function makeComputerSection(t: Translate) {
             h(RelaunchNotice, { t, perms }),
             h('div', { className: 'nm-row' },
               h('span', { className: 'nm-row-sub nm-wrap' }, t(perms.helper ? 'pmOnlyHelper' : 'pmOnlyDesktop'), ' ', t('pmMonthly'))),
+            perms.responsibleApp?.name && perms.responsibleApp.name !== 'nanoMuse Computer Use'
+              ? h('div', { className: 'nm-row' },
+                  h('span', { className: 'nm-row-sub nm-wrap' }, t('pmResponsibleApp', { app: perms.responsibleApp.name })))
+              : null,
+            perms.adhocSigned
+              ? h('div', { className: 'nm-row' },
+                  h('span', { className: 'nm-row-sub nm-wrap' }, t('pmAdhocHint')))
+              : null,
             h('div', { className: 'nm-row' },
               h('div', { className: 'nm-row-main' },
                 h('span', { className: 'nm-row-title' }, t('pmWindowMode')),

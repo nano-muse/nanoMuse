@@ -25,7 +25,7 @@
  * could not start. The helper's status is the last one it gave (it is re-read every two
  * seconds while it runs), because the readers here are synchronous.
  */
-import type { MacHelper } from "./mac-helper";
+import type { HelperStatus, MacHelper } from "./mac-helper";
 
 export type AuthStatus = "authorized" | "denied" | "restricted" | "not determined";
 export type MacPermissionKind = "accessibility" | "screen";
@@ -46,9 +46,14 @@ export function helperInUse(): boolean {
   return helper?.running() === true || helper?.busy() === true;
 }
 
+/** The helper's cached or last-known structured status, or null when not in use. */
+export function helperDiagnostics(): HelperStatus | null {
+  return helper?.cachedStatus() ?? (helper?.busy() ? helper.lastKnownStatus() : null);
+}
+
 /** The helper's last status as TCC words (the last one it ever gave while it restarts), or null when it is not in use. */
 function helperStatus(kind: MacPermissionKind): AuthStatus | null {
-  const status = helper?.cachedStatus() ?? (helper?.busy() ? helper.lastKnownStatus() : null);
+  const status = helperDiagnostics();
   if (!status) return null;
   if (kind === "accessibility") return status.accessibility ? "authorized" : "denied";
   return status.screen === "granted" ? "authorized" : status.screen === "denied" ? "denied" : "not determined";

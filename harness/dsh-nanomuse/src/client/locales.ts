@@ -1609,6 +1609,8 @@ export const en = {
   libEmptyMediaBody: 'Pictures, screenshots and recordings I produce will show up here.',
   // 0.1.38 — macOS: the grants belong to the helper app, "nanoMuse Computer Use"
   pmOnlyHelper: 'The entry to switch on in both panes is nanoMuse Computer Use, the small program nanoMuse brings along for the screenshots and the mouse. nanoMuse itself holds neither permission.',
+  pmResponsibleApp: 'macOS currently attributes permission requests for this launch to “{app}”. Make sure that entry is enabled in System Settings.',
+  pmAdhocHint: 'Local development build (ad-hoc signed): if a switch looks ON after rebuilding but screenshots or clicks still fail, remove the entry with “-” and add it again.',
   pmTryShotBlackHelper: 'Black frame. Switch on nanoMuse Computer Use in System Settings → Privacy & Security → Screen Recording; the helper restarts by itself.',
   pmBlackBodyHelper: 'Make sure nanoMuse Computer Use is on in System Settings → Privacy & Security → Screen Recording. The helper that takes the screenshots restarts by itself once it is; this button restarts it now.',
   pmBlackRelaunchHelper: 'Restart the helper',
@@ -3338,6 +3340,8 @@ export const zh: typeof en = {
   libEmptyMediaTitle: '还没有影音内容',
   libEmptyMediaBody: '我生成的图片、截图和录音会显示在这里。',
   pmOnlyHelper: '两个面板里要打开的是 nanoMuse Computer Use，nanoMuse 自带的一个小程序，专门负责截图和鼠标。nanoMuse 本身不持有这两项权限。',
+  pmResponsibleApp: 'macOS 当前把本次启动的权限归属识别为「{app}」，请确认系统设置中已开启这一项。',
+  pmAdhocHint: '本地开发包（临时签名）：如果重新编译后开关显示已开启但截图或点击仍失败，请先点「-」移除该条目再重新添加。',
   pmTryShotBlackHelper: '画面全黑。在 系统设置 → 隐私与安全性 → 屏幕录制 里打开 nanoMuse Computer Use；这个小程序会自己重新启动。',
   pmBlackBodyHelper: '确认 系统设置 → 隐私与安全性 → 屏幕录制 里 nanoMuse Computer Use 已打开。负责截图的小程序打开后会自己重新启动；这个按钮现在就重启它。',
   pmBlackRelaunchHelper: '重启小程序',

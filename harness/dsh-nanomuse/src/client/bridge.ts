@@ -77,7 +77,7 @@ export interface HarnessBridge {
   info(): Promise<{ version: string; platform: string; arch: string; appImage?: boolean }>
   // `helper` since 0.1.38: true when "nanoMuse Computer Use" (the shell's helper app) holds the
   // grants — the rows to switch on in the panes are its, and a grant needs no app restart
-  permissions(): Promise<Record<PermissionKind, PermissionState> & { helper?: boolean }>
+  permissions(): Promise<Record<PermissionKind, PermissionState> & { helper?: boolean; responsibleApp?: { pid?: number; name: string; bundleId?: string; path?: string }; adhocSigned?: boolean; screenNeedsRestart?: boolean; accessibilityNeedsRestart?: boolean; sessionLocked?: boolean }>
   requestPermission(kind: PermissionKind): Promise<PermissionState>
   openPermissionSettings(kind: PermissionKind | 'files'): Promise<void>
   openExternal(url: string): Promise<void>
