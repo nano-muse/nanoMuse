@@ -57,8 +57,8 @@ android {
         applicationId = "io.github.solinaprojects.agent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 59
-        versionName = "1.0.12"
+        versionCode = 60
+        versionName = "0.0.1"
 
         testInstrumentationRunner = "io.github.nanomuse.testing.AccessibilityPreservingRunner"
 
@@ -105,6 +105,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            resValue("string", "app_name", "Solina Agent Debug")
+        }
+
         release {
             isMinifyEnabled = true
             proguardFiles(
