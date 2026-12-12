@@ -159,6 +159,20 @@ export function TurnCard({
   const last = hasSteps ? t.steps[t.steps.length - 1] : undefined;
   const replyFiles = last ? partsOf(last.reply.content).files : [];
 
+  const loadFull = async () => {
+    if (!initial.summary_only) return;
+    setLoadingDetail(true);
+    setDetailErr("");
+    try {
+      const res = await get<{ turn: TurnGroup }>(`/v1/admin/record/turns/${encodeURIComponent(initial.key)}`);
+      setFull(res.turn);
+    } catch (e) {
+      setDetailErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
   const toggleExpand = async () => {
     if (open) {
       setOpen(false);
@@ -166,16 +180,7 @@ export function TurnCard({
     }
     setOpen(true);
     if (!full && initial.summary_only) {
-      setLoadingDetail(true);
-      setDetailErr("");
-      try {
-        const res = await get<{ turn: TurnGroup }>(`/v1/admin/record/turns/${encodeURIComponent(initial.key)}`);
-        setFull(res.turn);
-      } catch (e) {
-        setDetailErr(e instanceof Error ? e.message : String(e));
-      } finally {
-        setLoadingDetail(false);
-      }
+      await loadFull();
     }
   };
 
@@ -242,7 +247,7 @@ export function TurnCard({
           )}
         </div>
         {open && loadingDetail && <div className="hint py-2 text-[12.5px]">{T.tu.loadingSteps}</div>}
-        {open && detailErr && <Failed error={detailErr} onRetry={() => void toggleExpand()} />}
+        {open && detailErr && <Failed error={detailErr} onRetry={() => void loadFull()} />}
         {open && !loadingDetail && hasSteps && (
           <ol className="flex flex-col gap-3">
             {t.steps.map((s, i) => (
@@ -349,7 +354,7 @@ export function useTurnPages(query: string, pageSize = PAGE) {
         start: () => { setLoading(true); setError(""); },
         success: (page) => {
           setPages((p) => (after ? [...p, page] : [page]));
-          if (page.turns.length < pageSize) setDone(true);
+          setDone(page.turns.length < pageSize);
         },
         error: (e) => setError(e instanceof Error ? e.message : String(e)),
         finish: () => setLoading(false),

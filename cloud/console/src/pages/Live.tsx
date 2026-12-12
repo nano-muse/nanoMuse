@@ -2,7 +2,7 @@
  *  minute, latency percentiles, and the calls that just ended. Click any running or recent row
  *  to inspect the user's question, live streaming output, and full Turn details immediately. */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { clock, compact, fmt, ms, pct, when } from "../lib/format";
 import { useData, useNow } from "../lib/hooks";
 import { nameOf, useT } from "../lib/i18n";
@@ -59,10 +59,19 @@ function Summary({ s, title }: { s: LiveSummary; title: string }) {
  *  and once recorded, embeds the full Turn view. */
 function LiveCallDrawer({ requestId, onClose, onWhole }: { requestId: string; onClose: () => void; onWhole: (id: string) => void }) {
   const T = useT();
-  const q = useData<LiveCallResponse>(`/v1/admin/live/call/${encodeURIComponent(requestId)}`, { poll: 1500, maxAge: 500 });
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    setSettled(false);
+  }, [requestId]);
+  const q = useData<LiveCallResponse>(`/v1/admin/live/call/${encodeURIComponent(requestId)}`, { poll: settled ? 0 : 1500, maxAge: 500 });
   const live = q.data?.live ?? null;
   const turn = q.data?.turn ?? null;
   const inFlight = Boolean(live?.in_flight);
+  useEffect(() => {
+    if (q.data && !q.data.live?.in_flight && (q.data.recorded || q.data.live?.content_hidden)) {
+      setSettled(true);
+    }
+  }, [q.data]);
   const accountId = live?.account_id || turn?.account_id || "";
   const hint = live?.hint || turn?.hint || "";
   const conv = live?.conversation || turn?.conversation || "";

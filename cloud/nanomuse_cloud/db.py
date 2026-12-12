@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
     via           TEXT NOT NULL DEFAULT 'code' -- how this sign-in happened: code | password
 );
 CREATE INDEX IF NOT EXISTS api_keys_account ON api_keys(account_id);
+CREATE INDEX IF NOT EXISTS api_keys_active ON api_keys(revoked_at) WHERE revoked_at IS NULL;
 CREATE TABLE IF NOT EXISTS codes (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     id_hash       TEXT NOT NULL,
@@ -99,6 +100,7 @@ CREATE TABLE IF NOT EXISTS codes (
 );
 CREATE INDEX IF NOT EXISTS codes_id_hash ON codes(id_hash, created_at);
 CREATE INDEX IF NOT EXISTS codes_ip ON codes(ip, created_at);
+CREATE INDEX IF NOT EXISTS codes_expires ON codes(expires_at);
 CREATE TABLE IF NOT EXISTS ledger (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id    TEXT NOT NULL REFERENCES accounts(id),
@@ -135,6 +137,7 @@ CREATE INDEX IF NOT EXISTS events_account_ts ON events(account_id, ts);
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 -- the console's timeline filtered by kind, newest first; and "accounts with any X event"
 CREATE INDEX IF NOT EXISTS events_kind_id ON events(kind, id);
+CREATE INDEX IF NOT EXISTS events_kind_ts ON events(kind, ts);
 CREATE TABLE IF NOT EXISTS devices (
     account_id    TEXT NOT NULL REFERENCES accounts(id),
     id            TEXT NOT NULL,           -- chosen by the device, stable across restarts
@@ -249,6 +252,7 @@ CREATE TABLE IF NOT EXISTS sync_messages (
 CREATE INDEX IF NOT EXISTS sync_messages_seq ON sync_messages(account_id, seq);
 CREATE INDEX IF NOT EXISTS sync_messages_cid ON sync_messages(account_id, cid);
 CREATE INDEX IF NOT EXISTS sync_messages_tombstones ON sync_messages(deleted_at) WHERE deleted=1;
+CREATE INDEX IF NOT EXISTS sync_messages_account_deleted ON sync_messages(account_id, deleted);
 CREATE TABLE IF NOT EXISTS sync_cursors (
     account_id    TEXT PRIMARY KEY REFERENCES accounts(id),
     seq           INTEGER NOT NULL DEFAULT 0  -- one counter per account; cursor = its value
@@ -1807,6 +1811,7 @@ class Database:
                         meta_raw = json.dumps(meta_obj, ensure_ascii=False)
             # 0.31: the turn's key — its own id for the row that opens a turn, the opener's
             # for one that continues it (turn_key_for, in the same transaction)
+            replaced = c.execute("SELECT 1 FROM turns WHERE id=?", (row["id"],)).fetchone() is not None
             key = ""
             if start is not None:
                 key = (
@@ -1873,7 +1878,7 @@ class Database:
             for m in kept_media:
                 self._reference_blob(c, m, row["account_id"], "turn", t)
             if key:
-                self._upsert_turn_summary_in_tx(c, key, row, t, kept_media, meta_raw, summary)
+                self._upsert_turn_summary_in_tx(c, key, row, t, kept_media, meta_raw, summary, replaced=replaced)
 
     def get_msg_chunks(self, account_id: str, shas: list[str]) -> dict[str, bytes]:
         """Batch-fetch deduplicated message/tool chunks for one account by SHA-256."""
@@ -1902,6 +1907,8 @@ class Database:
         kept_media: list[dict[str, Any]],
         meta_raw: str,
         summary: dict[str, Any] | None,
+        *,
+        replaced: bool = False,
     ) -> None:
         """Maintain the materialized ``turn_summaries`` row for ``key`` inside ``add_turn``."""
         try:
@@ -1966,37 +1973,61 @@ class Database:
             merged_tools = (old_tools + new_tools)[:40]
             kept_user = str(existing["user_preview"] or "") or user_preview
             kept_reply = reply_preview or str(existing["reply_preview"] or "")
-            c.execute(
-                "UPDATE turn_summaries SET ts0=MIN(ts0,?), ts1=MAX(ts1,?), calls=calls+1, "
-                "prompt_tokens=prompt_tokens+?, completion_tokens=completion_tokens+?, cached_tokens=cached_tokens+?, "
-                "media=media+?, media_bytes=media_bytes+?, hands=hands+?, partial=partial+?, "
-                "model=CASE WHEN ?<>'' THEN ? ELSE model END, "
-                "trajectory=CASE WHEN trajectory='' THEN ? ELSE trajectory END, "
-                "script=CASE WHEN script='' THEN ? ELSE script END, "
-                "status=?, ended=?, user_preview=?, reply_preview=?, tools_json=? "
-                "WHERE turn_key=?",
-                (
-                    t,
-                    t,
-                    int(row.get("prompt_tokens") or 0),
-                    int(row.get("completion_tokens") or 0),
-                    int(row.get("cached_tokens") or 0),
-                    media_n,
-                    media_b,
-                    hands,
-                    partial,
-                    row.get("model", ""),
-                    row.get("model", ""),
-                    str(row.get("trajectory") or "")[:80],
-                    str(row.get("script") or "")[:8],
-                    row.get("status", "ok"),
-                    ended,
-                    kept_user,
-                    kept_reply,
-                    json.dumps(merged_tools, ensure_ascii=False),
-                    key,
-                ),
-            )
+            if replaced:
+                # Re-uploading the same turn id (idempotent retry) must not double-count calls/tokens.
+                c.execute(
+                    "UPDATE turn_summaries SET ts0=MIN(ts0,?), ts1=MAX(ts1,?), "
+                    "model=CASE WHEN ?<>'' THEN ? ELSE model END, "
+                    "trajectory=CASE WHEN trajectory='' THEN ? ELSE trajectory END, "
+                    "script=CASE WHEN script='' THEN ? ELSE script END, "
+                    "status=?, ended=?, user_preview=?, reply_preview=? "
+                    "WHERE turn_key=?",
+                    (
+                        t,
+                        t,
+                        row.get("model", ""),
+                        row.get("model", ""),
+                        str(row.get("trajectory") or "")[:80],
+                        str(row.get("script") or "")[:8],
+                        row.get("status", "ok"),
+                        ended,
+                        kept_user,
+                        kept_reply,
+                        key,
+                    ),
+                )
+            else:
+                c.execute(
+                    "UPDATE turn_summaries SET ts0=MIN(ts0,?), ts1=MAX(ts1,?), calls=calls+1, "
+                    "prompt_tokens=prompt_tokens+?, completion_tokens=completion_tokens+?, cached_tokens=cached_tokens+?, "
+                    "media=media+?, media_bytes=media_bytes+?, hands=hands+?, partial=partial+?, "
+                    "model=CASE WHEN ?<>'' THEN ? ELSE model END, "
+                    "trajectory=CASE WHEN trajectory='' THEN ? ELSE trajectory END, "
+                    "script=CASE WHEN script='' THEN ? ELSE script END, "
+                    "status=?, ended=?, user_preview=?, reply_preview=?, tools_json=? "
+                    "WHERE turn_key=?",
+                    (
+                        t,
+                        t,
+                        int(row.get("prompt_tokens") or 0),
+                        int(row.get("completion_tokens") or 0),
+                        int(row.get("cached_tokens") or 0),
+                        media_n,
+                        media_b,
+                        hands,
+                        partial,
+                        row.get("model", ""),
+                        row.get("model", ""),
+                        str(row.get("trajectory") or "")[:80],
+                        str(row.get("script") or "")[:8],
+                        row.get("status", "ok"),
+                        ended,
+                        kept_user,
+                        kept_reply,
+                        json.dumps(merged_tools, ensure_ascii=False),
+                        key,
+                    ),
+                )
 
     def put_turn_summaries(self, rows: list[dict[str, Any]]) -> int:
         """Bulk-insert materialized ``turn_summaries`` rows produced by the background backfill."""
@@ -2125,6 +2156,10 @@ class Database:
         with self._lock:
             return self._conn.execute(sql, args).fetchall()
 
+    def turn_summaries_has_any(self) -> bool:
+        with self._lock:
+            return self._conn.execute("SELECT 1 FROM turn_summaries LIMIT 1").fetchone() is not None
+
     def turn_summaries_count(
         self,
         since: int = 0,
@@ -2132,6 +2167,16 @@ class Database:
         account_id: str | None = None,
         account_ids: list[str] | None = None,
         conversation: str = "",
+        platform: str = "",
+        run: str = "",
+        source: str = "",
+        media: bool = False,
+        hands: bool = False,
+        multi: bool = False,
+        partial: bool = False,
+        script: str = "",
+        model: str = "",
+        q: str = "",
         contributed_only: bool = False,
     ) -> int:
         where = ["ts1>=?"]
@@ -2149,6 +2194,33 @@ class Database:
         if conversation:
             where.append("conversation=?")
             args.append(conversation)
+        if platform:
+            where.append("platform=?")
+            args.append(platform)
+        if run:
+            where.append("run=?")
+            args.append(run)
+        if source:
+            where.append("source=?")
+            args.append(source)
+        if model:
+            where.append("model=?")
+            args.append(model)
+        if script:
+            where.append("script=?")
+            args.append(script)
+        if media:
+            where.append("media>0")
+        if hands:
+            where.append("hands>0")
+        if multi:
+            where.append("calls>1")
+        if partial:
+            where.append("partial>0")
+        if q:
+            pat = _like(q)
+            where.append("(user_preview LIKE ? ESCAPE '\\' OR reply_preview LIKE ? ESCAPE '\\')")
+            args.extend([pat, pat])
         with self._lock:
             r = self._conn.execute(f"SELECT COUNT(*) FROM turn_summaries WHERE {' AND '.join(where)}", args).fetchone()
             return int(r[0] or 0)
@@ -2669,11 +2741,15 @@ class Database:
                 ).fetchone()[0]
             )
 
+    def blob_exists(self, sha: str) -> bool:
+        with self._lock:
+            return self._conn.execute("SELECT 1 FROM blobs WHERE sha256=?", (sha,)).fetchone() is not None
+
     def trim_blobs(self, max_bytes: int, limit: int = 2000) -> list[str]:
         """Files beyond ``max_bytes`` in all, oldest use first, their rows and references
         removed; the caller removes the files. At most ``limit`` per call. A file a
-        profile wears (the face's clips, ``owner='profile'``) is never trimmed: the
-        profile would go on naming it and every other device would fetch a 404."""
+        profile wears (the face's clips, ``owner='profile'``) or synced conversation media
+        (``owner LIKE 'sync:%'``) is never trimmed: active devices rely on those hashes."""
         with self.tx() as c:
             total = int(c.execute("SELECT COALESCE(SUM(bytes),0) FROM blobs").fetchone()[0])
             if total <= max_bytes:
@@ -2681,7 +2757,9 @@ class Database:
             gone: list[str] = []
             for sha, size in c.execute(
                 "SELECT sha256, bytes FROM blobs b "
-                "WHERE NOT EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256=b.sha256 AND r.owner='profile') "
+                "WHERE NOT EXISTS ("
+                "SELECT 1 FROM blob_refs r WHERE r.sha256=b.sha256 AND (r.owner='profile' OR r.owner LIKE 'sync:%')"
+                ") "
                 "ORDER BY last_used_at, rowid LIMIT ?",
                 (limit,),
             ).fetchall():
@@ -4384,19 +4462,38 @@ class Database:
             )
             return int(cur.lastrowid or 0)
 
-    def sweep_calls(self, before: int) -> int:
-        with self.tx() as c:
-            return c.execute("DELETE FROM calls WHERE ts<?", (before,)).rowcount
+    def sweep_calls(self, before: int, batch: int = 5000) -> int:
+        removed = 0
+        while True:
+            with self.tx() as c:
+                n = c.execute(
+                    "DELETE FROM calls WHERE id IN (SELECT id FROM calls WHERE ts<? LIMIT ?)",
+                    (before, batch),
+                ).rowcount
+            removed += n
+            if n < batch:
+                return removed
 
-    def sweep_events(self, before: int) -> int:
+    def sweep_events(self, before: int, batch: int = 5000) -> int:
         """The timelines' lines older than `before` go, except the `account.deleted` ones (the
         statistics' only trace of a deletion) and the operator's `control_audit`, which is
         kept whole. The leftovers of the retired media proxy (`video_tasks`, otherwise only
         purged when a new task is written) go with them."""
+        removed = 0
+        while True:
+            with self.tx() as c:
+                n = c.execute(
+                    "DELETE FROM events WHERE id IN ("
+                    "SELECT id FROM events WHERE ts<? AND kind<>'account.deleted' LIMIT ?"
+                    ")",
+                    (before, batch),
+                ).rowcount
+            removed += n
+            if n < batch:
+                break
         with self.tx() as c:
-            n = c.execute("DELETE FROM events WHERE ts<? AND kind<>'account.deleted'", (before,)).rowcount
             c.execute("DELETE FROM video_tasks WHERE created_at<?", (now() - self.VIDEO_KEEP_S,))
-            return n
+        return removed
 
     def calls_since(self, since: int, limit: int = 20000) -> list[sqlite3.Row]:
         """Every call since `since`, oldest first (the live meter's warm-up after a restart).

@@ -261,6 +261,8 @@ export interface LiveCallDetail {
   hands: boolean;
   retries: number;
   tools_called?: string[];
+  contribute?: boolean;
+  content_hidden?: boolean;
   question: string;
   reply: string;
   in_flight: boolean;

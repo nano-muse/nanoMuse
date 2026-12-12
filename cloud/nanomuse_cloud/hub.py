@@ -144,6 +144,7 @@ class Connection:
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     writer: asyncio.Task | None = None
     overflowed: bool = False  # closed for not reading fast enough
+    slow_counted: bool = False  # ensure slow_closes counts a connection at most once
     closer: asyncio.Task | None = None  # the close of an overflowed socket, held until it is done
     frames: Bucket = field(default_factory=lambda: Bucket(FRAMES_PER_S, 2 * FRAMES_PER_S))
     bytes: Bucket = field(default_factory=lambda: Bucket(BYTES_PER_S, 2 * BYTES_PER_S))
@@ -172,6 +173,8 @@ class Connection:
         """No more frames: the writer task ends; what is still queued is dropped (the socket
         is being closed anyway)."""
         self.closed = True
+        self.queue.clear()
+        self.queued_bytes = 0
         self.wake.set()
         if self.writer is not None and not self.writer.done():
             self.writer.cancel()
@@ -215,8 +218,8 @@ class Connection:
 
     async def _close(self, code: int, reason: str) -> None:
         try:
-            await self.ws.close(code=code, reason=reason)
-        except Exception as e:  # already gone
+            await asyncio.wait_for(self.ws.close(code=code, reason=reason), timeout=2.0)
+        except Exception as e:  # already gone or timed out
             log.debug("close %s: %s", self.device_id[:12], e)
 
 
@@ -252,7 +255,7 @@ class Hub:
 
     def online_count(self) -> int:
         """Sockets open right now, across every account (the operator's page)."""
-        return sum(len(v) for v in self.online.values())
+        return sum(len(v) for v in list(self.online.values()))
 
     def stats(self) -> dict:
         """Aggregates for the operator's self-check: nothing about any one account."""
@@ -651,7 +654,8 @@ class Hub:
 
     async def _detach(self, conn: Connection) -> None:
         conn.stop()
-        if conn.overflowed:
+        if conn.overflowed and not conn.slow_counted:
+            conn.slow_counted = True
             self.slow_closes += 1
         account = self.online.get(conn.account_id, {})
         if account.get(conn.device_id) is conn:
@@ -670,7 +674,7 @@ class Hub:
             if p.account_id != gone.account_id:
                 continue
             if p.target == gone.device_id:
-                del self.pending[key]
+                self.pending.pop(key, None)
                 caller = self.online.get(p.account_id, {}).get(p.caller)
                 if caller:
                     await caller.send(
@@ -682,12 +686,12 @@ class Hub:
                         }
                     )
             elif p.caller == gone.device_id:
-                del self.pending[key]
+                self.pending.pop(key, None)
 
     @staticmethod
     async def _close(ws: WebSocket, code: int, reason: str) -> None:
         try:
-            await ws.close(code=code, reason=reason)
+            await asyncio.wait_for(ws.close(code=code, reason=reason), timeout=2.0)
         except Exception:
             pass
 
@@ -776,7 +780,7 @@ class Hub:
             return
         caller = self.online.get(p.account_id, {}).get(p.caller)
         if frame.get("type") == "result":
-            del self.pending[(conn.account_id, call_id)]
+            self.pending.pop((conn.account_id, call_id), None)
         if caller is None:
             return
         out = {k: v for k, v in frame.items() if k in ("type", "id", "ok", "body", "error", "message")}
@@ -820,7 +824,7 @@ class Hub:
         cutoff = now() - CALL_TTL_S
         for key, p in list(self.pending.items()):
             if p.started < cutoff:
-                del self.pending[key]
+                self.pending.pop(key, None)
                 caller = self.online.get(p.account_id, {}).get(p.caller)
                 if caller:
                     await caller.send({"type": "error", "id": p.call_id, "code": "timeout", "message": "the device did not answer in time"})

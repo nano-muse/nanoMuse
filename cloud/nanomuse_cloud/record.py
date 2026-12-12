@@ -31,6 +31,7 @@ import os
 import re
 import secrets
 import tempfile
+import threading
 import zlib
 from collections.abc import Callable
 from pathlib import Path
@@ -177,6 +178,7 @@ class MediaStore:
 
     def __init__(self, root: str | Path | None = None):
         self._tmp: tempfile.TemporaryDirectory | None = None
+        self._retry_lock = threading.Lock()
         if root is None or root == "":
             self._tmp = tempfile.TemporaryDirectory(prefix="nanomuse-media-")
             root = self._tmp.name
@@ -195,6 +197,7 @@ class MediaStore:
         """The bytes under their hash; answers the hash and whether the file is new."""
         sha = hashlib.sha256(data).hexdigest()
         target = self.path(sha)
+        self._forget_retry(sha)
         if target.is_file():
             return sha, False
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -226,40 +229,64 @@ class MediaStore:
             return False
 
     def _remember(self, sha: str) -> None:
-        try:
-            with open(self.root / self.RETRY_FILE, "a", encoding="ascii") as f:
-                f.write(sha + "\n")
-        except OSError:
-            pass  # the disk is the problem; the next sweep's walk of the list will not help either
-
-    def retry_deletes(self) -> int:
-        """Try the noted deletes again (the hourly sweep); answers how many files went. What
-        still will not go stays on the list."""
-        path = self.root / self.RETRY_FILE
-        try:
-            pending = [line.strip() for line in path.read_text(encoding="ascii").splitlines() if is_sha256(line.strip())]
-        except OSError:
-            return 0
-        if not pending:
-            return 0
-        left: list[str] = []
-        gone = 0
-        for sha in dict.fromkeys(pending):  # each once, in order
+        with self._retry_lock:
             try:
-                self.path(sha).unlink()
-                gone += 1
-            except FileNotFoundError:
-                continue
+                with open(self.root / self.RETRY_FILE, "a", encoding="ascii") as f:
+                    f.write(sha + "\n")
             except OSError:
-                left.append(sha)
+                pass  # the disk is the problem; the next sweep's walk of the list will not help either
+
+    def _forget_retry(self, sha: str) -> None:
+        path = self.root / self.RETRY_FILE
+        if not path.is_file():
+            return
+        with self._retry_lock:
+            try:
+                pending = [line.strip() for line in path.read_text(encoding="ascii").splitlines() if is_sha256(line.strip())]
+            except OSError:
+                return
+            if sha not in pending:
+                return
+            left = [s for s in dict.fromkeys(pending) if s != sha]
+            self._write_retry_locked(path, left)
+
+    @staticmethod
+    def _write_retry_locked(path: Path, left: list[str]) -> None:
         try:
             if left:
-                path.write_text("".join(s + "\n" for s in left), encoding="ascii")
+                tmp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.part")
+                tmp.write_text("".join(s + "\n" for s in left), encoding="ascii")
+                os.replace(tmp, path)
             else:
-                path.unlink()
+                path.unlink(missing_ok=True)
         except OSError:
             pass
-        return gone
+
+    def retry_deletes(self, still_referenced: Callable[[str], bool] | None = None) -> int:
+        """Try the noted deletes again (the hourly sweep); answers how many files went. What
+        still will not go stays on the list. Skips any hash re-uploaded and still referenced."""
+        path = self.root / self.RETRY_FILE
+        with self._retry_lock:
+            try:
+                pending = [line.strip() for line in path.read_text(encoding="ascii").splitlines() if is_sha256(line.strip())]
+            except OSError:
+                return 0
+            if not pending:
+                return 0
+            left: list[str] = []
+            gone = 0
+            for sha in dict.fromkeys(pending):  # each once, in order
+                if still_referenced is not None and still_referenced(sha):
+                    continue
+                try:
+                    self.path(sha).unlink()
+                    gone += 1
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    left.append(sha)
+            self._write_retry_locked(path, left)
+            return gone
 
     def close(self) -> None:
         if self._tmp is not None:

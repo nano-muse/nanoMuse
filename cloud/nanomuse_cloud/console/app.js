@@ -210,7 +210,7 @@
       const focus = document.getElementById(byPw ? (identifier ? "pw" : "ident") : sent ? "code" : "ident");
       if (focus) focus.focus();
     };
-    const go = () => { if (mode === "password") login(); else if (sent) verify(); else send(); };
+    const go = () => { if (busy) return; if (mode === "password") login(); else if (sent) verify(); else send(); };
     async function send() {
       identifier = identifier.trim(); if (!identifier) return;
       busy = true; msg = ""; bad = false; draw();
@@ -246,16 +246,21 @@
   }
 
   // ── hub socket ───────────────────────────────────────────────────
+  let reconnectTimer = null;
   function connect() {
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (!key) return;
     if (ws) { try { ws.onclose = null; ws.close(); } catch (_) { /* ignore */ } }
     wsState = "connecting"; drawStatus();
     const url = base.replace(/^http/, "ws") + "/v1/hub";
-    ws = new WebSocket(url);
-    ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "hello", key, device: { id: webId, name: zh ? "网页" : "Web console", kind: "web", os: navigator.platform || "browser", version: VERSION, actions: [] } }));
+    const sock = new WebSocket(url);
+    ws = sock;
+    sock.onopen = () => {
+      if (ws !== sock) return;
+      sock.send(JSON.stringify({ type: "hello", key, device: { id: webId, name: zh ? "网页" : "Web console", kind: "web", os: navigator.platform || "browser", version: VERSION, actions: [] } }));
     };
-    ws.onmessage = (ev) => {
+    sock.onmessage = (ev) => {
+      if (ws !== sock) return;
       let f; try { f = JSON.parse(ev.data); } catch (_) { return; }
       if (f.type === "welcome") { wsState = "on"; hubPaused = false; backoff = 1000; devices = f.devices || []; drawAll(); }
       else if (f.type === "devices") { devices = f.devices || []; drawSide(); drawHead(); }
@@ -269,15 +274,19 @@
         else if (f.type === "error") { pending.delete(f.id); p.reject({ code: f.code, message: f.message }); }
       }
     };
-    ws.onclose = (ev) => {
+    sock.onclose = (ev) => {
+      if (ws !== sock) return;
       wsState = "off"; drawStatus();
       for (const [id, p] of pending) { p.reject({ code: "disconnected", message: "" }); pending.delete(id); }
       if (ev.code === 4001) { signOut(true); return; }
       // 0.22: the operator paused the hub (4003 `hub_paused`, docs/hub.md); keep trying, slowly, and say why
       if (ev.code === 4003 && ev.reason === "hub_paused") { hubPaused = true; drawStatus(); backoff = 30000; }
-      setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 30000);
+      if (key) {
+        reconnectTimer = setTimeout(connect, backoff);
+        backoff = Math.min(backoff * 2, 30000);
+      }
     };
-    ws.onerror = () => { /* onclose follows */ };
+    sock.onerror = () => { /* onclose follows */ };
   }
   function call(to, action, args, onEvent) {
     return new Promise((resolve, reject) => {
@@ -288,8 +297,9 @@
     });
   }
   function signOut(expired) {
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (!expired && key) api("POST", "/v1/auth/sign-out", {}, key).catch(() => {});
-    key = ""; hint = ""; mediaSession = {};
+    key = ""; hint = ""; mediaSession = {}; me = null; meErr = ""; meGen++;
     try { sessionStorage.removeItem("nm.image.pending"); } catch (_) { /* no saved submission */ }
     // the chats typed here, the address, the sign-in mode and a friend's invite code belong to the
     // account that just left: nothing of them stays for the next person at this browser
@@ -493,7 +503,11 @@
   function drawComposer() {
     const d = dev(selected); if (!els.composer || !d) return;
     const c = chat(d.id);
+    const prevTa = els.composer.querySelector("textarea");
+    const prevDraft = prevTa ? prevTa.value : "";
+    const hadFocus = prevTa && document.activeElement === prevTa;
     const ta = h("textarea", { rows: "1", placeholder: T.placeholder(d.name), disabled: d.online ? null : "", onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } }, oninput: (e) => { e.target.style.height = "auto"; e.target.style.height = Math.min(160, e.target.scrollHeight) + "px"; } });
+    if (prevDraft) ta.value = prevDraft;
     const go = () => { const t = ta.value.trim(); if (!t) return; ta.value = ""; ta.style.height = "auto"; send(t); };
     els.composer.replaceChildren(
       h("div", { class: "box" }, ta,
@@ -501,18 +515,22 @@
           : h("button", { disabled: d.online ? null : "", onclick: go, html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>' })),
       h("div", { class: "note" }, d.online ? (d.kind === "phone" ? (zh ? "手机上需要确认的操作，会在手机上弹出确认卡。" : "Anything that needs an OK on the phone is asked on the phone.") : (zh ? "需要确认的操作会在这里弹出确认卡。" : "Anything that needs an OK is asked here.")) : T.offlineNote(d.name)),
     );
-    if (d.online && !c.busy) ta.focus();
+    if (prevDraft) { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; }
+    if (d.online && !c.busy && (hadFocus || !prevTa)) ta.focus();
   }
 
   // ── account sheet (/v1/me, the same picture as the phone's Account screen) ──
-  let sheet = null;
-  function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } }
+  let sheet = null, sheetKeyHandler = null;
+  function closeSheet() {
+    if (sheetKeyHandler) { document.removeEventListener("keydown", sheetKeyHandler); sheetKeyHandler = null; }
+    if (sheet) { sheet.remove(); sheet = null; }
+  }
   function openSheet(node) {
     closeSheet();
     sheet = h("div", { class: "scrim", onclick: (e) => { if (e.target === sheet) closeSheet(); } }, node);
     document.body.append(sheet);
-    const onKey = (e) => { if (e.key === "Escape") { closeSheet(); document.removeEventListener("keydown", onKey); } };
-    document.addEventListener("keydown", onKey);
+    sheetKeyHandler = (e) => { if (e.key === "Escape") closeSheet(); };
+    document.addEventListener("keydown", sheetKeyHandler);
   }
   function dialog(title, body, actions) {
     const d = h("div", { class: "dialog" }, h("h3", {}, title), body, h("div", { class: "acts" }, ...actions));
@@ -528,7 +546,7 @@
     });
   }
 
-  let me = null, meErr = "", usageTab = "today";
+  let me = null, meErr = "", usageTab = "today", meGen = 0;
   async function openAccount() {
     const body = h("div", { class: "sheet" });
     openSheet(body);
@@ -537,11 +555,19 @@
     if (sheet && body.isConnected) drawAccount(body);
   }
   async function loadMe() {
+    const gen = ++meGen;
+    const myKey = key;
+    if (!myKey) return;
     try {
-      const [m, s, ev, sy] = await Promise.all([api("GET", "/v1/me", null, key), api("GET", "/v1/me/sessions", null, key), api("GET", "/v1/me/events?limit=12", null, key),
-        api("GET", "/v1/sync/state", null, key).catch(() => null)]);  // 0.19; an older relay has no sync and the card is left out
+      const [m, s, ev, sy] = await Promise.all([api("GET", "/v1/me", null, myKey), api("GET", "/v1/me/sessions", null, myKey), api("GET", "/v1/me/events?limit=12", null, myKey),
+        api("GET", "/v1/sync/state", null, myKey).catch(() => null)]);  // 0.19; an older relay has no sync and the card is left out
+      if (gen !== meGen || key !== myKey) return;
       me = { ...m, sessions: s.sessions || [], events: ev.events || [], sync: sy }; meErr = "";
-    } catch (e) { if (e.code === "bad_key" || e.code === "account_deleted" || e.code === "http_401") { signOut(true); return; } meErr = errText(e); }
+    } catch (e) {
+      if (gen !== meGen || key !== myKey) return;
+      if (e.code === "bad_key" || e.code === "account_deleted" || e.code === "http_401") { signOut(true); return; }
+      meErr = errText(e);
+    }
   }
   const kindRow = (r) => {
     const k = r.kind || "chat";
