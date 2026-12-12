@@ -316,7 +316,6 @@ class SyncEngine(
         while (true) {
             val page = api.changes(cursor, PAGE, scope, if (first && cursor == 0L) TAIL else 0)
             skipped += page.skipped
-            val blobs = if (mediaEnabled()) prefetchBlobs(page.messages) else emptyMap()
             applied += chats.transaction {
                 var n = 0
                 for (c in page.conversations) {
@@ -329,8 +328,15 @@ class SyncEngine(
                         emptyAtPullStart += conv.sessionId
                     }
                 }
+                n
+            }
+            // Download & save blobs one-by-one outside the DB transaction so large pages
+            // never hold every blob ByteArray in RAM at once, and reinstall restores own-device media.
+            val materialized = if (mediaEnabled()) materializeBlobs(page.messages, emptyAtPullStart) else emptyMap()
+            applied += chats.transaction {
+                var n = 0
                 for (m in page.messages) {
-                    if (applyMessage(m, touched, replied, blobs, emptyAtPullStart)) n++
+                    if (applyMessage(m, touched, replied, materialized[m.mid], emptyAtPullStart)) n++
                 }
                 n
             }
@@ -409,20 +415,37 @@ class SyncEngine(
         return true
     }
 
-    private suspend fun prefetchBlobs(messages: List<RemoteMessage>): Map<String, Pair<ByteArray, String>> {
-        val wanted = LinkedHashSet<String>()
+    private suspend fun materializeBlobs(
+        messages: List<RemoteMessage>,
+        emptyAtPullStart: Set<String>,
+    ): Map<String, List<Attachment>> {
+        val out = HashMap<String, List<Attachment>>()
+        val savedBySessionSha = HashMap<Pair<String, String>, SyncedMedia>()
         for (m in messages) {
-            if (m.deleted || m.device == deviceId) continue
+            if (m.deleted || m.attachments.isEmpty()) continue
+            if (m.role != "user" && m.role != "assistant") continue
             if (store.messageByMid(m.mid) != null) continue
-            for (a in m.attachments) {
-                val sha = a.sha256 ?: continue
-                if (sha.length == 64) wanted += sha
+            val conv = store.conversationByCid(m.cid) ?: continue
+            if (conv.deleted || !conv.mine()) continue
+            if (conv.kind != "main" && !sideChats()) continue
+            if (m.device == deviceId && conv.sessionId !in emptyAtPullStart) continue
+            val updated = m.attachments.map { a ->
+                val sha = a.sha256?.takeIf { it.length == 64 } ?: return@map a
+                val cacheKey = conv.sessionId to sha
+                val cached = savedBySessionSha[cacheKey]
+                if (cached != null) return@map a.copy(savedMedia = cached)
+                val blob = runCatching { api.downloadBlob(sha) }.getOrNull() ?: return@map a
+                val (bytes, downloadedMime) = blob
+                val mime = a.mime.takeIf { it.isNotBlank() && it != "application/octet-stream" } ?: downloadedMime
+                val saved = runCatching { chats.saveMedia(conv.sessionId, a.name, mime, bytes) }.getOrNull()
+                if (saved != null) {
+                    savedBySessionSha[cacheKey] = saved
+                    a.copy(savedMedia = saved)
+                } else {
+                    a
+                }
             }
-        }
-        if (wanted.isEmpty()) return emptyMap()
-        val out = HashMap<String, Pair<ByteArray, String>>(wanted.size)
-        for (sha in wanted) {
-            runCatching { api.downloadBlob(sha) }.getOrNull()?.let { out[sha] = it }
+            out[m.mid] = updated
         }
         return out
     }
@@ -431,7 +454,7 @@ class SyncEngine(
         m: RemoteMessage,
         touched: MutableSet<String>,
         replied: MutableSet<String>,
-        blobs: Map<String, Pair<ByteArray, String>> = emptyMap(),
+        materializedAttachments: List<Attachment>? = null,
         emptyAtPullStart: Set<String> = emptySet(),
     ): Boolean {
         val known = store.messageByMid(m.mid)
@@ -452,17 +475,7 @@ class SyncEngine(
         // locally edited/deleted turn), EXCEPT when the local conversation started this pull
         // completely empty (e.g. reinstall/DB reset with the same device id).
         if (m.device == deviceId && conv.sessionId !in emptyAtPullStart) return false
-        val materialized = if (mediaEnabled() && m.attachments.isNotEmpty()) {
-            m.attachments.map { a ->
-                val blob = a.sha256?.let { blobs[it] } ?: return@map a
-                val (bytes, downloadedMime) = blob
-                val mime = a.mime.takeIf { it.isNotBlank() && it != "application/octet-stream" } ?: downloadedMime
-                val saved = runCatching { chats.saveMedia(conv.sessionId, a.name, mime, bytes) }.getOrNull()
-                if (saved != null) a.copy(savedMedia = saved) else a
-            }
-        } else {
-            m.attachments
-        }
+        val materialized = materializedAttachments ?: m.attachments
         // by time among the chat's rows, not at the end (C8)
         val id = chats.insertMessage(conv.sessionId, m.role, m.text, materialized, m.createdAt * 1000)
         store.putMessages(listOf(SyncMessage(id, m.mid, conv.sessionId, pushed = true, device = m.device, deviceName = m.deviceName)))

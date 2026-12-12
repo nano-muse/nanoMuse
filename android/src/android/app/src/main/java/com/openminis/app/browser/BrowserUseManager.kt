@@ -1084,7 +1084,18 @@ class BrowserUseManager(
         file.outputStream().use { out ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
         }
+        trimScreenshotsDir()
         return file
+    }
+
+    private fun trimScreenshotsDir(maxFiles: Int = 50) {
+        runCatching {
+            val files = screenshotsDir.listFiles()?.filter { it.isFile } ?: return
+            if (files.size <= maxFiles) return
+            files.sortedBy { it.lastModified() }
+                .take(files.size - maxFiles)
+                .forEach { it.delete() }
+        }
     }
 
     // nanoMuse: the guard's word on an action — [blocked] when it may not run, else an optional [notice] for the model.

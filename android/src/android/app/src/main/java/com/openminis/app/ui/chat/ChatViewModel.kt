@@ -3807,7 +3807,8 @@ class ChatViewModel(
     suspend fun ensureSessionForProtection(): String = ensureSession()
 
     private suspend fun ensureSession(): String {
-        if (realSessionId.isNotEmpty()) return realSessionId
+        val existingId = realSessionId
+        if (existingId.isNotEmpty() && chatRepository.getSession(existingId) != null) return existingId
         val modelId = currentModel?.id ?: providerRepository.allVisibleEntries().firstOrNull()?.model?.id ?: "unknown"
         // [T-memory-global-toggle-settings-ui-android] Snapshot the
         // current in-memory `_memoryEnabled` into the new row. For a
@@ -3819,6 +3820,17 @@ class ChatViewModel(
             memoryEnabled = _memoryEnabled.value,
         )
         realSessionId = session.id
+        // #959: if a non-draft session (e.g. a tracked Goal's chat) was deleted under this VM,
+        // re-bind the store alias and GoalStore pointer so subsequent messages never fail Room FK.
+        if (!isDraft) {
+            ChatViewModelStore.rename(sessionId, session.id)
+            if (existingId.isNotEmpty()) {
+                val goalStore = io.github.nanomuse.goals.GoalStore.get(context)
+                goalStore.forSession(existingId)?.let { g ->
+                    goalStore.update(g.id) { it.copy(sessionId = session.id) }
+                }
+            }
+        }
         // "New Chat in Group": file the just-promoted draft into its folder.
         // Unconditional (vs iOS setFolderIfUnfiled) — the session is seconds
         // old and nothing else can have filed it yet.
@@ -4007,8 +4019,11 @@ class ChatViewModel(
                 return@launch
             }
 
-            // Existing session: load from DB
-            val session = chatRepository.getSession(sessionId) ?: return@launch
+            // Existing session: load from DB (#959: clear realSessionId if row was deleted so ensureSession recreates cleanly)
+            val session = chatRepository.getSession(sessionId) ?: run {
+                realSessionId = ""
+                return@launch
+            }
             _sessionTitle.value = session.title ?: "New Chat"
             _sessionCategory.value = session.category
             _memoryEnabled.value = session.memoryEnabled != 0
@@ -4100,6 +4115,11 @@ class ChatViewModel(
                 var snapshot: LoadedSessionData? = null
                 chatRepository.dao.withMessageReadTransaction {
                     val tIoBeforeLoad = System.currentTimeMillis()
+                    val latestMarker = chatRepository.dao.latestCompactMarker(sessionId)
+                    val firstKeptId = (latestMarker?.firstKeptMessageId?.takeIf { it.isNotEmpty() })
+                        ?: (latestMarker?.boundaryMessageId?.takeIf { it.isNotEmpty() })
+                    val lcmId = latestMarker?.lastCompactedMessageId?.takeIf { it.isNotEmpty() }
+                    var inActiveRegion = latestMarker == null || (firstKeptId == null && lcmId == null && latestMarker.firstKeptSortOrder <= 0)
                     val headers = ArrayList<io.github.nanomuse.chat.RestoredMessageHeader>()
                     val llm = ArrayList<LLMMessage>()
                     val toolResults = mutableMapOf<String, ToolResultData>()
@@ -4117,11 +4137,24 @@ class ChatViewModel(
                             ))
                             totalPartsChars += entity.partsJson.length
                             maxChars = maxOf(maxChars, entity.partsJson.length)
-                            val modelMessage = entity.toLLMMessage()
+                            if (!inActiveRegion && latestMarker != null) {
+                                if (firstKeptId != null && entity.id == firstKeptId) {
+                                    inActiveRegion = true
+                                } else if (firstKeptId == null && lcmId == null && latestMarker.firstKeptSortOrder > 0 && entity.sortOrder >= latestMarker.firstKeptSortOrder) {
+                                    inActiveRegion = true
+                                }
+                            }
+                            // #921: skip reading pre-compact image bytes from disk (never sent to LLM again).
+                            // Keep images if we're in the active region OR created at/after the compaction timestamp (orphan-anchor safety net).
+                            val loadImageBytes = inActiveRegion || (latestMarker != null && entity.createdAt >= latestMarker.createdAt)
+                            val modelMessage = entity.toLLMMessage(loadImageBytes = loadImageBytes)
+                            if (!inActiveRegion && lcmId != null && entity.id == lcmId) {
+                                inActiveRegion = true
+                            }
                             llm.add(modelMessage)
                             for (part in modelMessage.contentParts) {
                                 if (part is AgentContentPart.ToolResult && part.id.isNotEmpty()) {
-                                    toolResults[part.id] = ToolResultData(part.content, !part.isError)
+                                    toolResults[part.id] = toToolResultData(part.content, !part.isError)
                                 }
                             }
                         }
@@ -4138,12 +4171,9 @@ class ChatViewModel(
                                         if (res != null) {
                                             blk.copy(
                                                 handsRunId = blk.handsRunId ?: io.github.nanomuse.hands.HandsReplay.receiptId(blk.toolName, blk.toolArgs, res.output),
-                                                content = res.output.lines().takeLast(80).joinToString("\n"),
+                                                content = res.preview,
                                                 toolStatus = when {
-                                                    !res.success && (
-                                                        res.output.startsWith(CANCELLED_MARKER) ||
-                                                            res.output.startsWith(LEGACY_CANCELLED_MARKER)
-                                                    ) -> ToolBlockStatus.CANCELLED
+                                                    res.cancelled -> ToolBlockStatus.CANCELLED
                                                     res.success -> ToolBlockStatus.SUCCESS
                                                     else -> ToolBlockStatus.FAILED
                                                 },
@@ -4159,7 +4189,7 @@ class ChatViewModel(
                     println("[T-HANG-DIAG] messages-shape session=$sessionId total=${headers.size} " +
                         "totalChars=$totalPartsChars maxChars=$maxChars")
                     snapshot = LoadedSessionData(
-                        marker = chatRepository.dao.latestCompactMarker(sessionId),
+                        marker = latestMarker,
                         headers = headers,
                         ordered = ordered,
                         llmHistory = llm,
@@ -12470,7 +12500,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                     val value = obj.getJSONObject("value")
                     val toolUseId = value.optString("toolUseId", "")
                     if (toolUseId.isNotEmpty()) {
-                        toolResultMap[toolUseId] = ToolResultData(
+                        toolResultMap[toolUseId] = toToolResultData(
                             output = value.optString("output", ""),
                             success = value.optBoolean("success", true),
                         )
@@ -12578,13 +12608,10 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                                 toolTitle = value.optString("description", ""),
                                 toolArgs = toolInput,
                                 handsRunId = io.github.nanomuse.hands.HandsReplay.receiptId(value.optString("name"), toolInput, result?.output), // nanoMuse
-                                content = result?.output?.lines()?.takeLast(80)?.joinToString("\n") ?: "",
+                                content = result?.preview ?: "",
                                 toolStatus = when {
                                     result == null -> ToolBlockStatus.SUCCESS
-                                    !result.success && (
-                                        result.output.startsWith(CANCELLED_MARKER) ||
-                                            result.output.startsWith(LEGACY_CANCELLED_MARKER)
-                                    ) -> ToolBlockStatus.CANCELLED
+                                    result.cancelled -> ToolBlockStatus.CANCELLED
                                     result.success -> ToolBlockStatus.SUCCESS
                                     else -> ToolBlockStatus.FAILED
                                 },
@@ -12728,9 +12755,24 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
         return merged
     }
 
-    private data class ToolResultData(val output: String, val success: Boolean)
+    private data class ToolResultData(
+        val output: String,
+        val preview: String,
+        val success: Boolean,
+        val cancelled: Boolean,
+    )
 
-    private fun MessageEntity.toLLMMessage(): LLMMessage {
+    private fun toToolResultData(output: String, success: Boolean): ToolResultData {
+        val cancelled = !success && (
+            output.startsWith(CANCELLED_MARKER) || output.startsWith(LEGACY_CANCELLED_MARKER)
+        )
+        val preview = output.lines().takeLast(80).joinToString("\n")
+        // Retain only bounded output (small receipts keep full text; multi-hundred-KB dumps keep preview only).
+        val bounded = if (output.length <= 16_384) output else preview
+        return ToolResultData(output = bounded, preview = preview, success = success, cancelled = cancelled)
+    }
+
+    private fun MessageEntity.toLLMMessage(loadImageBytes: Boolean = true): LLMMessage {
         val r = if (role == "user") LLMMessage.Role.USER else LLMMessage.Role.ASSISTANT
         val contentParts = mutableListOf<AgentContentPart>()
         val imageParts = mutableListOf<LLMMessage.ImagePart>()
@@ -12846,7 +12888,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                             contentParts.add(AgentContentPart.Text(resolved))
                             continue
                         }
-                        if (!mime.startsWith("image/")) continue
+                        if (!mime.startsWith("image/") || !loadImageBytes) continue
                         val file = java.io.File(mediaStore.mediaBaseDir, rel)
                         if (!file.exists()) continue
                         val bytes = try { file.readBytes() } catch (_: Exception) { continue }

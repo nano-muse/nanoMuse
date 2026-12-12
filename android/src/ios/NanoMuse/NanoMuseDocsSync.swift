@@ -148,8 +148,8 @@ final class NanoMuseDocsSync {
                 defaults.set(remoteSha, forKey: Keys.hash("memory"))
                 continue
             }
-            if !local.untouched && local.updatedAt > remoteTs && lastSyncedHash.isEmpty {
-                // First sync with a newer local file: let syncAll push it against remoteRev.
+            if !local.untouched && local.updatedAt > remoteTs && (lastSyncedHash.isEmpty || lastSyncedHash != localHash) {
+                // Newer unsynced local edit (first sync or offline edit): let syncAll push it against remoteRev.
                 continue
             }
             writeLocal(name, remoteText)

@@ -51,11 +51,11 @@ enum NanoMuseIOSHandsSafety {
     }
 
     private static let moneyKeywords: [String] = [
-        "支付", "付款", "去付款", "确认支付", "立即支付", "极速支付", "免密支付",
-        "下单", "提交订单", "确认订单", "去结算", "立即结算", "立即购买", "现在买",
-        "立即抢", "抢购", "拼单", "发起拼单", "去拼单", "立即拼单",
+        "支付", "付款", "去付款", "确认支付", "确认付款", "立即支付", "极速支付", "免密支付", "先用后付",
+        "下单", "立即下单", "确认下单", "提交订单", "确认订单", "去结算", "立即结算", "立即购买", "现在买", "一键购",
+        "立即抢", "马上抢", "抢购", "拼单", "发起拼单", "去拼单", "立即拼单", "立即开团", "参团",
         "转账", "发红包", "充值", "提现", "打赏", "订阅", "续费", "购买", "买单",
-        "pay", "checkout", "purchase", "buy now", "place order", "confirm order",
+        "pay", "checkout", "purchase", "buy now", "place order", "confirm order", "complete order", "confirm purchase",
         "transfer", "send money", "subscribe", "apple pay", "face id to pay",
     ]
 
@@ -74,11 +74,14 @@ enum NanoMuseIOSHandsSafety {
         "com.alipay.iphoneclient",
         "com.apple.Passbook",
         "com.unionpay.chsp",
+        "com.tencent.xin",
     ]
 
     private static let shoppingBundleIds: Set<String> = [
         "com.xunmeng.pinduoduo",
         "com.taobao.taobao4iphone",
+        "com.tmall.wireless",
+        "com.taobao.fleamarket",
         "com.360buy.jdmobile",
         "com.meituan.imeituan",
         "me.ele.ios.eleme",

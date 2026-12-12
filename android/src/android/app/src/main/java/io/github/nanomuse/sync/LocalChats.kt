@@ -111,6 +111,8 @@ class RoomChats(private val context: Context, private val repo: ChatRepository) 
         io.github.nanomuse.hands.HandsRunMemory.shared.clear(id)
         dao.deleteMessages(id)
         dao.deleteSession(id)
+        runCatching { com.openminis.app.data.storage.MediaStore(context).deleteSessionMedia(id) }
+        runCatching { java.io.File(context.filesDir, "minis-sessions/$id").deleteRecursively() }
         io.github.nanomuse.guard.Grants.clearSession(id)
     }
 

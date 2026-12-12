@@ -38949,6 +38949,64 @@
         }
       }
     },
+      "Code sent. If it does not arrive within a minute, check your spam or junk folder." : {
+        "localizations" : {
+          "de" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Code gesendet. Falls er nicht innerhalb einer Minute ankommt, prüfe den Spam-Ordner."
+            }
+          },
+          "en" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Code sent. If it does not arrive within a minute, check your spam or junk folder."
+            }
+          },
+          "es" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Código enviado. Si no llega en un minuto, revisa la carpeta de correo no deseado o spam."
+            }
+          },
+          "fr" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Code envoyé. S\\'il n\\'arrive pas dans la minute, vérifiez votre dossier de courriers indésirables."
+            }
+          },
+          "ja" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "コードを送信しました。1 分以内に届かない場合は、迷惑メールフォルダをご確認ください。"
+            }
+          },
+          "ko" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "코드를 보냈습니다. 1분 안에 도착하지 않으면 스팸 메일함을 확인해 주세요."
+            }
+          },
+          "ru" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Код отправлен. Если письмо не пришло за минуту, проверьте папку «Спам»."
+            }
+          },
+          "zh-Hans" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "验证码已发送。如果一分钟内未收到，请检查垃圾邮件或广告邮件箱。"
+            }
+          },
+          "zh-Hant" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "驗證碼已傳送。如果一分鐘內未收到，請檢查垃圾郵件資料夾。"
+            }
+          }
+        }
+      },
     "Code sent. Enter it below." : {
       "localizations" : {
         "de" : {

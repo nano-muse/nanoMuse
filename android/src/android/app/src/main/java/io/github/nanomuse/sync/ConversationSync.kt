@@ -436,7 +436,12 @@ object ConversationSync {
         ticker = scope.launch {
             while (isActive) {
                 delay(PULL_EVERY_MS)
-                if (active(ctx)) run(ctx) { applyPull(it.pull()) }
+                if (active(ctx)) {
+                    run(ctx) {
+                        applyPull(it.pull())
+                        it.push()
+                    }
+                }
             }
         }
     }

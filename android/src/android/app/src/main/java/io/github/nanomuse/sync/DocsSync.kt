@@ -104,11 +104,14 @@ object DocsSync {
     }
 
     private fun syncAllBlocking(context: Context) {
+        val expectedAccount = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() } ?: return
         if (unsupported || !NanoMuseCloud.isSignedIn(context)) return
         val pulled = pullBlocking(context, force = true)
         if (!pulled) return
+        if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
         val p = prefs(context)
         for (name in SYNCED_NAMES) {
+            if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
             val local = readLocal(context, name) ?: continue
             if (local.untouched || local.text.isBlank()) continue
             val hash = sha256Hex(local.text)
@@ -118,6 +121,7 @@ object DocsSync {
     }
 
     private fun pullBlocking(context: Context, force: Boolean): Boolean {
+        val expectedAccount = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() } ?: return false
         val p = prefs(context)
         val since = if (force) 0 else p.getInt(KEY_SINCE_REV, 0)
         val reply = try {
@@ -130,6 +134,8 @@ object DocsSync {
             }
             throw e
         }
+        // Guard against account switch or sign-out while the network call was in flight.
+        if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return false
         val rev = reply.optInt("rev", 0)
         if (rev > p.getInt(KEY_SINCE_REV, 0)) {
             p.edit().putInt(KEY_SINCE_REV, rev).apply()
@@ -158,8 +164,10 @@ object DocsSync {
                 p.edit().putString("hash_memory", remoteSha).apply()
                 continue
             }
-            if (local != null && !local.untouched && local.updatedAtMs > remoteMs && lastSyncedHash.isNullOrEmpty()) {
-                // First sync with a newer local file: keep local so syncAll pushes it against remoteRev.
+            if (local != null && !local.untouched && local.updatedAtMs > remoteMs &&
+                (lastSyncedHash.isNullOrEmpty() || lastSyncedHash != localHash)
+            ) {
+                // Newer unsynced local file (first sync or offline edit): keep local so syncAll pushes it against remoteRev.
                 continue
             }
             writeLocal(context, name, remoteText)
@@ -170,6 +178,7 @@ object DocsSync {
     }
 
     private fun pushDocBlocking(context: Context, name: String) {
+        val expectedAccount = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() } ?: return
         if (unsupported || !NanoMuseCloud.isSignedIn(context)) return
         val local = readLocal(context, name) ?: return
         if (local.untouched || local.text.isBlank()) return
@@ -185,8 +194,10 @@ object DocsSync {
         }
         try {
             val saved = NanoMuseCloud.putDoc(context, name, body)
+            if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
             recordSaved(p, name, saved, hash)
         } catch (e: NanoMuseCloud.CloudException) {
+            if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
             if (e.status == 404 || e.status == 405) {
                 unsupported = true
                 return
@@ -274,19 +285,21 @@ object DocsSync {
                     val meta = existing?.metadata ?: SoulMetadata.DEFAULT
                     SoulStore.save(context, SoulFile(meta, normalized.trim()))
                 }
-                "user" -> {
-                    val file = SystemFiles.USER.file(context)
-                    file.parentFile?.mkdirs()
-                    file.writeText(normalized)
-                }
-                "memory" -> {
-                    val file = SystemFiles.MEMORY.file(context)
-                    file.parentFile?.mkdirs()
-                    file.writeText(normalized)
-                }
+                "user" -> writeTextAtomic(SystemFiles.USER.file(context), normalized)
+                "memory" -> writeTextAtomic(SystemFiles.MEMORY.file(context), normalized)
             }
         } finally {
             applying = false
+        }
+    }
+
+    private fun writeTextAtomic(file: File, content: String) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(file)) {
+            file.writeText(content)
+            tmp.delete()
         }
     }
 

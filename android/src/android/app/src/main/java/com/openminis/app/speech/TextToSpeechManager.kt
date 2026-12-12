@@ -76,6 +76,15 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
+    /** #951: non-null when the most recent utterance failed synchronously or via UtteranceProgressListener.onError. */
+    @Volatile
+    var lastUtteranceErrorCode: Int? = null
+        private set
+
+    /** Active utterance IDs in flight; stale callbacks from flushed/previous utterances are ignored. */
+    private val activeUtteranceIds: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf())
+
     private var isPaused = false
     private var pendingTexts = mutableListOf<String>()
     private var pausedAtIndex = 0
@@ -112,7 +121,6 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            isInitialized = true
             tts?.apply {
                 // #951: explicit media/speech audio attributes so OEM ROMs route system TTS cleanly.
                 setAudioAttributes(
@@ -126,6 +134,8 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
                 setLanguageWithFallback(Locale.getDefault())
                 setOnUtteranceProgressListener(createProgressListener())
             }
+            // Publish readiness only AFTER listener, audio attributes and language are installed.
+            isInitialized = true
             Log.d(TAG, "TTS initialized successfully")
             // Replay whatever arrived while the engine was binding, in order.
             val queued = synchronized(queueLock) {
@@ -205,6 +215,12 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
         autoDetectAndSetLanguage(text)
 
         val params = buildSpeechParams()
+        val uid = generateUtteranceId()
+        activeUtteranceIds.clear()
+        activeUtteranceIds.add(uid)
+        lastUtteranceErrorCode = null
+        // #951: publish _isSpeaking BEFORE tts.speak() so a fast binder onDone/onError cannot be overwritten back to true.
+        _isSpeaking.value = true
         // [T-android-tts-rom-compat] speak() returns ERROR synchronously when
         // the engine rejects the request (missing language data, engine died —
         // both real on OEM/AOSP engines without Google TTS). The result used
@@ -212,13 +228,14 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
         // flight and no progress callback ever coming — ReadAloudPlayer's
         // completion poll then spun forever and the whole read-aloud queue
         // wedged for the rest of the process.
-        val rc = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, generateUtteranceId())
+        val rc = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, uid) ?: TextToSpeech.ERROR
         if (rc != TextToSpeech.SUCCESS) {
             Log.w(TAG, "speak rejected by engine (rc=$rc len=${text.length})")
+            activeUtteranceIds.remove(uid)
+            lastUtteranceErrorCode = rc
             _isSpeaking.value = false
             return
         }
-        _isSpeaking.value = true
     }
 
     /**
@@ -245,16 +262,23 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
         autoDetectAndSetLanguage(text)
 
         val params = buildSpeechParams()
+        val uid = generateUtteranceId()
+        val hadActive = activeUtteranceIds.isNotEmpty()
+        activeUtteranceIds.add(uid)
+        lastUtteranceErrorCode = null
+        _isSpeaking.value = true
         // [T-android-tts-rom-compat] Same rejected-enqueue guard as speak().
-        val rc = tts?.speak(text, TextToSpeech.QUEUE_ADD, params, generateUtteranceId())
+        val rc = tts?.speak(text, TextToSpeech.QUEUE_ADD, params, uid) ?: TextToSpeech.ERROR
         if (rc != TextToSpeech.SUCCESS) {
             Log.w(TAG, "speakQueued rejected by engine (rc=$rc len=${text.length})")
+            activeUtteranceIds.remove(uid)
+            if (pendingTexts.isNotEmpty()) pendingTexts.removeAt(pendingTexts.lastIndex)
+            lastUtteranceErrorCode = rc
             // Only clear the flag when nothing else is in flight — a QUEUE_ADD
             // rejection must not mark an ongoing earlier utterance as done.
-            if (pendingTexts.isEmpty()) _isSpeaking.value = false
+            if (!hadActive && activeUtteranceIds.isEmpty()) _isSpeaking.value = false
             return
         }
-        _isSpeaking.value = true
     }
 
     /**
@@ -308,6 +332,8 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
      */
     fun stop() {
         // nanoMuse: pending speech is cleared below even while the system engine is binding.
+        activeUtteranceIds.clear()
+        lastUtteranceErrorCode = null
         if (isInitialized) tts?.stop()
         isPaused = false
         pendingTexts.clear()
@@ -328,18 +354,31 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
             // Resume: replay remaining texts from where we paused
             isPaused = false
             if (pausedAtIndex < pendingTexts.size) {
-                val remaining = pendingTexts.subList(pausedAtIndex, pendingTexts.size)
+                val remaining = pendingTexts.subList(pausedAtIndex, pendingTexts.size).toList()
+                activeUtteranceIds.clear()
+                lastUtteranceErrorCode = null
+                _isSpeaking.value = true
+                var queuedAny = false
                 remaining.forEachIndexed { index, text ->
                     autoDetectAndSetLanguage(text)
                     val params = buildSpeechParams()
                     val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                    tts?.speak(text, queueMode, params, generateUtteranceId())
+                    val uid = generateUtteranceId()
+                    activeUtteranceIds.add(uid)
+                    val rc = tts?.speak(text, queueMode, params, uid) ?: TextToSpeech.ERROR
+                    if (rc == TextToSpeech.SUCCESS) {
+                        queuedAny = true
+                    } else {
+                        activeUtteranceIds.remove(uid)
+                        lastUtteranceErrorCode = rc
+                    }
                 }
-                _isSpeaking.value = true
+                if (!queuedAny) _isSpeaking.value = false
             }
         } else {
             // Pause: stop and mark position
             isPaused = true
+            activeUtteranceIds.clear()
             tts?.stop()
             _isSpeaking.value = false
         }
@@ -444,10 +483,12 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
         object : UtteranceProgressListener() {
 
             override fun onStart(utteranceId: String?) {
+                if (utteranceId != null && utteranceId !in activeUtteranceIds) return
                 _isSpeaking.value = true
             }
 
             override fun onDone(utteranceId: String?) {
+                if (utteranceId != null && !activeUtteranceIds.remove(utteranceId)) return
                 // [T-android-tts-init-thread] Progress callbacks arrive on a
                 // binder thread. This used to bump pausedAtIndex and read
                 // pendingTexts.size straight from there, while togglePause()
@@ -457,8 +498,8 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
                 // single owner.
                 Handler(Looper.getMainLooper()).post {
                     pausedAtIndex++
-                    // Only mark as not speaking if nothing else is queued
-                    if (pausedAtIndex >= pendingTexts.size) {
+                    // Only mark as not speaking if nothing else is queued or in flight
+                    if (pausedAtIndex >= pendingTexts.size && activeUtteranceIds.isEmpty()) {
                         _isSpeaking.value = false
                     }
                 }
@@ -466,13 +507,17 @@ class TextToSpeechManager : TextToSpeech.OnInitListener {
 
             @Deprecated("Deprecated in API level 21")
             override fun onError(utteranceId: String?) {
+                if (utteranceId != null && !activeUtteranceIds.remove(utteranceId)) return
                 Log.e(TAG, "TTS error for utterance: $utteranceId")
-                _isSpeaking.value = false
+                lastUtteranceErrorCode = TextToSpeech.ERROR
+                if (activeUtteranceIds.isEmpty()) _isSpeaking.value = false
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
+                if (utteranceId != null && !activeUtteranceIds.remove(utteranceId)) return
                 Log.e(TAG, "TTS error for utterance $utteranceId, code: $errorCode")
-                _isSpeaking.value = false
+                lastUtteranceErrorCode = errorCode
+                if (activeUtteranceIds.isEmpty()) _isSpeaking.value = false
             }
         }
 }

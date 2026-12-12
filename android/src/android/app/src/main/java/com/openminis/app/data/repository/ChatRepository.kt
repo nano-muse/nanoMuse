@@ -9,7 +9,10 @@ import com.openminis.app.data.model.ModelAttributionSnapshot
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
-class ChatRepository(internal val dao: ChatDao) {
+class ChatRepository(
+    internal val dao: ChatDao,
+    private val appContext: android.content.Context? = null,
+) {
 
     // nanoMuse: signed in, the list is the account's: chats synced under another account stay on the phone, out of sight (contract C10);
     // the feed's working conversation is the agent's, not a chat of the person's, and stays out too (FeedFlow.hidden)
@@ -119,7 +122,11 @@ class ChatRepository(internal val dao: ChatDao) {
         io.github.nanomuse.hands.HandsRunMemory.shared.clear(id)
         dao.deleteMessages(id)
         dao.deleteSession(id)
-        // nanoMuse: local access metadata must not outlive a deleted conversation.
+        // nanoMuse: local access metadata and session media must not outlive a deleted conversation.
+        appContext?.let { ctx ->
+            runCatching { com.openminis.app.data.storage.MediaStore(ctx).deleteSessionMedia(id) }
+            runCatching { java.io.File(ctx.filesDir, "minis-sessions/$id").deleteRecursively() }
+        }
         io.github.nanomuse.guard.SessionAccess.deleted(id)
         io.github.nanomuse.guard.Grants.clearSession(id) // nanoMuse
         io.github.nanomuse.sync.ConversationSync.changed() // nanoMuse: a tombstone goes to the other devices

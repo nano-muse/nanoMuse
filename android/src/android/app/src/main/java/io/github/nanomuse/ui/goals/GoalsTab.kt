@@ -338,12 +338,30 @@ private fun GoalRow(goal: Goal, onOpenSession: (String) -> Unit) {
             GoalStatus.ACTIVE -> if (goal.taskId == null) context.getString(R.string.nm_goal_no_check_yet) else GoalFlow.cadenceLabel(context, goal)
         }
     }
+    fun openGoalChat() {
+        scope.launch(Dispatchers.IO) {
+            val app = context.applicationContext as? com.openminis.app.MinisApp
+            val existing = goal.sessionId?.takeIf { id ->
+                app == null || app.chatRepository.getSession(id) != null
+            }
+            val targetId = existing ?: if (app != null) {
+                io.github.nanomuse.goals.GoalSessions.create(app, goal.title)?.also { created ->
+                    GoalStore.get(context).update(goal.id) { it.copy(sessionId = created) }
+                }
+            } else {
+                null
+            }
+            if (targetId != null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onOpenSession(targetId) }
+            }
+        }
+    }
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = { goal.sessionId?.let(onOpenSession) },
+                onClick = { openGoalChat() },
                 onLongClick = { menu = true },
             )
             .padding(start = 18.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
@@ -413,9 +431,7 @@ private fun GoalRow(goal: Goal, onOpenSession: (String) -> Unit) {
                     }
                     dialog.show()
                 })
-                if (goal.sessionId != null) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.nm_goal_open_chat)) }, onClick = { menu = false; onOpenSession(goal.sessionId) })
-                }
+                DropdownMenuItem(text = { Text(stringResource(R.string.nm_goal_open_chat)) }, onClick = { menu = false; openGoalChat() })
                 if (goal.taskId != null && !done) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.nm_goal_check_now)) }, onClick = {
                         menu = false

@@ -377,6 +377,11 @@ final class NanoMuseProviderSync: ObservableObject {
                 _ = store.addEntry(entry)
             }
             applying = false
+        } else if target.isEnabled && store.entries(for: target.id).isEmpty {
+            let instanceToRefresh = target
+            Task { @MainActor in
+                await store.refreshModels(for: instanceToRefresh)
+            }
         }
 
         rememberLink(syncId: syncId, instanceId: target.id)

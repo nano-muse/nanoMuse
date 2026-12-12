@@ -30,26 +30,20 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal object HeadlessChatRunner {
 
-    /** sessionId → ViewModelProvider that owns its single ChatViewModel. */
-    private val providers = mutableMapOf<String, ViewModelProvider>()
-
     private fun app(context: Context): MinisApp =
         context.applicationContext as? MinisApp
             ?: throw RPCException(-32000, "MinisApp not initialized")
 
     @Synchronized
     private fun providerFor(context: Context, sessionId: String): ViewModelProvider {
-        val cached = providers[sessionId]
-        if (cached != null) return cached
         val app = app(context)
         // Share the process-wide ChatViewModelStore so the in-flight VM (with
         // its live streamJob + _isStreaming) is the same instance the UI's
-        // ChatScreen will bind to when the user opens this session. Using a
-        // private ViewModelStore here split headless and UI into two VMs, so
-        // "run now" started streaming on the headless VM while the UI's VM
-        // saw only a static snapshot — no thinking indicator, no live text.
+        // ChatScreen will bind to when the user opens this session. Resolving
+        // freshly from ChatViewModelStore avoids holding stale ViewModelProviders
+        // after LRU eviction or session release.
         val owner = ChatViewModelStore.ownerFor(sessionId)
-        val provider = ViewModelProvider(
+        return ViewModelProvider(
             owner,
             ChatViewModel.factory(
                 sessionId = sessionId,
@@ -61,8 +55,6 @@ internal object HeadlessChatRunner {
                 mcpRepository = app.mcpRepository,
             ),
         )
-        providers[sessionId] = provider
-        return provider
     }
 
     private fun viewModel(context: Context, sessionId: String): ChatViewModel =
