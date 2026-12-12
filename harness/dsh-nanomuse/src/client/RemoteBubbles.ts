@@ -365,8 +365,11 @@ export function renderRemoteBubbles(t: Translate): () => void {
     }
   }
 
+  let rafId: number | undefined
   const sweep = () => {
     scheduled = undefined
+    rafId = undefined
+    if (stopped) return
     for (const content of document.querySelectorAll<HTMLElement>('[data-conversation-content][data-conversation-session]')) {
       const sessionId = content.getAttribute('data-conversation-session') ?? ''
       if (!sessionId) continue
@@ -394,8 +397,12 @@ export function renderRemoteBubbles(t: Translate): () => void {
     }
   }
   const schedule = () => {
-    if (scheduled || stopped) return
-    scheduled = setTimeout(() => window.requestAnimationFrame(sweep), SWEEP_DELAY_MS)
+    if (scheduled || rafId !== undefined || stopped) return
+    scheduled = setTimeout(() => {
+      scheduled = undefined
+      if (stopped) return
+      rafId = window.requestAnimationFrame(sweep)
+    }, SWEEP_DELAY_MS)
   }
   /** Whether a mutation is one the bubbles made themselves: no sweep for those. */
   const ours = (m: MutationRecord): boolean => {
@@ -475,6 +482,7 @@ export function renderRemoteBubbles(t: Translate): () => void {
     window.removeEventListener('focus', pullOnFocus)
     document.removeEventListener('visibilitychange', pullOnFocus)
     if (scheduled) clearTimeout(scheduled)
+    if (rafId !== undefined) window.cancelAnimationFrame(rafId)
     if (expiry) clearTimeout(expiry)
     for (const root of markdownRoots.values()) root.unmount()
     markdownRoots.clear()

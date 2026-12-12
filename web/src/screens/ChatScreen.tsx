@@ -48,6 +48,7 @@ export function ChatScreen({ drafts }: { drafts: Map<string, string> }) {
   const [showJump, setShowJump] = useState(false);
   // away from the latest message by any amount: the top edge fades into the canvas
   const [scrolledUp, setScrolledUp] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
 
   // The header lies over the list as a scrim rather than above it, so the conversation scrolls
   // under the face and dissolves. The list keeps the header's height clear at its top, measured
@@ -172,7 +173,7 @@ export function ChatScreen({ drafts }: { drafts: Map<string, string> }) {
       stickToBottom.current = true;
     }
     if (stickToBottom.current) pin();
-  }, [events, stream?.text, activeThread, pin]);
+  }, [events, stream?.text, stream?.reasoning, activeThread, pin]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -277,8 +278,13 @@ export function ChatScreen({ drafts }: { drafts: Map<string, string> }) {
             <div className="flex justify-center">
               <button
                 type="button"
-                className="text-[12.5px] text-accent px-3 py-1 rounded-full bg-surface-2"
-                onClick={() => void loadEvents(activeThread, events[0]?.id)}
+                disabled={loadingEarlier}
+                className="text-[12.5px] text-accent px-3 py-1 rounded-full bg-surface-2 disabled:opacity-50"
+                onClick={() => {
+                  if (loadingEarlier) return;
+                  setLoadingEarlier(true);
+                  void loadEvents(activeThread, events[0]?.id).finally(() => setLoadingEarlier(false));
+                }}
               >
                 {t("Load earlier messages")}
               </button>
@@ -880,7 +886,7 @@ export function Composer({
     const el = ref.current;
     if (el) {
       el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
+      requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.draft]);
@@ -990,7 +996,7 @@ export function Composer({
       {pending.length > 0 && (
         <div className="mb-1 flex gap-2.5 overflow-x-auto px-1 pt-2.5 pb-1 pr-3" role="list" aria-label={t("Attachments")}>
           {pending.map((p) => (
-            <div key={p.key} role="listitem" className={cx("relative shrink-0 rounded-2xl border bg-surface-2", p.error ? "border-danger/60" : "border-border/70")}>
+            <div key={p.key} role="listitem" className={cx("relative shrink-0 rounded-2xl border bg-surface-2", p.error ? "border-rose-500/60" : "border-border/70")}>
               {p.preview ? (
                 <img src={p.preview} alt={p.file.name} className="h-16 w-16 rounded-2xl object-cover" />
               ) : (
@@ -1254,7 +1260,7 @@ export function ThreadList({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !creating) void create();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && !creating) void create();
           }}
           placeholder={compact ? t("New side chat") : t("New side chat, e.g. “Trip to Kyoto”")}
           aria-label={t("New side chat")}

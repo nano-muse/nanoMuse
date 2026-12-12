@@ -4,6 +4,7 @@ import { api, setToken } from "./api";
 import { BrandMark } from "./components/BrandMark";
 import { DesktopRemoteHint } from "./components/DesktopRemoteHint";
 import { ChatsDrawer } from "./components/ChatsDrawer";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FileViewer } from "./components/FileViewer";
 import { FirstSignInSteps, useFirstSignIn } from "./components/FirstSignInSteps";
 import { desktopBridge } from "./desktop";
@@ -112,10 +113,12 @@ export default function App() {
   // First run: the server has not seen setup finish and nothing has been said yet.
   if (!state.lite && state.settings && !state.settings.onboarded && !state.onboardingDismissed && !state.threads.some((t) => t.events > 0)) {
     return (
-      <Suspense fallback={<Loading />}>
-        <Onboarding />
-        {firstSteps}
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<Loading />}>
+          <Onboarding />
+          {firstSteps}
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -148,22 +151,24 @@ export default function App() {
         {/* `tabbar-room` keeps the screens, the chat's composer included, above the floating bar;
             a wide window has the sidebar instead and gives the room back. */}
         <main className={cx("tabbar-room mx-auto min-h-0 w-full flex-1 wide:max-w-[900px]", !state.lite && "wide:pb-0")}>
-          <Suspense fallback={<Loading />}>
-            {state.tab === "chat" && <ChatScreen key={composerDrafts.scope} drafts={composerDrafts.texts} />}
-            {state.tab === "feed" && <FeedScreen />}
-            {state.tab === "ideas" && <IdeasScreen />}
-            {state.tab === "goals" && <GoalsScreen />}
-            {state.tab === "library" && <LibraryScreen />}
-            {state.tab === "memory" && <MemoryScreen />}
-            {state.tab === "skills" && <SkillsScreen />}
-            {state.tab === "connections" && <ConnectionsScreen />}
-            {state.tab === "channels" && <ChannelsScreen />}
-            {state.tab === "devices" && <DevicesScreen />}
-            {state.tab === "you" && <SettingsScreen />}
-            {state.tab === "account" && <AccountScreen />}
-            {state.tab === "coding" && <CodingScreen />}
-            {state.tab === "avatar" && <AvatarStudioScreen />}
-          </Suspense>
+          <ErrorBoundary resetKey={`${state.tab}:${state.activeThread}`}>
+            <Suspense fallback={<Loading />}>
+              {state.tab === "chat" && <ChatScreen key={composerDrafts.scope} drafts={composerDrafts.texts} />}
+              {state.tab === "feed" && <FeedScreen />}
+              {state.tab === "ideas" && <IdeasScreen />}
+              {state.tab === "goals" && <GoalsScreen />}
+              {state.tab === "library" && <LibraryScreen />}
+              {state.tab === "memory" && <MemoryScreen />}
+              {state.tab === "skills" && <SkillsScreen />}
+              {state.tab === "connections" && <ConnectionsScreen />}
+              {state.tab === "channels" && <ChannelsScreen />}
+              {state.tab === "devices" && <DevicesScreen />}
+              {state.tab === "you" && <SettingsScreen />}
+              {state.tab === "account" && <AccountScreen />}
+              {state.tab === "coding" && <CodingScreen />}
+              {state.tab === "avatar" && <AvatarStudioScreen />}
+            </Suspense>
+          </ErrorBoundary>
         </main>
         {/* Muse's bottom bar, as the Android app draws it: a floating frosted-glass pill, five glyphs,
             icons only. The pill sits 12px above the bottom edge, blurs what is behind it and carries

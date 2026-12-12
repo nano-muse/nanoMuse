@@ -114,8 +114,14 @@ export function SettingsScreen() {
     void checkRelease();
   }, [checkRelease]);
 
+  const lastProfileKey = useRef("");
   useEffect(() => {
-    if (state.profile) setIdentity(identityOf(state.profile, "", AVATAR_COLORS[0]));
+    if (!state.profile) return;
+    const next = identityOf(state.profile, "", AVATAR_COLORS[0]);
+    const key = JSON.stringify(next);
+    if (key === lastProfileKey.current) return;
+    lastProfileKey.current = key;
+    setIdentity(next);
   }, [state.profile]);
 
   const update = async (body: Record<string, unknown>, msg?: string) => {
@@ -224,6 +230,14 @@ export function SettingsScreen() {
     const id = window.location.hash.slice(1);
     return SECTION_IDS.includes(id as SectionId) ? (id as SectionId) : null;
   });
+  useEffect(() => {
+    const onHash = () => {
+      const id = window.location.hash.slice(1);
+      if (SECTION_IDS.includes(id as SectionId)) setWanted(id as SectionId);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   useEffect(() => {
     if (!wanted || !s) return;
     setWanted(null);

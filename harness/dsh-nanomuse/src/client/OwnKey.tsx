@@ -136,7 +136,7 @@ function KeyForm({ t, entry, region, configured, onSaved, onCancel }: { t: Trans
   const [label, setLabel] = useState(configured?.label ?? '')
   const [caps, setCaps] = useState<Capability[]>(configured?.capabilities ?? ['chat'])
   // the model ids typed for an endpoint that does not list its own (`no_models` from the host asks for them)
-  const [models, setModels] = useState('')
+  const [models, setModels] = useState(() => (configured?.models ?? []).map((m) => m.id).join(', '))
   const [askModels, setAskModels] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
@@ -169,7 +169,7 @@ function KeyForm({ t, entry, region, configured, onSaved, onCancel }: { t: Trans
       ? h('input', { className: 'nm-field', value: label, placeholder: t('ownKeyLabelField'), 'aria-label': t('ownKeyLabelField'), onChange: (e: FormEvent<HTMLInputElement>) => setLabel(e.currentTarget.value) })
       : null,
     h('input', { className: 'nm-field', type: 'password', value: apiKey, placeholder: entry.key_hint || t('ownKeyKeyField'), 'aria-label': t('ownKeyKeyField'), autoComplete: 'off', spellCheck: false, autoFocus: true, onChange: (e: FormEvent<HTMLInputElement>) => setApiKey(e.currentTarget.value) }),
-    entry.user_capabilities && (askModels || models)
+    entry.user_capabilities && (configured || askModels || models)
       ? h('input', { className: 'nm-field', value: models, placeholder: t('ownKeyModelsField'), 'aria-label': t('ownKeyModelsField'), autoComplete: 'off', spellCheck: false, 'data-testid': 'nm-ownkey-models', onChange: (e: FormEvent<HTMLInputElement>) => setModels(e.currentTarget.value) })
       : null,
     entry.user_capabilities
@@ -181,7 +181,7 @@ function KeyForm({ t, entry, region, configured, onSaved, onCancel }: { t: Trans
       : null,
     error ? h('div', { style: errorStyle }, error) : null,
     h('div', { style: row },
-      h('button', { type: 'submit', className: 'nm-pill nm-pill-sm', disabled: busy || (needsKey && !apiKey.trim()) || (editable && !/^https?:\/\//.test(baseURL.trim())) }, busy ? t('sending') : configured ? t('ownKeyChange') : needsKey ? t('ownKeyAdd') : t('ownKeyConnect')),
+      h('button', { type: 'submit', className: 'nm-pill nm-pill-sm', disabled: busy || (needsKey && !configured && !apiKey.trim()) || (editable && !/^https?:\/\//.test(baseURL.trim())) }, busy ? t('sending') : configured ? t('ownKeyChange') : needsKey ? t('ownKeyAdd') : t('ownKeyConnect')),
       h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', disabled: busy, onClick: onCancel }, t('cancel'))))
 }
 
@@ -456,10 +456,20 @@ export function WaysOnRows({ t, view, groups = ALL_GROUPS, signInRow = true, hea
       out.push(heading(t('ownKeySignInGroup')))
       out.push(h(ChatGptRow, { key: 'chatgpt', t, view, onChanged }))
     }
+    const custom = groups.includes('custom') ? g.custom : undefined
+    const customMatches = custom
+      ? view.configured.filter((own) => own.provider === custom.id && own.capabilities.includes(selectedCap))
+      : []
     const keyMatches = matches
-    if (keyMatches.length > 0) {
-      out.push(heading(`${capTitle} (${keyMatches.length})`))
+    const totalMatches = keyMatches.length + customMatches.length
+    if (totalMatches > 0) {
+      out.push(heading(`${capTitle} (${totalMatches})`))
       for (const p of keyMatches) out.push(rowOf(p))
+      if (custom) {
+        for (const own of customMatches) {
+          out.push(h(ProviderRow, { key: `custom:${own.id}`, t, entry: custom, view, own, onChanged }))
+        }
+      }
     } else if (!((selectedCap === 'chat' || selectedCap === 'vision') && chatgptEntry && groups.includes('signIn'))) {
       out.push(h('div', { key: 'none', style: { ...muted, padding: '12px 0' } }, t('ownKeyNone')))
     }

@@ -77,20 +77,33 @@ export function ChannelsScreen() {
   // the first failure is shown with a retry; the poll every five seconds does not toast on each miss
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const inflightRef = useRef(false);
+  const mountedRef = useRef(true);
   const reload = async () => {
+    if (inflightRef.current) return;
+    inflightRef.current = true;
     try {
-      setView(await channelsApi.view());
+      const next = await channelsApi.view();
+      if (!mountedRef.current) return;
+      setView(next);
       setLoadError(null);
     } catch (e) {
+      if (!mountedRef.current) return;
       setLoadError((e as Error).message || "Could not load.");
+    } finally {
+      inflightRef.current = false;
     }
   };
   useEffect(() => {
+    mountedRef.current = true;
     void reload();
-    const timer = window.setInterval(() => void reload(), 5000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void reload();
+    }, 5000);
     const onFocus = () => void reload();
     window.addEventListener("focus", onFocus);
     return () => {
+      mountedRef.current = false;
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
@@ -188,6 +201,7 @@ function ChannelCard({
   const [loginNote, setLoginNote] = useState("");
   const [lark, setLark] = useState(false);
   const pollRef = useRef<number | null>(null);
+  const cardMountedRef = useRef(true);
 
   const dirty = Object.keys(edits).length > 0 || allow !== null;
   const allowText = allow ?? c.allow_from.join("\n");
@@ -229,17 +243,27 @@ function ChannelCard({
     if (pollRef.current !== null) window.clearTimeout(pollRef.current);
     pollRef.current = null;
   };
-  useEffect(() => stopPolling, []);
+  useEffect(() => {
+    cardMountedRef.current = true;
+    return () => {
+      cardMountedRef.current = false;
+      stopPolling();
+    };
+  }, []);
 
   const beginLogin = async () => {
+    stopPolling();
     setLoginNote("");
     try {
       const session = await channelsApi.loginBegin(c.name, lark ? "lark" : "feishu");
+      if (!cardMountedRef.current) return;
       setLogin(session);
       const started = Date.now();
       const poll = async () => {
+        if (!cardMountedRef.current) return;
         try {
           const r = await channelsApi.loginPoll(c.name, session.device_code);
+          if (!cardMountedRef.current) return;
           if (r.status === "succeeded") {
             setLogin(null);
             setLoginNote(t("The bot was created and is connecting."));
@@ -252,15 +276,18 @@ function ChannelCard({
             return;
           }
         } catch (e) {
+          if (!cardMountedRef.current) return;
           setLogin(null);
           setLoginNote((e as Error).message);
           return;
         }
-        pollRef.current = window.setTimeout(() => void poll(), Math.max(2, session.interval) * 1000);
+        if (cardMountedRef.current) {
+          pollRef.current = window.setTimeout(() => void poll(), Math.max(2, session.interval) * 1000);
+        }
       };
       pollRef.current = window.setTimeout(() => void poll(), Math.max(2, session.interval) * 1000);
     } catch (e) {
-      toast((e as Error).message);
+      if (cardMountedRef.current) toast((e as Error).message);
     }
   };
 

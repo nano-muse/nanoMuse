@@ -5,9 +5,11 @@ import { passwordMinLength } from "../cloud-config";
 import { AllowanceWays } from "../components/AllowanceWays";
 import { PageBar } from "../components/BackBar";
 import { inputCls, primaryBtn, secondaryBtn } from "../components/Form";
+import { LoadError } from "../components/LoadError";
 import { SignIn } from "../components/SignIn";
 import { StarNudgeOnce, useCloudConfig } from "../components/StarNudge";
 import { useT, intlLocale } from "../i18n";
+import { invalidateProviders } from "../providers";
 import { useStore } from "../store";
 import { ownKeyLine } from "../region";
 import type { CloudAccount, CloudEvent, CloudMe, CloudSession, UsageRow } from "../types";
@@ -21,26 +23,30 @@ import { cx, relativeSeconds } from "../util";
  * Settings → Data controls.
  */
 export function AccountScreen() {
-  const { state, toast, setTab } = useStore();
+  const { state, toast, setTab, refreshHub } = useStore();
   const t = useT();
   const account: CloudAccount | null = state.hub?.account ?? null;
   const [me, setMe] = useState<CloudMe | null>(null);
   const [sessions, setSessions] = useState<CloudSession[] | null>(null);
   const [events, setEvents] = useState<CloudEvent[] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const signedIn = !!account?.signed_in;
   const cfg = useCloudConfig();
 
   const load = async () => {
     if (!signedIn) return;
     setLoading(true);
+    setLoadError(null);
     try {
       const [m, s, e] = await Promise.all([api.cloudMe(), api.cloudSessions(), api.cloudEvents(40)]);
       setMe(m);
       setSessions(s.sessions);
       setEvents(e.events);
     } catch (e) {
-      toast((e as Error).message);
+      const msg = (e as Error).message || "Could not load.";
+      setLoadError(msg);
+      toast(msg);
     } finally {
       setLoading(false);
     }
@@ -67,6 +73,7 @@ export function AccountScreen() {
         ) : (
           <>
             <Identity account={account} me={me} />
+            {me === null && loadError && <LoadError message={loadError} onRetry={() => void load()} />}
             {me && (
               <StarNudgeOnce moment="signed_in" />
             )}
@@ -77,7 +84,14 @@ export function AccountScreen() {
             <Password account={account} minimum={passwordMinLength(cfg)} onChanged={() => void load()} />
             <Sessions sessions={sessions} loading={loading} onChanged={() => void load()} />
             {events && events.length > 0 && <Timeline events={events} />}
-            <SignOut account={account} onDone={() => setTab("chat")} />
+            <SignOut
+              account={account}
+              onDone={() => {
+                invalidateProviders();
+                void refreshHub();
+                setTab("chat");
+              }}
+            />
           </>
         )}
       </div>

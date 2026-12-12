@@ -340,7 +340,12 @@ export const api = {
     const headers: Record<string, string> = {};
     const token = getToken();
     if (token) headers["Authorization"] = `Bearer ${token}`;
-    const res = await fetch(`/api/files/${path.split("/").map(encodeURIComponent).join("/")}`, { headers });
+    let res: Response;
+    try {
+      res = await fetch(`/api/files/${path.split("/").map(encodeURIComponent).join("/")}`, { headers });
+    } catch {
+      throw new Error("Cannot reach your nanoMuse right now.");
+    }
     if (res.status === 401) throw new AuthError();
     if (!res.ok) throw new Error(failureDetail(res.status, await res.json().catch(() => undefined)));
     return res.text();
@@ -354,7 +359,12 @@ export const api = {
     const headers: Record<string, string> = {};
     const token = getToken();
     if (token) headers["Authorization"] = `Bearer ${token}`;
-    const res = await fetch("/api/data/export", { headers });
+    let res: Response;
+    try {
+      res = await fetch("/api/data/export", { headers });
+    } catch {
+      throw new Error("Cannot reach your nanoMuse right now.");
+    }
     if (res.status === 401) throw new AuthError();
     if (!res.ok) throw new Error(failureDetail(res.status, await res.json().catch(() => undefined)));
     const disposition = res.headers.get("content-disposition") ?? "";
@@ -527,26 +537,40 @@ export function connectWs(handlers: {
   let timer: number | undefined;
 
   const open = () => {
+    if (closed) return;
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timer = undefined;
+    }
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
     // the token goes in the first frame, never in the address (which proxies log)
-    ws = new WebSocket(`${proto}://${window.location.host}/ws`);
-    ws.onopen = () => {
+    const socket = new WebSocket(`${proto}://${window.location.host}/ws`);
+    ws = socket;
+    socket.onopen = () => {
+      if (ws !== socket || closed) {
+        socket.close();
+        return;
+      }
       const token = getToken();
-      if (token) ws?.send(JSON.stringify({ kind: "auth", token }));
+      if (token) socket.send(JSON.stringify({ kind: "auth", token }));
       attempt = 0;
       handlers.onOpen?.();
     };
-    ws.onmessage = (ev) => {
+    socket.onmessage = (ev) => {
+      if (ws !== socket || closed) return;
       try {
         handlers.onMessage(JSON.parse(ev.data) as WsMessage);
       } catch {
         /* ignore malformed frames */
       }
     };
-    ws.onclose = (ev) => {
+    socket.onclose = (ev) => {
+      if (ws !== socket) return;
+      ws = null;
       handlers.onClose?.();
       const outcome = closeOutcome(ev.code);
       if (outcome === "auth") {
+        closed = true;
         handlers.onAuthError?.();
         return;
       }
@@ -558,11 +582,24 @@ export function connectWs(handlers: {
         return;
       }
       if (closed) return;
-      const delay = Math.min(15000, 500 * 2 ** attempt++);
+      const base = Math.min(15000, 500 * 2 ** attempt++);
+      const delay = Math.round(base * (0.75 + Math.random() * 0.5));
       timer = window.setTimeout(open, delay);
     };
-    ws.onerror = () => ws?.close();
+    socket.onerror = () => {
+      if (ws === socket) socket.close();
+    };
   };
+  const reconnectNow = () => {
+    if (closed || (typeof document !== "undefined" && document.hidden)) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+    attempt = 0;
+    open();
+  };
+  if (typeof window.addEventListener === "function") window.addEventListener("online", reconnectNow);
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", reconnectNow);
+  }
   open();
 
   return {
@@ -575,8 +612,13 @@ export function connectWs(handlers: {
     },
     close: () => {
       closed = true;
-      if (timer) window.clearTimeout(timer);
+      if (typeof window.removeEventListener === "function") window.removeEventListener("online", reconnectNow);
+      if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+        document.removeEventListener("visibilitychange", reconnectNow);
+      }
+      if (timer !== undefined) window.clearTimeout(timer);
       ws?.close();
+      ws = null;
     },
   };
 }

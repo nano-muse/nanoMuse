@@ -239,6 +239,8 @@ export const EVENTS_URL = 'nanomuse/cloud/events'
 
 let snapshot: Live = INITIAL
 let source: EventSource | undefined
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+let retryDelay = 1000
 const listeners = new Set<() => void>()
 
 function publish(next: Live): void {
@@ -246,11 +248,25 @@ function publish(next: Live): void {
   for (const listener of listeners) listener()
 }
 
+function clearRetry(): void {
+  if (retryTimer !== undefined) {
+    clearTimeout(retryTimer)
+    retryTimer = undefined
+  }
+}
+
 function open(): void {
   if (source || typeof EventSource === 'undefined') return
+  clearRetry()
   const es = new EventSource(EVENTS_URL)
   source = es
+  es.onopen = () => {
+    if (source !== es) return
+    retryDelay = 1000
+  }
   es.onmessage = (event: MessageEvent<string>) => {
+    if (source !== es) return
+    retryDelay = 1000
     try {
       const data = JSON.parse(event.data) as Partial<Omit<Live, 'streaming'>>
       // An older host (0.1.33) sends no approvals/holds; keep the defaults rather than undefined.
@@ -260,14 +276,20 @@ function open(): void {
     }
   }
   es.onerror = () => {
+    if (source !== es) return
     if (snapshot.streaming) publish({ ...snapshot, streaming: false })
-    // EventSource reconnects on its own; a closed one (readyState 2) is reopened.
+    // EventSource reconnects on its own; a closed one (readyState 2) is reopened with jittered backoff.
     if (es.readyState === 2) {
       source = undefined
-      // only while someone still listens: the last unsubscribe may land inside these 3 s
-      setTimeout(() => {
-        if (listeners.size > 0) open()
-      }, 3000)
+      if (listeners.size > 0) {
+        const wait = Math.round(retryDelay * (0.75 + Math.random() * 0.5))
+        retryDelay = Math.min(retryDelay * 2, 30_000)
+        clearRetry()
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined
+          if (listeners.size > 0) open()
+        }, wait)
+      }
     }
   }
 }
@@ -277,9 +299,12 @@ function subscribe(listener: () => void): () => void {
   open()
   return () => {
     listeners.delete(listener)
-    if (listeners.size === 0 && source) {
-      source.close()
-      source = undefined
+    if (listeners.size === 0) {
+      clearRetry()
+      if (source) {
+        source.close()
+        source = undefined
+      }
     }
   }
 }

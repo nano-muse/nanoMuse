@@ -70,7 +70,7 @@ export class RelayProxy {
       void this.handle(req, res).catch((error: unknown) => {
         this.options.log?.('warn', `nanomuse relay door: ${error instanceof Error ? error.message : String(error)}`)
         if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: { code: 'offline', message: error instanceof Error ? error.message : String(error) } }))
+        if (!res.writableEnded) res.end(JSON.stringify({ error: { code: 'offline', message: error instanceof Error ? error.message : String(error) } }))
       }),
     )
     // a streamed turn can be quiet for minutes while the model thinks; the socket is not to be closed for it
@@ -117,7 +117,9 @@ export class RelayProxy {
     }
     const token = (await this.options.token()) ?? ''
     const given = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization ?? ''))?.[1]?.trim() ?? ''
-    if (!token || given.length !== token.length || !timingSafeEqual(Buffer.from(given), Buffer.from(token))) {
+    const givenBuf = Buffer.from(given, 'utf8')
+    const tokenBuf = Buffer.from(token, 'utf8')
+    if (!token || givenBuf.length !== tokenBuf.length || !timingSafeEqual(givenBuf, tokenBuf)) {
       res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 'bad_key', message: 'Not this account.' } }))
       return
     }

@@ -152,6 +152,7 @@ export class ProviderSync {
   private state: ProviderSyncState = { enabled: true, count: 0, sinceRev: 0, revs: {}, hashes: {} }
   private unsupported = false
   private applying = 0
+  private epoch = 0
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
   private chain: Promise<void> = Promise.resolve()
 
@@ -178,47 +179,54 @@ export class ProviderSync {
   }
 
   reset(): void {
+    this.epoch += 1
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()
     this.state = { enabled: true, count: 0, sinceRev: 0, revs: {}, hashes: {} }
     this.unsupported = false
   }
 
-  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.chain.then(fn, fn)
+  private enqueue<T>(fn: (epoch: number) => Promise<T>): Promise<T> {
+    const mine = this.epoch
+    const next = this.chain.then(
+      () => fn(mine),
+      () => fn(mine),
+    )
     this.chain = next.then(() => undefined, () => undefined)
     return next
   }
 
   /** Pull remote changes and push any local syncable providers missing or modified. */
   syncAll(tokenOverride?: string): Promise<void> {
-    return this.enqueue(async () => {
-      if (this.unsupported) return
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine || this.unsupported) return
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return
+      if (this.epoch !== mine || !tok) return
       const pulled = await this.pullLocked(tok, true)
-      if (!pulled || !this.state.enabled) return
+      if (this.epoch !== mine || !pulled || !this.state.enabled) return
       const rows = await this.local.listSyncable()
       for (const entry of rows) {
+        if (this.epoch !== mine) return
         await this.pushEntryLocked(tok, entry)
       }
     })
   }
 
   pull(force = false, tokenOverride?: string): Promise<void> {
-    return this.enqueue(async () => {
-      if (this.unsupported) return
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine || this.unsupported) return
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return
+      if (this.epoch !== mine || !tok) return
       await this.pullLocked(tok, force)
     })
   }
 
   /** Refresh status from the relay (and apply any delta since `sinceRev`) for Data Controls. */
   refreshState(tokenOverride?: string): Promise<ProviderSyncView> {
-    return this.enqueue(async () => {
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine) return this.view()
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return this.view()
+      if (this.epoch !== mine || !tok) return this.view()
       await this.pullLocked(tok, this.unsupported)
       return this.view()
     })
@@ -226,11 +234,13 @@ export class ProviderSync {
 
   /** Flip the account-wide switch; turning off deletes all encrypted cloud entries immediately. */
   setEnabled(enabled: boolean, tokenOverride?: string): Promise<ProviderSyncView> {
-    return this.enqueue(async () => {
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine) return this.view()
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return this.view()
+      if (this.epoch !== mine || !tok) return this.view()
       try {
         const res = await this.relay.setProvidersSyncEnabled(tok, enabled, this.deviceId())
+        if (this.epoch !== mine) return this.view()
         this.unsupported = false
         this.state.enabled = res.enabled
         this.state.count = res.count
@@ -241,7 +251,7 @@ export class ProviderSync {
         }
       } catch (error: unknown) {
         if (error instanceof RelayError && (error.status === 404 || error.status === 405)) {
-          this.unsupported = true
+          if (this.epoch === mine) this.unsupported = true
           return this.view()
         }
         throw error

@@ -3075,7 +3075,15 @@ You planned this for today. Would you like help preparing the next step?`
       return send(res, 200, { text: await readFile(item.path, 'utf8'), bytes: info.size, mtime: Math.round(info.mtimeMs) })
     }
     res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream', 'content-length': info.size, 'cache-control': 'private, max-age=60' })
-    createReadStream(item.path).pipe(res)
+    const stream = createReadStream(item.path)
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(410, { 'content-type': 'application/json' })
+      if (!res.writableEnded) res.end()
+    })
+    res.on('close', () => {
+      if (!stream.destroyed) stream.destroy()
+    })
+    stream.pipe(res)
   }
 }
 

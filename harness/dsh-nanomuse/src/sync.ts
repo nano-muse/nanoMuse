@@ -1376,19 +1376,18 @@ export class SyncEngine {
     const scope = this.accountScope()
     const run = (): Promise<void> => {
       if (!this.currentAccount(scope)) return Promise.resolve()
-      const p = this.pushNow(scope)
-        .catch((error: unknown) => {
-          if (!this.currentAccount(scope)) return
-          this.noteError(error)
-          throw error
-        })
-        .finally(() => {
-          if (this.pushing === p) this.pushing = undefined
-        })
-      this.pushing = p
-      return p
+      return this.pushNow(scope).catch((error: unknown) => {
+        if (!this.currentAccount(scope)) return
+        this.noteError(error)
+        throw error
+      })
     }
-    return this.pushing ? this.pushing.then(run, run) : run()
+    const prev = this.pushing
+    const next = (prev ? prev.then(run, run) : run()).finally(() => {
+      if (this.pushing === next) this.pushing = undefined
+    })
+    this.pushing = next
+    return next
   }
 
   private async pushNow(scope: AccountScope): Promise<void> {
@@ -1588,19 +1587,18 @@ export class SyncEngine {
     const scope = this.accountScope()
     const run = (): Promise<number> => {
       if (!this.currentAccount(scope)) return Promise.resolve(0)
-      const p = this.pullNow(tail, scope)
-        .catch((error: unknown) => {
-          if (!this.currentAccount(scope)) return 0
-          this.noteError(error)
-          throw error
-        })
-        .finally(() => {
-          if (this.pulling === p) this.pulling = undefined
-        })
-      this.pulling = p
-      return p
+      return this.pullNow(tail, scope).catch((error: unknown) => {
+        if (!this.currentAccount(scope)) return 0
+        this.noteError(error)
+        throw error
+      })
     }
-    return this.pulling ? this.pulling.then(run, run) : run()
+    const prev = this.pulling
+    const next = (prev ? prev.then(run, run) : run()).finally(() => {
+      if (this.pulling === next) this.pulling = undefined
+    })
+    this.pulling = next
+    return next
   }
 
   /** The side-chat switch went on: the account's newest side turns, once, from the start (C9). */

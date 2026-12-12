@@ -16,7 +16,7 @@ import {
   Sparkles,
   Webhook,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { ConnectedContextSettings } from "../components/ConnectedContextSettings";
 import { PublicWatchSettings } from "../components/PublicWatchSettings";
@@ -77,8 +77,17 @@ export function FeedScreen() {
   }, []);
   const postsRequest = useFeedRequest(api.feedPosts,
     `${feedVersion}:${mainUserId}:${state.goalsVersion}:${state.memoryVersion}:${state.calendarVersion}:${state.connectionsVersion}:${clock}`);
+  const [followupsTick, setFollowupsTick] = useState(0);
+  const prevFollowups = useRef<boolean | undefined>(undefined);
+  const followupsEnabled = postsRequest.data?.followups_enabled;
+  useEffect(() => {
+    if (prevFollowups.current !== undefined && followupsEnabled !== undefined && prevFollowups.current !== followupsEnabled) {
+      setFollowupsTick((n) => n + 1);
+    }
+    if (followupsEnabled !== undefined) prevFollowups.current = followupsEnabled;
+  }, [followupsEnabled]);
   const upcomingRequest = useFeedRequest(api.upcoming,
-    `${feedVersion}:${mainUserId}:${state.goalsVersion}:${state.calendarVersion}:${state.connectionsVersion}:${state.profile?.proactive}:${postsRequest.data?.followups_enabled}:${clock}`);
+    `${feedVersion}:${mainUserId}:${state.goalsVersion}:${state.calendarVersion}:${state.connectionsVersion}:${state.profile?.proactive}:${followupsTick}:${clock}`);
   const calendarRequest = useFeedRequest(api.calendar, `${state.calendarVersion}:${state.connectionsVersion}`);
   const items = activityRequest.data;
   const { data: posts, setData: setPosts } = postsRequest;
