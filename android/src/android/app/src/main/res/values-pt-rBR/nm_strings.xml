@@ -1538,4 +1538,8 @@
     <string name="nm_version_ready">%1$s baixado, toque para instalar</string>
     <string name="nm_version_install">Instalar</string>
     <string name="nm_version_download_failed">Falha no download, toque para abrir a página de downloads</string>
+    <string name="nm_drawer_delete_all_side">Excluir tudo</string>
+    <string name="nm_drawer_delete_all_side_title">Excluir todos os chats secundários?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Excluir %1$d chats secundários? Seu chat principal será mantido.</string>
+    <string name="nm_cloud_code_email_hint">Código enviado. Se não chegar em um minuto, verifique a pasta de spam ou lixo eletrônico.</string>
 </resources>

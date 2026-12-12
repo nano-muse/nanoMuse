@@ -103,6 +103,7 @@ fun SideChatDrawer(
     onSettings: () -> Unit,
     onSetMain: (String) -> Unit,
     onDeleteSession: ((String) -> Unit)? = null,
+    onDeleteAllSideChats: ((List<String>) -> Unit)? = null,
     onSystemFiles: (() -> Unit)? = null,
     onDevices: (() -> Unit)? = null,
     onCoding: (() -> Unit)? = null,
@@ -111,6 +112,7 @@ fun SideChatDrawer(
     var renameTarget by remember { mutableStateOf<ChatSessionEntity?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ChatSessionEntity?>(null) }
+    var deleteAllConfirm by remember { mutableStateOf(false) }
     val sessions by chatRepository.observeSessions().collectAsState(initial = emptyList())
     // nanoMuse: the account's other devices, for the row under the main chat
     val hubConnected by io.github.nanomuse.hub.Hub.connected.collectAsState()
@@ -319,6 +321,17 @@ fun SideChatDrawer(
                 color = nmMuted,
                 modifier = Modifier.weight(1f),
             )
+            if (sideChats.size >= 2 && query.isBlank()) {
+                Text(
+                    text = stringResource(R.string.nm_drawer_delete_all_side),
+                    fontSize = 12.sp,
+                    color = nmMuted,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { deleteAllConfirm = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
 
         if (sideChats.isEmpty() && visibleDeviceChats.isEmpty()) {
@@ -498,6 +511,33 @@ fun SideChatDrawer(
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
+
+    if (deleteAllConfirm) {
+        val ids = sideChats.map { it.id }
+        AlertDialog(
+            onDismissRequest = { deleteAllConfirm = false },
+            title = { Text(stringResource(R.string.nm_drawer_delete_all_side_title)) },
+            text = { Text(stringResource(R.string.nm_drawer_delete_all_side_confirm, ids.size)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteAllConfirm = false
+                        if (ids.isEmpty()) return@TextButton
+                        if (onDeleteAllSideChats != null) {
+                            onDeleteAllSideChats(ids)
+                        } else {
+                            scope.launch(Dispatchers.IO) {
+                                for (id in ids) chatRepository.deleteSession(id)
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteAllConfirm = false }) { Text(stringResource(android.R.string.cancel)) }
             },
         )
     }

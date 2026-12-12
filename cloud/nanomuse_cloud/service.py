@@ -1981,6 +1981,8 @@ class Cloud:
             try:
                 self._check_budget(caller, minimum, cost_uy, place)
                 retry_after = self.db.admit_request(caller.account_id, self.s.per_minute_requests)
+                if retry_after < 0:
+                    raise CloudError(401, "invalid_key", "Unknown or revoked key")
                 if retry_after:
                     raise CloudError(429, "rate_limited", "Too many requests; slow down a little", {"retry_after": retry_after})
             except CloudError as e:

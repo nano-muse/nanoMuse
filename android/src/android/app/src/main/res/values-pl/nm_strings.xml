@@ -1545,4 +1545,8 @@
     <string name="nm_version_ready">Pobrano %1$s, stuknij, aby zainstalować</string>
     <string name="nm_version_install">Zainstaluj</string>
     <string name="nm_version_download_failed">Pobieranie nie powiodło się, stuknij, aby otworzyć stronę pobierania</string>
+    <string name="nm_drawer_delete_all_side">Usuń wszystko</string>
+    <string name="nm_drawer_delete_all_side_title">Usunąć wszystkie czaty poboczne?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Usunąć %1$d czatów pobocznych? Główny czat pozostanie bez zmian.</string>
+    <string name="nm_cloud_code_email_hint">Kod został wysłany. Jeśli nie dotrze w ciągu minuty, sprawdź folder ze spamem.</string>
 </resources>

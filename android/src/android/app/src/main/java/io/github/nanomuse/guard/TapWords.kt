@@ -15,7 +15,7 @@ object TapWords {
         RegexOption.IGNORE_CASE,
     )
     private val moneyTap = Regex(
-        "支付|付款|立即购买|确认购买|去支付|去付款|确认支付|结算|去结算|立即结算|下单|提交订单|确认订单|立即下单|买单|充值|转账|打赏|购买|订阅|开通|续费|确认付款|立即支付|免密支付|极速支付|拼单|发起拼单|去拼单|立即拼单|现在买|立即抢|抢购|\\bpay\\b|pay now|payment|checkout|place order|buy now|purchase|(?<!un)subscribe|donate|transfer|top ?up|confirm order|complete order|confirm purchase|book now|reserve",
+        "支付|付款|立即购买|确认购买|去支付|去付款|确认支付|结算|去结算|立即结算|下单|提交订单|确认订单|立即下单|确认下单|买单|充值|转账|打赏|购买|订阅|开通|续费|确认付款|立即支付|免密支付|极速支付|先用后付|一键购|拼单|发起拼单|去拼单|立即拼单|立即开团|参团|现在买|立即抢|马上抢|抢购|\\bpay\\b|pay now|payment|checkout|place order|buy now|purchase|(?<!un)subscribe|donate|transfer|top ?up|confirm order|complete order|confirm purchase|book now|reserve",
         RegexOption.IGNORE_CASE,
     )
     private val destructiveTap = Regex(
@@ -84,7 +84,7 @@ object TapWords {
     )
 
     private val paymentActivityHints = Regex(
-        "walletpay|payui|cashier|checkout|remittance|alipaysdk|msppay|flybird|payment|payactivity|unionpay|biometricpay",
+        "walletpay|payui|cashier|checkout|remittance|alipaysdk|msppay|flybird|payment|payactivity|unionpay|biometricpay|duoduopay|ddpay|tenpay|luckymoney|walletpassword|paypassword",
         RegexOption.IGNORE_CASE,
     )
 
@@ -93,13 +93,8 @@ object TapWords {
 
     /** True when the foreground package/activity looks like a live payment or cashier surface. */
     fun isPaymentSurface(packageName: String?, activityClass: String?): Boolean {
-        if (packageName == "com.eg.android.AlipayGphone" &&
-            !activityClass.isNullOrBlank() &&
-            paymentActivityHints.containsMatchIn(activityClass)
-        ) {
-            return true
-        }
-        return !activityClass.isNullOrBlank() && paymentActivityHints.containsMatchIn(activityClass)
+        if (activityClass.isNullOrBlank()) return false
+        return paymentActivityHints.containsMatchIn(activityClass)
     }
 
     /**

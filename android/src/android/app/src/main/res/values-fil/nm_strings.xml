@@ -1537,4 +1537,8 @@
     <string name="nm_version_ready">Na-download na ang %1$s, i-tap para i-install</string>
     <string name="nm_version_install">I-install</string>
     <string name="nm_version_download_failed">Nabigo ang pag-download, i-tap para buksan ang pahina ng download</string>
+    <string name="nm_drawer_delete_all_side">Tanggalin lahat</string>
+    <string name="nm_drawer_delete_all_side_title">Tanggalin ang lahat ng side chat?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Tanggalin ang %1$d side chat? Mananatili ang pangunahing chat mo.</string>
+    <string name="nm_cloud_code_email_hint">Naipadala na ang code. Kung hindi dumating sa loob ng isang minuto, tingnan ang spam o junk folder.</string>
 </resources>
