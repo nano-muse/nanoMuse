@@ -213,16 +213,21 @@ enum Permissions {
         let isAdhoc = (flags & SecCodeSignatureFlags.adhoc.rawValue) != 0
         let teamID = (info[kSecCodeInfoTeamIdentifier as String] as? String) ?? ""
         let identifier = (info[kSecCodeInfoIdentifier as String] as? String) ?? (Bundle.main.bundleIdentifier ?? "")
+        let cdhashData = info[kSecCodeInfoUnique as String] as? Data
+        let cdhash = cdhashData?.map { String(format: "%02x", $0) }.joined() ?? ""
         return [
             "adhoc": isAdhoc,
             "team_id": teamID,
             "identifier": identifier,
+            "cdhash": cdhash,
+            "bundle_path": Bundle.main.bundlePath,
         ]
     }
 
     /// The system's own request: its dialog the first time, and this app on the pane's list.
     /// Both calls return at once; the dialog is tccd's. On the main thread, where UI belongs.
     static func request(_ what: String) {
+        var triggerSckRegistration = false
         DispatchQueue.main.sync {
             if what == "screen" {
                 // Active first: tccd has been seen to show the Screen Recording dialog for a
@@ -231,27 +236,40 @@ enum Permissions {
                 // the background until it asks; an accessory app is active without a window.
                 NSApp.activate(ignoringOtherApps: true)
                 // the result is the current grant, which /status reports — the call is for the prompt
-                _ = CGRequestScreenCaptureAccess()
+                let granted = CGRequestScreenCaptureAccess()
+                triggerSckRegistration = !granted
             } else {
-                // #955/#967: always prompt both Accessibility and PostEvent access on macOS
-                // (never gate CGRequestPostEventAccess behind AXIsProcessTrustedWithOptions returning true).
                 NSApp.activate(ignoringOtherApps: true)
                 let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-                _ = AXIsProcessTrustedWithOptions(options)
-                if !CGPreflightPostEventAccess() {
+                let trusted = AXIsProcessTrustedWithOptions(options)
+                // Only request PostEvent when Accessibility is already trusted but PostEvent stays
+                // cached off; firing both prompts back-to-back collides on macOS 15/26/27.
+                if trusted && !CGPreflightPostEventAccess() {
                     _ = CGRequestPostEventAccess()
                 }
             }
+        }
+        if triggerSckRegistration {
+            ScreenCapture.requestAccess()
         }
         forgetProbe()
     }
 
     /// System Settings → Privacy & Security, at the pane where the switch is.
-    static func openPane(_ what: String) {
+    /// When `delay` > 0 (after a `/request` prompt), give macOS a moment to display the native
+    /// TCC alert first so System Settings does not immediately cover or race it.
+    static func openPane(_ what: String, delay: TimeInterval = 0) {
         let pane = what == "screen" ? "Privacy_ScreenCapture" : "Privacy_Accessibility"
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
-        DispatchQueue.main.async {
+        let open = {
+            if what == "screen", screenState() == .granted { return }
+            if what == "accessibility", accessibilityGranted() { return }
             _ = NSWorkspace.shared.open(url)
+        }
+        if delay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: open)
+        } else {
+            DispatchQueue.main.async(execute: open)
         }
     }
 }

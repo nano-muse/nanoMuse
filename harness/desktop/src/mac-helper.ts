@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { registerBundleWithLaunchServices } from "./mac-tcc";
 
 /**
  * The client of "nanoMuse Computer Use.app" (mac/computer-use/), the small native app that
@@ -82,6 +83,10 @@ export interface HelperStatus {
   sessionLocked?: boolean;
   /** True when the helper bundle is ad-hoc signed (local dev build whose TCC entry can go stale after rebuilds). */
   adhocSigned?: boolean;
+  /** Hex CDHash of the running helper binary, for diagnostics and stale-TCC detection. */
+  cdhash?: string;
+  /** Bundle path reported by the running helper (`Bundle.main.bundlePath`). */
+  bundlePath?: string;
   /** The application macOS attributes TCC grants to (`responsibility_get_pid_responsible_for_pid`). */
   responsibleApp?: HelperResponsibleApp;
   /** Whether this helper supports background `/window/execute`, `/window/show`, `/window/ax`. */
@@ -189,6 +194,8 @@ export interface MacHelperOptions {
   launch?: (appPath: string, args: string[]) => Promise<void>;
   /** The quarantine check before a launch (default `clearQuarantine`). Tests put a fake here. */
   quarantine?: (appPath: string) => QuarantineOutcome;
+  /** Re-register the helper bundle with LaunchServices before `open` (default `registerBundleWithLaunchServices`). */
+  register?: (appPath: string) => boolean;
   /** How long to wait for the port file (default 10 s). */
   startTimeoutMs?: number;
   /** How long after a failed start before another is tried (default 30 s). */
@@ -342,6 +349,11 @@ export class MacHelper {
     return Boolean(this.options.appPath && existsSync(this.options.appPath));
   }
 
+  /** Configured `.app` bundle path, if any. */
+  appPath(): string | undefined {
+    return this.options.appPath;
+  }
+
   /** Started and answering as of the last call. */
   running(): boolean {
     return this.base !== null;
@@ -413,6 +425,7 @@ export class MacHelper {
       const quarantine = (this.options.quarantine ?? clearQuarantine)(appPath);
       if (quarantine.result === "removed") this.log("removed the quarantine flag from the bundled helper, so macOS starts it in place and the privacy panes list it");
       else if (quarantine.result === "kept") throw new Error(`${QUARANTINE_KEPT_TEXT}${quarantine.detail ? ` (${quarantine.detail})` : ""}`);
+      (this.options.register ?? registerBundleWithLaunchServices)(appPath);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       await this.quitStale(portFile, tokenFile);
       rmSync(portFile, { force: true });
@@ -548,6 +561,8 @@ export class MacHelper {
       ...(typeof raw.accessibility_needs_restart === "boolean" ? { accessibilityNeedsRestart: raw.accessibility_needs_restart } : {}),
       ...(typeof raw.session_locked === "boolean" ? { sessionLocked: raw.session_locked } : {}),
       ...(typeof raw.adhoc_signed === "boolean" ? { adhocSigned: raw.adhoc_signed } : {}),
+      ...(typeof raw.cdhash === "string" && raw.cdhash ? { cdhash: raw.cdhash } : {}),
+      ...(typeof raw.bundle_path === "string" && raw.bundle_path ? { bundlePath: raw.bundle_path } : {}),
       ...(responsibleApp ? { responsibleApp } : {}),
       ...(typeof raw.supports_window_input === "boolean" ? { supportsWindowInput: raw.supports_window_input } : {}),
       ...(typeof raw.supports_skylight_routing === "boolean" ? { supportsSkylightRouting: raw.supports_skylight_routing } : {}),

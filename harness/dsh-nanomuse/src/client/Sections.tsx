@@ -11,7 +11,7 @@ import { createElement as h, Fragment, useCallback, useEffect, useState, type Re
 import { call, type Translate } from './api.ts'
 import { acceleratorOf, bridge, gatedPermissions, keyLabel, openLink, type DesktopPrefs, type PermissionKind } from './bridge.ts'
 import { RelaunchNotice } from './Onboarding.tsx'
-import { BlackScreenNotice, DisplayRows, HandsTryRows, RuntimeRow, type ScreenshotResult } from './HandsCheck.tsx'
+import { BlackScreenNotice, DisplayRows, HandsTryRows, HelperRecoveryNotice, RuntimeRow, type ScreenshotResult } from './HandsCheck.tsx'
 import { usePermissions } from './permissions.ts'
 import { settingsBus } from './bus.ts'
 import { IconBug, IconCheck, IconChevronRight, IconFile, IconHeart, IconLink, IconList, IconPlay, IconScale, IconShield } from './icons.tsx'
@@ -83,10 +83,7 @@ export function makeComputerSection(t: Translate) {
               ? h('div', { className: 'nm-row' },
                   h('span', { className: 'nm-row-sub nm-wrap' }, t('pmResponsibleApp', { app: perms.responsibleApp.name })))
               : null,
-            perms.adhocSigned
-              ? h('div', { className: 'nm-row' },
-                  h('span', { className: 'nm-row-sub nm-wrap' }, t('pmAdhocHint')))
-              : null,
+            h(HelperRecoveryNotice, { t, perms }),
             h('div', { className: 'nm-row' },
               h('div', { className: 'nm-row-main' },
                 h('span', { className: 'nm-row-title' }, t('pmWindowMode')),

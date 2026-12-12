@@ -35,7 +35,7 @@ final class Service {
             }
             Permissions.request(what)
             if body["pane"] as? Bool == true {
-                Permissions.openPane(what)
+                Permissions.openPane(what, delay: 0.65)
             }
             return HTTPResponse(status: 200, body: status())
         case ("POST", "/screenshot"):
@@ -98,6 +98,8 @@ final class Service {
             "accessibility_needs_restart": axTrusted && !postEvent,
             "session_locked": Permissions.sessionLocked(),
             "adhoc_signed": (signing["adhoc"] as? Bool) ?? false,
+            "cdhash": (signing["cdhash"] as? String) ?? "",
+            "bundle_path": Bundle.main.bundlePath,
             "signing": signing,
             "supports_window_input": true,
             "supports_skylight_routing": PIDEventPoster.shared.supportsWindowRouting,
