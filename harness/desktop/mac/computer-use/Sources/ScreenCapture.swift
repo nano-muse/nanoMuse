@@ -151,6 +151,18 @@ enum ScreenCapture {
 
     // MARK: the permission
 
+    /// Trigger ScreenCaptureKit's own TCC registration on macOS 14+ without blocking `/request`.
+    /// On macOS 15/26/27, legacy `CGRequestScreenCaptureAccess()` alone can fail to register an
+    /// accessory helper in System Settings → Screen Recording; an async `SCShareableContent` call
+    /// invokes ScreenCaptureKit's native consent path as well.
+    static func requestAccess() {
+        if #available(macOS 14.0, *) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { _, _ in }
+            }
+        }
+    }
+
     /// Whether the capture layer agrees that Screen Recording is granted. Called only after
     /// `CGPreflightScreenCaptureAccess` said yes — a `SCShareableContent` request from a
     /// process TCC has not decided on would show the system's dialog, and that is `/request`'s

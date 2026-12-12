@@ -10,6 +10,7 @@ import { nextScreenshotPath } from "./screenshot-path.js";
 import { GLOW_HIDE_MS, GlowClickThrough, type Leak, LeakLog, leakIsEvidence, leakIsReal, pointerAction, staleInstance } from "./glow";
 import { defaultHelperPath, HELPER_NAME, MacHelper } from "./mac-helper";
 import * as macPermissions from "./mac-permissions";
+import { diagnoseMacPermissions, readTccSnapshot, registerBundleWithLaunchServices, resetHelperTcc, type MacPermissionDiagnostics, type TccService } from "./mac-tcc";
 import { Operator, SCREEN_PERMISSION_TEXT, type Marker } from "./operator";
 import { startOperatorServer, type OperatorServer } from "./operator-server";
 import { EXTERNAL_URL, navigationVerdict, sameOrigin } from "./navigation";
@@ -731,6 +732,56 @@ function permissionTarget(): string {
   return macPermissions.helperInUse() ? HELPER_NAME : "nanoMuse Desktop";
 }
 
+let tccCacheAt = 0;
+let tccCacheValue: MacPermissionDiagnostics | null = null;
+let tccObservedPid = 0;
+let screenTccGrantedAtStart = false;
+const tccRestartedPids = new Set<number>();
+
+function resetTccCache(): void {
+  tccCacheAt = 0;
+  tccCacheValue = null;
+}
+
+/**
+ * Best-effort macOS TCC diagnostic using Apple's official read-only `tccutil list`.
+ * Runs only when the helper is active and at least one permission is still missing;
+ * cached for 2 s so the renderer's poll loop stays lightweight.
+ */
+function macTccDiagnostics(force = false): MacPermissionDiagnostics | null {
+  if (process.platform !== "darwin" || !macPermissions.helperInUse()) return null;
+  const diag = macPermissions.helperDiagnostics();
+  if (!diag) return null;
+  const axMissing = !diag.accessibility;
+  const screenMissing = diag.screen !== "granted";
+  if (!axMissing && !screenMissing) {
+    resetTccCache();
+    return null;
+  }
+  const pid = diag.pid ?? 0;
+  const pidChanged = pid > 0 && pid !== tccObservedPid;
+  const now = Date.now();
+  if (!force && !pidChanged && tccCacheValue && now - tccCacheAt < 2000) {
+    return tccCacheValue;
+  }
+  const tcc = readTccSnapshot({ checkAccessibility: axMissing, checkScreen: screenMissing });
+  if (pidChanged) {
+    tccObservedPid = pid;
+    screenTccGrantedAtStart = screenMissing && tcc.helperScreen === "granted";
+  }
+  const result = diagnoseMacPermissions({
+    helperAccessibility: diag.accessibility,
+    helperAccessibilityNeedsRestart: diag.accessibilityNeedsRestart,
+    helperScreen: diag.screen,
+    helperScreenNeedsRestart: diag.screenNeedsRestart,
+    screenTccGrantedAtStart,
+    tcc,
+  });
+  tccCacheAt = now;
+  tccCacheValue = result;
+  return result;
+}
+
 let awakeBlocker: number | null = null;
 
 function releaseAwake(): void {
@@ -939,16 +990,26 @@ function registerBridge(): void {
     // which rows to name
     if (macHelper?.present() && (await helperReady())) await macHelper.status().catch(() => undefined);
     const diag = macPermissions.helperDiagnostics();
+    const tccDiag = macTccDiagnostics();
+    const helperPath = diag?.bundlePath || (macHelper?.present() ? macHelper.appPath() : undefined);
     return {
       accessibility: permissionState("accessibility"),
       screen: permissionState("screen"),
       microphone: permissionState("microphone"),
       helper: macPermissions.helperInUse(),
+      ...(helperPath ? { helperPath } : {}),
       ...(diag?.responsibleApp ? { responsibleApp: diag.responsibleApp } : {}),
       ...(diag?.adhocSigned !== undefined ? { adhocSigned: diag.adhocSigned } : {}),
       ...(diag?.screenNeedsRestart !== undefined ? { screenNeedsRestart: diag.screenNeedsRestart } : {}),
       ...(diag?.accessibilityNeedsRestart !== undefined ? { accessibilityNeedsRestart: diag.accessibilityNeedsRestart } : {}),
       ...(diag?.sessionLocked !== undefined ? { sessionLocked: diag.sessionLocked } : {}),
+      ...(tccDiag
+        ? {
+            staleAccessibility: tccDiag.staleAccessibility,
+            staleScreen: tccDiag.staleScreen,
+            mainAppGrantedOnly: tccDiag.mainAppGrantedOnly,
+          }
+        : {}),
     };
   });
   ipcMain.handle("nanomuse:permissions:request", async (_e, kind: PermissionKind) => {
@@ -958,6 +1019,43 @@ function registerBridge(): void {
     else if (kind === "microphone") await systemPreferences.askForMediaAccess("microphone").catch(() => false);
     else await requestScreenRecording();
     return permissionState(kind);
+  });
+  ipcMain.handle("nanomuse:permissions:reset", async (_e, kind: "accessibility" | "screen" | "all" = "all") => {
+    if (process.platform !== "darwin") return { ok: true, reset: [], errors: [] };
+    const services: TccService[] =
+      kind === "accessibility"
+        ? ["Accessibility"]
+        : kind === "screen"
+          ? ["ScreenCapture"]
+          : ["Accessibility", "ScreenCapture"];
+    const result = resetHelperTcc(services);
+    log(`permissions: reset helper TCC (${services.join(", ")}) -> ok=${result.ok}${result.errors.length ? ` (${result.errors.join("; ")})` : ""}`);
+    const bundlePath = macHelper?.appPath();
+    if (bundlePath) registerBundleWithLaunchServices(bundlePath);
+    resetTccCache();
+    tccObservedPid = 0;
+    screenTccGrantedAtStart = false;
+    tccRestartedPids.clear();
+    if (helper()?.present()) {
+      await macHelper?.restart().catch((exc: unknown) => log(`permissions: helper restart after reset failed: ${String(exc)}`));
+    }
+    if (kind === "accessibility") {
+      requestAccessibility(true);
+    } else if (kind === "screen") {
+      await requestScreenRecording(true);
+    } else if (permissionState("screen") !== "granted") {
+      await requestScreenRecording(true);
+    } else if (permissionState("accessibility") !== "granted") {
+      requestAccessibility(true);
+    }
+    return result;
+  });
+  ipcMain.handle("nanomuse:permissions:reveal-helper", () => {
+    if (process.platform !== "darwin") return false;
+    const bundlePath = macPermissions.helperDiagnostics()?.bundlePath || helper()?.appPath();
+    if (!bundlePath || !existsSync(bundlePath)) return false;
+    shell.showItemInFolder(bundlePath);
+    return true;
   });
   // macOS applies Screen Recording only to freshly started processes: after granting it, the
   // process that takes the screenshots has to start again — the helper when it is in use,
@@ -1663,7 +1761,9 @@ async function guidePermissions(): Promise<Record<PermissionKind, PermissionStat
 async function requestScreenRecording(openPane = true): Promise<void> {
   if (await helperReady()) {
     // the helper's own request: its row appears in the pane; it opens the pane itself when asked
-    await macHelper?.request("screen", openPane).catch(() => undefined);
+    await macHelper?.request("screen", openPane).catch((exc: unknown) => {
+      log(`permissions: helper request screen failed: ${String(exc)}`);
+    });
     watchScreenGrant();
     return;
   }
@@ -1682,7 +1782,11 @@ async function requestScreenRecording(openPane = true): Promise<void> {
 function requestAccessibility(openPane = true): void {
   if (macPermissions.helperInUse()) {
     // the helper's dialog and row; the pane when its grant is still off
-    void macHelper?.request("accessibility", openPane && permissionState("accessibility") !== "granted").catch(() => undefined);
+    void macHelper
+      ?.request("accessibility", openPane && permissionState("accessibility") !== "granted")
+      .catch((exc: unknown) => {
+        log(`permissions: helper request accessibility failed: ${String(exc)}`);
+      });
     watchAccessibilityGrant();
     return;
   }
@@ -1692,9 +1796,10 @@ function requestAccessibility(openPane = true): void {
 }
 
 /**
- * At launch on macOS: log live permission diagnostics (including responsible app and signing),
- * and request at most ONE missing permission at a time so macOS TCC prompts never collide
- * and drop an entry from the Privacy pane.
+ * At launch on macOS: log live permission diagnostics (including responsible app, signing,
+ * stale ad-hoc TCC detection, and main-app-only grant detection) and start passive watchers
+ * so any switch flipped in System Settings takes effect automatically — without ripping
+ * focus into System Settings unsolicited before the user sees the app's guidance.
  */
 async function ensureMacPermissionsAtLaunch(): Promise<void> {
   if (process.platform !== "darwin") return;
@@ -1703,22 +1808,24 @@ async function ensureMacPermissionsAtLaunch(): Promise<void> {
   const accessibility = permissionState("accessibility");
   const screen = permissionState("screen");
   const status = macHelper?.cachedStatus();
+  const tccDiag = macTccDiagnostics(true);
   const extra = [
     status?.responsibleApp?.name ? `responsible=${status.responsibleApp.name}` : "",
     status?.adhocSigned ? "ad-hoc signed" : "",
+    status?.cdhash ? `cdhash=${status.cdhash.slice(0, 12)}` : "",
     status?.screenNeedsRestart ? "screen_needs_restart" : "",
     status?.accessibilityNeedsRestart ? "ax_needs_restart" : "",
+    tccDiag?.staleAccessibility ? "stale_ax_tcc" : "",
+    tccDiag?.staleScreen ? "stale_screen_tcc" : "",
+    tccDiag?.mainAppGrantedOnly.accessibility || tccDiag?.mainAppGrantedOnly.screen ? "main_app_granted_only" : "",
   ].filter(Boolean).join(", ");
   // the helper's word on the screen (ScreenCaptureKit on macOS 14+) goes next to the TCC state: `screen=granted (capture ScreenCaptureKit)` is the line to look for when a screenshot is in doubt
   const source = macPermissions.helperInUse() ? `${HELPER_NAME} ${status?.version ?? ""}${status?.capture ? `, capture ${status.capture}` : ""}${status?.screenDetail ? `, ${status.screenDetail}` : ""}${extra ? `, ${extra}` : ""}`.trim() : macPermissions.loaded() ? "native" : `systemPreferences — ${macPermissions.loadError()}`;
   log(`permissions: accessibility=${accessibility} screen=${screen} (${source}${!macPermissions.helperInUse() && macHelper ? `; helper: ${macHelper.failure()}` : ""})`);
   if (accessibility === "granted" && screen === "granted") return;
-  // Stagger requests: never fire Screen Recording and Accessibility prompts at the exact same instant.
-  if (screen !== "granted") {
-    void requestScreenRecording(true);
-  } else if (accessibility !== "granted") {
-    requestAccessibility(true);
-  }
+  // Watch passively so if the user enables a switch in System Settings, the helper picks it up right away.
+  if (screen !== "granted") watchScreenGrant();
+  if (accessibility !== "granted") watchAccessibilityGrant();
 }
 
 /** `app.relaunch()` asked for once; a second call before the quit would start two copies (0.1.38 did). */
@@ -1798,8 +1905,16 @@ function watchScreenGrant(): void {
     // the helper gone meanwhile (the switch's "Quit & Reopen" ends it): back, so its grant is what is read
     if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) void macHelper.ready();
     const diag = macPermissions.helperDiagnostics();
+    const tccDiag = macTccDiagnostics();
+    const helperPid = diag?.pid ?? 0;
+    const tccFlippedWhileRunning = Boolean(
+      macPermissions.helperInUse() &&
+      tccDiag?.screenTccGrantedWhileRunning &&
+      helperPid > 0 &&
+      !tccRestartedPids.has(helperPid),
+    );
     const helperPreflightFlipped = Boolean(macPermissions.helperInUse() && diag?.screenNeedsRestart);
-    if (!helperPreflightFlipped && permissionState("screen") !== "granted") {
+    if (!helperPreflightFlipped && !tccFlippedWhileRunning && permissionState("screen") !== "granted") {
       if (Date.now() - started > 5 * 60_000 && screenGrantWatch) {
         clearInterval(screenGrantWatch);
         screenGrantWatch = null;
@@ -1809,6 +1924,7 @@ function watchScreenGrant(): void {
     if (screenGrantWatch) clearInterval(screenGrantWatch);
     screenGrantWatch = null;
     if (macPermissions.helperInUse()) {
+      if (tccFlippedWhileRunning && helperPid > 0) tccRestartedPids.add(helperPid);
       // the grant is the helper's: a quiet restart of that one process, nothing to ask
       log("permissions: Screen Recording granted to the helper while running — restarting it");
       void macHelper?.restart();

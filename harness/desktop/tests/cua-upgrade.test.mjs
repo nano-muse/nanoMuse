@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { MacHelper, HELPER_NAME } from "../out/mac-helper.js";
+import { diagnoseMacPermissions, HELPER_TCC_BUNDLE_ID, MAIN_APP_BUNDLE_ID, queryTccGrant, resetHelperTcc } from "../out/mac-tcc.js";
 import { UserInputGuard, UserYieldAbortedError } from "../out/input-yield.js";
 import { parseElectronWindowId, parseLinuxXprop, parseWindowsProbe, uipiErrorMessage } from "../out/platform-cua.js";
 
@@ -451,4 +452,135 @@ test("Linux xprop parser and Electron window listing work on Windows and Linux X
     assert.equal(shot.window.id, 2002);
     assert.equal(Buffer.from(shot.base64, "base64").toString(), "png-win");
   });
+});
+
+// ---- 5. macOS stale ad-hoc TCC diagnostics, reset scoping, and bottom-up signing ----------
+
+test("mac-tcc detects stale ad-hoc CDHash grants, pending Screen flips, and main-app-only grants", () => {
+  // Exact failure mode observed on macOS 27: helper Accessibility is granted in TCC to an older
+  // ad-hoc CDHash while running helper is denied, and user accidentally granted ScreenCapture
+  // to the outer `nanoMuse.app` instead of `nanoMuse Computer Use.app`.
+  const diag = diagnoseMacPermissions({
+    helperAccessibility: false,
+    helperAccessibilityNeedsRestart: false,
+    helperScreen: "denied",
+    helperScreenNeedsRestart: false,
+    screenTccGrantedAtStart: false,
+    tcc: {
+      helperAccessibility: "granted",
+      helperScreen: "denied",
+      mainAccessibility: "granted",
+      mainScreen: "granted",
+    },
+  });
+  assert.equal(diag.staleAccessibility, true);
+  assert.equal(diag.staleScreen, false);
+  assert.equal(diag.screenTccGrantedWhileRunning, false);
+  assert.deepEqual(diag.mainAppGrantedOnly, { accessibility: false, screen: true });
+
+  // Screen Recording toggled ON while helper was already running (CGPreflightScreenCaptureAccess
+  // cached false): should request one helper restart rather than flagging stale immediately.
+  const flipped = diagnoseMacPermissions({
+    helperAccessibility: true,
+    helperScreen: "denied",
+    helperScreenNeedsRestart: false,
+    screenTccGrantedAtStart: false,
+    tcc: {
+      helperAccessibility: "granted",
+      helperScreen: "granted",
+      mainAccessibility: "denied",
+      mainScreen: "denied",
+    },
+  });
+  assert.equal(flipped.screenTccGrantedWhileRunning, true);
+  assert.equal(flipped.staleScreen, false);
+
+  // Freshly started helper already sees TCC ScreenCapture=granted while SCK/preflight still
+  // refuses -> confirmed stale ad-hoc CDHash entry.
+  const staleScreen = diagnoseMacPermissions({
+    helperAccessibility: true,
+    helperScreen: "denied",
+    helperScreenNeedsRestart: false,
+    screenTccGrantedAtStart: true,
+    tcc: {
+      helperAccessibility: "granted",
+      helperScreen: "granted",
+      mainAccessibility: "denied",
+      mainScreen: "denied",
+    },
+  });
+  assert.equal(staleScreen.staleScreen, true);
+  assert.equal(staleScreen.screenTccGrantedWhileRunning, false);
+});
+
+test("mac-tcc queryTccGrant handles macOS 26/27 list output and older macOS fallback cleanly", () => {
+  const okRunner = (_cmd, args) => {
+    assert.equal(args[0], "list");
+    return { status: 0, stdout: args[4] === HELPER_TCC_BUNDLE_ID ? "granted\n" : "denied\n", stderr: "" };
+  };
+  assert.equal(queryTccGrant("Accessibility", HELPER_TCC_BUNDLE_ID, okRunner, "darwin"), "granted");
+  assert.equal(queryTccGrant("ScreenCapture", MAIN_APP_BUNDLE_ID, okRunner, "darwin"), "denied");
+
+  // Older macOS where `tccutil list` is unsupported (non-zero exit)
+  const legacyRunner = () => ({ status: 1, stdout: "", stderr: "Usage: tccutil reset SERVICE [BUNDLE_ID]" });
+  assert.equal(queryTccGrant("ScreenCapture", HELPER_TCC_BUNDLE_ID, legacyRunner, "darwin"), "unknown");
+  assert.equal(queryTccGrant("ScreenCapture", HELPER_TCC_BUNDLE_ID, okRunner, "linux"), "unknown");
+});
+
+test("resetHelperTcc strictly targets only the nanoMuse Computer Use bundle id", () => {
+  const calls = [];
+  const fakeRun = (cmd, args) => {
+    calls.push([cmd, args]);
+    return { status: 0, stdout: "Successfully reset", stderr: "" };
+  };
+  const out = resetHelperTcc(["Accessibility", "ScreenCapture", "Accessibility"], fakeRun, "darwin");
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.reset, ["Accessibility", "ScreenCapture"]);
+  assert.deepEqual(calls, [
+    ["/usr/bin/tccutil", ["reset", "Accessibility", HELPER_TCC_BUNDLE_ID]],
+    ["/usr/bin/tccutil", ["reset", "ScreenCapture", HELPER_TCC_BUNDLE_ID]],
+  ]);
+});
+
+test("MacHelper invokes LaunchServices registration before launch and parses cdhash/bundle_path", async (t) => {
+  const dir = scratch();
+  const bundle = fakeBundle(dir);
+  const events = [];
+  const helper = new MacHelper({
+    appPath: bundle,
+    dataDir: join(dir, "data"),
+    quarantine: () => ({ result: "none", detail: "" }),
+    register: (p) => {
+      events.push(["register", p]);
+      return true;
+    },
+    launch: async (p, args) => {
+      events.push(["launch", p]);
+      writeFileSync(args[args.indexOf("--port-file") + 1], JSON.stringify({ port: 4299 }));
+    },
+    fetch: async (url) => {
+      if (url.endsWith("/quit")) return Response.json({ ok: true });
+      return Response.json({
+        screen: "granted",
+        accessibility: true,
+        adhoc_signed: true,
+        cdhash: "deadbeef01234567",
+        bundle_path: bundle,
+        pid: 909,
+      });
+    },
+  });
+  t.after(() => helper.stop());
+  assert.equal(await helper.ready(), true);
+  assert.equal(helper.appPath(), bundle);
+  assert.deepEqual(events, [["register", bundle], ["launch", bundle]]);
+  assert.equal(helper.cachedStatus().cdhash, "deadbeef01234567");
+  assert.equal(helper.cachedStatus().bundlePath, bundle);
+});
+
+test("package-mac.sh signs bottom-up without overwriting the helper via outer --deep", () => {
+  const script = readFileSync(new URL("../../../scripts/desktop-app/package-mac.sh", import.meta.url), "utf8");
+  assert.doesNotMatch(script, /codesign\s+--force\s+--deep/, "outer app signing must not use --deep");
+  assert.match(script, /MAC_SIGN_IDENTITY/, "supports stable local signing identity via MAC_SIGN_IDENTITY");
+  assert.match(script, /codesign --verify --strict "\$helper"/, "verifies helper bundle signature independently");
 });
