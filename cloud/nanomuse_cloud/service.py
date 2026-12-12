@@ -52,7 +52,18 @@ from .nudges import merge as nudges_merge
 from .nudges import validate as nudges_validate
 from .providers import exhausted_key_line, guidance
 from .providers import provider as catalogue_provider
-from .record import BLOB_PREFIX, MediaStore, detach_media, inline_media_bytes, is_sha256, media_refs, pack, unpack
+from .record import (
+    BLOB_PREFIX,
+    MediaStore,
+    dedup_request,
+    detach_media,
+    hydrate_request,
+    inline_media_bytes,
+    is_sha256,
+    media_refs,
+    pack,
+    unpack,
+)
 from .senders import CodeSender, LogSender, SendError, make_sender
 
 log = logging.getLogger("nanomuse_cloud")
@@ -148,17 +159,23 @@ def _strip_binary(messages: list) -> list:
     return out
 
 
-# What a kept turn holds — the words the apps show under Data controls and the privacy
-# policy repeats. _training_view enforces them: this is a promise, not a description.
+# What an opted-in (contribute=1) turn contributes — aligns with docs/privacy.md.
+# Accounts with contribute=0 keep their record strictly private for cross-device sync
+# and are blocked from operator inspection and training/research exports.
 SAMPLE_KEEPS = {
     "kept": [
         "what you wrote",
         "what the model answered",
-        "the tool calls it chose",
-        "model, token counts, app and language",
+        "the system prompt (memory, SOUL, instructions) and tool calls/outputs",
+        "pictures, screenshots, audio and clips attached to turns",
+        "model, token counts, app, language and structured turn feedback events",
         "where the turn came from: a person or a routine, which turn and step, the relay's model or your own key",
     ],
-    "not_kept": ["the system prompt (memory, SOUL, instructions)", "what tools returned", "pictures, audio and clips", "who you are"],
+    "not_kept": [
+        "who you are (account phone/e-mail is replaced by a keyed pseudonym; raw identifiers and IPs are excluded)",
+        "synced API provider keys or credentials",
+        "any raw data from accounts with Help improve nanoMuse turned off",
+    ],
 }
 
 
@@ -442,7 +459,7 @@ class Cloud:
 
     def __init__(self, settings: Settings, db: Database | None = None, sender: CodeSender | None = None):
         self.env = settings  # what the environment said; `s` has the page's overrides on top
-        self.db = db or Database(settings.database)
+        self.db = db or Database(settings.database, records_path=settings.records_database)
         self.s = self._with_overrides(settings, self.db.settings_all())
         settings = self.s
         self.in_flight = InFlight(settings.max_in_flight, ttl_s=settings.upstream_timeout_s + 120)
@@ -1815,7 +1832,7 @@ class Cloud:
             # for new accounts and what exactly a kept turn holds.
             "contribute": {
                 "on": caller.contribute,
-                "samples": self.db.sample_count(caller.account_id),
+                "samples": self.sample_count_for(caller.account_id),
                 "default_on": self.s.improve_default,
                 "keeps": SAMPLE_KEEPS,
                 "privacy_url": self.s.privacy_url,
@@ -2718,7 +2735,7 @@ class Cloud:
             self.note(caller.account_id, "contribute.on" if on else "contribute.off")
         return {
             "on": on,
-            "samples": self.db.sample_count(caller.account_id),
+            "samples": self.sample_count_for(caller.account_id),
             "default_on": self.s.improve_default,
             "keeps": SAMPLE_KEEPS,
             "privacy_url": self.s.privacy_url,
@@ -2807,6 +2824,16 @@ class Cloud:
         where = provenance.clean(provenance_ or {})
         if where["platform"]:
             meta["platform"] = where["platform"]
+        # Build lightweight Turn summary fields right from in-memory request/response (zero extra unpack).
+        orig_messages = req.get("messages")
+        msgs_for_sum = [m for m in (orig_messages or []) if isinstance(m, dict)] if isinstance(orig_messages, list) else []
+        last_u = turnview.last_user(msgs_for_sum)
+        summary_payload = {
+            "user_preview": turnview.text_of(last_u.get("content"))[:600] if last_u else "",
+            "reply_preview": turnview.text_of(message.get("content"))[:600] if isinstance(message, dict) else "",
+            "tools": turnview.tool_names(message) if isinstance(message, dict) else [],
+        }
+        compact_req, chunks = dedup_request(req)
         row = {
             "id": request_id,
             "account_id": caller.account_id,
@@ -2817,7 +2844,7 @@ class Cloud:
             "conversation": conversation[:80],
             "source": source if source in self.RECORD_SOURCES else "cloud",
             "status": status,
-            "request": pack(req),
+            "request": pack(compact_req),
             "response": pack(response),
             "prompt_tokens": usage.prompt if usage else 0,
             "completion_tokens": usage.completion if usage else 0,
@@ -2828,20 +2855,12 @@ class Cloud:
             "step": where["step"],
             "trajectory": where["trajectory"],
             "trajectory_step": where["trajectory_step"],
-            "script": provenance.script_of(provenance.last_user_text(req.get("messages"))),
+            "script": provenance.script_of(provenance.last_user_text(orig_messages)),
             # 0.31: whether this call opened a turn or continued one (the key is looked up as
             # the row is written)
-            "turn_start": provenance.turn_start(req.get("messages"), where["step"]),
+            "turn_start": provenance.turn_start(orig_messages, where["step"]),
         }
-        # Build lightweight Turn summary fields right from in-memory request/response (zero extra unpack).
-        msgs_for_sum = [m for m in (req.get("messages") or []) if isinstance(m, dict)] if isinstance(req.get("messages"), list) else []
-        last_u = turnview.last_user(msgs_for_sum)
-        summary_payload = {
-            "user_preview": turnview.text_of(last_u.get("content"))[:600] if last_u else "",
-            "reply_preview": turnview.text_of(message.get("content"))[:600] if isinstance(message, dict) else "",
-            "tools": turnview.tool_names(message) if isinstance(message, dict) else [],
-        }
-        self.db.add_turn(row, media, existing_refs=referenced, summary=summary_payload)
+        self.db.add_turn(row, media, existing_refs=referenced, summary=summary_payload, msg_chunks=chunks)
         return request_id
 
     #: the fields of an uploaded turn that are about the turn, not part of the request
@@ -2881,7 +2900,10 @@ class Cloud:
             turn_id = secrets.token_hex(8)
         turn_id = f"own-{caller.account_id[:8]}-{turn_id}"[:96]
         ts = data.get("ts")
-        t = int(ts) if isinstance(ts, (int, float)) and 0 < ts < 4_102_444_800 else now()
+        now_ts = now()
+        # Clamp client-supplied future timestamps (+5 min clock-skew allowance) so skewed device
+        # clocks never pollute time-partitioned queries or exports.
+        t = min(int(ts), now_ts + 300) if isinstance(ts, (int, float)) and 0 < ts < 4_102_444_800 else now_ts
         usage_in = response.get("usage") if isinstance(response.get("usage"), dict) else None
         usage: Usage | None = None
         if usage_in is not None:
@@ -3133,16 +3155,24 @@ class Cloud:
 
     def blob_for(self, sha: str, caller: Caller | None = None) -> tuple[Path, str] | None:
         """The file's path and type — for the account that holds a reference to it, or for
-        the operator (no caller). None when it is unknown, unreadable to this account, or
-        trimmed from the store."""
+        the operator (no caller, restricted to blobs referenced by at least one opted-in
+        account with contribute=1). None when unknown, unreadable, or trimmed."""
         if not is_sha256(sha):
             return None
         row = self.db.blob(sha)
         if row is None or not self.media.has(sha):
             return None
-        if caller is not None and not self.db.blob_readable(caller.account_id, sha):
+        if caller is not None:
+            if not self.db.blob_readable(caller.account_id, sha):
+                return None
+        elif not self.db.blob_admin_readable(sha):
             return None
         return self.media.path(sha), str(row["mime"] or "application/octet-stream")
+
+    def _unpack_turn_request(self, r: sqlite3.Row) -> Any:
+        raw_req = unpack(r["request"])
+        aid = str(r["account_id"])
+        return hydrate_request(raw_req, lambda shas: self.db.get_msg_chunks(aid, shas))
 
     def _turn_view(self, r: sqlite3.Row, with_hint: bool = False) -> dict:
         meta = _load_meta(r["meta"])
@@ -3156,7 +3186,7 @@ class Cloud:
             "conversation": r["conversation"],
             "source": r["source"],
             "status": r["status"],
-            "request": unpack(r["request"]),
+            "request": self._unpack_turn_request(r),
             "response": unpack(r["response"]),
             "prompt_tokens": int(r["prompt_tokens"]),
             "completion_tokens": int(r["completion_tokens"]),
@@ -3223,12 +3253,16 @@ class Cloud:
     def admin_turns(
         self, account_id: str | None = None, since: int = 0, limit: int = 100, before: int = 0, before_id: str = "", conversation: str = ""
     ) -> list[dict]:
-        return [self._turn_view(r) for r in self.db.turns(account_id, since, limit, before, before_id, conversation[:80])]
+        return [
+            self._turn_view(r)
+            for r in self.db.turns(account_id, since, limit, before, before_id, conversation[:80], contributed_only=True)
+        ]
 
     def admin_turn(self, turn_id: str) -> dict | None:
-        """One call of the record in full, with the account's hint, for the console."""
+        """One call of the record in full, with the account's hint, for the console.
+        Strictly hidden when the owning account has Help improve nanoMuse turned off."""
         r = self.db.turn(turn_id)
-        if r is None:
+        if r is None or not self.db.account_contributes(str(r["account_id"])):
             return None
         d = self._turn_view(r)
         hints, _ = self._labels([d["account_id"]], decrypt=False)
@@ -3236,7 +3270,8 @@ class Cloud:
         return d
 
     def admin_turn_group_one(self, turn_key: str) -> dict | None:
-        """One Turn (question) laid out in full by its ``turn_key`` — on-demand expansion."""
+        """One Turn (question) laid out in full by its ``turn_key`` — on-demand expansion.
+        Strictly hidden when the owning account has Help improve nanoMuse turned off."""
         key = (turn_key or "").strip()[:96]
         if not key:
             return None
@@ -3249,11 +3284,13 @@ class Cloud:
             tk = str(one["turn_key"] or "")
             raw = self.db.turns_of([tk]) if tk else [one]
             key = tk or str(one["id"])
+        aid = str(raw[0]["account_id"])
+        if not self.db.account_contributes(aid):
+            return None
         rows = [self._turn_view(r) for r in raw]
         first = rows[0]
         last = rows[-1]
         laid = turnview.lay_out(rows)
-        aid = str(first["account_id"])
         hints, _ = self._labels([aid], decrypt=False)
         return {
             "key": key,
@@ -3282,7 +3319,9 @@ class Cloud:
         }
 
     def admin_conversations(self, account_id: str, since: int = 0, limit: int = 50) -> list[dict]:
-        """Conversations for an account grouped from materialized ``turn_summaries``."""
+        """Conversations for an opted-in account grouped from materialized ``turn_summaries``."""
+        if not self.db.account_contributes(account_id):
+            return []
         rows = self.db.conversations_for_account(account_id, since=since, limit=limit)
         return [
             {
@@ -3356,6 +3395,7 @@ class Cloud:
                 script=script[:8],
                 model=model[:120],
                 q=q[:120],
+                contributed_only=True,
             )
             if sum_rows or q or multi or partial or before or resolved_ids is not None:
                 hints, _ = self._labels([str(r["account_id"]) for r in sum_rows], decrypt=False)
@@ -3405,6 +3445,7 @@ class Cloud:
                     account_id=exact_account,
                     account_ids=resolved_ids,
                     conversation=conversation[:80],
+                    contributed_only=True,
                 )
                 return {"turns": out, "pending": 0, "total": total, "mode": "summary"}
 
@@ -3424,6 +3465,7 @@ class Cloud:
             hands=hands,
             script=script[:8],
             model=model[:120],
+            contributed_only=True,
         )
         keys = [str(g["turn_key"]) for g in groups]
         calls: dict[str, list[dict]] = {k: [] for k in keys}
@@ -3464,7 +3506,7 @@ class Cloud:
                     **laid,
                 }
             )
-        figures = self.db.turn_figures(since, exact_account)
+        figures = self.db.turn_figures(since, exact_account, contributed_only=True)
         return {"turns": out, "pending": figures["pending"], "total": figures["turns"]}
 
     def admin_record(self, days: int = 30) -> dict:
@@ -3540,12 +3582,11 @@ class Cloud:
         return result
 
     def export_turns(self, since: int = 0, account_id: str | None = None):
-        """The record as JSON lines, the operator reading it whole (account ids included:
-        this is the account's data, not the training set — that export is export_samples).
+        """The opted-in record as JSON lines (strictly restricted to accounts with contribute=1).
         The files are fetched by hash from GET /v1/admin/blobs/{sha256}."""
         before, before_id = 0, ""
         while True:
-            rows = self.db.turns(account_id, since, 500, before, before_id)
+            rows = self.db.turns(account_id, since, 500, before, before_id, contributed_only=True)
             if not rows:
                 return
             for r in rows:
@@ -3700,6 +3741,51 @@ class Cloud:
             "recent": recent,
         }
 
+    def sample_count_for(self, account_id: str | None = None, *, contributed_only: bool = False) -> int:
+        """Count of contributed turns — uses ``sample_stats`` when WRITE_LEGACY_SAMPLES=0
+        so stopping legacy uncompressed `samples` dual-writes keeps all counts accurate."""
+        if not self.s.write_legacy_samples and self.s.record_turns:
+            return self.db.sample_stats_count_for(account_id, contributed_only=contributed_only)
+        return self.db.sample_count(account_id, contributed_only=contributed_only)
+
+    def _sample_view_from_turn(self, r: sqlite3.Row) -> dict:
+        """Synthesize the legacy stripped-sample dict on demand from a compressed ``turns`` row."""
+        req = self._unpack_turn_request(r)
+        resp = unpack(r["response"])
+        raw_msgs = req.get("messages") if isinstance(req, dict) and isinstance(req.get("messages"), list) else []
+        msg_obj = resp.get("message") if isinstance(resp, dict) and isinstance(resp.get("message"), dict) else {}
+        resp_text = provenance.text_of(msg_obj.get("content"))
+        fitted, cut = _fit_messages(_training_view(raw_msgs), self.SAMPLE_MAX_CHARS)
+        messages, load_cut = _load_messages(fitted)
+        meta = _load_meta(r["meta"])
+        meta.pop("media", None)
+        meta.setdefault("source", str(r["source"] or "cloud"))
+        meta.setdefault("turn_id", str(r["id"]))
+        if r["conversation"]:
+            meta.setdefault("conversation", str(r["conversation"]))
+        if r["run"]:
+            meta.setdefault("run", str(r["run"]))
+        if r["script"]:
+            meta.setdefault("script", str(r["script"]))
+        if isinstance(msg_obj.get("tool_calls"), list) and msg_obj["tool_calls"]:
+            calls = _training_view([msg_obj])
+            if calls and isinstance(calls[0], dict) and calls[0].get("tool_calls"):
+                meta["tool_calls"] = calls[0]["tool_calls"]
+        if cut or load_cut or len(resp_text) > self.SAMPLE_MAX_CHARS:
+            meta["truncated"] = True
+        return {
+            "id": str(r["id"]),
+            "account_id": str(r["account_id"]),
+            "ts": int(r["ts"]),
+            "model": str(r["model"]),
+            "request": messages,
+            "response": resp_text[: self.SAMPLE_MAX_CHARS],
+            "prompt_tokens": int(r["prompt_tokens"] or 0),
+            "completion_tokens": int(r["completion_tokens"] or 0),
+            "meta": meta,
+            "platform": str(r["platform"] or "") or platform_from(meta),
+        }
+
     def keep_sample(
         self,
         caller: Caller,
@@ -3712,10 +3798,9 @@ class Cloud:
         message: dict | None = None,
     ) -> None:
         """Called after a chat turn for an account with the switch on; anything else is a
-        no-op. Only the training view of the turn is written (_training_view). ``message``
-        is the assistant's whole message when the caller has it: its tool calls are kept in
-        the meta (0.31), since ``response`` is the text alone and a turn that only called
-        a tool would otherwise read as an empty reply."""
+        no-op. Always writes the lightweight ``sample_stats`` row for quality analytics;
+        when ``WRITE_LEGACY_SAMPLES=0`` and ``RECORD_TURNS=1``, skips dual-writing the large
+        uncompressed copy into ``samples`` because ``turns`` already holds the lossless record."""
         if not caller.contribute:
             return
         request, cut = _fit_messages(_training_view(messages), self.SAMPLE_MAX_CHARS)
@@ -3728,7 +3813,10 @@ class Cloud:
             meta["truncated"] = True
         meta_json = json.dumps(meta, ensure_ascii=False)
         response = response[: self.SAMPLE_MAX_CHARS]
-        sid = self.db.add_sample(caller.account_id, model, request, response, prompt_tokens, completion_tokens, meta_json)
+        if self.s.write_legacy_samples or not self.s.record_turns:
+            sid = self.db.add_sample(caller.account_id, model, request, response, prompt_tokens, completion_tokens, meta_json)
+        else:
+            sid = str(meta.get("turn_id") or "") or secrets.token_hex(16)
         # 0.28: the turn's shape beside it (analytics.py), so the quality page never reads the turn
         try:
             self.db.add_sample_stats(
@@ -3740,8 +3828,13 @@ class Cloud:
     def admin_samples(
         self, account_id: str | None = None, since: int = 0, limit: int = 100, before: int = 0, before_id: str = ""
     ) -> list[dict]:
+        if not self.s.write_legacy_samples and self.s.record_turns:
+            rows = self.db.turns(
+                account_id, since, limit, before, before_id, contributed_only=True, status="ok"
+            )
+            return [self._sample_view_from_turn(r) for r in rows]
         out = []
-        for r in self.db.samples(account_id, since, limit, before, before_id):
+        for r in self.db.samples(account_id, since, limit, before, before_id, contributed_only=True):
             d = dict(r)
             d["request"], cut = _load_messages(d["request"])
             d["meta"] = _load_meta(d["meta"])
@@ -3752,13 +3845,40 @@ class Cloud:
         return out
 
     def export_samples(self, since: int = 0, account_id: str | None = None):
-        """Every contributed conversation as JSON lines, without the account id: the
-        training set is about what was said, not who said it. With ``account_id``, one
-        account's turns only (the operator reading one person's data in full)."""
+        """Every contributed conversation as JSON lines, without the account id: restricted to
+        accounts currently opted in (contribute=1). Derives on demand from ``turns`` when
+        ``WRITE_LEGACY_SAMPLES=0``."""
         before, before_id = 0, ""
+        if not self.s.write_legacy_samples and self.s.record_turns:
+            while True:
+                rows = self.db.turns(
+                    account_id, since, 500, before, before_id, contributed_only=True, status="ok"
+                )
+                if not rows:
+                    return
+                for r in rows:
+                    s = self._sample_view_from_turn(r)
+                    meta = dict(s["meta"])
+                    meta.pop("ip", None)
+                    d = {
+                        "id": s["id"],
+                        "subject": self.subject_of(str(s["account_id"])),
+                        "ts": int(s["ts"]),
+                        "model": s["model"],
+                        "platform": s["platform"],
+                        "messages": s["request"],
+                        "response": s["response"],
+                        "prompt_tokens": int(s["prompt_tokens"]),
+                        "completion_tokens": int(s["completion_tokens"]),
+                        "meta": meta,
+                    }
+                    yield json.dumps(d, ensure_ascii=False) + "\n"
+                before, before_id = int(rows[-1]["ts"]), str(rows[-1]["id"])
+                if len(rows) < 500:
+                    return
         while True:
             # keyset paging on (ts, id): a page ending inside a busy second continues there
-            rows = self.db.samples(account_id, since, 1000, before, before_id)
+            rows = self.db.samples(account_id, since, 1000, before, before_id, contributed_only=True)
             if not rows:
                 return
             for r in rows:
@@ -4024,7 +4144,7 @@ class Cloud:
             "top_accounts": top,
             "events": events,
             # what the community chose to give: how many accounts contribute, how many turns so far
-            "contributions": {"accounts": self.db.contributors(), "samples": self.db.sample_count()},
+            "contributions": {"accounts": self.db.contributors(), "samples": self.sample_count_for()},
             "settings": self.admin_settings(),
         }
 
@@ -4180,7 +4300,7 @@ class Cloud:
         a["contribute"] = bool(a.get("contribute"))
         # turns kept while the switch was on stay until the person deletes them: count them
         # whether or not it is on now, so the operator sees what is there
-        a["samples"] = self.db.sample_count(account_id)
+        a["samples"] = self.sample_count_for(account_id)
         a["last_seen_at"] = int(a["last_seen_at"]) if a.get("last_seen_at") else None
         a["last_platform"] = platform_of(a.get("last_ua") or "")
         a["last_version"] = client_version(a.get("last_ua") or "")

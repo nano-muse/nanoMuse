@@ -12,7 +12,7 @@ ADMIN = {"X-Admin-Token": "admin", "X-Admin-Actor": "ops"}
 
 
 async def test_live_clickthrough_and_turn_summaries_flow():
-    app, client, sender, up, cloud, settings = make(record_turns=True)
+    app, client, sender, up, cloud, settings = make(record_turns=True, improve_default=True)
     user = await sign_up(client, sender, "live-tester@example.com", "pixel")
     headers = {
         **auth(user["api_key"]),

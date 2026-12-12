@@ -652,6 +652,11 @@ def menu_warnings(models: tuple[ModelSpec, ...]) -> list[str]:
 @dataclass(frozen=True)
 class Settings:
     database: str = field(default_factory=lambda: _env("CLOUD_DB", "./data/cloud.db"))
+    # Optional separate SQLite file for heavy record/log tables (turns, turn_summaries,
+    # msg_chunks, samples, sample_stats, calls, client_events, own_figures, blobs,
+    # blob_refs) attached as schema `rec`. Keeps the main `core.db` tiny (< 2 GB) for
+    # continuous Litestream replication while leaving all history intact.
+    records_database: str = field(default_factory=lambda: _env("CLOUD_RECORDS_DB", _env("RECORDS_DATABASE", "")))
     # HMAC key for hashing phone numbers / e-mail addresses. Required outside
     # development: without it identifiers are hashed with a fixed string and
     # a leaked database would be trivially reversible for phone numbers.
@@ -687,6 +692,11 @@ class Settings:
     # files least recently used go first and their turns keep a reference to nothing.
     # BLOB_MAX_BYTES caps one file a client puts up (PUT /v1/blobs: a clip, a picture).
     record_turns: bool = field(default_factory=lambda: _env("RECORD_TURNS", "1") in ("1", "true", "yes"))
+    # Set WRITE_LEGACY_SAMPLES=0 to stop dual-writing uncompressed copies into `samples`
+    # when `record_turns=True` (turns + msg_chunks already hold the lossless compressed
+    # record; `sample_stats` continues to be written for quality analytics and `/v1/admin/samples*`
+    # derives the stripped training view on demand from `turns`).
+    write_legacy_samples: bool = field(default_factory=lambda: _env("WRITE_LEGACY_SAMPLES", "1") in ("1", "true", "yes"))
     record_keep_days: int = field(default_factory=lambda: _int("RECORD_KEEP_DAYS", 0))
     media_dir: str = field(default_factory=lambda: _env("MEDIA_DIR", ""))
     media_max_gb: float = field(default_factory=lambda: float(_env("MEDIA_MAX_GB", "50")))

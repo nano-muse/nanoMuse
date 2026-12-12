@@ -223,11 +223,12 @@ async def test_an_own_key_turn_joins_the_training_view_when_the_switch_is_on(tmp
             "usage": {"prompt_tokens": 12, "completion_tokens": 5},
         },
     }
-    # switch off: the record keeps the turn, the training view does not
+    # switch off: the record keeps the turn for the user's own devices, while admin endpoints hide it
     r = await client.post("/v1/turns", headers=headers, json=turn)
     assert r.status_code == 201, r.text
     assert (await client.get("/v1/admin/samples", headers=ADMIN)).json()["total"] == 0
-    kept = (await client.get("/v1/admin/turns", headers=ADMIN)).json()["turns"][0]
+    assert (await client.get("/v1/admin/turns", headers=ADMIN)).json()["total"] == 0
+    kept = (await client.get("/v1/turns", headers=headers)).json()["turns"][0]
     assert kept["source"] == "own" and kept["platform"] == "desktop" and kept["run"] == "goal" and kept["turn"] == 6 and kept["step"] == 1
     assert kept["script"] == "latin" and kept["meta"]["platform"] == "desktop"
     # the body's own fields do not land in the request the record keeps

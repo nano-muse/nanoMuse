@@ -1643,10 +1643,12 @@ def create_app(
         call.conversation = (request.headers.get("x-nanomuse-conversation") or "")[:80]
         call.turn_no = where["turn"]
         call.step = where["step"]
-        q_text = provenance.last_user_text(body.get("messages"))
-        if q_text:
-            call.question_preview = q_text[:600]
-            call.question_full = q_text[:4000]
+        call.contribute = bool(caller.contribute)
+        if caller.contribute:
+            q_text = provenance.last_user_text(body.get("messages"))
+            if q_text:
+                call.question_preview = q_text[:600]
+                call.question_full = q_text[:4000]
         # 0.28 `apps_only`: the allowance is for nanoMuse; a pool worker, an SDK or another
         # app on a nanoMuse key is told where to go instead. Members are on the operator's
         # own bill by choice and may call from whatever they like.
@@ -2870,7 +2872,7 @@ def create_app(
         return with_places(
             {
                 "samples": await asyncio.to_thread(reads.admin_samples, account_id or None, since, limit, before, before_id[:64]),
-                "total": await asyncio.to_thread(reads.db.sample_count, account_id or None),
+                "total": await asyncio.to_thread(reads.sample_count_for, account_id or None, contributed_only=True),
             }
         )
 
@@ -2878,12 +2880,12 @@ def create_app(
     async def admin_turns(
         account_id: str = "", limit: int = 50, since: int = 0, before: int = 0, before_id: str = "", conversation: str = ""
     ) -> dict:
-        """The record (0.29): whole turns, newest first, with the same paging as samples."""
+        """The record (0.29): whole turns from opted-in accounts (contribute=1), newest first."""
         reads = cloud.reads
         return with_places(
             {
                 "turns": await asyncio.to_thread(reads.admin_turns, account_id or None, since, limit, before, before_id[:96], conversation),
-                "total": await asyncio.to_thread(reads.db.turn_count, account_id or None),
+                "total": await asyncio.to_thread(reads.db.turn_count, account_id or None, contributed_only=True),
             }
         )
 
@@ -3242,9 +3244,22 @@ def create_app(
     @app.get("/v1/admin/live/call/{request_id}", dependencies=[Depends(admin_data_read)])
     async def admin_live_call(request_id: str) -> dict:
         """Inspect one live (in-flight) or recently finished request: shows the user's question
-        and streaming reply from memory immediately, plus the persisted Turn detail once stored."""
+        and streaming reply from memory immediately, plus the persisted Turn detail once stored.
+        Conversation text is strictly redacted if the account has Help improve nanoMuse off."""
         rid = request_id[:96]
         live = meter.call_detail(rid)
+        if live is not None:
+            aid = str(live.get("account_id") or "")
+            if not live.get("contribute") or (aid and not await asyncio.to_thread(cloud.reads.db.account_contributes, aid)):
+                live = {
+                    **live,
+                    "contribute": False,
+                    "question": "",
+                    "reply": "",
+                    "question_preview": "",
+                    "reply_preview": "",
+                    "content_hidden": True,
+                }
         turn_group = await asyncio.to_thread(cloud.reads.admin_turn_group_one, rid)
         if live is None and turn_group is None:
             raise CloudError(404, "not_found", "No such live call")

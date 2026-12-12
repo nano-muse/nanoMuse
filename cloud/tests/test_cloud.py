@@ -1961,11 +1961,12 @@ async def test_data_controls_keep_the_training_view_only_and_are_deletable(stack
     lines = [json.loads(ln) for ln in r.text.splitlines() if ln]
     assert len(lines) == 2 and all("account_id" not in ln for ln in lines)
     assert {ln["response"] for ln in lines} == {"hi", "你好，世界"}
-    # off again: nothing more is kept, but what was kept stays counted until the person deletes it
+    # off again: nothing more is kept; the person still sees their count to delete it,
+    # while admin endpoints immediately hide raw content for opted-out accounts
     r = await client.post("/v1/me/contribute", headers=headers, json={"on": False})
     assert r.json()["on"] is False and r.json()["samples"] == 2 and r.json()["bonus_granted"] is False
     r = await client.post("/v1/chat/completions", headers=headers, json={"model": "qwen3.8-27b", "messages": msgs})
-    assert (await client.get("/v1/admin/samples", headers=admin)).json()["total"] == 2
+    assert (await client.get("/v1/admin/samples", headers=admin)).json()["total"] == 0
     assert (await client.get("/v1/me", headers=headers)).json()["contribute"]["samples"] == 2
     # 0.29: the same tap deletes the record — every turn (the four made here, whatever the
     # switch said) and the one picture only this account referenced
@@ -2324,6 +2325,7 @@ async def test_samples_page_by_ts_and_id_so_a_busy_second_loses_nothing(stack):
     app, client, sender, up, cloud = stack
     data = await sign_up(client, sender)
     aid = data["account"]["id"]
+    cloud.db.set_contribute(aid, True)
     ids = [cloud.db.add_sample(aid, "m", '[{"role":"user","content":"hi"}]', str(i), 1, 1) for i in range(2300)]
     # all of them land within a second or two: the paging has to cope with a page ending mid-second,
     # and the order stays newest first by the order they happened, not by the random id

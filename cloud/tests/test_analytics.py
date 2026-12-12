@@ -216,7 +216,9 @@ def test_live_meter_phases_minutes_and_summary():
     _finish(meter, c)
     assert meter.running() == [] and meter.counts["ok"] == 1
     for i in range(6):
-        _finish(meter, meter.start("a", "qwen", "android", False), "upstream_timeout" if i == 0 else "ok", ttft_ms=100 * (i + 1))
+        call = meter.start("a", "qwen", "android", False)
+        call.contribute = i == 5
+        _finish(meter, call, "upstream_timeout" if i == 0 else "ok", ttft_ms=100 * (i + 1))
     assert len(meter.finished) == 5  # the ring keeps the newest
     assert meter.counts["ok"] == 6 and meter.counts["upstream_timeout"] == 1
     now = int(time.time())
@@ -227,7 +229,8 @@ def test_live_meter_phases_minutes_and_summary():
     assert s["requests"] == 5 and s["ok"] == 5 and s["errors"] == 0 and s["p50_ttft_ms"] > 0 and s["tokens_out"] == 250
     rec = meter.recent(2)
     assert rec[0]["ts"] >= rec[1]["ts"] and rec[0]["account_id"] == "a" and "question_preview" not in rec[0]
-    assert "question_preview" in meter.recent(1, include_content=True)[0]
+    rec_with_content = meter.recent(2, include_content=True)
+    assert "question_preview" in rec_with_content[0] and "question_preview" not in rec_with_content[1]
     # warmed rows count in the window like the ones seen live
     fresh = an.LiveMeter()
     assert fresh.warm(meter.finished) == 5 and fresh.summary(now - 600)["requests"] == 5 and fresh.counts["ok"] == 0
