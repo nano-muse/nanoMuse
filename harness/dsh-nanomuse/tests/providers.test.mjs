@@ -141,6 +141,18 @@ test('AI/ML API is offered for own-key chat without unverified media capabilitie
   }
 })
 
+test('Atlara is offered for own-key chat without unverified media capabilities', () => {
+  const provider = catalogue.find((p) => p.id === 'atlara')
+  assert.ok(provider)
+  assert.equal(baseUrlFor(provider, 'global'), 'https://api.atlara.ai/v1')
+  assert.equal(provider.defaults.chat, 'DeepSeek-V4.1-Flash')
+  assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
+  assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'atlara'))
+  for (const capability of ['vision', 'image', 'video']) {
+    assert.ok(!providersWith(catalogue, capability, 'global').some((p) => p.id === 'atlara'))
+  }
+})
+
 test('loadCatalogue reads the asset next to lib/ and gives an empty list for a missing file', async () => {
   assert.ok((await loadCatalogue()).length >= 15)
   assert.deepEqual(await loadCatalogue('/nonexistent/providers.json'), [])
