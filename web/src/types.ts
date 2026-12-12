@@ -1146,6 +1146,7 @@ export interface ConnectionsData {
       | "keenable"
       | "specstream"
       | "aimlapi"
+      | "webrouter"
       | "searxng";
     /** SearXNG instance */
     base_url: string;

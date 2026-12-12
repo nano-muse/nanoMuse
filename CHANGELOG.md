@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- **WebRouter can answer web searches, with no key.** Install `pip install 'nanomuse[webrouter]'`, then pick *WebRouter* under *Connections → Web search* or set `provider = "webrouter"` in `[connectors.search]`: each search tries six keyless services in order, the Sentinel lists all their hosts before it runs, and a note on the results names the one that answered. No key is read from the environment, and DuckDuckGo stays the default ([#1018](https://github.com/nano-muse/nanoMuse/issues/1018)).
+
 ### Web
 
 ### Desktop

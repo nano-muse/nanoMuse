@@ -509,6 +509,136 @@ def test_keenable_is_saved_and_others_kept(settings: Settings):
     assert settings.connectors.search.provider == "keenable"
 
 
+class FakeWebRouterResult:
+    def __init__(self, title: str, url: str, description: str = "", content: str = "") -> None:
+        self.title, self.url, self.description, self.content = title, url, description, content
+
+
+class FakeWebRouter:
+    """Stands in for ``web_router.AsyncWebRouter``: answers from a list, records each call."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.provider = "nimble"
+        self.results = [
+            FakeWebRouterResult(
+                "nanoMuse", "https://github.com/nano-muse/nanoMuse", "An agent.\nOn every device."
+            ),
+            FakeWebRouterResult("Docs", "https://nanomuse.cn/docs/", "", "d" * 600),
+            FakeWebRouterResult("Three", "https://example.com/three", "third"),
+        ]
+        self.error: Exception | None = None
+        self.closed = 0
+
+    async def search(self, query: str, **kwargs: Any) -> Any:
+        self.calls.append({"query": query, **kwargs})
+        if self.error is not None:
+            raise self.error
+        return type("Resp", (), {"provider": self.provider, "results": self.results})()
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+@pytest.fixture
+def webrouter(monkeypatch: pytest.MonkeyPatch) -> FakeWebRouter:
+    """WebRouter installed and answering from FakeWebRouter, no network."""
+    fake = FakeWebRouter()
+    monkeypatch.setattr(search_mod, "_webrouter", lambda: fake)
+    monkeypatch.setattr(search_mod, "_webrouter_installed", lambda: True)
+    return fake
+
+
+WEBROUTER_HOSTS = (
+    "sdk.nimbleway.com, api.tavily.com, api.you.com, mcp.exa.ai, search.parallel.ai, "
+    "api.keenable.ai"
+)
+
+
+async def test_webrouter_names_the_service_that_answered(webrouter: FakeWebRouter, ddg):
+    p = WebSearchProvider(SearchSettings(provider="webrouter"))
+    # keyless is a configured provider; the Sentinel sees every host the chain can reach
+    assert p.configured and p.host == WEBROUTER_HOSTS
+    assert p.describe() == "WebRouter (no key: 6 keyless services, one after another)"
+    results, note = await p.search("nanomuse agent", 2, "cn-zh")
+    assert note == "WebRouter: answered by Nimble (sdk.nimbleway.com)" and ddg == []
+    # the snippet becomes one line of at most 400 characters; the count caps the list
+    assert [(r.title, r.url, r.snippet) for r in results] == [
+        ("nanoMuse", "https://github.com/nano-muse/nanoMuse", "An agent. On every device."),
+        ("Docs", "https://nanomuse.cn/docs/", "d" * 400),
+    ]
+    # no region: a service that does not take one would be passed over
+    assert webrouter.calls == [{"query": "nanomuse agent", "max_results": 2, "timeout": 20.0}]
+    assert webrouter.closed == 1
+    # a later service answers: the note names that one
+    webrouter.provider = "keenable"
+    _, note = await p.search("nanomuse", 2, "")
+    assert note == "WebRouter: answered by Keenable (api.keenable.ai)"
+
+
+async def test_webrouter_falls_back_to_duckduckgo_or_fails(webrouter: FakeWebRouter, ddg):
+    webrouter.error = RuntimeError("every service failed")
+    p = WebSearchProvider(SearchSettings(provider="webrouter"))
+    results, note = await p.search("nanomuse", 2, "")
+    assert note == (
+        "WebRouter failed (RuntimeError: every service failed); results from DuckDuckGo"
+    )
+    assert [r.title for r in results] == ["nanoMuse", "Muse"] and len(ddg) == 1
+    assert webrouter.closed == 1
+    strict = WebSearchProvider(SearchSettings(provider="webrouter", fallback=False))
+    with pytest.raises(RuntimeError, match="WebRouter failed"):
+        await strict.search("nanomuse", 2, "")
+    assert len(ddg) == 1
+
+
+async def test_webrouter_without_its_extra(monkeypatch: pytest.MonkeyPatch, ddg):
+    monkeypatch.setattr(search_mod, "_webrouter_installed", lambda: False)
+    p = WebSearchProvider(SearchSettings(provider="webrouter"))
+    assert not p.configured
+    assert p.describe() == "WebRouter (not installed: pip install 'nanomuse[webrouter]')"
+    results, note = await p.search("nanomuse", 2, "")
+    assert note == (
+        "WebRouter: the webrouter extra is not installed (pip install 'nanomuse[webrouter]'); "
+        "results from DuckDuckGo"
+    )
+    assert len(results) == 2 and len(ddg) == 1
+    strict = WebSearchProvider(SearchSettings(provider="webrouter", fallback=False))
+    with pytest.raises(RuntimeError, match="webrouter extra is not installed"):
+        await strict.search("nanomuse", 2, "")
+
+
+async def test_webrouter_goes_through_the_sentinel_as_every_host(webrouter: FakeWebRouter):
+    tool = WebSearch(provider=WebSearchProvider(SearchSettings(provider="webrouter")))
+    assessment = tool.assess({"query": "q"})
+    assert assessment.egress and assessment.egress_target == WEBROUTER_HOSTS
+    assert assessment.egress_configured
+    out = await tool.execute(query="nanomuse")
+    assert out.output.startswith("(WebRouter: answered by Nimble (sdk.nimbleway.com))\n1. nanoMuse")
+
+
+def test_webrouter_ignores_keys_in_the_environment(monkeypatch: pytest.MonkeyPatch):
+    """The real client, when the extra is installed: built on the pinned chain, every service
+    keyless, a key exported for something else not read."""
+    pytest.importorskip("web_router")
+    for name in ("NIMBLE_API_KEY", "TAVILY_API_KEY", "YDC_API_KEY", "EXA_API_KEY"):
+        monkeypatch.setenv(name, "env-only-key")
+    monkeypatch.setenv("PARALLEL_API_KEY", "env-only-key")
+    monkeypatch.setenv("KEENABLE_API_KEY", "env-only-key")
+    router = search_mod._webrouter()
+    assert router.use_environment is False
+    chain = router.get_provider()
+    assert chain.members == tuple(name for name, *_ in search_mod.WEBROUTER_CHAIN)
+    for position in range(len(chain.members)):
+        assert not chain._member(position).api_key
+
+
+def test_webrouter_is_saved_and_others_kept(settings: Settings):
+    apply_app_settings(settings, {"search": {"provider": "webrouter"}})
+    assert settings.connectors.search.provider == "webrouter"
+    apply_app_settings(settings, {"search": {"provider": "bing"}})
+    assert settings.connectors.search.provider == "webrouter"
+
+
 SPECSTREAM_SOURCES = [
     {
         "title": "nanoMuse",
@@ -926,7 +1056,9 @@ def test_settings_layering(settings: Settings, monkeypatch: pytest.MonkeyPatch):
     assert not loaded.connectors.search.api_key
 
 
-def test_connections_search(settings: Settings, wire: Wire, ddg):
+def test_connections_search(
+    settings: Settings, wire: Wire, ddg, webrouter: FakeWebRouter, monkeypatch: pytest.MonkeyPatch
+):
     settings.server.token = "secret-token"
     service = MuseService(settings, llm=MockLLM([]))
     app = create_app(settings, service)
@@ -945,6 +1077,7 @@ def test_connections_search(settings: Settings, wire: Wire, ddg):
             "keenable",
             "specstream",
             "aimlapi",
+            "webrouter",
             "searxng",
         ]
         assert view["providers"][1]["needs_key"] and view["providers"][1]["keys_url"]
@@ -966,6 +1099,9 @@ def test_connections_search(settings: Settings, wire: Wire, ddg):
         assert aimlapi["id"] == "aimlapi" and aimlapi["label"] == "AI/ML API"
         assert aimlapi["needs_key"] and not aimlapi["optional_key"]
         assert aimlapi["keys_url"] == "https://aimlapi.com/app/keys"
+        router = view["providers"][9]
+        assert router["id"] == "webrouter" and router["label"] == "WebRouter"
+        assert not router["needs_key"] and not router["optional_key"]
 
         # You.com without a key is configured: the picker needs nothing more
         r = client.put("/api/connections/search", json={"provider": "you"}).json()
@@ -983,6 +1119,17 @@ def test_connections_search(settings: Settings, wire: Wire, ddg):
         r = client.post("/api/connections/search/test").json()
         assert r["ok"] and r["provider"] == "Keenable" and r["results"] == 1
         assert wire.requests[-1].url.host == "api.keenable.ai"
+
+        # WebRouter needs no key, only its extra; *Test* runs one search through it
+        r = client.put("/api/connections/search", json={"provider": "webrouter"}).json()
+        assert r["provider"] == "webrouter" and r["configured"] is True
+        assert r["key_source"] == "none"
+        r = client.post("/api/connections/search/test").json()
+        assert r["ok"] and r["provider"] == "WebRouter" and r["results"] == 3
+        assert webrouter.calls[-1]["max_results"] == 3
+        monkeypatch.setattr(search_mod, "_webrouter_installed", lambda: False)
+        r = client.post("/api/connections/search/test").json()
+        assert r["ok"] is False and "pip install 'nanomuse[webrouter]'" in r["error"]
 
         # Brave without a key: allowed, but not configured — searches fall back
         r = client.put("/api/connections/search", json={"provider": "brave"})
