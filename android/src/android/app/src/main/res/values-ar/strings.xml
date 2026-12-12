@@ -230,7 +230,7 @@
     <string name="bg_overlay_nudge_channel_name">إذن العرض فوق التطبيقات</string>
     <string name="bg_overlay_nudge_channel_description">يذكّرك بمنح إذن العرض فوق التطبيقات حتى تظهر نافذة المهمة في الخلفية.</string>
     <string name="bg_overlay_nudge_title">تفعيل نافذة الخلفية</string>
-    <string name="bg_overlay_nudge_body">امنح إذن «العرض فوق التطبيقات الأخرى» ليعرض nanoMuse الأداة الحالية أثناء التنقل بين التطبيقات. اضغط لفتح صفحة الإذن.</string>
+    <string name="bg_overlay_nudge_body">امنح إذن «العرض فوق التطبيقات الأخرى» ليعرض Solina Agent الأداة الحالية أثناء التنقل بين التطبيقات. اضغط لفتح صفحة الإذن.</string>
     <string name="overlay_dismiss">إغلاق</string>
     <string name="overlay_completion_completed">اكتمل</string>
     <string name="overlay_completion_failed">فشل</string>
@@ -245,26 +245,26 @@
     <string name="a11y_repair_row_sub">تم إلغاء الإذن، على الأرجح بسبب الإيقاف الإجباري</string>
     <string name="a11y_repair_in_progress">جارٍ الإصلاح…</string>
     <string name="a11y_repair_failed">فشل الإصلاح. حاول تفعيله من الإعدادات</string>
-    <string name="bg_service_notification_title">nanoMuse قيد التشغيل</string>
+    <string name="bg_service_notification_title">Solina Agent قيد التشغيل</string>
     <string name="bg_service_notification_text">%1$s | %2$s | %3$s</string>
     <string name="bg_service_notification_title_completed">اكتملت المهمة</string>
     <string name="bg_service_notification_text_completed">%1$s | اكتملت خلال %2$s</string>
     <string name="battery_opt_section_title">تحسين البطارية</string>
     <string name="battery_opt_row_title">السماح بالعمل في الخلفية</string>
     <string name="battery_opt_already_exempt">مسموح بالفعل</string>
-    <string name="battery_opt_request_subtitle">اضغط للسماح لـ nanoMuse بالعمل دون انقطاع</string>
+    <string name="battery_opt_request_subtitle">اضغط للسماح لـ Solina Agent بالعمل دون انقطاع</string>
     <string name="rom_autostart_section_title">إذن التشغيل التلقائي</string>
     <string name="rom_autostart_row_title">فتح إعدادات التشغيل التلقائي</string>
-    <string name="rom_autostart_row_subtitle">تفعيل nanoMuse على %1$s</string>
+    <string name="rom_autostart_row_subtitle">تفعيل Solina Agent على %1$s</string>
     <string name="browser_settings_ua_not_set">غير مضبوط</string>
     <string name="check_update_install_launch_failed">تعذر تشغيل أداة التثبيت. تحقق من إذن «تثبيت التطبيقات غير المعروفة» أو افتح ملف APK الذي تم تنزيله يدويًا.</string>
     <string name="check_update_install_hint">تلميح: إذا لم تظهر أي رسالة أثناء التثبيت، فقد لا يتطابق التوقيع. أزل الإصدار السابق أولًا ثم نزّل الملف مجددًا.</string>
-    <string name="a11y_repair_dialog_message_shizuku">فقد nanoMuse إذن إمكانية الوصول، ويحدث ذلك بعد فرض إيقاف التطبيق. يتوفر Shizuku ويمكنه استعادة الإذن الآن دون فتح الإعدادات.</string>
-    <string name="a11y_repair_dialog_message_manual">فقد nanoMuse إذن إمكانية الوصول، ويحدث ذلك بعد فرض إيقاف التطبيق. أعد تفعيل nanoMuse من الإعدادات ← إمكانية الوصول للمتابعة.</string>
+    <string name="a11y_repair_dialog_message_shizuku">فقد Solina Agent إذن إمكانية الوصول، ويحدث ذلك بعد فرض إيقاف التطبيق. يتوفر Shizuku ويمكنه استعادة الإذن الآن دون فتح الإعدادات.</string>
+    <string name="a11y_repair_dialog_message_manual">فقد Solina Agent إذن إمكانية الوصول، ويحدث ذلك بعد فرض إيقاف التطبيق. أعد تفعيل Solina Agent من الإعدادات ← إمكانية الوصول للمتابعة.</string>
     <string name="a11y_repair_footer_shizuku">يزيل Android إذن إمكانية الوصول كلما تم فرض إيقاف التطبيق ولا يستعيده تلقائيًا. يمكن لـ Shizuku إعادة منحه مباشرة.</string>
     <string name="a11y_repair_footer_manual">يزيل Android إذن إمكانية الوصول كلما تم فرض إيقاف التطبيق ولا يستعيده تلقائيًا. ثبّت Shizuku وامنحه الإذن لإصلاح المشكلة بلمسة واحدة مستقبلًا.</string>
     <string name="battery_opt_section_footer">عند استثناء التطبيق من التحسين، لن يضعه Android في وضع السكون أثناء المهمة. تتم إعادة التحقق في كل مرة تعود فيها إلى هذه الشاشة.</string>
-    <string name="rom_autostart_section_footer">تتطلب بعض واجهات Android (%1$s) إذن تشغيل تلقائي إضافيًا إلى جانب إعدادات النظام القياسية. بدونه قد يتوقف nanoMuse خلال دقائق من انتقاله إلى الخلفية.</string>
+    <string name="rom_autostart_section_footer">تتطلب بعض واجهات Android (%1$s) إذن تشغيل تلقائي إضافيًا إلى جانب إعدادات النظام القياسية. بدونه قد يتوقف Solina Agent خلال دقائق من انتقاله إلى الخلفية.</string>
     <string name="settings_section_llm_providers">مزودو نماذج اللغة</string>
     <string name="settings_section_llm_providers_footer">اضبط النماذج التي يستخدمها الوكيل، وأدر مفاتيح API وتسجيل OAuth لكل مزود، وأنشئ مجموعات نماذج للاستبدال أو موازنة الحمل.</string>
     <string name="settings_manage_providers">إدارة المزودين</string>
@@ -274,7 +274,7 @@
     <string name="settings_token_usage">استهلاك الرموز</string>
     <string name="settings_token_usage_subtitle">تتبع استخدام API عبر المزودين</string>
     <string name="settings_appearance_subtitle">السمة وحجم الخط والعرض</string>
-    <string name="settings_skills_subtitle">إدارة مهارات nanoMuse Agent وتعليماته</string>
+    <string name="settings_skills_subtitle">إدارة مهارات Solina Agent Agent وتعليماته</string>
     <string name="settings_memory_subtitle">معرفة دائمة بين الجلسات</string>
     <string name="settings_mcp">تكاملات MCP</string>
     <string name="settings_mcp_subtitle">الاتصال بخوادم Model Context Protocol</string>
@@ -503,7 +503,7 @@
     <string name="settings_permissions_subtitle">التحكم في وصول الوكيل إلى الميزات الحساسة للخصوصية</string>
     <string name="settings_section_logs">السجلات</string>
     <string name="settings_logs_subtitle">عرض سجلات التطبيق وتصديرها</string>
-    <string name="settings_about_minis">حول nanoMuse</string>
+    <string name="settings_about_minis">حول Solina Agent</string>
     <string name="settings_about_subtitle">الإصدار ومعلومات المشروع</string>
     <string name="settings_privacy_policy">سياسة الخصوصية</string>
     <string name="settings_feedback">ملاحظات</string>
@@ -522,7 +522,7 @@
     <string name="time_hours_ago">قبل %1$d ساعة</string>
     <string name="soul_lang_zh">الصينية</string>
     <string name="offload_perm_dialog_title">طلب إذن</string>
-    <string name="offload_perm_dialog_intro">يريد وكيل nanoMuse استخدام:</string>
+    <string name="offload_perm_dialog_intro">يريد وكيل Solina Agent استخدام:</string>
     <string name="offload_perm_dialog_tool_label">الأداة: %1$s</string>
     <string name="offload_perm_allow_session">السماح في هذه الجلسة</string>
     <string name="offload_perm_deny_session">الرفض في هذه الجلسة</string>
@@ -560,7 +560,7 @@
     <string name="token_usage_total_loops">إجمالي الدورات</string>
     <string name="memory_file_empty">فارغ</string>
     <string name="common_next">التالي</string>
-    <string name="onboarding_welcome_title">مرحبًا بك في nanoMuse</string>
+    <string name="onboarding_welcome_title">مرحبًا بك في Solina Agent</string>
     <string name="onboarding_welcome_subtitle">مساعد ذكاء اصطناعي مزوّد بطرفية ومتصفح خاصين، ويعمل على هذا الهاتف.</string>
     <string name="onboarding_get_started">ابدأ</string>
     <string name="onboarding_provider_title">إضافة مزوّد</string>
@@ -727,12 +727,12 @@
     <string name="browser_history_results">النتائج</string>
     <string name="browser_history_clear_dialog_title">هل تريد مسح سجل التصفح؟</string>
     <string name="browser_history_clear_dialog_message">سيؤدي ذلك إلى إزالة سجل التصفح بالكامل. لا يمكن التراجع عن ذلك.</string>
-    <string name="terminal_title">طرفية nanoMuse</string>
+    <string name="terminal_title">طرفية Solina Agent</string>
     <string name="terminal_hide_keyboard">إخفاء لوحة المفاتيح</string>
     <string name="action_print">طباعة</string>
     <string name="thinking_rules_section">قواعد التفكير</string>
     <string name="thinking_rules_footer">تُقيّم القواعد من الأعلى إلى الأسفل. تحدد أول قاعدة تطابق النموذج معاملات التفكير المُرسلة. القواعد الافتراضية مدمجة ولا يمكن حذفها، أضف قاعدة فوقها لتجاوزها.</string>
-    <string name="thinking_rules_official_protocol_notice">يستخدم هذا المزوّد بروتوكولًا رسميًا، لذلك يدير nanoMuse معاملات التفكير الخاصة به. تنطبق القواعد المخصصة على المزوّدين المتوافقين مع OpenAI الذين يستخدمون واجهة Chat Completions.</string>
+    <string name="thinking_rules_official_protocol_notice">يستخدم هذا المزوّد بروتوكولًا رسميًا، لذلك يدير Solina Agent معاملات التفكير الخاصة به. تنطبق القواعد المخصصة على المزوّدين المتوافقين مع OpenAI الذين يستخدمون واجهة Chat Completions.</string>
     <string name="thinking_rules_default_rules_count">القواعد الافتراضية (%1$d)</string>
     <string name="thinking_rules_add_rule">إضافة قاعدة</string>
     <string name="thinking_rules_move_up">نقل للأعلى</string>
@@ -867,7 +867,7 @@
     <string name="perm_tool_photos">الصور</string>
     <string name="shizuku_title">Shizuku</string>
     <string name="shizuku_settings_subtitle">تحكم متقدم في Android عبر Shizuku أو AXManager</string>
-    <string name="shizuku_status_footer">يوفر Shizuku واجهات النظام المتقدمة لتطبيقات المستخدم دون صلاحيات الجذر، عبر تشغيل خدمة صغيرة تبدأ باستخدام ADB لاسلكي أو صلاحيات الجذر. تُدعم ثلاثة مزوّدات متوافقة: Shizuku (RikkaApps) وAXManager (Axeron) وSui (وحدة Magisk/KernelSU للأجهزة المروّتة). ثبّت واحدًا منها. بعد التفويض، يمكن لـ nanoMuse استخدام android-shizuku-cli لإدارة الحزم والأذونات والإعدادات والإدخال والأنشطة.</string>
+    <string name="shizuku_status_footer">يوفر Shizuku واجهات النظام المتقدمة لتطبيقات المستخدم دون صلاحيات الجذر، عبر تشغيل خدمة صغيرة تبدأ باستخدام ADB لاسلكي أو صلاحيات الجذر. تُدعم ثلاثة مزوّدات متوافقة: Shizuku (RikkaApps) وAXManager (Axeron) وSui (وحدة Magisk/KernelSU للأجهزة المروّتة). ثبّت واحدًا منها. بعد التفويض، يمكن لـ Solina Agent استخدام android-shizuku-cli لإدارة الحزم والأذونات والإعدادات والإدخال والأنشطة.</string>
     <string name="shizuku_actions_header">الخطوة التالية</string>
     <string name="shizuku_capabilities_header">الإمكانات</string>
     <string name="shizuku_capabilities_footer">نفّذ `android-shizuku-cli --help` في الصدفة لعرض الاستخدام الكامل. يعمل الأمر بالطريقة نفسها سواء جاء الربط من Shizuku أو AXManager أو Sui؛ واجهة الأوامر متطابقة.</string>
@@ -898,15 +898,15 @@
     <string name="shizuku_install_footer">ثبّت واحدًا من Shizuku (RikkaApps) أو AXManager (Axeron) أو Sui (RikkaApps)؛ تنفذ الثلاثة البروتوكول نفسه ويمكن استبدال أحدها بالآخر. Shizuku وAXManager تطبيقان عاديان يُفعّلان عبر ADB لاسلكي. أما Sui فللأجهزة المروّتة: يُثبّت كوحدة Magisk/KernelSU ولا يحتاج إلى تطبيق ويبقى نشطًا بعد إعادة التشغيل. في KernelSU أو APatch يحتاج Sui أيضًا إلى تنفيذ Zygisk مثل Zygisk Next أو ReZygisk أو NeoZygisk؛ من دونه لن يعمل. ثبّت واحدًا ثم عُد إلى هنا.</string>
     <string name="shizuku_start_footer">افتح تطبيق الإدارة وابدأ الخدمة عبر ADB لاسلكي (دون كمبيوتر) أو صلاحيات الجذر. بعد ظهور حالة التشغيل، عُد إلى هنا.
 
-إذا كنت تستخدم AXManager، فعّل أيضًا Settings ← «AX-Permission Intercept» داخل AXManager؛ فهذا المفتاح وحده يجعل AXManager يمرر ربط Shizuku المتوافق إلى nanoMuse.</string>
-    <string name="shizuku_grant_footer">الخدمة قيد التشغيل. انقر على «تفويض nanoMuse» لمنح الوصول. سيعرض تطبيق الإدارة نافذة نظام تطلب تأكيدك.</string>
-    <string name="shizuku_grant_footer_sui">Sui قيد التشغيل. انقر على «تفويض nanoMuse» لمنح الوصول؛ سيعرض Sui نافذة التأكيد بنفسه، ولا يوجد تطبيق إدارة منفصل لفتحه.</string>
+إذا كنت تستخدم AXManager، فعّل أيضًا Settings ← «AX-Permission Intercept» داخل AXManager؛ فهذا المفتاح وحده يجعل AXManager يمرر ربط Shizuku المتوافق إلى Solina Agent.</string>
+    <string name="shizuku_grant_footer">الخدمة قيد التشغيل. انقر على «تفويض Solina Agent» لمنح الوصول. سيعرض تطبيق الإدارة نافذة نظام تطلب تأكيدك.</string>
+    <string name="shizuku_grant_footer_sui">Sui قيد التشغيل. انقر على «تفويض Solina Agent» لمنح الوصول؛ سيعرض Sui نافذة التأكيد بنفسه، ولا يوجد تطبيق إدارة منفصل لفتحه.</string>
     <string name="shizuku_state_not_installed">تطبيق الإدارة غير مثبت</string>
     <string name="shizuku_state_not_installed_subtitle">ثبّت Shizuku أو AXManager أو Sui؛ أي واحد منها يكفي.</string>
     <string name="shizuku_state_not_running">الخدمة لا تعمل</string>
     <string name="shizuku_state_not_running_subtitle">افتح تطبيق الإدارة واضغط على بدء.</string>
     <string name="shizuku_state_need_permission">يلزم التفويض</string>
-    <string name="shizuku_state_need_permission_subtitle">الخدمة تعمل، لكن nanoMuse غير مفوّض بعد.</string>
+    <string name="shizuku_state_need_permission_subtitle">الخدمة تعمل، لكن Solina Agent غير مفوّض بعد.</string>
     <string name="shizuku_state_ready">جاهز</string>
     <string name="shizuku_ready_subtitle">الإصدار=%1$d، معرّف المستخدم=%2$d</string>
     <string name="shizuku_ready_subtitle_sui">Sui (جذر) · الإصدار=%1$d، معرّف المستخدم=%2$d</string>
@@ -924,17 +924,17 @@
     <string name="shizuku_open_btn_subtitle">تشغيل تطبيق الإدارة المثبّت لبدء الخدمة أو إدارتها</string>
     <string name="shizuku_recheck_btn">إعادة الفحص</string>
     <string name="shizuku_recheck_subtitle">إعادة فحص الحالة بعد بدء الخدمة</string>
-    <string name="shizuku_grant_btn">تفويض nanoMuse</string>
+    <string name="shizuku_grant_btn">تفويض Solina Agent</string>
     <string name="shizuku_grant_subtitle">إظهار مربع حوار الأذونات</string>
     <string name="perm_section_privileged_backend">الواجهة الخلفية ذات الصلاحيات المتقدمة</string>
     <string name="perm_privileged_cli_description">السماح للوكيل بتنفيذ أوامر النظام بمستوى ADB عبر واجهة ذات صلاحيات متقدمة مثل Shizuku أو AXManager</string>
     <string name="skill_add">إضافة مهارة</string>
     <string name="skill_section_installed">المثبتة</string>
-    <string name="skill_section_footer">تضيف المهارات تعليمات ومسارات عمل متخصصة إلى وكيل nanoMuse. تُحمّل المهارات المفعّلة ضمن موجه النظام.</string>
+    <string name="skill_section_footer">تضيف المهارات تعليمات ومسارات عمل متخصصة إلى وكيل Solina Agent. تُحمّل المهارات المفعّلة ضمن موجه النظام.</string>
     <string name="skill_empty_title">لا توجد مهارات مثبتة</string>
-    <string name="skill_empty_action">انقر على + لاستيراد ملف SKILL.md أو .zip أو .skill، أو تصفح مهارات nanoMuse.</string>
+    <string name="skill_empty_action">انقر على + لاستيراد ملف SKILL.md أو .zip أو .skill، أو تصفح مهارات Solina Agent.</string>
     <string name="skill_import_modal_title">استيراد مهارة</string>
-    <string name="skill_minis_skills_modal">مهارات nanoMuse</string>
+    <string name="skill_minis_skills_modal">مهارات Solina Agent</string>
     <string name="skill_delete_confirm_title">هل تريد حذف %1$s؟</string>
     <string name="skill_delete_confirm_text">ستُزال هذه المهارة وملفاتها نهائيًا.</string>
     <string name="skill_import_sheet_title">استيراد مهارة</string>
@@ -975,7 +975,7 @@
     <string name="skill_detail_source_file">استيراد ملف</string>
     <string name="skill_detail_source_bundled">مدمج</string>
     <string name="skill_detail_source_session">أُنشئ في الجلسة</string>
-    <string name="skills_browser_title">مهارات nanoMuse</string>
+    <string name="skills_browser_title">مهارات Solina Agent</string>
     <string name="skills_browser_import_button">استيراد هذا</string>
     <string name="skills_browser_hud_importing">جارٍ الاستيراد…</string>
     <string name="skills_browser_error_not_folder">اختر مجلد مهارة أولًا</string>
@@ -990,8 +990,8 @@
     <string name="storage_overview_sessions">ملفات الجلسات</string>
     <string name="storage_section_sessions">الجلسات</string>
     <string name="storage_no_sessions">لا توجد جلسات</string>
-    <string name="storage_section_minis_files">ملفات nanoMuse</string>
-    <string name="storage_no_minis_files">لا توجد ملفات nanoMuse</string>
+    <string name="storage_section_minis_files">ملفات Solina Agent</string>
+    <string name="storage_no_minis_files">لا توجد ملفات Solina Agent</string>
     <string name="storage_section_media">ملفات الوسائط</string>
     <string name="storage_no_media_files">لا توجد ملفات وسائط</string>
     <string name="storage_clear_session_footer">يزيل جميع الملفات التي أنشأتها هذه الجلسة. ستبقى المحادثة نفسها محفوظة.</string>
@@ -1009,9 +1009,9 @@
     <string name="usage_label_cache_hit_rate">معدل إصابة الذاكرة المؤقتة</string>
     <string name="usage_detail_input">الإدخال</string>
     <string name="newer_db_title">بياناتك من إصدار أحدث</string>
-    <string name="newer_db_body">هذا الإصدار من nanoMuse أقدم من الإصدار الذي أنشأ بياناتك، لذلك لا يمكنه فتحها بأمان.
+    <string name="newer_db_body">هذا الإصدار من Solina Agent أقدم من الإصدار الذي أنشأ بياناتك، لذلك لا يمكنه فتحها بأمان.
 
-لم يُحذف أي شيء؛ محادثاتك سليمة على هذا الجهاز. أعد تثبيت الإصدار الأحدث من nanoMuse وستجد كل شيء كما كان.</string>
+لم يُحذف أي شيء؛ محادثاتك سليمة على هذا الجهاز. أعد تثبيت الإصدار الأحدث من Solina Agent وستجد كل شيء كما كان.</string>
     <string name="newer_db_versions">يدعم هذا الإصدار تنسيق البيانات %1$d</string>
     <string name="usage_attr_unknown_session">النموذج غير معروف — تم حذف سجل الجلسة</string>
     <string name="usage_attr_removed">لم يعد موجودًا ضمن المزوّدات التي أعددتها</string>
@@ -1069,7 +1069,7 @@
     <string name="share_provider_json_attach">إضافة كمرفق للمحادثة</string>
     <string name="share_provider_json_imported">تم استيراد المزوّد «%1$s»</string>
     <string name="share_provider_json_import_failed">ملف إعدادات المزوّد غير صالح</string>
-    <string name="share_open_app_failed">تم حفظ المحتوى، لكن تعذر فتح nanoMuse تلقائيًا. افتح التطبيق للمتابعة.</string>
+    <string name="share_open_app_failed">تم حفظ المحتوى، لكن تعذر فتح Solina Agent تلقائيًا. افتح التطبيق للمتابعة.</string>
     <string name="provider_detail_export">تصدير</string>
     <string name="provider_detail_manual_bearer_token">رمز Bearer يدوي</string>
     <string name="provider_detail_use_a_static_bearer_token_instead_of_the">استخدم رمز Bearer ثابتًا بدلًا من تسجيل الدخول عبر OAuth.</string>
@@ -1241,8 +1241,8 @@
     <string name="notif_config_confirm_channel_name">الموافقة على الإعدادات</string>
     <string name="notif_config_confirm_channel_description">إشعار عند انتظار تغيير إعدادات لموافقتك أثناء وجود التطبيق في الخلفية.</string>
     <string name="notif_config_confirm_title">⚙️ تغيير إعدادات بانتظار الموافقة</string>
-    <string name="notif_config_confirm_body_single">هناك تغيير يحتاج إلى مراجعتك؛ افتح nanoMuse للموافقة أو الرفض.</string>
-    <string name="notif_config_confirm_body_multi">هناك %d تغييرات تحتاج إلى مراجعتك؛ افتح nanoMuse للموافقة أو الرفض.</string>
+    <string name="notif_config_confirm_body_single">هناك تغيير يحتاج إلى مراجعتك؛ افتح Solina Agent للموافقة أو الرفض.</string>
+    <string name="notif_config_confirm_body_multi">هناك %d تغييرات تحتاج إلى مراجعتك؛ افتح Solina Agent للموافقة أو الرفض.</string>
     <string name="notif_task_failed_body">انتهت المهمة بخطأ. انقر لفتح المحادثة.</string>
     <string name="selection_add_to_chat_input">إضافة إلى حقل المحادثة</string>
     <string name="selection_read_aloud">قراءة التحديد بصوت عالٍ</string>
@@ -1263,13 +1263,13 @@
     <string name="markdown_table_image_copied_toast">تم نسخ صورة الجدول</string>
     <string name="markdown_table_image_copy_failed_toast">فشل نسخ صورة الجدول</string>
     <string name="settings_bg_overlay">شريط المهام العائمة في الخلفية</string>
-    <string name="settings_bg_overlay_footer">يعرض كبسولة عائمة صغيرة بالأداة الحالية عندما يكون nanoMuse في الخلفية. يتطلب إذن العرض فوق التطبيقات الأخرى. انقر على الكبسولة لإحضار nanoMuse إلى المقدمة، واسحبها لنقلها.</string>
+    <string name="settings_bg_overlay_footer">يعرض كبسولة عائمة صغيرة بالأداة الحالية عندما يكون Solina Agent في الخلفية. يتطلب إذن العرض فوق التطبيقات الأخرى. انقر على الكبسولة لإحضار Solina Agent إلى المقدمة، واسحبها لنقلها.</string>
     <string name="settings_bg_overlay_permission_needed">اسمح بالعرض فوق التطبيقات الأخرى للتفعيل</string>
     <string name="settings_dynamic_island">الجزيرة الديناميكية (تحديثات مباشرة)</string>
     <string name="settings_dynamic_island_footer">يعرض حالة الوكيل مباشرة على شارة الحالة في Android 16. عند التفعيل، يحل هذا محل الشريط العائم حتى لا يظهر مؤشرا حالة في الوقت نفسه.</string>
     <string name="settings_dynamic_island_unsupported">لا يدعم إصدار النظام الحالي التحديثات المباشرة بعد؛ تتطلب Android 16 أو أحدث مع تفعيل الميزة.</string>
-    <string name="agent_loop_section_title">النماذج التي يمكن لـ nanoMuse استدعاؤها أثناء التشغيل</string>
-    <string name="agent_loop_section_footer">أثناء تنفيذ مهمة nanoMuse، يستدعي الوكيل هذه النماذج للمهام الفرعية مثل إنشاء صورة أو تلخيص نص، وهي مهام لا يستطيع نموذجه الأساسي تنفيذها. يمكن استدعاؤها أيضًا من الطرفية عبر minis-model-use. هذه النماذج وحدها تكون مرئية للوكيل.</string>
+    <string name="agent_loop_section_title">النماذج التي يمكن لـ Solina Agent استدعاؤها أثناء التشغيل</string>
+    <string name="agent_loop_section_footer">أثناء تنفيذ مهمة Solina Agent، يستدعي الوكيل هذه النماذج للمهام الفرعية مثل إنشاء صورة أو تلخيص نص، وهي مهام لا يستطيع نموذجه الأساسي تنفيذها. يمكن استدعاؤها أيضًا من الطرفية عبر minis-model-use. هذه النماذج وحدها تكون مرئية للوكيل.</string>
     <string name="agent_loop_section_empty_hint">لم تتم إضافة نماذج أو مجموعات</string>
     <string name="agent_loop_section_add_models">إضافة نماذج</string>
     <string name="agent_loop_section_add_groups">إضافة مجموعات</string>
@@ -1311,7 +1311,7 @@
     <string name="settings_shared_folders">المجلدات المشتركة</string>
     <string name="settings_shared_folders_subtitle">تصفح /var/minis/shared والمهارات والذاكرة</string>
     <string name="shared_folders_title">المجلدات المشتركة</string>
-    <string name="shared_folders_info_banner">هذه المجلدات مرئية داخل بيئة Linux المعزولة. تتم إدارة المهارات والذاكرة بواسطة أدوات nanoMuse Agent؛ لا تعدّلها يدويًا.</string>
+    <string name="shared_folders_info_banner">هذه المجلدات مرئية داخل بيئة Linux المعزولة. تتم إدارة المهارات والذاكرة بواسطة أدوات Solina Agent Agent؛ لا تعدّلها يدويًا.</string>
     <string name="shared_folder_name_shared">مشترك</string>
     <string name="shared_folder_detail_title">تفاصيل المجلد</string>
     <string name="shared_folder_browse_files">تصفح الملفات</string>
@@ -1501,9 +1501,9 @@
     <string name="model_picker_modality_video">فيديو</string>
     <string name="voice_panel_collapse">طي لوحة الصوت</string>
     <string name="voice_panel_no_engine_title">لا يتوفر التعرف على الكلام</string>
-    <string name="voice_panel_no_engine_body">يتطلب الإدخال الصوتي محركًا للتعرف على الكلام. فعّل خدمة الكلام على جهازك أو أعد إعداد مزوّد تحويل الكلام إلى نص في nanoMuse.</string>
+    <string name="voice_panel_no_engine_body">يتطلب الإدخال الصوتي محركًا للتعرف على الكلام. فعّل خدمة الكلام على جهازك أو أعد إعداد مزوّد تحويل الكلام إلى نص في Solina Agent.</string>
     <string name="voice_panel_no_engine_open_system">إعدادات الجهاز</string>
-    <string name="voice_panel_no_engine_open_providers">مزوّدات nanoMuse</string>
+    <string name="voice_panel_no_engine_open_providers">مزوّدات Solina Agent</string>
     <string name="voice_panel_expand">توسيع لوحة الصوت</string>
     <string name="voice_panel_language">لغة التعرف</string>
     <string name="voice_panel_tap_to_speak">انقر للتحدث</string>
@@ -1563,28 +1563,28 @@
     <string name="system_permissions_title">أذونات النظام</string>
     <string name="system_permissions_subtitle">أذونات على مستوى نظام التشغيل تُمنح من إعدادات النظام</string>
     <string name="system_permissions_section_a11y">تسهيل الاستخدام</string>
-    <string name="system_permissions_a11y_row">خدمة nanoMuse لتسهيل الاستخدام</string>
+    <string name="system_permissions_a11y_row">خدمة Solina Agent لتسهيل الاستخدام</string>
     <string name="system_permissions_a11y_enabled">مفعّلة — android-a11y-cli جاهز</string>
     <string name="system_permissions_a11y_disabled">معطّلة — انقر للتفعيل من إعدادات النظام</string>
-    <string name="system_permissions_a11y_footer">تحتاج android-a11y-cli إلى هذه الخدمة لقراءة شجرة واجهة المستخدم وتنفيذ الإيماءات ومراقبة الأحداث. من دونها لا تستطيع الوكلاء التحكم بالتطبيقات الأخرى. فعّل المفتاح بجانب nanoMuse في الشاشة التالية.</string>
+    <string name="system_permissions_a11y_footer">تحتاج android-a11y-cli إلى هذه الخدمة لقراءة شجرة واجهة المستخدم وتنفيذ الإيماءات ومراقبة الأحداث. من دونها لا تستطيع الوكلاء التحكم بالتطبيقات الأخرى. فعّل المفتاح بجانب Solina Agent في الشاشة التالية.</string>
     <string name="system_permissions_a11y_oem_header">هل تتوقف الخدمة باستمرار؟</string>
     <string name="system_permissions_a11y_oem_footer">قد يعرض %1$s رسالة «فشلت هذه الخدمة» ويوقف خدمة تسهيل الاستخدام في الخلفية. أضف التطبيق إلى قائمة التشغيل التلقائي وأزل قيود البطارية ليبقى متصلًا.</string>
     <string name="system_permissions_a11y_oem_autostart">الإضافة إلى قائمة التشغيل التلقائي</string>
-    <string name="system_permissions_a11y_oem_autostart_sub">افتح مدير التشغيل التلقائي وفعّل nanoMuse</string>
+    <string name="system_permissions_a11y_oem_autostart_sub">افتح مدير التشغيل التلقائي وفعّل Solina Agent</string>
     <string name="system_permissions_a11y_oem_battery">إزالة قيود الخلفية والبطارية</string>
     <string name="system_permissions_a11y_oem_battery_sub">اضبط استخدام البطارية على «بلا قيود»</string>
     <string name="system_permissions_a11y_restricted_header">هل المفتاح معطّل؟ («إعداد مقيّد»)</string>
-    <string name="system_permissions_a11y_restricted_footer">يحظر Android مفتاح تسهيل الاستخدام للتطبيقات المثبتة من ملف APK تم تنزيله. هذه سياسة أمان لنظام التشغيل وليست خطأً في nanoMuse؛ ولا توجد مشكلة في التثبيت. يسمح خيار الإعدادات المقيّدة بإعادة تفعيل المفتاح فقط؛ ولا يمنح أي إذن بمفرده، وما زلت أنت من يقرر تشغيل الخدمة.</string>
+    <string name="system_permissions_a11y_restricted_footer">يحظر Android مفتاح تسهيل الاستخدام للتطبيقات المثبتة من ملف APK تم تنزيله. هذه سياسة أمان لنظام التشغيل وليست خطأً في Solina Agent؛ ولا توجد مشكلة في التثبيت. يسمح خيار الإعدادات المقيّدة بإعادة تفعيل المفتاح فقط؛ ولا يمنح أي إذن بمفرده، وما زلت أنت من يقرر تشغيل الخدمة.</string>
     <string name="system_permissions_a11y_restricted_manual">السماح بالإعدادات المقيّدة</string>
     <string name="system_permissions_a11y_restricted_manual_sub">معلومات التطبيق ← قائمة ⋮ (أعلى اليمين) ← السماح بالإعدادات المقيّدة</string>
     <string name="system_permissions_a11y_restricted_shizuku">السماح بالإعدادات المقيّدة عبر Shizuku</string>
-    <string name="system_permissions_a11y_restricted_shizuku_sub">بنقرة واحدة، يزيل العلامة دون مغادرة nanoMuse</string>
+    <string name="system_permissions_a11y_restricted_shizuku_sub">بنقرة واحدة، يزيل العلامة دون مغادرة Solina Agent</string>
     <string name="system_permissions_a11y_restricted_working">جارٍ السماح…</string>
     <string name="system_permissions_a11y_restricted_failed">فشل — استخدم الخطوات اليدوية أدناه</string>
-    <string name="a11y_service_label">تسهيل استخدام nanoMuse</string>
-    <string name="a11y_service_description">يتيح لـ nanoMuse قراءة بنية واجهة المستخدم على الشاشة وتنفيذ النقرات والإيماءات واستقبال أحداث النظام نيابةً عن الوكلاء الذين يستدعون android-a11y-cli.</string>
-    <string name="a11y_service_summary">واجهة خلفية لأتمتة واجهة المستخدم في nanoMuse</string>
-    <string name="sessionlist_welcome_title">مرحبًا بك في nanoMuse</string>
+    <string name="a11y_service_label">تسهيل استخدام Solina Agent</string>
+    <string name="a11y_service_description">يتيح لـ Solina Agent قراءة بنية واجهة المستخدم على الشاشة وتنفيذ النقرات والإيماءات واستقبال أحداث النظام نيابةً عن الوكلاء الذين يستدعون android-a11y-cli.</string>
+    <string name="a11y_service_summary">واجهة خلفية لأتمتة واجهة المستخدم في Solina Agent</string>
+    <string name="sessionlist_welcome_title">مرحبًا بك في Solina Agent</string>
     <string name="sessionlist_welcome_subtitle">ثلاث خطوات لتحصل على مساعد يعيش على هاتفك.</string>
     <string name="sessionlist_welcome_step1_title">إضافة مزوّد</string>
     <string name="sessionlist_welcome_step1_subtitle">أعد إعداد مفتاح API أو سجّل الدخول عبر OAuth</string>
@@ -1594,7 +1594,7 @@
     <string name="sessionlist_welcome_step3_title">بدء محادثة</string>
     <string name="sessionlist_welcome_step3_subtitle">انقر للبدء</string>
     <string name="sessionlist_welcome_step3_locked">أكمل الخطوة 2 أولًا</string>
-    <string name="webapp_activity_label">تطبيق nanoMuse للويب</string>
+    <string name="webapp_activity_label">تطبيق Solina Agent للويب</string>
     <string name="webapp_source_missing">لم يعد الملف المصدر موجودًا.</string>
     <string name="webapp_external_nav_blocked">تم حظر الانتقال إلى موقع خارجي.</string>
     <string name="webapp_pin_unsupported">مشغّل التطبيقات هذا لا يدعم تثبيت الاختصار.</string>
@@ -1609,7 +1609,7 @@
     <string name="webapp_pin_success">تمت الإضافة إلى الشاشة الرئيسية</string>
     <string name="webapp_source_missing_title">الملف المصدر لم يعد موجودًا</string>
     <string name="webapp_source_missing_body">تم نقل الملف الذي يعتمد عليه هذا الاختصار أو حذفه.</string>
-    <string name="webapp_open_in_minis">فتح في nanoMuse</string>
+    <string name="webapp_open_in_minis">فتح في Solina Agent</string>
     <string name="webapp_action_fullscreen">الدخول إلى ملء الشاشة</string>
     <string name="webapp_action_exit_fullscreen">الخروج من ملء الشاشة</string>
     <string name="webapp_action_open_browser">فتح في المتصفح</string>
@@ -1636,11 +1636,11 @@
     <string name="update_error_forbidden_with_link">تعذر الوصول إلى خادم التحديث، ربما حظره اتصالك. افتح إصدارات GitHub للتنزيل يدويًا.</string>
     <string name="update_error_open_releases">فتح إصدارات GitHub</string>
     <string name="crash_freq_dialog_title">تم اكتشاف عدة أعطال</string>
-    <string name="crash_freq_dialog_message">تعطل nanoMuse عدة مرات خلال الساعة الماضية. هل تريد مشاركة سجلات الأعطال للمساعدة في إصلاح المشكلة؟</string>
+    <string name="crash_freq_dialog_message">تعطل Solina Agent عدة مرات خلال الساعة الماضية. هل تريد مشاركة سجلات الأعطال للمساعدة في إصلاح المشكلة؟</string>
     <string name="crash_freq_dialog_share">مشاركة السجلات</string>
-    <string name="crash_safe_mode_restart_needed">يحتاج nanoMuse إلى إعادة التشغيل لإكمال الاسترداد. يُرجى النقر على أيقونة التطبيق مجددًا.</string>
-    <string name="crash_freq_email_subject">تقرير تعطل nanoMuse %1$s</string>
-    <string name="crash_freq_email_body">ملف ZIP لسجل التعطل مرفق. يتضمن طراز الجهاز وإصدار nanoMuse والطابع الزمني.</string>
+    <string name="crash_safe_mode_restart_needed">يحتاج Solina Agent إلى إعادة التشغيل لإكمال الاسترداد. يُرجى النقر على أيقونة التطبيق مجددًا.</string>
+    <string name="crash_freq_email_subject">تقرير تعطل Solina Agent %1$s</string>
+    <string name="crash_freq_email_body">ملف ZIP لسجل التعطل مرفق. يتضمن طراز الجهاز وإصدار Solina Agent والطابع الزمني.</string>
     <string name="crash_freq_share_chooser">إرسال سجلات الأعطال</string>
     <string name="crash_freq_pick_files_title">تم اكتشاف أعطال متعددة مؤخرًا — هل تريد مشاركة السجلات أدناه مع المطوّر؟</string>
     <string name="crash_freq_pick_continue">متابعة</string>
@@ -1717,7 +1717,7 @@
     <string name="voice_link_to_host">رابط إلى %1$s</string>
     <string name="voice_bare_link">رابط</string>
     <string name="voice_correction_consent_title">هل تريد تحسين تصحيحات الكلام؟</string>
-    <string name="voice_correction_consent_body">يمكن لـ nanoMuse تخزين تصحيحات النصوص التي تم التعرف عليها (أزواج النص الأصلي ← المصحح) وتصحيحات الذكاء الاصطناعي المقبولة في قاعدة بيانات محلية على الجهاز لتحسين تصحيحات الصوت مستقبلًا. لا يتم رفع أي شيء. يمكنك تغيير ذلك أو مسح البيانات في أي وقت من الإعدادات.</string>
+    <string name="voice_correction_consent_body">يمكن لـ Solina Agent تخزين تصحيحات النصوص التي تم التعرف عليها (أزواج النص الأصلي ← المصحح) وتصحيحات الذكاء الاصطناعي المقبولة في قاعدة بيانات محلية على الجهاز لتحسين تصحيحات الصوت مستقبلًا. لا يتم رفع أي شيء. يمكنك تغيير ذلك أو مسح البيانات في أي وقت من الإعدادات.</string>
     <string name="voice_correction_consent_not_now">ليس الآن</string>
     <string name="voice_correction_button_a11y">تصحيح النص بالذكاء الاصطناعي</string>
     <string name="voice_correction_none_needed">لا حاجة إلى تصحيحات</string>
@@ -1730,7 +1730,7 @@
     <string name="voice_correction_cleared">تم مسح بيانات تصحيح الصوت</string>
     <string name="add_provider_subtitle_kimi">خطة Kimi للبرمجة — سجّل الدخول بحساب Kimi</string>
     <string name="kimi_login_title">تسجيل الدخول باستخدام Kimi Code</string>
-    <string name="kimi_login_instructions">افتح صفحة التحقق وأدخل هذا الرمز لتفويض nanoMuse:</string>
+    <string name="kimi_login_instructions">افتح صفحة التحقق وأدخل هذا الرمز لتفويض Solina Agent:</string>
     <string name="kimi_login_copy_code">نسخ الرمز</string>
     <string name="kimi_login_open_verification">فتح صفحة التحقق</string>
     <string name="kimi_login_waiting">بانتظار التفويض…</string>
