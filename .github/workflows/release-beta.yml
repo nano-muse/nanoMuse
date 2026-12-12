@@ -71,8 +71,8 @@ jobs:
       - name: Build native ARM64 dependencies
         env:
           GOTOOLCHAIN: auto
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
         run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           export GOROOT="$(go env GOROOT)"
           export GOPATH="$(go env GOPATH)"
           export PATH="$GOPATH/bin:$PATH"
