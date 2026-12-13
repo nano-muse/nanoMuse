@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { registerBundleWithLaunchServices } from "./mac-tcc";
 
@@ -189,6 +189,18 @@ export interface MacHelperOptions {
   appPath: string | undefined;
   /** Where the token and port files live (made 0700). */
   dataDir: string;
+  /**
+   * Optional standalone directory outside any enclosing `.app/Contents/` bundle (e.g.
+   * `~/.nanomuse/computer-use`) where a nested helper bundle is staged before launching.
+   * On macOS 15/26/27, `tccd` walks up from `Outer.app/Contents/Helpers/Helper.app` and
+   * re-attributes `kTCCServiceScreenCapture` to the enclosing `Outer.app`, while attributing
+   * `kTCCServiceAccessibility` to the helper — causing split-brain Screen Recording failures.
+   * Staging to a standalone folder (the same pattern Codex uses at `~/.codex/computer-use/`)
+   * ensures `tccd` attributes BOTH Screen Recording and Accessibility to `nanoMuse Computer Use`.
+   */
+  stageDir?: string;
+  /** Override bundle staging (default `stageHelperBundle`). Tests put a fake here. */
+  stage?: (sourceAppPath: string, stageDir: string) => StageOutcome;
   log?: (line: string) => void;
   /** The launch; the default is `open -n -g -a <app> --args …`. Tests put a fake here. */
   launch?: (appPath: string, args: string[]) => Promise<void>;
@@ -223,6 +235,80 @@ export const QUARANTINE_KEPT_TEXT = "the helper bundle carries macOS's quarantin
 /** A path under Gatekeeper's App Translocation: a read-only copy with a random name, different on every launch. */
 export function translocated(path: string): boolean {
   return path.includes("/AppTranslocation/");
+}
+
+/** True when a helper bundle sits nested inside an enclosing `.app/Contents/` tree. */
+export function isNestedInAppBundle(appPath: string): boolean {
+  return /\.app\/Contents\//i.test(appPath.replace(/\\/g, "/"));
+}
+
+export interface StageOutcome {
+  /** Path to launch (`targetApp` when staged, or `sourceAppPath` when unchanged/unneeded). */
+  path: string;
+  /** `skipped`: already standalone; `reused`: staged copy already matched byte-for-byte; `staged`: copied fresh. */
+  status: "skipped" | "reused" | "staged";
+}
+
+function bundleFingerprint(bundlePath: string): string | null {
+  const execFile = join(bundlePath, "Contents", "MacOS", HELPER_NAME);
+  const plistFile = join(bundlePath, "Contents", "Info.plist");
+  if (!existsSync(execFile) || !existsSync(plistFile)) return null;
+  const hash = createHash("sha256");
+  hash.update(readFileSync(execFile));
+  hash.update("\0");
+  hash.update(readFileSync(plistFile));
+  const codeResources = join(bundlePath, "Contents", "_CodeSignature", "CodeResources");
+  if (existsSync(codeResources)) {
+    hash.update("\0");
+    hash.update(readFileSync(codeResources));
+  }
+  return hash.digest("hex");
+}
+
+/**
+ * Copy a nested `nanoMuse Computer Use.app` (inside `nanoMuse.app/Contents/Helpers/`) into a
+ * standalone directory (`stageDir`) using macOS `ditto` so Mach-O signatures, symlinks, and
+ * permissions are preserved. Skips overwriting when the already-staged copy matches byte-for-byte
+ * so macOS TCC grants stay untouched across desktop updates that did not change the helper binary.
+ */
+export function stageHelperBundle(
+  sourceAppPath: string,
+  stageDir: string,
+  run: typeof spawnSync = spawnSync,
+  platform: NodeJS.Platform = process.platform,
+): StageOutcome {
+  if (platform !== "darwin" || !stageDir || !isNestedInAppBundle(sourceAppPath)) {
+    return { path: sourceAppPath, status: "skipped" };
+  }
+  const sourceHash = bundleFingerprint(sourceAppPath);
+  if (!sourceHash) return { path: sourceAppPath, status: "skipped" };
+  const targetApp = join(stageDir, `${HELPER_NAME}.app`);
+  const existingHash = bundleFingerprint(targetApp);
+  if (existingHash && existingHash === sourceHash) {
+    return { path: targetApp, status: "reused" };
+  }
+  mkdirSync(stageDir, { recursive: true, mode: 0o755 });
+  const stagingApp = join(stageDir, `.${HELPER_NAME}.app.staging-${process.pid}-${Date.now()}`);
+  const backupApp = join(stageDir, `.${HELPER_NAME}.app.old-${process.pid}-${Date.now()}`);
+  rmSync(stagingApp, { recursive: true, force: true });
+  const copy = run("/usr/bin/ditto", [sourceAppPath, stagingApp], { encoding: "utf8", timeout: 15_000 });
+  if (copy.error || copy.status !== 0) {
+    rmSync(stagingApp, { recursive: true, force: true });
+    const detail = (copy.error?.message ?? copy.stderr ?? "").toString().trim();
+    throw new Error(`could not stage ${HELPER_NAME}.app to ${stageDir}${detail ? ` (${detail})` : ""}`);
+  }
+  try {
+    if (existsSync(targetApp)) renameSync(targetApp, backupApp);
+    renameSync(stagingApp, targetApp);
+    rmSync(backupApp, { recursive: true, force: true });
+  } catch (exc) {
+    if (!existsSync(targetApp) && existsSync(backupApp)) {
+      try { renameSync(backupApp, targetApp); } catch { /* best-effort rollback */ }
+    }
+    rmSync(stagingApp, { recursive: true, force: true });
+    throw exc;
+  }
+  return { path: targetApp, status: "staged" };
 }
 
 /**
@@ -326,6 +412,7 @@ export function describeAction(action: { action: string; dy?: number; text?: str
 export class MacHelper {
   private base: string | null = null;
   private token = "";
+  private activeAppPath: string | undefined = undefined;
   private starting: Promise<boolean> | null = null;
   private restarting: Promise<boolean> | null = null;
   private stopping: Promise<void> | null = null;
@@ -349,9 +436,9 @@ export class MacHelper {
     return Boolean(this.options.appPath && existsSync(this.options.appPath));
   }
 
-  /** Configured `.app` bundle path, if any. */
+  /** Active `.app` bundle path (prefers the standalone staged copy when present). */
   appPath(): string | undefined {
-    return this.options.appPath;
+    return this.activeAppPath ?? this.options.appPath;
   }
 
   /** Started and answering as of the last call. */
@@ -412,22 +499,30 @@ export class MacHelper {
   }
 
   private async start(): Promise<boolean> {
-    const appPath = this.options.appPath;
-    if (!appPath || !existsSync(appPath)) return false;
+    const sourceAppPath = this.options.appPath;
+    if (!sourceAppPath || !existsSync(sourceAppPath)) return false;
     const dir = this.options.dataDir;
     const tokenFile = join(dir, "token");
     const portFile = join(dir, "port");
     try {
-      // the app itself under App Translocation: the helper inside it is read-only and
-      // quarantined too, and would start translocated in turn — grants to a path that changes
-      // every launch are no grants; better the plain reason than a helper that half works
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      await this.quitStale(portFile, tokenFile);
+      let appPath = sourceAppPath;
+      if (this.options.stageDir) {
+        const staged = (this.options.stage ?? stageHelperBundle)(sourceAppPath, this.options.stageDir);
+        appPath = staged.path;
+        if (staged.status === "staged") {
+          this.log(`staged standalone helper bundle at ${appPath}`);
+        }
+      }
+      this.activeAppPath = appPath;
+      // the app itself under App Translocation: when not staged to a standalone path, the
+      // helper inside it is read-only and quarantined too, and would start translocated in turn
       if (translocated(appPath)) throw new Error("nanoMuse is running from a temporary copy macOS made of it (App Translocation); move it to the Applications folder and open it again");
       const quarantine = (this.options.quarantine ?? clearQuarantine)(appPath);
       if (quarantine.result === "removed") this.log("removed the quarantine flag from the bundled helper, so macOS starts it in place and the privacy panes list it");
       else if (quarantine.result === "kept") throw new Error(`${QUARANTINE_KEPT_TEXT}${quarantine.detail ? ` (${quarantine.detail})` : ""}`);
       (this.options.register ?? registerBundleWithLaunchServices)(appPath);
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      await this.quitStale(portFile, tokenFile);
       rmSync(portFile, { force: true });
       const token = randomBytes(24).toString("hex");
       writeFileSync(tokenFile, token, { mode: 0o600 });

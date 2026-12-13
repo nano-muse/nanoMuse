@@ -712,6 +712,11 @@ function helper(): MacHelper | null {
     macHelper = new MacHelper({
       appPath: defaultHelperPath(process.execPath, app.isPackaged, join(__dirname, ".."), process.env),
       dataDir: join(app.getPath("userData"), "computer-use"),
+      // Stage nested Contents/Helpers/nanoMuse Computer Use.app into a standalone folder
+      // outside nanoMuse.app (mirroring Codex's ~/.codex/computer-use/), so macOS 15/26/27
+      // tccd attributes BOTH Screen Recording and Accessibility to nanoMuse Computer Use
+      // instead of walking up and re-attributing ScreenCapture to the outer nanoMuse.app.
+      stageDir: join(homedir(), ".nanomuse", "computer-use"),
       log,
     });
     macPermissions.useHelper(macHelper);
@@ -991,6 +996,17 @@ function registerBridge(): void {
     if (macHelper?.present() && (await helperReady())) await macHelper.status().catch(() => undefined);
     const diag = macPermissions.helperDiagnostics();
     const tccDiag = macTccDiagnostics();
+    const helperPid = diag?.pid ?? 0;
+    if (
+      macPermissions.helperInUse() &&
+      tccDiag?.screenTccGrantedWhileRunning &&
+      helperPid > 0 &&
+      !tccRestartedPids.has(helperPid)
+    ) {
+      tccRestartedPids.add(helperPid);
+      log("permissions: Screen Recording flipped ON in TCC while helper was running — restarting helper");
+      void macHelper?.restart();
+    }
     const helperPath = diag?.bundlePath || (macHelper?.present() ? macHelper.appPath() : undefined);
     return {
       accessibility: permissionState("accessibility"),

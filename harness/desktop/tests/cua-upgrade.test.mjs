@@ -5,12 +5,12 @@
 // 4. Windows UIPI elevation probe & Linux xprop/WM_CLASS parsing + non-macOS Electron window listing
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import Module, { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { MacHelper, HELPER_NAME } from "../out/mac-helper.js";
+import { MacHelper, HELPER_NAME, isNestedInAppBundle, stageHelperBundle } from "../out/mac-helper.js";
 import { diagnoseMacPermissions, HELPER_TCC_BUNDLE_ID, MAIN_APP_BUNDLE_ID, queryTccGrant, resetHelperTcc } from "../out/mac-tcc.js";
 import { UserInputGuard, UserYieldAbortedError } from "../out/input-yield.js";
 import { parseElectronWindowId, parseLinuxXprop, parseWindowsProbe, uipiErrorMessage } from "../out/platform-cua.js";
@@ -583,4 +583,80 @@ test("package-mac.sh signs bottom-up without overwriting the helper via outer --
   assert.doesNotMatch(script, /codesign\s+--force\s+--deep/, "outer app signing must not use --deep");
   assert.match(script, /MAC_SIGN_IDENTITY/, "supports stable local signing identity via MAC_SIGN_IDENTITY");
   assert.match(script, /codesign --verify --strict "\$helper"/, "verifies helper bundle signature independently");
+});
+
+test("stageHelperBundle extracts nested Contents/Helpers bundle to standalone path and reuses unchanged copy", () => {
+  assert.equal(isNestedInAppBundle("/Applications/nanoMuse.app/Contents/Helpers/nanoMuse Computer Use.app"), true);
+  assert.equal(isNestedInAppBundle("/Users/demo/.nanomuse/computer-use/nanoMuse Computer Use.app"), false);
+
+  const root = scratch();
+  const nested = join(root, "nanoMuse.app", "Contents", "Helpers", `${HELPER_NAME}.app`);
+  const stageDir = join(root, "staged");
+  mkdirSync(join(nested, "Contents", "MacOS"), { recursive: true });
+  writeFileSync(join(nested, "Contents", "MacOS", HELPER_NAME), "binary-v1");
+  writeFileSync(join(nested, "Contents", "Info.plist"), "<plist>1</plist>");
+
+  let copies = 0;
+  const fakeDitto = (cmd, args) => {
+    assert.equal(cmd, "/usr/bin/ditto");
+    copies += 1;
+    cpSync(args[0], args[1], { recursive: true });
+    return { status: 0, stdout: "", stderr: "" };
+  };
+
+  // First stage: copies out of nested `.app/Contents/Helpers/` into standalone `stageDir`.
+  const first = stageHelperBundle(nested, stageDir, fakeDitto, "darwin");
+  assert.equal(first.status, "staged");
+  assert.equal(first.path, join(stageDir, `${HELPER_NAME}.app`));
+  assert.equal(isNestedInAppBundle(first.path), false);
+  assert.equal(copies, 1);
+
+  // Second stage with identical bytes: reuses existing standalone bundle without overwriting.
+  const second = stageHelperBundle(nested, stageDir, fakeDitto, "darwin");
+  assert.equal(second.status, "reused");
+  assert.equal(second.path, first.path);
+  assert.equal(copies, 1);
+
+  // When helper binary updates: replaces standalone copy cleanly.
+  writeFileSync(join(nested, "Contents", "MacOS", HELPER_NAME), "binary-v2");
+  const third = stageHelperBundle(nested, stageDir, fakeDitto, "darwin");
+  assert.equal(third.status, "staged");
+  assert.equal(copies, 2);
+  assert.equal(readFileSync(join(third.path, "Contents", "MacOS", HELPER_NAME), "utf8"), "binary-v2");
+
+  // Non-nested path is left untouched.
+  const standalone = stageHelperBundle(first.path, stageDir, fakeDitto, "darwin");
+  assert.equal(standalone.status, "skipped");
+  assert.equal(standalone.path, first.path);
+});
+
+test("MacHelper launches staged standalone helper path and exposes it via appPath()", async (t) => {
+  const dir = scratch();
+  const nested = join(dir, "nanoMuse.app", "Contents", "Helpers", `${HELPER_NAME}.app`);
+  const stageDir = join(dir, "standalone");
+  const expectedStaged = join(stageDir, `${HELPER_NAME}.app`);
+  mkdirSync(nested, { recursive: true });
+  mkdirSync(expectedStaged, { recursive: true });
+
+  const launched = [];
+  const helper = new MacHelper({
+    appPath: nested,
+    dataDir: join(dir, "data"),
+    stageDir,
+    stage: () => ({ path: expectedStaged, status: "staged" }),
+    quarantine: () => ({ result: "none", detail: "" }),
+    register: () => true,
+    launch: async (p, args) => {
+      launched.push(p);
+      writeFileSync(args[args.indexOf("--port-file") + 1], JSON.stringify({ port: 4311 }));
+    },
+    fetch: async (url) => {
+      if (url.endsWith("/quit")) return Response.json({ ok: true });
+      return Response.json({ screen: "granted", accessibility: true, bundle_path: expectedStaged, pid: 912 });
+    },
+  });
+  t.after(() => helper.stop());
+  assert.equal(await helper.ready(), true);
+  assert.deepEqual(launched, [expectedStaged]);
+  assert.equal(helper.appPath(), expectedStaged);
 });
