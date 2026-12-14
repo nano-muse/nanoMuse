@@ -2097,9 +2097,14 @@ def migrate_account(
     dry_run: bool = typer.Option(False, "--dry-run", help="Say what would be copied."),
     yes: bool = typer.Option(False, "--yes", help="Do not ask for confirmation."),
     data_dir: Path = typer.Option(
-        None,
+        ...,
         "--data-dir",
-        help="The installation's data directory. Defaults to the configured one.",
+        help="The installation's data directory to work on. Required.",
+    ),
+    allow_real: bool = typer.Option(
+        False,
+        "--allow-real",
+        help="Write to a real installation's data directory. Refused without this.",
     ),
     config: ConfigOpt = None,
 ) -> None:
@@ -2108,11 +2113,15 @@ def migrate_account(
     It copies, it never moves: the source stays where it was, so the way back is
     the same command with the other flag. Nothing is deleted. Every copy is read
     back and compared, and a copy that does not match is reported as failed.
-    """
-    from nanomuse.migration import AccountMigrator, account_digest
 
-    s = _settings(config)
-    root = Path(data_dir) if data_dir else s.data_dir
+    ``--data-dir`` is required and has no default: a migration that guessed which
+    installation to rearrange would be a migration that could rearrange the wrong
+    one. A real installation's data directory is refused unless ``--allow-real``
+    is given as well.
+    """
+    from nanomuse.migration import AccountMigrator, ProtectedPath, account_digest
+
+    root = Path(data_dir).expanduser().resolve()
     migrator = AccountMigrator(root)
 
     if list_:
@@ -2144,11 +2153,16 @@ def migrate_account(
         console.print(text)
         return typer.confirm("copy these?")
 
-    report = migrator.copy(
-        account,
-        reverse=reverse,
-        confirm=None if yes else ask,
-    )
+    try:
+        report = migrator.copy(
+            account,
+            reverse=reverse,
+            confirm=None if yes else ask,
+            allow_protected=allow_real,
+        )
+    except ProtectedPath as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
     for name in report.copied:
         console.print(f"[green]copied[/green] {name}")
     for name in report.skipped:

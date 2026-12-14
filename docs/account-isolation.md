@@ -138,9 +138,16 @@ nanomuse migrate account --list              # what is there, and where
 nanomuse migrate account --to local --dry-run  # say what would be copied
 ```
 
-`--data-dir` says which installation to work on, and `--yes` skips the question. The
-default is the configured data directory, which on a personal machine is the one in
-the home directory.
+`--data-dir` says which installation to work on, and it is required: there is no
+default, because a migration that guessed which installation to rearrange could
+rearrange the wrong one. `--yes` skips the question.
+
+**A real installation's data directory is refused.** Pointing the command at the
+default data directory, at the home directory, or at anything under the default
+data directory, stops it before anything is written, and the exit code is 1.
+Reading is still allowed: saying what is there is not the same as moving it.
+`--allow-real` says out loud that the real directory is meant, and is the only way
+through.
 
 It copies, it does not move. The source stays exactly where it was, so the way back
 is the same command with the other flag. Nothing is deleted, ever, by this tool.

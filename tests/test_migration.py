@@ -373,3 +373,112 @@ def test_describing_the_plan_says_what_would_move(installation: Path) -> None:
     text = AccountMigrator(installation).describe(LOCAL_ACCOUNT)
     assert "memory.db" in text
     assert "bytes" in text
+
+
+# ------------------------------------------------------------------ the guard
+
+
+def test_a_real_installations_data_directory_is_refused(tmp_path: Path) -> None:
+    """Pointed at the real one by mistake, the migration must refuse to run."""
+    from nanomuse.config import DEFAULT_DATA_DIR
+    from nanomuse.migration import ProtectedPath
+
+    migrator = AccountMigrator(DEFAULT_DATA_DIR)
+    with pytest.raises(ProtectedPath) as exc:
+        migrator.copy(LOCAL_ACCOUNT)
+    assert str(DEFAULT_DATA_DIR) in str(exc.value)
+
+
+def test_the_home_directory_is_refused() -> None:
+    from nanomuse.migration import ProtectedPath
+
+    migrator = AccountMigrator(Path.home())
+    with pytest.raises(ProtectedPath):
+        migrator.copy(LOCAL_ACCOUNT)
+
+
+def test_a_directory_inside_the_real_one_is_refused() -> None:
+    """Not only the directory itself: anything under it."""
+    from nanomuse.config import DEFAULT_DATA_DIR
+    from nanomuse.migration import ProtectedPath
+
+    migrator = AccountMigrator(DEFAULT_DATA_DIR / "accounts" / "local")
+    with pytest.raises(ProtectedPath):
+        migrator.copy(LOCAL_ACCOUNT)
+
+
+def test_the_root_is_refused() -> None:
+    from nanomuse.migration import ProtectedPath
+
+    migrator = AccountMigrator("/")
+    with pytest.raises(ProtectedPath):
+        migrator.copy(LOCAL_ACCOUNT)
+
+
+def test_a_refused_copy_writes_nothing(tmp_path: Path) -> None:
+    """The guard is checked before anything is written."""
+    from nanomuse.config import DEFAULT_DATA_DIR
+    from nanomuse.migration import ProtectedPath
+
+    migrator = AccountMigrator(DEFAULT_DATA_DIR)
+    with pytest.raises(ProtectedPath):
+        migrator.copy(LOCAL_ACCOUNT)
+    # the real directory has no accounts/ from this call
+    assert not (DEFAULT_DATA_DIR / "accounts" / "local" / ".account-migration").exists()
+
+
+def test_the_refusal_can_be_asked_for_by_name(tmp_path: Path) -> None:
+    """There is a way through, and it has to be said out loud."""
+    from nanomuse.config import DEFAULT_DATA_DIR
+    from nanomuse.migration import ProtectedPath
+
+    migrator = AccountMigrator(DEFAULT_DATA_DIR)
+    # without the flag it is refused
+    with pytest.raises(ProtectedPath):
+        migrator.copy(LOCAL_ACCOUNT)
+    # with it, the guard stands down
+    assert migrator.check_writable(allow_protected=True) is None
+
+
+def test_a_temporary_directory_is_not_refused(tmp_path: Path) -> None:
+    """The guard must not stop the work it exists for."""
+    migrator = AccountMigrator(tmp_path)
+    assert migrator.guarded_path() is None
+    report = migrator.copy(LOCAL_ACCOUNT)
+    assert report.ok, report.to_dict()
+
+
+def test_a_temporary_directory_under_a_temporary_home_is_not_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The guard follows the default data directory, not the whole home directory.
+
+    On Windows the temporary directory lives under the home directory, so a guard
+    that covered all of it would stop the work it exists for.
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setattr("nanomuse.migration.DEFAULT_DATA_DIR", home / ".nanomuse")
+    migrator = AccountMigrator(tmp_path / "somewhere-else")
+    assert migrator.guarded_path() is None
+
+
+def test_reading_a_real_directory_is_allowed() -> None:
+    """Saying what is there is not the same as moving it."""
+    from nanomuse.config import DEFAULT_DATA_DIR
+
+    migrator = AccountMigrator(DEFAULT_DATA_DIR)
+    migrator.plan(LOCAL_ACCOUNT)  # does not raise
+    migrator.describe(LOCAL_ACCOUNT)  # does not raise
+    migrator.list_accounts()  # does not raise
+
+
+def test_a_restoration_into_a_real_directory_is_refused() -> None:
+    """The way back writes to the root, so it is guarded as well."""
+    from nanomuse.config import DEFAULT_DATA_DIR
+    from nanomuse.migration import ProtectedPath
+
+    migrator = AccountMigrator(DEFAULT_DATA_DIR)
+    with pytest.raises(ProtectedPath):
+        migrator.copy(LOCAL_ACCOUNT, reverse=True)

@@ -13,6 +13,11 @@ that failed, because the person finds out later. Every copy is read back and
 compared: the row count of every table, the number of approvals, the number of
 audit lines, and a decrypt of the vault's first entry.
 
+**It will not touch a real installation by accident.** Writing to the default
+data directory, or to the home directory it sits in, is refused unless the caller
+asks for it by name. Reading is always allowed: saying what is there is not the
+same as moving it.
+
 **It does not run by itself.** A migration that starts while the runtime is working
 is a migration that can half-happen. This is a command a person runs:
 
@@ -50,6 +55,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from nanomuse.config import DEFAULT_DATA_DIR
 
 # The databases that hold a person's work. They are copied with SQLite's backup
 # API: a plain copy of a database that is open can tear.
@@ -282,11 +289,82 @@ def _copy_tree(source: Path, target: Path) -> int:
     return count
 
 
+class ProtectedPath(RuntimeError):
+    """Raised when a write is aimed at a real installation's data directory."""
+
+
+def default_protected_paths() -> tuple[Path, ...]:
+    """The paths a migration must not write to without being told to.
+
+    The default data directory, and the home directory it sits in. A migration
+    pointed at one of these by mistake would rearrange a person's real memories,
+    approvals and credentials.
+
+    Only these two are matched exactly. Everything under the home directory is not
+    protected by default, because on Windows the temporary directory lives under
+    it and the guard would stop the work it exists for. The default data directory
+    is protected together with everything under it, which is the case that
+    matters.
+    """
+    return (Path(DEFAULT_DATA_DIR).expanduser(), Path.home(), Path("/"))
+
+
+def _is_within(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+    except ValueError:
+        return False
+    return True
+
+
 class AccountMigrator:
     """Copies an installation's data to an account directory, and back."""
 
-    def __init__(self, data_dir: Path | str) -> None:
-        self.data_dir = Path(data_dir).expanduser()
+    def __init__(
+        self,
+        data_dir: Path | str,
+        *,
+        protected: tuple[Path, ...] | None = None,
+    ) -> None:
+        self.data_dir = Path(data_dir).expanduser().resolve()
+        self.protected = tuple(
+            p.expanduser().resolve() for p in (protected if protected is not None else ())
+        )
+
+    # ------------------------------------------------------------------ the guard
+    def guarded_path(self) -> Path | None:
+        """The protected path this migrator would write to, if there is one.
+
+        A path is protected when it is one of the protected paths exactly, or when
+        it sits inside the default data directory. The default data directory is
+        always protected, so the answer is never "none" for the directory a
+        personal installation uses.
+        """
+        paths = (*self.protected, *default_protected_paths())
+        for parent in paths:
+            if self.data_dir == parent:
+                return parent
+        default_dir = Path(DEFAULT_DATA_DIR).expanduser().resolve()
+        if _is_within(self.data_dir, default_dir):
+            return default_dir
+        return None
+
+    def check_writable(self, *, allow_protected: bool = False) -> Path | None:
+        """Raise if this migrator would write to a protected path.
+
+        Reading is always allowed: saying what is there is not the same as moving
+        it. Writing is not, unless the caller asked for it by name.
+        """
+        if allow_protected:
+            return None
+        parent = self.guarded_path()
+        if parent is None:
+            return None
+        raise ProtectedPath(
+            f"{self.data_dir} is inside {parent}, which is a real installation's "
+            f"data. Copy it somewhere else first, or pass --allow-real to say that "
+            f"you mean it."
+        )
 
     # ------------------------------------------------------------------ places
     @property
@@ -361,6 +439,7 @@ class AccountMigrator:
         reverse: bool = False,
         dry_run: bool = False,
         confirm: Callable[[str], bool] | None = None,
+        allow_protected: bool = False,
     ) -> CopyReport:
         """Copy the data, and check what was written.
 
@@ -371,6 +450,7 @@ class AccountMigrator:
         """
         direction = "restore" if reverse else "copy"
         report = CopyReport(account=account or LOCAL_ACCOUNT, direction=direction)
+        self.check_writable(allow_protected=allow_protected)
         plans = self.plan(account, reverse=reverse)
         if not plans:
             report.checks.append(Check("plan", True, "nothing to copy"))
