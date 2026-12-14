@@ -131,9 +131,13 @@ export function DeviceConversationPanel({ t, devices }: { t: Translate; devices:
       ...devices.filter((device) => device.kind !== 'web').map((device) => h('option', { key: device.id, value: device.id }, label(device.id, device.name)))),
     h(Button, { disabled: !devices.some((device) => device.id === destination && canStartBoundDeviceChat(device)), onClick: () =>
       run(api<DeviceConversation>('create', { device: destination }).then((row) => { save(row); select(row.id) })) }, t('deviceChatStart')),
-    h('ul', null, ...chats.map((row) => h('li', { key: row.id },
-      h('button', { type: 'button', onClick: () => select(row.id), 'aria-pressed': row.id === selected, style: { borderInlineStart: `3px solid ${color(row.device)}` } },
-        `${label(row.device, row.name)} · ${row.turns[0]?.text.slice(0, 48) ?? row.id.slice(0, 8)}`)))),
+    h('ul', null, ...chats.map((row) => h('li', { key: row.id, style: { display: 'flex', alignItems: 'center', gap: 6 } },
+      h('button', { type: 'button', onClick: () => select(row.id), 'aria-pressed': row.id === selected, style: { flex: 1, borderInlineStart: `3px solid ${color(row.device)}` } },
+        `${label(row.device, row.name)} · ${row.turns[0]?.text.slice(0, 48) ?? row.id.slice(0, 8)}`),
+      h(Button, { variant: 'ghost', size: 'sm', onClick: () => run(api<DeviceConversation[]>('delete', { id: row.id }).then((rows) => {
+        setChats(rows)
+        if (selected === row.id) select('')
+      })) }, t('deviceChatDelete'))))),
     chat ? h('article', null,
       h('h3', { style: { borderInlineStart: `3px solid ${color(chat.device)}`, paddingInlineStart: 8 } }, label(chat.device, chat.name)),
       h('p', null, t(!target?.online ? 'deviceOffline' : canStartBoundDeviceChat(target) ? 'deviceOnline' : 'deviceNotReachable')),

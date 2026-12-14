@@ -15,6 +15,7 @@ import { call, errorStyle, type Translate, failureText } from './api.ts'
 import { openLink } from './bridge.ts'
 import { settingsBus } from './bus.ts'
 import { CODING_SECTION, codingNav } from './CodingPanel.tsx'
+import { DATA_SECTION } from './panels.ts'
 import { IconDevices, IconGlobe, IconLaptop, IconPencil, IconPhone, IconRefresh } from './icons.tsx'
 import { useLive, type LiveDevice } from './live.ts'
 import { MoreButton } from './ui.tsx'
@@ -141,6 +142,15 @@ export function makeDevicesPanel(t: Translate) {
                 h('span', { className: 'nm-row-title' }, t('remoteControl')),
                 h('span', { className: 'nm-row-sub nm-wrap' }, hub.remoteControl ? t('remoteControlOn') : t('remoteControlOff'))),
               h(Switch, { checked: hub.remoteControl, disabled: busy, label: t('remoteControl'), onChange: (on: boolean) => run(() => call('devices/remote-control', { on })) })),
+            signedIn
+              ? h('div', { className: 'nm-row' },
+                  h('div', { className: 'nm-row-main' },
+                    h('span', { className: 'nm-row-title' }, t('devicesSyncTitle')),
+                    h('span', { className: 'nm-row-sub nm-wrap' },
+                      h(Dot, { on: live.sync?.enabled !== false }), ' ',
+                      live.sync?.enabled === false ? t('devicesSyncOff') : t('devicesSyncOn'))),
+                  h(Button, { variant: 'ghost', size: 'sm', onClick: () => settingsBus.openSection?.(DATA_SECTION) }, t('devicesSyncManage')))
+              : null,
             hub.remoteControl || hub.trusted.length === 0
               ? null
               : h('div', { className: 'nm-row', style: { flexDirection: 'column', alignItems: 'stretch', gap: 6 } },

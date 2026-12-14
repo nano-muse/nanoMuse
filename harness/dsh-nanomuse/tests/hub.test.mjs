@@ -41,12 +41,12 @@ class FakeSocket {
 
 const DEVICE = { id: 'pc-dsh-test', name: 'Desk', kind: 'computer', os: 'Linux', version: 'test', actions: ['info', 'notify'] }
 
-function harness({ key = 'nm_test', pingMs = 100_000 } = {}) {
+function harness({ key = 'nm_test', pingMs = 100_000, device = () => DEVICE } = {}) {
   const sockets = []
   const client = new HubClient({
     url: 'ws://relay/v1/hub',
     key: async () => key,
-    device: () => DEVICE,
+    device,
     socket: (url) => {
       const s = new FakeSocket(url)
       sockets.push(s)
@@ -338,4 +338,26 @@ test('a push goes out only once the relay lists event_push, and features are rea
 
   h.client.stop()
   assert.equal(h.client.push('*', body), false, 'nothing is queued while the socket is down')
+})
+
+test('deferred capabilities becoming ready before open or welcome are re-announced without sign-out', async () => {
+  let actions = ['notify', 'info']
+  const h = harness({ device: () => ({ ...DEVICE, actions: [...actions] }) })
+  h.client.start()
+  await wait(10)
+  assert.equal(h.sockets.length, 1)
+  const s1 = h.sockets[0]
+  // Capabilities arrive AFTER socket creation and BEFORE socket open (cold boot race).
+  actions = ['notify', 'info', 'task', 'task.status']
+  s1.open()
+  assert.deepEqual(s1.sent[0].device.actions, ['notify', 'info', 'task', 'task.status'])
+  // Now simulate another capability arriving BETWEEN open and welcome.
+  actions = ['notify', 'info', 'task', 'task.status', 'stop']
+  s1.push({ type: 'welcome', device_id: DEVICE.id, devices: [], server: {} })
+  await wait(20)
+  assert.equal(h.sockets.length, 2, 'welcome triggers immediate reconnect when actions changed during handshake')
+  const s2 = h.sockets[1]
+  s2.open()
+  assert.deepEqual(s2.sent[0].device.actions, ['notify', 'info', 'task', 'task.status', 'stop'])
+  h.client.stop()
 })

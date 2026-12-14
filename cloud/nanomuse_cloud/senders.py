@@ -17,6 +17,7 @@ import time
 import urllib.parse
 import uuid
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
 from typing import Protocol
 
 import httpx
@@ -80,8 +81,24 @@ class SmtpSender:
         if ident.channel != "email":
             raise SendError("this deployment sends codes by e-mail only")
         # the same rounding as the SMS template: a lifetime under a minute still reads as one
-        msg = compose_code_mail(self.s.smtp_from, ident.value, code, max(1, self.s.code_ttl_s // 60))
+        # Keep the raw email spelling in To: (Gmail dots / +tag) so user filters match.
+        to_addr = ident.raw_value or ident.value
+        msg = compose_code_mail(self.s.smtp_from, to_addr, code, max(1, self.s.code_ttl_s // 60))
         smtp_send(self.s, msg)
+
+
+def _sender_domain(sender: str) -> str | None:
+    addr = parseaddr(sender)[1] or sender
+    if "@" in addr:
+        domain = addr.split("@", 1)[1].strip().strip(">")
+        if domain:
+            return domain
+    return None
+
+
+def _recipient_domain(to: str) -> str:
+    addr = parseaddr(to)[1] or to
+    return addr.split("@", 1)[1].strip().lower() if "@" in addr else ""
 
 
 def smtp_send(s: Settings, msg: EmailMessage) -> None:
@@ -98,7 +115,14 @@ def smtp_send(s: Settings, msg: EmailMessage) -> None:
                 server.starttls()
             if s.smtp_user:
                 server.login(s.smtp_user, s.smtp_password)
-            server.send_message(msg)
+            refused = server.send_message(msg)
+            if refused:
+                raise smtplib.SMTPRecipientsRefused(refused)
+        log.info(
+            "smtp accepted: domain=%s msg_id=%s",
+            _recipient_domain(str(msg.get("To", ""))),
+            str(msg.get("Message-ID", "")),
+        )
     except (smtplib.SMTPException, OSError) as e:
         log.error("smtp send failed: %s", smtp_error_text(e))
         raise SendError("mail") from e
@@ -124,6 +148,8 @@ def compose_notice_mail(sender: str, to: str, subject: str, lines: list[str]) ->
     msg["From"] = sender if "<" in sender else f"nanoMuse <{sender}>"
     msg["To"] = to
     msg["Subject"] = f"nanoMuse Cloud · {subject}"
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=_sender_domain(sender))
     msg["Auto-Submitted"] = "auto-generated"
     msg["X-Auto-Response-Suppress"] = "All"
     msg.set_content("\n".join(lines) + "\n\nnanoMuse Cloud · automated, no reply / 自动发送，请勿回复\n")
@@ -139,6 +165,8 @@ def compose_code_mail(sender: str, to: str, code: str, minutes: int) -> EmailMes
     msg["From"] = sender if "<" in sender else f"nanoMuse <{sender}>"
     msg["To"] = to
     msg["Subject"] = f"nanoMuse 验证码 {code} · Your nanoMuse code"
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=_sender_domain(sender))
     msg["Auto-Submitted"] = "auto-generated"
     msg["X-Auto-Response-Suppress"] = "All"
     msg.set_content(

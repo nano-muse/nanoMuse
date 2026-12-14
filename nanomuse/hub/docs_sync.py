@@ -40,6 +40,7 @@ class DocsSyncEngine:
         self.since_rev: int = 0
         self.revs: dict[str, int] = {}
         self.hashes: dict[str, str] = {}
+        self._too_large_hashes: dict[str, str] = {}
         self.unsupported: bool = False
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -57,6 +58,7 @@ class DocsSyncEngine:
         self.since_rev = 0
         self.revs.clear()
         self.hashes.clear()
+        self._too_large_hashes.clear()
         self.unsupported = False
 
     async def stop(self) -> None:
@@ -188,6 +190,8 @@ class DocsSyncEngine:
             return False
         if self.hashes.get(name) == local.sha256 and self.revs.get(name, 0) > 0:
             return True
+        if self._too_large_hashes.get(name) == local.sha256:
+            return False
         payload: dict[str, Any] = {"content": local.content, "device": self.device_id}
         if name in self.revs:
             payload["base_rev"] = self.revs[name]
@@ -200,10 +204,15 @@ class DocsSyncEngine:
             if exc.status == 400 and exc.code == "no_secrets_in_docs":
                 logger.warning("docs sync skipped {}: contains secret-like token", name)
                 return False
+            if exc.status == 413 or exc.code == "too_large":
+                self._too_large_hashes[name] = local.sha256
+                logger.warning("docs sync skipped {}: exceeds relay size limit until edited", name)
+                return False
             if exc.status == 409 and exc.code == "doc_conflict":
                 return await self._resolve_conflict(name, local, exc.extra.get("current"))
             logger.warning("docs sync push {} failed: {}", name, exc)
             return False
+        self._too_large_hashes.pop(name, None)
         self._record_saved(name, saved, local.sha256)
         return True
 

@@ -1828,6 +1828,7 @@ def test_code_mail_has_text_and_html_in_both_languages():
 
     msg = compose_code_mail("no-reply@mail.nanomuse.cn", "someone@example.com", "123456", 10)
     assert msg["From"] == "nanoMuse <no-reply@mail.nanomuse.cn>" and msg["To"] == "someone@example.com"
+    assert msg["Date"] and msg["Message-ID"] and msg["Message-ID"].endswith("@mail.nanomuse.cn>")
     assert "123456" in msg["Subject"]
     parts = {p.get_content_type(): p.get_content() for p in msg.iter_parts()}
     assert set(parts) == {"text/plain", "text/html"}

@@ -2460,11 +2460,11 @@ class Cloud:
     # -- account living docs sync (/v1/me/docs) ---------------------------------------
 
     DOC_MAX_BYTES: dict[str, int] = {
-        "soul": 65_536,
-        "user": 16_384,
-        "identity": 16_384,
-        "memory": 32_768,
-        "agents": 32_768,
+        "soul": 262_144,
+        "user": 65_536,
+        "identity": 65_536,
+        "memory": 262_144,
+        "agents": 131_072,
     }
     _DOC_SECRET_RE = re.compile(
         r"(?:"
