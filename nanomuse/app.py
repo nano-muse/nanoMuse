@@ -28,6 +28,7 @@ from nanomuse.config import (
 from nanomuse.contacts import ContactBook
 from nanomuse.entitlements import (
     Entitlements,
+    EntitlementSource,
     EntitlementStore,
     Tier,
     default_entitlements_path,
@@ -461,7 +462,7 @@ class NanoMuseApp:
             Entitlements(
                 tier=Tier.ADMIN,
                 capabilities=["chat", "vision", "voice", "search", "hands", "files", "platform"],
-                source="admin",
+                source=EntitlementSource.ADMIN,
             )
         )
         logger.info(

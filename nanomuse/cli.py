@@ -67,6 +67,9 @@ config_app = typer.Typer(help="Configuration helpers.", no_args_is_help=True)
 phone_app = typer.Typer(
     help="The phone: traces of what the GUI operator saw and did.", no_args_is_help=True
 )
+migrate_app = typer.Typer(
+    help="Move data between an installation and an account.", no_args_is_help=True
+)
 app.add_typer(goals_app, name="goals")
 app.add_typer(reminders_app, name="reminders")
 app.add_typer(triggers_app, name="triggers")
@@ -80,6 +83,7 @@ app.add_typer(phone_app, name="phone")
 app.add_typer(channels_app, name="channels")
 app.add_typer(chatgpt_app, name="chatgpt")
 app.add_typer(gemini_app, name="gemini")
+app.add_typer(migrate_app, name="migrate")
 
 console = Console()
 
@@ -2079,6 +2083,85 @@ def _doctor_summary(problems: list[str]) -> None:
             console.print(f" - {p}")
         raise typer.Exit(1)
     console.print("\n[green]all good.[/green]")
+
+
+@migrate_app.command("account")
+def migrate_account(
+    to: str = typer.Option(None, help="Copy this installation's data to an account."),
+    from_: str = typer.Option(
+        None, "--from", help="Copy an account's data back to this installation."
+    ),
+    list_: bool = typer.Option(
+        False, "--list", help="Show the accounts and how much each one holds."
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Say what would be copied."),
+    yes: bool = typer.Option(False, "--yes", help="Do not ask for confirmation."),
+    data_dir: Path = typer.Option(
+        None,
+        "--data-dir",
+        help="The installation's data directory. Defaults to the configured one.",
+    ),
+    config: ConfigOpt = None,
+) -> None:
+    """Copy an installation's data to an account, and back.
+
+    It copies, it never moves: the source stays where it was, so the way back is
+    the same command with the other flag. Nothing is deleted. Every copy is read
+    back and compared, and a copy that does not match is reported as failed.
+    """
+    from nanomuse.migration import AccountMigrator, account_digest
+
+    s = _settings(config)
+    root = Path(data_dir) if data_dir else s.data_dir
+    migrator = AccountMigrator(root)
+
+    if list_:
+        accounts = migrator.list_accounts()
+        if not accounts:
+            console.print("[yellow]no accounts yet[/yellow]")
+            return
+        for a in accounts:
+            console.print(
+                f"[bold]{a['account']}[/bold]  {a['files']} files, {a['bytes']} bytes  {a['path']}"
+            )
+        return
+
+    if (to is None) == (from_ is None):
+        console.print("[red]give one of --to or --from[/red]")
+        raise typer.Exit(1)
+
+    reverse = from_ is not None
+    account = from_ if reverse else to
+    assert account is not None
+    if account != "local":
+        account = account_digest(account)
+
+    if dry_run:
+        console.print(migrator.describe(account, reverse=reverse))
+        return
+
+    def ask(text: str) -> bool:
+        console.print(text)
+        return typer.confirm("copy these?")
+
+    report = migrator.copy(
+        account,
+        reverse=reverse,
+        confirm=None if yes else ask,
+    )
+    for name in report.copied:
+        console.print(f"[green]copied[/green] {name}")
+    for name in report.skipped:
+        console.print(f"[yellow]skipped[/yellow] {name}")
+    for name in report.failed:
+        console.print(f"[red]failed[/red] {name}")
+    for check in report.checks:
+        mark = "[green]ok[/green]" if check.ok else "[red]not ok[/red]"
+        console.print(f"{mark} {check.name}: {check.detail}")
+    if report.backup:
+        console.print(f"[yellow]what was overwritten is in[/yellow] {report.backup}")
+    if not report.ok:
+        raise typer.Exit(1)
 
 
 def main() -> None:  # pragma: no cover

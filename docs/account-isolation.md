@@ -110,16 +110,24 @@ old ones. Two consequences, both honest:
    anyway, because it is the only way to copy a database that is being written to
    and still get a consistent copy.
 
-**A second question the plan does not answer.** The workspace holds a person's work:
-the files they asked the assistant to make. It is on the account's side of the line.
-But a workspace on a shared machine is also where "the file I was editing" lives, and
-moving it means a running process loses its working directory. The plan moves it and
-says so here rather than quietly.
+**The workspace stays.** It holds a person's work: the files they asked the
+assistant to make. It is on the account's side of the line, but moving it means a
+running process loses its working directory, and a person working in a file does not
+want the file to move underneath them. The workspace stays where it is.
+
+That is a decision, not an oversight, and it is the one place where a person's data
+is shared between accounts. It is also the only thing on this list that a person
+might notice and want changed later.
 
 ## The migration
 
 **A tool, not a startup step.** A migration that runs by itself, while the runtime
 is running, is a migration that can half-happen.
+
+**It happens once.** The installation's data is copied to `accounts/local` a single
+time, by hand, and a marker file (`.account-migration`) records that it happened.
+After that the runtime reads from `accounts/local` and the root is no longer where
+its data is. There is no second migration, and nothing runs at startup.
 
 The tool is a command:
 
@@ -127,7 +135,12 @@ The tool is a command:
 nanomuse migrate account --to <digest>      # copy this installation's data to an account
 nanomuse migrate account --from <digest>     # copy it back
 nanomuse migrate account --list              # what is there, and where
+nanomuse migrate account --to local --dry-run  # say what would be copied
 ```
+
+`--data-dir` says which installation to work on, and `--yes` skips the question. The
+default is the configured data directory, which on a personal machine is the one in
+the home directory.
 
 It copies, it does not move. The source stays exactly where it was, so the way back
 is the same command with the other flag. Nothing is deleted, ever, by this tool.
@@ -175,6 +188,12 @@ inspection. It never reports success it has not measured.
 
 The whole copy is well under a second. Nothing here is slow, which is the main
 reason to copy rather than to move and to check afterwards rather than to trust.
+
+**And the way back was measured the same way.** The copy was made, the memories in
+the installation's copy of `memory.db` were overwritten with a marker string, and
+the restore was run. Afterwards none of the six memories held the marker and the
+real content was back; the backup the restore made held the six marked ones, so the
+overwrite can itself be undone. The restore passed the same eight checks.
 
 **Twice is fine.** Running it again over an existing destination copies over it and
 re-checks. It is idempotent, and it says how much it overwrote.
