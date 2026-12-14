@@ -257,6 +257,56 @@ answerable by a standing grant, and not answerable by a mode. It is asked every
 time, in the lab's own channel, and it names what is being reached for: which
 path, which destination, which credential.
 
+## The approval card
+
+When the boundary stops an action, what comes back is a card. It says exactly what
+is being asked for, so that the answer is about one thing and not about the lab
+in general.
+
+```
+  ┌────────────────────────────────────────────────────────────┐
+  │  Approval needed                                            │
+  │                                                             │
+  │  tool:        shell                                         │
+  │  reason:      the command deletes a file                    │
+  │                                                             │
+  │  path:        /Users/you/nanomuse-lab/workspace/draft.md    │
+  │  destination: (none)                                        │
+  │  credential:  (none)                                        │
+  │                                                             │
+  │  scope:       once                                          │
+  │  expires at:  (none, it is for this call)                   │
+  │                                                             │
+  │  [ approve this once ]   [ refuse ]                         │
+  └────────────────────────────────────────────────────────────┘
+```
+
+**Every card names one target.** The path it is about, the destination it is
+about, or the credential it is about. A card that names none of the three is not
+an approval, it is a blanket, and it is not offered.
+
+**There are two scopes, and no third.**
+
+- `once` — this call. Nothing is kept, so the next call asks again.
+- `bounded` — this exact target, with an end time. The card carries the
+  expiration, and the grant is dropped when the time passes.
+
+There is no scope that lasts until the installation is deleted. The lab's
+`LabGrants` refuses one: a grant whose scope is not `once` or `bounded` is
+rejected. A person cannot hand out a standing permission for everything, because
+the thing being permitted is always one path, one destination or one credential,
+and it is always visible on the card.
+
+**A bounded grant names its target too.** It has to have a path, a destination
+or a credential, and it has to have an end time; a card with neither is refused
+when it is made. Asking again for the same thing replaces the earlier grant
+rather than adding to it, so there is one grant per thing at a time.
+
+**What the card does not do.** It does not change the Sentinel's mode, and it
+does not write to the daily instance's grant store. The lab's grants live in the
+lab's own data directory, and a grant in one instance is not a grant in the
+other.
+
 ## The way back
 
 **The lab is disposable.** Nothing in it is worth keeping that is not copied out

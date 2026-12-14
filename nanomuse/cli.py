@@ -33,6 +33,11 @@ from nanomuse.config import (
     unknown_keys,
 )
 from nanomuse.gemini_cli import gemini_app
+from nanomuse.lab import (
+    LabBoundary,
+    LabPaths,
+    lab_preflight,
+)
 
 app = typer.Typer(
     name="nanomuse",
@@ -70,6 +75,9 @@ phone_app = typer.Typer(
 migrate_app = typer.Typer(
     help="Move data between an installation and an account.", no_args_is_help=True
 )
+lab_app = typer.Typer(
+    help="A second nanoMuse, kept apart from the daily one.", no_args_is_help=True
+)
 app.add_typer(goals_app, name="goals")
 app.add_typer(reminders_app, name="reminders")
 app.add_typer(triggers_app, name="triggers")
@@ -84,6 +92,7 @@ app.add_typer(channels_app, name="channels")
 app.add_typer(chatgpt_app, name="chatgpt")
 app.add_typer(gemini_app, name="gemini")
 app.add_typer(migrate_app, name="migrate")
+app.add_typer(lab_app, name="lab")
 
 console = Console()
 
@@ -2176,6 +2185,107 @@ def migrate_account(
         console.print(f"[yellow]what was overwritten is in[/yellow] {report.backup}")
     if not report.ok:
         raise typer.Exit(1)
+
+
+@lab_app.command("status")
+def lab_status(
+    lab_root: Path = typer.Option(
+        ...,
+        "--lab-root",
+        help="The lab's root directory. Required.",
+    ),
+) -> None:
+    """Say where the lab is and whether it is unlocked."""
+    root = Path(lab_root).expanduser().resolve()
+    paths = LabPaths.for_root(root)
+    # soft_wrap: a path that is wrapped over two lines cannot be copied.
+    console.print(f"[bold]lab root:[/bold] {paths.root}", soft_wrap=True)
+    console.print(f"[bold]data:[/bold]    {paths.data}", soft_wrap=True)
+    console.print(f"[bold]workspace:[/bold] {paths.workspace}", soft_wrap=True)
+    console.print(f"[bold]code:[/bold]    {paths.code}", soft_wrap=True)
+    boundary = LabBoundary(root)
+    if boundary.is_unlocked():
+        console.print(
+            "\n[green]unlocked.[/green] The lab may do more inside itself.", soft_wrap=True
+        )
+    else:
+        state = boundary.switch_state()
+        console.print(f"\n[yellow]locked.[/yellow] {state.get('reason', '')}", soft_wrap=True)
+
+
+@lab_app.command("unlock")
+def lab_unlock(
+    lab_root: Path = typer.Option(
+        ...,
+        "--lab-root",
+        help="The lab's root directory. Required.",
+    ),
+    confirm: str | None = typer.Option(
+        None,
+        "--confirm",
+        help="Type the lab's absolute root path to confirm.",
+    ),
+) -> None:
+    """Unlock the lab, so that it may do more inside itself.
+
+    The lab's absolute root is printed first. A lab outside a temporary
+    directory is refused: a lab is only unlocked where it can be thrown away.
+    """
+    root = Path(lab_root).expanduser().resolve()
+    paths = LabPaths.for_root(root)
+
+    # The root is printed before anything else happens, so that whoever runs this
+    # sees which lab they are about to touch.
+    console.print(f"[bold]lab root:[/bold] {paths.root}", soft_wrap=True)
+    console.print(f"[bold]data:[/bold]    {paths.data}", soft_wrap=True)
+    console.print(f"[bold]workspace:[/bold] {paths.workspace}", soft_wrap=True)
+
+    preflight = lab_preflight(paths.root)
+    if not preflight.allowed:
+        console.print("\n[red]refused.[/red]", soft_wrap=True)
+        for reason in preflight.reasons:
+            console.print(f" - {reason}", soft_wrap=True)
+        raise typer.Exit(1)
+
+    typed = confirm
+    if typed is None:
+        typed = Prompt.ask(f"type the lab's root path to confirm ({paths.root})")
+    if Path(typed).expanduser().resolve() != paths.root:
+        console.print("\n[red]refused.[/red]", soft_wrap=True)
+        console.print(" - the path typed does not match the lab's root", soft_wrap=True)
+        raise typer.Exit(1)
+
+    boundary = LabBoundary(paths.root)
+    result = boundary.unlock(confirm_path=str(paths.root))
+    if not result.allowed:
+        console.print("\n[red]refused.[/red]", soft_wrap=True)
+        for reason in result.reasons:
+            console.print(f" - {reason}", soft_wrap=True)
+        raise typer.Exit(1)
+    for reason in result.reasons:
+        console.print(f"[green]{reason}[/green]", soft_wrap=True)
+    console.print(
+        "\nThe lab may now do more inside itself. Deleting, sending data out and using a "
+        "credential are still approved one at a time."
+    )
+
+
+@lab_app.command("lock")
+def lab_lock(
+    lab_root: Path = typer.Option(
+        ...,
+        "--lab-root",
+        help="The lab's root directory. Required.",
+    ),
+) -> None:
+    """Take the lab's unlock back."""
+    root = Path(lab_root).expanduser().resolve()
+    paths = LabPaths.for_root(root)
+    console.print(f"[bold]lab root:[/bold] {paths.root}", soft_wrap=True)
+    boundary = LabBoundary(paths.root)
+    result = boundary.lock()
+    for reason in result.reasons:
+        console.print(f"[green]{reason}[/green]", soft_wrap=True)
 
 
 def main() -> None:  # pragma: no cover

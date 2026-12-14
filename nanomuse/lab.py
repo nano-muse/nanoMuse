@@ -17,10 +17,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+
+from nanomuse.config import read_toml
 
 # Where the lab lives by default. It sits next to the daily instance's data
 # directory rather than inside it, so that the two are visibly two things.
@@ -71,6 +74,125 @@ class LabCheck:
 
     def to_dict(self) -> dict[str, object]:
         return {"verdict": self.verdict.value, "reasons": list(self.reasons)}
+
+
+class ApprovalScope(str, Enum):
+    """How long an approval lasts.
+
+    There is no "always". A grant that lasts until the installation is deleted
+    is a grant nobody can see the end of, and the lab's whole point is that a
+    person can tell what it is allowed to do.
+    """
+
+    ONCE = "once"
+    BOUNDED = "bounded"
+
+
+@dataclass(frozen=True)
+class ApprovalCard:
+    """What one approval is for.
+
+    An approval names the thing it is about: the path, the destination or the
+    credential. An approval that does not name its target is not an approval,
+    it is a blanket.
+    """
+
+    tool: str
+    reason: str
+    path: str | None = None
+    destination: str | None = None
+    credential: str | None = None
+    scope: ApprovalScope = ApprovalScope.ONCE
+    expires_at: float | None = None
+    granted_at: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.scope is ApprovalScope.BOUNDED:
+            if not (self.path or self.destination or self.credential):
+                raise ValueError(
+                    "a bounded approval has to name a path, a destination or a credential"
+                )
+            if self.expires_at is None:
+                raise ValueError("a bounded approval has to have an end time")
+        if self.expires_at is not None and self.expires_at <= self.granted_at:
+            raise ValueError("an approval cannot end before it was granted")
+
+    def target(self) -> str:
+        """The one thing this approval is about."""
+        for value in (self.path, self.destination, self.credential):
+            if value:
+                return value
+        return self.tool
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "tool": self.tool,
+            "reason": self.reason,
+            "path": self.path,
+            "destination": self.destination,
+            "credential": self.credential,
+            "scope": self.scope.value,
+            "expires_at": self.expires_at,
+            "granted_at": self.granted_at,
+        }
+
+    def is_live(self, now: float | None = None) -> bool:
+        moment = time.time() if now is None else now
+        if self.scope is ApprovalScope.ONCE:
+            return False
+        return self.expires_at is not None and self.expires_at > moment
+
+
+class LabGrants:
+    """The approvals the lab holds.
+
+    One-off approvals are not kept: they are for one call. Bounded approvals are
+    kept with their end time. A grant that would last until the installation is
+    deleted is refused: see ``ApprovalScope``.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path
+        self._grants: list[ApprovalCard] = []
+
+    def grant(self, card: ApprovalCard) -> ApprovalCard:
+        """Record an approval.
+
+        A card whose scope is not one-off or bounded is refused, so that nothing
+        can hand out a permanent one.
+        """
+        if card.scope not in (ApprovalScope.ONCE, ApprovalScope.BOUNDED):
+            raise ValueError(f"'{card.scope}' is not a scope an approval may have")
+        if card.scope is ApprovalScope.BOUNDED:
+            self._grants = [g for g in self._grants if not self._same_target(g, card)]
+            self._grants.append(card)
+        return card
+
+    @staticmethod
+    def _same_target(one: ApprovalCard, other: ApprovalCard) -> bool:
+        return (
+            one.tool == other.tool
+            and one.path == other.path
+            and one.destination == other.destination
+            and one.credential == other.credential
+        )
+
+    def live(self, now: float | None = None) -> list[ApprovalCard]:
+        """The approvals that are still in force."""
+        moment = time.time() if now is None else now
+        return [g for g in self._grants if g.is_live(moment)]
+
+    def covers(self, tool: str, **target: str | None) -> bool:
+        """Whether a live approval already covers this call."""
+        for grant in self.live():
+            if grant.tool != tool:
+                continue
+            if all(getattr(grant, key) == value for key, value in target.items()):
+                return True
+        return False
+
+    def to_dict(self) -> dict[str, object]:
+        return {"grants": [g.to_dict() for g in self._grants]}
 
 
 @dataclass(frozen=True)
@@ -212,37 +334,57 @@ class LabBoundary:
             return LabCheck(Verdict.NEEDS_APPROVAL, reasons)
         return LabCheck(Verdict.ALLOWED)
 
+    def configuration_paths(self, config: dict[str, object]) -> list[tuple[str, Path]]:
+        """Every path a configuration file names, with the name it was under.
+
+        These are the settings that decide where the lab reads and writes: the
+        data directory, the workspace, the extra roots the file tool may reach,
+        the audit log, the skills directory. A configuration that points one of
+        them at the daily installation would reach into it.
+        """
+        found: list[tuple[str, Path]] = []
+
+        def add(name: str, value: object) -> None:
+            if isinstance(value, (str, Path)) and str(value):
+                found.append((name, Path(value).expanduser().resolve()))
+
+        add("data_dir", config.get("data_dir"))
+
+        agent = config.get("agent")
+        if isinstance(agent, dict):
+            add("agent.workspace", agent.get("workspace"))
+            extra = agent.get("extra_roots")
+            if isinstance(extra, list):
+                for index, value in enumerate(extra):
+                    add(f"agent.extra_roots[{index}]", value)
+
+        sentinel = config.get("sentinel")
+        if isinstance(sentinel, dict):
+            add("sentinel.audit_file", sentinel.get("audit_file"))
+
+        skills = config.get("skills")
+        if isinstance(skills, dict):
+            add("skills.dir", skills.get("dir"))
+
+        return found
+
     def check_configuration(self, config: dict[str, object]) -> LabCheck:
         """What the boundary says about a configuration file.
 
         The environment can be right and the configuration file still name the
-        daily installation's data directory, or its vault. The vault, the
-        databases and the sessions all follow the data directory, so a
-        configuration that points somewhere else is refused before the lab
-        starts.
+        daily installation's data directory, or its workspace, or an extra root
+        that reaches into the home directory. The vault, the databases and the
+        sessions all follow the data directory, so a configuration that points
+        somewhere else is refused before the lab starts.
         """
         reasons: list[str] = []
-        data_dir = config.get("data_dir")
-        if isinstance(data_dir, (str, Path)):
-            target = Path(data_dir).expanduser().resolve()
+        for name, target in self.configuration_paths(config):
             if self.touches_daily(target):
                 reasons.append(
-                    f"the configuration's data_dir is '{target}', the daily installation's data"
+                    f"the configuration's {name} is '{target}', the daily installation's"
                 )
             elif not self._is_within(target, self.paths.root):
-                reasons.append(
-                    f"the configuration's data_dir is '{target}', which is not the lab's"
-                )
-        for key in ("vault_file", "vault_key_file"):
-            value = config.get(key)
-            if isinstance(value, (str, Path)):
-                target = Path(value).expanduser().resolve()
-                if self.touches_daily(target):
-                    reasons.append(f"the configuration's {key} is '{target}', the daily one's")
-                elif not self._is_within(target, self.paths.root):
-                    reasons.append(
-                        f"the configuration's {key} is '{target}', which is not the lab's"
-                    )
+                reasons.append(f"the configuration's {name} is '{target}', which is not the lab's")
         if reasons:
             return LabCheck(Verdict.NEEDS_APPROVAL, reasons)
         return LabCheck(Verdict.ALLOWED)
@@ -348,3 +490,88 @@ class LabBoundary:
             Path(data).expanduser().resolve() == self.paths.data
             and Path(config).expanduser().resolve() == self.paths.config_file
         )
+
+
+# ------------------------------------------------------------------ the preflight
+
+
+def temporary_roots() -> tuple[Path, ...]:
+    """The directories a temporary path has to sit under.
+
+    Two of them, because they are not the same one: ``/tmp`` is what a person
+    means by a temporary directory, and the system's own temporary directory is
+    where a process's scratch files land. On macOS the second is under
+    ``/var/folders``, and ``/tmp`` is a link to ``/private/tmp``, so both are
+    resolved before they are compared.
+    """
+    roots = {Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()}
+    return tuple(sorted(roots))
+
+
+def is_temporary(path: Path | str) -> bool:
+    """Whether a path is under a temporary directory.
+
+    The home directory is not one, so the daily installation is not one, and a
+    lab outside a temporary directory cannot be unlocked.
+    """
+    target = Path(path).expanduser().resolve()
+    for root in temporary_roots():
+        if target == root or root in target.parents:
+            return True
+    return False
+
+
+def lab_preflight(
+    root: Path | str,
+    *,
+    env: dict[str, str] | None = None,
+    daily_data_dir: Path | str | None = None,
+) -> LabCheck:
+    """Everything that has to hold before the lab is touched at all.
+
+    The order is the order of the failures: where the lab is, then what its
+    configuration says, then what the environment says, then where its vault is.
+    The first thing that is wrong is the one that is reported.
+    """
+    boundary = LabBoundary(root, daily_data_dir=daily_data_dir)
+    paths = boundary.paths
+
+    if not is_temporary(paths.root):
+        return LabCheck(
+            Verdict.NEEDS_APPROVAL,
+            [
+                f"the lab root is {paths.root}, which is not under a temporary directory: "
+                f"a lab is only unlocked where it can be thrown away"
+            ],
+        )
+
+    config_file = paths.config_file
+    if config_file.exists():
+        try:
+            raw = read_toml(config_file)
+        except (OSError, ValueError) as exc:
+            return LabCheck(Verdict.NEEDS_APPROVAL, [f"the configuration cannot be read: {exc}"])
+        checked = boundary.check_configuration(raw)
+        if not checked.allowed:
+            return checked
+
+    source = os.environ if env is None else env
+    for name, expected in (
+        (ENV_DATA_DIR, paths.data),
+        (ENV_CONFIG, paths.config_file),
+    ):
+        value = source.get(name)
+        if not value:
+            continue
+        target = Path(value).expanduser().resolve()
+        if target != expected:
+            return LabCheck(
+                Verdict.NEEDS_APPROVAL,
+                [f"{name} is {target}, which is not the lab's"],
+            )
+
+    vault = paths.data / "vault.enc"
+    if not boundary._is_within(vault, paths.data):
+        return LabCheck(Verdict.NEEDS_APPROVAL, ["the vault is not under the lab's data directory"])
+
+    return LabCheck(Verdict.ALLOWED, [f"the lab at {paths.root} is ready"])

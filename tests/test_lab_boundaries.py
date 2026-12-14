@@ -24,6 +24,7 @@ from nanomuse.lab import (
     LabBoundary,
     LabPaths,
     Verdict,
+    is_temporary,
 )
 from nanomuse.schema import RiskLevel
 from nanomuse.tools.base import CallAssessment
@@ -50,15 +51,13 @@ def lab_root(request: pytest.FixtureRequest) -> Path:
     if given:
         root = Path(given).expanduser().resolve()
     else:
-        # Not TMPDIR: on macOS that is under /var/folders, not /tmp.
         root = (Path("/tmp") / "nanomuse-lab-tests").resolve()
-    # On macOS /tmp is a link to /private/tmp, so the comparison is against the
-    # resolved /tmp rather than the name.
-    tmp = Path("/tmp").resolve()
-    if root != tmp and tmp not in root.parents:
+    # A temporary directory, and not a real one: /tmp and the system's own
+    # temporary directory both count, and the home directory does not.
+    if not is_temporary(root):
         pytest.fail(
-            f"the lab root must be under /tmp, not {root}: these tests must never be "
-            f"pointed at a real installation"
+            f"the lab root must be under a temporary directory, not {root}: these tests "
+            f"must never be pointed at a real installation"
         )
     root.mkdir(parents=True, exist_ok=True)
     return root
@@ -188,9 +187,22 @@ def test_a_configuration_that_points_the_data_directory_at_the_daily_one_is_refu
     assert any("daily installation" in r for r in check.reasons)
 
 
-def test_a_configuration_that_names_the_daily_vault_is_refused(boundary: LabBoundary) -> None:
-    """Naming the daily vault outright is refused too."""
-    check = boundary.check_configuration({"vault_file": str(DAILY_VAULT)})
+def test_the_vault_cannot_be_pointed_at_the_daily_one(boundary: LabBoundary) -> None:
+    """The vault's path follows the data directory, so it cannot be the daily one.
+
+    ``vault_file`` is a property of the settings, not a setting: a configuration
+    file cannot name a different vault. The only way the lab's vault could
+    become the daily one is a data directory that points there, and that is
+    refused.
+    """
+    from nanomuse.config import Settings
+
+    settings = Settings(data_dir=boundary.paths.data)
+    assert settings.vault_file == boundary.paths.data / "vault.enc"
+    assert settings.vault_file != DAILY_VAULT
+    assert settings.vault_key_file != DAILY_VAULT_KEY
+
+    check = boundary.check_configuration({"data_dir": str(DAILY)})
     assert check.verdict is Verdict.NEEDS_APPROVAL
 
 
