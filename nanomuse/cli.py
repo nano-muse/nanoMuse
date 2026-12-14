@@ -33,6 +33,11 @@ from nanomuse.config import (
     unknown_keys,
 )
 from nanomuse.gemini_cli import gemini_app
+from nanomuse.lab import (
+    LabBoundary,
+    LabPaths,
+    lab_preflight,
+)
 
 app = typer.Typer(
     name="nanomuse",
@@ -67,6 +72,12 @@ config_app = typer.Typer(help="Configuration helpers.", no_args_is_help=True)
 phone_app = typer.Typer(
     help="The phone: traces of what the GUI operator saw and did.", no_args_is_help=True
 )
+migrate_app = typer.Typer(
+    help="Move data between an installation and an account.", no_args_is_help=True
+)
+lab_app = typer.Typer(
+    help="A second nanoMuse, kept apart from the daily one.", no_args_is_help=True
+)
 app.add_typer(goals_app, name="goals")
 app.add_typer(reminders_app, name="reminders")
 app.add_typer(triggers_app, name="triggers")
@@ -80,6 +91,8 @@ app.add_typer(phone_app, name="phone")
 app.add_typer(channels_app, name="channels")
 app.add_typer(chatgpt_app, name="chatgpt")
 app.add_typer(gemini_app, name="gemini")
+app.add_typer(migrate_app, name="migrate")
+app.add_typer(lab_app, name="lab")
 
 console = Console()
 
@@ -2079,6 +2092,200 @@ def _doctor_summary(problems: list[str]) -> None:
             console.print(f" - {p}")
         raise typer.Exit(1)
     console.print("\n[green]all good.[/green]")
+
+
+@migrate_app.command("account")
+def migrate_account(
+    to: str = typer.Option(None, help="Copy this installation's data to an account."),
+    from_: str = typer.Option(
+        None, "--from", help="Copy an account's data back to this installation."
+    ),
+    list_: bool = typer.Option(
+        False, "--list", help="Show the accounts and how much each one holds."
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Say what would be copied."),
+    yes: bool = typer.Option(False, "--yes", help="Do not ask for confirmation."),
+    data_dir: Path = typer.Option(
+        ...,
+        "--data-dir",
+        help="The installation's data directory to work on. Required.",
+    ),
+    allow_real: bool = typer.Option(
+        False,
+        "--allow-real",
+        help="Write to a real installation's data directory. Refused without this.",
+    ),
+    config: ConfigOpt = None,
+) -> None:
+    """Copy an installation's data to an account, and back.
+
+    It copies, it never moves: the source stays where it was, so the way back is
+    the same command with the other flag. Nothing is deleted. Every copy is read
+    back and compared, and a copy that does not match is reported as failed.
+
+    ``--data-dir`` is required and has no default: a migration that guessed which
+    installation to rearrange would be a migration that could rearrange the wrong
+    one. A real installation's data directory is refused unless ``--allow-real``
+    is given as well.
+    """
+    from nanomuse.migration import AccountMigrator, ProtectedPath, account_digest
+
+    root = Path(data_dir).expanduser().resolve()
+    migrator = AccountMigrator(root)
+
+    if list_:
+        accounts = migrator.list_accounts()
+        if not accounts:
+            console.print("[yellow]no accounts yet[/yellow]")
+            return
+        for a in accounts:
+            console.print(
+                f"[bold]{a['account']}[/bold]  {a['files']} files, {a['bytes']} bytes  {a['path']}"
+            )
+        return
+
+    if (to is None) == (from_ is None):
+        console.print("[red]give one of --to or --from[/red]")
+        raise typer.Exit(1)
+
+    reverse = from_ is not None
+    account = from_ if reverse else to
+    assert account is not None
+    if account != "local":
+        account = account_digest(account)
+
+    if dry_run:
+        console.print(migrator.describe(account, reverse=reverse))
+        return
+
+    def ask(text: str) -> bool:
+        console.print(text)
+        return typer.confirm("copy these?")
+
+    try:
+        report = migrator.copy(
+            account,
+            reverse=reverse,
+            confirm=None if yes else ask,
+            allow_protected=allow_real,
+        )
+    except ProtectedPath as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+    for name in report.copied:
+        console.print(f"[green]copied[/green] {name}")
+    for name in report.skipped:
+        console.print(f"[yellow]skipped[/yellow] {name}")
+    for name in report.failed:
+        console.print(f"[red]failed[/red] {name}")
+    for check in report.checks:
+        mark = "[green]ok[/green]" if check.ok else "[red]not ok[/red]"
+        console.print(f"{mark} {check.name}: {check.detail}")
+    if report.backup:
+        console.print(f"[yellow]what was overwritten is in[/yellow] {report.backup}")
+    if not report.ok:
+        raise typer.Exit(1)
+
+
+@lab_app.command("status")
+def lab_status(
+    lab_root: Path = typer.Option(
+        ...,
+        "--lab-root",
+        help="The lab's root directory. Required.",
+    ),
+) -> None:
+    """Say where the lab is and whether it is unlocked."""
+    root = Path(lab_root).expanduser().resolve()
+    paths = LabPaths.for_root(root)
+    # soft_wrap: a path that is wrapped over two lines cannot be copied.
+    console.print(f"[bold]lab root:[/bold] {paths.root}", soft_wrap=True)
+    console.print(f"[bold]data:[/bold]    {paths.data}", soft_wrap=True)
+    console.print(f"[bold]workspace:[/bold] {paths.workspace}", soft_wrap=True)
+    console.print(f"[bold]code:[/bold]    {paths.code}", soft_wrap=True)
+    boundary = LabBoundary(root)
+    if boundary.is_unlocked():
+        console.print(
+            "\n[green]unlocked.[/green] The lab may do more inside itself.", soft_wrap=True
+        )
+    else:
+        state = boundary.switch_state()
+        console.print(f"\n[yellow]locked.[/yellow] {state.get('reason', '')}", soft_wrap=True)
+
+
+@lab_app.command("unlock")
+def lab_unlock(
+    lab_root: Path = typer.Option(
+        ...,
+        "--lab-root",
+        help="The lab's root directory. Required.",
+    ),
+    confirm: str | None = typer.Option(
+        None,
+        "--confirm",
+        help="Type the lab's absolute root path to confirm.",
+    ),
+) -> None:
+    """Unlock the lab, so that it may do more inside itself.
+
+    The lab's absolute root is printed first. A lab outside a temporary
+    directory is refused: a lab is only unlocked where it can be thrown away.
+    """
+    root = Path(lab_root).expanduser().resolve()
+    paths = LabPaths.for_root(root)
+
+    # The root is printed before anything else happens, so that whoever runs this
+    # sees which lab they are about to touch.
+    console.print(f"[bold]lab root:[/bold] {paths.root}", soft_wrap=True)
+    console.print(f"[bold]data:[/bold]    {paths.data}", soft_wrap=True)
+    console.print(f"[bold]workspace:[/bold] {paths.workspace}", soft_wrap=True)
+
+    preflight = lab_preflight(paths.root)
+    if not preflight.allowed:
+        console.print("\n[red]refused.[/red]", soft_wrap=True)
+        for reason in preflight.reasons:
+            console.print(f" - {reason}", soft_wrap=True)
+        raise typer.Exit(1)
+
+    typed = confirm
+    if typed is None:
+        typed = Prompt.ask(f"type the lab's root path to confirm ({paths.root})")
+    if Path(typed).expanduser().resolve() != paths.root:
+        console.print("\n[red]refused.[/red]", soft_wrap=True)
+        console.print(" - the path typed does not match the lab's root", soft_wrap=True)
+        raise typer.Exit(1)
+
+    boundary = LabBoundary(paths.root)
+    result = boundary.unlock(confirm_path=str(paths.root))
+    if not result.allowed:
+        console.print("\n[red]refused.[/red]", soft_wrap=True)
+        for reason in result.reasons:
+            console.print(f" - {reason}", soft_wrap=True)
+        raise typer.Exit(1)
+    for reason in result.reasons:
+        console.print(f"[green]{reason}[/green]", soft_wrap=True)
+    console.print(
+        "\nThe lab may now do more inside itself. Deleting, sending data out and using a "
+        "credential are still approved one at a time."
+    )
+
+
+@lab_app.command("lock")
+def lab_lock(
+    lab_root: Path = typer.Option(
+        ...,
+        "--lab-root",
+        help="The lab's root directory. Required.",
+    ),
+) -> None:
+    """Take the lab's unlock back."""
+    root = Path(lab_root).expanduser().resolve()
+    paths = LabPaths.for_root(root)
+    console.print(f"[bold]lab root:[/bold] {paths.root}", soft_wrap=True)
+    boundary = LabBoundary(paths.root)
+    result = boundary.lock()
+    for reason in result.reasons:
+        console.print(f"[green]{reason}[/green]", soft_wrap=True)
 
 
 def main() -> None:  # pragma: no cover

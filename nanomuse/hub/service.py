@@ -294,6 +294,9 @@ class HubService:
 
     async def leave(self) -> None:
         self.turns.identity = None
+        # Nobody is signed in, so nobody holds a grant. Leaving it on would let the
+        # next person at this installation inherit the abilities of the last one.
+        self.svc.app.entitlements.subject = None
         client, self.client = self.client, None
         if client is not None:
             await client.stop()
@@ -415,6 +418,11 @@ class HubService:
             # at the top of the sign-in answer, older relays not at all)
             "region": str(data.get("region") or account.get("region") or ""),
         }
+        # The grant follows the account. Without this, the runtime would answer with
+        # the abilities of whoever was signed in last — the one way a grant can go
+        # to the wrong person. The account's own id is an opaque string the relay
+        # hands out; it is not the phone number or the address.
+        self.svc.app.entitlements.subject = str(account.get("id") or "") or None
         self._save()
         self._pending_code = ""
         self.cloud.api_key = key

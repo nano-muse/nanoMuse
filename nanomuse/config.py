@@ -732,6 +732,10 @@ class ServerSettings(BaseModel):
 class Settings(BaseModel):
     data_dir: Path = DEFAULT_DATA_DIR
     log_level: str = "INFO"
+    # The account this runtime is running for. Empty means one person on one
+    # installation: one grant, one set of memories, one session history. Set it,
+    # and the grant is looked up per account instead — see docs/entitlements.md.
+    account_id: str = ""
     llm: LLMSettings = Field(default_factory=LLMSettings)
     agent: AgentSettings = Field(default_factory=AgentSettings)
     sentinel: SentinelSettings = Field(default_factory=SentinelSettings)
