@@ -26,6 +26,12 @@ from nanomuse.config import (
     Settings,
 )
 from nanomuse.contacts import ContactBook
+from nanomuse.entitlements import (
+    Entitlements,
+    EntitlementStore,
+    Tier,
+    default_entitlements_path,
+)
 from nanomuse.goals import Goal, GoalStore
 from nanomuse.goals.contracts import collect_workspace_evidence
 from nanomuse.goals.evaluation import Contract, Evidence
@@ -42,6 +48,7 @@ from nanomuse.memory import Embedder, MemoryIndex, MemoryStore
 from nanomuse.persona_docs import PersonaDocStore
 from nanomuse.phone import PhoneLink
 from nanomuse.phone.operator import AUTO_LANGUAGE, COMPUTER, PhoneOperator
+from nanomuse.platform_actions import build as build_platform_actions
 from nanomuse.reminders import ReminderStore
 from nanomuse.runtime import device, device_mcp_server
 from nanomuse.sandbox import Sandbox
@@ -96,6 +103,10 @@ class NanoMuseApp:
         self.phone = phone
         setup_logging(settings.log_level, settings.data_dir / "logs")
         settings.ensure_dirs()
+        # What this runtime may do, and who said so. The administrator's file; see
+        # nanomuse/entitlements.py.
+        self.entitlements = EntitlementStore(default_entitlements_path(settings.data_dir))
+        self._settle_entitlements()
         self.session_id = (
             session_id or datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
         )
@@ -426,6 +437,33 @@ class NanoMuseApp:
         return create_llm(merged, data_dir=self.settings.data_dir)
 
     # ------------------------------------------------------------------ tools
+    def _settle_entitlements(self) -> None:
+        """Decide the tier when the administrator has not written one.
+
+        The rule is short: **no file means an ordinary account**, so a runtime that
+        reaches the web never touches a machine by accident. A runtime whose owner
+        turned the hands on in the settings is the exception the owner has already
+        declared — a file saying ``admin`` is written once, so from then on the
+        file is the only thing that decides, and turning the hands off in the
+        settings no longer silently changes the tier.
+        """
+        store = self.entitlements
+        if store.path is None or store.path.exists():
+            return
+        if not self.settings.hands.enabled:
+            return
+        store.set(
+            Entitlements(
+                tier=Tier.ADMIN,
+                capabilities=["chat", "vision", "voice", "search", "hands", "files", "platform"],
+                source="admin",
+            )
+        )
+        logger.info(
+            "entitlements: no file yet; the settings ask for hands, so an admin grant was written to %s",
+            store.path,
+        )
+
     def _build_tools(self) -> ToolCollection:
         s = self.settings
         ws: Path = s.agent.workspace
@@ -472,10 +510,25 @@ class NanoMuseApp:
             tools.add(Skills(library=self.skills))
         if s.gui.enabled and self.phone is not None:
             tools.add(*self.phone_tools())
+        # The hands need two switches, and both have to be on: the settings' own
+        # switch, and the grant's. The grant is the one an administrator holds over
+        # an account, so a runtime that reaches the web cannot be handed a hand by
+        # a setting someone found in a file.
         if s.hands.enabled and self.computer is not None:
-            tools.add(*self.computer_tools())
+            if self.entitlements.current().allows("hands"):
+                tools.add(*self.computer_tools())
+            else:
+                logger.warning(
+                    "the hands are on in the settings but this runtime's grant does not "
+                    "carry the 'hands' capability; the screen stays untouched"
+                )
         if s.browser.enabled:
             tools.add(self.browser_tool())
+        # What the host platform lends the assistant. Absent from the model's tool
+        # list unless the grant carries the 'platform' capability.
+        platform_tools = build_platform_actions(self.entitlements.current())
+        if platform_tools:
+            tools.add(*platform_tools)
         return tools
 
     def browser_tool(self) -> Browser:

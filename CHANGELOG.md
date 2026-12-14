@@ -4,6 +4,11 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Runtime
+
+- **A runtime can be told which abilities it may be offered, and an ordinary account never gets a hand.** The runtime could drive the machine it ran on — mouse, keyboard, screen — and the only thing standing between that and a stranger was the Sentinel's per-call decision: the tool was in the model's list and each use was judged on its own. A grant now sits above that. It names the abilities a runtime holds (`chat`, `vision`, `voice`, `search` for an ordinary account; `hands`, `files` and `platform` added by an administrator), an administrator holds it in one file beside the runtime's data, and the file is read again whenever it changes. A runtime with no file gets the four cloud abilities and nothing else, so one that reaches the web never touches a machine by accident. Listing `hands` is not enough on its own: the tier has to say `admin` too. The hands also keep their existing switch in the settings, so both have to be on. When the settings ask for hands and there is no grant file yet, an `admin` grant is written once, and from then on the file alone decides — the desktop app keeps working and the administrator has one place to look. A file that cannot be read leaves the ordinary grant in place. The Sentinel's own decisions are unchanged: this is the switch above it, not a replacement for it.
+- **The platform's actions have a seam to arrive through, and they stay out of reach until the grant says so.** Publishing a piece of work on the user's platform, listing what they have published, inviting someone to an event — those actions live outside this runtime, and the runtime had no agreed way for a host to offer them. There is now a registry: the host registers a factory at start-up, and the action reaches the model only when the grant carries the `platform` capability. An ordinary account never sees it in the model's tool list at all — not refused later, but absent — so a model cannot spend turns asking for something it was never shown. An action may ask for a capability of its own.
+
 ### Cloud
 
 ### Runtime

@@ -39,6 +39,7 @@ sequenceDiagram
 | 智能体循环 | `nanomuse/agent/core.py` | 组装提示词、裁剪上下文、检测停滞、持久保存会话、接收中途消息；可选共享[任务预算](runtime-budgets.md)，缩短工具结果时记录日志 |
 | 提示词 | `nanomuse/prompts.py` | 系统提示词、语言规则、文字系统检测，以及推进目标的提示词 |
 | 哨兵 | `nanomuse/sentinel/gate.py`、`policy.py`、`audit.py`、`review.py` | 工具调用检查、决策顺序、审批、污染状态、保险库占位符解析、脱敏和 JSONL 审计日志；可选的后台模型观察不改变执行权限 |
+| 授权 | `nanomuse/entitlements.py`、`nanomuse/platform_actions.py` | 哨兵上面的那道开关：这个运行时能被给到哪些能力，以及平台那批动作；见 [entitlements.md](entitlements.md) |
 | 保险库 | `nanomuse/vault/vault.py` | Fernet 加密存储，以及 `{{vault:NAME}}` 机密占位符 |
 | 工具基类 | `nanomuse/tools/base.py` | `BaseTool`、`CallAssessment`、`ToolCollection`、`safe_execute` |
 | 内置工具 | `nanomuse/tools/files.py`、`shell.py`、`web.py`、`email_tool.py`、`browser.py` + `browser_backends.py`，支持服务器 Playwright 或手机 WebView，见 [browser.md](browser.md)；`memory_tools.py`、`goal_tools.py`、`terminate.py` | |
@@ -73,6 +74,7 @@ sequenceDiagram
 | 模型服务商 | 多数接口可直接使用 `openai` / `openai_responses`；否则实现 `BaseLLM`，并在 `llm/factory.py` 中注册 |
 | 前端 | 实现 `UI`，或按照 `docs/app.md` 调用 HTTP/WebSocket API |
 | 哨兵行为 | 决策逻辑修改 `policy.py`，执行前后的处理修改 `gate.py` |
+| 平台借给助手的一项能力 | 在 `nanomuse/platform_actions.py` 里 `register()` 一个工厂；只有在授权带着 `platform` 能力时才到模型那里 |
 
 ## 测试 {#tests}
 

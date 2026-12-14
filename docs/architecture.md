@@ -37,6 +37,7 @@ sequenceDiagram
 | Agent loop | `nanomuse/agent/core.py` | prompt assembly, context trimming, stuck detection, session persistence, inbox; optional shared [task budgets](runtime-budgets.md), with logged tool-result shortening |
 | Prompts | `nanomuse/prompts.py` | system prompt, language rule and script detection, goal-advance prompt |
 | Sentinel | `nanomuse/sentinel/gate.py`, `policy.py`, `audit.py`, `review.py` | guard, decision order, approvals, taint, vault resolution, redaction, JSONL audit; optional background model observations never change execution permissions |
+| Entitlements | `nanomuse/entitlements.py`, `nanomuse/platform_actions.py` | the switch above the Sentinel: which abilities a runtime may be offered at all, and the platform's actions among them; see [entitlements.md](entitlements.md) |
 | Vault | `nanomuse/vault/vault.py` | Fernet store, `{{vault:NAME}}` placeholders |
 | Tool base | `nanomuse/tools/base.py` | `BaseTool`, `CallAssessment`, `ToolCollection`, `safe_execute` |
 | Built-in tools | `nanomuse/tools/files.py`, `shell.py`, `web.py`, `email_tool.py`, `browser.py` + `browser_backends.py` (Playwright on the server or the phone's WebView; see [browser.md](browser.md)), `memory_tools.py`, `goal_tools.py`, `terminate.py` | |
@@ -77,6 +78,7 @@ the previous valid JSON.
 | A model provider | most endpoints are covered by `openai` / `openai_responses`; otherwise implement `BaseLLM` and register it in `llm/factory.py` |
 | A front-end | implement `UI` or drive the HTTP/WebSocket API in `docs/app.md` |
 | A Sentinel behaviour | `policy.py` for decisions, `gate.py` for what happens around execution |
+| An ability the platform lends the assistant | `register()` a factory in `nanomuse/platform_actions.py`; it reaches the model only when the grant carries the `platform` capability |
 
 ## Tests
 

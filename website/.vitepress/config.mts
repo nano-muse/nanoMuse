@@ -111,6 +111,7 @@ const runIt: DefaultTheme.SidebarItem[] = [
 const understandIt: DefaultTheme.SidebarItem[] = [
   { text: 'Architecture', link: '/architecture' },
   { text: 'Sentinel', link: '/sentinel' },
+  { text: 'Entitlements', link: '/entitlements' },
   { text: 'Privacy', link: '/privacy' },
   { text: 'What stays on a phone, and whose it is', link: '/sync' },
   { text: 'The hub', link: '/hub' },
@@ -175,6 +176,7 @@ const zhRunIt: DefaultTheme.SidebarItem[] = [
 const zhUnderstandIt: DefaultTheme.SidebarItem[] = [
   { text: '架构', link: '/zh/architecture' },
   { text: '哨兵（Sentinel）', link: '/zh/sentinel' },
+  { text: '授权', link: '/zh/entitlements' },
   { text: '隐私', link: '/zh/privacy' },
   { text: '手机数据的保存与账号归属', link: '/zh/sync' },
   { text: 'hub：设备互联', link: '/zh/hub' },
