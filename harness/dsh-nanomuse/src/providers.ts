@@ -322,21 +322,20 @@ export const OWN_RETRY_POLICY = {
 
 /** The provider row for the harness's model adapter: the base URL, the credential by name, the chat models with their thinking levels (never a key). */
 export function ownProviderRow(p: OwnProvider, hint?: ReasoningHint): Record<string, unknown> {
-  const retryPolicy = {
-    ...OWN_RETRY_POLICY,
-    retryableCodes: [...OWN_RETRY_POLICY.retryableCodes],
-    backoff: { ...OWN_RETRY_POLICY.backoff },
-  }
   if (p.catalogRoute) {
     // each model keeps the catalog's endpoint, protocol and thinking levels; the ids are the
     // ones the catalog lists (saveProvider asks the harness), which is all a catalog route takes
     const chat = p.models.filter((m) => m.kind === 'chat')
     return {
       displayName: p.label,
-      retryPolicy,
       ...(p.keyRef ? { apiKeyEnv: p.keyRef } : {}),
       ...(chat.length ? { models: chat.map((m) => ({ id: m.id, displayName: m.name, input: m.vision ? ['text', 'image'] : ['text'] })) } : {}),
     }
+  }
+  const retryPolicy = {
+    ...OWN_RETRY_POLICY,
+    retryableCodes: [...OWN_RETRY_POLICY.retryableCodes],
+    backoff: { ...OWN_RETRY_POLICY.backoff },
   }
   const api = apiOf(p.protocol, p.baseURL)
   // Custom / local OpenAI-compatible relays frequently drop idle HTTP keep-alive sockets;
