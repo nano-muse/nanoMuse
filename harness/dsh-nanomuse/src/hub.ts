@@ -170,6 +170,7 @@ export class HubClient {
     unauthorized: new Set<Listener>(),
   }
   private seq = 0
+  private sentActions = ''
 
   constructor(private readonly options: HubClientOptions) {}
 
@@ -204,6 +205,12 @@ export class HubClient {
     this.setConnected(false)
     this.attempt = 0
     void this.connect()
+  }
+
+  /** Reconnect if the hub client is currently running (even while connecting / before welcome). */
+  restartIfRunning(): void {
+    if (!this.running) return
+    this.restart()
   }
 
   /** Answer `action` for the other devices; `info` has a default answer. */
@@ -363,9 +370,12 @@ export class HubClient {
       return
     }
     this.socket = socket
-    const device = this.options.device()
     socket.addEventListener('open', () => {
       if (this.socket !== socket) return
+      // Snapshot device metadata when the socket actually opens so deferred capabilities
+      // (e.g. task / task.status initialized during startup) are not missed on cold boot.
+      const device = this.options.device()
+      this.sentActions = device.actions.join('\n')
       socket.send(JSON.stringify({ type: 'hello', key, device }))
     })
     socket.addEventListener('message', (event: { data: unknown }) => {
@@ -433,6 +443,13 @@ export class HubClient {
         this.startPing()
         this.log('info', `hub: connected as ${this.deviceId}; ${this.devices.length} device(s) on the account`)
         for (const listener of this.listeners.devices) listener()
+        // If capabilities changed while waiting for `welcome` (e.g. task runner finished
+        // booting mid-handshake), immediately re-announce so phones never see stale actions.
+        const currentActions = this.options.device().actions.join('\n')
+        if (currentActions !== this.sentActions) {
+          this.log('info', 'hub: device capabilities updated during handshake; reconnecting to re-announce')
+          this.restart()
+        }
         return
       }
       case 'devices':

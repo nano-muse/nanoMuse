@@ -636,7 +636,8 @@ export function migrate(state: SyncState | undefined): SyncState {
  * longer the main chat here.
  */
 export function forAccount(state: SyncState, accountId: string): SyncState {
-  const next: SyncState = { ...state, accountId, cursor: 0, conversations: {}, pulled: {}, hidden: [], toArchive: [] }
+  // Do not carry a previous account's `enabled: false` latch onto a newly signed-in account.
+  const next: SyncState = { ...state, accountId, enabled: true, cursor: 0, conversations: {}, pulled: {}, hidden: [], toArchive: [] }
   const mainOwner = state.owners[state.mainSession]
   if (mainOwner && mainOwner !== accountId) next.mainSession = ''
   return next
@@ -869,6 +870,12 @@ export class SyncEngine {
     this.explicitlySignedOut = false
     const scope = this.accountScope()
     this.pullTimer ??= setInterval(() => void this.pullQuietly(), this.options.pullEveryMs ?? PULL_EVERY_MS)
+    if (!this.state.enabled) {
+      // Reconcile against relay state on startup so a stale local `enabled: false`
+      // never stays stuck off when sync is enabled on the account.
+      void this.relayStatus()
+      return
+    }
     // pull first: the relay's history reaches the sessions here before ours goes up
     void this.pullQuietly().then(() => { if (this.currentAccount(scope)) this.pushAllSoon() })
   }
@@ -924,6 +931,10 @@ export class SyncEngine {
     const scope = this.accountScope()
     const timer = setTimeout(() => {
       if (!this.currentAccount(scope)) return
+      if (!this.state.enabled) {
+        void this.relayStatus()
+        return
+      }
       void this.pullQuietly().then(() => { if (this.currentAccount(scope)) this.pushAllSoon() })
     }, 0)
     timer.unref?.()
@@ -1083,9 +1094,25 @@ export class SyncEngine {
       const state = await this.options.relay.state(token)
       if (!this.currentAccount(scope)) return this.relayState
       this.relayState = state
+      let dirty = false
+      let reenabled = false
+      if (typeof state.enabled === 'boolean' && this.state.enabled !== state.enabled) {
+        reenabled = !this.state.enabled && state.enabled
+        this.state.enabled = state.enabled
+        if (reenabled) this.paused = false
+        dirty = true
+      }
       if (this.state.mediaEnabled !== state.media_enabled) {
         this.state.mediaEnabled = state.media_enabled
+        dirty = true
+      }
+      if (dirty) {
         await this.save()
+        if (!this.currentAccount(scope)) return this.relayState
+        this.changed()
+        if (reenabled) {
+          void this.pullQuietly().then(() => { if (this.currentAccount(scope)) this.pushAllSoon() })
+        }
       }
       for (const w of this.relayState.working) this.noteWorking(w, false)
       this.expireWorking()
@@ -1319,6 +1346,12 @@ export class SyncEngine {
   /** The relay's `sync` frame: another device pushed. Frames arriving together become one pull, and a frame arriving during an in-flight pull runs a follow-up pull when needed. */
   onFrame(frame: { cursor?: number; from?: string }): void {
     if (frame.from && frame.from === this.options.deviceId()) return
+    if (!this.state.enabled) {
+      // Another device pushed a sync frame on this account: re-check relay sync state so
+      // a stale local `enabled: false` self-heals automatically.
+      void this.relayStatus()
+      return
+    }
     if (typeof frame.cursor === 'number') {
       if (frame.cursor <= this.state.cursor) return
       if (frame.cursor > this.frameCursor) this.frameCursor = frame.cursor

@@ -108,6 +108,15 @@ export function frame(from: string, here: string, text: string): string {
   return `[Asked from ${from}, another device on this account. You are the Muse on ${here}: do it here, on ${here}, and answer briefly — the answer goes back to ${from}.]\n${text}`
 }
 
+const ASKED_FROM_RE = /^\[Asked from ([^,\]]+), another device on this account\.[^\]]*\]\r?\n?/
+
+/** Extract the originating device and clean prompt from a framed remote task string. */
+export function parseAskedFrom(text: string): { from?: string; text: string } {
+  const m = ASKED_FROM_RE.exec(text)
+  if (!m?.[1]) return { text }
+  return { from: m[1].trim(), text: text.slice(m[0].length) }
+}
+
 /** Plain text out of content blocks (what the asker sees of a tool result or an answer). */
 export function textOf(content: readonly ContentBlock[] | undefined): string {
   if (!content) return ''

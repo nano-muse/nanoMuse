@@ -54,7 +54,7 @@ import { canonicalSyncId, isLoopbackUrl, ProviderSync, type LocalProviderEntry }
 import { cloudOffFailure, relayFailure, transportFailure, type RelayRefusal } from './refusals.ts'
 import { Relay, RelayError, type Account, type Estimate, type Invite, type ProfileWrite, type RelayModel, type RelayProviderRecord, type SignIn } from './relay.ts'
 import { homeWorkspace } from './home.ts'
-import { TaskRunner, textOf } from './task.ts'
+import { parseAskedFrom, TaskRunner, textOf } from './task.ts'
 import { PersistentTaskEndpoint } from './persistent-task-endpoint.ts'
 import { PersistentTurns } from './persistent-turns.ts'
 import { DeviceConversations, type DeviceConversation } from './device-conversations.ts'
@@ -327,7 +327,7 @@ export interface LiveState {
   /** When the hands last saw an all-black screen (macOS: Screen Recording missing, or granted after the app started); 0 when they have not. */
   blackScreenAt: number
   /** Conversation sync (C8): `rev` moves with every change pulled or pushed; the session that is the account's main conversation. */
-  sync: { rev: number; mainSession: string }
+  sync: { rev: number; mainSession: string; enabled: boolean }
   /** Own keys and the ChatGPT sign-in (C11): how many rows, what the sign-in is doing, whether its proxy is up. */
   ownKeys: { count: number; capabilities: Capability[]; chatgpt: { signedIn: boolean; label: string; proxy: boolean; login: LoginView } }
   /** The hands' trajectory (0.1.40): `rev` moves with every step; the sessions that have a run to look back at. The runs themselves are `GET /trajectory?session=`. */
@@ -1234,6 +1234,7 @@ export default class NanomuseCloud extends Service {
       ctx.effect(() => this.hub.handle('approve', (args, call) => this.phoneApprove(args, call) ?? runner.approve(args, call)), 'nanomuse cloud: approve')
       ctx.effect(() => () => {
         this.tasks = undefined
+        this.hub.restartIfRunning()
       }, 'nanomuse cloud: tasks off')
       // The account's conversations, the same on every device (C7, C8): the person's words go up as
       // they are sent and the model's when the turn ends; the other devices' conversations are chats
@@ -1323,7 +1324,7 @@ export default class NanomuseCloud extends Service {
         this.kept = undefined
         void kept.flush()
       }, 'nanomuse cloud: sync off')
-      if (this.hub.connected) this.hub.restart()
+      this.hub.restartIfRunning()
     })
 
     mountGuarded(this.ctx, API_PREFIX, this.handle, 'nanomuse cloud: api')
@@ -3279,7 +3280,7 @@ export default class NanomuseCloud extends Service {
       ownClip: this.ownClip.view(),
       ownClips: this.ownClip.moods(),
       blackScreenAt: this.blackScreenAt,
-      sync: this.sync ? { rev: this.sync.view().rev, mainSession: this.sync.state.mainSession } : { rev: 0, mainSession: '' },
+      sync: this.sync ? { rev: this.sync.view().rev, mainSession: this.sync.state.mainSession, enabled: this.sync.state.enabled } : { rev: 0, mainSession: '', enabled: true },
       ownKeys: {
         count: Object.keys(this.state.providers ?? {}).length,
         capabilities: this.capabilities(),
@@ -4751,7 +4752,7 @@ export default class NanomuseCloud extends Service {
       let first = ''
       for (const event of inspection.events as ReadonlyArray<{ type: string; data: unknown }>) {
         if (event.type === 'session/title') title = String((event.data as { title?: string }).title ?? '')
-        else if (!first && event.type === 'user/message' && (event.data as { source?: { kind?: string } }).source?.kind === 'user') first = textOf((event.data as { content?: readonly ContentBlock[] }).content)
+        else if (!first && event.type === 'user/message' && (event.data as { source?: { kind?: string } }).source?.kind === 'user') first = parseAskedFrom(textOf((event.data as { content?: readonly ContentBlock[] }).content)).text
       }
       const out = (title || first).replace(/\s+/g, ' ').trim().slice(0, 120)
       entry.title = { at: updatedAt, title: out }
@@ -5379,7 +5380,8 @@ export default class NanomuseCloud extends Service {
         const body = await json(req)
         const chats = this.deviceConversations()
         const id = String(body.id ?? '')
-        if (body.action === 'create') return send(res, 200, await chats.create(String(body.device ?? '')))
+        if (body.action === 'create') return send(res, 200, await chats.openOrCreate(String(body.device ?? ''), body.force_new === true))
+        if (body.action === 'delete') return send(res, 200, await chats.remove(id))
         if (body.action === 'draft') return send(res, 200, await chats.saveDraft(id, String(body.text ?? '')))
         if (body.action === 'send') return send(res, 200, await chats.send(id, String(body.text ?? '')))
         if (body.action === 'refresh') return send(res, 200, await chats.refresh(id))

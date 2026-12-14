@@ -145,4 +145,24 @@ describe('DocsSync', () => {
     sync.reset()
     assert.equal(sync.snapshot.sinceRev, 0)
   })
+
+  it('stops retry loop when relay answers 413 too_large until doc content changes', async () => {
+    const local = makeLocal({ memory: { text: '- huge memory\n', updatedAt: 1000, untouched: false } })
+    let puts = 0
+    const relay = {
+      async docs() { return { rev: 0, docs: [] } },
+      async putDoc() {
+        puts += 1
+        throw new RelayError(413, 'too_large', 'memory.md exceeds limit')
+      },
+    }
+    const sync = new DocsSync(relay, () => local, () => 'desk-1', async () => 'tok')
+    await sync.push('memory')
+    await sync.push('memory')
+    await sync.syncAll()
+    assert.equal(puts, 1, 'same oversized hash is not retried repeatedly')
+    local.docs.memory.text = '- trimmed memory\n'
+    await sync.push('memory')
+    assert.equal(puts, 2, 'edited document retries normally')
+  })
 })

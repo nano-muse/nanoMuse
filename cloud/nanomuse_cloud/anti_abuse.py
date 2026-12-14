@@ -461,11 +461,12 @@ class AbuseDetector:
                     if a["base_domain"] and is_non_major_domain(a["domain"], allow_set):
                         domains_to_block.add(a["base_domain"])
 
-            # Only disable the burst accounts that fit the farm profile (if a lone major-email
-            # user with a registered device happens to share a VPN exit, leave them untouched).
+            # Only disable the burst accounts that fit the farm profile (if a legitimate
+            # native-app user on a major email domain like Gmail happens to share a VPN exit,
+            # leave them untouched even at signup before their Hub device registers).
             victim_ids = []
             for a in cohort:
-                if a["devices"] > 0 and not is_non_major_domain(a["domain"], allow_set) and _is_native_app_ua(a["ua"]):
+                if not is_non_major_domain(a["domain"], allow_set) and _is_native_app_ua(a["ua"]):
                     continue
                 detail = f"ip={ip} burst={n} non_major={non_major_share:.0%} zero_dev={zero_dev_share:.0%}"
                 mark(a["id"], "auto.ip_bulk_farm", detail)

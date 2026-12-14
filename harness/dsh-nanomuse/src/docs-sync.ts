@@ -92,6 +92,7 @@ function conflictCurrent(error: RelayError): RelayDoc | undefined {
 export class DocsSync {
   private state: DocsSyncState = { sinceRev: 0, revs: {}, hashes: {} }
   private unsupported = false
+  private tooLargeHashes = new Map<DocName, string>()
   private timers = new Map<DocName, ReturnType<typeof setTimeout>>()
   private chain: Promise<void> = Promise.resolve()
   private epoch = 0
@@ -113,6 +114,7 @@ export class DocsSync {
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
     this.state = { ...EMPTY_STATE, revs: {}, hashes: {} }
+    this.tooLargeHashes.clear()
     this.unsupported = false
   }
 
@@ -230,16 +232,23 @@ export class DocsSync {
     if (cur.untouched || !cur.text.trim()) return
     const hash = docSha256(cur.text)
     if (this.state.hashes[doc] === hash && (this.state.revs[doc] ?? 0) > 0) return
+    if (this.tooLargeHashes.get(doc) === hash) return
 
     const baseRev = this.state.revs[doc]
     try {
       const saved = await this.relay.putDoc(tok, doc, cur.text, this.deviceId(), baseRev)
+      this.tooLargeHashes.delete(doc)
       this.state.revs[doc] = saved.rev
       this.state.hashes[doc] = saved.sha256 || hash
       if (saved.rev > this.state.sinceRev) this.state.sinceRev = saved.rev
     } catch (error: unknown) {
       if (error instanceof RelayError && (error.status === 404 || error.status === 405)) {
         this.unsupported = true
+        return
+      }
+      if (error instanceof RelayError && (error.status === 413 || error.code === 'too_large')) {
+        this.tooLargeHashes.set(doc, hash)
+        this.log('warn', `docs sync skipped ${doc}: exceeds relay size limit until edited`)
         return
       }
       if (error instanceof RelayError && error.status === 409 && error.code === 'doc_conflict') {
