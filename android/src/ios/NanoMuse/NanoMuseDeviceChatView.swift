@@ -38,6 +38,8 @@ struct NanoMuseDeviceChatView: View {
     @ObservedObject private var hub = NanoMuseHub.shared
     @Environment(\.nmBottomOverlay) private var bottomOverlay
     @State private var error: String?
+    @State private var draftText = ""
+    @State private var draftSaveTask: Task<Void, Never>?
     let id: String
 
     private struct Recovery: Equatable {
@@ -93,6 +95,17 @@ struct NanoMuseDeviceChatView: View {
             .background(ChatColors.background)
             .navigationTitle(AppLocalized("Device chat"))
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                draftText = chat.draft
+            }
+            .onDisappear {
+                flushDraftIfNeeded()
+            }
+            .nmOnChange(of: chat.draft) { persisted in
+                if draftSaveTask == nil && persisted != draftText {
+                    draftText = persisted
+                }
+            }
             .task(id: recovery) {
                 guard let pending, canRecover, !sending else { return }
                 do {
@@ -194,7 +207,7 @@ struct NanoMuseDeviceChatView: View {
     }
 
     private func composer(_ chat: NanoMuseDeviceConversations.Chat) -> some View {
-        let text = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         let route = NanoMuseDeviceConversations.route(text, devices: hub.others)
         let hit: NanoMuseDeviceMention.Hit?
         let ambiguous: Bool
@@ -221,22 +234,46 @@ struct NanoMuseDeviceChatView: View {
                                prompt: String, alternate: HubDevice?, ambiguous: Bool) -> some View {
         HStack(alignment: .bottom, spacing: 10) {
             TextField(AppLocalized("Message"), text: Binding(
-                get: { conversations.chats.first(where: { $0.id == id })?.draft ?? "" },
-                set: {
-                    do { try conversations.draft($0, in: id) }
-                    catch { self.error = AppLocalized("Could not save the device chat.") }
+                get: { draftText },
+                set: { next in
+                    draftText = next
+                    scheduleDraftSave(next)
                 }
             ), axis: .vertical)
             .lineLimit(1...5)
             .textFieldStyle(.roundedBorder)
             Button {
-                run { try await conversations.send(chat, prompt: prompt, to: alternate) }
+                flushDraftIfNeeded()
+                let updated = conversations.chats.first(where: { $0.id == id }) ?? chat
+                draftText = ""
+                run { try await conversations.send(updated, prompt: prompt, to: alternate) }
             } label: {
                 Image(systemName: "arrow.up.circle.fill").font(.title2)
             }
             .accessibilityLabel(Text(AppLocalized("Send")))
             .disabled(ambiguous || prompt.isEmpty || chat.pending != nil || (alternate == nil && chat.contextLost) || !conversations.canSend(to: destination))
         }
+    }
+
+    private func scheduleDraftSave(_ text: String) {
+        draftSaveTask?.cancel()
+        draftSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            draftSaveTask = nil
+            do { try conversations.draft(text, in: id) }
+            catch { self.error = AppLocalized("Could not save the device chat.") }
+        }
+    }
+
+    private func flushDraftIfNeeded() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        guard conversations.available,
+              let current = conversations.chats.first(where: { $0.id == id }),
+              current.draft != draftText else { return }
+        do { try conversations.draft(draftText, in: id) }
+        catch { self.error = AppLocalized("Could not save the device chat.") }
     }
 
     private func run(_ operation: @escaping () async throws -> Void) {

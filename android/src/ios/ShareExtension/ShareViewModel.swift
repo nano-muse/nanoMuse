@@ -18,20 +18,33 @@ final class ShareViewModel {
         }
 
         for extensionItem in extensionItems {
-            guard let attachments = extensionItem.attachments else { continue }
-
-            for provider in attachments {
-                if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                    await processURL(provider)
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                    await processText(provider)
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    await processImage(provider)
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
-                    await processVideo(provider)
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.item.identifier) {
-                    await processFile(provider)
+            let countBeforeItem = pendingItems.count
+            if let attachments = extensionItem.attachments {
+                for provider in attachments {
+                    let hasURL = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+                    let hasText = provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+                    if hasURL {
+                        await processURL(provider)
+                        if hasText {
+                            // Apps like X / Safari often publish both public.url and public.plain-text
+                            // on the same provider; capture non-duplicate tweet/page text as well.
+                            await processText(provider)
+                        }
+                    } else if hasText {
+                        await processText(provider)
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                        await processImage(provider)
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+                        await processVideo(provider)
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.item.identifier) {
+                        await processFile(provider)
+                    }
                 }
+            }
+            if pendingItems.count == countBeforeItem,
+               let fallback = extensionItem.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines),
+               !fallback.isEmpty {
+                appendTextItem(fallback)
             }
         }
     }
@@ -62,8 +75,30 @@ final class ShareViewModel {
     // MARK: - Processors
 
     private func processURL(_ provider: NSItemProvider) async {
-        guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier),
-              let url = item as? URL else { return }
+        guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) else { return }
+        let resolvedURL: URL?
+        if let url = item as? URL {
+            resolvedURL = url
+        } else if let nsurl = item as? NSURL {
+            resolvedURL = nsurl as URL
+        } else if let str = item as? String {
+            resolvedURL = URL(string: str.trimmingCharacters(in: .whitespacesAndNewlines))
+        } else if let data = item as? Data {
+            if let str = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               let u = URL(string: str) {
+                resolvedURL = u
+            } else if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [Any],
+                      let first = plist.first as? String,
+                      let u = URL(string: first) {
+                resolvedURL = u
+            } else {
+                resolvedURL = nil
+            }
+        } else {
+            resolvedURL = nil
+        }
+
+        guard let url = resolvedURL else { return }
 
         // file:// URLs are local files — treat as file attachment, not inline text
         if url.isFileURL {
@@ -71,7 +106,7 @@ final class ShareViewModel {
             return
         }
 
-        pendingItems.append(.init(kind: .inlineText, value: url.absoluteString))
+        appendInlineTextIfUnique(url.absoluteString)
     }
 
     /// Copy a local file URL to the shared container as an attachment.
@@ -104,11 +139,34 @@ final class ShareViewModel {
     }
 
     private func processText(_ provider: NSItemProvider) async {
-        guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier),
-              let text = item as? String else { return }
+        guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) else { return }
+        let rawText: String?
+        if let str = item as? String {
+            rawText = str
+        } else if let attr = item as? NSAttributedString {
+            rawText = attr.string
+        } else if let data = item as? Data {
+            rawText = String(data: data, encoding: .utf8)
+        } else if let url = item as? URL {
+            rawText = url.absoluteString
+        } else {
+            rawText = nil
+        }
+        guard let text = rawText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+        appendTextItem(text)
+    }
 
+    private func appendInlineTextIfUnique(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if !pendingItems.contains(where: { $0.kind == .inlineText && $0.value == trimmed }) {
+            pendingItems.append(.init(kind: .inlineText, value: trimmed))
+        }
+    }
+
+    private func appendTextItem(_ text: String) {
         if text.count <= inlineTextLimit {
-            pendingItems.append(.init(kind: .inlineText, value: text))
+            appendInlineTextIfUnique(text)
         } else {
             let fileName = "shared-text-\(UUID().uuidString.prefix(8)).txt"
             if let dir = SharedContainerStore.sharedFileDirectory {

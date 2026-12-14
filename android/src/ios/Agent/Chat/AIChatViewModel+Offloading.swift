@@ -640,10 +640,12 @@ extension AIChatViewModel {
     /// Bind-mount a session's minis directories into iSH-visible /var/minis/.
     /// Delegates to ISHExecutionCoordinator for serialized mount management.
     func mountMinis(for sid: String) {
-        // Always ensure symlinks exist in data/ for the file browser,
-        // even when the iSH kernel isn't booted yet.
-        ensureMinisSymlinks(for: sid)
-        Task { await ISHExecutionCoordinator.shared.mountForSession(sid) }
+        // Run symlink setup off the main thread so opening a side chat never blocks UI rendering
+        // on FileManager / lstat / resolvingSymlinksInPath I/O.
+        Task.detached(priority: .userInitiated) {
+            Self.ensureMinisSymlinksOffMain(for: sid)
+            await ISHExecutionCoordinator.shared.mountForSession(sid)
+        }
     }
 
     /// [T-ish-container-identity GH#99] One-shot per launch: detect an iOS
@@ -653,10 +655,14 @@ extension AIChatViewModel {
     /// the first session mounts and re-points them — the shell sees dangling
     /// links / empty dirs, which users read as data loss. Log the migration
     /// explicitly so that window is diagnosable from the log alone.
-    private static var containerMigrationChecked = false
-    private static func noteContainerMigrationIfNeeded() {
-        guard !containerMigrationChecked else { return }
+    private nonisolated static let containerMigrationLock = NSLock()
+    private nonisolated(unsafe) static var containerMigrationChecked = false
+    private nonisolated static func noteContainerMigrationIfNeeded() {
+        containerMigrationLock.lock()
+        let already = containerMigrationChecked
         containerMigrationChecked = true
+        containerMigrationLock.unlock()
+        guard !already else { return }
         let current = URL(fileURLWithPath: NSHomeDirectory()).lastPathComponent
         let key = "lastKnownDataContainerUUID"
         let previous = UserDefaults.standard.string(forKey: key)
@@ -670,7 +676,7 @@ extension AIChatViewModel {
 
     /// Create symlinks in the fakefs data/ directory so the file browser
     /// can access minis directories without requiring the iSH kernel to be booted.
-    private func ensureMinisSymlinks(for sid: String) {
+    private nonisolated static func ensureMinisSymlinksOffMain(for sid: String) {
         let fm = FileManager.default
         let dataPath = RootfsManager.shared.dataPath
         Self.noteContainerMigrationIfNeeded()

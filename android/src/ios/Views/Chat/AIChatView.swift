@@ -977,7 +977,14 @@ struct AIChatView: View {
         }
         .sheet(isPresented: $showModelPicker) {
             NavigationStack {
-                SessionModelPicker(sessionId: vm.sessionId) {
+                SessionModelPicker(
+                    sessionId: vm.sessionId,
+                    currentThinkingLevel: vm.currentThinkingLevel,
+                    availableThinkingLevels: vm.availableThinkingLevels,
+                    onSelectThinkingLevel: { level in
+                        vm.setThinkingLevel(level)
+                    }
+                ) {
                     await vm.ensureSessionReturningId()
                 }
             }
@@ -1931,6 +1938,7 @@ struct AIChatView: View {
         case .newChat: requestNewChatFromMenu() // nanoMuse:
         case .model: showModelPicker = true // nanoMuse:
         case .thinking: break // nanoMuse: NanoMuseChatHooks presents the session picker
+        case .compactNow: vm.compactAll() // nanoMuse:
         case .clearChat: showClearChatConfirm = true // nanoMuse:
         case .terminal: showTerminal = true // nanoMuse:
         case .browser: nmPresentBrowserForHandOver() // nanoMuse:

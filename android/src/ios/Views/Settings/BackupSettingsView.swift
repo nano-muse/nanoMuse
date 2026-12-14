@@ -69,6 +69,12 @@ struct BackupSettingsView: View {
     @State private var localCopyRemoved = false
     @State private var showShare = false
     @State private var showSaveToFiles = false
+    @State private var coreExportBusy = false
+    @State private var coreExportURL: URL?
+    @State private var coreExportMessage: String?
+    @State private var coreExportError: String?
+    @State private var showCoreShare = false
+    @State private var showCoreSaveToFiles = false
 
     /// §6.2 path 2 — mounted folders this backup is also delivered into.
     /// Mirrored into @State so toggling redraws; the source of truth stays in
@@ -119,6 +125,7 @@ struct BackupSettingsView: View {
     var body: some View {
         Form {
             deviceNameSection
+            localCoreExportSection
             Section {
                 // Row styling mirrors the iCloud Sync category list
                 // (CloudSyncSettingsV2View): a 28pt rounded-square badge with a
@@ -530,11 +537,93 @@ struct BackupSettingsView: View {
                 BackupDocumentExportPicker(url: shareURL)
             }
         }
+        .sheet(isPresented: $showCoreShare) {
+            if let coreExportURL {
+                BackupShareSheet(url: coreExportURL)
+            }
+        }
+        .sheet(isPresented: $showCoreSaveToFiles) {
+            if let coreExportURL {
+                BackupDocumentExportPicker(url: coreExportURL)
+            }
+        }
         // [review S14] The `pendingPackage` sheet used to live here. It is now
         // mounted at the WindowGroup root (MinisApp.swift) so opening a
         // .minisbak from Files works from ANY screen — this view is the one
         // place the user is least likely to already be standing when they
         // migrate to a new device.
+    }
+
+    // MARK: - Local Core Export (nanoMuse)
+
+    private var localCoreExportSection: some View {
+        Section {
+            Button {
+                Task { await exportCoreFilesZip() }
+            } label: {
+                HStack(spacing: 10) {
+                    if coreExportBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: "doc.zipper")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    Text(AppLocalized("Export Core Files (.zip)"))
+                }
+            }
+            .disabled(coreExportBusy || isExporting)
+
+            if coreExportURL != nil {
+                HStack(spacing: 16) {
+                    Button {
+                        showCoreSaveToFiles = true
+                    } label: {
+                        Label(AppLocalized("Save to Files"), systemImage: "folder")
+                    }
+                    .buttonStyle(.borderless)
+                    Button {
+                        showCoreShare = true
+                    } label: {
+                        Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            if let msg = coreExportMessage {
+                Text(msg)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let err = coreExportError {
+                Text(err)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        } header: {
+            Text(AppLocalized("Local core export"))
+        } footer: {
+            Text(AppLocalized("Exports SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, daily notes, skills, and non-secret settings to a local ZIP without configuring a remote server. API keys and tokens are omitted."))
+        }
+    }
+
+    private func exportCoreFilesZip() async {
+        coreExportBusy = true
+        coreExportError = nil
+        coreExportMessage = nil
+        defer { coreExportBusy = false }
+        do {
+            let res = try await NanoMuseCoreFilesExporter.exportZip()
+            coreExportURL = res.fileURL
+            coreExportMessage = String(
+                format: AppLocalized("Ready: %d files (%@)."),
+                res.fileCount,
+                byteText(res.totalBytes)
+            )
+            showCoreSaveToFiles = true
+        } catch {
+            coreExportError = error.localizedDescription
+        }
     }
 
     // MARK: - Validation

@@ -6,10 +6,15 @@ private let pickerLog = AppLogger(category: "ModelPicker")
 /// session binding logic and the non-text-output confirmation alert.
 struct SessionModelPicker: View {
     let sessionId: String?
+    var currentThinkingLevel: ThinkingLevel?
+    var availableThinkingLevels: [ThinkingLevel] = []
+    var onSelectThinkingLevel: ((ThinkingLevel) -> Void)?
     var ensureSessionId: (() async -> String)?
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var pendingNonTextOutput: PendingSelection?
+    @State private var selectedThinkingLevel: ThinkingLevel?
+    @State private var thinkingEditedInSheet = false
 
     private struct PendingSelection: Identifiable {
         let id = UUID()
@@ -19,9 +24,19 @@ struct SessionModelPicker: View {
         let isGroupBind: Bool
     }
 
-    init(sessionId: String?, ensureSessionId: (() async -> String)? = nil) {
+    init(
+        sessionId: String?,
+        currentThinkingLevel: ThinkingLevel? = nil,
+        availableThinkingLevels: [ThinkingLevel] = [],
+        onSelectThinkingLevel: ((ThinkingLevel) -> Void)? = nil,
+        ensureSessionId: (() async -> String)? = nil
+    ) {
         self.sessionId = sessionId
+        self.currentThinkingLevel = currentThinkingLevel
+        self.availableThinkingLevels = availableThinkingLevels
+        self.onSelectThinkingLevel = onSelectThinkingLevel
         self.ensureSessionId = ensureSessionId
+        self._selectedThinkingLevel = State(initialValue: currentThinkingLevel)
     }
 
     private var currentEntryId: String? {
@@ -49,6 +64,7 @@ struct SessionModelPicker: View {
             title: "Choose Model",
             mode: .single,
             groupScope: .all,
+            topSection: thinkingQuickSectionBuilder,
             dismissOnSelect: false,
             currentEntryId: { [self] in currentEntryId },
             currentGroupId: { [self] in currentGroupId },
@@ -80,6 +96,49 @@ struct SessionModelPicker: View {
             }
         } message: { selection in
             Text(AppLocalized("\(selection.entry.model.displayName) outputs \(selection.modalityLabel) and usually can't drive an Agent task. Pick a text-output model for the session, or add this model to Available Models in Agent Loop so the agent can call it via minis-model-use when it needs to generate \(selection.modalityLabel)."))
+        }
+    }
+
+    // MARK: - Quick Thinking Level Bar
+
+    private var thinkingQuickSectionBuilder: (@MainActor () -> AnyView)? {
+        guard onSelectThinkingLevel != nil,
+              let activeLevel = selectedThinkingLevel ?? currentThinkingLevel,
+              !availableThinkingLevels.isEmpty else {
+            return nil
+        }
+        let levels = [ThinkingLevel.off] + availableThinkingLevels.filter { $0 != .off }
+        return {
+            AnyView(
+                Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(levels, id: \.self) { level in
+                                let isSelected = level == activeLevel
+                                Button {
+                                    selectedThinkingLevel = level
+                                    thinkingEditedInSheet = true
+                                    onSelectThinkingLevel?(level)
+                                } label: {
+                                    Text(level.displayName)
+                                        .font(.caption.weight(isSelected ? .semibold : .regular))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(
+                                            isSelected ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.10),
+                                            in: Capsule()
+                                        )
+                                        .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } header: {
+                    Text(AppLocalized("Thinking Intensity"))
+                }
+            )
         }
     }
 
@@ -134,7 +193,7 @@ struct SessionModelPicker: View {
                 subModelSource: existing?.subModelSource
             )
             store.setBinding(binding, for: sid)
-            if let thinkLevel = group.defaultThinkingLevel {
+            if !thinkingEditedInSheet, let thinkLevel = group.defaultThinkingLevel {
                 var cfg = store.inferenceConfig(for: sid) ?? SessionInferenceConfig()
                 cfg.thinkingLevel = thinkLevel
                 store.setInferenceConfig(cfg, for: sid)
@@ -167,7 +226,7 @@ struct SessionModelPicker: View {
                 subModelSource: existing?.subModelSource
             )
             store.setBinding(binding, for: sid)
-            if let group, let thinkLevel = group.defaultThinkingLevel {
+            if !thinkingEditedInSheet, let group, let thinkLevel = group.defaultThinkingLevel {
                 var cfg = store.inferenceConfig(for: sid) ?? SessionInferenceConfig()
                 cfg.thinkingLevel = thinkLevel
                 store.setInferenceConfig(cfg, for: sid)
