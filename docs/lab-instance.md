@@ -169,7 +169,9 @@ to the default, because the default is `./workspace` when the current directory
 has one, and the desktop shell starts the runtime with the home directory as the
 current directory. Left alone, the lab would write into the daily workspace.
 
-**The code.** A separate clone. Not a worktree: a worktree shares the repository's
+**The code.** A separate clone of the personal fork, `origin`, not of `upstream`:
+the lab follows the fork, so it carries the commits the fork has and not the ones
+upstream has. Not a worktree: a worktree shares the repository's
 object store and its metadata, and the lab would sit inside the daily repository's
 bookkeeping. A clone is a thing of its own: its own history, its own branches,
 its own remote, and deleting it leaves nothing behind in the daily checkout. The

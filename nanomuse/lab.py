@@ -212,6 +212,41 @@ class LabBoundary:
             return LabCheck(Verdict.NEEDS_APPROVAL, reasons)
         return LabCheck(Verdict.ALLOWED)
 
+    def check_configuration(self, config: dict[str, object]) -> LabCheck:
+        """What the boundary says about a configuration file.
+
+        The environment can be right and the configuration file still name the
+        daily installation's data directory, or its vault. The vault, the
+        databases and the sessions all follow the data directory, so a
+        configuration that points somewhere else is refused before the lab
+        starts.
+        """
+        reasons: list[str] = []
+        data_dir = config.get("data_dir")
+        if isinstance(data_dir, (str, Path)):
+            target = Path(data_dir).expanduser().resolve()
+            if self.touches_daily(target):
+                reasons.append(
+                    f"the configuration's data_dir is '{target}', the daily installation's data"
+                )
+            elif not self._is_within(target, self.paths.root):
+                reasons.append(
+                    f"the configuration's data_dir is '{target}', which is not the lab's"
+                )
+        for key in ("vault_file", "vault_key_file"):
+            value = config.get(key)
+            if isinstance(value, (str, Path)):
+                target = Path(value).expanduser().resolve()
+                if self.touches_daily(target):
+                    reasons.append(f"the configuration's {key} is '{target}', the daily one's")
+                elif not self._is_within(target, self.paths.root):
+                    reasons.append(
+                        f"the configuration's {key} is '{target}', which is not the lab's"
+                    )
+        if reasons:
+            return LabCheck(Verdict.NEEDS_APPROVAL, reasons)
+        return LabCheck(Verdict.ALLOWED)
+
     def check_call(self, assessment: object, *, path: Path | str | None = None) -> LabCheck:
         """The boundary's answer about one assessed tool call.
 

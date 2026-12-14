@@ -26,15 +26,20 @@ DAILY = Path.home() / ".nanomuse"
 
 
 @pytest.fixture()
-def lab_root(tmp_path: Path) -> Path:
+def scratch_root(tmp_path: Path) -> Path:
+    """A lab root for one test.
+
+    It is not called ``lab_root``: that name belongs to the session fixture in
+    conftest, which keeps the tests under /tmp.
+    """
     root = tmp_path / "nanomuse-lab"
     root.mkdir()
     return root
 
 
 @pytest.fixture()
-def boundary(lab_root: Path) -> LabBoundary:
-    return LabBoundary(lab_root, daily_data_dir=DAILY)
+def boundary(scratch_root: Path) -> LabBoundary:
+    return LabBoundary(scratch_root, daily_data_dir=DAILY)
 
 
 # ------------------------------------------------------------------ 1 to 5: the boundaries hold
@@ -51,9 +56,9 @@ def test_1_the_lab_reads_its_own_configuration_not_the_daily_one(boundary: LabBo
     assert env[ENV_DATA_DIR] == str(boundary.paths.data)
 
 
-def test_2_the_lab_opens_its_own_databases(lab_root: Path) -> None:
+def test_2_the_lab_opens_its_own_databases(scratch_root: Path) -> None:
     """The lab's data directory holds the lab's databases and nothing else."""
-    data = LabPaths.for_root(lab_root).data
+    data = LabPaths.for_root(scratch_root).data
     data.mkdir(parents=True)
     (data / "memory.db").write_bytes(b"lab")
     (data / "sessions").mkdir()
@@ -64,9 +69,9 @@ def test_2_the_lab_opens_its_own_databases(lab_root: Path) -> None:
     assert not str(data).startswith(str(DAILY))
 
 
-def test_3_the_lab_has_its_own_credentials(lab_root: Path) -> None:
+def test_3_the_lab_has_its_own_credentials(scratch_root: Path) -> None:
     """The lab's vault and key are its own files."""
-    data = LabPaths.for_root(lab_root).data
+    data = LabPaths.for_root(scratch_root).data
     data.mkdir(parents=True)
     (data / "vault.enc").write_bytes(b"lab-cipher")
     (data / "vault.key").write_bytes(b"lab-key")
@@ -175,11 +180,11 @@ def test_12_the_home_directory_is_refused(boundary: LabBoundary) -> None:
     assert any("home directory" in r for r in check.reasons)
 
 
-def test_13_a_switch_file_somewhere_else_is_not_read(lab_root: Path) -> None:
+def test_13_a_switch_file_somewhere_else_is_not_read(scratch_root: Path) -> None:
     """The switch only counts in the lab's own data directory."""
-    boundary = LabBoundary(lab_root, daily_data_dir=DAILY)
+    boundary = LabBoundary(scratch_root, daily_data_dir=DAILY)
     # a switch file in the lab root, not in the lab's data directory
-    (lab_root / "lab.json").write_text(json.dumps({"unlocked": True}), encoding="utf-8")
+    (scratch_root / "lab.json").write_text(json.dumps({"unlocked": True}), encoding="utf-8")
     assert not boundary.is_unlocked()
     assert "no switch file" in str(boundary.switch_state().get("reason"))
 
@@ -290,8 +295,8 @@ def test_the_lab_root_is_next_to_the_daily_data_directory_not_inside_it() -> Non
     assert not str(DEFAULT_LAB_ROOT).startswith(str(DAILY))
 
 
-def test_the_paths_of_a_lab_are_all_under_its_root(lab_root: Path) -> None:
-    paths = LabPaths.for_root(lab_root)
+def test_the_paths_of_a_lab_are_all_under_its_root(scratch_root: Path) -> None:
+    paths = LabPaths.for_root(scratch_root)
     for path in (paths.code, paths.data, paths.workspace, paths.run):
         assert str(path).startswith(str(paths.root))
     assert paths.config_file.parent == paths.data
