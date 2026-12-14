@@ -54,12 +54,13 @@ capabilities, and the set is already the unit this module speaks in.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
@@ -172,17 +173,47 @@ def entitlements_from_dict(data: dict[str, Any]) -> Entitlements:
         return default_entitlements()
 
 
+@runtime_checkable
+class EntitlementResolver(Protocol):
+    """Who says what a runtime may do.
+
+    The runtime asks this and nothing else about where the answer comes from. Today
+    the answer comes from a file the administrator wrote. The day the switch becomes
+    a purchase, it comes from whatever the billing service says, and the runtime
+    does not change: it asks, and it is told.
+
+    A resolver is asked **per subject** — the account it is answering for. That is
+    the whole point: one resolver serving many accounts must never answer for the
+    wrong one, so ``subject`` is a required argument rather than an attribute of
+    the resolver. A resolver that cannot tell accounts apart cannot be used here.
+    """
+
+    def resolve(self, subject: str | None = None) -> Entitlements:
+        """The grant in force for ``subject``."""
+        ...
+
+
 class EntitlementStore:
     """The administrator's file, read on demand.
 
     The file is re-read when it changes, so switching a runtime from ``standard`` to
     ``admin`` does not need a restart, and switching it back does not either.
+
+    **One subject, or many.** With no subject the grant is the one file at ``path``:
+    a runtime with an installation of its own, one person, one grant. With a subject
+    the file is looked for under ``<base>/accounts/<subject>/entitlements.json``, so
+    one installation can hold a grant per account without any of them seeing
+    another's. ``path`` is the no-subject file and ``path_for`` is the other one.
     """
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, *, base: Path | None = None) -> None:
         self.path = Path(path) if path else None
+        # Where the per-account files live. Defaults to the no-subject file's
+        # directory, so a runtime with one file keeps one file.
+        self.base = Path(base) if base else (self.path.parent if self.path else None)
         self._cached: Entitlements | None = None
         self._stamp: float | None = None
+        self._cache_key: tuple[Path | None, float | None] | None = None
 
     def _mtime(self) -> float | None:
         if self.path is None or not self.path.exists():
@@ -192,17 +223,43 @@ class EntitlementStore:
         except OSError:
             return None
 
-    def current(self) -> Entitlements:
-        """The grant in force right now."""
-        if self.path is None:
+    def path_for(self, subject: str | None = None) -> Path | None:
+        """Where the grant for ``subject`` lives.
+
+        No subject means the file this store was built with. A subject means a file
+        of its own under ``<base>/accounts/<subject>/``. The subject is put through
+        a digest rather than used as a path, because a subject comes from outside
+        (a relay will hand one over) and a path built from it could climb out of
+        the directory it belongs in.
+        """
+        if not subject:
+            return self.path
+        if self.base is None:
+            return None
+        digest = hashlib.sha256(subject.encode("utf-8")).hexdigest()[:32]
+        return self.base / "accounts" / digest / "entitlements.json"
+
+    def resolve(self, subject: str | None = None) -> Entitlements:
+        """The grant in force for ``subject``."""
+        path = self.path_for(subject)
+        if path is None:
             return default_entitlements()
-        stamp = self._mtime()
-        if stamp is not None and self._cached is not None and stamp == self._stamp:
+        return self._read(path)
+
+    def _read(self, path: Path) -> Entitlements:
+        stamp: float | None = None
+        if path.exists():
+            try:
+                stamp = path.stat().st_mtime
+            except OSError:
+                stamp = None
+        key = (path, stamp)
+        if stamp is not None and self._cached is not None and key == self._cache_key:
             return self._cached
         grant = default_entitlements()
         if stamp is not None:
             try:
-                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                raw = json.loads(path.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
                     grant = entitlements_from_dict(raw)
             except (OSError, ValueError):
@@ -212,20 +269,32 @@ class EntitlementStore:
                 grant = default_entitlements()
         self._cached = grant
         self._stamp = stamp
+        self._cache_key = key
         return grant
 
-    def set(self, grant: Entitlements) -> None:
-        """Write the grant. This is what an administrator calls."""
-        if self.path is None:
+    def current(self) -> Entitlements:
+        """The grant in force right now, for the runtime's own subject."""
+        return self.resolve(self.subject)
+
+    def set(self, grant: Entitlements, subject: str | None = None) -> None:
+        """Write the grant. This is what an administrator calls.
+
+        With no subject the grant goes to the file this store was built with; with
+        one it goes to that subject's own file.
+        """
+        path = self.path_for(subject if subject is not None else self.subject)
+        if path is None:
             raise RuntimeError("this runtime has no entitlements file to write")
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         payload = grant.to_dict()
         payload.pop("expired", None)
-        self.path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         self._cached = None
         self._stamp = None
+        self._cache_key = None
+
+    subject: str | None = None
+    """The account this store answers for. Empty means one person, one file."""
 
 
 def default_entitlements_path(data_dir: Path | str | None = None) -> Path:

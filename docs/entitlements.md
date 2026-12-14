@@ -111,14 +111,41 @@ cannot see an action does not spend turns being told it may not.
 An action may ask for a capability of its own (`register(..., capability="vault")`),
 for the ones that should not come with the platform's offer.
 
+## One grant per account
+
+The grant is looked up **per account**, not read once per process.
+
+`Settings.account_id` says who this runtime is running for. Empty means one person
+on one installation, and the grant is the one file beside the runtime's data. Set it,
+and the grant is looked for under `<data dir>/accounts/<account>/entitlements.json`
+instead, so one installation can hold a grant per account without any of them seeing
+another's.
+
+The account name is put through a digest before it becomes a path: it comes from
+outside, and a path built from it could climb out of the directory it belongs in.
+
+**Who provides the grant is an interface.** `EntitlementResolver` is the shape the
+runtime asks:
+
+```python
+class EntitlementResolver(Protocol):
+    def resolve(self, subject: str | None = None) -> Entitlements: ...
+```
+
+The file above is one implementation of it. The day the switch becomes a purchase,
+the billing service is another, and the runtime does not change: it asks, and it is
+told. `source`, `plan` and `expires_at` are what such an answer carries.
+
 ## What is not settled here
 
-**One grant per runtime, not per account.** The file lives beside the runtime's own
-data and is read by that runtime. Running one runtime for many people — one server,
-many accounts — means the grant has to move to the account, and each account's
-abilities have to be resolved per request rather than per process. Nothing here
-assumes that shape, and nothing here forecloses it either; the grant is already a
-value that can be looked up rather than a thing that is read from a path.
+**The account name comes from the runtime's settings today.** A relay will hand one
+over when it signs a person in, and the runtime will use it. Until then it is empty,
+and the runtime is one person's.
+
+**Only the grant is per account so far.** The session history, the memories, the
+approvals and the goals are still one installation's, in one `data_dir`. Making them
+per account is the next step, and it is a bigger one than this: those stores are
+held by the process, not looked up per request.
 
 **The tier names are a first cut.** `standard` and `admin` say who is holding the
 switch. A subscription world will want a third, and probably a fourth, and the names

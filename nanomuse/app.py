@@ -106,6 +106,8 @@ class NanoMuseApp:
         # What this runtime may do, and who said so. The administrator's file; see
         # nanomuse/entitlements.py.
         self.entitlements = EntitlementStore(default_entitlements_path(settings.data_dir))
+        # The account this runtime is for. Empty means one person, one grant file.
+        self.entitlements.subject = settings.account_id or None
         self._settle_entitlements()
         self.session_id = (
             session_id or datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
@@ -448,7 +450,10 @@ class NanoMuseApp:
         settings no longer silently changes the tier.
         """
         store = self.entitlements
-        if store.path is None or store.path.exists():
+        # The file this runtime's own subject reads, which is not the store's
+        # default file when a subject is set.
+        path = store.path_for(store.subject)
+        if path is None or path.exists():
             return
         if not self.settings.hands.enabled:
             return
@@ -461,7 +466,7 @@ class NanoMuseApp:
         )
         logger.info(
             "entitlements: no file yet; the settings ask for hands, so an admin grant was written to %s",
-            store.path,
+            path,
         )
 
     def _build_tools(self) -> ToolCollection:

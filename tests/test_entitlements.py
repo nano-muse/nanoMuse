@@ -302,3 +302,89 @@ def test_an_ordinary_grant_keeps_the_hands_out_even_when_the_settings_ask(settin
     assert third.entitlements.current().tier is Tier.STANDARD
     names = {t.name for t in third._build_tools().tools}
     assert not any("computer" in n for n in names), names
+
+
+# --------------------------------------------- one grant per account
+
+
+def test_a_subject_gets_its_own_file(tmp_path):
+    store = EntitlementStore(tmp_path / "entitlements.json")
+    store.set(Entitlements(tier=Tier.ADMIN, capabilities=["chat", "hands"]), subject="alice")
+    alice = store.path_for("alice")
+    assert alice is not None and alice.exists()
+    assert alice != store.path
+
+
+def test_two_accounts_do_not_see_each_other(tmp_path):
+    store = EntitlementStore(tmp_path / "entitlements.json")
+    store.set(Entitlements(tier=Tier.ADMIN, capabilities=["chat", "hands"]), subject="alice")
+    store.set(Entitlements(tier=Tier.STANDARD, capabilities=["chat"]), subject="bob")
+    assert store.resolve("alice").allows("hands")
+    assert not store.resolve("bob").allows("hands")
+
+
+def test_an_account_with_no_file_gets_the_ordinary_grant(tmp_path):
+    store = EntitlementStore(tmp_path / "entitlements.json")
+    store.set(Entitlements(tier=Tier.ADMIN, capabilities=["chat", "hands"]), subject="alice")
+    carol = store.resolve("carol")
+    assert carol.tier is Tier.STANDARD
+    assert not carol.allows("hands")
+
+
+def test_a_subject_cannot_climb_out_of_its_directory(tmp_path):
+    """A subject comes from outside, so it must not become a path."""
+    store = EntitlementStore(tmp_path / "entitlements.json")
+    path = store.path_for("../../etc/passwd")
+    assert path is not None
+    assert store.base is not None
+    assert str(path).startswith(str(store.base / "accounts"))
+
+
+def test_the_no_subject_file_is_still_the_one_at_path(tmp_path):
+    store = EntitlementStore(tmp_path / "entitlements.json")
+    assert store.path_for(None) == store.path
+    store.set(Entitlements(tier=Tier.ADMIN, capabilities=["chat", "hands"]))
+    assert store.resolve().allows("hands")
+    assert store.current().allows("hands")
+
+
+def test_the_store_answers_for_its_subject(tmp_path):
+    store = EntitlementStore(tmp_path / "entitlements.json")
+    store.subject = "alice"
+    store.set(Entitlements(tier=Tier.ADMIN, capabilities=["chat", "hands"]))
+    assert store.current().allows("hands")
+    assert store.resolve("bob").tier is Tier.STANDARD
+
+
+def test_a_resolver_is_what_the_runtime_asks(tmp_path):
+    """The runtime asks a resolver, so another kind of resolver can take its place."""
+    from nanomuse.entitlements import EntitlementResolver
+
+    assert isinstance(EntitlementStore(tmp_path / "e.json"), EntitlementResolver)
+
+
+def test_a_runtime_with_an_account_reads_that_accounts_grant(settings):
+    from rich.console import Console
+
+    from nanomuse.app import NanoMuseApp
+    from nanomuse.console import ConsoleUI
+
+    settings.account_id = "alice"
+    app_ = NanoMuseApp(settings, ConsoleUI(Console()))
+    assert app_.entitlements.subject == "alice"
+    assert app_.entitlements.current().tier is Tier.STANDARD
+
+
+def test_a_runtime_with_an_account_does_not_write_the_shared_file(settings):
+    """The per-account grant must not land on the one-person file."""
+    from rich.console import Console
+
+    from nanomuse.app import NanoMuseApp
+    from nanomuse.console import ConsoleUI
+
+    settings.account_id = "alice"
+    settings.hands.enabled = True
+    app_ = NanoMuseApp(settings, ConsoleUI(Console()))
+    written = app_.entitlements.path_for("alice")
+    assert written is not None and written.exists()
+    assert not app_.entitlements.path.exists()
