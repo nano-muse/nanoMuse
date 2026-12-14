@@ -70,11 +70,85 @@ alone is not enough: the configuration file is looked up separately, and without
 instance's settings, including its data directory. A launcher that sets both, or
 sets neither, is the unit that matters.
 
+## Who may touch what
+
+```
+                        the person
+                            |
+              +-------------+-------------+
+              |                           |
+      the daily instance              the lab instance
+      ~/.nanomuse                     ~/nanomuse-lab
+              |                           |
+      +-------+-------+           +-------+-------+
+      |               |           |               |
+  the agent       the hands    the agent       the hands
+      |               |           |               |
+      |               |           |        (locked by default)
+      |               |           |               |
+      v               v           v               v
+  ============  the outer lock  ==========================
+   the daily      (never opens)      the lab's own boundary
+   boundary
+      |                           |               |
+      |  memories, goals,         |  its own      |  its own
+      |  reminders, sessions,      |  memories,    |  workspace,
+      |  workspace, credentials    |  goals,       |  credentials,
+      |  vault, audit              |  sessions,    |  code
+      |                           |  workspace    |
+      |                           |               |
+      v                           v               v
+   allowed                     allowed        allowed
+   (its own data)              (its own data)  (its own data)
+
+  =========================================================
+   the separate approval channel: always outside the lock
+   -------------------------------------------------------------
+     daily instance -> the daily instance's approval card
+     lab instance   -> the lab's own approval card
+   The lab's unlock does not open it, and neither does a
+   standing grant, nor a mode, nor a taint that was already
+   answered. It is asked every time and it names the path,
+   the destination or the credential.
+
+  never, in either instance, unlocked or not:
+    - a path in ~/.nanomuse
+    - a path in the home directory
+    - a deletion
+    - an egress
+    - a real credential
+```
+
+Read it as three rings.
+
+**The inner ring is what an instance owns.** The daily instance owns its
+memories, its goals, its reminders, its sessions, its workspace, its vault and
+its audit log. The lab instance owns a separate set of the same things. Neither
+can reach the other's, and the separation is by path, not by a flag.
+
+**The middle ring is the lock.** The lab's boundary sits between the lab's agent
+and the lab's own files. Unlocking it lets the lab's agent do more inside the
+lab: write files, run commands that stay inside it, fetch public pages. It does
+not open the outer channel.
+
+**The outer ring is the approval channel, and it is outside both.** A deletion, an
+egress, a real credential, a path in the daily installation, a path in the home
+directory: each of these stops at the boundary and asks, every time, in the
+instance's own channel. The question names what is being reached for. The lab's
+unlock does not answer it, a standing grant does not answer it, and the Sentinel
+mode does not answer it.
+
+**What the person controls.** The person decides whether the lab exists, whether
+it is unlocked, and whether a particular approval is granted. Unlocking is a
+command that has to be given the lab root's path in full, and locking takes it
+back. The person does not have to choose between "the experiment may run" and
+"the daily instance is protected": those are two different rings.
+
 ## The seven boundaries
 
 | Boundary | The daily instance | The lab | How it is kept apart |
 |---|---|---|---|
-| code | the checkout you work in | `~/nanomuse-lab/code`, its own branch | a separate `git worktree`, or a separate clone |
+| code | the checkout you work in | `~/nanomuse-lab/code`, its own clone | a separate clone, with its own history |
 | data directory | `~/.nanomuse` | `~/nanomuse-lab/data` | `NANOMUSE_DATA_DIR` |
 | configuration | `~/.nanomuse/config.toml` | `~/nanomuse-lab/data/config.toml` | `NANOMUSE_CONFIG` |
 | conversations | `~/.nanomuse/sessions` | `~/nanomuse-lab/data/sessions` | follows the data directory |
@@ -95,11 +169,11 @@ to the default, because the default is `./workspace` when the current directory
 has one, and the desktop shell starts the runtime with the home directory as the
 current directory. Left alone, the lab would write into the daily workspace.
 
-**The code.** A `git worktree` of the same repository is enough for the common
-case: the lab edits its own branch, the daily checkout is untouched, and removing
-the worktree puts everything back. A separate clone is the stronger version, for
-when the lab needs to be on a different history or to survive the repository being
-moved.
+**The code.** A separate clone. Not a worktree: a worktree shares the repository's
+object store and its metadata, and the lab would sit inside the daily repository's
+bookkeeping. A clone is a thing of its own: its own history, its own branches,
+its own remote, and deleting it leaves nothing behind in the daily checkout. The
+price is disk, and the need to fetch again when the daily clone moves.
 
 ## The capability switch
 
@@ -155,18 +229,31 @@ The second is what the plan takes. It is a small change to the policy, it is
 confined to an unlocked lab, and it does not depend on anyone remembering to
 update a list.
 
-**What is refused even in an unlocked lab.**
+**What is refused even in an unlocked lab.** Five kinds, each of which needs the
+separate approval channel, which the unlock does not open:
 
-- Anything aimed at the daily installation's data directory. The lab's guard on
-  the real installation does not switch off: the unlock is about the lab's own
-  capabilities, not about reaching out of the lab.
-- The dangerous-looking calls: `rm -rf`, `curl | sh`, a command that reads the
-  environment, one that deletes files. The Sentinel already refuses to wave these
-  through by mode or by a per-tool override, and the lab's unlock does not change
-  that.
-- A tainted call: one that would send data read earlier in the conversation
-  somewhere the egress allowlist does not cover. Taint tracking can only escalate
-  to a question, and the lab's unlock does not stop it from doing so.
+| Kind | What it covers |
+|---|---|
+| the daily installation | any path in `~/.nanomuse` or under it |
+| the home directory | any path in the home directory or under it |
+| deletion | any action that deletes |
+| egress | any action that sends data out |
+| real credentials | any action that uses a credential |
+
+The lab's guard on the real installation does not switch off: the unlock is about
+the lab's own capabilities, not about reaching out of the lab. The dangerous-looking
+calls stay as they were: `rm -rf`, `curl | sh`, a command that reads the
+environment, one that deletes files. The Sentinel already refuses to wave these
+through by mode or by a per-tool override. A tainted call stays tainted: taint
+tracking can only escalate to a question, and the lab's unlock does not stop it
+from doing so.
+
+**"Separate approval" is a different channel, not a stricter question.** A normal
+question is a card the person answers, and the answer is remembered as a grant
+for that tool. A separate approval is not answerable by the lab's switch, not
+answerable by a standing grant, and not answerable by a mode. It is asked every
+time, in the lab's own channel, and it names what is being reached for: which
+path, which destination, which credential.
 
 ## The way back
 
