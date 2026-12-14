@@ -30,6 +30,18 @@ object ChatViewModelStore {
     /** Sessions currently streaming in the background — never evicted by LRU. */
     private val streamingSessions = mutableSetOf<String>()
 
+    /** Emitted when a tool/settings writer updates a session's thinking override in Room directly. */
+    private val _sessionThinkingUpdates = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, com.openminis.app.data.model.ThinkingLevel>>(
+        extraBufferCapacity = 8,
+    )
+    val sessionThinkingUpdates: kotlinx.coroutines.flow.SharedFlow<Pair<String, com.openminis.app.data.model.ThinkingLevel>> =
+        _sessionThinkingUpdates
+
+    fun notifyThinkingUpdated(sessionId: String, level: com.openminis.app.data.model.ThinkingLevel) {
+        val canonical = synchronized(this) { resolveKey(sessionId) }
+        _sessionThinkingUpdates.tryEmit(canonical to level)
+    }
+
     /**
      * Draft → canonical mapping. When a draft ("__new__...") session is
      * persisted, we add `draftKey -> realId` here so lookups via the old key

@@ -1541,4 +1541,15 @@
     <string name="nm_drawer_delete_all_side_title">Alle Nebenchats löschen?</string>
     <string name="nm_drawer_delete_all_side_confirm">%1$d Nebenchats löschen? Dein Hauptchat bleibt erhalten.</string>
     <string name="nm_cloud_code_email_hint">Code gesendet. Falls er nicht innerhalb einer Minute ankommt, prüfe den Spam-Ordner.</string>
+    <string name="nm_menu_item_session_lock">Chat-Sperre</string>
+    <string name="nm_chat_menu_compact_now">Nachrichten komprimieren</string>
+    <string name="nm_chat_menu_customize">Menüreihenfolge anpassen</string>
+    <string name="nm_chat_menu_customize_title">Menüreihenfolge anpassen</string>
+    <string name="nm_chat_menu_customize_hint">Griffe ziehen oder Pfeile tippen, um das Chat-Menü neu anzuordnen.</string>
+    <string name="nm_chat_menu_customize_reset">Zurücksetzen</string>
+    <string name="nm_core_export_section">Lokaler Kern-Export</string>
+    <string name="nm_core_export_button">Kerndateien exportieren (ZIP)</string>
+    <string name="nm_core_export_footer">Exportiert SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, tägliche Notizen, Skills und nicht-geheime Einstellungen als lokale ZIP-Datei. API-Schlüssel und Token werden ausgelassen.</string>
+    <string name="nm_core_export_done">%1$d Dateien exportiert (%2$s).</string>
+    <string name="nm_core_export_failed">Export fehlgeschlagen: %1$s</string>
 </resources>

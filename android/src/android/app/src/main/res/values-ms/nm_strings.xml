@@ -1537,4 +1537,15 @@
     <string name="nm_drawer_delete_all_side_title">Padam semua sembang sampingan?</string>
     <string name="nm_drawer_delete_all_side_confirm">Padam %1$d sembang sampingan? Sembang utama anda akan dikekalkan.</string>
     <string name="nm_cloud_code_email_hint">Kod dihantar. Jika tidak diterima dalam seminit, semak folder spam atau mel remeh anda.</string>
+    <string name="nm_menu_item_session_lock">Kunci sembang</string>
+    <string name="nm_chat_menu_compact_now">Padatkan mesej</string>
+    <string name="nm_chat_menu_customize">Sesuaikan susunan menu</string>
+    <string name="nm_chat_menu_customize_title">Sesuaikan susunan menu</string>
+    <string name="nm_chat_menu_customize_hint">Seret pemegang atau ketik anak panah untuk menyusun semula menu sembang.</string>
+    <string name="nm_chat_menu_customize_reset">Tetapkan semula</string>
+    <string name="nm_core_export_section">Eksport teras tempatan</string>
+    <string name="nm_core_export_button">Eksport Fail Teras (ZIP)</string>
+    <string name="nm_core_export_footer">Mengeksport SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, nota harian, kemahiran, dan tetapan bukan rahsia ke ZIP tempatan. Kunci API dan token tidak disertakan.</string>
+    <string name="nm_core_export_done">%1$d fail dieksport (%2$s).</string>
+    <string name="nm_core_export_failed">Eksport gagal: %1$s</string>
 </resources>

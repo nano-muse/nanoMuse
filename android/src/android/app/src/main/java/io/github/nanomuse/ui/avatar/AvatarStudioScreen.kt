@@ -476,7 +476,7 @@ fun AvatarStudioScreen(onBack: () -> Unit, onOpenSoul: () -> Unit, onOpenMediaMo
                                 fontWeight = FontWeight.Medium,
                             )
                         }
-                        if (ownClip != null) {
+                        if (ownClip != null || ownMoods.isNotEmpty()) {
                             Button(
                                 onClick = { io.github.nanomuse.avatar.OwnClip.clear() },
                                 modifier = Modifier.weight(1f).height(44.dp),

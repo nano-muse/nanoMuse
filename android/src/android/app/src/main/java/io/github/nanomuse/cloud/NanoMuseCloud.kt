@@ -821,14 +821,16 @@ object NanoMuseCloud {
         if (reply.optBoolean("created", false)) prefs(context).edit().putBoolean(KEY_FRESH, true).apply()
         val after = io.github.nanomuse.account.AccountData.key(context)
         if (after != before) {
+            val inheritLocal = before == io.github.nanomuse.account.AccountScope.LOCAL &&
+                !io.github.nanomuse.account.AccountData.hasKept(context, after)
             io.github.nanomuse.sync.ConversationSync.exclusive {
-                io.github.nanomuse.account.AccountData.leave(context, before, keep = true)
-                io.github.nanomuse.account.AccountData.enter(context, after)
+                if (inheritLocal) {
+                    io.github.nanomuse.account.AccountData.migrateLocalToAccount(context, after)
+                } else {
+                    io.github.nanomuse.account.AccountData.leave(context, before, keep = true)
+                    io.github.nanomuse.account.AccountData.enter(context, after)
+                }
             }
-            // the profile bookkeeping (the rev last worn, the face's hash, the other devices'
-            // connections) was the account before's: with it kept, a new account whose rev is
-            // not past the old one's would be read as "nothing new" and its name and face
-            // never worn here
             ProfileSync.forget(context)
             io.github.nanomuse.sync.DocsSync.forget(context)
             io.github.nanomuse.sync.ProviderSync.forget(context)
@@ -920,7 +922,8 @@ object NanoMuseCloud {
             "daily_cap" -> context.getString(R.string.nm_cloud_err_daily_cap)
             // relay 0.22: the operator paused the free allowance — not used up, the same card, another lead
             "allowance_exhausted" -> if (e.paused) context.getString(R.string.nm_cloud_err_allowance_paused) else allowanceSentence(context)
-            "rate_limited", "too_many_in_flight" -> context.getString(R.string.nm_cloud_err_rate_limited)
+            "rate_limited", "too_many_in_flight", "ip_limited" -> context.getString(R.string.nm_cloud_err_rate_limited)
+            "client_not_supported" -> context.getString(R.string.nm_cloud_err_generic)
             "provider_busy", "upstream_busy", "overloaded", "overloaded_error" -> e.retryAfterS?.takeIf { it > 0 }
                 ?.let { context.getString(R.string.nm_cloud_err_provider_busy_wait, io.github.nanomuse.ui.chat.duration(context, it)) }
                 ?: context.getString(R.string.nm_cloud_err_provider_busy)
@@ -981,27 +984,26 @@ object NanoMuseCloud {
         val chatEntry = entries.firstOrNull { it.model.id == recommendedChat }
             ?: entries.firstOrNull { !ImageGen.looksLikeImageModel(it.model.id) && !drawsOrFilms(it.model) }
         if (chatEntry != null) {
-            // Ours already, with the recommended model or with the person's own choice
-            // (a member who swapped the recommended model for another must not get a
-            // second "nanoMuse Cloud" group with the old one back on signing in again).
+            val hasOwnConfiguredProvider = config.instances.any {
+                it.id != inst.id && it.isEnabled && repo.hasAnyCredential(it)
+            }
             val already = config.modelGroups.any { chatEntry.id in it.memberEntryIds || (it.name == LABEL && it.memberEntryIds.isNotEmpty()) }
             if (!already) {
-                // A group of ours left empty by an earlier sign-out is reused rather
-                // than doubled; otherwise a new one.
                 val empty = config.modelGroups.firstOrNull { it.name == LABEL && it.memberEntryIds.isEmpty() }
                 if (empty != null) {
                     repo.updateGroup(empty.copy(memberEntryIds = (empty.memberEntryIds + chatEntry.id).toMutableList()))
-                    if (repo.defaultPrimaryGroupId == null) repo.defaultPrimaryGroupId = empty.id
+                    if (repo.defaultPrimaryGroupId == null && !hasOwnConfiguredProvider) repo.defaultPrimaryGroupId = empty.id
                 } else {
                     val group = ModelGroup(name = LABEL)
                     group.memberEntryIds.add(chatEntry.id)
                     repo.addGroup(group)
-                    if (repo.defaultPrimaryGroupId == null) repo.defaultPrimaryGroupId = group.id
+                    if (repo.defaultPrimaryGroupId == null && !hasOwnConfiguredProvider) repo.defaultPrimaryGroupId = group.id
                 }
             }
-            // The default group must be one that can answer.
+            // Only assign nanoMuse Cloud as default primary if the user hasn't already configured
+            // their own provider before signing in.
             val default = repo.config.value.modelGroups.firstOrNull { it.id == repo.defaultPrimaryGroupId }
-            if (default == null || default.memberEntryIds.isEmpty()) {
+            if (!hasOwnConfiguredProvider && (default == null || default.memberEntryIds.isEmpty())) {
                 val groups = repo.config.value.modelGroups
                 repo.defaultPrimaryGroupId = (groups.firstOrNull { chatEntry.id in it.memberEntryIds } ?: groups.firstOrNull { it.name == LABEL && it.memberEntryIds.isNotEmpty() })?.id
             }

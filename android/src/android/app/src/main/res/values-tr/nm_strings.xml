@@ -1541,4 +1541,15 @@
     <string name="nm_drawer_delete_all_side_title">Tüm yan sohbetler silinsin mi?</string>
     <string name="nm_drawer_delete_all_side_confirm">%1$d yan sohbet silinsin mi? Ana sohbetiniz korunur.</string>
     <string name="nm_cloud_code_email_hint">Kod gönderildi. Bir dakika içinde gelmezse spam veya gereksiz e-posta klasörünüzü kontrol edin.</string>
+    <string name="nm_menu_item_session_lock">Sohbet kilidi</string>
+    <string name="nm_chat_menu_compact_now">Mesajları sıkıştır</string>
+    <string name="nm_chat_menu_customize">Menü sırasını özelleştir</string>
+    <string name="nm_chat_menu_customize_title">Menü sırasını özelleştir</string>
+    <string name="nm_chat_menu_customize_hint">Sohbet menüsündeki öğeleri sıralamak için tutamaçları sürükleyin veya oklara dokunun.</string>
+    <string name="nm_chat_menu_customize_reset">Sıfırla</string>
+    <string name="nm_core_export_section">Yerel temel dışa aktarma</string>
+    <string name="nm_core_export_button">Temel Dosyaları Dışa Aktar (ZIP)</string>
+    <string name="nm_core_export_footer">SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, günlük notlar, beceriler ve gizli olmayan ayarları yerel bir ZIP dosyasına aktarır. API anahtarları ve belirteçler hariç tutulur.</string>
+    <string name="nm_core_export_done">%1$d dosya dışa aktarıldı (%2$s).</string>
+    <string name="nm_core_export_failed">Dışa aktarma başarısız: %1$s</string>
 </resources>

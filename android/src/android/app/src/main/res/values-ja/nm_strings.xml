@@ -1537,4 +1537,15 @@
     <string name="nm_drawer_delete_all_side_title">サイドチャットをすべて削除しますか？</string>
     <string name="nm_drawer_delete_all_side_confirm">%1$d 件のサイドチャットを削除します。メインチャットは残ります。</string>
     <string name="nm_cloud_code_email_hint">コードを送信しました。1 分以内に届かない場合は、迷惑メールフォルダをご確認ください。</string>
+    <string name="nm_menu_item_session_lock">チャットロック</string>
+    <string name="nm_chat_menu_compact_now">メッセージを圧縮</string>
+    <string name="nm_chat_menu_customize">メニュー順序をカスタマイズ</string>
+    <string name="nm_chat_menu_customize_title">メニュー順序をカスタマイズ</string>
+    <string name="nm_chat_menu_customize_hint">ハンドルをドラッグするか矢印をタップしてチャットメニューを並べ替えます。</string>
+    <string name="nm_chat_menu_customize_reset">リセット</string>
+    <string name="nm_core_export_section">ローカルコア出力</string>
+    <string name="nm_core_export_button">コアファイルをエクスポート (ZIP)</string>
+    <string name="nm_core_export_footer">SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、日次メモリ、スキル、機密でない設定をローカルZIPに出力します。APIキーとトークンは含まれません。</string>
+    <string name="nm_core_export_done">%1$d 件のファイルをエクスポートしました（%2$s）。</string>
+    <string name="nm_core_export_failed">エクスポートに失敗しました: %1$s</string>
 </resources>

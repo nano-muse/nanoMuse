@@ -769,6 +769,13 @@ class MinisApp : Application(), ImageLoaderFactory {
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
         )
 
+        // nanoMuse: re-arm scheduled routine alarms on every cold process start so tasks recover
+        // even if an OEM killed or dropped alarms overnight without delivering BOOT_COMPLETED.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { com.openminis.app.scheduled.ScheduledTaskManager(this@MinisApp).rescheduleAll() }
+                .onFailure { Log.w("MinisApp", "scheduled task reschedule failed: ${it.message}") }
+        }
+
         // Propagate system timezone and HTTP-proxy changes into the sandbox.
         // iOS recomputes TZ for every command (ISHShellExecutor.m:335-353);
         // here we update PRootKernel.customEnvironment and push `export …`

@@ -361,12 +361,23 @@ fun NanoMuseHome(
     }
     fun closeDrawer() = scope.launch { drawerState.close() }
 
-    // Back: close the drawer → leave a non-chat tab → leave a side chat → (system) leave the app.
+    // Back: close the drawer → leave a non-chat tab → leave a device chat →
+    // from a side chat: 1st Back opens the chat list drawer (so user can switch chats cleanly);
+    // if user dismisses the drawer without switching, 2nd Back returns to Main Chat.
+    var sideChatBackOpenedDrawer by remember(chatSessionId) { mutableStateOf(false) }
     val homeShown = phase == HomePhase.HOME
     BackHandler(enabled = homeShown && drawerState.isOpen) { closeDrawer() }
     BackHandler(enabled = homeShown && !drawerState.isOpen && tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
     BackHandler(enabled = homeShown && !drawerState.isOpen && tab == HomeTab.CHAT && deviceChatId != null) { deviceChatId = null }
-    BackHandler(enabled = homeShown && !drawerState.isOpen && tab == HomeTab.CHAT && deviceChatId == null && !isMainChat && mainSessionId != null) { showMain() }
+    BackHandler(enabled = homeShown && !drawerState.isOpen && tab == HomeTab.CHAT && deviceChatId == null && !isMainChat && mainSessionId != null) {
+        if (!sideChatBackOpenedDrawer) {
+            sideChatBackOpenedDrawer = true
+            openDrawer()
+        } else {
+            sideChatBackOpenedDrawer = false
+            showMain()
+        }
+    }
 
     // The drawer + tab shell, as a local composable so it can share every piece of state above
     // and still be one branch of the phase switch below.
@@ -637,7 +648,7 @@ fun NanoMuseHome(
                 } else scope.launch {
                     runCatching {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            DeviceConversations.open(context, account).create(target)
+                            DeviceConversations.open(context, account).openOrCreate(target)
                         }
                     }.onSuccess { showDeviceConversation(it.getString("id")) }
                         .onFailure { Toast.makeText(context, R.string.nm_hub_err_generic, Toast.LENGTH_SHORT).show() }

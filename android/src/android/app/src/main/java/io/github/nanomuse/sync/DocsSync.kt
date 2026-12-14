@@ -186,6 +186,7 @@ object DocsSync {
         val hash = sha256Hex(local.text)
         val baseRev = p.getInt("rev_$name", -1)
         if (p.getString("hash_$name", "") == hash && baseRev > 0) return
+        if (p.getString("too_large_hash_$name", "") == hash) return
 
         val body = JSONObject().apply {
             put("content", local.text)
@@ -195,11 +196,17 @@ object DocsSync {
         try {
             val saved = NanoMuseCloud.putDoc(context, name, body)
             if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
+            p.edit().remove("too_large_hash_$name").apply()
             recordSaved(p, name, saved, hash)
         } catch (e: NanoMuseCloud.CloudException) {
             if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
             if (e.status == 404 || e.status == 405) {
                 unsupported = true
+                return
+            }
+            if (e.status == 413 || e.code == "too_large") {
+                p.edit().putString("too_large_hash_$name", hash).apply()
+                AppLogger.warning(TAG, "skipped $name sync: exceeds relay size limit until edited")
                 return
             }
             if (e.status == 400 && e.code == "no_secrets_in_docs") {

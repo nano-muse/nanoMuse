@@ -1507,4 +1507,15 @@
     <string name="nm_drawer_delete_all_side_title">刪除全部旁聊？</string>
     <string name="nm_drawer_delete_all_side_confirm">將刪除 %1$d 個旁聊對話，主對話會保留。</string>
     <string name="nm_cloud_code_email_hint">驗證碼已傳送。如果一分鐘內未收到，請檢查垃圾郵件資料夾。</string>
+    <string name="nm_menu_item_session_lock">對話鎖定</string>
+    <string name="nm_chat_menu_compact_now">壓縮訊息</string>
+    <string name="nm_chat_menu_customize">調整選單順序</string>
+    <string name="nm_chat_menu_customize_title">調整選單順序</string>
+    <string name="nm_chat_menu_customize_hint">拖動左側手柄或點擊上下箭頭，自訂聊天選單項目順序。</string>
+    <string name="nm_chat_menu_customize_reset">重設預設</string>
+    <string name="nm_core_export_section">本機核心檔案匯出</string>
+    <string name="nm_core_export_button">匯出核心檔案 (ZIP)</string>
+    <string name="nm_core_export_footer">無需設定遠端儲存，一鍵將 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日記憶、技能與非敏感設定匯出為本機 ZIP。API 金鑰與權杖不會匯出。</string>
+    <string name="nm_core_export_done">已匯出 %1$d 個檔案（%2$s）。</string>
+    <string name="nm_core_export_failed">匯出失敗：%1$s</string>
 </resources>

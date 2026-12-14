@@ -1545,4 +1545,15 @@
     <string name="nm_drawer_delete_all_side_title">Ștergi toate chaturile secundare?</string>
     <string name="nm_drawer_delete_all_side_confirm">Ștergi %1$d chaturi secundare? Chatul principal va rămâne.</string>
     <string name="nm_cloud_code_email_hint">Codul a fost trimis. Dacă nu ajunge într-un minut, verifică folderul spam.</string>
+    <string name="nm_menu_item_session_lock">Blocare chat</string>
+    <string name="nm_chat_menu_compact_now">Compactează mesajele</string>
+    <string name="nm_chat_menu_customize">Personalizează ordinea meniului</string>
+    <string name="nm_chat_menu_customize_title">Personalizează ordinea meniului</string>
+    <string name="nm_chat_menu_customize_hint">Trage mânerele sau atinge săgețile pentru a reordona meniul chatului.</string>
+    <string name="nm_chat_menu_customize_reset">Resetează</string>
+    <string name="nm_core_export_section">Export local fișiere de bază</string>
+    <string name="nm_core_export_button">Exportă fișierele de bază (ZIP)</string>
+    <string name="nm_core_export_footer">Exportă SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, note zilnice, skill-uri și setări non-secrete într-un ZIP local. Cheile API și token-urile sunt omise.</string>
+    <string name="nm_core_export_done">S-au exportat %1$d fișiere (%2$s).</string>
+    <string name="nm_core_export_failed">Export eșuat: %1$s</string>
 </resources>

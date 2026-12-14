@@ -66,8 +66,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -262,6 +264,74 @@ private fun BackupTab(
 
     val passphraseValid = !encrypt || (passphrase.isNotEmpty() && passphrase == confirm)
     val hasFileTree = selected.any { it.carriesFileTree }
+
+    // nanoMuse: One-tap local ZIP export of core files (SOUL/MEMORY/USER/HEARTBEAT/skills/non-secret configs).
+    // Works completely offline without setting up any remote backup server.
+    val coreExportScope = rememberCoroutineScope()
+    var coreExportBusy by remember { mutableStateOf(false) }
+    var coreExportResult by remember { mutableStateOf<String?>(null) }
+    var coreExportError by remember { mutableStateOf<String?>(null) }
+    val coreExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coreExportBusy = true
+        coreExportResult = null
+        coreExportError = null
+        coreExportScope.launch {
+            runCatching { io.github.nanomuse.backup.CoreFilesZipExporter.exportToUri(context, uri) }
+                .onSuccess { res ->
+                    val sizeText = android.text.format.Formatter.formatShortFileSize(context, res.totalBytes)
+                    coreExportResult = context.getString(R.string.nm_core_export_done, res.fileCount, sizeText)
+                }
+                .onFailure { t ->
+                    coreExportError = context.getString(
+                        R.string.nm_core_export_failed,
+                        t.message ?: t.javaClass.simpleName,
+                    )
+                }
+            coreExportBusy = false
+        }
+    }
+    SettingsSection(
+        header = stringResource(R.string.nm_core_export_section),
+        footer = stringResource(R.string.nm_core_export_footer),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MinisOutlinedButton(
+                onClick = {
+                    coreExportLauncher.launch(io.github.nanomuse.backup.CoreFilesZipExporter.defaultFileName())
+                },
+                enabled = !coreExportBusy && !running,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                PrimaryActionContent(
+                    icon = Icons.Outlined.FolderZip,
+                    label = stringResource(R.string.nm_core_export_button),
+                    busy = coreExportBusy,
+                )
+            }
+            coreExportResult?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            coreExportError?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
 
     // -- Include --
     // Footer changes with the Max Per-File Size selection, but only when a

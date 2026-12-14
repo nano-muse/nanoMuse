@@ -1549,4 +1549,15 @@
     <string name="nm_drawer_delete_all_side_title">Usunąć wszystkie czaty poboczne?</string>
     <string name="nm_drawer_delete_all_side_confirm">Usunąć %1$d czatów pobocznych? Główny czat pozostanie bez zmian.</string>
     <string name="nm_cloud_code_email_hint">Kod został wysłany. Jeśli nie dotrze w ciągu minuty, sprawdź folder ze spamem.</string>
+    <string name="nm_menu_item_session_lock">Blokada czatu</string>
+    <string name="nm_chat_menu_compact_now">Kompaktuj wiadomości</string>
+    <string name="nm_chat_menu_customize">Dostosuj kolejność menu</string>
+    <string name="nm_chat_menu_customize_title">Dostosuj kolejność menu</string>
+    <string name="nm_chat_menu_customize_hint">Przeciągnij uchwyty lub dotknij strzałek, aby zmienić kolejność w menu czatu.</string>
+    <string name="nm_chat_menu_customize_reset">Resetuj</string>
+    <string name="nm_core_export_section">Lokalny eksport głównych plików</string>
+    <string name="nm_core_export_button">Eksportuj główne pliki (ZIP)</string>
+    <string name="nm_core_export_footer">Eksportuje SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notatki dzienne, umiejętności i jawne ustawienia do lokalnego pliku ZIP. Klucze API i tokeny są pomijane.</string>
+    <string name="nm_core_export_done">Wyeksportowano %1$d plików (%2$s).</string>
+    <string name="nm_core_export_failed">Eksport nie powiódł się: %1$s</string>
 </resources>

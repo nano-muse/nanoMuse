@@ -1549,4 +1549,15 @@
     <string name="nm_drawer_delete_all_side_title">Удалить все побочные чаты?</string>
     <string name="nm_drawer_delete_all_side_confirm">Удалить %1$d побочных чатов? Основной чат останется.</string>
     <string name="nm_cloud_code_email_hint">Код отправлен. Если письмо не пришло за минуту, проверьте папку «Спам».</string>
+    <string name="nm_menu_item_session_lock">Блокировка чата</string>
+    <string name="nm_chat_menu_compact_now">Сжать сообщения</string>
+    <string name="nm_chat_menu_customize">Настроить порядок меню</string>
+    <string name="nm_chat_menu_customize_title">Настроить порядок меню</string>
+    <string name="nm_chat_menu_customize_hint">Перетащите маркеры или нажимайте стрелки, чтобы изменить порядок пунктов меню чата.</string>
+    <string name="nm_chat_menu_customize_reset">Сбросить</string>
+    <string name="nm_core_export_section">Локальный экспорт основных файлов</string>
+    <string name="nm_core_export_button">Экспортировать основные файлы (ZIP)</string>
+    <string name="nm_core_export_footer">Экспортирует SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, дневные заметки, навыки и несекретные настройки в локальный ZIP. Ключи API и токены исключены.</string>
+    <string name="nm_core_export_done">Экспортировано файлов: %1$d (%2$s).</string>
+    <string name="nm_core_export_failed">Ошибка экспорта: %1$s</string>
 </resources>
