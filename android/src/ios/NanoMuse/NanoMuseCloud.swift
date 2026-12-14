@@ -290,6 +290,19 @@ enum NanoMuseCloud {
         return base == (custom ?? defaultBase) ? 300 : 120
     }
 
+    /// Memoized Keychain sign-in probe keyed by `(instanceId, authRevision)` so SwiftUI
+    /// body passes never perform synchronous Keychain XPC repeatedly.
+    private static var signedInCache: (instanceId: String, authRevision: UInt, value: Bool)?
+    /// Memoized decoded account metadata so `NanoMuseCloud.account` avoids JSON decoding every render.
+    private static var cachedAccountLoaded = false
+    private static var cachedAccountValue: Account?
+
+    static func invalidateSessionCaches() {
+        signedInCache = nil
+        cachedAccountLoaded = false
+        cachedAccountValue = nil
+    }
+
     /// The provider instance the relay is signed in as, if it still exists.
     static var instance: ProviderInstance? {
         guard let id = UserDefaults.standard.string(forKey: Keys.instance) else { return nil }
@@ -297,8 +310,17 @@ enum NanoMuseCloud {
     }
 
     static var isSignedIn: Bool {
-        guard let inst = instance else { return false }
-        return !(ProviderKeychainHelper.loadAPIKey(instanceId: inst.id) ?? "").isEmpty
+        guard let inst = instance else {
+            signedInCache = nil
+            return false
+        }
+        let rev = ProviderConfigStore.shared.authRevision
+        if let cached = signedInCache, cached.instanceId == inst.id, cached.authRevision == rev {
+            return cached.value
+        }
+        let value = !(ProviderKeychainHelper.loadAPIKey(instanceId: inst.id) ?? "").isEmpty
+        signedInCache = (inst.id, rev, value)
+        return value
     }
 
     /// *Use nanoMuse Cloud models*: the account's models as a source. Signed in and the Cloud
@@ -330,10 +352,18 @@ enum NanoMuseCloud {
 
     static var account: Account? {
         get {
-            guard let data = UserDefaults.standard.data(forKey: Keys.account) else { return nil }
-            return try? JSONDecoder().decode(Account.self, from: data)
+            if cachedAccountLoaded { return cachedAccountValue }
+            cachedAccountLoaded = true
+            guard let data = UserDefaults.standard.data(forKey: Keys.account) else {
+                cachedAccountValue = nil
+                return nil
+            }
+            cachedAccountValue = try? JSONDecoder().decode(Account.self, from: data)
+            return cachedAccountValue
         }
         set {
+            cachedAccountLoaded = true
+            cachedAccountValue = newValue
             if let newValue, let data = try? JSONEncoder().encode(newValue) {
                 UserDefaults.standard.set(data, forKey: Keys.account)
             } else {
@@ -430,6 +460,7 @@ enum NanoMuseCloud {
             inst = fresh
         }
         UserDefaults.standard.set(inst.id, forKey: Keys.instance)
+        signedInCache = nil
         UserDefaults.standard.removeObject(forKey: Keys.ended) // a sign-in answers the sentence (C12)
         // A sign-in that created the account owes the first run a password page (NanoMuseFirstRun).
         if (reply["created"] as? Bool) == true { UserDefaults.standard.set(true, forKey: Keys.fresh) }
@@ -598,6 +629,10 @@ enum NanoMuseCloud {
             return AppLocalized("Sign-ups are paused on this relay for now. An account that already exists can still sign in.")
         case "domain_limited":
             return AppLocalized("Today's sign-up limit for addresses at that domain is reached on this relay. Try again tomorrow, or use another address.")
+        case "ip_limited":
+            return AppLocalized("Too many sign-ups from this network today. Try again tomorrow or switch networks.")
+        case "client_not_supported":
+            return AppLocalized("Please update nanoMuse to the latest version to sign in.")
         case "channel_unsupported":
             return AppLocalized("This relay does not send codes to that kind of address. Use the other kind (e-mail or phone number), or sign in with a password.")
         case "daily_cap":
@@ -700,6 +735,7 @@ enum NanoMuseCloud {
     }
 
     static func clear() {
+        invalidateSessionCaches()
         UserDefaults.standard.removeObject(forKey: Keys.instance)
         UserDefaults.standard.removeObject(forKey: Keys.account)
         UserDefaults.standard.removeObject(forKey: Keys.fresh)

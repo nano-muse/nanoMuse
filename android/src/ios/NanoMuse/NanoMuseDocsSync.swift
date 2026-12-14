@@ -18,6 +18,7 @@ final class NanoMuseDocsSync {
         static let sinceRev = "nanomuse.docs.since_rev"
         static func rev(_ name: String) -> String { "nanomuse.docs.rev.\(name)" }
         static func hash(_ name: String) -> String { "nanomuse.docs.hash.\(name)" }
+        static func tooLargeHash(_ name: String) -> String { "nanomuse.docs.too_large.\(name)" }
     }
 
     private static let syncedNames = ["soul", "user", "memory"]
@@ -36,15 +37,21 @@ final class NanoMuseDocsSync {
 
     func start() {
         if soulObserver == nil {
-            soulObserver = NotificationCenter.default.addObserver(forName: .soulMdChanged, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.changed("soul") }
+            soulObserver = NotificationCenter.default.addObserver(forName: .soulMdChanged, object: nil, queue: .main) { [weak self] note in
+                if (note.userInfo?["fromSync"] as? Bool) == true { return }
+                MainActor.assumeIsolated {
+                    guard let self, !self.applying else { return }
+                    self.changed("soul")
+                }
             }
         }
         if memoryObserver == nil {
-            memoryObserver = NotificationCenter.default.addObserver(forName: .memoryFilesDidChange, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    self?.changed("user")
-                    self?.changed("memory")
+            memoryObserver = NotificationCenter.default.addObserver(forName: .memoryFilesDidChange, object: nil, queue: .main) { [weak self] note in
+                if (note.userInfo?["fromSync"] as? Bool) == true { return }
+                MainActor.assumeIsolated {
+                    guard let self, !self.applying else { return }
+                    self.changed("user")
+                    self.changed("memory")
                 }
             }
         }
@@ -60,6 +67,7 @@ final class NanoMuseDocsSync {
         for name in Self.syncedNames {
             defaults.removeObject(forKey: Keys.rev(name))
             defaults.removeObject(forKey: Keys.hash(name))
+            defaults.removeObject(forKey: Keys.tooLargeHash(name))
         }
     }
 
@@ -167,13 +175,18 @@ final class NanoMuseDocsSync {
         let hash = Self.sha256Hex(local.text)
         let savedRev = defaults.object(forKey: Keys.rev(name)) as? Int
         if defaults.string(forKey: Keys.hash(name)) == hash, let r = savedRev, r > 0 { return }
+        if defaults.string(forKey: Keys.tooLargeHash(name)) == hash { return }
 
         do {
             let saved = try await NanoMuseCloud.putDoc(name, content: local.text, device: NanoMuseHub.shared.deviceId, baseRev: savedRev)
             guard who == expectedAccount else { return }
+            defaults.removeObject(forKey: Keys.tooLargeHash(name))
             recordSaved(name, saved: saved, fallbackHash: hash)
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
             unsupported = true
+        } catch let error as NanoMuseCloudError where error.status == 413 || error.code == "too_large" {
+            defaults.set(hash, forKey: Keys.tooLargeHash(name))
+            return
         } catch let error as NanoMuseCloudError where error.status == 400 && error.code == "no_secrets_in_docs" {
             return
         } catch let error as NanoMuseCloudError where error.status == 409 && error.code == "doc_conflict" {
@@ -262,12 +275,12 @@ final class NanoMuseDocsSync {
             let url = NanoMuseSystemFile.user.url
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? norm.write(to: url, atomically: true, encoding: .utf8)
-            NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil)
+            NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil, userInfo: ["fromSync": true])
         case "memory":
             let url = NanoMuseSystemFile.memory.url
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? norm.write(to: url, atomically: true, encoding: .utf8)
-            NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil)
+            NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil, userInfo: ["fromSync": true])
         default:
             break
         }

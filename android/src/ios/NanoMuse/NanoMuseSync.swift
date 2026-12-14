@@ -584,7 +584,7 @@ final class NanoMuseSync: ObservableObject {
     private func apply(state reply: [String: Any]) {
         if let on = reply["enabled"] as? Bool {
             serverEnabled = on
-            if !on { enabled = false }
+            enabled = on
         }
         if let mediaOn = reply["media_enabled"] as? Bool {
             serverMediaEnabled = mediaOn

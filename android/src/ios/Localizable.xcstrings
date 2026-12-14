@@ -6339,12 +6339,8 @@
         }
       }
     },
-    "" : {
-
-    },
-    " · %@" : {
-
-    },
+    "" : {},
+    " · %@" : {},
     "- %@: the user changed my avatar to \"%@\"." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6404,9 +6400,7 @@
         }
       }
     },
-    "-%lld" : {
-
-    },
+    "-%lld" : {},
     "This device needs a nanoMuse update for device chats." : {
       "localizations" : {
         "de" : {
@@ -6591,9 +6585,7 @@
         }
       }
     },
-    "." : {
-
-    },
+    "." : {},
     "… %lld chars …" : {
       "comment" : "Compact voice buffered char count",
       "localizations" : {
@@ -6653,9 +6645,7 @@
         }
       }
     },
-    "·" : {
-
-    },
+    "·" : {},
     "· Migration backlog" : {
       "localizations" : {
         "en" : {
@@ -7258,12 +7248,8 @@
         }
       }
     },
-    "/" : {
-
-    },
-    "/%@" : {
-
-    },
+    "/" : {},
+    "/%@" : {},
     "/var/minis/mounts/%@" : {
       "localizations" : {
         "de" : {
@@ -7409,9 +7395,7 @@
         }
       }
     },
-    "%@" : {
-
-    },
+    "%@" : {},
     "%@\n%@ → %@" : {
       "localizations" : {
         "en" : {
@@ -13112,9 +13096,7 @@
         }
       }
     },
-    "•" : {
-
-    },
+    "•" : {},
     "• Reset: Delete everything\n• Backup: Save /root directory\n• Restore: Recover saved data" : {
       "localizations" : {
         "de" : {
@@ -13231,9 +13213,7 @@
         }
       }
     },
-    "+%lld" : {
-
-    },
+    "+%lld" : {},
     "×" : {
       "localizations" : {
         "es" : {
@@ -13602,9 +13582,7 @@
         }
       }
     },
-    "✨" : {
-
-    },
+    "✨" : {},
     "❌ Task failed" : {
       "localizations" : {
         "de" : {
@@ -14929,9 +14907,7 @@
         }
       }
     },
-    "128000" : {
-
-    },
+    "128000" : {},
     "A" : {
       "localizations" : {
         "es" : {
@@ -38949,64 +38925,64 @@
         }
       }
     },
-      "Code sent. If it does not arrive within a minute, check your spam or junk folder." : {
-        "localizations" : {
-          "de" : {
-            "stringUnit" : {
-              "state" : "translated",
-              "value" : "Code gesendet. Falls er nicht innerhalb einer Minute ankommt, prüfe den Spam-Ordner."
-            }
-          },
-          "en" : {
-            "stringUnit" : {
-              "state" : "translated",
-              "value" : "Code sent. If it does not arrive within a minute, check your spam or junk folder."
-            }
-          },
-          "es" : {
-            "stringUnit" : {
-              "state" : "translated",
-              "value" : "Código enviado. Si no llega en un minuto, revisa la carpeta de correo no deseado o spam."
-            }
-          },
-          "fr" : {
-            "stringUnit" : {
-              "state" : "translated",
-              "value" : "Code envoyé. S\\'il n\\'arrive pas dans la minute, vérifiez votre dossier de courriers indésirables."
-            }
-          },
-          "ja" : {
-            "stringUnit" : {
-              "state" : "translated",
-              "value" : "コードを送信しました。1 分以内に届かない場合は、迷惑メールフォルダをご確認ください。"
-            }
-          },
-          "ko" : {
-            "stringUnit" : {
-              "state" : "translated",
-              "value" : "코드를 보냈습니다. 1분 안에 도착하지 않으면 스팸 메일함을 확인해 주세요."
-            }
-          },
-          "ru" : {
-            "stringUnit" : {
-              "state" : "translated",
-              "value" : "Код отправлен. Если письмо не пришло за минуту, проверьте папку «Спам»."
-            }
-          },
-          "zh-Hans" : {
-            "stringUnit" : {
-              "state" : "translated",
-              "value" : "验证码已发送。如果一分钟内未收到，请检查垃圾邮件或广告邮件箱。"
-            }
-          },
-          "zh-Hant" : {
-            "stringUnit" : {
-              "state" : "translated",
-              "value" : "驗證碼已傳送。如果一分鐘內未收到，請檢查垃圾郵件資料夾。"
-            }
+    "Code sent. If it does not arrive within a minute, check your spam or junk folder." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code gesendet. Falls er nicht innerhalb einer Minute ankommt, prüfe den Spam-Ordner."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code sent. If it does not arrive within a minute, check your spam or junk folder."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código enviado. Si no llega en un minuto, revisa la carpeta de correo no deseado o spam."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code envoyé. S\\'il n\\'arrive pas dans la minute, vérifiez votre dossier de courriers indésirables."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードを送信しました。1 分以内に届かない場合は、迷惑メールフォルダをご確認ください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코드를 보냈습니다. 1분 안에 도착하지 않으면 스팸 메일함을 확인해 주세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Код отправлен. Если письмо не пришло за минуту, проверьте папку «Спам»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证码已发送。如果一分钟内未收到，请检查垃圾邮件或广告邮件箱。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證碼已傳送。如果一分鐘內未收到，請檢查垃圾郵件資料夾。"
           }
         }
-      },
+      }
+    },
     "Code sent. Enter it below." : {
       "localizations" : {
         "de" : {
@@ -44167,9 +44143,7 @@
         }
       }
     },
-    "Copyright 2025-2026 Emanuele Di Pietro · Apache-2.0" : {
-
-    },
+    "Copyright 2025-2026 Emanuele Di Pietro · Apache-2.0" : {},
     "Correct transcript with AI" : {
       "comment" : "Voice manual-correction button",
       "localizations" : {
@@ -45955,9 +45929,7 @@
         }
       }
     },
-    "CSJ:" : {
-
-    },
+    "CSJ:" : {},
     "Current" : {
       "localizations" : {
         "de" : {
@@ -63906,9 +63878,7 @@
         }
       }
     },
-    "FPS:" : {
-
-    },
+    "FPS:" : {},
     "FPS:%lld/%lld/%lld/%lld" : {
       "localizations" : {
         "en" : {
@@ -68778,12 +68748,8 @@
         }
       }
     },
-    "https://…" : {
-
-    },
-    "https://relay.example.org" : {
-
-    },
+    "https://…" : {},
+    "https://relay.example.org" : {},
     "I already starred" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -83883,9 +83849,7 @@
         }
       }
     },
-    "Model unknown — the session record was deleted" : {
-
-    },
+    "Model unknown — the session record was deleted" : {},
     "model-id" : {
       "localizations" : {
         "de" : {
@@ -92374,9 +92338,7 @@
         }
       }
     },
-    "No longer in your configured providers" : {
-
-    },
+    "No longer in your configured providers" : {},
     "No matching files" : {
       "localizations" : {
         "de" : {
@@ -111001,9 +110963,7 @@
         }
       }
     },
-    "qwen-image-3.0 · …" : {
-
-    },
+    "qwen-image-3.0 · …" : {},
     "Qwen/DashScope: enable_thinking and a token budget, sent at the root and in extra_body." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -114663,9 +114623,7 @@
         }
       }
     },
-    "Remodex" : {
-
-    },
+    "Remodex" : {},
     "Remove" : {
       "localizations" : {
         "de" : {
@@ -134106,9 +134064,7 @@
         }
       }
     },
-    "Speed: %lld ch/tick" : {
-
-    },
+    "Speed: %lld ch/tick" : {},
     "Spent so far: %@. No allowance figure from this relay." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -134168,9 +134124,7 @@
         }
       }
     },
-    "Spk:" : {
-
-    },
+    "Spk:" : {},
     "Spoken (test clip)" : {
       "localizations" : {
         "de" : {
@@ -169944,6 +169898,314 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Управление iPhone (эксперимент)"
+          }
+        }
+      }
+    },
+    "Compact messages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compact messages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮訊息"
+          }
+        }
+      }
+    },
+    "Customize menu order" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Customize menu order"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整菜单顺序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "調整選單順序"
+          }
+        }
+      }
+    },
+    "Drag handles to customize the order of items in the chat menu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag handles to customize the order of items in the chat menu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖动右侧手柄可自定义聊天菜单项顺序。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖動右側手柄可自訂聊天選單項目順序。"
+          }
+        }
+      }
+    },
+    "Local core export" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local core export"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地核心文件导出"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機核心檔案匯出"
+          }
+        }
+      }
+    },
+    "Export Core Files (.zip)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Core Files (.zip)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出核心文件 (.zip)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出核心檔案 (.zip)"
+          }
+        }
+      }
+    },
+    "Exports SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, daily notes, skills, and non-secret settings to a local ZIP without configuring a remote server. API keys and tokens are omitted." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exports SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, daily notes, skills, and non-secret settings to a local ZIP without configuring a remote server. API keys and tokens are omitted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无需配置远程服务器，一键将 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日记忆、技能和非敏感设置导出为本地 ZIP。API 密钥与令牌不会导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無需設定遠端伺服器，一鍵將 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日記憶、技能與非敏感設定匯出為本機 ZIP。API 金鑰與權杖不會匯出。"
+          }
+        }
+      }
+    },
+    "Ready: %d files (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready: %d files (%@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已就绪：%d 个文件（%@）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已就緒：%d 個檔案（%@）。"
+          }
+        }
+      }
+    },
+    "Too many sign-ups from this network today. Try again tomorrow or switch networks." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many sign-ups from this network today. Try again tomorrow or switch networks."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前网络今日注册次数已达上限，请明天再试或切换网络。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前網路今日註冊次數已達上限，請明天再試或切換網路。"
+          }
+        }
+      }
+    },
+    "Please update nanoMuse to the latest version to sign in." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please update nanoMuse to the latest version to sign in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先将 nanoMuse 更新到最新版本后再登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先將 nanoMuse 更新到最新版本後再登入。"
+          }
+        }
+      }
+    },
+    "Send to nanoMuse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send to nanoMuse"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送到 nanoMuse"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送到 nanoMuse"
+          }
+        }
+      }
+    },
+    "Sent to nanoMuse." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent to nanoMuse."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已发送到 nanoMuse。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已傳送到 nanoMuse。"
+          }
+        }
+      }
+    },
+    "Provide text or an image to send to nanoMuse." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provide text or an image to send to nanoMuse."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请提供要发送到 nanoMuse 的文字或图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請提供要傳送到 nanoMuse 的文字或圖片。"
+          }
+        }
+      }
+    },
+    "Describe and help with this image." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Describe and help with this image."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请帮我分析并处理这张图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請幫我分析並處理這張圖片。"
+          }
+        }
+      }
+    },
+    "Older %lld image(s) elided from request to fit 10MB budget" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Older %lld image(s) elided from request to fit 10MB budget"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已省略较早的 %lld 张图片以适配 10MB 请求限制"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已省略較早的 %lld 張圖片以符合 10MB 請求限制"
           }
         }
       }
