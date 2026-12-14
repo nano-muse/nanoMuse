@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { registerBundleWithLaunchServices } from "./mac-tcc";
 
 /**
  * The client of "nanoMuse Computer Use.app" (mac/computer-use/), the small native app that
@@ -52,13 +53,46 @@ export const HELPER_SCREEN_PERMISSION_TEXT = "macOS: switch on nanoMuse Computer
 
 export type HelperScreenState = "granted" | "denied" | "unknown";
 
+export interface HelperResponsibleApp {
+  pid?: number;
+  name: string;
+  bundleId?: string;
+  path?: string;
+}
+
 export interface HelperStatus {
   screen: HelperScreenState;
   /** Why the screen is `unknown` or `denied` beyond the preflight (ScreenCaptureKit's words), "" otherwise. */
   screenDetail?: string;
+  /** TCC preflight (`CGPreflightScreenCaptureAccess`) independent of ScreenCaptureKit's live probe. */
+  screenPreflight?: boolean;
+  /** Whether ScreenCaptureKit's live probe succeeded in this process. */
+  screenLive?: boolean;
+  /** True when TCC preflight is ON while ScreenCaptureKit still refuses — helper must restart to pick up the grant. */
+  screenNeedsRestart?: boolean;
   /** What takes the picture in this helper: "ScreenCaptureKit" (macOS 14+) or "CoreGraphics". */
   capture?: string;
   accessibility: boolean;
+  /** `AXIsProcessTrusted()` independently of `CGPreflightPostEventAccess()`. */
+  axTrusted?: boolean;
+  /** `CGPreflightPostEventAccess()` independently of `AXIsProcessTrusted()`. */
+  postEvent?: boolean;
+  /** True when `AXIsProcessTrusted()` is ON while `CGPreflightPostEventAccess()` is still cached OFF until restart. */
+  accessibilityNeedsRestart?: boolean;
+  /** True when macOS lock screen / screensaver is active. */
+  sessionLocked?: boolean;
+  /** True when the helper bundle is ad-hoc signed (local dev build whose TCC entry can go stale after rebuilds). */
+  adhocSigned?: boolean;
+  /** Hex CDHash of the running helper binary, for diagnostics and stale-TCC detection. */
+  cdhash?: string;
+  /** Bundle path reported by the running helper (`Bundle.main.bundlePath`). */
+  bundlePath?: string;
+  /** The application macOS attributes TCC grants to (`responsibility_get_pid_responsible_for_pid`). */
+  responsibleApp?: HelperResponsibleApp;
+  /** Whether this helper supports background `/window/execute`, `/window/show`, `/window/ax`. */
+  supportsWindowInput?: boolean;
+  /** Whether private SkyLight window-local event routing symbols resolved on this macOS version. */
+  supportsSkylightRouting?: boolean;
   pid?: number;
   version?: string;
   display?: { width: number; height: number; scale: number };
@@ -82,6 +116,7 @@ export interface HelperWindowRequest {
   max_pixels?: number;
   format?: "png" | "jpeg";
   quality?: number;
+  include_ax?: boolean;
 }
 
 export interface HelperWindowShot {
@@ -92,6 +127,43 @@ export interface HelperWindowShot {
   /** The window's frame in points, so a pixel of the picture maps to a point on the screen. */
   window: { id: number; x: number; y: number; width: number; height: number };
   scale: number;
+  /** Optional compact accessibility nodes in window-picture pixel coordinates. */
+  nodes?: Array<Record<string, unknown>>;
+}
+
+export interface HelperActiveWindow {
+  pid: number;
+  app: string;
+  bundle_id: string;
+  title: string;
+  window_id?: number;
+}
+
+export interface HelperWindowExecuteRequest {
+  id: number;
+  pid?: number;
+  action: string;
+  x?: number;
+  y?: number;
+  x2?: number;
+  y2?: number;
+  dy?: number;
+  dx?: number;
+  text?: string;
+  clear?: boolean;
+  submit?: boolean;
+  paste?: boolean;
+  keys?: string[];
+  use_ax?: boolean;
+  coord_space?: "local" | "screen";
+  expected_bounds?: [number, number, number, number];
+  seconds?: number;
+}
+
+export interface HelperWindowExecuteResult {
+  ok: true;
+  note: string;
+  method?: string;
 }
 
 export interface HelperScreenshotRequest {
@@ -109,6 +181,7 @@ export interface HelperScreenshot {
   height: number;
   screen: { width: number; height: number };
   scale: number;
+  active_window?: HelperActiveWindow;
 }
 
 export interface MacHelperOptions {
@@ -116,15 +189,35 @@ export interface MacHelperOptions {
   appPath: string | undefined;
   /** Where the token and port files live (made 0700). */
   dataDir: string;
+  /**
+   * Optional standalone directory outside any enclosing `.app/Contents/` bundle (e.g.
+   * `~/.nanomuse/computer-use`) where a nested helper bundle is staged before launching.
+   * On macOS 15/26/27, `tccd` walks up from `Outer.app/Contents/Helpers/Helper.app` and
+   * re-attributes `kTCCServiceScreenCapture` to the enclosing `Outer.app`, while attributing
+   * `kTCCServiceAccessibility` to the helper — causing split-brain Screen Recording failures.
+   * Staging to a standalone folder (the same pattern Codex uses at `~/.codex/computer-use/`)
+   * ensures `tccd` attributes BOTH Screen Recording and Accessibility to `nanoMuse Computer Use`.
+   */
+  stageDir?: string;
+  /** Override bundle staging (default `stageHelperBundle`). Tests put a fake here. */
+  stage?: (sourceAppPath: string, stageDir: string) => StageOutcome;
   log?: (line: string) => void;
   /** The launch; the default is `open -n -g -a <app> --args …`. Tests put a fake here. */
   launch?: (appPath: string, args: string[]) => Promise<void>;
   /** The quarantine check before a launch (default `clearQuarantine`). Tests put a fake here. */
   quarantine?: (appPath: string) => QuarantineOutcome;
+  /** Re-register the helper bundle with LaunchServices before `open` (default `registerBundleWithLaunchServices`). */
+  register?: (appPath: string) => boolean;
   /** How long to wait for the port file (default 10 s). */
   startTimeoutMs?: number;
   /** How long after a failed start before another is tried (default 30 s). */
   retryAfterMs?: number;
+  /** Automatically restart the helper when Screen Recording or Accessibility flips ON while running (default true). */
+  autoRestartOnGrantFlip?: boolean;
+  /** Minimum cooldown between automatic grant-flip restarts (default 15 s). */
+  autoRestartCooldownMs?: number;
+  /** Called right before an automatic grant-flip restart starts. */
+  onAutoRestart?: (reason: "screen" | "accessibility") => void;
   fetch?: typeof fetch;
 }
 
@@ -142,6 +235,80 @@ export const QUARANTINE_KEPT_TEXT = "the helper bundle carries macOS's quarantin
 /** A path under Gatekeeper's App Translocation: a read-only copy with a random name, different on every launch. */
 export function translocated(path: string): boolean {
   return path.includes("/AppTranslocation/");
+}
+
+/** True when a helper bundle sits nested inside an enclosing `.app/Contents/` tree. */
+export function isNestedInAppBundle(appPath: string): boolean {
+  return /\.app\/Contents\//i.test(appPath.replace(/\\/g, "/"));
+}
+
+export interface StageOutcome {
+  /** Path to launch (`targetApp` when staged, or `sourceAppPath` when unchanged/unneeded). */
+  path: string;
+  /** `skipped`: already standalone; `reused`: staged copy already matched byte-for-byte; `staged`: copied fresh. */
+  status: "skipped" | "reused" | "staged";
+}
+
+function bundleFingerprint(bundlePath: string): string | null {
+  const execFile = join(bundlePath, "Contents", "MacOS", HELPER_NAME);
+  const plistFile = join(bundlePath, "Contents", "Info.plist");
+  if (!existsSync(execFile) || !existsSync(plistFile)) return null;
+  const hash = createHash("sha256");
+  hash.update(readFileSync(execFile));
+  hash.update("\0");
+  hash.update(readFileSync(plistFile));
+  const codeResources = join(bundlePath, "Contents", "_CodeSignature", "CodeResources");
+  if (existsSync(codeResources)) {
+    hash.update("\0");
+    hash.update(readFileSync(codeResources));
+  }
+  return hash.digest("hex");
+}
+
+/**
+ * Copy a nested `nanoMuse Computer Use.app` (inside `nanoMuse.app/Contents/Helpers/`) into a
+ * standalone directory (`stageDir`) using macOS `ditto` so Mach-O signatures, symlinks, and
+ * permissions are preserved. Skips overwriting when the already-staged copy matches byte-for-byte
+ * so macOS TCC grants stay untouched across desktop updates that did not change the helper binary.
+ */
+export function stageHelperBundle(
+  sourceAppPath: string,
+  stageDir: string,
+  run: typeof spawnSync = spawnSync,
+  platform: NodeJS.Platform = process.platform,
+): StageOutcome {
+  if (platform !== "darwin" || !stageDir || !isNestedInAppBundle(sourceAppPath)) {
+    return { path: sourceAppPath, status: "skipped" };
+  }
+  const sourceHash = bundleFingerprint(sourceAppPath);
+  if (!sourceHash) return { path: sourceAppPath, status: "skipped" };
+  const targetApp = join(stageDir, `${HELPER_NAME}.app`);
+  const existingHash = bundleFingerprint(targetApp);
+  if (existingHash && existingHash === sourceHash) {
+    return { path: targetApp, status: "reused" };
+  }
+  mkdirSync(stageDir, { recursive: true, mode: 0o755 });
+  const stagingApp = join(stageDir, `.${HELPER_NAME}.app.staging-${process.pid}-${Date.now()}`);
+  const backupApp = join(stageDir, `.${HELPER_NAME}.app.old-${process.pid}-${Date.now()}`);
+  rmSync(stagingApp, { recursive: true, force: true });
+  const copy = run("/usr/bin/ditto", [sourceAppPath, stagingApp], { encoding: "utf8", timeout: 15_000 });
+  if (copy.error || copy.status !== 0) {
+    rmSync(stagingApp, { recursive: true, force: true });
+    const detail = (copy.error?.message ?? copy.stderr ?? "").toString().trim();
+    throw new Error(`could not stage ${HELPER_NAME}.app to ${stageDir}${detail ? ` (${detail})` : ""}`);
+  }
+  try {
+    if (existsSync(targetApp)) renameSync(targetApp, backupApp);
+    renameSync(stagingApp, targetApp);
+    rmSync(backupApp, { recursive: true, force: true });
+  } catch (exc) {
+    if (!existsSync(targetApp) && existsSync(backupApp)) {
+      try { renameSync(backupApp, targetApp); } catch { /* best-effort rollback */ }
+    }
+    rmSync(stagingApp, { recursive: true, force: true });
+    throw exc;
+  }
+  return { path: targetApp, status: "staged" };
 }
 
 /**
@@ -245,6 +412,7 @@ export function describeAction(action: { action: string; dy?: number; text?: str
 export class MacHelper {
   private base: string | null = null;
   private token = "";
+  private activeAppPath: string | undefined = undefined;
   private starting: Promise<boolean> | null = null;
   private restarting: Promise<boolean> | null = null;
   private stopping: Promise<void> | null = null;
@@ -254,6 +422,8 @@ export class MacHelper {
   private lastFailure = "";
   private lastFailureAt = 0;
   private statusTimer: NodeJS.Timeout | null = null;
+  private lastAutoRestartAt = 0;
+  private autoRestartAttempts = 0;
 
   constructor(private readonly options: MacHelperOptions) {}
 
@@ -264,6 +434,11 @@ export class MacHelper {
   /** Whether there is a bundle to launch at all. */
   present(): boolean {
     return Boolean(this.options.appPath && existsSync(this.options.appPath));
+  }
+
+  /** Active `.app` bundle path (prefers the standalone staged copy when present). */
+  appPath(): string | undefined {
+    return this.activeAppPath ?? this.options.appPath;
   }
 
   /** Started and answering as of the last call. */
@@ -324,21 +499,30 @@ export class MacHelper {
   }
 
   private async start(): Promise<boolean> {
-    const appPath = this.options.appPath;
-    if (!appPath || !existsSync(appPath)) return false;
+    const sourceAppPath = this.options.appPath;
+    if (!sourceAppPath || !existsSync(sourceAppPath)) return false;
     const dir = this.options.dataDir;
     const tokenFile = join(dir, "token");
     const portFile = join(dir, "port");
     try {
-      // the app itself under App Translocation: the helper inside it is read-only and
-      // quarantined too, and would start translocated in turn — grants to a path that changes
-      // every launch are no grants; better the plain reason than a helper that half works
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      await this.quitStale(portFile, tokenFile);
+      let appPath = sourceAppPath;
+      if (this.options.stageDir) {
+        const staged = (this.options.stage ?? stageHelperBundle)(sourceAppPath, this.options.stageDir);
+        appPath = staged.path;
+        if (staged.status === "staged") {
+          this.log(`staged standalone helper bundle at ${appPath}`);
+        }
+      }
+      this.activeAppPath = appPath;
+      // the app itself under App Translocation: when not staged to a standalone path, the
+      // helper inside it is read-only and quarantined too, and would start translocated in turn
       if (translocated(appPath)) throw new Error("nanoMuse is running from a temporary copy macOS made of it (App Translocation); move it to the Applications folder and open it again");
       const quarantine = (this.options.quarantine ?? clearQuarantine)(appPath);
       if (quarantine.result === "removed") this.log("removed the quarantine flag from the bundled helper, so macOS starts it in place and the privacy panes list it");
       else if (quarantine.result === "kept") throw new Error(`${QUARANTINE_KEPT_TEXT}${quarantine.detail ? ` (${quarantine.detail})` : ""}`);
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      await this.quitStale(portFile, tokenFile);
+      (this.options.register ?? registerBundleWithLaunchServices)(appPath);
       rmSync(portFile, { force: true });
       const token = randomBytes(24).toString("hex");
       writeFileSync(tokenFile, token, { mode: 0o600 });
@@ -444,23 +628,87 @@ export class MacHelper {
     return json as T;
   }
 
-  async status(): Promise<HelperStatus> {
-    const token = this.token;
-    const raw = await this.call<Record<string, unknown>>("GET", "/status");
-    if (token !== this.token) throw new MacHelperError("the helper restarted before the status arrived", 503, "not_running");
+  private parseStatus(raw: Record<string, unknown>): HelperStatus {
     const screen = raw.screen === "granted" || raw.screen === "denied" ? raw.screen : "unknown";
     const display = raw.display && typeof raw.display === "object" ? (raw.display as HelperStatus["display"]) : undefined;
-    const status: HelperStatus = {
+    let responsibleApp: HelperResponsibleApp | undefined;
+    if (raw.responsible_app && typeof raw.responsible_app === "object") {
+      const ra = raw.responsible_app as Record<string, unknown>;
+      if (typeof ra.name === "string" && ra.name) {
+        responsibleApp = {
+          name: ra.name,
+          ...(typeof ra.pid === "number" ? { pid: ra.pid } : {}),
+          ...(typeof ra.bundle_id === "string" && ra.bundle_id ? { bundleId: ra.bundle_id } : {}),
+          ...(typeof ra.path === "string" && ra.path ? { path: ra.path } : {}),
+        };
+      }
+    }
+    return {
       screen,
       ...(typeof raw.screen_detail === "string" && raw.screen_detail ? { screenDetail: raw.screen_detail } : {}),
+      ...(typeof raw.screen_preflight === "boolean" ? { screenPreflight: raw.screen_preflight } : {}),
+      ...(typeof raw.screen_live === "boolean" ? { screenLive: raw.screen_live } : {}),
+      ...(typeof raw.screen_needs_restart === "boolean" ? { screenNeedsRestart: raw.screen_needs_restart } : {}),
       ...(typeof raw.capture === "string" ? { capture: raw.capture } : {}),
       accessibility: raw.accessibility === true,
+      ...(typeof raw.ax_trusted === "boolean" ? { axTrusted: raw.ax_trusted } : {}),
+      ...(typeof raw.post_event === "boolean" ? { postEvent: raw.post_event } : {}),
+      ...(typeof raw.accessibility_needs_restart === "boolean" ? { accessibilityNeedsRestart: raw.accessibility_needs_restart } : {}),
+      ...(typeof raw.session_locked === "boolean" ? { sessionLocked: raw.session_locked } : {}),
+      ...(typeof raw.adhoc_signed === "boolean" ? { adhocSigned: raw.adhoc_signed } : {}),
+      ...(typeof raw.cdhash === "string" && raw.cdhash ? { cdhash: raw.cdhash } : {}),
+      ...(typeof raw.bundle_path === "string" && raw.bundle_path ? { bundlePath: raw.bundle_path } : {}),
+      ...(responsibleApp ? { responsibleApp } : {}),
+      ...(typeof raw.supports_window_input === "boolean" ? { supportsWindowInput: raw.supports_window_input } : {}),
+      ...(typeof raw.supports_skylight_routing === "boolean" ? { supportsSkylightRouting: raw.supports_skylight_routing } : {}),
       ...(typeof raw.pid === "number" ? { pid: raw.pid } : {}),
       ...(typeof raw.version === "string" ? { version: raw.version } : {}),
       ...(display ? { display } : {}),
     };
+  }
+
+  /**
+   * Break the macOS TCC restart deadlocks automatically:
+   * - Screen Recording: preflight flipped ON while running, but ScreenCaptureKit keeps returning
+   *   `userDeclined` until this process restarts (`screenNeedsRestart`).
+   * - Accessibility: `AXIsProcessTrusted()` flipped ON, but `CGPreflightPostEventAccess()` stays
+   *   cached OFF until restart (`accessibilityNeedsRestart`).
+   * Cooldown + attempt cap guarantees we never spin-loop if macOS genuinely refuses the grant.
+   */
+  private maybeAutoRestart(status: HelperStatus): void {
+    const reason: "screen" | "accessibility" | null = status.screenNeedsRestart
+      ? "screen"
+      : status.accessibilityNeedsRestart
+        ? "accessibility"
+        : null;
+    if (!reason) {
+      this.autoRestartAttempts = 0;
+      return;
+    }
+    if (this.options.autoRestartOnGrantFlip === false) return;
+    if (this.restarting || this.stopping) return;
+    const cooldown = this.options.autoRestartCooldownMs ?? 15_000;
+    const now = Date.now();
+    if (this.autoRestartAttempts >= 3 || now - this.lastAutoRestartAt < cooldown) return;
+    this.lastAutoRestartAt = now;
+    this.autoRestartAttempts += 1;
+    this.log(`${reason} grant flipped while running (attempt ${this.autoRestartAttempts}/3) — restarting helper automatically`);
+    this.options.onAutoRestart?.(reason);
+    queueMicrotask(() => {
+      if (this.base && !this.restarting && !this.stopping) {
+        void this.restart().catch(() => undefined);
+      }
+    });
+  }
+
+  async status(): Promise<HelperStatus> {
+    const token = this.token;
+    const raw = await this.call<Record<string, unknown>>("GET", "/status");
+    if (token !== this.token) throw new MacHelperError("the helper restarted before the status arrived", 503, "not_running");
+    const status = this.parseStatus(raw);
     this.lastStatus = status;
     this.knownStatus = status;
+    this.maybeAutoRestart(status);
     return status;
   }
 
@@ -469,10 +717,10 @@ export class MacHelper {
     const token = this.token;
     const raw = await this.call<Record<string, unknown>>("POST", "/request", { what, pane });
     if (token !== this.token) throw new MacHelperError("the helper restarted before the permission response arrived", 503, "not_running");
-    const screen = raw.screen === "granted" || raw.screen === "denied" ? raw.screen : "unknown";
-    const status: HelperStatus = { screen, accessibility: raw.accessibility === true };
+    const status = this.parseStatus(raw);
     this.lastStatus = { ...(this.lastStatus ?? {}), ...status };
     this.knownStatus = this.lastStatus;
+    this.maybeAutoRestart(this.lastStatus);
     return status;
   }
 
@@ -489,6 +737,21 @@ export class MacHelper {
   /** One window's own pixels and its frame (`POST /window`); 404 `no_window` when it is gone. */
   window(req: HelperWindowRequest): Promise<HelperWindowShot> {
     return this.call<HelperWindowShot>("POST", "/window", req, 20_000);
+  }
+
+  /** Background window-targeted action (`POST /window/execute`): AX-first + SkyLight PID routing. */
+  windowExecute(req: HelperWindowExecuteRequest): Promise<HelperWindowExecuteResult> {
+    return this.call<HelperWindowExecuteResult>("POST", "/window/execute", req, 30_000);
+  }
+
+  /** Restore a hidden/minimized window in the background without activating (`POST /window/show`). */
+  windowShow(id: number, pid?: number): Promise<HelperWindowExecuteResult> {
+    return this.call<HelperWindowExecuteResult>("POST", "/window/show", pid ? { id, pid } : { id }, 15_000);
+  }
+
+  /** Compact accessibility element tree for one window (`POST /window/ax`). */
+  windowAx(req: { id: number; width?: number; height?: number; max_nodes?: number }): Promise<{ id: number; nodes: Array<Record<string, unknown>> }> {
+    return this.call<{ id: number; nodes: Array<Record<string, unknown>> }>("POST", "/window/ax", req, 15_000);
   }
 
   execute(action: Record<string, unknown> & { action: string }): Promise<{ ok: true; note: string }> {

@@ -50,6 +50,8 @@ class FakeOperator:
         self.helper = helper
         self.windows = list(windows or [])
         self.window_shots: list[dict[str, Any]] = []
+        self.window_executed: list[dict[str, Any]] = []
+        self.window_nodes: list[dict[str, Any]] = []
         self.refuse_window: tuple[int, str] | None = None
         fake = self
 
@@ -164,8 +166,15 @@ class FakeOperator:
                                 "height": h,
                             },
                             "scale": 2,
+                            **({"nodes": fake.window_nodes} if fake.window_nodes else {}),
                         },
                     )
+                if self.path == "/window/execute":
+                    if fake.refuse_window is not None:
+                        code, why = fake.refuse_window
+                        return self._send(code, {"error": why})
+                    fake.window_executed.append(body)
+                    return self._send(200, {"ok": True, "note": "pressed through accessibility", "method": "ax"})
                 self._send(404, {"error": "no such route"})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

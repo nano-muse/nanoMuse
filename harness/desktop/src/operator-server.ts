@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { Operator, OperatorError, type OperatorAction, type ScreenshotRequest } from "./operator";
+import type { HelperWindowExecuteRequest } from "./mac-helper";
 
 /**
  * The operator on loopback for the Python runtime this app starts. JSON both ways, a bearer
@@ -93,7 +94,29 @@ export function startOperatorServer(operator: Operator, log: (line: string) => v
     if (req.method === "POST" && path === "/window") {
       const body = await readJson(req);
       if (typeof body.id !== "number") throw new OperatorError("`id` is required (a window id from /windows)");
-      return send(res, 200, await operator.windowShot(body as { id: number; max_pixels?: number; format?: "png" | "jpeg"; quality?: number }));
+      return send(res, 200, await operator.windowShot(body as { id: number; max_pixels?: number; format?: "png" | "jpeg"; quality?: number; include_ax?: boolean }));
+    }
+    if (req.method === "POST" && path === "/window/execute") {
+      const body = await readJson(req);
+      if (typeof body.id !== "number") throw new OperatorError("`id` is required (a window id from /windows)");
+      if (typeof body.action !== "string" || !body.action) throw new OperatorError("`action` is required");
+      return send(res, 200, await operator.windowExecute(body as unknown as HelperWindowExecuteRequest));
+    }
+    if (req.method === "POST" && path === "/window/show") {
+      const body = await readJson(req);
+      if (typeof body.id !== "number") throw new OperatorError("`id` is required (a window id from /windows)");
+      return send(res, 200, await operator.windowShow(body.id, typeof body.pid === "number" ? body.pid : undefined));
+    }
+    if (req.method === "POST" && path === "/window/ax") {
+      const body = await readJson(req);
+      if (typeof body.id !== "number") throw new OperatorError("`id` is required (a window id from /windows)");
+      return send(res, 200, await operator.windowAx(body as { id: number; width?: number; height?: number; max_nodes?: number }));
+    }
+    if (req.method === "GET" && path === "/yield") {
+      return send(res, 200, operator.yieldState());
+    }
+    if (req.method === "POST" && path === "/yield/resume") {
+      return send(res, 200, { ok: true, resumed: operator.resumeYield() });
     }
     send(res, 404, { error: `no route ${req.method ?? ""} ${path}` });
   };

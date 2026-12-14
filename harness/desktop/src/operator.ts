@@ -6,7 +6,30 @@
 // `setOfMarks` (the point, the action's name beside it).
 import { clipboard, desktopCapturer, nativeImage, screen as electronScreen } from "electron";
 import type * as Nut from "@computer-use/nut-js";
-import { describeAction, HELPER_NAME, HELPER_SCREEN_PERMISSION_TEXT, MacHelperError, type HelperWindow, type HelperWindowShot, type MacHelper } from "./mac-helper";
+import {
+  describeAction,
+  HELPER_NAME,
+  HELPER_SCREEN_PERMISSION_TEXT,
+  MacHelperError,
+  type HelperWindow,
+  type HelperWindowExecuteRequest,
+  type HelperWindowExecuteResult,
+  type HelperWindowShot,
+  type MacHelper,
+} from "./mac-helper";
+import {
+  isPointerPlacementAction,
+  UserInputGuard,
+  UserYieldAbortedError,
+  type CursorPoint,
+  type YieldState,
+} from "./input-yield";
+import {
+  parseElectronWindowId,
+  PlatformWindowProbe,
+  uipiErrorMessage,
+  type ActiveWindowInfo,
+} from "./platform-cua";
 
 /**
  * The hands of nanoMuse Desktop: the mouse, the keyboard and the screenshot, done by this
@@ -50,7 +73,18 @@ export interface OperatorInfo {
    * captures windows through `/windows` and `/window` when it is); `capture` is the helper's
    * source ("ScreenCaptureKit" on macOS 14+).
    */
-  helper?: { present: boolean; running: boolean; pid?: number; version?: string; capture?: string; reason: string };
+  helper?: {
+    present: boolean;
+    running: boolean;
+    pid?: number;
+    version?: string;
+    capture?: string;
+    supports_window_input?: boolean;
+    supports_skylight_routing?: boolean;
+    reason: string;
+  };
+  /** Cross-platform auto-yield state when the user moves the mouse during a foreground run. */
+  yield?: YieldState;
 }
 
 export interface ScreenshotRequest {
@@ -86,6 +120,8 @@ export interface Screenshot {
   screen: { width: number; height: number };
   scaleFactor: number;
   display: { id: string; bounds: ScreenSpace["bounds"] };
+  /** Foreground application identity & title, probed without Apple Events. */
+  active_window?: ActiveWindowInfo;
 }
 
 export interface OperatorAction {
@@ -112,6 +148,8 @@ export interface Marker {
   fy2?: number;
   kind: string;
   text: string;
+  /** True when the action executed inside a background window without moving the system pointer. */
+  background?: boolean;
 }
 
 export interface OperatorOptions {
@@ -135,6 +173,19 @@ export interface OperatorOptions {
    * at all (a build without it, another platform) do the paths below run.
    */
   helper?: MacHelper;
+  /** Enable automatic mouse yield during foreground actions (default true when cursor read is available). */
+  inputYield?: boolean;
+  /** Override physical cursor reader (defaults to `electronScreen.getCursorScreenPoint`). */
+  getCursorPoint?: () => CursorPoint | null;
+  /** Threshold / timing overrides for `UserInputGuard` (useful in tests). */
+  yieldThresholdPx?: number;
+  yieldIdleResumeMs?: number;
+  yieldMaxWaitMs?: number;
+  yieldPollMs?: number;
+  /** Notified whenever foreground auto-yield pauses or resumes. */
+  onYieldChange?: (state: YieldState) => void;
+  /** Custom platform foreground probe (defaults to `PlatformWindowProbe` on Windows/Linux). */
+  windowProbe?: PlatformWindowProbe;
   log?: (line: string) => void;
 }
 
@@ -197,8 +248,52 @@ export class Operator {
   private loaded = false;
   private lastMarker: { fx: number; fy: number } | null = null;
   private busy: Promise<unknown> = Promise.resolve();
+  private readonly inputGuard: UserInputGuard | null;
+  private readonly windowProbe: PlatformWindowProbe;
+  private readonly electronWindowSources = new Map<number, string>();
 
-  constructor(private readonly options: OperatorOptions = {}) {}
+  constructor(private readonly options: OperatorOptions = {}) {
+    const readCursor =
+      options.getCursorPoint ??
+      (typeof electronScreen.getCursorScreenPoint === "function"
+        ? () => {
+            try {
+              return electronScreen.getCursorScreenPoint();
+            } catch {
+              return null;
+            }
+          }
+        : null);
+    this.inputGuard =
+      options.inputYield !== false && readCursor
+        ? new UserInputGuard({
+            getCursorPoint: readCursor,
+            thresholdPx: options.yieldThresholdPx,
+            idleResumeMs: options.yieldIdleResumeMs,
+            maxWaitMs: options.yieldMaxWaitMs,
+            pollMs: options.yieldPollMs,
+            onChange: options.onYieldChange,
+            log: options.log,
+          })
+        : null;
+    this.windowProbe = options.windowProbe ?? new PlatformWindowProbe();
+  }
+
+  yieldState(): YieldState {
+    return this.inputGuard?.state() ?? { yielded: false, since: 0, reason: "" };
+  }
+
+  resumeYield(): boolean {
+    return this.inputGuard?.resumeNow() ?? false;
+  }
+
+  abortYield(reason?: string): void {
+    this.inputGuard?.abort(reason);
+  }
+
+  resetInputYield(): void {
+    this.inputGuard?.reset();
+  }
 
   private log(line: string): void {
     this.options.log?.(`operator: ${line}`);
@@ -290,11 +385,26 @@ export class Operator {
     const space = this.screenSpace();
     const helper = this.options.helper;
     const helperStatus = helper?.cachedStatus();
+    const yieldNow = this.yieldState();
     return {
       ...this.availability(),
       platform: process.platform,
       display: { width: space.width, height: space.height, scaleFactor: space.scaleFactor, logical: space.logical },
-      ...(process.platform === "darwin" && helper ? { helper: { present: helper.present(), running: helper.running(), ...(helperStatus?.pid !== undefined ? { pid: helperStatus.pid } : {}), ...(helperStatus?.version ? { version: helperStatus.version } : {}), ...(helperStatus?.capture ? { capture: helperStatus.capture } : {}), reason: helper.failure() } } : {}),
+      ...(process.platform === "darwin" && helper
+        ? {
+            helper: {
+              present: helper.present(),
+              running: helper.running(),
+              ...(helperStatus?.pid !== undefined ? { pid: helperStatus.pid } : {}),
+              ...(helperStatus?.version ? { version: helperStatus.version } : {}),
+              ...(helperStatus?.capture ? { capture: helperStatus.capture } : {}),
+              ...(helperStatus?.supportsWindowInput !== undefined ? { supports_window_input: helperStatus.supportsWindowInput } : {}),
+              ...(helperStatus?.supportsSkylightRouting !== undefined ? { supports_skylight_routing: helperStatus.supportsSkylightRouting } : {}),
+              reason: helper.failure(),
+            },
+          }
+        : {}),
+      ...(yieldNow.yielded ? { yield: yieldNow } : {}),
     };
   }
 
@@ -325,6 +435,7 @@ export class Operator {
     const size = image.getSize();
     if (size.width !== want.width || size.height !== want.height) image = image.resize({ width: want.width, height: want.height, quality: "best" });
     const buffer = format === "png" ? image.toPNG() : image.toJPEG(quality);
+    const active = process.platform === "win32" || process.platform === "linux" ? await this.windowProbe.activeWindow().catch(() => null) : null;
     return {
       base64: buffer.toString("base64"),
       mime: format === "png" ? "image/png" : "image/jpeg",
@@ -333,6 +444,7 @@ export class Operator {
       screen: { width: space.width, height: space.height },
       scaleFactor: space.scaleFactor,
       display: { id: String(space.id), bounds: space.bounds },
+      ...(active && (active.app || active.title) ? { active_window: active } : {}),
     };
   }
 
@@ -351,6 +463,15 @@ export class Operator {
     try {
       const shot = await helper.screenshot({ width: want.width, height: want.height, format, quality });
       if (typeof shot.base64 !== "string" || !shot.base64) throw new MacHelperError("the helper's picture is empty", 500, "empty");
+      const activeWindow: ActiveWindowInfo | undefined = shot.active_window
+        ? {
+            pid: shot.active_window.pid,
+            app: shot.active_window.app,
+            app_id: shot.active_window.bundle_id || shot.active_window.app,
+            title: shot.active_window.title,
+            ...(shot.active_window.window_id ? { window_id: shot.active_window.window_id } : {}),
+          }
+        : undefined;
       return {
         base64: shot.base64,
         mime: shot.mime === "image/png" ? "image/png" : "image/jpeg",
@@ -359,6 +480,7 @@ export class Operator {
         screen: { width: space.width, height: space.height },
         scaleFactor: space.scaleFactor,
         display: { id: String(space.id), bounds: space.bounds },
+        ...(activeWindow ? { active_window: activeWindow } : {}),
       };
     } catch (exc) {
       if (exc instanceof MacHelperError && exc.status === 403) throw new OperatorError(`no screenshot: ${HELPER_SCREEN_PERMISSION_TEXT}`, 403);
@@ -371,29 +493,176 @@ export class Operator {
   }
 
   /**
-   * The windows on screen, for the runtime's window mode — through the helper, whose grant
-   * the listing needs (titles come only with Screen Recording). Off macOS, or without the
-   * helper bundle, there is no window mode and the call says so (503).
+   * The windows on screen: on macOS through the helper (whose grant lists titles & bounds);
+   * on Windows & Linux X11 through Electron `desktopCapturer` window sources.
    */
   async windows(): Promise<HelperWindow[]> {
-    const helper = await this.helperForWindows("the windows on screen cannot be listed");
+    if (process.platform === "darwin") {
+      const helper = await this.helperForWindows("the windows on screen cannot be listed");
+      try {
+        return await helper.windows();
+      } catch (exc) {
+        throw this.windowError(exc, "the windows on screen could not be listed");
+      }
+    }
+    if (process.platform === "linux" && isWaylandSession()) {
+      throw new OperatorError(`the windows on screen cannot be listed: ${WAYLAND_TEXT}`, 503);
+    }
     try {
-      return await helper.windows();
+      const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: { width: 1, height: 1 } });
+      this.electronWindowSources.clear();
+      return sources
+        .filter((s) => Boolean(s.name?.trim()))
+        .map((s, index) => {
+          const id = parseElectronWindowId(s.id, index);
+          this.electronWindowSources.set(id, s.id);
+          return {
+            id,
+            pid: 0,
+            app: s.name.trim(),
+            bundle_id: "",
+            title: s.name.trim(),
+            bounds: [0, 0, 0, 0] as [number, number, number, number],
+            layer: 0,
+            on_screen: true,
+          };
+        });
     } catch (exc) {
-      throw this.windowError(exc, "the windows on screen could not be listed");
+      throw new OperatorError(`the windows on screen could not be listed: ${String((exc as Error).message ?? exc)}`, 503);
     }
   }
 
-  /** One window's own pixels and its frame, through the helper (`POST /window`). */
-  async windowShot(req: { id: number; max_pixels?: number; format?: "png" | "jpeg"; quality?: number }): Promise<HelperWindowShot> {
+  /** One window's own pixels and its frame (`POST /window`), with optional AX nodes on macOS. */
+  async windowShot(req: { id: number; max_pixels?: number; format?: "png" | "jpeg"; quality?: number; include_ax?: boolean }): Promise<HelperWindowShot> {
     if (!isNum(req.id) || req.id <= 0) throw new OperatorError("`id` must be a window id from /windows");
-    const helper = await this.helperForWindows("a window cannot be captured");
+    if (process.platform === "darwin") {
+      const helper = await this.helperForWindows("a window cannot be captured");
+      try {
+        const shot = await helper.window({
+          id: Math.round(req.id),
+          ...(isNum(req.max_pixels) ? { max_pixels: Math.max(0, Math.round(req.max_pixels)) } : {}),
+          ...(req.format === "jpeg" ? { format: "jpeg" as const } : { format: "png" as const }),
+          ...(isNum(req.quality) ? { quality: Math.max(30, Math.min(100, Math.round(req.quality))) } : {}),
+          ...(typeof req.include_ax === "boolean" ? { include_ax: req.include_ax } : {}),
+        });
+        if (typeof shot.base64 !== "string" || !shot.base64) throw new MacHelperError("the helper's picture is empty", 500, "empty");
+        return shot;
+      } catch (exc) {
+        throw this.windowError(exc, `window ${req.id} could not be captured`);
+      }
+    }
+    if (process.platform === "linux" && isWaylandSession()) {
+      throw new OperatorError(`window ${req.id} could not be captured: ${WAYLAND_TEXT}`, 503);
+    }
+    const space = this.screenSpace();
+    const sources = await desktopCapturer.getSources({
+      types: ["window"],
+      thumbnailSize: { width: space.width, height: space.height },
+    });
+    const wantedSourceId = this.electronWindowSources.get(Math.round(req.id));
+    const found =
+      (wantedSourceId ? sources.find((s) => s.id === wantedSourceId) : undefined) ??
+      sources.find((s, i) => parseElectronWindowId(s.id, i) === Math.round(req.id));
+    if (!found || found.thumbnail.isEmpty()) {
+      throw new OperatorError(`window ${req.id} could not be captured: no window with id ${req.id} is on screen`, 404);
+    }
+    let image = found.thumbnail;
+    const orig = image.getSize();
+    const maxPixels = isNum(req.max_pixels) ? Math.max(0, Math.round(req.max_pixels)) : DEFAULT_MAX_PIXELS;
+    const fitted = fitPixels(orig.width, orig.height, maxPixels);
+    if (fitted.width !== orig.width || fitted.height !== orig.height) {
+      image = image.resize({ width: fitted.width, height: fitted.height, quality: "best" });
+    }
+    const format = req.format === "jpeg" ? "jpeg" : "png";
+    const quality = isNum(req.quality) ? Math.max(30, Math.min(100, Math.round(req.quality))) : 80;
+    const buf = format === "png" ? image.toPNG() : image.toJPEG(quality);
+    return {
+      base64: buf.toString("base64"),
+      mime: format === "png" ? "image/png" : "image/jpeg",
+      width: fitted.width,
+      height: fitted.height,
+      window: { id: Math.round(req.id), x: 0, y: 0, width: orig.width, height: orig.height },
+      scale: 1,
+    };
+  }
+
+  /**
+   * Background window-targeted action (macOS helper `/window/execute`): AX-first + SkyLight
+   * window routing. Never moves the physical mouse or triggers foreground auto-yield.
+   */
+  windowExecute(req: HelperWindowExecuteRequest): Promise<HelperWindowExecuteResult> {
+    const run = this.busy.then(() => this.runWindowExecute(req));
+    this.busy = run.catch(() => undefined);
+    return run;
+  }
+
+  private async runWindowExecute(req: HelperWindowExecuteRequest): Promise<HelperWindowExecuteResult> {
+    if (!isNum(req.id) || req.id <= 0) throw new OperatorError("`id` must be a window id from /windows");
+    if (!req.action || typeof req.action !== "string") throw new OperatorError("`action` is required");
+    const helper = await this.helperForWindows("window action cannot run");
+    // Emit a subtle non-intrusive virtual marker on the glow overlay if bounds + point are known.
+    const bounds = Array.isArray(req.expected_bounds) && req.expected_bounds.length === 4 ? req.expected_bounds : null;
+    if (bounds && isNum(req.x) && isNum(req.y)) {
+      const space = this.screenSpace();
+      const sx = req.coord_space === "screen" ? req.x : bounds[0] + req.x;
+      const sy = req.coord_space === "screen" ? req.y : bounds[1] + req.y;
+      const fx = Math.min(1, Math.max(0, (sx - space.originX) / space.width));
+      const fy = Math.min(1, Math.max(0, (sy - space.originY) / space.height));
+      let fx2: number | undefined;
+      let fy2: number | undefined;
+      if (isNum(req.x2) && isNum(req.y2)) {
+        const sx2 = req.coord_space === "screen" ? req.x2 : bounds[0] + req.x2;
+        const sy2 = req.coord_space === "screen" ? req.y2 : bounds[1] + req.y2;
+        fx2 = Math.min(1, Math.max(0, (sx2 - space.originX) / space.width));
+        fy2 = Math.min(1, Math.max(0, (sy2 - space.originY) / space.height));
+      }
+      await this.options.onAction?.({
+        fx,
+        fy,
+        ...(fx2 !== undefined && fy2 !== undefined ? { fx2, fy2 } : {}),
+        kind: req.action,
+        text: `BG · ${describeAction({ action: req.action, dy: req.dy, text: req.text, keys: req.keys, seconds: req.seconds })}`,
+        background: true,
+      });
+    }
+    this.log(`window ${req.id} ${req.action} (background helper)`);
     try {
-      const shot = await helper.window({ id: Math.round(req.id), ...(isNum(req.max_pixels) ? { max_pixels: Math.max(0, Math.round(req.max_pixels)) } : {}), ...(req.format === "jpeg" ? { format: "jpeg" as const } : { format: "png" as const }), ...(isNum(req.quality) ? { quality: Math.max(30, Math.min(100, Math.round(req.quality))) } : {}) });
-      if (typeof shot.base64 !== "string" || !shot.base64) throw new MacHelperError("the helper's picture is empty", 500, "empty");
-      return shot;
+      return await helper.windowExecute(req);
     } catch (exc) {
-      throw this.windowError(exc, `window ${req.id} could not be captured`);
+      if (exc instanceof MacHelperError) {
+        if (exc.status === 403) {
+          throw new OperatorError("macOS: switch on nanoMuse Computer Use under System Settings → Privacy & Security → Accessibility.", 403);
+        }
+        throw new OperatorError(exc.message, exc.code === "not_running" ? 503 : exc.status);
+      }
+      throw exc;
+    }
+  }
+
+  /** Restore a hidden/minimized window in the background without stealing focus (`POST /window/show`). */
+  async windowShow(id: number, pid?: number): Promise<HelperWindowExecuteResult> {
+    if (!isNum(id) || id <= 0) throw new OperatorError("`id` must be a window id from /windows");
+    const helper = await this.helperForWindows("window cannot be restored");
+    try {
+      return await helper.windowShow(Math.round(id), pid);
+    } catch (exc) {
+      throw this.windowError(exc, `window ${id} could not be restored`);
+    }
+  }
+
+  /** Read a window's compact accessibility tree (`POST /window/ax`). */
+  async windowAx(req: { id: number; width?: number; height?: number; max_nodes?: number }): Promise<{ id: number; nodes: Array<Record<string, unknown>> }> {
+    if (!isNum(req.id) || req.id <= 0) throw new OperatorError("`id` must be a window id from /windows");
+    const helper = await this.helperForWindows("window accessibility tree cannot be read");
+    try {
+      return await helper.windowAx({
+        id: Math.round(req.id),
+        ...(isNum(req.width) ? { width: Math.round(req.width) } : {}),
+        ...(isNum(req.height) ? { height: Math.round(req.height) } : {}),
+        ...(isNum(req.max_nodes) ? { max_nodes: Math.round(req.max_nodes) } : {}),
+      });
+    } catch (exc) {
+      throw this.windowError(exc, `window ${req.id} accessibility tree failed`);
     }
   }
 
@@ -474,12 +743,39 @@ export class Operator {
   }
 
   private async run(action: OperatorAction): Promise<{ ok: true; note: string }> {
+    const rawKind = String(action.action ?? "");
+    // Foreground auto-yield: if the user physically moved their mouse since the last
+    // foreground action, pause and let them finish instead of fighting over the cursor.
+    let yieldNote = "";
+    if (this.inputGuard) {
+      try {
+        const res = await this.inputGuard.beforeAction(rawKind);
+        if (res.yielded) {
+          yieldNote = res.resumedBy === "manual" ? "resumed after user yield" : "paused briefly for user mouse movement";
+        }
+      } catch (exc) {
+        if (exc instanceof UserYieldAbortedError) throw new OperatorError(exc.message, exc.status);
+        throw exc;
+      }
+    }
+
     // macOS with the helper bundle: CGEvent in the helper's process; this one clamps and marks
     // (mac-helper.ts). A helper that did not start is the reason, not a libnut move in its place.
     if (process.platform === "darwin" && this.options.helper?.present()) {
       if (!(await this.options.helper.ready())) throw new OperatorError(`the hands are not available: ${HELPER_NAME} did not start (${this.options.helper.failure()})`, 503);
-      return this.runWithHelper(this.options.helper, action);
+      const out = await this.runWithHelper(this.options.helper, action);
+      if (isPointerPlacementAction(rawKind)) this.inputGuard?.recordCurrent();
+      return yieldNote ? { ok: true, note: [yieldNote, out.note].filter(Boolean).join("; ") } : out;
     }
+
+    // Windows UIPI guard: detect elevated Administrator windows before silently dropping input.
+    if (process.platform === "win32" && rawKind !== "wait") {
+      const win = await this.windowProbe.activeWindow().catch(() => null);
+      if (win?.uipi_blocked) {
+        throw new OperatorError(uipiErrorMessage(win), 403);
+      }
+    }
+
     const nut = this.load();
     if (!nut) throw new OperatorError(`the hands are not available: ${this.loadError}`, 503);
     const { mouse, keyboard, Button, Key, Point, straightTo } = nut;
@@ -626,7 +922,9 @@ export class Operator {
       default:
         throw new OperatorError(`unknown action '${kind}'`);
     }
-    return { ok: true, note: "" };
+    if (isPointerPlacementAction(kind)) this.inputGuard?.recordCurrent();
+    if (process.platform === "win32" || process.platform === "linux") this.windowProbe.invalidate();
+    return { ok: true, note: yieldNote };
   }
 
   /**
@@ -695,14 +993,29 @@ export class Operator {
       }
       return;
     }
-    const previous = await clipboard.readText().catch(() => "");
-    await clipboard.writeText(text);
+    const cb = clipboard as unknown as {
+      readText: () => string | Promise<string>;
+      writeText: (value: string) => void | Promise<void>;
+      readHTML?: () => string | Promise<string>;
+      write?: (data: { text?: string; html?: string }) => void | Promise<void>;
+    };
+    const previousText = await Promise.resolve(cb.readText()).catch(() => "");
+    const previousHtml = typeof cb.readHTML === "function" ? await Promise.resolve(cb.readHTML()).catch(() => "") : "";
+    await Promise.resolve(cb.writeText(text));
     await sleep(30);
     await keyboard.pressKey(this.commandKey(Key), Key.V);
     await sleep(50);
     await keyboard.releaseKey(this.commandKey(Key), Key.V);
     await sleep(120);
-    await clipboard.writeText(previous).catch(() => undefined);
+    // Restore original clipboard only if the user did not copy something else in the meantime.
+    const afterText = await Promise.resolve(cb.readText()).catch(() => "");
+    if (afterText === text) {
+      if (previousHtml && typeof cb.write === "function") {
+        await Promise.resolve(cb.write({ text: previousText, html: previousHtml })).catch(() => undefined);
+      } else {
+        await Promise.resolve(cb.writeText(previousText)).catch(() => undefined);
+      }
+    }
   }
 
   /**
