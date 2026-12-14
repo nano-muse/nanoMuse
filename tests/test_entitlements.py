@@ -13,6 +13,7 @@ list.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -388,3 +389,51 @@ def test_a_runtime_with_an_account_does_not_write_the_shared_file(settings):
     written = app_.entitlements.path_for("alice")
     assert written is not None and written.exists()
     assert not app_.entitlements.path.exists()
+
+
+# --------------------------------------------- the grant follows the account
+
+
+def _service(settings):
+    from nanomuse.llm import MockLLM
+    from nanomuse.server.service import MuseService
+
+    return MuseService(settings, llm=MockLLM([]))
+
+
+def _hub(service):
+    """The hub service, imported after the server service: the two import each
+    other, so the order matters."""
+    from nanomuse.hub.service import HubService
+
+    return HubService(service)
+
+
+def test_signing_in_binds_the_grant_to_that_account(settings, monkeypatch):
+    service = _service(settings)
+    hub = _hub(service)
+
+    async def no_models() -> None:
+        return None
+
+    monkeypatch.setattr(hub, "refresh_chat_models", no_models)
+    asyncio.run(
+        hub._activate_account(
+            {"api_key": "k", "account": {"id": "acct-1", "hint": "s***@x.com"}}, "k"
+        )
+    )
+    assert service.app.entitlements.subject == "acct-1"
+
+
+def test_leaving_unbinds_the_grant(settings, monkeypatch):
+    """Nobody signed in means nobody holds a grant."""
+    service = _service(settings)
+    hub = _hub(service)
+    service.app.entitlements.subject = "acct-1"
+    asyncio.run(hub.leave())
+    assert service.app.entitlements.subject is None
+
+
+def test_a_runtime_that_never_signed_in_holds_no_account(settings):
+    service = _service(settings)
+    assert service.app.entitlements.subject is None

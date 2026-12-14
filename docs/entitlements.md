@@ -142,10 +142,16 @@ told. `source`, `plan` and `expires_at` are what such an answer carries.
 over when it signs a person in, and the runtime will use it. Until then it is empty,
 and the runtime is one person's.
 
-**Only the grant is per account so far.** The session history, the memories, the
-approvals and the goals are still one installation's, in one `data_dir`. Making them
-per account is the next step, and it is a bigger one than this: those stores are
-held by the process, not looked up per request.
+**The grant follows the sign-in.** When a person signs in to the relay, the grant is
+bound to that account, and it is unbound when they sign out. Without that, the
+runtime would answer with the abilities of whoever was signed in last — the one way
+a grant can reach the wrong person.
+
+**Only the grant is per account so far.** The memories, the goals, the reminders and
+the approvals are still one installation's, in one `data_dir`. The session history is
+already filtered by account (the sync engine keeps the account id on every thread),
+but the rest are not. Making them per account is the next step, and it is a bigger
+one than this: those stores are held by the process, not looked up per request.
 
 **The tier names are a first cut.** `standard` and `admin` say who is holding the
 switch. A subscription world will want a third, and probably a fourth, and the names
