@@ -17,6 +17,7 @@
  */
 import { createElement as h, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { call, type Translate } from './api.ts'
+import { bridge } from './bridge.ts'
 import { IconCheck, IconMonitor } from './icons.tsx'
 import { RelaunchButton } from './RelaunchButton.tsx'
 import type { Permissions } from './permissions.ts'
@@ -203,6 +204,60 @@ export function RuntimeRow({ t }: { t: Translate }): ReactNode {
     h('span', { className: 'nm-row-icon' }, h(IconMonitor, { size: 18 })),
     h('div', { className: 'nm-row-main' }, h('span', { className: 'nm-row-title' }, t('pmRuntime')), h('span', { className: 'nm-row-sub nm-wrap nm-hc-mono' }, sub)),
     problem ? null : h('span', { className: 'nm-ob-granted', 'aria-label': t('obAllowed') }, h(IconCheck, { size: 16 })),
+  )
+}
+
+/**
+ * macOS helper recovery strip shown when `nanoMuse Computer Use` still lacks Accessibility
+ * or Screen Recording: highlights stale ad-hoc TCC grants or accidental grants on the outer
+ * `nanoMuse` app and offers one-click Reset + Reveal in Finder + Restart helper.
+ */
+export function HelperRecoveryNotice({ t, perms }: { t: Translate; perms: Permissions }): ReactNode {
+  if (!perms.helper) return null
+  const missingAx = !perms.granted('accessibility')
+  const missingScreen = !perms.granted('screen')
+  if (!missingAx && !missingScreen) return null
+  const hasStale = (missingAx && perms.staleAccessibility) || (missingScreen && perms.staleScreen)
+  const hasMainOnly = (missingAx && perms.mainAppGrantedOnly.accessibility) || (missingScreen && perms.mainAppGrantedOnly.screen)
+  const showHint = hasStale || hasMainOnly || perms.adhocSigned
+  const hintKey = hasStale ? 'pmStaleTccHint' : hasMainOnly ? 'pmMainAppOnlyHint' : 'pmAdhocHint'
+  const b = bridge()
+  const canReset = typeof b?.resetPermissions === 'function'
+  const canReveal = typeof b?.revealPermissionHelper === 'function'
+  const resetKind: 'accessibility' | 'screen' | 'all' =
+    missingAx && missingScreen ? 'all' : missingScreen ? 'screen' : 'accessibility'
+  return h(
+    'div',
+    { className: 'nm-row', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 8 } },
+    showHint ? h('span', { className: 'nm-row-sub nm-wrap' }, t(hintKey)) : null,
+    h(
+      'div',
+      { className: 'nm-hc-actions', style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+      canReset
+        ? h(
+            'button',
+            {
+              type: 'button',
+              className: hasStale || hasMainOnly ? 'nm-pill nm-pill-sm' : 'nm-pill nm-pill-ghost nm-pill-sm',
+              disabled: perms.resetting,
+              onClick: () => { void perms.reset(resetKind) },
+            },
+            perms.resetting ? t('pmResettingPermissions') : t('pmResetPermissions'),
+          )
+        : null,
+      canReveal
+        ? h(
+            'button',
+            {
+              type: 'button',
+              className: 'nm-pill nm-pill-ghost nm-pill-sm',
+              onClick: () => { void perms.revealHelper() },
+            },
+            t('pmRevealHelper'),
+          )
+        : null,
+      h(RelaunchButton, { t, relaunch: perms.relaunch, label: t('pmRestartHelper') }),
+    ),
   )
 }
 

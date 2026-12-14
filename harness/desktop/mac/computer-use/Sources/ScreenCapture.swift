@@ -75,6 +75,9 @@ enum ScreenCapture {
     // MARK: the display
 
     static func display(_ id: CGDirectDisplayID) throws -> CGImage {
+        if Permissions.sessionLocked() {
+            throw Screenshot.Failure.sessionLocked
+        }
         if #available(macOS 14.0, *) {
             let content = try SCK.content(excludingDesktopWindows: false, onScreenWindowsOnly: true)
             guard let display = content.displays.first(where: { $0.displayID == id }) else {
@@ -118,6 +121,9 @@ enum ScreenCapture {
 
     /// One window's own pixels (no shadow) and its frame in screen points.
     static func window(_ id: UInt32) throws -> (CGImage, CGRect) {
+        if Permissions.sessionLocked() {
+            throw Screenshot.Failure.sessionLocked
+        }
         if #available(macOS 14.0, *) {
             let content = try SCK.content(excludingDesktopWindows: false, onScreenWindowsOnly: false)
             guard let window = content.windows.first(where: { $0.windowID == id }) else {
@@ -144,6 +150,18 @@ enum ScreenCapture {
     }
 
     // MARK: the permission
+
+    /// Trigger ScreenCaptureKit's own TCC registration on macOS 14+ without blocking `/request`.
+    /// On macOS 15/26/27, legacy `CGRequestScreenCaptureAccess()` alone can fail to register an
+    /// accessory helper in System Settings → Screen Recording; an async `SCShareableContent` call
+    /// invokes ScreenCaptureKit's native consent path as well.
+    static func requestAccess() {
+        if #available(macOS 14.0, *) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { _, _ in }
+            }
+        }
+    }
 
     /// Whether the capture layer agrees that Screen Recording is granted. Called only after
     /// `CGPreflightScreenCaptureAccess` said yes — a `SCShareableContent` request from a

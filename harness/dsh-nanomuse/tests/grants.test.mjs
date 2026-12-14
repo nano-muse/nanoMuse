@@ -3,7 +3,7 @@
 // grants — with the tier each belongs to, and the grouping by tier the page draws.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appLabel, appNames, DEVICE_GRANT_PREFIX, GRANT_TIERS, grantCovers, groupGrants, isOwnApp, REMOTE_CONTROL_GRANT_ID, scheduleRunIds, standingGrants, withGrant } from '../lib/desk.js'
+import { appLabel, appNames, appOf, canonicalAppId, DEVICE_GRANT_PREFIX, GRANT_TIERS, grantCovers, groupGrants, isOwnApp, REMOTE_CONTROL_GRANT_ID, scheduleRunIds, standingGrants, withGrant } from '../lib/desk.js'
 
 test('the three tiers, highest first, are the contract', () => {
   assert.deepEqual([...GRANT_TIERS], ['highest', 'confirm', 'notice'])
@@ -133,6 +133,23 @@ test('a task grant sits beside the conversation grant for the same app', () => {
   const [listed] = standingGrants({ grants: [{ ...task, scheduleTitle: 'Morning note' }] })
   assert.equal(listed.scheduleId, 'schedule-a')
   assert.equal(listed.scheduleTitle, 'Morning note')
+})
+
+test('canonical bundle/exe app identity preserves dashes in titles and prevents display-name spoofing', () => {
+  assert.equal(appOf('My App — Pro (com.example.myapp)'), 'My App — Pro (com.example.myapp)')
+  assert.equal(appOf('Safari — Apple'), 'Safari')
+  assert.equal(canonicalAppId('Notes (com.apple.Notes)'), 'com.apple.Notes')
+  assert.equal(canonicalAppId('Google Chrome (CHROME.EXE)'), 'chrome.exe')
+  assert.equal(canonicalAppId('Safari'), '')
+  // Same display name, different canonical bundle IDs: never spoofable
+  const macGrant = [{ id: 'g1', target: 'computer_app:Notes (com.apple.Notes)', at: 1 }]
+  assert.equal(grantCovers(macGrant, 'Notes (com.apple.Notes)', 's1'), true)
+  assert.equal(grantCovers(macGrant, 'Notes (com.evil.Notes)', 's1'), false)
+  // Windows executables match case-insensitively and block spoofed executables
+  const winGrant = [{ id: 'g2', target: 'computer_app:Google Chrome (chrome.exe)', at: 1 }]
+  assert.equal(grantCovers(winGrant, 'Google Chrome (CHROME.EXE)', 's1'), true)
+  assert.equal(grantCovers(winGrant, 'Google Chrome (evil.exe)', 's1'), false)
+  assert.equal(isOwnApp('nanoMuse (nanoMuse.exe)'), true)
 })
 
 test('the tasks a reminder starts are read from the harness framing', () => {

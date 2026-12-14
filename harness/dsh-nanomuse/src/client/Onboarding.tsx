@@ -27,7 +27,7 @@ import { Avatar } from './Avatar.tsx'
 import { BrandMark } from './BrandMark.tsx'
 import { gatedPermissions, openLink, type PermissionKind } from './bridge.ts'
 import { permissionSub, permissionTitle, usePermissions, type Permissions } from './permissions.ts'
-import { BlackScreenNotice, HandsTryRows } from './HandsCheck.tsx'
+import { BlackScreenNotice, HandsTryRows, HelperRecoveryNotice } from './HandsCheck.tsx'
 import { RelaunchButton } from './RelaunchButton.tsx'
 import { IconCheck, IconChevronLeft, IconHand, IconMessage, IconMonitor, IconSettings, IconUsers } from './icons.tsx'
 import { useLive } from './live.ts'
@@ -573,7 +573,8 @@ function PermissionsPage({ t, name, onDone }: { t: Translate; name: string; onDo
   },
     h('div', { className: 'nm-ob-card' },
       h(PermissionRow, { t, kind: 'accessibility', icon: h(IconHand, { size: 18 }), title: permissionTitle(t, 'accessibility'), sub: permissionSub(t, 'accessibility', name), perms }),
-      h(PermissionRow, { t, kind: 'screen', icon: h(IconMonitor, { size: 18 }), title: permissionTitle(t, 'screen'), sub: permissionSub(t, 'screen', name), perms })),
+      h(PermissionRow, { t, kind: 'screen', icon: h(IconMonitor, { size: 18 }), title: permissionTitle(t, 'screen'), sub: permissionSub(t, 'screen', name), perms }),
+      h(HelperRecoveryNotice, { t, perms })),
     h(RelaunchNotice, { t, perms }),
     // the two checks from Settings → Computer use: a test screenshot (black = Screen Recording
     // not in effect yet) and a small mouse move (fails without Accessibility)

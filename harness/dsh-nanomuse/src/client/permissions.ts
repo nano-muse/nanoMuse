@@ -44,6 +44,28 @@ export interface Permissions {
    * Recording lands — so `needsRelaunch` stays false.
    */
   helper: boolean
+  /** System-reported responsible application macOS attributes TCC grants to (macOS). */
+  responsibleApp?: { pid?: number; name: string; bundleId?: string; path?: string }
+  /** Bundle path of `nanoMuse Computer Use.app` on macOS, when present. */
+  helperPath?: string
+  /** True when running a local ad-hoc signed helper build whose TCC entries can go stale after rebuilds. */
+  adhocSigned: boolean
+  /** True when TCC holds a granted Accessibility entry for an older ad-hoc build while this helper is denied. */
+  staleAccessibility: boolean
+  /** True when TCC holds a granted Screen Recording entry for an older ad-hoc build while this helper is denied. */
+  staleScreen: boolean
+  /** True for each permission granted on the outer `nanoMuse` app instead of `nanoMuse Computer Use`. */
+  mainAppGrantedOnly: { accessibility: boolean; screen: boolean }
+  /** True while resetting stale helper TCC records and restarting the helper. */
+  resetting: boolean
+  /** Reset stale TCC entries for `nanoMuse Computer Use`, restart the helper, and re-request cleanly. */
+  reset(kind?: 'accessibility' | 'screen' | 'all'): Promise<void>
+  /** Reveal `nanoMuse Computer Use.app` in Finder for easy drag-and-drop into System Settings. */
+  revealHelper(): Promise<boolean>
+  /** True while a permission preflight just flipped ON and the helper is auto-restarting to activate it. */
+  restartingHelper: boolean
+  /** True when macOS screen is locked. */
+  sessionLocked: boolean
   /** When the system was last asked (ms); 0 before the first reading. The rows can say the status is live. */
   lastCheck: number
   /**
@@ -83,6 +105,15 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
   const [askedKinds, setAskedKinds] = useState<PermissionKind[]>([])
   const [needsRelaunch, setNeedsRelaunch] = useState(false)
   const [helper, setHelper] = useState(false)
+  const [helperPath, setHelperPath] = useState<string | undefined>(undefined)
+  const [responsibleApp, setResponsibleApp] = useState<{ pid?: number; name: string; bundleId?: string; path?: string } | undefined>(undefined)
+  const [adhocSigned, setAdhocSigned] = useState(false)
+  const [staleAccessibility, setStaleAccessibility] = useState(false)
+  const [staleScreen, setStaleScreen] = useState(false)
+  const [mainAppGrantedOnly, setMainAppGrantedOnly] = useState<{ accessibility: boolean; screen: boolean }>({ accessibility: false, screen: false })
+  const [resetting, setResetting] = useState(false)
+  const [restartingHelper, setRestartingHelper] = useState(false)
+  const [sessionLocked, setSessionLocked] = useState(false)
   const [lastCheck, setLastCheck] = useState(0)
   const live = useLive()
   // the first reading of Screen Recording in this session: only a later change to granted
@@ -91,11 +122,34 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
   const refresh = useCallback(() => {
     if (!gated) return
     void bridge()?.permissions().then((next) => {
-      const { helper: viaHelper, ...rest } = next
+      const {
+        helper: viaHelper,
+        helperPath: nextHelperPath,
+        responsibleApp: resp,
+        adhocSigned: adhoc,
+        staleAccessibility: staleAx,
+        staleScreen: staleScr,
+        mainAppGrantedOnly: mainOnly,
+        screenNeedsRestart,
+        accessibilityNeedsRestart,
+        sessionLocked: locked,
+        ...rest
+      } = next
       if (firstScreen.current === undefined) firstScreen.current = next.screen
       // with the helper the shell restarts it by itself; nothing for the person to do
       else if (firstScreen.current !== 'granted' && next.screen === 'granted' && viaHelper !== true) setNeedsRelaunch(true)
       setHelper(viaHelper === true)
+      setHelperPath(typeof nextHelperPath === 'string' && nextHelperPath ? nextHelperPath : undefined)
+      setResponsibleApp(resp)
+      setAdhocSigned(adhoc === true)
+      setStaleAccessibility(staleAx === true)
+      setStaleScreen(staleScr === true)
+      setMainAppGrantedOnly({
+        accessibility: mainOnly?.accessibility === true,
+        screen: mainOnly?.screen === true,
+      })
+      setRestartingHelper(Boolean(screenNeedsRestart || accessibilityNeedsRestart))
+      setSessionLocked(locked === true)
       setStates(rest)
       setLastCheck(Date.now())
     }).catch(() => undefined)
@@ -138,6 +192,23 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
     }
     return completed
   }, [refresh])
+  const reset = useCallback(async (kind: 'accessibility' | 'screen' | 'all' = 'all') => {
+    const fn = bridge()?.resetPermissions
+    if (!fn || resetting) return
+    setResetting(true)
+    try {
+      await fn(kind)
+      setAskedKinds([])
+      refresh()
+    } finally {
+      setResetting(false)
+    }
+  }, [refresh, resetting])
+  const revealHelper = useCallback(async () => {
+    const fn = bridge()?.revealPermissionHelper
+    if (!fn) return false
+    return fn().catch(() => false)
+  }, [])
   return {
     states,
     allow,
@@ -147,6 +218,17 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
     needsRelaunch,
     relaunch,
     helper,
+    ...(helperPath ? { helperPath } : {}),
+    ...(responsibleApp ? { responsibleApp } : {}),
+    adhocSigned,
+    staleAccessibility,
+    staleScreen,
+    mainAppGrantedOnly,
+    resetting,
+    reset,
+    revealHelper,
+    restartingHelper,
+    sessionLocked,
     lastCheck,
     blackScreen: live.blackScreenAt > 0,
     clearBlackScreen,

@@ -12,6 +12,9 @@ enum Input {
     }
 
     static func perform(_ body: [String: Any]) throws {
+        if Permissions.sessionLocked() {
+            throw Failure.message("macOS screen is locked; unlock the Mac before sending input")
+        }
         guard CGPreflightPostEventAccess() else {
             throw Failure.message("macOS denied synthetic input (PostEvent access is off for nanoMuse Computer Use)")
         }

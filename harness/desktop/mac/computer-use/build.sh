@@ -78,8 +78,17 @@ if command -v iconutil >/dev/null && command -v sips >/dev/null && [ -f "$icon" 
   iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 fi
 
-echo "== ad-hoc signature"
-codesign --force --sign - --identifier io.github.nanomuse.desktop.computer-use "$app"
+sign_identity="${SIGN_IDENTITY:-${MAC_SIGN_IDENTITY:--}}"
+echo "== signature ($sign_identity)"
+sign_flags=()
+if [ "$sign_identity" = "-" ]; then
+  sign_flags=(--timestamp=none)
+elif [[ "$sign_identity" == *"Developer ID Application"* ]]; then
+  sign_flags=(--timestamp --options runtime)
+else
+  sign_flags=(--timestamp=none)
+fi
+codesign --force --sign "$sign_identity" "${sign_flags[@]}" --identifier io.github.nanomuse.desktop.computer-use "$app"
 codesign --verify --strict "$app" && echo "signature ok"
 "$app/Contents/MacOS/$name" --version
 lipo -info "$app/Contents/MacOS/$name" 2>/dev/null || true
