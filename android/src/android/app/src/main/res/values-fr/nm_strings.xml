@@ -1542,4 +1542,15 @@
     <string name="nm_drawer_delete_all_side_title">Supprimer tous les chats secondaires ?</string>
     <string name="nm_drawer_delete_all_side_confirm">Supprimer %1$d chats secondaires ? Votre chat principal sera conservé.</string>
     <string name="nm_cloud_code_email_hint">Code envoyé. S\'il n\'arrive pas dans la minute, vérifiez votre dossier de courriers indésirables.</string>
+    <string name="nm_menu_item_session_lock">Verrouillage du chat</string>
+    <string name="nm_chat_menu_compact_now">Compacter les messages</string>
+    <string name="nm_chat_menu_customize">Personnaliser l\'ordre du menu</string>
+    <string name="nm_chat_menu_customize_title">Personnaliser l\'ordre du menu</string>
+    <string name="nm_chat_menu_customize_hint">Faites glisser les poignées ou touchez les flèches pour réorganiser le menu du chat.</string>
+    <string name="nm_chat_menu_customize_reset">Réinitialiser</string>
+    <string name="nm_core_export_section">Export local des fichiers clés</string>
+    <string name="nm_core_export_button">Exporter les fichiers clés (ZIP)</string>
+    <string name="nm_core_export_footer">Exporte SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notes quotidiennes, compétences et réglages non sensibles dans un ZIP local. Clés API et jetons exclus.</string>
+    <string name="nm_core_export_done">%1$d fichiers exportés (%2$s).</string>
+    <string name="nm_core_export_failed">Échec de l\'export : %1$s</string>
 </resources>

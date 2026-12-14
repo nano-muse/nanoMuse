@@ -1183,6 +1183,14 @@
     <string name="model_groups_group_name">Group name</string>
     <string name="model_groups_create">Create</string>
     <string name="model_groups_none">None</string>
+    <string name="model_groups_defaults">Defaults</string>
+    <string name="model_groups_default_primary">Default Primary</string>
+    <string name="model_groups_default_sub">Default Sub</string>
+    <string name="model_groups_badge_primary">Primary</string>
+    <string name="model_groups_badge_sub">Sub</string>
+    <string name="model_groups_new_group_hint">Enter a name for the new model group.</string>
+    <string name="model_groups_models_count">%1$s · %2$d models</string>
+    <string name="model_groups_models_count_disabled">%1$s · %2$d models (%3$d disabled)</string>
     <string name="add_models_to_group_search_models">Search models</string>
     <string name="add_models_to_group_clear">Clear</string>
     <string name="settings_agent_loop_models">Agent Loop Models</string>    <string name="agent_loop_models_groups">Groups</string>

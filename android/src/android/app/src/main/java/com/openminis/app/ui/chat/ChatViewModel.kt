@@ -2092,6 +2092,11 @@ class ChatViewModel(
      * threading a callback through each one, and it means an in-loop caller can
      * never hang waiting for a callback that was skipped.
      */
+    /** Trigger manual conversation compaction from the chat overflow menu. */
+    fun compactConversation() {
+        compactAll()
+    }
+
     private fun compactAll(
         anchorIdxOverride: Int? = null,
         allowDuringProcessing: Boolean = false,
@@ -3259,10 +3264,20 @@ class ChatViewModel(
      * a signal to invoke `/compact` explicitly without blocking their turn.
      */
     private fun checkContextBeforeSend(): PreSendContextAction {
-        // #921: on a freshly reopened long chat _lastTurnContextTokens is 0 until a turn finishes;
-        // fall back to ContextEstimate so pre-send auto-compact fires instead of blindly overflowing.
+        // #921 / #1054: on a freshly reopened long chat _lastTurnContextTokens is 0 until a turn finishes;
+        // fall back to ContextEstimate (including image tokens and a conservative fixed system/tool overhead)
+        // so pre-send auto-compact fires instead of blindly overflowing.
         val reported = _lastTurnContextTokens.value
-        val tokens = if (reported > 0) reported else ContextEstimate.request(effectiveAgentHistory())
+        val tokens = if (reported > 0) {
+            reported
+        } else {
+            val historyEst = ContextEstimate.request(
+                effectiveAgentHistory(),
+                imageTokens = { com.openminis.app.data.BPETokenizer.countImageTokens(it) },
+            )
+            // Reserve ~4K tokens baseline for system prompt + tool schemas when no server measurement exists yet.
+            if (historyEst > 0) historyEst + 4_000 else 0
+        }
         if (tokens <= 0) return PreSendContextAction.PROCEED
         // [T-context-window-live-read] Live window (entry re-resolved + group
         // contextLimitTokens folded in) — not the currentModel snapshot.
@@ -3495,6 +3510,18 @@ class ChatViewModel(
         // arrives during a turn is shown the moment the turn ends (C8: no reload by hand).
         viewModelScope.launch {
             var nmPulledWhileStreaming = false
+            launch {
+                ChatViewModelStore.sessionThinkingUpdates.collect { (updatedSid, level) ->
+                    val currentSid = ChatViewModelStore.resolvePersistedId(realSessionId.ifEmpty { sessionId })
+                    if (updatedSid != currentSid) return@collect
+                    val clamped = if (currentModelSupportsReasoning && level.rank > currentModelMaxThinkingLevel.rank) {
+                        currentModelMaxThinkingLevel
+                    } else {
+                        level
+                    }
+                    _thinkingLevel.value = clamped
+                }
+            }
             launch {
                 io.github.nanomuse.sync.ConversationSync.pulled.collect { ids ->
                     if (realSessionId.ifEmpty { sessionId } !in ids) return@collect
@@ -6084,19 +6111,15 @@ class ChatViewModel(
             return null
         }
 
-        // Bridge entry into agentHistory ONLY (not persisted). The tail
-        // before this call is user(tool_result); without the bridge the
-        // queued user message becomes two consecutive user roles and the
-        // provider merges them — exactly the regression iOS hit at #579.
-        // Empty/whitespace-only bridge text would itself be merged out by
-        // some sanitizers; keep a small visible string for parity with iOS.
+        // Minimal wire-safe assistant spacer so user(tool_result) + user(queued) are never
+        // merged by Anthropic-style sanitizers, while framing this as a brief pause rather than
+        // terminating the running multi-step plan.
+        val bridgeText = "[In-progress task paused briefly to read a follow-up message from the user]"
         agentHistory.add(
             LLMMessage(
                 role = LLMMessage.Role.ASSISTANT,
-                content = "(Interrupted mid-task by a new user message. Decide based on the new message and overall context whether the prior task should continue — do not forget or abandon it unless the user explicitly says to stop, or the new message makes clear it is no longer needed.)",
-                contentParts = listOf(
-                    AgentContentPart.Text("(Interrupted mid-task by a new user message. Decide based on the new message and overall context whether the prior task should continue — do not forget or abandon it unless the user explicitly says to stop, or the new message makes clear it is no longer needed.)"),
-                ),
+                content = bridgeText,
+                contentParts = listOf(AgentContentPart.Text(bridgeText)),
             ),
         )
 
@@ -6126,24 +6149,24 @@ class ChatViewModel(
         }
         io.github.nanomuse.feed.FeedChatEvidence.recorded(context, queued.map { it.feedScope }.distinct().singleOrNull(), userEntity, _memoryEnabled.value) // nanoMuse: only wholly composer-authored turns.
         io.github.nanomuse.sync.ConversationSync.sent(sid) // nanoMuse: pushed at send (C8), then "working" (C9)
+        // Keep the persisted DB row & UI bubble strictly equal to what the user typed,
+        // while adding a steering reminder in agentHistory so the model incorporates the
+        // follow-up AND continues the remaining steps of its original plan unless told to stop.
+        val steeringReminder = "\n\n<system-reminder>The user sent this follow-up while your previous task is still in progress. Address or incorporate this message AND continue completing the remaining steps of your original plan, unless the user explicitly asked to stop, cancel, or replace the prior task.</system-reminder>"
+        val modelUserText = (queuedPaste?.modelText ?: userText) + steeringReminder
+        val modelUserParts: List<AgentContentPart> = if (queuedPaste != null) {
+            val bodyCount = combinedParts.takeWhile { it is AgentContentPart.Text }.size
+            listOf(AgentContentPart.Text(modelUserText)) + combinedParts.drop(bodyCount)
+        } else {
+            combinedParts + AgentContentPart.Text(steeringReminder)
+        }
         agentHistory.add(
             LLMMessage(
                 role = LLMMessage.Role.USER,
-                // Expanded for the model; the persisted row above stays small.
-                content = queuedPaste?.modelText ?: userText,
+                // Expanded + steered for the model; the persisted row above stays clean.
+                content = modelUserText,
                 imageParts = prepared.imageParts,
-                contentParts = queuedPaste?.let { p ->
-                    // Replace the whole LEADING RUN of text parts with the one
-                    // expanded body, then keep everything after it.
-                    //
-                    // Not "index 0": each queued prompt contributes its own text
-                    // part, and combinedText joined them with blank lines —
-                    // p.modelText is the expansion of that join, so it stands
-                    // for all of them. The image and <user-attached-files> parts
-                    // that follow must survive untouched.
-                    val bodyCount = combinedParts.takeWhile { it is AgentContentPart.Text }.size
-                    listOf(AgentContentPart.Text(p.modelText)) + combinedParts.drop(bodyCount)
-                } ?: combinedParts,
+                contentParts = modelUserParts,
                 dbMessageId = userEntity.id,
             ),
         )
@@ -8711,14 +8734,22 @@ class ChatViewModel(
                         (isRateLimit && !isPermanentQuota) ||
                         is5xx ||
                         isTransientProviderMsg
-                    // nanoMuse: one server-overflow retry is allowed only after local work
-                    // measurably shrinks the same request. No blind resend of identical history.
+                    // nanoMuse: on server-reported context overflow (#1054), aggressively trim
+                    // locally AND trigger auto-compaction if trimming alone wasn't enough.
                     var recoveredContext = false
                     if (!contextOverflowRetried && isContextTooLargeError(actual)) {
                         contextOverflowRetried = true
                         val before = measureRawTokens()
                         prepareContext(force = true)
-                        recoveredContext = measureRawTokens() < before
+                        var shrunk = measureRawTokens() < before
+                        if (!shrunk) {
+                            val compacted = awaitCompaction()
+                            if (compacted) {
+                                prepareContext(force = true)
+                                shrunk = measureRawTokens() < before
+                            }
+                        }
+                        recoveredContext = shrunk
                     }
                     if ((isTransient || recoveredContext) && retryAttempt < AUTO_RETRY_DELAYS_SEC.size) {
                         val hintedRetryAfter = when (actual) {
@@ -9454,10 +9485,9 @@ class ChatViewModel(
             //
             // Fix: at the post-tool-result boundary (we just appended the
             // tool_result to agentHistory above), if there's anything in
-            // the queue, abandon the rest of the running plan and inject
-            // the queued prompt as a fresh user turn — the next iteration
-            // makes a brand-new API call whose response targets the
-            // queued prompt directly.
+            // the queue, steer the running task with the queued follow-up
+            // (preserving the original plan unless the user explicitly asks
+            // to stop/cancel) instead of making the user wait for a long chain.
             //
             // Why not just append-and-continue: the agentHistory tail is
             // user(tool_result). Anthropic's mergeConsecutiveSameRole would
@@ -10914,18 +10944,29 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
     ): ByteArray? {
         return try {
             val original = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
-            if (original.width <= maxEdge && original.height <= maxEdge) {
+            val needsResize = original.width > maxEdge || original.height > maxEdge
+            // Large lossless PNG screenshots (e.g. 1440x2000 = 3-5 MB) fit within maxEdge
+            // yet easily trigger 413 when multiple screenshots are attached; re-encode to JPEG.
+            val oversizedPng = mimeType.contains("png") && rawBytes.size > 1024 * 1024
+            if (!needsResize && !oversizedPng) {
                 original.recycle()
                 return null
             }
-            val scale = maxEdge.toFloat() / maxOf(original.width, original.height)
-            val w = (original.width * scale).toInt()
-            val h = (original.height * scale).toInt()
-            val scaled = Bitmap.createScaledBitmap(original, w, h, true)
+            val scaled = if (needsResize) {
+                val scale = maxEdge.toFloat() / maxOf(original.width, original.height)
+                val w = (original.width * scale).toInt().coerceAtLeast(1)
+                val h = (original.height * scale).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(original, w, h, true)
+            } else {
+                original
+            }
             val out = ByteArrayOutputStream()
-            val format = if (mimeType.contains("png")) Bitmap.CompressFormat.PNG
-            else Bitmap.CompressFormat.JPEG
-            scaled.compress(format, 85, out)
+            val format = if (mimeType.contains("png") && !oversizedPng && rawBytes.size <= 512 * 1024) {
+                Bitmap.CompressFormat.PNG
+            } else {
+                Bitmap.CompressFormat.JPEG
+            }
+            scaled.compress(format, 82, out)
             if (scaled !== original) scaled.recycle()
             original.recycle()
             out.toByteArray()

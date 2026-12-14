@@ -131,7 +131,7 @@ internal fun DeviceConversationPanel(
         onDevice = { target ->
             choosingDevice = false
             run {
-                val row = withContext(Dispatchers.IO) { service.create(target) }
+                val row = withContext(Dispatchers.IO) { service.openOrCreate(target) }
                 save(row)
                 selected = row.getString("id")
             }

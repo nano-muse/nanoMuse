@@ -1541,4 +1541,15 @@
     <string name="nm_drawer_delete_all_side_title">Tanggalin ang lahat ng side chat?</string>
     <string name="nm_drawer_delete_all_side_confirm">Tanggalin ang %1$d side chat? Mananatili ang pangunahing chat mo.</string>
     <string name="nm_cloud_code_email_hint">Naipadala na ang code. Kung hindi dumating sa loob ng isang minuto, tingnan ang spam o junk folder.</string>
+    <string name="nm_menu_item_session_lock">Kandado ng chat</string>
+    <string name="nm_chat_menu_compact_now">I-compact ang mga mensahe</string>
+    <string name="nm_chat_menu_customize">Ayusin ang sunod ng menu</string>
+    <string name="nm_chat_menu_customize_title">Ayusin ang sunod ng menu</string>
+    <string name="nm_chat_menu_customize_hint">I-drag ang handle o i-tap ang mga arrow upang muling ayusin ang menu ng chat.</string>
+    <string name="nm_chat_menu_customize_reset">I-reset</string>
+    <string name="nm_core_export_section">Lokal na core export</string>
+    <string name="nm_core_export_button">I-export ang Core Files (ZIP)</string>
+    <string name="nm_core_export_footer">Inie-export ang SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, araw-araw na tala, skills, at di-lihim na setting sa lokal na ZIP. Hindi isinasama ang mga API key at token.</string>
+    <string name="nm_core_export_done">Na-export ang %1$d file (%2$s).</string>
+    <string name="nm_core_export_failed">Nabigo ang pag-export: %1$s</string>
 </resources>

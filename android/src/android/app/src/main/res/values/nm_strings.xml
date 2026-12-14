@@ -1520,4 +1520,15 @@
     <string name="nm_drawer_delete_all_side_title">Delete all side chats?</string>
     <string name="nm_drawer_delete_all_side_confirm">Delete %1$d side chats? Your main chat will stay.</string>
     <string name="nm_cloud_code_email_hint">Code sent. If it does not arrive within a minute, check your spam or junk folder.</string>
+    <string name="nm_menu_item_session_lock">Chat lock</string>
+    <string name="nm_chat_menu_compact_now">Compact messages</string>
+    <string name="nm_chat_menu_customize">Customize menu order</string>
+    <string name="nm_chat_menu_customize_title">Customize menu order</string>
+    <string name="nm_chat_menu_customize_hint">Drag handles or tap arrows to reorder items in the chat menu.</string>
+    <string name="nm_chat_menu_customize_reset">Reset</string>
+    <string name="nm_core_export_section">Local core export</string>
+    <string name="nm_core_export_button">Export Core Files (ZIP)</string>
+    <string name="nm_core_export_footer">Exports SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, daily notes, skills, and non-secret settings to a local ZIP file. API keys and tokens are omitted.</string>
+    <string name="nm_core_export_done">Exported %1$d files (%2$s).</string>
+    <string name="nm_core_export_failed">Export failed: %1$s</string>
 </resources>

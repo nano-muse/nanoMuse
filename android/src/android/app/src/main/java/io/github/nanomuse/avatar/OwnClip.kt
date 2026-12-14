@@ -39,11 +39,13 @@ object OwnClip {
     /** The largest file taken. */
     const val MAX_BYTES = 30L * 1024 * 1024
 
-    /** The video codec the phone's player is counted on to decode. */
+    /** Video codecs natively decoded by Android MediaPlayer (H.264 + H.265/HEVC). */
     const val H264 = "video/avc"
+    const val HEVC = "video/hevc"
+    val supportedCodecs: Set<String> = setOf(H264, HEVC, "video/mp4v-es", "video/x-vnd.on2.vp9")
 
     /** The containers taken: MP4 and QuickTime (MOV). */
-    val containers: Set<String> = setOf("video/mp4", "video/quicktime")
+    val containers: Set<String> = setOf("video/mp4", "video/quicktime", "application/mp4", "video/webm")
 
     enum class Refusal { FORMAT, TOO_LONG, TOO_LARGE }
 
@@ -71,7 +73,7 @@ object OwnClip {
     fun check(p: Probe): Refusal? {
         val codec = p.videoCodec ?: return Refusal.FORMAT
         val duration = p.durationMs ?: return Refusal.FORMAT
-        if (codec != H264) return Refusal.FORMAT
+        if (codec !in supportedCodecs) return Refusal.FORMAT
         if (p.container != null && p.container !in containers) return Refusal.FORMAT
         if (duration >= (MAX_SECONDS + 1) * 1000L) return Refusal.TOO_LONG
         if (p.bytes != null && p.bytes > MAX_BYTES) return Refusal.TOO_LARGE

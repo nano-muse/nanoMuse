@@ -194,7 +194,7 @@ internal object HeadlessChatRunner {
         // so suspending Main here would deadlock the resolver (same pattern as
         // the thinkingLevel wait above).
         val ready = withContext(Dispatchers.Default) {
-            withTimeoutOrNull(5000L) {
+            withTimeoutOrNull(15_000L) {
                 vm.nmAwaitSessionReady() // nanoMuse: a provider can resolve before its saved history.
                 vm.activeEntryId.first { it != null }
             }
@@ -202,8 +202,8 @@ internal object HeadlessChatRunner {
         if (ready == null) {
             return@withContext PromptResult(
                 status = "Error",
-                responseText = if (vm.nmSessionReady) "no_provider_resolved_in_5s"
-                    else "session_not_ready_in_5s", // nanoMuse: never report an old reply as this turn's result.
+                responseText = if (vm.nmSessionReady) "no_provider_resolved_in_15s"
+                    else "session_not_ready_in_15s", // nanoMuse: never report an old reply as this turn's result.
                 timedOut = false,
             )
         }
@@ -226,12 +226,12 @@ internal object HeadlessChatRunner {
                 is io.github.nanomuse.hub.HeadlessTurn.Outcome.Completed -> PromptResult("Completed", outcome.text, false)
             }
         }
+        val app = app(context)
+        val beforeLastAssistantId = app.chatRepository.dao.loadMessages(sessionId)
+            .lastOrNull { it.role == "assistant" }?.id
         vm.sendMessage(text)
         if (!wait) return@withContext PromptResult(status = "Running", responseText = null, timedOut = false)
 
-        // Wait for isStreaming to be false (sendMessage flips it true synchronously
-        // before launching its coroutine; if it never flips true the message was
-        // dropped — return immediately as Completed-but-empty).
         val started = vm.isStreaming.value
         if (!started) {
             // Either dropped (e.g. compacting in flight) or completed before we
@@ -246,15 +246,25 @@ internal object HeadlessChatRunner {
             true
         } ?: false
 
-        // Best-effort: read the last assistant text from the DB so we don't
-        // depend on the in-memory UI list (which may not have flushed yet).
-        val app = app(context)
+        // Best-effort: read the last assistant text from the DB and verify it is a NEW
+        // reply (never misreport an older turn or swallowed Doze network error as Completed).
         val msgs = app.chatRepository.dao.loadMessages(sessionId)
         val lastAssistant = msgs.lastOrNull { it.role == "assistant" }
-        val responseText = lastAssistant?.let { extractText(it.partsJson) }
+        val isNewAssistant = lastAssistant != null && lastAssistant.id != beforeLastAssistantId
+        val responseText = if (isNewAssistant) extractText(lastAssistant!!.partsJson) else null
+        val vmErr = vm.error.value?.takeIf { it.isNotBlank() }
+        val failed = finished && (vmErr != null || responseText.isNullOrBlank())
         PromptResult(
-            status = if (finished) "Completed" else "Timeout",
-            responseText = responseText,
+            status = when {
+                !finished -> "Timeout"
+                failed -> "Error"
+                else -> "Completed"
+            },
+            responseText = when {
+                !responseText.isNullOrBlank() -> responseText
+                vmErr != null -> vmErr
+                else -> null
+            },
             timedOut = !finished,
         )
     }

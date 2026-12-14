@@ -92,6 +92,7 @@ internal object FeedPreparationRunner {
                 }
                 if (pairs.isEmpty() || !permitted() || !sourcesVisible()) return@withContext quiet
                 val repo = app.providerRepository
+                runCatching { withTimeout(10_000L) { repo.awaitConfigLoaded() } }
                 val binding = (task.modelBinding ?: session.modelBinding)?.let { JSONObject(it) }
                 val usable = repo.allVisibleEntries().filter { entry ->
                     entry.model.isTextOutput && repo.instance(entry.providerInstanceId)?.let { it.isEnabled && repo.hasAnyCredential(it) } == true

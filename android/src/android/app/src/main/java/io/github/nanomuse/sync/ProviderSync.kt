@@ -316,7 +316,9 @@ object ProviderSync {
                 p.edit().remove("hash_$syncId").apply()
                 val localInstId = p.getString("inst_$syncId", null) ?: localBySyncId[syncId]?.instance?.id
                 val existing = localInstId?.let { r.instance(it) }
-                if (existing != null && (since > 0 || knownRev > 0 || existing.createdAt <= remoteMs)) {
+                // On first sign-in (`since == 0 && knownRev == 0`), never let an old remote tombstone
+                // delete an existing local own-key provider the user configured before signing in.
+                if (existing != null && (since > 0 || knownRev > 0)) {
                     applying = true
                     try {
                         r.removeInstance(existing.id)
@@ -342,8 +344,9 @@ object ProviderSync {
                     continue
                 }
                 val lastHash = p.getString("hash_$syncId", null)
-                if (knownRev == 0 && lastHash.isNullOrEmpty() && existingLocal.instance.createdAt > remoteMs + 5_000L) {
-                    // First sync with a clearly newer local config: keep local so syncAll uploads it.
+                if (knownRev == 0 && lastHash.isNullOrEmpty()) {
+                    // First sync with a pre-existing local provider: preserve local credentials
+                    // and configuration instead of overwriting them on first sign-in.
                     continue
                 }
             }

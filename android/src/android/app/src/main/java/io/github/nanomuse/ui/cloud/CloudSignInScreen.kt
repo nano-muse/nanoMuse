@@ -360,7 +360,7 @@ fun CloudSignInScreen(
                 }
             }
 
-            if (!byPassword && codeSent && identifier.contains('@')) {
+            if (!byPassword && codeSent && SignInIdentifier.sanitize(identifier).contains('@')) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = stringResource(R.string.nm_cloud_code_email_hint),

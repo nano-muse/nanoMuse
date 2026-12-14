@@ -1537,4 +1537,15 @@
     <string name="nm_drawer_delete_all_side_title">ลบแชตรองทั้งหมดหรือไม่?</string>
     <string name="nm_drawer_delete_all_side_confirm">ลบแชตรอง %1$d รายการหรือไม่? แชตหลักของคุณจะยังคงอยู่</string>
     <string name="nm_cloud_code_email_hint">ส่งรหัสแล้ว หากไม่ได้รับภายในหนึ่งนาที โปรดตรวจสอบโฟลเดอร์สแปมหรืออีเมลขยะ</string>
+    <string name="nm_menu_item_session_lock">ล็อกแชต</string>
+    <string name="nm_chat_menu_compact_now">บีบอัดข้อความ</string>
+    <string name="nm_chat_menu_customize">จัดเรียงลำดับเมนู</string>
+    <string name="nm_chat_menu_customize_title">จัดเรียงลำดับเมนู</string>
+    <string name="nm_chat_menu_customize_hint">ลากแถบจับหรือแตะลูกศรเพื่อจัดลำดับรายการในเมนูแชตใหม่</string>
+    <string name="nm_chat_menu_customize_reset">รีเซ็ต</string>
+    <string name="nm_core_export_section">ส่งออกไฟล์หลักในเครื่อง</string>
+    <string name="nm_core_export_button">ส่งออกไฟล์หลัก (ZIP)</string>
+    <string name="nm_core_export_footer">ส่งออก SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, บันทึกประจำวัน, สกิล และการตั้งค่าที่ไม่เป็นความลับเป็นไฟล์ ZIP ในเครื่อง โดยไม่รวมคีย์ API และโทเค็น</string>
+    <string name="nm_core_export_done">ส่งออก %1$d ไฟล์แล้ว (%2$s)</string>
+    <string name="nm_core_export_failed">ส่งออกไม่สำเร็จ: %1$s</string>
 </resources>

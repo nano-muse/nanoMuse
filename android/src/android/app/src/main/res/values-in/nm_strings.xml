@@ -1537,4 +1537,15 @@
     <string name="nm_drawer_delete_all_side_title">Hapus semua obrolan sampingan?</string>
     <string name="nm_drawer_delete_all_side_confirm">Hapus %1$d obrolan sampingan? Obrolan utama Anda tetap disimpan.</string>
     <string name="nm_cloud_code_email_hint">Kode terkirim. Jika belum masuk dalam satu menit, periksa folder spam atau sampah Anda.</string>
+    <string name="nm_menu_item_session_lock">Kunci obrolan</string>
+    <string name="nm_chat_menu_compact_now">Ringkas pesan</string>
+    <string name="nm_chat_menu_customize">Atur urutan menu</string>
+    <string name="nm_chat_menu_customize_title">Atur urutan menu</string>
+    <string name="nm_chat_menu_customize_hint">Seret pegangan atau ketuk panah untuk mengubah urutan menu obrolan.</string>
+    <string name="nm_chat_menu_customize_reset">Atur ulang</string>
+    <string name="nm_core_export_section">Ekspor inti lokal</string>
+    <string name="nm_core_export_button">Ekspor File Inti (ZIP)</string>
+    <string name="nm_core_export_footer">Mengekspor SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, catatan harian, skill, dan pengaturan non-rahasia ke ZIP lokal. Kunci API dan token tidak disertakan.</string>
+    <string name="nm_core_export_done">Berhasil mengekspor %1$d file (%2$s).</string>
+    <string name="nm_core_export_failed">Ekspor gagal: %1$s</string>
 </resources>

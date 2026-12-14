@@ -41,6 +41,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -126,8 +127,12 @@ fun SideChatDrawer(
             withContext(Dispatchers.IO) { DeviceConversations.open(context, accountId).list() }
         }.getOrDefault(emptyList())
     }
-    val visibleDeviceChats = remember(deviceChats, hubDevices, query) {
+    val drawerScope = rememberCoroutineScope()
+    val visibleDeviceChats = remember(deviceChats, hubDevices, query, currentDeviceChatId) {
         deviceChats.filter { row ->
+            val id = row.optString("id")
+            val hasTurnsOrDraft = DeviceConversations.turns(row).isNotEmpty() || row.optString("draft").isNotBlank()
+            if (!hasTurnsOrDraft && id != currentDeviceChatId) return@filter false
             val target = hubDevices.find { it.id == row.optString("device") }
             query.isBlank() || (target?.name ?: row.optString("name")).contains(query, ignoreCase = true)
         }
@@ -296,6 +301,8 @@ fun SideChatDrawer(
                             tint = deviceConversationColor(deviceId),
                             modifier = Modifier.padding(end = 10.dp).size(18.dp),
                         )
+                        val firstSnippet = DeviceConversations.turns(row).firstOrNull()?.optString("text")?.trim()?.take(40).orEmpty()
+                        val statusLabel = stringResource(if (target?.online == true) R.string.nm_devices_online else R.string.nm_devices_offline)
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = "${target?.name ?: row.getString("name")} · ${deviceId.takeLast(6)}",
@@ -305,10 +312,34 @@ fun SideChatDrawer(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = stringResource(if (target?.online == true) R.string.nm_devices_online else R.string.nm_devices_offline),
+                                text = if (firstSnippet.isNotEmpty()) "$statusLabel · $firstSnippet" else statusLabel,
                                 fontSize = 12.sp,
                                 color = nmMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                        if (accountId != null) {
+                            IconButton(
+                                onClick = {
+                                    drawerScope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                DeviceConversations.open(context, accountId).delete(id)
+                                            }
+                                            deviceChats = deviceChats.filterNot { it.optString("id") == id }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Delete,
+                                    contentDescription = stringResource(R.string.common_delete),
+                                    tint = nmMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
