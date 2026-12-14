@@ -301,13 +301,15 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
     previousCurrent.current = current
     // Archiving clears the old selection. Wait for the host's replacement instead
     // of creating extra blank sessions while the sync state is being saved.
-    if (awaitingMain.current && sync.mainSession && !sync.cleared.has(sync.mainSession)) {
+    const fallbackMain = (sync.mainSession && !sync.cleared.has(sync.mainSession) ? sync.mainSession : undefined)
+      ?? (mainId && !sync.cleared.has(mainId) ? mainId : undefined)
+    if (awaitingMain.current && fallbackMain) {
       redirectedCurrent.current = awaitingMain.current
       awaitingMain.current = undefined
       previousCurrent.current = undefined
-      actions.openSession(sync.mainSession)
+      actions.openSession(fallbackMain)
     }
-  }, [current, sync.cleared, sync.mainSession])
+  }, [current, sync.cleared, sync.mainSession, mainId])
 
   const main = visible.find((s) => s.id === mainId)
   const q = query.trim().toLowerCase()
@@ -349,6 +351,13 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
         setRestoring(null)
       }
     }
+    const removeArchived = (chat: ChatSummary): void => {
+      const label = chat.displayTitle || t('chBlank')
+      if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+        if (!window.confirm(t('chDeleteConfirm', { title: label }))) return
+      }
+      void call('sync/delete-conversation', { sessionId: chat.id }).catch(() => undefined)
+    }
     return h('div', { className: 'nm-chats' },
       h('div', { className: 'nm-chats-section' },
         h('span', null, t('chArchived')),
@@ -362,7 +371,8 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
         rows.length === 0 ? h('div', { className: 'nm-chats-empty' }, q === '' ? t('chArchivedEmpty') : t('chNoMatch'))
           : rows.map((chat) => h('div', { key: chat.id, className: 'nm-chat-row', 'data-session-id': chat.id },
             h('span', { className: 'nm-chat-open' }, h('span', { className: 'nm-chat-title' }, chat.displayTitle || t('chBlank'))),
-            h('button', { type: 'button', className: 'nm-seg-btn', disabled: restoring !== null, onClick: () => { void restore(chat.id) } }, t('chRestore'))))))
+            h('button', { type: 'button', className: 'nm-seg-btn', disabled: restoring !== null, onClick: () => { void restore(chat.id) } }, t('chRestore')),
+            h('button', { type: 'button', className: 'nm-seg-btn', disabled: restoring !== null, onClick: () => removeArchived(chat) }, t('chDelete'))))))
   }
 
   return h('div', { className: 'nm-chats' },

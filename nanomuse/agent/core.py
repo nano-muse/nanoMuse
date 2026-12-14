@@ -748,14 +748,19 @@ class MuseAgent:
                         break
                     empty_replies += 1
                     if empty_replies >= 2:
-                        final = ""
+                        if response.reasoning and response.reasoning.strip():
+                            final = response.reasoning.strip()
+                            self.ui.on_text_delta(final)
+                        else:
+                            final = ""
                         self.last_stop_reason = "normal"
                         break
-                    self.messages.append(
-                        Message.user(
-                            "(Your reply was empty. Continue the task, or call `terminate` if it is done.)"
-                        )
+                    nudge = (
+                        "(Your reply contained only internal thinking with no visible answer. Write your final response directly outside thinking tags.)"
+                        if response.reasoning and response.reasoning.strip()
+                        else "(Your reply was empty. Continue the task, or call `terminate` if it is done.)"
                     )
+                    self.messages.append(Message.user(nudge))
                     continue
 
                 stop = False

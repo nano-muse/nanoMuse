@@ -25,6 +25,7 @@ import { renderApprovalScopes } from './ApprovalScopes.ts'
 import { syncOverlay } from './overlay.ts'
 import { renderFenceCards } from './FenceCards.ts'
 import { renderRemoteBubbles } from './RemoteBubbles.ts'
+import { createDeviceMentionSource } from './DeviceMentionTrigger.ts'
 import { makeFirstRunIntro } from './FirstRun.tsx'
 import { AllowanceHeadsUp } from './AllowanceWays.tsx'
 import { WaitLine } from './WaitLine.tsx'
@@ -674,4 +675,9 @@ export function apply(ctx: ClientContext): void {
 
   // The trajectory of a hands run, as a card in the chat (0.1.40; the picture-in-picture Live stage is gone).
   ctx.effect(() => renderTrajectory(t, stop), 'nanomuse: trajectory')
+  // `@` mention autocomplete for online devices linked on nanoMuse Cloud.
+  const inputTriggers = (ctx as unknown as { get?(name: string): { registerSource?(source: unknown): () => void } | undefined }).get?.('inputTriggers')
+  if (inputTriggers?.registerSource) {
+    ctx.effect(() => inputTriggers.registerSource!(createDeviceMentionSource(t)), 'nanomuse: @ device mentions')
+  }
 }

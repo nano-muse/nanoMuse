@@ -953,6 +953,7 @@ export default class NanomuseRooms extends Service {
     this.store.activity = this.store.activity.filter((record) => !cleared.has(record.sessionId))
     for (const box of Object.values(this.store.mailboxes ?? {})) box.messages = box.messages.filter(m => !cleared.has(m.sessionId))
     const removedGoals = new Set(this.store.goals.filter((goal) => cleared.has(goal.sessionId)).map((goal) => goal.id))
+    if (removedGoals.size > 0) this.store.goals = this.store.goals.filter((goal) => !removedGoals.has(goal.id))
     this.store.feed.posts = this.store.feed.posts.filter((post) => !post.goalId || !removedGoals.has(post.goalId))
     await this.save()
   }

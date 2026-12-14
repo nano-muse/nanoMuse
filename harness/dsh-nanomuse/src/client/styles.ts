@@ -201,7 +201,7 @@ html[data-nm-platform='win32']:not([data-nm-fullscreen]) [data-sidebar-right-pan
 .nm-col { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--nm-divider); opacity: 1; transition: opacity 150ms; }
 .nm-col.nm-fading { opacity: 0; }
 .nm-col-top { height: 10px; flex: none; }
-html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-col-top { height: 10px; }
+html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-col-top { height: 42px; }
 html[data-nm-platform='win32']:not([data-nm-fullscreen]) .nm-col-top { height: 24px; }
 .nm-col-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 4px 16px; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
 .nm-col-head-actions { display: flex; gap: 2px; }
@@ -416,10 +416,13 @@ html[data-nm-muse] [data-chat-flow-kind="turn-tail"] [class*="_actions"][data-cl
 /* The session header keeps only what Muse shows up there: Invite and the corner;
    a side chat shows its title at the left (a new one reads "New side chat"). */
 html[data-nm-muse] [data-slot="conversation.session.header"] [class*="_titleCluster"] { display: none; }
-html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_titleCluster"] { display: flex; }
-html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_crumb"] { font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); border-radius: 999px; padding: 4px 12px; }
+html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_titleCluster"] { display: flex; padding-left: 36px; min-width: 0; }
+html[data-nm-muse][data-nm-side][data-nm-split] [data-slot="conversation.session.header"] [class*="_titleCluster"] { display: none; }
+html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_crumb"] { font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); border-radius: 999px; padding: 4px 12px; max-width: min(260px, 30vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-nm-muse] [data-slot="conversation.session.header"] [class*="_headerActions"] { display: none; }
-html[data-nm-muse] [data-slot="conversation.session.header"] [class*="_titleRow"] { justify-content: flex-end; }
+html[data-nm-muse] [data-slot="conversation.session.header"] [class*="_titleRow"] { justify-content: flex-end; align-self: start; margin-top: 4px; }
+html[data-nm-muse][data-nm-platform='darwin']:not([data-nm-fullscreen]) [data-slot="conversation.session.header"] [class*="_titleRow"] { margin-top: 32px; }
+html[data-nm-muse][data-nm-platform='win32']:not([data-nm-fullscreen]) [data-slot="conversation.session.header"] [class*="_titleRow"] { margin-top: 18px; }
 html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_titleRow"] { justify-content: space-between; }
 html[data-nm-muse] [data-slot="conversation.session.header"] [data-conversation-tabs] { display: none; }
 /* …except while another view (the trajectory a tool row's "Inspect" opens) is up: then the
