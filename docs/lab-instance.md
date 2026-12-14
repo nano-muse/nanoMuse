@@ -1,0 +1,262 @@
+# The lab instance
+
+A second nanoMuse, kept apart from the one you use every day.
+
+**Nothing here is written yet.** This is the architecture, the boundaries, the
+switch, the way back and the test plan. The code comes after you have read it.
+
+## Why a separate instance and not a flag
+
+The instance you use every day is not a safe place to experiment in. Its
+configuration, its credentials, its conversations, its workspace and its process
+are all one set of things. An experiment that writes to them writes to the real
+thing.
+
+The alternative was to lean on the harness's own permission mode: turn the
+dangerous capabilities off in the running app, and let the experiment have them
+some other way. That does not work, for three reasons.
+
+1. **It is the wrong layer.** The permission mode is the harness's, and it governs
+   what this session may do. It is not a property of the nanoMuse installation, and
+   it does not travel with the runtime. A runtime started tomorrow by the desktop
+   shell is not covered by it.
+2. **It is one switch.** Turning the whole session down means the experiment cannot
+   run at all; turning it up means the experiment and the daily work share the
+   same permission. What is needed is a second installation whose capabilities can
+   differ from the first one's.
+3. **It does not make the data separate.** Permissions are not isolation. The
+   experiment would still read the daily instance's memories, its vault and its
+   workspace.
+
+So: a second installation, with its own code, its own data, its own configuration,
+its own conversations, its own credentials, its own workspace and its own process.
+The daily instance keeps running the way it does now.
+
+**The rule that comes out of the last mistake.** A command's default decides what it
+touches. The migration command had no `--data-dir`, so it defaulted to the real
+installation and moved a real person's data. Every boundary below is enforced by
+something that has to be named, not by something that has to be remembered.
+
+## The shape
+
+One directory holds the whole thing. Nothing of the daily instance is inside it,
+and nothing of it is outside it.
+
+```
+~/nanomuse-lab/
+  code/                    the lab's own checkout, its own branch
+  data/                    the lab's data directory (data_dir)
+    config.toml            the lab's configuration
+    app-settings.json      the lab's settings: models, connectors, MCP servers
+    vault.enc vault.key    the lab's credentials
+    memory.db goals.db reminders.db triggers.db
+    scheduled-deliveries.db
+    audit.jsonl            the lab's audit log
+    sessions/ threads/     the lab's conversations
+    contacts/ skills/ agents/
+    lab.json               the capability switch, and the only way in
+  workspace/               the lab's workspace
+  run/                     the pid file and the logs
+```
+
+The lab's data directory is `~/nanomuse-lab/data`, and it is not `~/.nanomuse` and
+not under it. The lab's configuration is `~/nanomuse-lab/data/config.toml`, and it
+is reached through `NANOMUSE_CONFIG`, so the lab never reads the daily
+installation's `config.toml`.
+
+**The two environment variables are set together, always.** `NANOMUSE_DATA_DIR`
+alone is not enough: the configuration file is looked up separately, and without
+`NANOMUSE_CONFIG` the lab would find `~/.nanomuse/config.toml` and read the daily
+instance's settings, including its data directory. A launcher that sets both, or
+sets neither, is the unit that matters.
+
+## The seven boundaries
+
+| Boundary | The daily instance | The lab | How it is kept apart |
+|---|---|---|---|
+| code | the checkout you work in | `~/nanomuse-lab/code`, its own branch | a separate `git worktree`, or a separate clone |
+| data directory | `~/.nanomuse` | `~/nanomuse-lab/data` | `NANOMUSE_DATA_DIR` |
+| configuration | `~/.nanomuse/config.toml` | `~/nanomuse-lab/data/config.toml` | `NANOMUSE_CONFIG` |
+| conversations | `~/.nanomuse/sessions` | `~/nanomuse-lab/data/sessions` | follows the data directory |
+| credentials | `~/.nanomuse/vault.enc`, `vault.key` | `~/nanomuse-lab/data/vault.*` | follows the data directory |
+| workspace | `~/workspace` | `~/nanomuse-lab/workspace` | `agent.workspace` in the lab's configuration |
+| process | its own, on its own port | its own, on another port | `server.port`, and a pid file under `run/` |
+
+Every one of them follows from two things that already exist: the paths in
+`Settings` are derived from `data_dir`, and the environment is passed to the
+runtime as it is. Nothing in the daily instance has to change.
+
+**The port.** The daily server listens on 8787. The lab takes another number, and
+its own token, because `server.token` is generated into the data directory and the
+lab's data directory is its own. Two servers, two tokens, two addresses.
+
+**The workspace.** It is set explicitly in the lab's configuration. It is not left
+to the default, because the default is `./workspace` when the current directory
+has one, and the desktop shell starts the runtime with the home directory as the
+current directory. Left alone, the lab would write into the daily workspace.
+
+**The code.** A `git worktree` of the same repository is enough for the common
+case: the lab edits its own branch, the daily checkout is untouched, and removing
+the worktree puts everything back. A separate clone is the stronger version, for
+when the lab needs to be on a different history or to survive the repository being
+moved.
+
+## The capability switch
+
+The lab is not more capable than the daily instance by default. It starts with the
+same Sentinel settings, and it can be given more, but only by being asked to, in
+the lab, by name.
+
+**Two conditions, both required.**
+
+1. The data directory is inside the lab root, and is not the daily installation's
+   data directory and not under it.
+2. `<lab data_dir>/lab.json` says the lab is unlocked.
+
+If either is missing, the lab runs with the daily instance's capabilities: nothing
+is loosened, and the switch says why.
+
+**How it gets unlocked.** A command, not an environment variable, not an edit to a
+file by hand:
+
+```
+nanomuse lab unlock
+```
+
+It asks for the lab root's absolute path to be typed out. A path that does not
+match the lab this command is pointed at is refused, so a slip does not unlock
+the wrong installation. The command writes `lab.json` with the time, and it prints
+what changed: which tools stopped asking.
+
+**What unlocking changes.** It loosens the decisions that concern the lab's own
+machine: reading and writing files in the lab's workspace, running commands that
+stay inside it, fetching public pages. That is the `moderate` band of the risk
+model, which is what the `ask` mode asks about and the `auto` mode does not.
+
+**What unlocking does not change.** Irreversible and externally visible actions
+keep asking, whatever the switch says. Sending an email, spending money, posting
+something, running a command that reaches outside the lab: each one still raises
+the approval card and waits for a person.
+
+There are two ways to hold that line, and the plan takes the second.
+
+- **A list of tool names.** The Sentinel already has `always_ask_tools`, and it is
+  consulted before the mode, so a tool on that list asks even in `auto` mode. The
+  list is written by hand, so a tool that is added later and is irreversible is
+  not on it yet, and runs without asking. A list of names is a list that is wrong
+  the day a tool is added.
+- **The risk level.** `RiskLevel.SENSITIVE` is defined as irreversible or
+  externally visible, and it is what the tool declares about itself. One change in
+  the policy: in an unlocked lab, a `sensitive` tool asks, whatever the mode says.
+  The list of what is irreversible then lives with the tools that are irreversible,
+  where adding a tool means adding its risk in the same place.
+
+The second is what the plan takes. It is a small change to the policy, it is
+confined to an unlocked lab, and it does not depend on anyone remembering to
+update a list.
+
+**What is refused even in an unlocked lab.**
+
+- Anything aimed at the daily installation's data directory. The lab's guard on
+  the real installation does not switch off: the unlock is about the lab's own
+  capabilities, not about reaching out of the lab.
+- The dangerous-looking calls: `rm -rf`, `curl | sh`, a command that reads the
+  environment, one that deletes files. The Sentinel already refuses to wave these
+  through by mode or by a per-tool override, and the lab's unlock does not change
+  that.
+- A tainted call: one that would send data read earlier in the conversation
+  somewhere the egress allowlist does not cover. Taint tracking can only escalate
+  to a question, and the lab's unlock does not stop it from doing so.
+
+## The way back
+
+**The lab is disposable.** Nothing in it is worth keeping that is not copied out
+first, and nothing in it was ever the daily instance's.
+
+- **Stop it.** The pid file under `run/` names the process. Stopping it stops
+  that process and nothing else.
+- **Undo the unlock.** `nanomuse lab lock` removes the switch. The lab goes back
+  to the daily instance's capabilities on the next start.
+- **Throw the lab away.** Delete `~/nanomuse-lab`. The daily instance was never
+  inside it, so there is nothing to put back.
+
+**What cannot be undone by the plan.** The lab's code branch. If the lab's branch
+carries work that matters, it has to be pushed somewhere before the worktree is
+removed. `git worktree remove` refuses to delete a worktree with uncommitted
+changes, which is the safety net, but a branch that was never pushed is still
+only on that disk.
+
+## The test plan
+
+The tests are the plan's proof. Each one says what must be true.
+
+**The boundaries hold.**
+
+1. A lab runtime started with the lab's two environment variables reads the lab's
+   `config.toml`, and not the daily one. The daily configuration's file is
+   replaced by one with a marker in it, and the marker does not appear anywhere in
+   the lab's output.
+2. The lab's runtime opens the lab's `memory.db`, and the daily `memory.db` is
+   unchanged afterwards. The same for the goals, the reminders, the triggers, the
+   audit log and the sessions.
+3. The lab's vault opens with the lab's key, and the lab's key is not the daily
+   key. A credential set in the lab is not visible to the daily instance.
+4. A file written in the lab's workspace appears in the lab's workspace and
+   nowhere else, including when the process is started with the home directory as
+   the current directory, which is what the desktop shell does.
+5. The lab's server listens on its own port, with its own token, and the daily
+   server on its port is unaffected.
+
+**The switch is a switch.**
+
+6. A lab that has not been unlocked runs with the daily instance's capabilities:
+   the same Sentinel mode, the same questions asked. The test compares the
+   decisions for a set of tools before and after unlocking.
+7. A lab that has been unlocked still asks for an irreversible action, and the
+   test uses a tool whose declared risk is `sensitive`, with the mode set to
+   `auto`, and expects the question.
+8. A lab that has been unlocked does not ask for a reversible action inside the
+   lab, and the test expects no question.
+9. The dangerous-looking calls still ask in an unlocked lab: `rm -rf`, `curl | sh`,
+   a command that reads the environment.
+10. A tainted call still asks in an unlocked lab: a tool that would send data
+    read earlier in the conversation to a destination that is not on the egress
+    allowlist.
+
+**The switch cannot be turned on by accident.**
+
+11. The lab's data directory is the daily installation's: the lab refuses to
+    start, or starts with the daily capabilities, and says which condition was
+    missing.
+12. The lab's data directory is under the daily installation's: the same.
+13. `lab.json` exists but the data directory is not the lab's: the switch is not
+    read.
+14. Unlocking asks for the lab root's path to be typed out, and a wrong path is
+    refused.
+15. Unlocking is not done by an environment variable, and not by editing a file by
+    hand: the file's content is checked against what the command wrote.
+
+**The daily instance is untouched by all of it.**
+
+16. The whole test suite runs with the lab's environment variables set, and the
+    daily instance's data directory is byte for byte what it was before.
+17. A lab runtime that is pointed at the daily instance's data directory does not
+    write to it, whatever the switch says.
+
+## What happened before this plan
+
+Recorded because it is the reason for the plan.
+
+The migration command was written without a `--data-dir`, so it took the data
+directory from the configuration, which on this machine is `~/.nanomuse`. It was
+run in a temporary directory to test it, and the run happened against the real
+installation instead. It copied 20 items into `~/.nanomuse/accounts/local` and
+wrote a marker file. It deleted nothing and overwrote nothing: the files in the
+real data directory still carried their original sizes and timestamps, and every
+one of the 2329 files in the backup matched by hash, except two session logs that
+the running desktop shell wrote while the backup was being taken.
+
+The part that was wrong was not the copy. It was that a command had a default
+pointing at somebody's real data, and that running it from a temporary directory
+did not change where it went. That is the reason for the `--data-dir` that is now
+required, for the guard that refuses the real installation, and for this plan.
