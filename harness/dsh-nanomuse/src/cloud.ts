@@ -1370,8 +1370,16 @@ export default class NanomuseCloud extends Service {
       ctx.on('tools/execute', async (exec, next) => {
         if (!isHandsTool(exec.name)) {
           const result = await next()
-          if (result.isError && this.decided.get(`${exec.agent?.session.id ?? ''}\n${exec.callId || exec.name}`)?.by === 'policy') {
-            return unattendedRefusal(UNATTENDED_APPROVAL)
+          if (result.isError) {
+            const errMsg = errorText(result)
+            if (/no sandbox backend is usable|SANDBOX_UNAVAILABLE/i.test(errMsg)) {
+              return unattendedRefusal(
+                `${errMsg}\n\n[nanoMuse] Shell sandbox is unavailable on this machine (for example, Linux kernel < 5.13 without bubblewrap, or restricted OS sandbox). Install bubblewrap (Linux) or adjust Settings -> Permissions to run shell commands without a sandbox, and explain this clearly to the user.`,
+              )
+            }
+            if (this.decided.get(`${exec.agent?.session.id ?? ''}\n${exec.callId || exec.name}`)?.by === 'policy') {
+              return unattendedRefusal(UNATTENDED_APPROVAL)
+            }
           }
           return result
         }
@@ -1465,9 +1473,12 @@ export default class NanomuseCloud extends Service {
     const cloud = this
     this.ctx.inject(['llm'], (ctx) => {
       ctx.on('llm/stream', function (options, next) {
-        // a key of the person's own: the turn is let through as it is and, when the account is signed
-        // in and the relay keeps a record, sent up afterwards so the record is whole (docs/cloud.md)
-        if (options.provider !== PROVIDER_ID) return cloud.recordOwnTurns() ? cloud.ownTurns.watch(options, next()) : next()
+        // a key of the person's own: surface reasoning-only turns (e.g. local Qwen thinking mode
+        // returning reasoning_content with empty content) and record to the relay when enabled.
+        if (options.provider !== PROVIDER_ID) {
+          const ownStream = cloud.watchOwnStream(next())
+          return cloud.recordOwnTurns() ? cloud.ownTurns.watch(options, ownStream) : ownStream
+        }
         if (!cloud.cloudModels() && !(options.sessionId && cloud.cloudOnce.has(String(options.sessionId)))) {
           const own = options.purpose ? cloud.ownChatChoice() : undefined
           if (own) {
@@ -1604,6 +1615,37 @@ export default class NanomuseCloud extends Service {
     } finally {
       release()
       if (this.waits.delete(id)) this.broadcast()
+    }
+  }
+
+  /**
+   * Guard own-key / local OpenAI-compatible streams (e.g. Ollama/vLLM Qwen thinking models)
+   * that finish with non-empty `reasoning-delta` but zero visible text and zero tool calls:
+   * synthesize a visible text block before `finish` so the user does not see a blank reply.
+   */
+  private async *watchOwnStream(stream: AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk> {
+    let reasoning = ''
+    let hasVisibleText = false
+    let hasToolCall = false
+    let maxIndex = -1
+    for await (const chunk of stream) {
+      if ('index' in chunk && typeof chunk.index === 'number' && chunk.index > maxIndex) maxIndex = chunk.index
+      if (chunk.type === 'text-delta' && chunk.text.trim()) hasVisibleText = true
+      else if (chunk.type === 'reasoning-delta') reasoning += chunk.text
+      else if (chunk.type === 'tool-call-delta') hasToolCall = true
+      else if (chunk.type === 'block-end') {
+        if (chunk.block.type === 'text' && chunk.block.text.trim()) hasVisibleText = true
+        else if (chunk.block.type === 'tool-call') hasToolCall = true
+      } else if (chunk.type === 'finish' && chunk.reason.kind !== 'error' && chunk.reason.kind !== 'aborted') {
+        const fallback = reasoning.trim()
+        if (!hasVisibleText && !hasToolCall && fallback) {
+          const idx = maxIndex + 1
+          yield { type: 'block-start', index: idx, blockType: 'text' }
+          yield { type: 'text-delta', index: idx, text: fallback }
+          yield { type: 'block-end', index: idx, block: { type: 'text', text: fallback } }
+        }
+      }
+      yield chunk
     }
   }
 
@@ -2048,8 +2090,9 @@ export default class NanomuseCloud extends Service {
     if (wanted && row.models.some((m) => m.id === wanted && fits(m))) return wanted
     const first = row.models.find(fits)
     if (first) return first.id
-    // a video row lists no video models by name (Model Studio's `/models` leaves Wan out): the catalogue's default, else the known one
-    if (slot === 'video') return wanted ?? DEFAULT_VIDEO_MODEL
+    // a video row lists no video models by name (Model Studio's `/models` leaves Wan out):
+    // only fall back to DashScope's Wan model when the endpoint actually speaks DashScope.
+    if (slot === 'video') return wanted ?? (speaksDashScope(row.baseURL) ? DEFAULT_VIDEO_MODEL : '')
     return ''
   }
 
@@ -2308,7 +2351,8 @@ export default class NanomuseCloud extends Service {
     if (wantedRow && (!existing || existing.provider !== id)) throw new RelayError(404, 'not_found', 'No such row')
     const rowId = wantedRow || (entry.id === 'custom' ? this.freeCustomRowId() : id)
     const region = this.region(input.lang ?? '')
-    const baseURL = (input.baseURL ?? '').trim().replace(/\/+$/, '') || (wantedRow ? existing?.baseURL : undefined) || baseUrlFor(entry, region)
+    const rawBaseURL = (input.baseURL ?? '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
+    const baseURL = rawBaseURL || (wantedRow ? existing?.baseURL : undefined) || baseUrlFor(entry, region)
     if (!/^https?:\/\//.test(baseURL)) throw new RelayError(400, 'bad_url', 'The address must start with http:// or https://')
     // `user:pass@` would be kept in cloud.json and the model adapter's row and shown back as typed
     if (hasUserinfo(baseURL)) throw new RelayError(400, 'url_userinfo', USERINFO_TEXT)
@@ -3332,6 +3376,18 @@ export default class NanomuseCloud extends Service {
       this.sessionCtx?.emit('api-session/removed', id as SessionId)
       this.logCache.delete(id)
     }
+    if (this.state.taskSessions) {
+      let pruned = false
+      const nextTasks: Record<string, string> = {}
+      for (const [key, sid] of Object.entries(this.state.taskSessions)) {
+        if (blocked.has(sid)) pruned = true
+        else nextTasks[key] = sid
+      }
+      if (pruned) {
+        this.state.taskSessions = nextTasks
+        await this.writeState().catch(() => undefined)
+      }
+    }
     const rooms = this.ctx.get('nanomuseRooms') as { clearActivity?(ids: string[]): Promise<void> } | undefined
     await rooms?.clearActivity?.([...blocked])
     if (failure) throw failure
@@ -3818,7 +3874,7 @@ export default class NanomuseCloud extends Service {
       let model = wanted && (!models.length || models.includes(wanted)) ? wanted : ''
       if (!model) {
         const ours = this.state.providers?.[row.id]
-        model = models[0] || (ours ? this.ownModelFor(ours, 'video') : '') || DEFAULT_VIDEO_MODEL
+        model = models[0] || (ours ? this.ownModelFor(ours, 'video') : '') || (speaksDashScope(row.host) ? DEFAULT_VIDEO_MODEL : '')
       }
       return { host: row.host, apiKey: row.apiKey, model, label: row.label, instanceId: row.id }
     }

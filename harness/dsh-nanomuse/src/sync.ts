@@ -581,6 +581,8 @@ export interface SyncState {
   toArchive: string[]
   /** Permanently inaccessible local session IDs after an explicit relay tombstone. */
   cleared: Record<string, string>
+  /** Relay conversation IDs whose delete call failed offline and should flush on reconnect. */
+  pendingDeletes?: string[]
   /** 0.1.36 kept the other devices' chats as mirrors; a state that still has them is migrated (`migrate`). */
   mirrors?: Record<string, unknown>
 }
@@ -636,8 +638,8 @@ export function migrate(state: SyncState | undefined): SyncState {
  * longer the main chat here.
  */
 export function forAccount(state: SyncState, accountId: string): SyncState {
-  // Do not carry a previous account's `enabled: false` latch onto a newly signed-in account.
-  const next: SyncState = { ...state, accountId, enabled: true, cursor: 0, conversations: {}, pulled: {}, hidden: [], toArchive: [] }
+  // Do not carry a previous account's `enabled: false` latch or pending deletes onto a newly signed-in account.
+  const next: SyncState = { ...state, accountId, enabled: true, cursor: 0, conversations: {}, pulled: {}, hidden: [], toArchive: [], pendingDeletes: [] }
   const mainOwner = state.owners[state.mainSession]
   if (mainOwner && mainOwner !== accountId) next.mainSession = ''
   return next
@@ -1203,9 +1205,19 @@ export class SyncEngine {
     const scope = this.accountScope()
     const cid = this.state.cids[id]
     if (cid && !this.explicitlySignedOut) {
+      let deletedOnRelay = false
       const token = await this.options.token().catch(() => null)
       if (token && this.currentAccount(scope)) {
-        await this.options.relay.deleteConversation(token, cid, this.options.deviceId()).catch(() => undefined)
+        try {
+          await this.options.relay.deleteConversation(token, cid, this.options.deviceId())
+          deletedOnRelay = true
+        } catch {
+          deletedOnRelay = false
+        }
+      }
+      if (!deletedOnRelay) {
+        const pending = this.state.pendingDeletes ?? []
+        if (!pending.includes(cid)) this.state.pendingDeletes = [...pending, cid]
       }
       delete this.state.conversations[cid]
       delete this.state.cids[id]
@@ -1213,13 +1225,19 @@ export class SyncEngine {
       for (const [mid, sid] of Object.entries(this.state.pulled)) {
         if (sid === id) delete this.state.pulled[mid]
       }
+      const linePrefix = `line:${JSON.stringify([id, '']).slice(0, -3)}`
+      for (const key of Object.keys(this.state.mids)) {
+        if (key.startsWith(linePrefix)) delete this.state.mids[key]
+      }
     }
     this.state.cleared[id] = cid ?? ''
     if (!this.state.toArchive.includes(id)) this.state.toArchive.push(id)
-    await this.options.onCleared?.([id])
     this.dirty.delete(id)
     this.running.delete(id)
+    this.presence.delete(id)
+    this.forgetStep(id)
     await this.save()
+    await this.options.onCleared?.([id])
     this.changed()
     return this.view()
   }
@@ -1428,6 +1446,24 @@ export class SyncEngine {
     const token = await this.options.token()
     if (!token || !this.currentAccount(scope)) return
     const device = this.options.deviceId()
+    if (this.state.pendingDeletes?.length) {
+      const remaining: string[] = []
+      for (const cid of this.state.pendingDeletes) {
+        if (!this.currentAccount(scope)) return
+        try {
+          await this.options.relay.deleteConversation(token, cid, device)
+        } catch (error: unknown) {
+          if (error instanceof RelayError && error.status === 404) continue
+          remaining.push(cid)
+        }
+      }
+      if (!this.currentAccount(scope)) return
+      if (remaining.length !== this.state.pendingDeletes.length) {
+        this.state.pendingDeletes = remaining
+        await this.save()
+        if (!this.currentAccount(scope)) return
+      }
+    }
     const sessions = new Map((await this.options.sessions.list()).map((s) => [s.id, s]))
     if (!this.currentAccount(scope)) return
     // oldest first: a history going up in full arrives in the order it was lived

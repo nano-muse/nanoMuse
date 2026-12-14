@@ -175,7 +175,7 @@ function KeyForm({ t, entry, region, configured, onSaved, onCancel }: { t: Trans
     entry.user_capabilities
       ? h('div', { style: row },
           h('span', { style: muted }, t('ownKeyCapsField')),
-          CAPS.map((c) => h('label', { key: c, style: { display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 13 } },
+          CAPS.filter((c) => c !== 'video' || caps.includes('video') || /dashscope/i.test(baseURL)).map((c) => h('label', { key: c, style: { display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 13 } },
             h('input', { type: 'checkbox', checked: caps.includes(c), disabled: c === 'chat', onChange: () => setCaps((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c])) }),
             capWord[c])))
       : null,

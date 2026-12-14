@@ -308,23 +308,46 @@ export function reasoningFields(hint: ReasoningHint | undefined, api: string, mo
   }
 }
 
+/** Retry policy for own-key / custom API endpoints: matches Cloud backoff instead of exhausting 5 retries in ~7.5s. */
+export const OWN_RETRY_POLICY = {
+  mode: 'normal',
+  maxRetries: 5,
+  retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+  backoff: {
+    initialDelayMs: 1500,
+    maxDelayMs: 30_000,
+    jitterRatio: 0.15,
+  },
+} as const
+
 /** The provider row for the harness's model adapter: the base URL, the credential by name, the chat models with their thinking levels (never a key). */
 export function ownProviderRow(p: OwnProvider, hint?: ReasoningHint): Record<string, unknown> {
+  const retryPolicy = {
+    ...OWN_RETRY_POLICY,
+    retryableCodes: [...OWN_RETRY_POLICY.retryableCodes],
+    backoff: { ...OWN_RETRY_POLICY.backoff },
+  }
   if (p.catalogRoute) {
     // each model keeps the catalog's endpoint, protocol and thinking levels; the ids are the
     // ones the catalog lists (saveProvider asks the harness), which is all a catalog route takes
     const chat = p.models.filter((m) => m.kind === 'chat')
     return {
       displayName: p.label,
+      retryPolicy,
       ...(p.keyRef ? { apiKeyEnv: p.keyRef } : {}),
       ...(chat.length ? { models: chat.map((m) => ({ id: m.id, displayName: m.name, input: m.vision ? ['text', 'image'] : ['text'] })) } : {}),
     }
   }
   const api = apiOf(p.protocol, p.baseURL)
+  // Custom / local OpenAI-compatible relays frequently drop idle HTTP keep-alive sockets;
+  // requesting connection: close avoids Node undici `UND_ERR_SOCKET` bursts on reused sockets.
+  const isCustomOrLocal = p.provider === 'custom' || p.provider === 'ollama' || p.provider === 'lmstudio' || p.provider === 'vllm'
   return {
     displayName: p.label,
     api,
     baseURL: p.baseURL,
+    retryPolicy,
+    ...(isCustomOrLocal && api === 'openai-completions' ? { headers: { connection: 'close' } } : {}),
     ...(p.keyRef ? { apiKeyEnv: p.keyRef } : {}),
     models: p.models.filter((m) => m.kind === 'chat').map((m) => ({ id: m.id, displayName: m.name, input: m.vision ? ['text', 'image'] : ['text'], ...reasoningFields(hint, api, m) })),
   }

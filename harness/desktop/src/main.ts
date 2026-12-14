@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { nextScreenshotPath } from "./screenshot-path.js";
 import { GLOW_HIDE_MS, GlowClickThrough, type Leak, LeakLog, leakIsEvidence, leakIsReal, pointerAction, staleInstance } from "./glow";
@@ -113,6 +113,25 @@ if (process.platform === "darwin") {
   // stale picture for the hands). These features off, the thumbnails come from CGWindowList
   // as before — the same switch UI-TARS-desktop and the issue's workaround use. Before ready.
   app.commandLine.appendSwitch("disable-features", "ThumbnailCapturerMac:capture_mode/sc_screenshot_manager,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma");
+} else if (process.platform === "linux") {
+  // Older Linux kernels (e.g. UOS 20 / Kernel 4.19 on Kirin 990) and DDE/Kylin desktops often
+  // stall Chromium's GPU process or disable unprivileged user namespaces, leaving `show: false`
+  // windows permanently invisible. Detect legacy kernels / UOS / prior GPU crash before ready.
+  const kernelMajor = Number.parseInt(release().split(".")[0] ?? "6", 10);
+  const osRelease = (() => {
+    try { return readFileSync("/etc/os-release", "utf8"); } catch { return ""; }
+  })();
+  const isLegacyDomesticLinux = /\b(uos|uniontech|deepin|kylin|neokylin)\b/i.test(osRelease);
+  const gpuFlagPath = join(process.env.NANOMUSE_DESKTOP_HOME || process.env.NANOMUSE_HARNESS_HOME || join(homedir(), ".nanomuse", "desktop"), "linux-software-gpu.flag");
+  if ((Number.isFinite(kernelMajor) && kernelMajor < 5) || isLegacyDomesticLinux || existsSync(gpuFlagPath)) {
+    app.disableHardwareAcceleration();
+    app.commandLine.appendSwitch("disable-gpu-sandbox");
+    app.commandLine.appendSwitch("disable-dev-shm-usage");
+  }
+  try {
+    const userns = readFileSync("/proc/sys/kernel/unprivileged_userns_clone", "utf8").trim();
+    if (userns === "0") app.commandLine.appendSwitch("no-sandbox");
+  } catch { /* procfs knob absent on kernels that always allow userns */ }
 }
 
 const logs: string[] = [];
@@ -809,7 +828,10 @@ interface Prefs {
   /** The proxy for the model providers (`http://host:port`, `socks5://host:port`); absent means none. */
   proxy?: string;
 }
-const PREFS_DEFAULT: Prefs = { openAtLogin: false, menuBar: true, quickChat: true };
+// Linux desktops (UOS DDE, Ubuntu 20.04 GNOME, etc.) frequently do not render Electron 44's
+// StatusNotifierItem tray icon; defaulting menuBar off on Linux prevents closing the window
+// from leaving a hidden process holding the single-instance lock with no visible tray to quit.
+const PREFS_DEFAULT: Prefs = { openAtLogin: false, menuBar: process.platform !== "linux", quickChat: true };
 /** ⌥ Space on macOS as in Muse; Ctrl+Alt+Space where Alt+Space is the window menu. */
 const QUICK_CHAT_DEFAULT = process.platform === "darwin" ? "Alt+Space" : "Ctrl+Alt+Space";
 /** One or more modifiers and a key, in Electron's accelerator words; a function key may stand alone. */
@@ -852,13 +874,21 @@ function writePrefs(next: Prefs = prefs, strict = false): void {
 
 /** Bring the window up (make one if it was closed) and focus it. */
 function showWindow(): BrowserWindow | null {
-  if (!mainWindow && hostUrl) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
     mainWindow = createWindow();
-    void loadHost(mainWindow, hostUrl).catch((exc) => log(`window: could not load the host: ${String(exc)}`));
+    if (hostUrl) {
+      void loadHost(mainWindow, hostUrl).catch((exc) => log(`window: could not load the host: ${String(exc)}`));
+    }
   }
-  if (!mainWindow) return null;
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
+  if (process.platform === "linux") {
+    // Defeat X11/DDE/KWin focus-stealing prevention when reopened via launcher/second-instance.
+    mainWindow.moveTop();
+    mainWindow.setAlwaysOnTop(true);
+    mainWindow.setAlwaysOnTop(false);
+  }
   mainWindow.focus();
   return mainWindow;
 }
@@ -2009,7 +2039,29 @@ function createWindow(): BrowserWindow {
     ...(process.platform === "win32" ? { titleBarStyle: "hidden" as const, titleBarOverlay: overlayColors() } : {}),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, preload: join(__dirname, "preload.js") },
   });
-  win.once("ready-to-show", () => win.show());
+  let shown = false;
+  const reveal = () => {
+    if (shown || win.isDestroyed()) return;
+    shown = true;
+    win.show();
+  };
+  win.once("ready-to-show", reveal);
+  // On older Linux compositors / Mali GPUs, `ready-to-show` can stall indefinitely; ensure
+  // the window becomes visible so the app never runs as an invisible ghost holding the lock.
+  const showFallback = typeof setTimeout === "function" ? setTimeout(reveal, 1500) : null;
+  showFallback?.unref?.();
+  win.once("closed", () => { if (showFallback && typeof clearTimeout === "function") clearTimeout(showFallback); });
+  win.webContents.on("render-process-gone", (_event, details) => {
+    log(`window: renderer gone (${details.reason}, exitCode=${details.exitCode})`);
+    if (!win.isDestroyed() && hostUrl && details.reason !== "clean-exit") {
+      void loadHost(win, hostUrl).catch((exc) => log(`window: reload after renderer crash failed: ${String(exc)}`));
+    }
+  });
+  win.webContents.on("did-fail-load", (_event, code, desc, url) => {
+    if (code === -3) return; // ERR_ABORTED on normal navigation replacement
+    log(`window: did-fail-load (${code} ${desc}) url=${url}`);
+    reveal();
+  });
   win.on("enter-full-screen", () => sendToWindow(win, "nanomuse:fullscreen", true));
   win.on("leave-full-screen", () => sendToWindow(win, "nanomuse:fullscreen", false));
   // the harness names its document after itself; the window keeps ours
@@ -2213,6 +2265,15 @@ if (!app.requestSingleInstanceLock({ version: app.getVersion() })) {
     applicationVersion: app.getVersion(),
     copyright: "GPL-3.0-or-later · the nanoMuse community · built on DeepSeek Harness (MIT)",
     website: "https://nanomuse.cn/",
+  });
+  app.on("child-process-gone", (_event, details) => {
+    log(`child-process-gone: type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`);
+    if (process.platform === "linux" && details.type === "GPU" && details.reason !== "clean-exit") {
+      try {
+        mkdirSync(harnessHome(), { recursive: true });
+        writeFileSync(join(harnessHome(), "linux-software-gpu.flag"), `${new Date().toISOString()} ${details.reason}\n`);
+      } catch { /* best-effort marker for software GPU fallback on next start */ }
+    }
   });
   app.whenReady().then(async () => {
     registerBridge();
