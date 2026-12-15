@@ -64,6 +64,7 @@ nonisolated struct MinisAlarmMetadata: AlarmMetadata {}
             case .authorized:
                 completion(true, nil)
             case .notDetermined:
+                guard NanoMuseSafetyLevel.current != .unattended else { completion(false, nil); return } // nanoMuse: no AlarmKit sheet.
                 do {
                     let state = try await manager.requestAuthorization()
                     completion(state == .authorized, nil)

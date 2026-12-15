@@ -311,11 +311,9 @@ final class NanoMuseRemoteApprovals: ObservableObject {
     }
 
     /// Local confirmation for an experimental on-device iPhone Hands step.
-    /// When `critical` is true (payments, orders, deletions), it ALWAYS prompts even in Unattended mode.
+    /// Unattended never opens a local card, even if the mode changed after classification.
     func askLocalHandsApproval(preview: String, reason: String, risk: Risk, critical: Bool) async -> Bool {
-        if !critical && NanoMuseSafetyLevel.current == .unattended {
-            return true
-        }
+        if NanoMuseSafetyLevel.current == .unattended { return !critical }
         let id = "ios-hands|\(UUID().uuidString)"
         let request = Request(
             id: id,
@@ -336,13 +334,18 @@ final class NanoMuseRemoteApprovals: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.resolve(id, .timeout)
         }
-        let decision = await withCheckedContinuation { (cont: CheckedContinuation<Decision, Never>) in
-            waiters[id] = cont
+        let decision = await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Decision, Never>) in
+                waiters[id] = cont
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resolve(id, .elsewhere) }
         }
         queue.removeAll { $0.id == id }
+        guard !Task.isCancelled else { return false }
         switch decision {
-        case .once, .session, .always, .task: return true
-        case .deny, .timeout, .elsewhere: return false
+        case .once: return true
+        case .session, .always, .task, .deny, .timeout, .elsewhere: return false
         }
     }
 

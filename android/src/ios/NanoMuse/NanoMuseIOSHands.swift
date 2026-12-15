@@ -42,11 +42,12 @@ struct NanoMuseIOSHandsProbe: Equatable, Sendable {
 }
 
 /// Pure risk & safety classifier for iPhone Hands actions.
-/// Payment, order submission, and destructive actions ALWAYS require explicit
-/// user approval, even when the safety level is Unattended.
+/// Payments, orders, and destructive steps stop silently in Unattended.
+/// Other modes require explicit confirmation.
 enum NanoMuseIOSHandsSafety {
     enum Classification: Equatable, Sendable {
         case allow
+        case stop
         case ask(risk: NanoMuseRemoteApprovals.Risk, critical: Bool, reason: String)
     }
 
@@ -89,6 +90,65 @@ enum NanoMuseIOSHandsSafety {
         "com.xingin.discover",
     ]
 
+    static func isObservation(_ action: String) -> Bool {
+        ["screenshot", "ui_tree", "active_app", "wait"].contains(action)
+    }
+
+    static func permitsTurn(action: String, level: NanoMuseSafetyLevel, expected: UUID?, current: UUID?) -> Bool {
+        isObservation(action) || level != .unattended || (expected != nil && expected == current)
+    }
+
+    /// WeChat also handles payments. Only a visible native control at the actual tap point
+    /// or the uniquely focused editor can replace the blanket payment-app confirmation.
+    static func verifiedWeChatControl(_ data: Data, action: String, x: Double?, y: Double?) -> Bool {
+        guard action == "tap" || action == "type",
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        let root = (json["value"] as? [String: Any]) ?? json
+        guard ["Application", "XCUIElementTypeApplication"].contains(root["type"] as? String ?? ""),
+              ["微信", "WeChat", "Weixin"].contains(root["label"] as? String ?? root["name"] as? String ?? "") else { return false }
+
+        func flag(_ value: Any?) -> Bool {
+            if let b = value as? Bool { return b }
+            return ["1", "true"].contains((value as? String)?.lowercased() ?? "")
+        }
+        var matches = 0
+        var ambiguous = false
+        func visit(_ node: [String: Any], inBar: Bool) {
+            guard !ambiguous else { return }
+            if let visible = node["isVisible"], !flag(visible) { return }
+            let kind = (node["type"] as? String ?? "").replacingOccurrences(of: "XCUIElementType", with: "")
+            let label = (node["label"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let titles = [label, node["name"] as? String ?? ""].joined(separator: " ").lowercased()
+            if ["Alert", "Sheet", "SecureTextField", "WebView"].contains(kind) ||
+                (["Button", "NavigationBar"].contains(kind) &&
+                    (moneyKeywords + destructiveKeywords).contains(where: { titles.contains($0) })) {
+                ambiguous = true
+                return
+            }
+            let search = kind == "SearchField" && ["搜索", "搜尋", "Search"].contains(label)
+            let editor = kind == "TextView" && ["聊天输入框", "消息输入框", "Message input"].contains(label)
+            let navigation = inBar && kind == "Button" &&
+                ["搜索", "搜尋", "Search", "微信", "聊天", "Chats", "通讯录", "通訊錄", "Contacts"].contains(label)
+            if action == "type" {
+                if flag(node["hasKeyboardFocus"]) || flag(node["isFocused"]) {
+                    if (search || editor) && flag(node["isVisible"]) { matches += 1 }
+                    else { ambiguous = true }
+                }
+            } else if let x, let y, let rect = node["rect"] as? [String: Any],
+                      let left = rect["x"] as? Double, let top = rect["y"] as? Double,
+                      let width = rect["width"] as? Double, let height = rect["height"] as? Double,
+                      x.rounded() >= left, x.rounded() < left + width, y.rounded() >= top, y.rounded() < top + height {
+                if (navigation || search || editor) && flag(node["isVisible"]) { matches += 1 }
+                else if ["Button", "Link", "TextField", "TextView", "SearchField", "Switch"].contains(kind) { ambiguous = true }
+            }
+            for child in node["children"] as? [[String: Any]] ?? [] {
+                visit(child, inBar: inBar || kind == "NavigationBar" || kind == "TabBar")
+            }
+        }
+        visit(root, inBar: false)
+        return matches == 1 && !ambiguous
+    }
+
     /// Evaluate whether an iPhone Hands step can run directly or must ask the user first.
     static func classify(
         action: String,
@@ -98,11 +158,12 @@ enum NanoMuseIOSHandsSafety {
         activeBundleId: String?,
         tapY: Double?,
         screenHeight: Double?,
-        safetyLevel: NanoMuseSafetyLevel
+        safetyLevel: NanoMuseSafetyLevel,
+        verifiedWeChatControl: Bool = false
     ) -> Classification {
         let act = action.lowercased()
         // Pure read-only observations never mutate device state.
-        if act == "screenshot" || act == "ui_tree" || act == "active_app" || act == "wait" {
+        if isObservation(act) {
             return .allow
         }
 
@@ -112,22 +173,24 @@ enum NanoMuseIOSHandsSafety {
             .joined(separator: " ")
             .lowercased()
 
-        // 1. Payment / order keywords: ALWAYS critical, even in Unattended mode.
+        // A protected action cannot become an implicit grant or a manual hand-over.
+        func critical(_ risk: NanoMuseRemoteApprovals.Risk, _ reason: String) -> Classification {
+            safetyLevel == .unattended ? .stop : .ask(risk: risk, critical: true, reason: reason)
+        }
+
+        // 1. Payment and order keywords.
         if let hit = moneyKeywords.first(where: { combined.contains($0) }) {
-            return .ask(
-                risk: .pay,
-                critical: true,
-                reason: "Payment or order action (\(hit)) requires your confirmation."
-            )
+            return critical(.pay, "Payment or order action (\(hit)) requires your confirmation.")
         }
 
         // 2. Destructive keywords: ALWAYS critical, even in Unattended mode.
         if let hit = destructiveKeywords.first(where: { combined.contains($0) }) {
-            return .ask(
-                risk: .delete,
-                critical: true,
-                reason: "Destructive action (\(hit)) requires your confirmation."
-            )
+            return critical(.delete, "Destructive action (\(hit)) requires your confirmation.")
+        }
+
+        if safetyLevel == .unattended, activeBundleId == "com.tencent.xin", verifiedWeChatControl,
+           act == "tap" || (act == "type" && text?.rangeOfCharacter(from: .newlines) == nil) {
+            return .allow
         }
 
         // 3. Shopping-app bottom bar blind tap guard (matches Android #1040):
@@ -137,19 +200,11 @@ enum NanoMuseIOSHandsSafety {
            let y = tapY, let h = screenHeight, h > 0,
            y >= h * 0.84 {
             if paymentBundleIds.contains(bundle) {
-                return .ask(
-                    risk: .pay,
-                    critical: true,
-                    reason: "Tapping inside a payment app requires your confirmation."
-                )
+                return critical(.pay, "Tapping inside a payment app requires your confirmation.")
             }
             if shoppingBundleIds.contains(bundle),
                (targetLabel ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return .ask(
-                    risk: .pay,
-                    critical: true,
-                    reason: "Unlabelled tap in shopping app bottom action bar requires confirmation."
-                )
+                return critical(.pay, "Unlabelled tap in shopping app bottom action bar requires confirmation.")
             }
         }
 
@@ -157,11 +212,7 @@ enum NanoMuseIOSHandsSafety {
         if (act == "tap" || act == "double_tap" || act == "long_press" || act == "type"),
            let bundle = activeBundleId,
            paymentBundleIds.contains(bundle) {
-            return .ask(
-                risk: .pay,
-                critical: true,
-                reason: "Interacting inside payment app (\(bundle)) requires confirmation."
-            )
+            return critical(.pay, "Interacting inside payment app (\(bundle)) requires confirmation.")
         }
 
         // 5. Outbound send/publish actions ask in Cautious & Balanced modes.
@@ -404,13 +455,12 @@ final class NanoMuseIOSHands: ObservableObject {
         }
     }
 
-    private func ensureSession(base: URL, forceNew: Bool = false) async throws -> String {
-        if !forceNew, let existing = cachedSessionId, !existing.isEmpty {
+    private func ensureSession(base: URL) async throws -> String {
+        if let existing = cachedSessionId, !existing.isEmpty {
             return existing
         }
         // Try reading an active session from /status first (cheaper than creating a new one).
-        if !forceNew,
-           let data = try? await httpRequest(method: "GET", url: base.appendingPathComponent("status"), body: nil, timeout: 4),
+        if let data = try? await httpRequest(method: "GET", url: base.appendingPathComponent("status"), body: nil, timeout: 4),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let sid = (json["sessionId"] as? String) ?? ((json["value"] as? [String: Any])?["sessionId"] as? String),
            !sid.isEmpty {
@@ -486,7 +536,7 @@ final class NanoMuseIOSHands: ObservableObject {
 
     // MARK: - Tool Dispatch
 
-    func execute(args: [String: Any]) async -> NanoMuseIOSHandsResult {
+    func execute(args: [String: Any], sessionId: String?, expectedTurn: UUID?) async -> NanoMuseIOSHandsResult {
         guard isEnabled else {
             return .failure("iPhone Hands (Experimental) is turned off. Enable it in Settings → Hands first.")
         }
@@ -494,6 +544,16 @@ final class NanoMuseIOSHands: ObservableObject {
         guard !action.isEmpty else {
             return .failure("Missing required 'action' parameter for iphone_hands.")
         }
+
+        let level = NanoMuseSafetyLevel.current
+        func permitted() -> Bool {
+            !Task.isCancelled && isEnabled && NanoMuseSafetyLevel.current == level &&
+                NanoMuseIOSHandsSafety.permitsTurn(
+                    action: action, level: level, expected: expectedTurn,
+                    current: NanoMuseSafetyLevel.localActionApproval(sessionId: sessionId)
+                )
+        }
+        guard permitted() else { return .failure(NanoMuseSafetyLevel.needsPermission) }
 
         let base: URL
         do {
@@ -511,6 +571,16 @@ final class NanoMuseIOSHands: ObservableObject {
         let screenSize = (try? await fetchWindowSize(base: base))
             ?? Self.fallbackScreenSize()
 
+        var verifiedControl = false
+        if level == .unattended, activeApp.bundleId == "com.tencent.xin", action == "tap" || action == "type",
+           let url = URL(string: base.absoluteString + "/source?format=json"),
+           let data = try? await httpRequest(method: "GET", url: url, body: nil, timeout: 4) {
+            verifiedControl = NanoMuseIOSHandsSafety.verifiedWeChatControl(data, action: action, x: tapX, y: tapY)
+        }
+        guard permitted() else { return .failure(NanoMuseSafetyLevel.needsPermission) }
+        if level == .unattended, ["tap", "double_tap", "long_press", "type"].contains(action),
+           activeApp.bundleId?.isEmpty != false { return .failure(NanoMuseSafetyLevel.needsPermission) }
+
         // Mandatory safety check before any mutating screen operation.
         let verdict = NanoMuseIOSHandsSafety.classify(
             action: action,
@@ -520,8 +590,10 @@ final class NanoMuseIOSHands: ObservableObject {
             activeBundleId: activeApp.bundleId,
             tapY: tapY,
             screenHeight: screenSize.height,
-            safetyLevel: NanoMuseSafetyLevel.current
+            safetyLevel: level,
+            verifiedWeChatControl: verifiedControl
         )
+        if verdict == .stop { return .failure(NanoMuseSafetyLevel.needsPermission) }
         if case let .ask(risk, critical, why) = verdict {
             let preview = buildApprovalPreview(action: action, args: args, activeApp: activeApp.bundleId)
             let allowed = await NanoMuseRemoteApprovals.shared.askLocalHandsApproval(
@@ -533,6 +605,19 @@ final class NanoMuseIOSHands: ObservableObject {
             if !allowed {
                 return .failure("Action cancelled or denied by user (\(why)). Stop and ask the user how to proceed.")
             }
+        }
+
+        // A queued card cannot authorize input in a different turn or app.
+        guard permitted() else { return .failure(NanoMuseSafetyLevel.needsPermission) }
+        func checkedSession() async throws -> String {
+            let sid = try await ensureSession(base: base)
+            if level == .unattended && ["tap", "double_tap", "long_press", "type"].contains(action) {
+                guard await fetchActiveApp(base: base).bundleId == activeApp.bundleId else {
+                    throw CancellationError()
+                }
+            }
+            guard permitted() else { throw CancellationError() }
+            return sid
         }
 
         do {
@@ -557,14 +642,15 @@ final class NanoMuseIOSHands: ObservableObject {
                 guard let x = tapX, let y = tapY else {
                     return .failure("tap requires numeric 'x' and 'y' coordinates in logical iOS points.")
                 }
-                try await performTap(base: base, x: x, y: y)
+                let sid = try await checkedSession()
+                try await performTap(base: base, sid: sid, x: x, y: y)
                 summary = "Tapped (\(Int(x)), \(Int(y)))."
 
             case "double_tap":
                 guard let x = tapX, let y = tapY else {
                     return .failure("double_tap requires numeric 'x' and 'y' coordinates.")
                 }
-                let sid = try await ensureSession(base: base)
+                let sid = try await checkedSession()
                 _ = try await sessionRequest(base: base, sid: sid, path: "wda/doubleTap", body: ["x": x, "y": y])
                 summary = "Double-tapped (\(Int(x)), \(Int(y)))."
 
@@ -573,7 +659,7 @@ final class NanoMuseIOSHands: ObservableObject {
                     return .failure("long_press requires numeric 'x' and 'y' coordinates.")
                 }
                 let duration = min(max(number(args["duration"]) ?? 1.0, 0.3), 5.0)
-                let sid = try await ensureSession(base: base)
+                let sid = try await checkedSession()
                 _ = try await sessionRequest(base: base, sid: sid, path: "wda/touchAndHold", body: ["x": x, "y": y, "duration": duration])
                 summary = "Long-pressed (\(Int(x)), \(Int(y))) for \(String(format: "%.1f", duration))s."
 
@@ -583,7 +669,7 @@ final class NanoMuseIOSHands: ObservableObject {
                     return .failure("swipe requires numeric 'x', 'y', 'to_x', and 'to_y' coordinates.")
                 }
                 let duration = min(max(number(args["duration"]) ?? 0.35, 0.1), 3.0)
-                let sid = try await ensureSession(base: base)
+                let sid = try await checkedSession()
                 _ = try await sessionRequest(base: base, sid: sid, path: "wda/dragfromtoforduration", body: [
                     "fromX": x1, "fromY": y1, "toX": x2, "toY": y2, "duration": duration,
                 ])
@@ -593,7 +679,7 @@ final class NanoMuseIOSHands: ObservableObject {
                 guard let text = textArg, !text.isEmpty else {
                     return .failure("type requires non-empty 'text'.")
                 }
-                let sid = try await ensureSession(base: base)
+                let sid = try await checkedSession()
                 let chars = text.map { String($0) }
                 _ = try await sessionRequest(base: base, sid: sid, path: "wda/keys", body: ["value": chars])
                 summary = "Typed \(text.count) character(s)."
@@ -619,7 +705,7 @@ final class NanoMuseIOSHands: ObservableObject {
                     return .failure("\(action) requires 'bundle_id' or 'app' name.")
                 }
                 let bundleId = NanoMuseIOSAppCatalog.resolveBundleId(rawApp)
-                let sid = try await ensureSession(base: base)
+                let sid = try await checkedSession()
                 let wdaPath = (action == "activate_app") ? "wda/apps/activate" : "wda/apps/launch"
                 _ = try await sessionRequest(base: base, sid: sid, path: wdaPath, body: ["bundleId": bundleId])
                 summary = "Opened app: \(bundleId)."
@@ -641,6 +727,8 @@ final class NanoMuseIOSHands: ObservableObject {
             let meta = "\(summary)\nScreen: \(Int(screenSize.width))x\(Int(screenSize.height)) pt | Active app: \(afterApp.bundleId ?? "unknown")"
             let shot = try? await captureScreenshot(base: base)
             return .ok(meta, imageData: shot, imageMimeType: "image/jpeg")
+        } catch is CancellationError {
+            return .failure(NanoMuseSafetyLevel.needsPermission)
         } catch {
             return .failure("iPhone Hands error (\(action)): \(error.localizedDescription). Check that LocalDevVPN / loopback VPN and WebDriverAgent are running at \(endpoint).")
         }
@@ -648,9 +736,8 @@ final class NanoMuseIOSHands: ObservableObject {
 
     // MARK: - WDA HTTP Helpers
 
-    private func performTap(base: URL, x: Double, y: Double) async throws {
-        let sid = try await ensureSession(base: base)
-        // Standard W3C WebDriver touch tap action, falling back to WDA /wda/tap/0 if needed.
+    private func performTap(base: URL, sid: String, x: Double, y: Double) async throws {
+        // One approval covers one dispatch. A lost response is not proof the tap failed.
         let w3cBody: [String: Any] = [
             "actions": [[
                 "type": "pointer",
@@ -664,11 +751,7 @@ final class NanoMuseIOSHands: ObservableObject {
                 ],
             ]]
         ]
-        do {
-            _ = try await sessionRequest(base: base, sid: sid, path: "actions", body: w3cBody)
-        } catch {
-            _ = try await sessionRequest(base: base, sid: sid, path: "wda/tap/0", body: ["x": x, "y": y])
-        }
+        _ = try await sessionRequest(base: base, sid: sid, path: "actions", body: w3cBody)
     }
 
     private func sessionRequest(base: URL, sid: String, path: String, body: [String: Any]) async throws -> Data {
@@ -676,11 +759,9 @@ final class NanoMuseIOSHands: ObservableObject {
         do {
             return try await httpRequest(method: "POST", url: url, body: body, timeout: 12)
         } catch {
-            // Auto-recover once if the cached WDA session expired.
+            // Reconnect on the next call. Never replay an ambiguous click, order or text submission.
             cachedSessionId = nil
-            let freshSid = try await ensureSession(base: base, forceNew: true)
-            let retryURL = base.appendingPathComponent("session/\(freshSid)/\(path)")
-            return try await httpRequest(method: "POST", url: retryURL, body: body, timeout: 12)
+            throw error
         }
     }
 

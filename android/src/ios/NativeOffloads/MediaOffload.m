@@ -70,6 +70,12 @@ static dispatch_queue_t authQueue(void) {
 
 // Request media library authorization synchronously
 static BOOL requestMediaAccess(NSString **outError) {
+    // nanoMuse: do not request media access during a quiet task.
+    if (nm_quiet_permissions()) {
+        if (MPMediaLibrary.authorizationStatus == MPMediaLibraryAuthorizationStatusAuthorized) return YES;
+        if (outError) *outError = @"Unattended stopped because media access is not granted.";
+        return NO;
+    }
     __block MPMediaLibraryAuthorizationStatus status;
 
     dispatch_sync(authQueue(), ^{

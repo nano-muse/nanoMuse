@@ -25,6 +25,7 @@ struct NanoMuseChatCardsHost: View {
     @ObservedObject private var naming = NanoMuseFirstConversation.shared
     @ObservedObject private var allowance = NanoMuseAllowance.shared
     @ObservedObject private var feedback = NanoMuseFeedback.shared
+    @AppStorage(NanoMuseSafetyLevel.key) private var safetyChoice = ""
     @ObservedObject private var handOver = NanoMuseBrowserHandOver.shared
 
     private var key: String { vm.nmSessionKey }
@@ -50,7 +51,7 @@ struct NanoMuseChatCardsHost: View {
             if let mid = repliedMessageId, let sid = vm.sessionId {
                 NanoMuseThumbsRow(session: sid, messageId: mid)
             }
-            if let ask = feedback.asking(session: key), !vm.isProcessing {
+            if safetyChoice != NanoMuseSafetyLevel.unattended.rawValue, let ask = feedback.asking(session: key), !vm.isProcessing {
                 NanoMuseStopAskCard(ask: ask)
             }
             // C11 / parity #33: 80 % of the free allowance spent — one line, once per pool size.

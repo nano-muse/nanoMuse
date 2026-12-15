@@ -569,7 +569,8 @@ final class NanoMuseHub: ObservableObject {
     }
 
     private func notify(title: String, text: String, from: String, done: @escaping @Sendable (Bool) -> Void) {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        let center = UNUserNotificationCenter.current()
+        let send: @Sendable (Bool) -> Void = { granted in
             guard granted else { done(false); return }
             let content = UNMutableNotificationContent()
             content.title = title
@@ -578,6 +579,11 @@ final class NanoMuseHub: ObservableObject {
             content.sound = .default
             let request = UNNotificationRequest(identifier: "nanomuse.hub.\(UUID().uuidString)", content: content, trigger: nil)
             UNUserNotificationCenter.current().add(request) { error in done(error == nil) }
+        }
+        if NanoMuseSafetyLevel.current == .unattended {
+            center.getNotificationSettings { send($0.authorizationStatus == .authorized || $0.authorizationStatus == .provisional) }
+        } else {
+            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in send(granted) }
         }
     }
 }

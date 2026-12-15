@@ -390,7 +390,7 @@ final class NanoMuseScheduler: ObservableObject {
             let center = UNUserNotificationCenter.current()
             let settings = await center.notificationSettings()
             defer { NanoMuseDeadlineNotifications.shared.refresh() }
-            guard settings.authorizationStatus == .notDetermined else { return }
+            guard NanoMuseSafetyLevel.current != .unattended, settings.authorizationStatus == .notDetermined else { return }
             _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
         }
     }

@@ -911,7 +911,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// When true, shows a prompt telling user to start a new session or clear chat.
     @Published var showContextExhaustedPrompt = false
     /// Message text held back while the compact-before-send prompt is shown.
-    var pendingSendText: String?
+    var pendingSendFromComposer = false // nanoMuse: preserve authorship across compaction only.
+    var pendingSendText: String? {
+        didSet { if pendingSendText == nil { pendingSendFromComposer = false } }
+    }
     /// Attachments held back while the compact-before-send prompt is shown.
     var pendingSendAttachments: [InputAttachment] = []
     /// When true, skip the needsCompactBeforeSend check (used after compactAndSend to avoid loop).
@@ -2303,6 +2306,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     // no-prompt path — compact and send without asking.
                     logger.info("[Context] Near capacity — auto-compacting (\(sessionSource == "shortcut" ? "shortcut session" : "autoCompactEnabled"))")
                     pendingSendText = text
+                    pendingSendFromComposer = fromFeedComposer // nanoMuse: carry the native source.
                     pendingSendAttachments = pendingAttachments
                     inputText = ""
                     attachments = []
@@ -2310,6 +2314,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     return
                 }
                 pendingSendText = text
+                pendingSendFromComposer = fromFeedComposer // nanoMuse: carry the native source.
                 pendingSendAttachments = pendingAttachments
                 inputText = ""
                 attachments = []
@@ -2326,6 +2331,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     return
                 }
                 pendingSendText = text
+                pendingSendFromComposer = fromFeedComposer // nanoMuse: carry the native source.
                 pendingSendAttachments = pendingAttachments
                 inputText = ""
                 attachments = []
@@ -4156,6 +4162,11 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             }
 
             do {
+                // nanoMuse: grant only a new batch composed entirely on this phone.
+                try Task.checkCancellation()
+                directLocalAgentTurn = NanoMuseSafetyLevel.queuedLocalTurn(
+                    queued.map(\.directComposer), sessionSource: sessionSource, remote: remoteDeviceId != nil
+                )
                 try await self.runAgentLoop()
             } catch is CancellationError {
                 logger.info("Agent loop (queued-drain) cancelled")
@@ -4326,6 +4337,11 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
         committedBlockCount = 0
         self.committedBlockCount = 0
         scrollToBottomSignal.send()
+        // nanoMuse: never let this new prompt reuse the previous turn's receipt.
+        guard !Task.isCancelled, isProcessing else { return false }
+        directLocalAgentTurn = NanoMuseSafetyLevel.queuedLocalTurn(
+            queued.map(\.directComposer), sessionSource: sessionSource, remote: remoteDeviceId != nil
+        )
         logger.info("Injected \(queued.count) queued prompt(s) as new turn after tool loop, new msgIdx=\(msgIdx)")
         return true
     }
@@ -4761,6 +4777,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     }
 
     private func runAgentLoop(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil) async throws {
+        // nanoMuse: an in-loop queued prompt replaces the receipt. Release only the turn owned here.
+        var ownedLocalTurn = directLocalAgentTurn
+        defer { if directLocalAgentTurn == ownedLocalTurn { directLocalAgentTurn = nil } }
         // REPRO-DIAG(2026-05-16): bump global round counter and emit a clear
         // BEGIN/END marker so the user can grep `ROUND \d+` to slice the log
         // by attempt. A "round" = one runAgentLoop invocation, which is
@@ -5907,6 +5926,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     committedBlockCount: &committedBlockCount,
                     turnUsage: turnUsage
                 ) {
+                    ownedLocalTurn = directLocalAgentTurn // nanoMuse: track the new turn for cleanup.
                     // We're continuing with the user's new turn, so this session is
                     // no longer in an interrupted/resumable state. Reset per-turn
                     // usage for the fresh assistant message.
@@ -6151,6 +6171,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     committedBlockCount: &committedBlockCount,
                     turnUsage: turnUsage
                 ) {
+                    ownedLocalTurn = directLocalAgentTurn // nanoMuse: track the new turn for cleanup.
                     // [T-ios-inloop-compact-freeze] Retarget the stable anchor
                     // alongside msgIdx (fresh assistant message for the new turn).
                     if msgIdx < messages.count { runMsgId = messages[msgIdx].id }

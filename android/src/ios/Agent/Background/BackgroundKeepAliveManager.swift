@@ -864,7 +864,9 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         guard isBackground else { return }
 
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        if NanoMuseSafetyLevel.current != .unattended { // nanoMuse: no background permission prompts.
+            center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        }
 
         let category = UNNotificationCategory(
             identifier: Self.bgTaskCategoryId,

@@ -20,7 +20,7 @@ import type { AttachmentInfo, HubDevice, SkillInfo, ThreadMeta, TimelineEvent, U
 import { cx, timeDivider, timeShort } from "../util";
 import { MuseSheet } from "./MuseSheet";
 import { countDay, countTask, StarNudgeOnce } from "../components/StarNudge";
-import { noteStopped, StopAskCard, Thumbs, useStopAsk } from "../components/Feedback";
+import { onStopRequested, StopAskCard, Thumbs, useStopAsk } from "../components/Feedback";
 import { useShowSteps } from "../steps";
 
 export function ChatScreen({ drafts }: { drafts: Map<string, string> }) {
@@ -94,9 +94,10 @@ export function ChatScreen({ drafts }: { drafts: Map<string, string> }) {
   // drop what was queued behind it; ok:false means the race went to the run finishing
   const stopActive = async () => {
     try {
+      const stopped = onStopRequested(activeThread);
       const r = await api.stopThread(activeThread);
       if (!r.ok) toast(t("Nothing to stop"));
-      else noteStopped(activeThread); // one question, why, where the chat's cards go; Skip is an answer
+      else stopped();
     } catch (e) {
       toast((e as Error).message);
     }

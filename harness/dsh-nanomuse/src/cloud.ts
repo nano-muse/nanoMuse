@@ -43,7 +43,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalOutcome, ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
 import z from '@deepseek-ai/schemastery'
 import { mountGuarded } from './admit.ts'
-import { isSafetyLevel, UNATTENDED_APPROVAL, UNATTENDED_HANDS_CAPABILITY, UNATTENDED_HANDS_PREFIX, UNATTENDED_POLICY_REVISION, unattendedScreenInput, type SafetyLevel } from './safety-level.ts'
+import { isLoginHandOver, isSafetyLevel, UNATTENDED_QUESTION, UNATTENDED_APPROVAL, UNATTENDED_HANDS_CAPABILITY, UNATTENDED_HANDS_PREFIX, UNATTENDED_POLICY_REVISION, unattendedScreenInput, type SafetyLevel } from './safety-level.ts'
 import { grantTarget } from './approval-grants.ts'
 import { brief, REMOTE_ACTIONS, run as runAction, type RemoteAction } from './actions.ts'
 import { CODING_ACTIONS, CodingService, codingBrief, GATED_CODING_ACTIONS } from './coding.ts'
@@ -1105,7 +1105,7 @@ export default class NanomuseCloud extends Service {
     for (const action of CODING_ACTIONS) {
       this.hub.handle(action, async (args, call) => {
         if (GATED_CODING_ACTIONS.has(action)) {
-          if (action === 'coding.send' && !this.noNewApprovals() && !this.remoteControl && !this.state.trusted?.[call.from.id]) call.event({ kind: 'authorization' })
+          if (action === 'coding.send' && !this.isUnattended() && !this.remoteControl && !this.state.trusted?.[call.from.id]) call.event({ kind: 'authorization' })
           await this.permit(call.from, action, codingBrief(action, args))
         }
         return this.coding.handle(action, args, call)
@@ -1351,11 +1351,14 @@ export default class NanomuseCloud extends Service {
         order: 56,
         text: (context) => {
           const sessionId = context.agent?.session.id
-          const lines = this.noNewApprovals()
-            ? [this.allowsUnattendedFirstUse(String(sessionId ?? ''))
-              ? 'Unattended mode skips routine approval cards for eligible first-use actions in this local chat, so handle routine decisions yourself without interrupting. Do not be rigid when the user is genuinely required: still use hand_over when a screen or browser needs account sign-in, 2FA, or CAPTCHA, and use ask_user_question for missing required information they have not given you. If the user already provided non-payment account credentials or choices upfront in this chat, proceed directly without interrupting (never save credentials, and keep payment and protected-action boundaries intact). For screen input, select the intended application with computer_target and inspect it before acting. Report steps the protection rules block. Do not retry a blocked action through another tool.'
-              : 'Unattended mode runs steps that already have permission and skips routine approval requests. In a local chat you may still use hand_over or ask_user_question when required user input or sign-in is missing. Report any skipped work. Do not retry a blocked action through another tool.']
-            : []
+          const id = String(sessionId ?? '')
+          const lines = this.isUnattended() ? [
+            'Unattended mode: no approvals, permission requests or question cards. Never ask the user to change safety settings. Decide routine details yourself. If an action lacks permission or requires confirmation, skip it, continue other authorized work and report the limitation in the final response. Do not switch tools to bypass it.',
+            this.localUserTurn(id)
+              ? 'Only use computer_act hand_over for a required sign-in or verification code the user has not provided. State that login need in the reason. Do not ask for credentials or codes in chat. Never hand over for approval, payment, deletion or missing preferences. Use non-payment login information already provided for this task without storing it.'
+              : 'This background or remote task cannot interrupt the user, including for login.',
+            ...(this.allowsUnattendedFirstUse(id) ? ['Eligible routine first-use actions can proceed. Select and inspect the intended app window with computer_target before screen input.'] : []),
+          ] : []
           if (sessionId) {
             const feedback = this.currentApprovalRefusals().filter((entry) => entry.sessionId === sessionId).slice(-8)
             if (feedback.length) lines.push('The user gave this feedback on previously refused actions in this conversation. Use it when planning similar actions. Their current instructions and the approval policy still apply.', JSON.stringify(feedback.map(({ tool, reason }) => ({ tool, reason }))))
@@ -1364,6 +1367,11 @@ export default class NanomuseCloud extends Service {
         },
       }), 'nanomuse cloud: safety level context')
     })
+    // Other plugins may also call the question service directly, without a
+    // tool dispatch. Reject before any responder creates a card or timed wait.
+    // The optional question plugin is supplied by the host, like schedule/changed.
+    const questions = (_request: unknown, next: () => Promise<unknown>) => this.questionForLevel(next)
+    this.ctx.effect(() => this.ctx.on('user-questions/request' as never, questions as never, true), 'nanomuse cloud: quiet questions')
     this.ctx.inject(['tools'], (ctx) => {
       ctx.on('tools/execute', async (exec, next) => {
         const sessionId = String(exec.agent?.session.id ?? '')
@@ -1380,6 +1388,7 @@ export default class NanomuseCloud extends Service {
         }
       }, true)
       ctx.on('tools/execute', async (exec, next) => {
+        if (exec.name === 'ask_user_question' && this.isUnattended()) return unattendedRefusal(UNATTENDED_QUESTION)
         if (!isHandsTool(exec.name)) {
           const result = await next()
           if (result.isError) {
@@ -1396,7 +1405,7 @@ export default class NanomuseCloud extends Service {
           return result
         }
         // Our own re-dispatch of a step the person just agreed to: the stage already follows the outer call.
-        if (!this.noNewApprovals() && exec.parent !== undefined && confirmationOf(exec.arguments) !== undefined) return next()
+        if (!this.isUnattended() && exec.parent !== undefined && confirmationOf(exec.arguments) !== undefined) return next()
         const sessionId = exec.agent?.session.id ?? ''
         // The agent hands the screen to the person (C1): a hold until they say Done, then a fresh look.
         if (exec.name === 'mcp__nanomuse__computer_act' && handOverOf(exec.arguments)) {
@@ -1409,11 +1418,12 @@ export default class NanomuseCloud extends Service {
         else if (exec.name === 'mcp__nanomuse__computer_screen') this.acted({ kind: 'look', label: '', text: '', x: -1, y: -1, x2: -1, y2: -1, dy: 0, at: Date.now() }, sessionId, exec.callId)
         const startedAt = Date.now()
         try {
+          const unattended = this.isUnattended()
           let result = await (exec.name === 'mcp__nanomuse__computer_act'
             ? this.dispatchScreenStep(ctx, exec, next)
             : next())
           let outcome: 'ok' | 'failed' | 'refused' = result.isError ? 'failed' : 'ok'
-          if (exec.name === 'mcp__nanomuse__computer_act' && result.isError) {
+          if (!unattended && exec.name === 'mcp__nanomuse__computer_act' && result.isError) {
             const refused = refusalOf(result)
             if (refused) {
               result = await this.confirmStep(ctx, exec, refused, next)
@@ -1826,6 +1836,12 @@ export default class NanomuseCloud extends Service {
   }
 
   private approvalTarget(sessionId: string, tool: string, args: unknown): string | undefined {
+    // Live dsh tool/call events carry the original JSON string. Replayed records can
+    // already contain a decoded object. Both must find the same prior decline.
+    if (typeof args === 'string') {
+      if (args.length > 32_768) return undefined
+      try { args = JSON.parse(args) } catch { return undefined }
+    }
     if (!sessionId || !args || typeof args !== 'object' || Array.isArray(args)) return undefined
     const app = tool === 'mcp__nanomuse__computer_act'
       ? this.stage.source === 'computer' && this.stage.sessionId === sessionId ? this.handsApp(tool) : ''
@@ -3324,7 +3340,7 @@ export default class NanomuseCloud extends Service {
       notices: this.notices,
       approvals: this.approvalDesk.list(),
       safetyLevel: this.safetyLevel,
-      safetyUnattendedNeedsOptIn: this.noNewApprovals() && !this.unattendedFirstUse,
+      safetyUnattendedNeedsOptIn: this.isUnattended() && !this.unattendedFirstUse,
       approvalRefusals: this.currentApprovalRefusals().map(({ id, tool, reason, at }) => ({ id, tool, reason, at })),
       holds: this.holdDesk.list(),
       grants: this.state.grants ?? [],
@@ -4211,7 +4227,7 @@ export default class NanomuseCloud extends Service {
     return this.state.safetyLevel ?? 'balanced'
   }
 
-  private noNewApprovals(): boolean {
+  private isUnattended(): boolean {
     return this.safetyLevel === 'unattended'
   }
 
@@ -4219,8 +4235,21 @@ export default class NanomuseCloud extends Service {
     return this.state.unattendedPolicyRevision === UNATTENDED_POLICY_REVISION
   }
 
+  private async questionForLevel<T>(next: () => Promise<T>): Promise<T> {
+    if (this.isUnattended()) throw new Error(UNATTENDED_QUESTION)
+    return next()
+  }
+
+  private canInterrupt(exec: ToolDispatchExecution): boolean {
+    return !!exec.agent && !exec.signal.aborted && exec.parent === undefined && this.localUserTurn(String(exec.agent.session.id))
+  }
+
   private allowsUnattendedFirstUse(sessionId: string): boolean {
-    return this.noNewApprovals() && this.unattendedFirstUse && this.provenance.directUserTurn(sessionId)
+    return this.isUnattended() && this.unattendedFirstUse && this.localUserTurn(sessionId)
+  }
+
+  private localUserTurn(sessionId: string): boolean {
+    return this.provenance.directUserTurn(sessionId)
       && !this.changingAccount && !this.state.accountTransition && !this.gateClosed && !this.isClearedSession(sessionId)
       && this.sessionCtx?.sessions.get(sessionId as SessionId)?.header.origin !== 'subagent'
   }
@@ -4241,8 +4270,11 @@ export default class NanomuseCloud extends Service {
         else this.state.unattendedPolicyRevision = previousRevision
         throw error
       }
-      if (level === 'unattended') {
+      if (level === 'unattended' || previous === 'unattended') {
         for (const row of this.approvalDesk.list()) this.approvalDesk.decide(row.id, false)
+      }
+      if (level === 'unattended') {
+        this.stops.clear()
         for (const ask of this.asks.list) this.asks.answer(ask.id, 'deny')
         this.tasks?.rejectPendingApprovals()
       }
@@ -4283,7 +4315,7 @@ export default class NanomuseCloud extends Service {
    */
   private async permit(from: Caller, action: string, text: string): Promise<void> {
     if (this.remoteControl || this.state.trusted?.[from.id]) return
-    if (this.noNewApprovals()) throw new HubError('not_allowed', UNATTENDED_APPROVAL)
+    if (this.isUnattended()) throw new HubError('not_allowed', UNATTENDED_APPROVAL)
     this.ctx.logger.info('nanomuse: %s asks to %s here%s', from.name || 'a device', action, text ? `: ${text}` : '')
     const answer = await this.asks.ask(from, action, text)
     if (answer === 'always') await this.setTrusted(from.id, from.name, true)
@@ -4585,21 +4617,32 @@ export default class NanomuseCloud extends Service {
     this.broadcast()
   }
 
-  /** Hand the screen over to the user; allowed in local unattended chats, refused in unattended background/remote runs. */
+  /** Unattended mode reserves hand-over for a missing login or verification code in a direct local chat. */
   private async handleScreenHandOver(sessionId: string, exec: ToolDispatchExecution, reason: string): Promise<ToolExecutionResult> {
-    if (this.noNewApprovals() && !this.provenance.directUserTurn(sessionId)) {
+    if (this.isUnattended() && !this.canInterrupt(exec)) {
       return unattendedRefusal('This background or remote run cannot hand over the screen while unattended. Report what the user needs to sign in to or complete on the screen.')
+    }
+    if (this.isUnattended()) {
+      const args = exec.arguments as { reason?: unknown } | undefined
+      if (!isLoginHandOver(args?.reason)) return unattendedRefusal(UNATTENDED_QUESTION)
+      // Do not display arbitrary model-written instructions, credentials or codes on the card.
+      reason = /[\u3400-\u9fff]/u.test(args.reason)
+        ? '请在目标窗口登录或输入验证码，完成后交回操作。'
+        : 'Please sign in or enter the verification code in the target window, then hand it back.'
     }
     this.began(exec.callId, exec.name, exec.arguments, sessionId)
     this.acted({ kind: 'hold', label: reason, text: reason, x: -1, y: -1, x2: -1, y2: -1, dy: 0, at: Date.now() }, sessionId, exec.callId)
     const startedAt = Date.now()
     try {
       const hold = this.holdDesk.begin(sessionId, 'computer', 'agent', reason)
-      const how = await this.holdDesk.wait(sessionId)
+      const how = await this.holdDesk.wait(sessionId, exec.signal)
       if (how !== 'done') this.holdDesk.done(hold.id)
       this.noteHandsStep(sessionId, 'hand_over', how === 'done' ? 'handed_over' : 'stopped', Date.now() - startedAt)
-      const text = how === 'done' ? 'The person finished and handed the screen back.' : how === 'timeout' ? 'Nobody came back within ten minutes; the screen is yours again.' : 'The hand-over was cancelled.'
-      return { isError: false, value: text, content: [{ type: 'text', text }] }
+      if (how !== 'done' || exec.signal.aborted) return declined('screen hand-over', how === 'timeout' ? 'timed out' : 'cancelled')
+      // The MCP adapter validates the native value and renders from its content.
+      // A bare string fails validation after the person presses Done.
+      const content = [{ type: 'text' as const, text: 'The person finished and handed the screen back. Inspect the screen again before acting.' }]
+      return { isError: false, value: { content }, content }
     } finally {
       this.ended(exec.callId)
     }
@@ -4607,7 +4650,7 @@ export default class NanomuseCloud extends Service {
 
   /** Pass the local no-prompt mode to a runtime that can check the input's destination. */
   private async dispatchScreenStep(ctx: Context, exec: ToolDispatchExecution, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult> {
-    if (!this.noNewApprovals() || !unattendedScreenInput(exec.arguments)) return next()
+    if (!this.isUnattended() || !unattendedScreenInput(exec.arguments)) return next()
     const sessionId = String(exec.agent?.session.id ?? '')
     const callId = String(exec.callId)
     const block = (reason: string) => {
@@ -4628,7 +4671,10 @@ export default class NanomuseCloud extends Service {
     if (!secret || schema?.[UNATTENDED_HANDS_CAPABILITY] !== 1 || !args || typeof args !== 'object' || Array.isArray(args)) {
       return block('Unattended screen input needs a nanoMuse runtime that can verify the target. Screen inspection is still available.')
     }
-    return this.dispatchWithTicket(exec, confirmTicket(secret, args as Record<string, unknown>, UNATTENDED_HANDS_PREFIX), next)
+    const result = await this.dispatchWithTicket(exec, confirmTicket(secret, args as Record<string, unknown>, UNATTENDED_HANDS_PREFIX), next)
+    // Older bridges may invite the model to obtain confirmation. Do not turn that
+    // into a card, a second dispatch or a suggestion to change the safety level.
+    return result.isError && refusalOf(result) ? block(UNATTENDED_APPROVAL) : result
   }
 
   /**
@@ -4647,7 +4693,7 @@ export default class NanomuseCloud extends Service {
    * through" after every approved step). The arguments the model wrote are put back after.
    */
   private async confirmStep(ctx: Context, exec: ToolDispatchExecution, refused: string, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult> {
-    if (this.noNewApprovals()) return unattendedRefusal(UNATTENDED_APPROVAL)
+    if (this.isUnattended()) return unattendedRefusal(UNATTENDED_APPROVAL)
     const approval = ctx.get('approval')
     if (!approval || !exec.agent) return declined(refused, 'approval is not available here')
     const step = refused.replace(/\.\s+(The person has to agree|Ask the person)[\s\S]*$/, '').trim()
@@ -4659,7 +4705,7 @@ export default class NanomuseCloud extends Service {
       displayReason: { en: `On this computer's screen: ${step}`, zh: `在这台电脑的屏幕上：${step}` },
       signal: exec.signal,
     })
-    if (this.noNewApprovals()) return unattendedRefusal(UNATTENDED_APPROVAL)
+    if (this.isUnattended()) return unattendedRefusal(UNATTENDED_APPROVAL)
     if (outcome !== 'allowed-once') return declined(step, outcome)
     const args = exec.arguments && typeof exec.arguments === 'object' && !Array.isArray(exec.arguments) ? (exec.arguments as Record<string, unknown>) : {}
     const secret = process.env.NANOMUSE_MCP_CONFIRM?.trim()
@@ -5085,8 +5131,8 @@ export default class NanomuseCloud extends Service {
   }
 
   private async approvalForLevel(req: ApprovalRequestEvent, next: () => Promise<ApprovalOutcome>): Promise<ApprovalOutcome> {
-    if (!this.noNewApprovals()) return next()
     if (req.signal?.aborted) return 'cancelled'
+    if (!this.isUnattended()) return next()
     const sessionId = String(req.agent.session.id)
     const callId = String(req.callId ?? '')
     const remembered = this.matchingRefusal(req)
@@ -5148,7 +5194,7 @@ export default class NanomuseCloud extends Service {
       if (stopped) {
         this.events.add('turn.ended', { ended: 'aborted', turn_no: event.data.turn }, where)
         // the question above the composer, while an account is signed in to take the answer
-        if (this.signedInCache && this.state.account) {
+        if (!this.isUnattended() && this.signedInCache && this.state.account) {
           this.stops.set(sessionId, { turn: event.data.turn, at: Date.now() })
           this.broadcast()
         }

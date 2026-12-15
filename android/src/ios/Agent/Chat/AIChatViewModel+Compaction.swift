@@ -46,11 +46,12 @@ extension AIChatViewModel {
         showCompactBeforeSendPrompt = false
         let text = pendingSendText ?? ""
         let atts = pendingSendAttachments
+        let fromComposer = pendingSendFromComposer // nanoMuse: capture the source before clearing the pending message.
         pendingSendText = nil
         pendingSendAttachments = []
 
         // Show the message as queued immediately
-        let queuedPrompt = QueuedPrompt(text: text, attachments: atts)
+        let queuedPrompt = QueuedPrompt(text: text, attachments: atts, directComposer: fromComposer) // nanoMuse
         promptQueue.append(queuedPrompt)
         let chatMsg = ChatMessage(role: .user, content: text, isQueued: true)
         chatMsg.queuedPromptId = queuedPrompt.id
@@ -69,7 +70,7 @@ extension AIChatViewModel {
             inputText = text
             attachments = atts
             skipCompactCheck = true
-            send()
+            send(fromFeedComposer: fromComposer) // nanoMuse: only the original composer can carry local approval.
             return
         }
 

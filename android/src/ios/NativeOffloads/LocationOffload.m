@@ -107,7 +107,7 @@ static int cmd_current(int argc, char **argv, int stdout_fd, BOOL compact, BOOL 
         }
 
         CLAuthorizationStatus status = manager.authorizationStatus;
-        if (status == kCLAuthorizationStatusNotDetermined) {
+        if (status == kCLAuthorizationStatusNotDetermined && !nm_quiet_permissions()) { // nanoMuse: no location sheet.
             [manager requestWhenInUseAuthorization];
             // Give the auth dialog a moment, then request location
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),

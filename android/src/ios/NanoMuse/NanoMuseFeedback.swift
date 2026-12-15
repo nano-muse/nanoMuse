@@ -48,7 +48,9 @@ final class NanoMuseFeedback: ObservableObject {
         guard !session.isEmpty else { return }
         stoppedSessions.insert(session)
         NanoMuseClientEvents.turnEnded(session: session, ended: "aborted")
-        if NanoMuseProvenance.runOf(session: session) == NanoMuseProvenance.runPerson {
+        if NanoMuseSafetyLevel.current == .unattended {
+            stopAsk = nil
+        } else if NanoMuseProvenance.runOf(session: session) == NanoMuseProvenance.runPerson {
             stopAsk = StopAsk(sessionId: session, turnNo: NanoMuseProvenance.turnNo(session: session), at: Date())
         }
     }
@@ -64,7 +66,7 @@ final class NanoMuseFeedback: ObservableObject {
 
     /// Whether the question after a Stop is still worth showing in `session`.
     func asking(session: String, now: Date = Date()) -> StopAsk? {
-        guard let ask = stopAsk, ask.sessionId == session, now.timeIntervalSince(ask.at) <= Self.stopAskSeconds else { return nil }
+        guard NanoMuseSafetyLevel.current != .unattended, let ask = stopAsk, ask.sessionId == session, now.timeIntervalSince(ask.at) <= Self.stopAskSeconds else { return nil }
         return ask
     }
 

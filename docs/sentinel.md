@@ -85,16 +85,14 @@ after loading a conversation, but do not restore these approval fingerprints.
 ### Unattended mode
 
 In the web app, open **Settings → Safety · Sentinel** and choose **Unattended**.
-Tasks started here can use tools and interact with an application for the first
-time without a routine approval card. Screen input needs a verified application
-window. Protected steps, such as writing outside the workspace, sending private
-data to an unapproved destination or changing a saved skill, still need explicit
-permission and stop with a reason in the chat. Device and background tasks use
-their own authorization. Essential user cooperation, such as handing over the
-browser or screen for account sign-in, 2FA, or CAPTCHA, and questions for
-missing required information still reach you in a local chat; if you already
-provided non-payment login credentials upfront in that chat, the agent can use
-them directly without interrupting.
+A task you start here can use eligible tools for the first time and perform
+ordinary input in a verified app window. Permission and question cards stay off.
+The agent chooses routine details, continues authorized work and reports any
+steps it skipped. A blocked action never gains permission from this setting.
+
+Only a local chat can ask you to take over for a required sign-in or
+verification code. Enter this information directly in the target window.
+Background, scheduled and remote tasks cannot interrupt you, even for login.
 
 If you enabled Unattended in an earlier build, select it again to enable
 first-use actions. Switching modes closes pending approval cards.

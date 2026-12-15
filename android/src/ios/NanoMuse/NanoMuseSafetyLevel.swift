@@ -19,6 +19,13 @@ enum NanoMuseSafetyLevel: String, CaseIterable {
         defaults.string(forKey: key) == Self.unattended.rawValue
     }
 
+    /// Each drained or injected batch is a new turn. A mixed queue never inherits the previous approval.
+    static func queuedLocalTurn(_ origins: [Bool], sessionSource: String?, remote: Bool) -> UUID? {
+        guard !remote, !origins.isEmpty, origins.allSatisfy({ $0 }),
+              sessionSource != "shortcut", sessionSource != "hub", sessionSource != "cron" else { return nil }
+        return UUID()
+    }
+
     @MainActor
     static func localActionApproval(sessionId: String?) -> UUID? {
         guard allowsNewLocalActions(in: .standard), let sessionId,
@@ -43,7 +50,25 @@ enum NanoMuseSafetyLevel: String, CaseIterable {
         item.risk == .normal && (item.path.hasPrefix("appearance.") || item.path.hasPrefix("chat."))
     }
 
-    static let needsPermission = "Unattended mode stopped this step because it requires permission. Do not retry or work around it. Tell the user what was needed in the final reply."
+    // Mirrors Android. Only a Boolean leaves the page.
+    static let missingLoginJS = #"""
+(() => {
+  const blocked = /支付|付款|下单|订单|转账|红包|银行卡|信用卡|交易密码|删除|授权|结算|checkout|payment|pay now|card number|credit card|cvv|cvc|purchase|place order|delete|authorize|permission/i;
+  const login = /登录|登陆|账号|验证码|动态码|校验码|密码|登入|驗證碼|密碼|sign[ -]?in|log[ -]?in|username|password|one[- ]time|verification[ -]?code|\botp\b|\b2fa\b/i;
+  const page = [document.title, location.pathname, document.body?.innerText?.slice(0, 3000)].join(' ');
+  if (blocked.test(page)) return false;
+  return Array.from(document.querySelectorAll('input')).some(el => {
+    if (el.disabled || el.readOnly || el.value || el.type === 'hidden' || !el.getClientRects().length) return false;
+    const style = getComputedStyle(el);
+    if (style.visibility !== 'visible' || style.opacity === '0') return false;
+    const label = [el.type, el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ');
+    if (blocked.test(label) || /cc-|new-password/i.test(label)) return false;
+    return login.test(label) || (login.test(page) && /^(email|tel)$/.test(el.type));
+  });
+})()
+"""#
+
+    static let needsPermission = "Unattended mode stopped this step. Report confirmed progress and the blocked step without asking a question. Do not ask for permission, hand it over, retry or work around it."
 
     var title: String {
         switch self {
@@ -57,7 +82,7 @@ enum NanoMuseSafetyLevel: String, CaseIterable {
         switch self {
         case .cautious: return AppLocalized("Ask before accessing personal data or approving a step on another device.")
         case .balanced: return AppLocalized("Use the usual approval rules and saved permissions.")
-        case .unattended: return AppLocalized("Run new actions in chats you start here without routine approval. Essential hand-overs such as browser sign-in and missing details still ask you. Steps that require protected access or approval on another device stop with a note.")
+        case .unattended: return AppLocalized("No approval cards. Only a local task missing sign-in details or a verification code can ask you to take over. Steps that need permission stop.")
         }
     }
 
@@ -67,10 +92,11 @@ enum NanoMuseSafetyLevel: String, CaseIterable {
         isDirectLocalTurn: Bool = true
     ) -> String? {
         guard level == .unattended else { return nil }
-        if allowsNewLocalActions && isDirectLocalTurn {
-            return "## Safety level (nanoMuse)\nThe active safety level is Unattended (免打扰). Eligible new actions in this local chat run without routine approval prompts, so make routine decisions yourself without interrupting. Do not be rigid when the user is genuinely required: still call browser_use hand_over when a page needs account sign-in, 2FA, CAPTCHA, or payment confirmation, and ask briefly for missing required information the user has not provided. If the user already explicitly gave non-payment account login credentials in this chat, you may use them directly without interrupting (never save credentials, and keep payment and protected-action boundaries intact)."
-        }
-        return "## Safety level (nanoMuse)\nThe active safety level is Unattended (免打扰). Routine approval prompts are skipped and protected or non-local steps stop with a note. In a local chat you may still use browser_use hand_over or ask briefly when essential user input or sign-in is missing."
+        let handOver = isDirectLocalTurn
+            ? "Only hand_over for a missing login detail or verification code on the active sign-in page. Use explicitly provided non-payment account login credentials only for that sign-in. Never request secrets in chat."
+            : "Do not request a hand-over in a background or remote task."
+        let scope = allowsNewLocalActions && isDirectLocalTurn ? "Run permitted local actions silently." : "Use existing permissions only."
+        return "## Safety level (nanoMuse)\nUnattended (免打扰) is active. \(scope) Never request approval, display permission prompts, ask_user, or turn blocked actions into manual tasks. Stop on unapproved payments, orders and deletion. Report the blocked step without a question. \(handOver)"
     }
 }
 
