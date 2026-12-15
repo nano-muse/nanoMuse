@@ -12,14 +12,18 @@ import com.openminis.app.data.model.ProviderCredential
 import com.openminis.app.data.model.ProviderInstance
 import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.repository.ProviderRepository
+import com.openminis.app.logging.AppLogger
 import io.github.nanomuse.avatar.ImageGen
 import io.github.nanomuse.net.await
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -336,13 +340,30 @@ object NanoMuseCloud {
         return true
     }
 
-    private val _signedIn = MutableStateFlow<Boolean?>(null)
+    private val session = CloudSession()
+    val signedIn: StateFlow<Boolean?> = session.signedIn
 
-    /** Whether this phone is signed in, as a flow the home screen can follow. */
-    fun signedIn(context: Context): StateFlow<Boolean?> {
-        if (_signedIn.value == null) _signedIn.value = isSignedIn(context)
-        return _signedIn
+    private var restoreJob: Job? = null
+
+    @Synchronized
+    internal fun restoreSession(app: MinisApp) {
+        if (!session.needsRestore || restoreJob?.isActive == true) return
+        restoreJob = CoroutineScope(Dispatchers.IO).launch {
+            try {
+                session.restore(app.providerRepository.configLoaded) { isSignedIn(app) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.warning("NanoMuseCloud", "account restore failed: ${e.javaClass.simpleName}")
+                session.readFailed()
+            }
+            io.github.nanomuse.hub.Hub.autoStart(app)
+        }
     }
+
+    internal suspend fun awaitSignedIn() = session.awaitSignedIn()
+
+    internal fun canJoinHub(enabled: Boolean) = session.canJoin(enabled)
 
     /** The account key this phone signed in with — the hub authenticates with it too. */
     fun apiKey(context: Context): String? {
@@ -766,6 +787,9 @@ object NanoMuseCloud {
      */
     private suspend fun forgetLocally(context: Context, keep: Boolean) {
         val ctx = context.applicationContext
+        // The key must stay readable during account cleanup. Block foreground and delayed
+        // startup joins before stopping the socket, even if cleanup has to wait on a sync.
+        session.changed(false)
         io.github.nanomuse.hub.Hub.stop(ctx)
         val account = io.github.nanomuse.account.AccountData.key(ctx)
         io.github.nanomuse.sync.ConversationSync.exclusive {
@@ -835,7 +859,7 @@ object NanoMuseCloud {
             io.github.nanomuse.sync.DocsSync.forget(context)
             io.github.nanomuse.sync.ProviderSync.forget(context)
         }
-        _signedIn.value = true
+        session.changed(true)
         io.github.nanomuse.hub.Hub.restart(context) // the new key joins the hub
         ProfileSync.pullSoon(context) // the name and look the account's other devices wear
         io.github.nanomuse.sync.DocsSync.pullSoon(context) // living docs (SOUL/USER/MEMORY)
@@ -1284,7 +1308,6 @@ object NanoMuseCloud {
     }
 
     private fun clear(context: Context) {
-        _signedIn.value = false
         prefs(context).edit()
             .remove(KEY_INSTANCE).remove(KEY_CHANNEL).remove(KEY_HINT)
             .remove(KEY_GRANTED).remove(KEY_USED).remove(KEY_USED_TODAY).remove(KEY_DAILY_CAP).remove(KEY_UNLIMITED).remove(KEY_CHECKED_AT)

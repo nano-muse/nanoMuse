@@ -77,20 +77,39 @@ object Hub {
 
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
     val devices: StateFlow<List<Device>> = _devices.asStateFlow()
-    private val _status = MutableStateFlow(HubStatus.SIGNED_OUT)
+    private val _status = MutableStateFlow(HubStatus.CONNECTING)
     val status: StateFlow<HubStatus> = _status.asStateFlow()
 
     @Volatile private var client: HubClient? = null
 
-    /** Join only on app start, sign-in or an explicit switch change. */
+    /** A delayed startup and a foreground retry always check the current account and switch. */
     @Synchronized
     fun autoStart(context: Context) {
         if (client != null) return
-        if (!enabled(context)) {
-            _status.value = HubStatus.DISABLED
+        val enabled = enabled(context)
+        if (!NanoMuseCloud.canJoinHub(enabled)) {
+            _status.value = when {
+                !enabled -> HubStatus.DISABLED
+                NanoMuseCloud.signedIn.value == null -> HubStatus.CONNECTING
+                else -> HubStatus.SIGNED_OUT
+            }
             return
         }
-        val app = context.applicationContext
+        try {
+            join(context.applicationContext)
+        } catch (e: Exception) {
+            // A failed credential read or malformed server address must not crash the process
+            // or leave a half-started client that prevents the next foreground retry.
+            val failed = client
+            client = null
+            runCatching { failed?.stop() }
+            _devices.value = emptyList()
+            _status.value = HubStatus.RETRYING
+            AppLogger.warning(TAG, "could not join: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun join(app: Context) {
         val key = NanoMuseCloud.apiKey(app) ?: run {
             _status.value = HubStatus.SIGNED_OUT
             return
@@ -121,8 +140,8 @@ object Hub {
      * service. Retry when visible, without restarting a healthy socket or rejoining on logout. */
     @Synchronized
     fun onForeground(context: Context) {
-        val c = client ?: return
-        if (!enabled(context) || _status.value == HubStatus.REFUSED) return
+        val c = client ?: return autoStart(context)
+        if (!NanoMuseCloud.canJoinHub(enabled(context)) || _status.value == HubStatus.REFUSED) return
         c.retrySoon()
         if (!HubService.running) HubService.start(context.applicationContext)
     }
@@ -139,6 +158,7 @@ object Hub {
     }
 
     /** Sign-out or a key change: leave, then join again if it still makes sense. */
+    @Synchronized
     fun restart(context: Context) {
         stop(context)
         autoStart(context)

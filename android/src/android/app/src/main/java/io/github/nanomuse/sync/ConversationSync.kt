@@ -132,10 +132,7 @@ object ConversationSync {
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 when (event) {
-                    Lifecycle.Event.ON_START -> {
-                        syncSoon(ctx)
-                        startTicker(ctx)
-                    }
+                    Lifecycle.Event.ON_START -> startTicker(ctx)
                     Lifecycle.Event.ON_STOP -> {
                         ticker?.cancel()
                         ticker = null
@@ -146,6 +143,8 @@ object ConversationSync {
             },
         )
         scope.launch {
+            // Do not assign unclaimed conversations to the local owner while the store loads.
+            NanoMuseCloud.awaitSignedIn()
             lock.withLock {
                 runCatching {
                     val store = RoomSyncStore(ctx)
@@ -434,6 +433,9 @@ object ConversationSync {
     private fun startTicker(ctx: Context) {
         ticker?.cancel()
         ticker = scope.launch {
+            // One pull per foreground transition. ON_STOP cancels a pending cold-start wait,
+            // and syncSoon still checks the account's sync switch and refused-key state.
+            if (NanoMuseCloud.awaitSignedIn() && isActive) syncSoon(ctx)
             while (isActive) {
                 delay(PULL_EVERY_MS)
                 if (active(ctx)) {

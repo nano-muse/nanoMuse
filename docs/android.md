@@ -711,8 +711,10 @@ Recovered environment-variable metadata also refreshes the running app when the 
 
 **Online** means the device is connected to the relay now. Signing in and syncing chat
 history do not require a permanent connection. Old installations may still appear in the list.
-If a phone is offline, open nanoMuse on it and check **Devices**. Only an explicit switch-off
-shows **Off**. A network interruption retries automatically and offers a retry button.
+On startup, nanoMuse waits for the saved account before connecting and running the first
+foreground sync. If a phone is offline, open nanoMuse on it and check **Devices →
+Reachable from your devices**. Only an explicit switch-off shows **Off**. After a
+network interruption, nanoMuse retries automatically and offers a retry button.
 Returning to the app retries a dropped connection and can restart the background service.
 A refused sign-in needs attention. Neither reconnecting nor syncing enables remote control.
 

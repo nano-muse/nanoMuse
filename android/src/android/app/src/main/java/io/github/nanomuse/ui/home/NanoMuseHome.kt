@@ -223,7 +223,7 @@ fun NanoMuseHome(
     val hasGroups = providerConfig.modelGroups.isNotEmpty()
     // The flow flips when the sign-in lands (or the key is revoked); signed out with a key of
     // one's own the chat stays, the sign-in is an invitation under Settings.
-    val signedIn by io.github.nanomuse.cloud.NanoMuseCloud.signedIn(context).collectAsState()
+    val signedIn by io.github.nanomuse.cloud.NanoMuseCloud.signedIn.collectAsState()
     val currentCloudAccount = io.github.nanomuse.cloud.NanoMuseCloud.account(context)?.accountId
     var routeAccount by remember { mutableStateOf(currentCloudAccount) }
     LaunchedEffect(signedIn, currentCloudAccount) {
