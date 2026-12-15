@@ -109,8 +109,9 @@ class FakeMac:
 
 
 # ------------------------------------------------------------------ pure logic
-def test_the_module_imports_without_pyobjc_and_says_so() -> None:
+def test_the_module_imports_without_pyobjc_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
     # On Linux and Windows the reason is the platform; on a Mac without pyobjc it is the package.
+    monkeypatch.setattr(mw.sys, "platform", "linux")
     ok, why = mw.available()
     assert ok is False and ("macOS" in why or "pyobjc" in why)
     with pytest.raises(mw.WindowUnavailable):
@@ -406,7 +407,7 @@ async def test_auto_mode_keeps_the_screen_read_only_when_the_window_layer_breaks
 
 
 async def test_open_app_sets_the_target_and_computer_target_reports(
-    settings: Settings, fake_screen
+    settings: Settings, fake_screen, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("PIL")
     mac = FakeMac()
@@ -433,6 +434,7 @@ async def test_open_app_sets_the_target_and_computer_target_reports(
     look = await ComputerScreen(link=link).execute(app="Safari")
     assert look.ok and "window of Safari" in look.output
     # without window mode (Linux, no adapter) computer_target keeps the hands on the screen
+    monkeypatch.setattr(mw.sys, "platform", "linux")
     plain = ComputerLink(HandsSettings(enabled=True, settle_s=0.0), backend=FakeHands())
     r = await ComputerAct(link=plain, gui=GUISettings()).execute(
         action="computer_target", app="Notes"

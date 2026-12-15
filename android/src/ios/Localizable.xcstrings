@@ -169921,6 +169921,42 @@
             "state" : "translated",
             "value" : "壓縮訊息"
           }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachrichten komprimieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compactar mensajes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compacter les messages"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを圧縮"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지 압축"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сжать сообщения"
+          }
         }
       }
     },
@@ -169942,6 +169978,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "調整選單順序"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menüreihenfolge anpassen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizar orden del menú"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personnaliser l'ordre du menu"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メニュー順序をカスタマイズ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 순서 사용자 지정"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настроить порядок меню"
           }
         }
       }
@@ -169965,6 +170037,42 @@
             "state" : "translated",
             "value" : "拖動右側手柄可自訂聊天選單項目順序。"
           }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ziehen Sie die Griffe, um die Reihenfolge im Chat-Menü anzupassen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastra los controles para personalizar el orden del menú del chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser les poignées pour réorganiser le menu du chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ハンドルをドラッグしてチャットメニューの順序をカスタマイズできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핸들을 드래그하여 채팅 메뉴 항목 순서를 지정할 수 있습니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перетащите маркеры, чтобы изменить порядок пунктов меню чата."
+          }
         }
       }
     },
@@ -169986,6 +170094,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本機核心檔案匯出"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokaler Kern-Export"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportación local principal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export local des fichiers clés"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルコア出力"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 핵심 파일 내보내기"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальный экспорт основных файлов"
           }
         }
       }
@@ -170009,6 +170153,42 @@
             "state" : "translated",
             "value" : "匯出核心檔案 (.zip)"
           }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kerndateien exportieren (.zip)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar archivos principales (.zip)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter les fichiers clés (.zip)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コアファイルをエクスポート (.zip)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핵심 파일 내보내기 (.zip)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспортировать основные файлы (.zip)"
+          }
         }
       }
     },
@@ -170030,6 +170210,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無需設定遠端伺服器，一鍵將 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日記憶、技能與非敏感設定匯出為本機 ZIP。API 金鑰與權杖不會匯出。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportiert SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, tägliche Notizen, Skills und nicht-geheime Einstellungen als lokale ZIP-Datei ohne Remote-Server. API-Schlüssel und Token werden ausgelassen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporta SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notas diarias, skills y ajustes no secretos a un ZIP local sin configurar un servidor remoto. Las claves API y tokens se omiten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporte SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notes quotidiennes, compétences et réglages non sensibles dans un ZIP local sans serveur distant. Clés API et jetons exclus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートサーバーを設定せず、SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、日次メモリ、スキル、機密でない設定をローカルZIPに出力します。APIキーとトークンは含まれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 서버 설정 없이 SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, 일일 메모, 스킬 및 비밀이 아닌 설정을 로컬 ZIP으로 내보냅니다. API 키와 토큰은 제외됩니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспортирует SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, дневные заметки, навыки и несекретные настройки в локальный ZIP без настройки удаленного сервера. Ключи API и токены исключены."
           }
         }
       }
@@ -170053,6 +170269,42 @@
             "state" : "translated",
             "value" : "已就緒：%d 個檔案（%@）。"
           }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereit: %d Dateien (%@)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listo: %d archivos (%@)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prêt : %d fichiers (%@)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "準備完了: %d 件のファイル（%@）。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "준비 완료: %d개 파일 (%@)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово: %d файлов (%@)."
+          }
         }
       }
     },
@@ -170074,6 +170326,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前網路今日註冊次數已達上限，請明天再試或切換網路。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Registrierungen aus diesem Netzwerk heute. Versuchen Sie es morgen erneut oder wechseln Sie das Netzwerk."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiados registros desde esta red hoy. Inténtalo mañana o cambia de red."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop d'inscriptions depuis ce réseau aujourd'hui. Réessayez demain ou changez de réseau."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本日のこのネットワークからの登録回数が上限に達しました。明日再試行するかネットワークを切り替えてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 이 네트워크에서의 가입 횟수가 너무 많습니다. 내일 다시 시도하거나 네트워크를 변경하세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слишком много регистраций из этой сети сегодня. Попробуйте завтра или смените сеть."
           }
         }
       }
@@ -170097,6 +170385,42 @@
             "state" : "translated",
             "value" : "請先將 nanoMuse 更新到最新版本後再登入。"
           }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitte aktualisieren Sie nanoMuse auf die neueste Version, um sich anzumelden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiza nanoMuse a la última versión para iniciar sesión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veuillez mettre à jour nanoMuse vers la dernière version pour vous connecter."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインするには nanoMuse を最新バージョンに更新してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인하려면 nanoMuse를 최신 버전으로 업데이트하세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновите nanoMuse до последней версии, чтобы войти."
+          }
         }
       }
     },
@@ -170118,6 +170442,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "傳送到 nanoMuse"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An nanoMuse senden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar a nanoMuse"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer à nanoMuse"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse に送信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse로 보내기"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправить в nanoMuse"
           }
         }
       }
@@ -170141,6 +170501,42 @@
             "state" : "translated",
             "value" : "已傳送到 nanoMuse。"
           }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An nanoMuse gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviado a nanoMuse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyé à nanoMuse."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse に送信しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse로 전송했습니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправлено в nanoMuse."
+          }
         }
       }
     },
@@ -170162,6 +170558,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請提供要傳送到 nanoMuse 的文字或圖片。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geben Sie Text oder ein Bild zum Senden an nanoMuse an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proporciona texto o una imagen para enviar a nanoMuse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fournissez du texte ou une image à envoyer à nanoMuse."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse に送信するテキストまたは画像を指定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse로 보낼 텍스트나 이미지를 제공하세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Укажите текст или изображение для отправки в nanoMuse."
           }
         }
       }
@@ -170185,6 +170617,42 @@
             "state" : "translated",
             "value" : "請幫我分析並處理這張圖片。"
           }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beschreibe dieses Bild und hilf mir damit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Describe esta imagen y ayúdame con ella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Décris cette image et aide-moi avec."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この画像を説明して手伝ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 이미지를 설명하고 도와주세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Опишите это изображение и помогите с ним."
+          }
         }
       }
     },
@@ -170206,6 +170674,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已省略較早的 %lld 張圖片以符合 10MB 請求限制"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld ältere Bilder wurden ausgelassen, um im 10-MB-Limit zu bleiben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se omitieron %lld imágenes anteriores para ajustarse al límite de 10 MB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld images plus anciennes omises pour respecter la limite de 10 Mo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10MB の上限に収めるため、古い画像 %lld 枚を省略しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10MB 제한에 맞추기 위해 이전 이미지 %lld장을 생략했습니다"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пропущено %lld более старых изображений, чтобы уложиться в лимит 10 МБ"
+          }
+        }
+      }
+    },
+    "Done." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료되었습니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово."
           }
         }
       }
