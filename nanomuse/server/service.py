@@ -965,22 +965,6 @@ class MuseService:
             self._save_index()
         return thread.timeline
 
-    def adopt_thread_id(self, thread_id: str) -> None:
-        """A channel id whose case stopped mattering (a WeCom member user id's) keeps the
-        history an earlier spelling wrote: before the folded id is first used, the newest
-        thread whose id differs from it only by case moves onto it, file by file. Callers
-        gate this on the id being one the channel documents as case-insensitive — an id
-        whose case still distinguishes chats (a WeCom group's chatid, any other channel's
-        id) must never be merged this way."""
-        if thread_id in self.threads:
-            return
-        variants = [t for k, t in self.threads.items() if k.lower() == thread_id.lower()]
-        if not variants:
-            return
-        thread = max(variants, key=lambda t: t.updated_at)
-        self._move_thread(thread, thread_id)
-        self._save_index()
-
     def create_thread(self, title: str = "") -> Thread:
         tid = "t_" + uuid.uuid4().hex[:8]
         thread = self._make_thread(tid, title.strip() or "Side chat")
