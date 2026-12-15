@@ -16,6 +16,7 @@ import com.openminis.app.browser.BrowserTabPool
 import io.github.nanomuse.browser.nmBrowserHandOver // nanoMuse
 import io.github.nanomuse.chat.ContextMaintenance // nanoMuse
 import io.github.nanomuse.chat.CompactHistory // nanoMuse
+import io.github.nanomuse.chat.CompactSegments // nanoMuse
 import io.github.nanomuse.chat.CompactSummary // nanoMuse
 import io.github.nanomuse.chat.CompactSummaryIdleTimeoutException // nanoMuse
 import io.github.nanomuse.chat.CompactSummaryOutputException // nanoMuse
@@ -28,6 +29,7 @@ import io.github.nanomuse.chat.ContextUsageMeter // nanoMuse
 import io.github.nanomuse.chat.ContextErrors // nanoMuse
 import io.github.nanomuse.chat.CheckpointReplay // nanoMuse
 import io.github.nanomuse.chat.ContextTurns // nanoMuse
+import io.github.nanomuse.chat.SessionTitles // nanoMuse
 import com.openminis.app.data.db.MessageEntity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Compress
@@ -118,26 +120,8 @@ class ChatViewModel(
     companion object {
         internal const val TAG = "ChatViewModel"
 
-        // ── [T-android-compact-runaway] Compaction budgets ──────────────
-        //
-        // Compaction had no ceiling of any kind. Its only time bound was the
-        // provider's OkHttp readTimeout (10 minutes on every provider), and
-        // the split-retry path could issue up to 1+2+4+8 = 15 SEQUENTIAL leaf
-        // calls before depth 3 stopped it. Slow-but-not-timing-out calls (a
-        // rate-limited or queued model at ~80s each) therefore added up to
-        // roughly 20 minutes of apparent hang — which matches the report.
-        //
-        // Three independent ceilings now bound it, because each catches a case
-        // the others miss: the call budget stops fan-out, the wall-clock
-        // timeout stops slow-but-few calls, and the existing depth cap stops
-        // recursion.
-
-        /**
-         * Leaf LLM calls one compaction may issue in total, across every
-         * segment. The depth-3 cap alone permits 15; this cuts the worst case
-         * to a third of that while still allowing a full first split (1+2) plus
-         * one deeper rescue.
-         */
+        // nanoMuse: only actual model calls count against the shared budget. Preparing
+        // smaller requests locally cannot exhaust it before a single token is generated.
         internal const val MAX_COMPACT_LLM_CALLS = 6
 
         // nanoMuse: OpenMinis 1.15 observes stream activity; this single deadline
@@ -147,7 +131,7 @@ class ChatViewModel(
         /**
          * Should a failed summary attempt be retried by splitting the input in
          * half? Pure predicate, in the companion so it is testable without an
-         * Android-bound ViewModel; [isSegmentRetryableError] delegates here.
+         * Android-bound ViewModel. Used after a provider rejects a segment.
          *
          * Splitting only helps when the failure was caused by the SIZE of the
          * request. Unclassified errors still split — an over-length refusal
@@ -1101,7 +1085,7 @@ class ChatViewModel(
     data class CompactProgress(
         /** When the whole compaction started, for elapsed-time display. */
         val startedAtMs: Long,
-        /** Recursion depth currently executing (0 = whole history, >0 = a split half). */
+        /** nanoMuse: 0 for a whole transcript, 1 while processing segments. */
         val depth: Int = 0,
         /** Leaf LLM calls issued so far, across all segments. */
         val callsIssued: Int = 0,
@@ -1114,11 +1098,8 @@ class ChatViewModel(
     private val _compactProgress = MutableStateFlow<CompactProgress?>(null)
     val compactProgress: StateFlow<CompactProgress?> = _compactProgress.asStateFlow()
 
-    /**
-     * Leaf LLM calls issued by the current compaction. Reset at the start of
-     * each run; read/incremented from the split recursion, which can interleave
-     * across suspension points, hence atomic.
-     */
+    // nanoMuse: segment progress belongs to this chat and never changes its saved history.
+    private val compactSegments = CompactSegments()
     private val compactCallsIssued = java.util.concurrent.atomic.AtomicInteger(0)
 
     /**
@@ -2218,11 +2199,6 @@ class ChatViewModel(
         // onFinished callback.
         markStarted()
         _isCompacting.value = true
-        // [T-android-compact-runaway] Size the wall-clock budget off the actual
-        // transcript, so a long first compaction is not cut off by a limit
-        // tuned for a short one. Measured on the same truncated transcript the
-        // request will carry, not the raw history.
-        val transcriptChars = buildConversationTextForSummary(toCompact).length
         // nanoMuse: the idle clock lives in CompactSummary.collect; total covers all splits.
         val timeoutMs = COMPACT_MAX_TOTAL_MS
         compactCallsIssued.set(0)
@@ -2235,7 +2211,7 @@ class ChatViewModel(
         )
         AppLogger.info(
             TAG,
-            "[Compact] starting: ${toCompact.size} entries, ${transcriptChars} transcript chars, " +
+            "[Compact] starting: ${toCompact.size} entries, " +
                 "timeout=${timeoutMs / 1000}s, callBudget=$MAX_COMPACT_LLM_CALLS",
         )
         nmInvalidateSessionRestore() // nanoMuse: a committed checkpoint supersedes an idle restore.
@@ -2249,28 +2225,39 @@ class ChatViewModel(
             var timedOut = false
             try {
                 val existing = _compactSummary.value
-                // Mirrors iOS `generateCompactSummaryWithSplitting` — when the
-                // joined transcript exceeds the model's context window, halve
-                // the message list and summarize each half independently, then
-                // merge. depth cap=3 prevents pathological recursion.
-                //
-                // [T-android-compact-runaway] withTimeout bounds the WHOLE run,
-                // including every split segment. Without it the only ceiling was
-                // the provider's 10-minute readTimeout multiplied by however
-                // many sequential segments the split produced.
+                // nanoMuse: estimate on IO with the limits of the route actually summarizing.
+                val window = effectiveContextWindowTokens(provider) ?: provider.model.contextWindowTokens
+                val model = nmResolvedModel(provider)
                 // nanoMuse: only our own deadline returns null; provider/parent timeouts
                 // retain their cause instead of being reported as a 900-second timeout.
                 val summary = (withTimeoutOrNull(timeoutMs) {
-                    generateCompactSummaryWithSplitting(
+                    compactSegments.summarize(
                         messages = toCompact,
                         previousSummary = existing,
-                        depth = 0,
-                        summaryProvider = provider,
+                        route = "${realSessionId.ifEmpty { sessionId }}/${_activeEntryId.value}/${provider.name}/${model.id}",
+                        window = window,
+                        maxOutput = provider.effectiveMaxOutputTokens(model),
+                        maxCalls = MAX_COMPACT_LLM_CALLS,
+                        retryable = ::shouldSplitOnError,
                         // nanoMuse: Continue reminders carry no new task and cannot replace
                         // the actual latest user request when constructing a checkpoint.
                         activeTask = if (allowDuringProcessing) history.lastOrNull(ContextTurns::isUserRequest)
                             ?.let { CompactSummary.activeTaskReference(it) } else null,
-                    )
+                    ) { message, prompt, output, call, split ->
+                        compactCallsIssued.set(call)
+                        _compactProgress.value = _compactProgress.value?.copy(
+                            depth = if (split) 1 else 0, callsIssued = call,
+                        )
+                        CompactSummary.collect(provider.streamMessage(
+                            messages = listOf(message),
+                            systemPrompt = prompt,
+                            maxTokens = output,
+                            temperature = null,
+                            imageParts = emptyList(),
+                            tools = emptyList(),
+                            thinkingLevel = ThinkingLevel.OFF,
+                        ))
+                    }
                 } ?: throw io.github.nanomuse.chat.CompactSummaryDeadlineException()).trim()
                 if (summary.isEmpty()) {
                     withContext(Dispatchers.Main) {
@@ -3097,162 +3084,6 @@ class ChatViewModel(
         )
     }
 
-    /**
-     * Format the agent history as a plain-text transcript for the
-     * summarisation LLM. Keeps role prefixes and truncates long tool arg /
-     * output bodies so we stay well under any context window. Mirrors iOS
-     * `buildConversationTextForSummary`.
-     */
-    // nanoMuse: quote transcript records once, preserve user text, preview large tool bodies.
-    private fun buildConversationTextForSummary(history: List<LLMMessage>): String =
-        CompactSummary.transcript(history)
-
-    /**
-     * Summarize [messages], recursively halving when a whole-input attempt
-     * fails. Mirrors iOS `generateCompactSummaryWithSplitting`.
-     *
-     * Depth cap = 3 (matches iOS) so a pathologically large conversation
-     * still terminates instead of fanning out indefinitely. At each split we
-     * halve by message count, summarize each half independently, then
-     * concatenate the partial summaries oldest-first. The concatenation is a
-     * plain string join, NOT a further LLM call — see the comment at the join
-     * for why the extra round-trip was removed. Both platforms must keep this
-     * the same, or the summary a session carries differs by device.
-     */
-    private suspend fun generateCompactSummaryWithSplitting(
-        messages: List<LLMMessage>,
-        previousSummary: String? = null,
-        depth: Int = 0,
-        summaryProvider: LLMProvider,
-        activeTask: String?,
-    ): String {
-        // nanoMuse: keep the previous checkpoint and current task explicit at every split.
-        val conversationText = CompactSummary.userMessage(
-            buildConversationTextForSummary(messages), previousSummary, activeTask,
-        )
-        // [T-android-compact-runaway] Spend one unit of the run's call budget.
-        // The depth cap bounds how DEEP the recursion goes; this bounds how
-        // WIDE it gets in total, which is what actually determines wall-clock
-        // time when each call is slow rather than failing fast.
-        val spent = compactCallsIssued.incrementAndGet()
-        if (spent > MAX_COMPACT_LLM_CALLS) {
-            throw IllegalStateException(
-                "compaction exceeded its budget of $MAX_COMPACT_LLM_CALLS model calls"
-            )
-        }
-        // [T-android-compact-progress] Publish before the call so the UI shows
-        // the segment that is actually running, not the one that just finished.
-        _compactProgress.value = _compactProgress.value?.copy(
-            depth = depth,
-            callsIssued = spent,
-        )
-        return try {
-            generateCompactSummary(conversationText, summaryProvider, activeTask != null)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!isSegmentRetryableError(e) || messages.size < 2 || depth >= 3) {
-                throw e
-            }
-            // Don't start a split we cannot afford to finish: a half that
-            // immediately throws on budget would discard the sibling's work.
-            if (compactCallsIssued.get() + 2 > MAX_COMPACT_LLM_CALLS) {
-                AppLogger.info(
-                    TAG,
-                    "[Compact] not splitting at depth=$depth — " +
-                        "${compactCallsIssued.get()}/$MAX_COMPACT_LLM_CALLS calls already spent",
-                )
-                throw e
-            }
-            val mid = messages.size / 2
-            val firstHalf = messages.subList(0, mid).toList()
-            val secondHalf = messages.subList(mid, messages.size).toList()
-            AppLogger.info(
-                TAG,
-                "[Compact] Splitting ${messages.size} messages into ${firstHalf.size} + ${secondHalf.size} (depth=$depth)",
-            )
-            // nanoMuse: feed the first checkpoint into the second segment, preserving
-            // previous summaries without duplicating them or spending an extra merge call.
-            val summary1 = generateCompactSummaryWithSplitting(
-                firstHalf, previousSummary, depth + 1, summaryProvider, activeTask,
-            )
-            generateCompactSummaryWithSplitting(
-                secondHalf, summary1, depth + 1, summaryProvider, activeTask,
-            )
-        }
-    }
-
-    /**
-     * Single-shot LLM call that turns [conversationText] into a structured
-     * summary. Throws on provider error so the splitter above can detect
-     * context-too-large failures and retry with halved input.
-     */
-    // nanoMuse: observe every chunk, including reasoning, instead of waiting for sendMessage.
-    private suspend fun generateCompactSummary(
-        userMessage: String,
-        provider: LLMProvider,
-        hasActiveTask: Boolean,
-    ): String {
-        val prompt = CompactSummary.systemPrompt(hasActiveTask)
-        val messages = listOf(LLMMessage(LLMMessage.Role.USER, userMessage))
-        val window = effectiveContextWindowTokens(provider) ?: provider.model.contextWindowTokens
-        val input = ContextEstimate.request(messages, prompt)
-        // nanoMuse: reserve summary output before splitting, instead of starving its completion.
-        val maxOut = io.github.nanomuse.chat.CompactSummaryBudget.outputTokens(
-            input, window, provider.effectiveMaxOutputTokens(provider.model),
-        )
-        return CompactSummary.collect(provider.streamMessage(
-            messages = messages,
-            systemPrompt = prompt,
-            maxTokens = maxOut,
-            temperature = null,
-            imageParts = emptyList(),
-            tools = emptyList(),
-            thinkingLevel = ThinkingLevel.OFF,
-        ))
-    }
-
-    /**
-     * Should a failed summary attempt be retried by splitting the input in half?
-     *
-     * Ported from iOS `isSegmentRetryableError`
-     * (AIChatViewModel+Compaction.swift:1010, T-compact-segment-retry-any-error).
-     *
-     * Everything EXCEPT the two cases where a smaller request cannot help:
-     *   - cancellation — the user (or a session switch) stopped the work, so a
-     *     retry would fight that and immediately throw again;
-     *   - network/offline — the request never reached a model, so payload size
-     *     is irrelevant and splitting just doubles the failed round-trips.
-     *
-     * This deliberately REPLACES [isContextTooLargeError] on the split path.
-     * That substring allow-list tried to enumerate how every provider words an
-     * over-length refusal and was provably incomplete — OpenMinis#133's
-     * `[context_length_exceeded] Your input exceeds the context window of this
-     * model` slipped past several variants — and every miss silently disabled
-     * splitting, so compaction failed outright instead of retrying smaller.
-     *
-     * Splitting on an unclassified error is still the default, for that reason:
-     * a summary built from halves beats no summary, so the burden of proof is
-     * on NOT retrying.
-     *
-     * [T-android-compact-runaway] What changed is that "unclassified" no longer
-     * means "everything". Splitting only helps when the failure was caused by
-     * the SIZE of the request, and two error classes are known not to be:
-     *
-     *   - [LLMError.RateLimited] (429). The model is refusing on quota, not on
-     *     length. Halving turns one rejected call into two rejected calls, each
-     *     still subject to the provider's backoff — this is the exact shape
-     *     that turned a single failure into ~15 sequential slow calls and the
-     *     15-20 minute apparent hang users reported.
-     *   - [LLMError.TransientError] (5xx / upstream). A server-side fault is
-     *     independent of payload; retrying smaller just multiplies the outage.
-     *
-     * Both are better served by failing fast and letting the user retry the
-     * whole compaction once conditions change.
-     */
-    private fun isSegmentRetryableError(error: Throwable): Boolean =
-        shouldSplitOnError(error)
-
     // nanoMuse: only explicit input overflow permits a history-changing recovery attempt.
     private fun isContextTooLargeError(error: Throwable): Boolean = ContextErrors.isContextOverflow(error)
 
@@ -4051,7 +3882,7 @@ class ChatViewModel(
                 realSessionId = ""
                 return@launch
             }
-            _sessionTitle.value = session.title ?: "New Chat"
+            _sessionTitle.value = SessionTitles.display(session.title) ?: "New Chat" // nanoMuse: hide legacy JSON prefixes.
             _sessionCategory.value = session.category
             _memoryEnabled.value = session.memoryEnabled != 0
             // T239: hydrate persisted thinking-mode override. null = unset
@@ -4271,6 +4102,19 @@ class ChatViewModel(
             _cachedLatestMarker = restoredMarker
             _visibleMessageCap.value = INITIAL_VISIBLE_MESSAGE_CAP
             _messages.value = restoredMessages
+            // nanoMuse: repair only after normal authenticated history loading. Do not
+            // open chats, resend their contents to a model or reorder them on upgrade.
+            if (SessionTitles.isFragment(session.title)) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    try {
+                        applyFallbackTitleFromFirstMessage("legacy fragment", session.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLogger.warning("TitleGen", "legacy repair skipped: ${e.javaClass.simpleName}")
+                    }
+                }
+            }
             println("[T-HANG-DIAG] agentHistory restored session=$sessionId count=${agentHistory.size} " +
                 "loadMs=${loaded.loadMs} transformMs=${loaded.transformMs}")
             nmSeedFirstConversation() // nanoMuse: re-seat the virtual opening in the session it belongs to
@@ -11427,7 +11271,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
         AppLogger.info(
             "TitleGen",
             "enter session=${realSessionId.ifEmpty { sessionId }} attempts=$titleGenerationAttempts/$TITLE_MAX_ATTEMPTS " +
-                "inFlight=$titleGenerationInFlight currentTitle='${_sessionTitle.value.take(200)}'",
+                "inFlight=$titleGenerationInFlight", // nanoMuse: keep the conversation name out of logs.
         )
         if (titleGenerationInFlight || titleGenerationAttempts >= TITLE_MAX_ATTEMPTS) {
             AppLogger.info(
@@ -11436,9 +11280,9 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
             )
             return
         }
-        // Skip if title already set (not "New Chat")
-        if (_sessionTitle.value != "New Chat" && _sessionTitle.value.isNotEmpty()) {
-            AppLogger.info("TitleGen", "skip guard=title-already-set title='${_sessionTitle.value.take(200)}'")
+        // nanoMuse: a saved JSON prefix is not a completed title.
+        if (!SessionTitles.maySuggest(_sessionTitle.value)) {
+            AppLogger.info("TitleGen", "skip guard=title-already-set")
             return
         }
         // Prefer a dedicated sub-model (cheap, non-OAuth) — mirrors iOS resolveSubEntry.
@@ -11446,6 +11290,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
         // [T-title-gen-fallback-first-message-android] If no provider can be
         // resolved at all, the session would silently stay "New Chat". Log the
         // reason and fall back to the first user message as the title.
+        val sid = realSessionId.ifEmpty { sessionId } // nanoMuse: bind the async result to this chat.
         val subProvider = resolveTitleProvider()
         if (subProvider == null) {
             AppLogger.info("TitleGen", "resolveTitleProvider=null — falling back to currentProvider")
@@ -11454,7 +11299,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
         if (provider == null) {
             AppLogger.warning("TitleGen", "no provider available (sub + current both null) — fallback-to-first-message path")
             viewModelScope.launch(Dispatchers.IO) {
-                applyFallbackTitleFromFirstMessage("no provider available")
+                applyFallbackTitleFromFirstMessage("no provider available", sid) // nanoMuse
             }
             return
         }
@@ -11606,20 +11451,11 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                     thinkingLevel = ThinkingLevel.OFF,
                 )
 
-                AppLogger.info(
-                    "TitleGen",
-                    "response stopReason=${response.stopReason} textLen=${response.text.length} " +
-                        "raw='${response.text.take(200).replace("\n", "\\n")}'",
-                )
-                val (title, category, folderName) = parseTitleResponse(response.text)
-                if (title.isNotEmpty()) {
-                    val sid = realSessionId.ifEmpty { sessionId }
-                    chatRepository.updateSessionTitleAndCategory(sid, title, category)
-                    withContext(Dispatchers.Main) {
-                        _sessionTitle.value = title
-                        _sessionCategory.value = category
-                    }
-                    AppLogger.info("TitleGen", "outcome=set title='$title' category='$category'")
+                // nanoMuse: never store or log a raw model response as a conversation title.
+                val suggestion = SessionTitles.parse(response.text, response.stopReason)
+                if (suggestion != null) {
+                    val (title, category, folderName) = suggestion
+                    if (!saveSuggestedTitle(sid, title, category)) return@launch
                     // [T-android-auto-grouping] Group assignment is best-effort
                     // and strictly SUBORDINATE to the title: a name that
                     // resolves to nothing is silently dropped (never create a
@@ -11667,23 +11503,9 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                         }
                     }
                 } else {
-                    // [T-title-gen-fallback-first-message-android] The request
-                    // succeeded but yielded no usable title — empty body or a
-                    // response parseTitleResponse couldn't extract a title from
-                    // (e.g. reasoning model that spent its whole budget thinking,
-                    // or non-JSON output). Previously this was silent and left
-                    // the session as "New Chat". Log the real cause and, on the
-                    // final attempt, fall back to the first user message.
-                    AppLogger.warning(
-                        "TitleGen",
-                        "outcome=no-title attempt=$titleGenerationAttempts/$TITLE_MAX_ATTEMPTS " +
-                            "(empty / unparseable response) stopReason=${response.stopReason} " +
-                            "textLen=${response.text.length}",
-                    )
-                    if (titleGenerationAttempts >= TITLE_MAX_ATTEMPTS) {
-                        AppLogger.warning("TitleGen", "outcome=gave-up ($titleGenerationAttempts/$TITLE_MAX_ATTEMPTS) — applying first-message fallback title")
-                        applyFallbackTitleFromFirstMessage("empty/unparseable title response")
-                    }
+                    // nanoMuse: the provider already answered. Do not make a user send
+                    // two more messages just to replace a malformed JSON response.
+                    applyFallbackTitleFromFirstMessage("empty/unparseable title response", sid)
                 }
             } catch (e: Exception) {
                 // [T-title-gen-fallback-first-message-android] Request error /
@@ -11697,7 +11519,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                 )
                 if (titleGenerationAttempts >= TITLE_MAX_ATTEMPTS) {
                     AppLogger.warning("TitleGen", "outcome=gave-up ($titleGenerationAttempts/$TITLE_MAX_ATTEMPTS) — applying first-message fallback title")
-                    applyFallbackTitleFromFirstMessage("request failed: ${e.message?.take(200)}")
+                    applyFallbackTitleFromFirstMessage("request failed", sid) // nanoMuse
                 }
             } finally {
                 titleGenerationInFlight = false
@@ -11725,74 +11547,34 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                             "reason=scope-cancelled — applying first-message fallback",
                     )
                     withContext(NonCancellable) {
-                        applyFallbackTitleFromFirstMessage("scope cancelled")
+                        applyFallbackTitleFromFirstMessage("scope cancelled", sid) // nanoMuse
                     }
                 }
             }
         }
     }
 
-    /**
-     * [T-title-gen-fallback-first-message-android] Set the session title to a
-     * cleaned-up truncation of the first user message when LLM title generation
-     * fails (request error / timeout / empty / parse failure / model
-     * unavailable). Strips the trailing `<user-attached-files>` XML block,
-     * collapses whitespace/newlines to single spaces, and clamps to ~30 chars
-     * with an ellipsis — matching the title norm (single-line, short). No-op
-     * (logged) when there's no usable first-message text.
-     *
-     * [GH#210] Re-reads the session from the DB first and bails if it already
-     * carries a real title, mirroring iOS `applyFallbackTitle` (76e4c07bc).
-     * This is not defensive noise: the title request runs 22–51s against a real
-     * provider, and every caller of this function is a FAILURE exit reached at
-     * the end of that window. The user has had all that time to rename the
-     * session by hand, and a manual rename must always win over a machine
-     * fallback derived from the opening message.
-     */
-    private suspend fun applyFallbackTitleFromFirstMessage(reason: String) {
-        val sidForCheck = realSessionId.ifEmpty { sessionId }
-        val existing = chatRepository.getSession(sidForCheck)?.title?.trim()
-        if (!existing.isNullOrEmpty() && existing != "New Chat") {
-            AppLogger.info(
-                "TitleGen",
-                "outcome=fallback-skipped session=${sidForCheck.take(8)} reason=already-titled",
-            )
-            return
-        }
-        val raw = _messages.value.firstOrNull { it.role == "user" }?.content
-        var text = raw ?: ""
-        // Drop the <user-attached-files> XML the composer appends so the title
-        // reflects what the user actually typed, not the attachment manifest.
-        val startIdx = text.indexOf("<user-attached-files>")
-        if (startIdx >= 0) {
-            val endTag = "</user-attached-files>"
-            val endIdx = text.indexOf(endTag, startIdx)
-            text = if (endIdx >= 0) {
-                text.substring(0, startIdx) + text.substring(endIdx + endTag.length)
-            } else {
-                text.substring(0, startIdx)
+    // nanoMuse: re-read the winning name if the user or another device renamed the chat.
+    private suspend fun saveSuggestedTitle(sid: String, title: String, category: String? = null): Boolean {
+        val saved = chatRepository.suggestSessionTitle(sid, title, category)
+        val current = chatRepository.getSession(sid) ?: return false
+        withContext(Dispatchers.Main) {
+            if (realSessionId == sid) {
+                _sessionTitle.value = SessionTitles.display(current.title) ?: "New Chat"
+                _sessionCategory.value = current.category
             }
         }
-        // Collapse all whitespace (incl. newlines) to single spaces, trim.
-        val cleaned = text.replace(Regex("\\s+"), " ").trim()
-        if (cleaned.isEmpty()) {
-            AppLogger.warning(
-                "TitleGen",
-                "outcome=fallback-unavailable session=${sidForCheck.take(8)} " +
-                    "reason=first-user-message-empty-after-cleanup ($reason)",
-            )
-            return
+        return saved && current.title == title
+    }
+
+    private suspend fun applyFallbackTitleFromFirstMessage(reason: String, sid: String) {
+        // nanoMuse: never expose a protected conversation's opening text in the drawer.
+        if (realSessionId != sid || io.github.nanomuse.guard.SessionAccess.isProtected(sid)) return
+        val firstUser = _messages.value.firstOrNull { it.role == "user" }?.content ?: return
+        val fallback = SessionTitles.fromPrompt(ChatRepository.stripSystemReminders(firstUser)) ?: return
+        if (saveSuggestedTitle(sid, fallback)) {
+            AppLogger.info("TitleGen", "outcome=fallback titleLen=${fallback.length} reason=$reason")
         }
-        val fallbackTitle = if (cleaned.length > 30) cleaned.take(30).trimEnd() + "…" else cleaned
-        chatRepository.updateSessionTitle(sidForCheck, fallbackTitle)
-        withContext(Dispatchers.Main) {
-            _sessionTitle.value = fallbackTitle
-        }
-        // Length only — never the user's prompt text.
-        AppLogger.info(
-            "TitleGen",
-            "outcome=fallback session=${sidForCheck.take(8)} titleLen=${fallbackTitle.length} reason=$reason",
-        )
     }
 
     /**
@@ -11840,48 +11622,6 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
         }
         return ProviderFactory.create(instance, apiKey, entry.model, context)
     }
-
-    /** Parse LLM response for title/category JSON. Multiple fallback strategies. */
-    private fun parseTitleResponse(text: String): TitleGenResult {
-        val cleaned = text.trim()
-            .removePrefix("```json").removePrefix("```")
-            .removeSuffix("```").trim()
-        // Try JSON parse
-        try {
-            val json = JSONObject(cleaned)
-            val title = json.optString("title", "").trim()
-            val category = json.optString("category", "").trim().ifEmpty { null }
-            // [T-android-auto-grouping] `folder` is absent whenever
-            // auto-grouping is off, and JSON null when the model declined to
-            // file the chat — optString maps both to "" → null here.
-            val folder = json.optString("folder", "").trim()
-                .takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-            if (title.isNotEmpty()) return TitleGenResult(title, category, folder)
-        } catch (_: Exception) {}
-        // Regex fallback: extract "title" value
-        val titleMatch = Regex("\"title\"\\s*:\\s*\"([^\"]+)\"").find(cleaned)
-        val catMatch = Regex("\"category\"\\s*:\\s*\"([^\"]+)\"").find(cleaned)
-        val folderMatch = Regex("\"folder\"\\s*:\\s*\"([^\"]+)\"").find(cleaned)
-        if (titleMatch != null) {
-            return TitleGenResult(
-                titleMatch.groupValues[1].trim(),
-                catMatch?.groupValues?.getOrNull(1)?.trim(),
-                folderMatch?.groupValues?.getOrNull(1)?.trim()
-                    ?.takeIf { !it.equals("null", ignoreCase = true) },
-            )
-        }
-        // Plain text fallback: use first line
-        val firstLine = cleaned.lines().firstOrNull()?.trim() ?: ""
-        return TitleGenResult(firstLine.take(50), null, null)
-    }
-
-    /** Parsed title-generation payload. [folder] is non-null only when
-     *  auto-grouping asked for it AND the model named an existing group. */
-    private data class TitleGenResult(
-        val title: String,
-        val category: String?,
-        val folder: String?,
-    )
 
     /**
      * [T-android-overlay-reply-status-34599] Pull the most recent

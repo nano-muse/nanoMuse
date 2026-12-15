@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 /**
  * Keeps the phone on the hub while the app is in the background: a quiet foreground service
  * whose notification says whether the phone is reachable and how many devices are around.
- * Started by [Hub.start], stopped by [Hub.stop]; type `remoteMessaging`, which is what it is.
+ * Started by [Hub.autoStart], stopped by [Hub.stop]; type `remoteMessaging`, which is what it is.
  */
 class HubService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -38,34 +38,41 @@ class HubService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // A queued start or a sticky restart must not resurrect a disabled or signed-out hub.
+        if (!Hub.joined) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, build(Hub.connected.value, Hub.others(this).count { it.online }), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
+                startForeground(NOTIFICATION_ID, build(Hub.status.value, Hub.others(this).count { it.online }), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
             } else {
-                startForeground(NOTIFICATION_ID, build(Hub.connected.value, Hub.others(this).count { it.online }))
+                startForeground(NOTIFICATION_ID, build(Hub.status.value, Hub.others(this).count { it.online }))
             }
         } catch (e: Exception) {
             AppLogger.warning(TAG, "startForeground: ${e.message}")
             stopSelf()
             return START_NOT_STICKY
         }
+        running = true
         if (watch == null) {
             watch = scope.launch {
-                combine(Hub.connected, Hub.devices) { on, list -> on to list.count { it.online && it.kind != "web" && it.id != Hub.deviceId(this@HubService) } }
-                    .collect { (on, n) -> notificationManager().notify(NOTIFICATION_ID, build(on, n)) }
+                combine(Hub.status, Hub.devices) { status, list -> status to list.count { it.online && it.kind != "web" && it.id != Hub.deviceId(this@HubService) } }
+                    .collect { (status, n) -> notificationManager().notify(NOTIFICATION_ID, build(status, n)) }
             }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        running = false
         scope.cancel()
         super.onDestroy()
     }
 
     private fun notificationManager() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    private fun build(connected: Boolean, others: Int): Notification {
+    private fun build(status: HubStatus, others: Int): Notification {
         val nm = notificationManager()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(
@@ -80,13 +87,14 @@ class HubService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val text = when {
-            !connected -> getString(R.string.nm_hub_service_connecting)
+            status == HubStatus.CONNECTING -> getString(R.string.nm_hub_service_connecting)
+            status != HubStatus.CONNECTED -> getString(status.label)
             others == 0 -> getString(R.string.nm_hub_service_alone)
             else -> resources.getQuantityString(R.plurals.nm_hub_service_devices, others, others)
         }
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_nanomuse)
-            .setContentTitle(getString(R.string.nm_hub_service_title))
+            .setContentTitle(getString(if (status == HubStatus.CONNECTED) R.string.nm_hub_service_title else R.string.nm_devices_title))
             .setContentText(text)
             .setOngoing(true)
             .setSilent(true)
@@ -98,6 +106,9 @@ class HubService : Service() {
     }
 
     companion object {
+        @Volatile internal var running = false
+            private set
+
         private const val TAG = "HubService"
         private const val CHANNEL = "nanomuse_hub_service"
         private const val NOTIFICATION_ID = 9107

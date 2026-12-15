@@ -694,7 +694,11 @@ class MinisApp : Application(), ImageLoaderFactory {
             override fun onActivityStarted(activity: Activity) {
                 val wasBackgrounded = foregroundActivityCount == 0
                 foregroundActivityCount++
-                if (wasBackgrounded) _isAppForegroundFlow.value = true
+                if (wasBackgrounded) {
+                    _isAppForegroundFlow.value = true
+                    // nanoMuse: recover a background service start the system refused, or a dropped hub.
+                    io.github.nanomuse.hub.Hub.onForeground(this@MinisApp)
+                }
                 // T298: as soon as the app transitions background → foreground,
                 // clear any task-completed notifications still in the tray.
                 // The user is back in front of the app — there's no point

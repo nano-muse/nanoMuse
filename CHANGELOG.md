@@ -25,6 +25,9 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Fixed repeated interruptions when switching to a model with a smaller context window. Long history entries can be summarized in parts, with progress retained for Continue in the same chat.
+- Stopped saving incomplete JSON as side chat names. Opening an affected chat repairs the name from the first available user message.
+- Distinguished a disabled device connection from a lost connection, a paused relay and a refused sign-in. Stalled connections now time out and retry, and returning to the app can restore the background service.
 - Kept payments, orders and deletions blocked without a prompt in Unattended mode, including deletion in compound commands. Reserved hand-over for local sign-in and verification.
 
 ### iOS

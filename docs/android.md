@@ -186,9 +186,15 @@ reserve while its uncalibrated estimate still fits, the run permits one provider
 check that estimate. Otherwise a request that cannot be reduced enough stops. A summary
 stream times out after 120 seconds without a chunk; its complete operation, including segments
 and retries, has a 900-second deadline. Stopping the turn cancels the summary request.
-Summary requests reserve their output space before sending the transcript. If it would leave
-too little room for the summary, the phone first splits the transcript into smaller segments
-within the same retry budget. A single message that still cannot fit remains unchanged.
+When you switch to a smaller model window, the phone recalculates how much history fits
+after reserving space for instructions, the current task, the previous summary and the new
+output. It can split even a single long history entry for summarization. Only requests sent
+to the model count toward the six calls per attempt. If more segments remain, **Continue**
+can reuse progress in the open chat while the model, task and covered history still match.
+Only a complete summary replaces the previous one. The saved messages stay intact.
+
+For side chats, an incomplete title response falls back to the opening request. Opening a
+chat whose title was saved as a JSON fragment repairs it locally when a prompt is available.
 
 A summary separates background and completed work from the current request, its unfinished
 steps and the next action. When no task is active, those task sections say so instead of
@@ -702,6 +708,13 @@ Android keeps a recovery snapshot before changing shared files, skills, memory, 
 Recovered environment-variable metadata also refreshes the running app when the original metadata file was absent.
 
 ## Direct tasks to another device
+
+**Online** means the device is connected to the relay now. Signing in and syncing chat
+history do not require a permanent connection. Old installations may still appear in the list.
+If a phone is offline, open nanoMuse on it and check **Devices**. Only an explicit switch-off
+shows **Off**. A network interruption retries automatically and offers a retry button.
+Returning to the app retries a dropped connection and can restart the background service.
+A refused sign-in needs attention. Neither reconnecting nor syncing enables remote control.
 
 New chat lets you choose this phone or another device of the same account. Choosing another
 device creates an independent conversation bound to its device ID; the destination picker and

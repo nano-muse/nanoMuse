@@ -31,7 +31,10 @@ def msg(mid: str, cid: str, role: str = "user", text: str = "hello", created_at:
     return {"mid": mid, "cid": cid, "role": role, "text": text, "created_at": created_at, **more}
 
 
-async def signed_in(client, sender, identifier="13800138000", device="pixel") -> str:
+SYNC_ACCOUNT = "13800138000"
+
+
+async def signed_in(client, sender, identifier=SYNC_ACCOUNT, device="pixel") -> str:
     return (await sign_up(client, sender, identifier, device))["api_key"]
 
 
@@ -423,6 +426,51 @@ def ws_client():
     with TestClient(app) as c:
         c.sender = sender
         yield c
+
+
+def test_one_desktop_two_phones_separate_presence_from_sign_in_and_sync(ws_client):
+    """One phone losing its socket must not evict its sibling or block HTTP catch-up."""
+    devices = ("pc-desk", "phone-a", "phone-b")
+    keys = {
+        name: ws_sign_up(ws_client, SYNC_ACCOUNT, device_id=name, device_kind="computer" if name == "pc-desk" else "phone")
+        for name in devices
+    }
+
+    def join(socket, name):
+        socket.send_json(hello("computer" if name == "pc-desk" else "phone", name, name))
+        assert socket.receive_json()["type"] == "welcome"
+        assert socket.receive_json()["type"] == "devices"
+
+    def online(socket):
+        frame = socket.receive_json()
+        assert frame["type"] == "devices"
+        return {device["id"] for device in frame["devices"] if device["online"]}
+
+    with connect(ws_client, keys["pc-desk"]) as desk, connect(ws_client, keys["phone-a"]) as first:
+        join(desk, "pc-desk")
+        join(first, "phone-a")
+        assert online(desk) == set(devices[:2])
+        with connect(ws_client, keys["phone-b"]) as second:
+            join(second, "phone-b")
+            assert online(desk) == online(first) == set(devices)
+        assert online(desk) == online(first) == set(devices[:2])
+        headers = auth(keys["phone-b"])
+        assert len(ws_client.get("/v1/me/sessions", headers=headers).json()["sessions"]) == 3
+        cid, mid = uid(), uid()
+        pushed = ws_client.post(
+            "/v1/sync/changes",
+            json={"device": "phone-a", "conversations": [conv(cid, "main")], "messages": [msg(mid, cid)]},
+            headers=auth(keys["phone-a"]),
+        )
+        assert pushed.json()["accepted"] == 2
+        assert desk.receive_json()["type"] == "sync"
+        pulled = ws_client.get("/v1/sync/changes?since=0", headers=headers).json()
+        assert [row["mid"] for row in pulled["messages"]] == [mid]
+        with connect(ws_client, keys["phone-b"]) as back:
+            join(back, "phone-b")
+            assert online(desk) == online(first) == set(devices)
+            roster = ws_client.get("/v1/devices", headers=headers).json()["devices"]
+            assert len(roster) == 3 and all(d["online"] for d in roster)
 
 
 def test_hub_tells_the_other_devices_after_an_accepting_push(ws_client):
