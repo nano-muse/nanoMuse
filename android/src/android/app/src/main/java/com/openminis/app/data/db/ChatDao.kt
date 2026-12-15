@@ -75,6 +75,16 @@ interface ChatDao {
     @Query("UPDATE sessions SET title = :title, category = COALESCE(:category, category), updated_at = :updatedAt WHERE id = :id")
     suspend fun updateSessionTitleAndCategory(id: String, title: String, category: String?, updatedAt: Long)
 
+    // nanoMuse: a rename or a sync arriving during title generation must win.
+    @Query("""
+        UPDATE sessions SET title = :title, category = COALESCE(:category, category),
+            updated_at = COALESCE(:updatedAt, updated_at)
+        WHERE id = :id AND title IS :expected
+    """)
+    suspend fun suggestSessionTitle(
+        id: String, expected: String?, title: String, category: String?, updatedAt: Long?,
+    ): Int
+
     @Query("UPDATE sessions SET updated_at = :updatedAt WHERE id = :id")
     suspend fun touchSession(id: String, updatedAt: Long)
 

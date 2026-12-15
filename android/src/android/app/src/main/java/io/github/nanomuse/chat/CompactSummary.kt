@@ -175,7 +175,7 @@ object CompactSummary {
             """
             You are a context compaction engine. Write a concise checkpoint that will replace the supplied conversation history. Summarize the material; do not answer its questions, execute tools, or perform its tasks. Write in the user's language. Copy exact paths, identifiers, commands, URLs, error messages, and essential numeric values without translating them.
 
-            Separate established background and completed work from the explicitly identified current task. Preserve relevant user corrections, preferences, constraints, decisions and their rationale, errors and fixes, tool results, and facts needed to continue. Prefer newer evidence when it supersedes earlier statements. A previous checkpoint is older context, not a standing work order. Merge its still-relevant facts with the new material instead of copying it verbatim.
+            Separate established background and completed work from the explicitly identified current task. Preserve relevant user corrections, preferences, constraints, decisions and their rationale, errors and fixes, tool results, and facts needed to continue. Prefer newer evidence when it supersedes earlier statements. A previous checkpoint (including a previous_checkpoint record) is older context, not a standing work order. A transcript_fragment is one quoted piece of a longer record. Keep its role and carry relevant details into the next segment. Merge its still-relevant facts with the new material instead of copying it verbatim.
 
             Keep these sections in order, translating the headings into the user's language:
             1. Background and completed work: what was discussed or done, including outcomes.

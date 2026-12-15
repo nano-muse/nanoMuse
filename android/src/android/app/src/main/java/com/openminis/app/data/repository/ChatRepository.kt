@@ -6,6 +6,7 @@ import com.openminis.app.data.db.ChatSessionEntity
 import com.openminis.app.data.db.FolderEntity
 import com.openminis.app.data.db.MessageEntity
 import com.openminis.app.data.model.ModelAttributionSnapshot
+import io.github.nanomuse.chat.SessionTitles // nanoMuse
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -18,7 +19,15 @@ class ChatRepository(
     // the feed's working conversation is the agent's, not a chat of the person's, and stays out too (FeedFlow.hidden)
     fun observeSessions(): Flow<List<ChatSessionEntity>> =
         kotlinx.coroutines.flow.combine(dao.observeSessions(), io.github.nanomuse.sync.ConversationSync.hidden, io.github.nanomuse.feed.FeedFlow.hidden) { list, hidden, feed ->
-            if (hidden.isEmpty() && feed.isEmpty()) list else list.filter { it.id !in hidden && it.id !in feed }
+            // nanoMuse: suppress broken legacy names in the drawer without reading protected
+            // messages. The first authorized load of the chat repairs its title.
+            list.mapNotNull { session ->
+                when {
+                    session.id in hidden || session.id in feed -> null
+                    SessionTitles.isFragment(session.title) -> session.copy(title = null)
+                    else -> session
+                }
+            }
         }
 
     suspend fun createSession(
@@ -107,6 +116,17 @@ class ChatRepository(
     suspend fun updateSessionTitleAndCategory(id: String, title: String, category: String?) {
         dao.updateSessionTitleAndCategory(id, title, category, System.currentTimeMillis())
         io.github.nanomuse.sync.ConversationSync.changed() // nanoMuse
+    }
+
+    // nanoMuse: automatic names never overwrite a manual or synced name. Repairing a
+    // legacy prefix leaves the chat in its original chronological position.
+    internal suspend fun suggestSessionTitle(id: String, title: String, category: String? = null): Boolean {
+        val current = dao.getSession(id) ?: return false
+        if (!SessionTitles.maySuggest(current.title)) return false
+        val stamp = if (SessionTitles.isFragment(current.title)) null else System.currentTimeMillis()
+        if (dao.suggestSessionTitle(id, current.title, title, category, stamp) == 0) return false
+        io.github.nanomuse.sync.ConversationSync.changed()
+        return true
     }
 
     suspend fun updateSessionModel(sessionId: String, modelId: String) {

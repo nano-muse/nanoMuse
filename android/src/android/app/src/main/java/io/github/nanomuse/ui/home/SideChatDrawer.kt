@@ -73,6 +73,8 @@ import com.openminis.app.data.repository.ChatRepository
 import com.openminis.app.ui.theme.ChatColors
 import io.github.nanomuse.cloud.NanoMuseCloud
 import io.github.nanomuse.hub.DeviceConversations
+import io.github.nanomuse.hub.Hub
+import io.github.nanomuse.hub.HubStatus
 import io.github.nanomuse.ui.cloud.deviceConversationColor
 import io.github.nanomuse.ui.cloud.deviceConversationLabel
 import kotlinx.coroutines.Dispatchers
@@ -116,8 +118,8 @@ fun SideChatDrawer(
     var deleteAllConfirm by remember { mutableStateOf(false) }
     val sessions by chatRepository.observeSessions().collectAsState(initial = emptyList())
     // nanoMuse: the account's other devices, for the row under the main chat
-    val hubConnected by io.github.nanomuse.hub.Hub.connected.collectAsState()
-    val hubDevices by io.github.nanomuse.hub.Hub.devices.collectAsState()
+    val hubStatus by Hub.status.collectAsState()
+    val hubDevices by Hub.devices.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     var query by remember { mutableStateOf("") }
     val accountId = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() }
@@ -137,10 +139,10 @@ fun SideChatDrawer(
             query.isBlank() || (target?.name ?: row.optString("name")).contains(query, ignoreCase = true)
         }
     }
-    val othersOnline = remember(hubDevices) { hubDevices.count { it.online && it.kind != "web" && it.id != io.github.nanomuse.hub.Hub.deviceId(context) } }
+    val othersOnline = remember(hubDevices) { hubDevices.count { it.online && it.kind != "web" && it.id != Hub.deviceId(context) } }
     // nanoMuse: computers whose runtime can show and steer coding agents (Cursor, Codex, Claude Code)
     val codingComputers = remember(hubDevices) {
-        hubDevices.count { it.online && it.actions.contains("coding.sessions") && it.id != io.github.nanomuse.hub.Hub.deviceId(context) }
+        hubDevices.count { it.online && it.actions.contains("coding.sessions") && it.id != Hub.deviceId(context) }
     }
     val trackedGoals by remember(context) { io.github.nanomuse.goals.GoalStore.get(context).goals }.collectAsState()
     val goalSessionIds = remember(trackedGoals) { trackedGoals.mapNotNull { it.sessionId }.toSet() }
@@ -229,10 +231,12 @@ fun SideChatDrawer(
                 )
                 Text(
                     text = when {
-                        !hubConnected -> stringResource(R.string.nm_devices_off)
+                        hubStatus != HubStatus.CONNECTED -> stringResource(hubStatus.label)
                         othersOnline == 0 -> stringResource(R.string.nm_hub_service_alone_short)
                         else -> pluralStringResource(R.plurals.nm_hub_service_devices, othersOnline, othersOnline)
                     },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     fontSize = 13.sp,
                     color = nmMuted,
                 )
@@ -302,7 +306,7 @@ fun SideChatDrawer(
                             modifier = Modifier.padding(end = 10.dp).size(18.dp),
                         )
                         val firstSnippet = DeviceConversations.turns(row).firstOrNull()?.optString("text")?.trim()?.take(40).orEmpty()
-                        val statusLabel = stringResource(if (target?.online == true) R.string.nm_devices_online else R.string.nm_devices_offline)
+                        val statusLabel = stringResource(hubStatus.peerLabel(target?.online == true))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = "${target?.name ?: row.getString("name")} · ${deviceId.takeLast(6)}",
