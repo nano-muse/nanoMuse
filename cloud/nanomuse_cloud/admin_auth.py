@@ -443,11 +443,7 @@ class AdminAuth:
                     {"retry_after": retry_after},
                 )
             elif not pw_ok:
-                prev_fails = (
-                    0
-                    if (cur["locked_until"] is not None and int(cur["locked_until"]) <= t)
-                    else int(cur["failed_logins"] or 0)
-                )
+                prev_fails = 0 if (cur["locked_until"] is not None and int(cur["locked_until"]) <= t) else int(cur["failed_logins"] or 0)
                 fails = prev_fails + 1
                 lock = t + ADMIN_LOCKOUT_S if fails >= ADMIN_MAX_FAILED_LOGINS else None
                 c.execute(

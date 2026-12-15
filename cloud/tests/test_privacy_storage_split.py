@@ -216,7 +216,10 @@ async def test_msg_chunks_dedup_lossless_and_future_ts_clamping(tmp_path):
                 "model": "gpt-5",
                 "ts": future_ts,
                 "messages": [big_system, {"role": "user", "content": "clock skew test"}],
-                "response": {"message": {"role": "assistant", "content": "clamped"}, "usage": {"prompt_tokens": 10, "completion_tokens": 5}},
+                "response": {
+                    "message": {"role": "assistant", "content": "clamped"},
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+                },
             },
         )
         assert own_r.status_code == 201, own_r.text

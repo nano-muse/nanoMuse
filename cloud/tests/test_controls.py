@@ -152,7 +152,9 @@ async def test_apps_only_refuses_other_software_at_the_models_and_nothing_else()
     # the refusals cost nothing and the account page still answers the refused client (and browsers)
     me = (await client.get("/v1/me", headers={**key, "User-Agent": "Go-http-client/1.1"})).json()
     assert me["spend"]["total"] == 0 and me["paused"] == []
-    assert (await client.get("/v1/me", headers={**key, "User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/605 Safari/605"})).status_code == 200
+    assert (
+        await client.get("/v1/me", headers={**key, "User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/605 Safari/605"})
+    ).status_code == 200
     # the apps and the runtime are answered
     for ua in (
         "nanoMuse/1.0.6 (Android 15; Pixel 9)",

@@ -13,19 +13,14 @@ import asyncio
 import json
 import threading
 import uuid
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from nanomuse.logger import logger
+from nanomuse.schema import MAIN_THREAD, now_iso
 
-MAIN_THREAD = "main"
 # the notice a stopped run ends on; the web dictionary translates the sentence
 STOPPED_NOTICE = "Stopped."
-
-
-def now_iso() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
 def new_id(prefix: str = "e") -> str:

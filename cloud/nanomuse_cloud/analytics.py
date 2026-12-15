@@ -1556,7 +1556,11 @@ class Analytics:
             self._label_rows(lst)
         n_period = int(totals["n"] or 0)
         stats_total = self.db.sample_stats_count()
-        samples_total = max(self.db.sample_count(), stats_total) if (not self.s.write_legacy_samples and self.s.record_turns) else self.db.sample_count()
+        samples_total = (
+            max(self.db.sample_count(), stats_total)
+            if (not self.s.write_legacy_samples and self.s.record_turns)
+            else self.db.sample_count()
+        )
         return {
             "generated_at": int(time.time()),
             "days": days,

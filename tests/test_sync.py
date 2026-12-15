@@ -5,6 +5,8 @@ conversation, tombstones, the switch — and the ``@<device>`` mention in the co
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -55,6 +57,15 @@ def settled(service: MuseService) -> bool:
 
 
 # ----------------------------------------------------------------------------- the mention
+def test_sync_can_be_imported_before_the_server() -> None:
+    # Test collection has already imported the server in this interpreter.
+    subprocess.run(
+        [sys.executable, "-c", "from nanomuse.sync import ConversationSync"],
+        check=True,
+        timeout=30,
+    )
+
+
 def test_mention_takes_a_device_name_off_the_front() -> None:
     m = parse_mention("@Pixel 8 open the calendar", DEVICES, "pc-self")
     assert m is not None and m.device_id == "phone-1" and m.text == "open the calendar"

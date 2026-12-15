@@ -706,7 +706,9 @@ class SyncStore:
                 "SELECT SUM(CASE WHEN sync_enabled=1 THEN 1 ELSE 0 END) AS on_, SUM(CASE WHEN sync_enabled=0 THEN 1 ELSE 0 END) AS off FROM accounts"
             ).fetchone()
             convs = rdb._conn.execute("SELECT COUNT(*) FROM sync_conversations WHERE deleted=0").fetchone()[0]
-            msgs = rdb._conn.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(text AS BLOB))),0) FROM sync_messages WHERE deleted=0").fetchone()
+            msgs = rdb._conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(text AS BLOB))),0) FROM sync_messages WHERE deleted=0"
+            ).fetchone()
             accounts_with = rdb._conn.execute("SELECT COUNT(DISTINCT account_id) FROM sync_messages WHERE deleted=0").fetchone()[0]
         out = {
             "accounts_enabled": int(acc["on_"] or 0),

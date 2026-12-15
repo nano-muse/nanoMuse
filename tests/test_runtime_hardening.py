@@ -135,4 +135,7 @@ def test_schemeless_url_and_computer_audit_channel(tmp_path: Path) -> None:
     assert channel_of("computer_screen") == "gui"
     assert WebFetch().assess({"url": "example.com/path"}).egress_target == "example.com"
     browser = Browser(workspace=tmp_path)
-    assert browser.assess({"action": "navigate", "url": "example.org/test"}).egress_target == "example.org"
+    assert (
+        browser.assess({"action": "navigate", "url": "example.org/test"}).egress_target
+        == "example.org"
+    )

@@ -230,8 +230,10 @@ def mac_frontmost_pid() -> int | None:
         return int(app.processIdentifier()) if app is not None else None
     except Exception:  # noqa: BLE001 — fall back to built-in lsappinfo when pyobjc is absent
         pass
-    if sys.platform != "darwin":
-        return None
+    return _lsappinfo_pid() if sys.platform == "darwin" else None
+
+
+def _lsappinfo_pid() -> int | None:
     try:
         front = subprocess.run(
             ["lsappinfo", "front"], capture_output=True, text=True, timeout=2

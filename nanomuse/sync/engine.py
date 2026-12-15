@@ -67,8 +67,7 @@ from typing import TYPE_CHECKING, Any
 
 from nanomuse.cloud import CloudError
 from nanomuse.logger import logger
-from nanomuse.schema import Message
-from nanomuse.server.events import MAIN_THREAD, now_iso
+from nanomuse.schema import MAIN_THREAD, Message, now_iso
 from nanomuse.sync.client import SyncClient
 
 if TYPE_CHECKING:

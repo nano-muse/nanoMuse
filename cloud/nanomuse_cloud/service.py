@@ -3272,8 +3272,7 @@ class Cloud:
         self, account_id: str | None = None, since: int = 0, limit: int = 100, before: int = 0, before_id: str = "", conversation: str = ""
     ) -> list[dict]:
         return [
-            self._turn_view(r)
-            for r in self.db.turns(account_id, since, limit, before, before_id, conversation[:80], contributed_only=True)
+            self._turn_view(r) for r in self.db.turns(account_id, since, limit, before, before_id, conversation[:80], contributed_only=True)
         ]
 
     def admin_turn(self, turn_id: str) -> dict | None:
@@ -3881,9 +3880,7 @@ class Cloud:
         self, account_id: str | None = None, since: int = 0, limit: int = 100, before: int = 0, before_id: str = ""
     ) -> list[dict]:
         if not self.s.write_legacy_samples and self.s.record_turns:
-            rows = self.db.turns(
-                account_id, since, limit, before, before_id, contributed_only=True, status="ok"
-            )
+            rows = self.db.turns(account_id, since, limit, before, before_id, contributed_only=True, status="ok")
             return [self._sample_view_from_turn(r) for r in rows]
         out = []
         for r in self.db.samples(account_id, since, limit, before, before_id, contributed_only=True):
@@ -3903,9 +3900,7 @@ class Cloud:
         before, before_id = 0, ""
         if not self.s.write_legacy_samples and self.s.record_turns:
             while True:
-                rows = self.db.turns(
-                    account_id, since, 500, before, before_id, contributed_only=True, status="ok"
-                )
+                rows = self.db.turns(account_id, since, 500, before, before_id, contributed_only=True, status="ok")
                 if not rows:
                     return
                 for r in rows:

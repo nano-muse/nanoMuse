@@ -708,7 +708,15 @@ async def test_upgraded_helper_runs_window_mode_without_pyobjc_and_scales_ax_nod
         windows=HELPER_WINDOWS,
     )
     fake.window_nodes = [
-        {"id": "ax-1", "class": "AXButton", "text": "Refresh", "cx": 800, "cy": 600, "box": [720, 560, 880, 640], "clickable": True}
+        {
+            "id": "ax-1",
+            "class": "AXButton",
+            "text": "Refresh",
+            "cx": 800,
+            "cy": 600,
+            "box": [720, 560, 880, 640],
+            "clickable": True,
+        }
     ]
     try:
         monkeypatch.setenv(op.URL_ENV, fake.url)
@@ -717,7 +725,9 @@ async def test_upgraded_helper_runs_window_mode_without_pyobjc_and_scales_ax_nod
         monkeypatch.setattr(mw, "available", lambda: (False, "pyobjc is not installed"))
 
         def _forbid_quartz() -> Any:
-            raise AssertionError("QuartzAdapter must never be instantiated when helper handles window input")
+            raise AssertionError(
+                "QuartzAdapter must never be instantiated when helper handles window input"
+            )
 
         monkeypatch.setattr(mw, "QuartzAdapter", _forbid_quartz)
         link = ComputerLink(

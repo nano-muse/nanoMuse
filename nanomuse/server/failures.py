@@ -181,7 +181,10 @@ def describe_failure(exc: BaseException) -> tuple[str, str]:
     if type(exc).__name__ == "GeminiOAuthError":
         status = getattr(exc, "status", None)
         if status in (401, 403):
-            return "key", "Gemini OAuth authorization expired or was refused. Sign in again under Connections."
+            return (
+                "key",
+                "Gemini OAuth authorization expired or was refused. Sign in again under Connections.",
+            )
         if status == 429:
             return "busy", "Gemini is rate-limiting this account; wait a moment and try again."
         if isinstance(status, int) and status >= 500:

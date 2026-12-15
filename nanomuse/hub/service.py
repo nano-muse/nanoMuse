@@ -1065,7 +1065,9 @@ class HubService:
                 msg = await asyncio.wait_for(queue.get(), timeout=2.0)
             except TimeoutError:
                 if not self.svc.bus.subscribed(queue):
-                    raise HubError("failed", "event stream overflowed while relaying task") from None
+                    raise HubError(
+                        "failed", "event stream overflowed while relaying task"
+                    ) from None
                 if started and not thread.busy and thread.inbox.empty():
                     break
                 continue

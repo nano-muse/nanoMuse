@@ -434,11 +434,7 @@ class AbuseDetector:
                 and all(is_non_major_domain(a["domain"], allow_set) for a in g24)
                 and all(a["devices"] == 0 for a in g24)
             )
-            cohort = (
-                g24
-                if (len(g24) >= s.auto_ip_farm_24h or strict_disposable_24h)
-                else (g7 if len(g7) >= s.auto_ip_farm_7d else None)
-            )
+            cohort = g24 if (len(g24) >= s.auto_ip_farm_24h or strict_disposable_24h) else (g7 if len(g7) >= s.auto_ip_farm_7d else None)
             if cohort is None:
                 continue
             n = len(cohort)
@@ -677,7 +673,12 @@ class AbuseDetector:
                             domains_to_block.add(item["base"])
                 if proxy_hits:
                     findings.append(
-                        {"rule": "auto.api_proxy_pool", "key": "proxy_pool", "count": proxy_hits, "detail": f"{proxy_hits} headless API proxy account(s)"}
+                        {
+                            "rule": "auto.api_proxy_pool",
+                            "key": "proxy_pool",
+                            "count": proxy_hits,
+                            "detail": f"{proxy_hits} headless API proxy account(s)",
+                        }
                     )
 
         # ---- Execute mitigations unless dry_run ------------------------------------------
