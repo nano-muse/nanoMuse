@@ -142,7 +142,7 @@ interface AccountPageProps {
 
 export function AccountPage({ t, status, locale, onEnded }: AccountPageProps): ReactNode {
   const [sheet, setSheet] = useState<AccountSheet | undefined>()
-  const [sessions, setSessions] = useState<Session[] | undefined>()
+  const [sessions, setSessions] = useState<Session[] | null | undefined>()
   const [events, setEvents] = useState<AccountEvent[] | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [tick, setTick] = useState(0)
@@ -151,16 +151,17 @@ export function AccountPage({ t, status, locale, onEnded }: AccountPageProps): R
   useEffect(() => {
     let alive = true
     setError(undefined)
-    void Promise.all([
-      call<AccountSheet>('me'),
-      call<{ sessions?: Session[] }>('sessions').catch(() => ({ sessions: undefined })),
-      call<{ events?: AccountEvent[] }>('account-events?limit=40').catch(() => ({ events: undefined })),
-    ]).then(([me, s, e]) => {
-      if (!alive) return
-      setSheet(me)
-      setSessions(s.sessions ?? [])
-      setEvents(e.events ?? [])
-    }).catch((err: unknown) => { if (alive) setError(failureText(t, err)) })
+    // A delayed timeline or a failed allowance request must not block the list of signed-in devices.
+    setSessions(undefined)
+    void call<AccountSheet>('me')
+      .then((me) => { if (alive) setSheet(me) })
+      .catch((err: unknown) => { if (alive) setError(failureText(t, err)) })
+    void call<{ sessions?: Session[] }>('sessions')
+      .then((s) => { if (alive) setSessions(Array.isArray(s?.sessions) ? s.sessions : null) })
+      .catch(() => { if (alive) setSessions(null) })
+    void call<{ events?: AccountEvent[] }>('account-events?limit=40')
+      .then((e) => { if (alive) setEvents(e.events ?? []) })
+      .catch(() => { if (alive) setEvents(undefined) })
     return () => { alive = false }
   }, [tick, status.account?.id, t])
 
@@ -170,7 +171,7 @@ export function AccountPage({ t, status, locale, onEnded }: AccountPageProps): R
     error ? h('div', { style: errorStyle, role: 'alert' }, error) : null,
     sheet ? h(StarNudgeOnce, { t, moment: 'signed_in' }) : null,
     h('h3', { style: heading }, t('acAllowance')),
-    sheet ? h(Allowance, { t, sheet, member }) : h('div', { style: muted }, t('loading')),
+    sheet ? h(Allowance, { t, sheet, member }) : error ? h(Button, { variant: 'ghost', size: 'sm', onClick: reload }, t('refresh')) : h('div', { style: muted }, t('loading')),
     sheet?.invite?.code ? h(Fragment, null, h('h3', { style: heading }, t('acInvite')), h(InviteBlock, { t, invite: sheet.invite })) : null,
     h('h3', { style: heading }, t('acUsage')),
     sheet ? h(Usage, { t, sheet }) : null,
@@ -306,7 +307,7 @@ function Password({ t, has, onChanged }: { t: Translate; has: boolean; onChanged
 
 // ---- the devices holding a key ------------------------------------------------------------
 
-function Sessions({ t, sessions, locale, onChanged, onEnded }: { t: Translate; sessions: Session[] | undefined; locale: string; onChanged(): void; onEnded(status: CloudStatus): void }): ReactNode {
+function Sessions({ t, sessions, locale, onChanged, onEnded }: { t: Translate; sessions: Session[] | null | undefined; locale: string; onChanged(): void; onEnded(status: CloudStatus): void }): ReactNode {
   const [busy, setBusy] = useState<string | undefined>()
   const revoke = (prefix: string) => {
     setBusy(prefix)
@@ -317,7 +318,10 @@ function Sessions({ t, sessions, locale, onChanged, onEnded }: { t: Translate; s
     setBusy('*')
     void call<CloudStatus>('sign-out-all', {}).then(onEnded).catch(() => undefined).finally(() => setBusy(undefined))
   }
-  if (!sessions) return h('div', { style: muted }, t('loading'))
+  if (sessions === null) return h('div', { style: row },
+    h('span', { style: muted, role: 'alert' }, t('acSessionsFailed')),
+    h(Button, { variant: 'ghost', size: 'sm', onClick: onChanged }, t('refresh')))
+  if (sessions === undefined) return h('div', { style: muted }, t('loading'))
   return h(Fragment, null,
     h('div', { className: 'nm-card' },
       sessions.length === 0

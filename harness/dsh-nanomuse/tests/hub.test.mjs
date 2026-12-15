@@ -41,7 +41,7 @@ class FakeSocket {
 
 const DEVICE = { id: 'pc-dsh-test', name: 'Desk', kind: 'computer', os: 'Linux', version: 'test', actions: ['info', 'notify'] }
 
-function harness({ key = 'nm_test', pingMs = 100_000, device = () => DEVICE } = {}) {
+function harness({ key = 'nm_test', pingMs = 100_000, handshakeMs, device = () => DEVICE } = {}) {
   const sockets = []
   const client = new HubClient({
     url: 'ws://relay/v1/hub',
@@ -54,6 +54,7 @@ function harness({ key = 'nm_test', pingMs = 100_000, device = () => DEVICE } = 
     },
     backoffMs: { min: 5, max: 20 },
     pingMs,
+    handshakeMs,
   })
   return { client, sockets }
 }
@@ -164,6 +165,65 @@ test('a dropped socket reconnects; a refused key stops and reports', async () =>
   await wait(30)
   assert.equal(h.sockets.length, 2, 'no reconnect after a refused key')
   assert.ok(states >= 3)
+})
+
+test('a dropped connection invalidates the live roster before listeners see it', async () => {
+  const h = harness()
+  const first = await connected(h)
+  const seen = []
+  h.client.onState(() => seen.push([h.client.connected, h.client.lastError, h.client.devices.some((d) => d.online)]))
+  first.drop(1006, 'network')
+  assert.deepEqual(seen, [[false, 'network', false]])
+  assert.equal(h.client.devices.length, 2, 'a draft can still show the device name')
+  assert.equal(h.client.find('phone-1').online, false)
+  first.push({ type: 'devices', devices: [{ id: 'ghost', online: true }] })
+  assert.equal(h.client.find('ghost'), undefined)
+  h.client.stop()
+})
+
+test('an unanswered upgrade or hello reconnects, then an old welcome cannot replace the new roster', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = harness({ handshakeMs: 100 })
+  t.after(() => h.client.stop())
+  h.client.start()
+  await Promise.resolve()
+  const first = h.sockets[0]
+  t.mock.timers.tick(100)
+  assert.equal(first.readyState, 3, 'the upgrade never completed')
+  t.mock.timers.tick(5)
+  await Promise.resolve()
+  const next = h.sockets[1]
+  next.open()
+  next.push({ type: 'devices', devices: [{ id: 'ghost', online: true }] })
+  assert.equal(h.client.devices.length, 0, 'do not trust a roster before welcome')
+  t.mock.timers.tick(100)
+  assert.equal(next.readyState, 3, 'no welcome after hello')
+  t.mock.timers.tick(10)
+  await Promise.resolve()
+  const live = h.sockets[2]
+  live.open()
+  live.push({ type: 'welcome', device_id: DEVICE.id, devices: [{ id: 'phone-2', online: true }] })
+  next.push({ type: 'welcome', devices: [] })
+  t.mock.timers.tick(200)
+  assert.equal(h.client.connected, true)
+  assert.equal(h.client.devices[0].id, 'phone-2')
+  assert.equal(h.client.lastError, undefined)
+  assert.equal(h.sockets.length, 3, 'welcome cancelled the deadline')
+})
+
+test('a refused handshake reports the error even before the first welcome and does not retry', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = harness({ handshakeMs: 100 })
+  t.after(() => h.client.stop())
+  const errors = []
+  h.client.onState(() => errors.push(h.client.lastError))
+  h.client.start()
+  await Promise.resolve()
+  h.sockets[0].drop(4002, 'bad_device')
+  t.mock.timers.tick(1000)
+  await Promise.resolve()
+  assert.deepEqual(errors, ['the relay refused this device'])
+  assert.equal(h.sockets.length, 1)
 })
 
 test('without a key nothing connects until restart', async () => {

@@ -17,6 +17,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Fixed stalled device connections and stale online indicators after a disconnect. The signed-in device list now loads independently of account usage and activity, with a retry option if the list is unavailable.
 - Fixed a completed screen hand-over returning an invalid tool result. Cancelling a hand-over now removes the card. Decline feedback also applies to tool calls logged as JSON strings.
 - Suppressed permission and question cards in Unattended chats. Routine input can proceed in a verified app window. Protected actions stop without requesting confirmation or replaying the action.
 - Fixed intermittent macOS Computer Use failures after updates. The desktop waits for the helper before reporting readiness, checks screenshot and input access separately, and lets you repair one refused permission at a time. Chats with the screen tool receive the current readiness state when capture is available.

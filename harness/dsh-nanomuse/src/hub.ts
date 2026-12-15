@@ -121,6 +121,8 @@ export interface HubClientOptions {
   /** Reconnect pauses, for tests. */
   backoffMs?: { min: number; max: number }
   pingMs?: number
+  /** Bound both the WebSocket upgrade and the wait for the relay's welcome. */
+  handshakeMs?: number
 }
 
 type Listener = () => void
@@ -154,6 +156,7 @@ export class HubClient {
   /** Counts `connect()` attempts; an attempt that finds a newer one when its key arrives gives up. */
   private generation = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined
+  private handshakeTimer: ReturnType<typeof setTimeout> | undefined
   private pingTimer: ReturnType<typeof setInterval> | undefined
   /** Whether any frame arrived since the last ping went out (the pong, or anything else). */
   private heard = true
@@ -365,18 +368,26 @@ export class HubClient {
     try {
       socket = open(this.options.url)
     } catch (error: unknown) {
-      this.lastError = message(error)
+      this.setConnected(false, message(error))
       this.scheduleReconnect()
       return
     }
     this.socket = socket
+    // Heartbeats start only after welcome. A stalled upgrade or a lost welcome used to
+    // leave this socket in place forever, including after a network change.
+    this.handshakeTimer = setTimeout(() => {
+      if (this.socket !== socket || this.connected) return
+      this.closeSocket(1000, 'handshake timeout')
+      this.setConnected(false, 'the relay did not finish connecting')
+      this.scheduleReconnect()
+    }, this.options.handshakeMs ?? 25_000)
     socket.addEventListener('open', () => {
       if (this.socket !== socket) return
       // Snapshot device metadata when the socket actually opens so deferred capabilities
       // (e.g. task / task.status initialized during startup) are not missed on cold boot.
       const device = this.options.device()
       this.sentActions = device.actions.join('\n')
-      socket.send(JSON.stringify({ type: 'hello', key, device }))
+      this.send({ type: 'hello', key, device })
     })
     socket.addEventListener('message', (event: { data: unknown }) => {
       if (this.socket !== socket) return
@@ -389,14 +400,14 @@ export class HubClient {
     socket.addEventListener('close', (event: { code?: number; reason?: string }) => {
       if (this.socket !== socket) return
       this.socket = undefined
+      this.clearHandshake()
       this.clearPing()
       const code = event.code ?? 1006
       const wasConnected = this.connected
-      this.setConnected(false)
       this.failPending(new HubError('disconnected', 'The hub connection closed'))
       if (code === 4001) {
-        this.lastError = 'the relay refused the key'
         this.running = false
+        this.setConnected(false, 'the relay refused the key')
         this.log('warn', 'hub: the relay refused the key; signed out')
         for (const listener of this.listeners.unauthorized) listener()
         return
@@ -404,15 +415,16 @@ export class HubClient {
       if (code === 4002) {
         // The relay would not take this device's hello (docs/hub.md): another try with the
         // same device changes nothing, so stay closed; the UI shows why, the account stays.
-        this.lastError = 'the relay refused this device'
         this.running = false
+        this.setConnected(false, 'the relay refused this device')
         this.log('warn', 'hub: the relay refused this device; not reconnecting')
         return
       }
       const paused = event.reason === 'hub_paused'
-      if (paused) this.lastError = 'the hub is paused on the relay'
-      else if (code === 4003) this.lastError = 'another connection of this device replaced this one'
-      else if (code !== 1000) this.lastError = event.reason || `closed (${code})`
+      const reason = paused ? 'the hub is paused on the relay'
+        : code === 4003 ? 'another connection of this device replaced this one'
+          : code !== 1000 ? event.reason || `closed (${code})` : undefined
+      this.setConnected(false, reason)
       if (wasConnected) this.log('info', `hub: disconnected (${code}${event.reason ? ` ${event.reason}` : ''})`)
       // The relay said why (docs/hub.md): paused by its operator, so wait a good while;
       // replaced by a newer connection of this device, so do not fight it; a hello it would
@@ -430,15 +442,16 @@ export class HubClient {
     } catch {
       return
     }
+    if (!this.connected && frame.type !== 'welcome' && frame.type !== 'error') return
     this.heard = true
     switch (frame.type) {
       case 'welcome': {
+        this.clearHandshake()
         this.deviceId = String(frame.device_id ?? this.options.device().id)
         this.devices = toDevices(frame.devices)
         const server = frame.server && typeof frame.server === 'object' ? (frame.server as Record<string, unknown>) : {}
         this.features = Array.isArray(server.features) ? server.features.filter((f): f is string => typeof f === 'string') : []
         this.attempt = 0
-        this.lastError = undefined
         this.setConnected(true)
         this.startPing()
         this.log('info', `hub: connected as ${this.deviceId}; ${this.devices.length} device(s) on the account`)
@@ -552,10 +565,16 @@ export class HubClient {
     }
   }
 
-  private setConnected(value: boolean): void {
-    if (this.connected === value) return
+  private setConnected(value: boolean, reason?: string): void {
+    if (this.connected === value && this.lastError === reason) return
+    this.lastError = reason
     this.connected = value
-    if (!value) this.deviceId = undefined
+    if (!value) {
+      this.deviceId = undefined
+      this.features = []
+      // Keep the roster for existing drafts, but never offer a stale online target.
+      this.devices = this.devices.map((d) => d.online ? { ...d, online: false } : d)
+    }
     for (const listener of this.listeners.state) listener()
   }
 
@@ -607,10 +626,14 @@ export class HubClient {
   private dropSilent(): void {
     this.log('warn', 'hub: the relay answered nothing for two pings; reconnecting')
     this.closeSocket(1000, 'no pong')
-    this.lastError = 'the relay stopped answering'
     this.failPending(new HubError('disconnected', 'The hub connection stopped answering'))
-    this.setConnected(false)
+    this.setConnected(false, 'the relay stopped answering')
     this.scheduleReconnect()
+  }
+
+  private clearHandshake(): void {
+    if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
+    this.handshakeTimer = undefined
   }
 
   private clearPing(): void {
@@ -621,6 +644,7 @@ export class HubClient {
   private closeSocket(code: number, reason: string): void {
     const socket = this.socket
     this.socket = undefined
+    this.clearHandshake()
     this.clearPing()
     if (!socket) return
     try {
