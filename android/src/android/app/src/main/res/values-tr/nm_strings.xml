@@ -1536,7 +1536,7 @@
     <string name="nm_version_verifying">Paket doğrulanıyor…</string>
     <string name="nm_version_ready">%1$s indirildi, yüklemek için dokunun</string>
     <string name="nm_version_install">Yükle</string>
-    <string name="nm_version_download_failed">İndirme başarısız, indirme sayfasını açmak için dokunun</string>
+    <string name="nm_version_download_failed">Güncelleme başarısız. Yeniden kontrol etmek için dokunun</string>
     <string name="nm_drawer_delete_all_side">Tümünü sil</string>
     <string name="nm_drawer_delete_all_side_title">Tüm yan sohbetler silinsin mi?</string>
     <string name="nm_drawer_delete_all_side_confirm">%1$d yan sohbet silinsin mi? Ana sohbetiniz korunur.</string>

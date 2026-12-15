@@ -50,6 +50,21 @@ the installed build next to the newest release (`nanomuse.cn/dl/index.json` firs
 repository's GitHub Releases second: *Latest 0.1.x, you have it* / *0.1.x is out, tap to
 update*) and offers the download.
 
+In **Settings → About**, tap the version to copy the build number, build type,
+source revision (when available) and signing certificate fingerprint. Keep the
+installed app if Android reports a different signature.
+
+An in-app update checks the published SHA-256, package name, version and current
+signer before opening the installer. If verification fails, tap the status to
+check again. If Android asks for permission to install apps, return and tap
+**Install** again. The app checks the file again before installation. To test
+a new build with the same version name, open the signed APK manually.
+
+When you retry a long chat with nanoMuse Cloud for one turn, the summary uses
+that turn's model. The saved model stays the same. On the background screen,
+Hands checks the destination window for payment steps even when the foreground
+app has not changed.
+
 ## Install
 
 1. Download `nanoMuse-<version>-arm64.apk` from the

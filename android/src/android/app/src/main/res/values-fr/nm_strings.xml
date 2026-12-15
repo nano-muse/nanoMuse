@@ -1537,7 +1537,7 @@
     <string name="nm_version_verifying">Vérification du paquet…</string>
     <string name="nm_version_ready">%1$s téléchargé, appuyez pour installer</string>
     <string name="nm_version_install">Installer</string>
-    <string name="nm_version_download_failed">Échec du téléchargement, appuyez pour ouvrir la page de téléchargement</string>
+    <string name="nm_version_download_failed">Échec de la mise à jour. Touchez pour vérifier à nouveau</string>
     <string name="nm_drawer_delete_all_side">Tout supprimer</string>
     <string name="nm_drawer_delete_all_side_title">Supprimer tous les chats secondaires ?</string>
     <string name="nm_drawer_delete_all_side_confirm">Supprimer %1$d chats secondaires ? Votre chat principal sera conservé.</string>

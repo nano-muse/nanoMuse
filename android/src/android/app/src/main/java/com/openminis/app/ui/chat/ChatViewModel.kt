@@ -17,6 +17,7 @@ import io.github.nanomuse.browser.nmBrowserHandOver // nanoMuse
 import io.github.nanomuse.chat.ContextMaintenance // nanoMuse
 import io.github.nanomuse.chat.CompactHistory // nanoMuse
 import io.github.nanomuse.chat.CompactSession // nanoMuse
+import io.github.nanomuse.chat.CompactRoute // nanoMuse
 import io.github.nanomuse.chat.CompactSummary // nanoMuse
 import io.github.nanomuse.chat.CompactSummaryIdleTimeoutException // nanoMuse
 import io.github.nanomuse.chat.CompactSummaryOutputException // nanoMuse
@@ -2056,11 +2057,9 @@ class ChatViewModel(
     /**
      * [T-android-auto-compact-inloop] Compact the session.
      *
-     * [allowDuringProcessing] lets the in-loop guard in [runAgentLoop] compact
-     * BETWEEN agent iterations, where `_isStreaming` is legitimately true. All
-     * user-initiated paths keep the default (false) so the "can't compact while
-     * a turn is running" guard is unchanged for them. Re-entrancy is still
-     * covered by [_isCompacting]. Mirrors iOS f70ac173.
+     * nanoMuse: [turnProvider] selects the provider actually serving the turn and
+     * lets [runAgentLoop] compact between iterations. Manual calls leave it null
+     * and cannot compact during streaming. [_isCompacting] guards re-entry.
      *
      * [onFinished] fires on the IO coroutine once the compaction attempt has
      * settled (success or failure), so the loop can await it before issuing the
@@ -2080,21 +2079,22 @@ class ChatViewModel(
 
     private fun compactAll(
         anchorIdxOverride: Int? = null,
-        allowDuringProcessing: Boolean = false,
+        turnProvider: LLMProvider? = null, // nanoMuse: manual compaction uses the chat binding.
         onFinished: ((Boolean) -> Unit)? = null,
     ) {
         var started = false
-        compactAllImpl(anchorIdxOverride, allowDuringProcessing, onFinished) { started = true }
+        compactAllImpl(anchorIdxOverride, turnProvider, onFinished) { started = true }
         if (!started) onFinished?.invoke(false)
     }
 
     private inline fun compactAllImpl(
         anchorIdxOverride: Int?,
-        allowDuringProcessing: Boolean,
+        turnProvider: LLMProvider?, // nanoMuse: the in-loop route is always explicit.
         noinline onFinished: ((Boolean) -> Unit)?,
         markStarted: () -> Unit,
     ) {
         if (!sessionLoaded.value) return // nanoMuse: compaction cannot cancel the only initial restore.
+        val allowDuringProcessing = turnProvider != null // nanoMuse
         AppLogger.info(TAG, "[Compact] compactAll() invoked streaming=${_isStreaming.value} compacting=${_isCompacting.value} historySize=${agentHistory.size} anchorOverride=$anchorIdxOverride inLoop=$allowDuringProcessing")
         if (_isStreaming.value && !allowDuringProcessing) {
             AppLogger.info(TAG, "[Compact] aborted: stream in progress")
@@ -2112,10 +2112,12 @@ class ChatViewModel(
             )
             return
         }
-        val provider = currentProvider ?: run {
+        // nanoMuse: bind the summary stream and its partial checkpoints to the same route.
+        val route = CompactRoute.resolve(turnProvider, currentProvider, _activeEntryId.value) ?: run {
             appendSystemInfo("No provider configured. Cannot compact.", "compact")
             return
         }
+        val provider = route.provider
         val segments = compactSession.current // nanoMuse: bind this attempt to the original chat history.
         val history = agentHistory.toList()
         if (history.isEmpty()) {
@@ -2236,7 +2238,7 @@ class ChatViewModel(
                     segments.summarize(
                         messages = toCompact,
                         previousSummary = existing,
-                        route = "${realSessionId.ifEmpty { sessionId }}/${_activeEntryId.value}/${provider.name}/${model.id}",
+                        route = "${realSessionId.ifEmpty { sessionId }}/${route.key}/${provider.name}/${model.id}",
                         window = window,
                         maxOutput = provider.effectiveMaxOutputTokens(model),
                         maxCalls = MAX_COMPACT_LLM_CALLS,
@@ -3214,6 +3216,7 @@ class ChatViewModel(
 
     // nanoMuse: local trims precede summaries, and an early failure can still leave room.
     private suspend fun inLoopContextCheck(
+        turnProvider: LLMProvider,
         maintenance: ContextMaintenance,
         budget: ContextBudget.Plan,
         measureContextTokens: () -> Int,
@@ -3227,7 +3230,7 @@ class ChatViewModel(
             appendSystemInfo(
                 context.getString(R.string.nm_context_compacting, tokens, budget.window), "compact",
             )
-            val installed = awaitCompaction()
+            val installed = awaitCompaction(turnProvider)
             prepareAfterSummary()
             installed
         }
@@ -3241,7 +3244,7 @@ class ChatViewModel(
     }
 
     /**
-     * [T-android-auto-compact-inloop] Run [compactAll] with the in-loop flag and
+     * [T-android-auto-compact-inloop] Run [compactAll] with the current turn provider and
      * suspend until it settles. Returns whether it actually compacted.
      *
      * `compactAll` is fire-and-forget (it launches its own IO coroutine), so the
@@ -3249,12 +3252,12 @@ class ChatViewModel(
      * pre-compaction history and the guard would fire again immediately.
      */
     // nanoMuse: cancelling the turn also cancels its summary; user cancellation never resumes work (#719).
-    private suspend fun awaitCompaction(): Boolean =
+    private suspend fun awaitCompaction(turnProvider: LLMProvider): Boolean =
         kotlinx.coroutines.suspendCancellableCoroutine { cont ->
             var resumed = false
             val previousJob = compactJob
             var attemptJob: Job? = null
-            compactAll(allowDuringProcessing = true) { ok ->
+            compactAll(turnProvider = turnProvider) { ok ->
                 if (!resumed) {
                     resumed = true
                     if (attemptJob?.isCancelled == true) {
@@ -7233,16 +7236,18 @@ class ChatViewModel(
     // nanoMuse: "Use nanoMuse Cloud this time" — a turn on a model of the person's own that
     // failed is retried once on the relay's chat model; the chat's binding and every slot of
     // Settings → Models stay as they are (io.github.nanomuse.chat.CloudRetry).
-    private var nmOneTurnProvider: LLMProvider? = null
     fun nmOffersCloudRetry(): Boolean = io.github.nanomuse.chat.CloudRetry.offered(context, _activeEntryId.value)
     fun nmRetryLastOnCloud() {
-        nmOneTurnProvider = io.github.nanomuse.chat.CloudRetry.provider(context) ?: return
-        retryLast()
+        retryLastWith(io.github.nanomuse.chat.CloudRetry.provider(context) ?: return)
     }
 
-    fun retryLast() {
+    fun retryLast() = retryLastWith(null)
+
+    // nanoMuse: an early return must not leave a Cloud override for a later retry.
+    private fun retryLastWith(turnProvider: LLMProvider?) {
         if (!sessionLoaded.value) return // nanoMuse: keep drafts/history intact until initial restore completes.
         if (_isStreaming.value) return
+        val initialProvider = turnProvider ?: currentProvider ?: return
         // T-streaming-side-channel: belt-and-suspenders flush in case any
         // delta survived an earlier abnormal exit; retryLast is gated on
         // !isStreaming so this is normally a no-op.
@@ -7304,8 +7309,6 @@ class ChatViewModel(
             }
         }
 
-        // nanoMuse: one turn on the relay when the card asked for it; currentProvider is untouched
-        val initialProvider = nmOneTurnProvider?.also { nmOneTurnProvider = null } ?: currentProvider ?: return
         var provider: LLMProvider = initialProvider
         _error.value = null
 
@@ -7387,7 +7390,8 @@ class ChatViewModel(
                         groupId?.let { providerRepository.config.value.modelGroups.find { g -> g.id == it }?.fallbackStrategy }
                             ?: com.openminis.app.data.model.FallbackStrategy.default
                     }
-                    val fallbackProviders = buildFallbackProviders(provider)
+                    // nanoMuse: an explicit one-turn retry must not fall back into the chat's model group.
+                    val fallbackProviders = if (turnProvider == null) buildFallbackProviders(provider) else emptyList()
                     try {
                         AppLogger.info(TAG_STREAM, "retryLast runAgentLoop CALL")
                         runAgentLoop(
@@ -7395,11 +7399,14 @@ class ChatViewModel(
                             systemPrompt = systemPrompt,
                             fallbackProviders = fallbackProviders,
                             fallbackStrategy = activeFallbackStrategy,
+                            oneTurnOnly = turnProvider != null, // nanoMuse: defer queued requests to their own route.
                         )
                         AppLogger.info(TAG_STREAM, "retryLast runAgentLoop RETURN normal")
                         nmAfterTurn() // nanoMuse
-                        drainQueuedPrompts(provider, systemPrompt, fallbackProviders, activeFallbackStrategy)
-                        AppLogger.info(TAG_STREAM, "retryLast drainQueuedPrompts RETURN")
+                        if (turnProvider == null) {
+                            drainQueuedPrompts(provider, systemPrompt, fallbackProviders, activeFallbackStrategy)
+                            AppLogger.info(TAG_STREAM, "retryLast drainQueuedPrompts RETURN")
+                        }
                     } catch (e: CancellationException) {
                         AppLogger.info(TAG_STREAM, "retryLast runAgentLoop CANCELLED")
                         Log.d(TAG, "Agent loop cancelled")
@@ -7431,6 +7438,8 @@ class ChatViewModel(
                 if (streamJob === coroutineContext[Job]) {
                     AppLogger.info(TAG_STREAM, "retryLast _isStreaming=false (about to set)")
                     _isStreaming.value = false
+                    // nanoMuse: resolve the saved route and its credentials afresh for queued turns.
+                    if (turnProvider != null && _promptQueue.value.isNotEmpty()) resumeQueueAfterCancel()
                 } else {
                     AppLogger.info(TAG_STREAM, "retryLast _isStreaming SKIPPED (stale job)")
                 }
@@ -7578,6 +7587,7 @@ class ChatViewModel(
         systemPrompt: String?,
         fallbackProviders: List<FallbackCandidate> = emptyList(),
         fallbackStrategy: com.openminis.app.data.model.FallbackStrategy = com.openminis.app.data.model.FallbackStrategy.default,
+        oneTurnOnly: Boolean = false, // nanoMuse: a temporary provider cannot take another turn.
     ) {
         AppLogger.info(TAG_STREAM, "runAgentLoop ENTER provider=${provider.javaClass.simpleName} historySize=${agentHistory.size}")
         // [T-android-mem-probe-trust] Send-path context shape. The existing
@@ -7917,7 +7927,7 @@ class ChatViewModel(
 
             // nanoMuse: deterministic trimming runs first and never edits saved history.
             prepareContext()
-            when (inLoopContextCheck(contextMaintenance, requestBudget,
+            when (inLoopContextCheck(currentProvider, contextMaintenance, requestBudget,
                 ::measureContextTokens, ::measureProbeTokens, { prepareContext() })) {
                 ContextMaintenance.Action.PROCEED -> {}
                 ContextMaintenance.Action.COMPACTED -> {
@@ -8144,7 +8154,7 @@ class ChatViewModel(
                     if (preparedMessages == null) {
                         prepareContext()
                         // nanoMuse: fallback to a smaller model must pass the same guard.
-                        when (inLoopContextCheck(contextMaintenance, requestBudget,
+                        when (inLoopContextCheck(currentProvider, contextMaintenance, requestBudget,
                             ::measureContextTokens, ::measureProbeTokens, { prepareContext() })) {
                             ContextMaintenance.Action.PROCEED -> Unit
                             ContextMaintenance.Action.COMPACTED -> {
@@ -8606,7 +8616,7 @@ class ChatViewModel(
                                 }
                                 prepareContext(force = true)
                             },
-                            compact = { awaitCompaction() },
+                            compact = { awaitCompaction(currentProvider) }, // nanoMuse: recover on the route that overflowed.
                         )
                     }
                     if ((isTransient || recoveredContext) && retryAttempt < AUTO_RETRY_DELAYS_SEC.size) {
@@ -8958,7 +8968,7 @@ class ChatViewModel(
                         // Retry a fresh model round with the nudged history.
                         continue
                     }
-                    val window = effectiveContextWindowTokens()
+                    val window = effectiveContextWindowTokens(currentProvider) // nanoMuse: includes one-turn retries.
                     val usedCtx = lastUsage?.latestContextTokens ?: 0
                     val contextNearFull = window != null && window > 0 && usedCtx > 0 &&
                         usedCtx.toDouble() / window.toDouble() > 0.70
@@ -9357,7 +9367,8 @@ class ChatViewModel(
             //   …assistant(responds-to-queued).
             // The bridge lives in agentHistory only (NOT persisted) —
             // it's purely a wire-format spacer for the API call.
-            if (_promptQueue.value.isNotEmpty()) {
+            // nanoMuse: queued messages must not inherit a one-time Cloud retry.
+            if (!oneTurnOnly && _promptQueue.value.isNotEmpty()) {
                 AppLogger.info(
                     TAG_STREAM,
                     "📨[QueueInterrupt] turn=$turn ${_promptQueue.value.size} queued prompt(s) — interrupting after current tool call to start a standalone turn",

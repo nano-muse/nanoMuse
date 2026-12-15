@@ -78,4 +78,31 @@ class UpdateCheckTest {
         )
         assertNull(UpdateCheck.parseSha256Text("not-a-hash"))
     }
+
+    @Test
+    fun publisherChecksumMustMatchThisTargetEvenOnResume() {
+        val name = "nanoMuse-1.0.12-arm64.apk"
+        val url = "https://nanomuse.cn/dl/v1.0.12/$name"
+        val backup = "https://example.invalid/$name"
+        val asset = UpdateCheck.ReleaseAsset("1.0.12", url, backup, "$url.sha256", 3L)
+        val file = java.io.File.createTempFile("release", ".apk")
+        try {
+            file.writeText("abc")
+            val hash = com.openminis.app.data.PendingUpdateStore.sha256(file)
+            assertNull(UpdateCheck.expectedDigest(asset) { null })
+            assertNull(UpdateCheck.expectedDigest(asset) { "$hash  other.apk" })
+            assertNull(UpdateCheck.expectedDigest(asset.copy(version = "1.0.13")) { hash })
+            assertNull(UpdateCheck.expectedDigest(asset.copy(sha256Url = null)) { hash })
+            assertNull(UpdateCheck.expectedDigest(asset.copy(sha256Url = "$url.old")) { hash })
+            assertEquals(hash, UpdateCheck.expectedDigest(asset) {
+                if (it == "$backup.sha256") "$hash  $name" else null
+            })
+            assertTrue(UpdateCheck.matchesRelease(file, asset, hash))
+            assertFalse(UpdateCheck.matchesRelease(file, asset.copy(apkSize = 4), hash))
+            file.writeText("xyz")
+            assertFalse(UpdateCheck.matchesRelease(file, asset, hash))
+        } finally {
+            file.delete()
+        }
+    }
 }

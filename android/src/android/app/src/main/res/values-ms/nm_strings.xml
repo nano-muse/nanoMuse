@@ -1532,7 +1532,7 @@
     <string name="nm_version_verifying">Mengesahkan pakej…</string>
     <string name="nm_version_ready">%1$s dimuat turun, ketik untuk memasang</string>
     <string name="nm_version_install">Pasang</string>
-    <string name="nm_version_download_failed">Muat turun gagal, ketik untuk membuka halaman muat turun</string>
+    <string name="nm_version_download_failed">Kemas kini gagal. Ketik untuk menyemak semula</string>
     <string name="nm_drawer_delete_all_side">Padam semua</string>
     <string name="nm_drawer_delete_all_side_title">Padam semua sembang sampingan?</string>
     <string name="nm_drawer_delete_all_side_confirm">Padam %1$d sembang sampingan? Sembang utama anda akan dikekalkan.</string>

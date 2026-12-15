@@ -17,9 +17,14 @@ import android.os.UserHandle
 import android.view.Display
 import android.view.Surface
 import androidx.annotation.Keep
+import io.github.nanomuse.guard.TapWords
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
+
+/** A checkout can open in the pinned task without changing its package or window ID. */
+internal fun handsActivityAllowsAutomation(pkg: String, activity: String?): Boolean =
+    !activity.isNullOrBlank() && !TapWords.isPaymentSurface(pkg, activity)
 
 /** Check the same exported launcher in the app process and the authorized service. */
 internal fun handsDisplayLauncher(context: Context, pkg: String): ComponentName {
@@ -101,7 +106,7 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
     private val taskApi get() = Class.forName("android.app.IActivityTaskManager")
     private fun manager() = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
 
-    private fun onlyTask(service: Any?, pkg: String): TargetTask? {
+    private fun onlyTask(service: Any?, pkg: String, forAutomation: Boolean = false): TargetTask? {
         val display = virtual?.display?.takeIf { it.isValid && it.displayId > Display.DEFAULT_DISPLAY } ?: return null
         val roots = taskApi.getMethod("getAllRootTaskInfosOnDisplay", Integer.TYPE)
             .invoke(service, display.displayId) as? List<*> ?: return null
@@ -120,7 +125,10 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
         }
         val base = type.getField("baseActivity").get(root) as? ComponentName
         val top = type.getField("topActivity").get(root) as? ComponentName
-        return if (base?.packageName == pkg && top?.packageName == pkg) TargetTask(taskId, pkg) else null
+        if (base?.packageName != pkg || top?.packageName != pkg) return null
+        // Keep the task available for manual handoff when automation has to stop.
+        if (forAutomation && !handsActivityAllowsAutomation(pkg, top.className)) return null
+        return TargetTask(taskId, pkg)
     }
 
     @Synchronized
@@ -178,8 +186,10 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
     private fun validInput(): Display? {
         val screen = ownDisplay() ?: return null
         val pinned = target ?: return null
-        return screen.takeIf { unlocked() && onlyTask(manager(), pinned.pkg) == pinned }
+        return screen.takeIf { unlocked() && onlyTask(manager(), pinned.pkg, forAutomation = true) == pinned }
     }
+
+    @Synchronized override fun canObserveTask(): Boolean = withOwner { validInput() != null }
 
     private fun contains(screen: Display, x: Int, y: Int): Boolean {
         val size = Point()

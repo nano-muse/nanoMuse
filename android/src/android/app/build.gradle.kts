@@ -22,6 +22,15 @@ val appCustomization = Properties().apply {
 fun customizationValue(key: String): String =
     (appCustomization.getProperty(key) ?: "").replace("\"", "\\\"")
 
+// nanoMuse: source archives without a Git checkout still build without a revision.
+val nanoMuseRevision = runCatching {
+    providers.exec {
+        workingDir(rootProject.projectDir.resolve("../../.."))
+        commandLine("git", "rev-parse", "--verify", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().takeIf { it.matches(Regex("[0-9a-f]{40,64}")) }?.take(8)
+}.getOrNull().orEmpty()
+
 android {
     namespace = "com.openminis.app"
     // [T-android-dynamic-island] Bumped 35→36 so the Android 16 (Baklava)
@@ -59,6 +68,10 @@ android {
         targetSdk = 35
         versionCode = 59
         versionName = "1.0.12"
+
+        // nanoMuse: show the checkout and actual signing configuration on the About page.
+        buildConfigField("String", "NM_REVISION", "\"$nanoMuseRevision\"")
+        buildConfigField("boolean", "NM_RELEASE_KEY", (signingConfigs.findByName("nanomuse") != null).toString())
 
         testInstrumentationRunner = "io.github.nanomuse.testing.AccessibilityPreservingRunner"
 

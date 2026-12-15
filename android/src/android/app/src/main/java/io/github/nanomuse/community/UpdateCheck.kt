@@ -1,11 +1,15 @@
 package io.github.nanomuse.community
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.os.Build
 import com.openminis.app.BuildConfig
 import com.openminis.app.data.PendingUpdateStore
 import com.openminis.app.data.UpdateChecker
 import com.openminis.app.logging.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +23,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -89,8 +94,7 @@ object UpdateCheck {
     val state: StateFlow<State?> = _state.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val checking = AtomicBoolean(false)
-    private val downloading = AtomicBoolean(false)
+    private val busy = AtomicBoolean(false)
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
     }
@@ -104,7 +108,7 @@ object UpdateCheck {
     fun load(context: Context): State {
         _state.value?.let { return it }
         val p = prefs(context)
-        val pendingFile = runCatching { UpdateChecker.resumablePendingFile(context) }.getOrNull()
+        val pendingFile = pendingFor(context, p.getString(KEY_LATEST, null))
         val s = State(
             latest = p.getString(KEY_LATEST, null),
             checkedAt = p.getLong(KEY_CHECKED_AT, 0L),
@@ -131,7 +135,7 @@ object UpdateCheck {
 
     /** A check right now (the row's tap). */
     fun checkNow(context: Context) {
-        if (!checking.compareAndSet(false, true)) return
+        if (!busy.compareAndSet(false, true)) return
         val app = context.applicationContext
         val current = load(app)
         _state.value = current.copy(checking = true, downloadError = null)
@@ -146,148 +150,140 @@ object UpdateCheck {
                     .putString(KEY_LATEST, nextLatest)
                     .putLong(KEY_CHECKED_AT, now)
                     .putBoolean(KEY_FAILED, rel == null)
-                    .putString(KEY_APK_URL, rel?.apkUrl ?: p.getString(KEY_APK_URL, null))
-                    .putString(KEY_APK_FALLBACK_URL, rel?.fallbackApkUrl ?: p.getString(KEY_APK_FALLBACK_URL, null))
-                    .putString(KEY_SHA_URL, rel?.sha256Url ?: p.getString(KEY_SHA_URL, null))
+                    .putString(KEY_APK_URL, if (rel == null) current.apkUrl else rel.apkUrl)
+                    .putString(KEY_APK_FALLBACK_URL, if (rel == null) current.fallbackApkUrl else rel.fallbackApkUrl)
+                    .putString(KEY_SHA_URL, if (rel == null) current.sha256Url else rel.sha256Url)
                     .putLong(KEY_APK_SIZE, rel?.apkSize ?: p.getLong(KEY_APK_SIZE, 0L))
                     .apply()
-                val pending = runCatching { UpdateChecker.resumablePendingFile(app) }.getOrNull()
+                val pending = pendingFor(app, nextLatest)
                 _state.value = (_state.value ?: current).copy(
                     latest = nextLatest,
                     checkedAt = now,
                     failed = rel == null,
                     checking = false,
-                    apkUrl = rel?.apkUrl ?: current.apkUrl,
-                    fallbackApkUrl = rel?.fallbackApkUrl ?: current.fallbackApkUrl,
-                    sha256Url = rel?.sha256Url ?: current.sha256Url,
+                    apkUrl = if (rel == null) current.apkUrl else rel.apkUrl,
+                    fallbackApkUrl = if (rel == null) current.fallbackApkUrl else rel.fallbackApkUrl,
+                    sha256Url = if (rel == null) current.sha256Url else rel.sha256Url,
                     apkSize = rel?.apkSize ?: current.apkSize,
                     readyApkPath = pending?.absolutePath,
                 )
             } finally {
-                checking.set(false)
+                busy.set(false)
             }
         }
     }
 
-    /**
-     * Download the ABI-matched APK directly in-app (mirror first, GitHub fallback),
-     * verify SHA-256 when a sidecar exists, and launch Android's package installer.
-     */
+    // Metadata only on the UI thread. Neither a cached path nor its own hash proves
+    // that a previous download is the package currently advertised by the publisher.
+    private fun pendingFor(context: Context, target: String?): File? {
+        val pending = PendingUpdateStore.getPending(context) ?: return null
+        return File(pending.apkPath).takeIf {
+            target != null && isNewer(target, BuildConfig.VERSION_NAME) &&
+                target == pending.targetVersionName && it.isFile && pending.sha256 != null
+        }
+    }
+
+    internal fun expectedDigest(asset: ReleaseAsset, read: (String) -> String?): String? {
+        val urls = listOfNotNull(asset.apkUrl, asset.fallbackApkUrl).distinct()
+        val name = "nanoMuse-${asset.version}-arm64.apk"
+        if (urls.isEmpty() || urls.any { it.substringAfterLast('/') != name }) return null
+        val sidecars = urls.map { "$it.sha256" }
+        if (asset.sha256Url == null || asset.sha256Url !in sidecars) return null
+        for (url in sidecars) {
+            val line = read(url)?.trim() ?: continue
+            val digest = parseSha256Text(line) ?: continue
+            val file = line.drop(digest.length).trim().removePrefix("*")
+            if (file.isEmpty() || file == name) return digest
+        }
+        return null
+    }
+
+    internal fun matchesRelease(file: File, asset: ReleaseAsset, digest: String): Boolean =
+        file.isFile && file.length() > 0 && (asset.apkSize <= 0 || asset.apkSize == file.length()) &&
+            runCatching { PendingUpdateStore.sha256(file).equals(digest, ignoreCase = true) }.getOrDefault(false)
+
+    @Suppress("DEPRECATION")
+    private fun signingFlags(): Int =
+        if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+
+    @Suppress("DEPRECATION")
+    private fun PackageInfo.currentSigners(): Set<Signature> =
+        if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners?.toSet().orEmpty()
+        else signatures?.toSet().orEmpty()
+
+    @Suppress("DEPRECATION")
+    private fun PackageInfo.code(): Long = if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
+
+    fun signingFingerprint(context: Context): String? = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, signingFlags())
+        val signer = info.currentSigners().singleOrNull() ?: return null
+        MessageDigest.getInstance("SHA-256").digest(signer.toByteArray()).joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
+    private fun compatible(app: Context, file: File, version: String): Boolean {
+        val pm = app.packageManager
+        val installed = pm.getPackageInfo(app.packageName, signingFlags())
+        val apk = pm.getPackageArchiveInfo(file.absolutePath, signingFlags()) ?: return false
+        val signers = installed.currentSigners()
+        return apk.packageName == app.packageName && apk.versionName == version &&
+            apk.code() > installed.code() && signers.isNotEmpty() && signers == apk.currentSigners()
+    }
+
+    /** One verification path for fresh downloads and resumes after the install permission screen. */
     fun downloadAndInstall(context: Context) {
         val app = context.applicationContext
-        val cur = load(app)
-        // If we already have a verified downloaded APK ready on disk, go straight to install.
-        val existing = cur.readyApkPath?.let { File(it) }?.takeIf { it.exists() }
-            ?: runCatching { UpdateChecker.resumablePendingFile(app) }.getOrNull()
-        if (existing != null) {
-            if (!UpdateChecker.canInstall(app)) {
-                UpdateChecker.openInstallPermissionSettings(app)
-                _state.value = cur.copy(readyApkPath = existing.absolutePath, downloadError = null)
-                return
-            }
-            if (UpdateChecker.installApk(app, existing)) {
-                _state.value = cur.copy(readyApkPath = null, downloadError = null)
-                return
-            }
-        }
-
-        if (!downloading.compareAndSet(false, true)) return
-        _state.value = cur.copy(downloading = true, verifying = false, downloadProgress = 0f, downloadError = null)
+        val current = load(app)
+        if (!current.newer || !busy.compareAndSet(false, true)) return
+        _state.value = current.copy(verifying = true, downloadError = null, readyApkPath = null)
         scope.launch {
             try {
-                // Re-resolve release URLs if cached state predates asset URLs.
-                var stateNow = _state.value ?: cur
-                if (!stateNow.hasDirectApk) {
-                    val rel = fetchLatestRelease()
-                    if (rel != null) {
-                        stateNow = stateNow.copy(
-                            latest = rel.version,
-                            apkUrl = rel.apkUrl,
-                            fallbackApkUrl = rel.fallbackApkUrl,
-                            sha256Url = rel.sha256Url,
-                            apkSize = rel.apkSize,
-                        )
-                        _state.value = stateNow
-                    }
-                }
-                val urls = listOfNotNull(stateNow.apkUrl, stateNow.fallbackApkUrl).distinct()
-                val version = stateNow.latest
-                if (urls.isEmpty() || version == null) {
-                    _state.value = stateNow.copy(
-                        downloading = false,
-                        verifying = false,
-                        downloadError = "No APK asset found for this device",
-                    )
-                    return@launch
-                }
-
-                var downloadedFile: File? = null
-                var lastErr = "Download failed"
-                for (url in urls) {
-                    val res = UpdateChecker.download(app, url, versionName = version) { progress ->
-                        _state.value = (_state.value ?: stateNow).copy(
-                            downloading = true,
-                            downloadProgress = progress.coerceIn(0f, 1f),
-                        )
-                    }
-                    when (res) {
-                        is UpdateChecker.DownloadResult.Success -> {
-                            downloadedFile = res.file
+                val asset = fetchLatestRelease() ?: error("Release unavailable")
+                check(asset.version == current.latest) { "Release changed, refresh required" }
+                val digest = expectedDigest(asset, ::get) ?: error("Release checksum unavailable")
+                var file = pendingFor(app, asset.version)?.takeIf { matchesRelease(it, asset, digest) }
+                if (file == null) {
+                    PendingUpdateStore.clearPending(app)
+                    for (url in listOfNotNull(asset.apkUrl, asset.fallbackApkUrl).distinct()) {
+                        _state.value = current.copy(downloading = true, readyApkPath = null, downloadProgress = 0f)
+                        // Passing no version keeps the upstream downloader from making an
+                        // unverified package resumable before this check finishes.
+                        val result = UpdateChecker.download(app, url) { progress ->
+                            _state.value = _state.value?.copy(downloadProgress = progress.coerceIn(0f, 1f))
+                        }
+                        if (result !is UpdateChecker.DownloadResult.Success) continue
+                        _state.value = current.copy(verifying = true, readyApkPath = null)
+                        if (matchesRelease(result.file, asset, digest)) {
+                            file = result.file
                             break
                         }
-                        is UpdateChecker.DownloadResult.Error -> {
-                            lastErr = res.message
-                            AppLogger.warning(TAG, "APK download failed from $url: ${res.message}")
-                        }
+                        result.file.delete()
                     }
                 }
-
-                val file = downloadedFile
-                if (file == null) {
-                    _state.value = (_state.value ?: stateNow).copy(
-                        downloading = false,
-                        verifying = false,
-                        downloadError = lastErr,
-                    )
-                    return@launch
+                val verified = file ?: error("No verified APK")
+                if (!compatible(app, verified, asset.version)) {
+                    PendingUpdateStore.clearPending(app)
+                    error("Incompatible APK")
                 }
-
-                // Verify SHA-256 sidecar if available (mirror first, then GitHub).
-                _state.value = (_state.value ?: stateNow).copy(downloading = false, verifying = true, downloadProgress = 1f)
-                val expectedSha = stateNow.sha256Url?.let { get(it) }?.let(::parseSha256Text)
-                if (expectedSha != null) {
-                    val actualSha = runCatching { PendingUpdateStore.sha256(file) }.getOrNull()
-                    if (actualSha == null || !actualSha.equals(expectedSha, ignoreCase = true)) {
-                        AppLogger.error(TAG, "APK SHA-256 mismatch: expected=$expectedSha actual=$actualSha")
-                        file.delete()
-                        PendingUpdateStore.clearPending(app)
-                        _state.value = (_state.value ?: stateNow).copy(
-                            downloading = false,
-                            verifying = false,
-                            readyApkPath = null,
-                            downloadError = "SHA-256 verification failed",
-                        )
-                        return@launch
-                    }
-                    AppLogger.info(TAG, "APK SHA-256 verified: ${actualSha.take(16)}…")
-                }
-
-                _state.value = (_state.value ?: stateNow).copy(
-                    downloading = false,
-                    verifying = false,
-                    readyApkPath = file.absolutePath,
-                    downloadError = null,
-                )
-
+                PendingUpdateStore.setPending(app, PendingUpdateStore.PendingUpdate(
+                    asset.version, verified.absolutePath, verified.length(), digest, System.currentTimeMillis(),
+                ))
                 withContext(Dispatchers.Main) {
                     if (!UpdateChecker.canInstall(app)) {
+                        _state.value = current.copy(readyApkPath = verified.absolutePath)
                         UpdateChecker.openInstallPermissionSettings(app)
-                    } else if (UpdateChecker.installApk(app, file)) {
-                        _state.value = (_state.value ?: stateNow).copy(readyApkPath = null)
+                    } else {
+                        check(UpdateChecker.installApk(app, verified)) { "Installer unavailable" }
+                        _state.value = current.copy(readyApkPath = null)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                prefs(app).edit().putLong(KEY_CHECKED_AT, 0L).apply()
+                AppLogger.warning(TAG, "Update stopped: ${e.javaClass.simpleName}")
+                _state.value = current.copy(readyApkPath = null, downloadError = "update_failed", checkedAt = 0L)
             } finally {
-                downloading.set(false)
+                busy.set(false)
             }
         }
     }
@@ -410,7 +406,7 @@ object UpdateCheck {
             apks.firstOrNull { it.first.contains("armeabi", ignoreCase = true) || it.first.contains("armv7", ignoreCase = true) }?.let { return it }
         }
         apks.firstOrNull { it.first.contains("universal", ignoreCase = true) }?.let { return it }
-        return apks.first()
+        return if (supportedAbis.isEmpty()) apks.first() else null
     }
 
     private fun findAssetName(assets: JSONArray?, exact: String): String? {

@@ -650,9 +650,10 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                         Thread.sleep(TAP_SETTLE_MS)
                         // #1040: if an unapproved tap opened a live payment/cashier surface,
                         // hand control straight to the user rather than continuing autonomously.
-                        val (afterPkg, afterCls) = if (background) (display.foregroundPackage() to null) else svc.foregroundPackage()
-                        if (ok && TapWords.isPaymentSurface(afterPkg, afterCls)) {
-                            if (background) throw ManualStep(context.getString(R.string.nm_hands_background_protected))
+                        if (background) {
+                            // Checks the virtual display's top activity, independent of the phone screen.
+                            display.foregroundPackage()
+                        } else if (ok && svc.foregroundPackage().let { (pkg, cls) -> TapWords.isPaymentSurface(pkg, cls) }) {
                             val cont = waitForUser(context.getString(com.openminis.app.R.string.nm_hands_secret_field))
                             if (!cont) return finish(Outcome.Stopped(stopReason.get() ?: "stopped"), steps, runId, lastScreen, traceDir, log, model.label)
                             lastResult = "a payment or checkout screen opened; the user handled it directly and says to continue."
@@ -774,6 +775,9 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         } catch (failure: HandsDisplayInputFailure) {
             AppLogger.warning(TAG, "Background input stopped: ${failure.reason.name}")
             return finish(handoffOutcome(context.getString(R.string.nm_hands_background_input_rejected)),
+                steps, runId, lastScreen, traceDir, log, model?.label)
+        } catch (_: BackgroundHandsDisplay.ProtectedScreen) {
+            return finish(handoffOutcome(context.getString(R.string.nm_hands_background_protected)),
                 steps, runId, lastScreen, traceDir, log, model?.label)
         } catch (_: BackgroundHandsDisplay.NeedsUser) {
             return finish(handoffOutcome(null), steps, runId, lastScreen, traceDir, log, model?.label)

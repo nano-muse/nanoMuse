@@ -1508,7 +1508,7 @@
     <string name="nm_version_verifying">正在校验安装包…</string>
     <string name="nm_version_ready">%1$s 已下载，点此安装</string>
     <string name="nm_version_install">安装</string>
-    <string name="nm_version_download_failed">下载失败，点此打开下载页</string>
+    <string name="nm_version_download_failed">更新失败，点此重新检查</string>
     <string name="nm_drawer_delete_all_side">全部删除</string>
     <string name="nm_drawer_delete_all_side_title">删除全部旁聊？</string>
     <string name="nm_drawer_delete_all_side_confirm">将删除 %1$d 个旁聊会话，主对话会保留。</string>

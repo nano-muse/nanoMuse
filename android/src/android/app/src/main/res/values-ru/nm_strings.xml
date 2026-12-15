@@ -1544,7 +1544,7 @@
     <string name="nm_version_verifying">Проверка пакета…</string>
     <string name="nm_version_ready">%1$s загружено, нажмите для установки</string>
     <string name="nm_version_install">Установить</string>
-    <string name="nm_version_download_failed">Ошибка загрузки, нажмите чтобы открыть страницу загрузок</string>
+    <string name="nm_version_download_failed">Обновление не удалось. Коснитесь, чтобы проверить снова</string>
     <string name="nm_drawer_delete_all_side">Удалить все</string>
     <string name="nm_drawer_delete_all_side_title">Удалить все побочные чаты?</string>
     <string name="nm_drawer_delete_all_side_confirm">Удалить %1$d побочных чатов? Основной чат останется.</string>

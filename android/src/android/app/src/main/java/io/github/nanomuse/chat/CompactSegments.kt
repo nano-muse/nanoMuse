@@ -2,6 +2,7 @@ package io.github.nanomuse.chat
 
 import com.openminis.app.data.model.LLMError
 import com.openminis.app.data.model.LLMMessage
+import com.openminis.app.provider.LLMProvider
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -9,6 +10,17 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+
+/** A temporary provider may have the same name and model ID as the saved entry. */
+internal class CompactRoute private constructor(val provider: LLMProvider, val key: String) {
+    companion object {
+        fun resolve(turn: LLMProvider?, bound: LLMProvider?, entryId: String?): CompactRoute? {
+            val provider = turn ?: bound ?: return null
+            val key = if (provider === bound) "entry:$entryId" else "turn:${System.identityHashCode(provider)}"
+            return CompactRoute(provider, key)
+        }
+    }
+}
 
 /**
  * One per chat. Feed each checkpoint into the next segment, charging the actual prompt,

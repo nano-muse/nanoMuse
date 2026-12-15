@@ -18,6 +18,12 @@
 
 每个版本只提供 `nanoMuse-<version>-arm64.apk`，适用于 arm64-v8a、Android 8.0 / API 26 及以上，`targetSdk` 为 35。各版本使用同一签名密钥，新 APK 可覆盖安装并保留数据。App 未上架 Play 商店。设置 → 版本 会对照已安装版本和最新版，先查询 `nanomuse.cn/dl/index.json`，再查询仓库 GitHub Releases，显示「最新 0.1.x，你用的就是它」或「0.1.x 已发布，点此更新」，并提供下载。
 
+在**设置 → 关于**点版本信息，可以复制版本号、构建号、构建类型、可用的源码提交号和签名证书指纹。遇到签名冲突时，请保留原安装，把这些信息一起发给维护者。
+
+应用内更新会先核对发布方的 SHA-256 校验值、包名、版本和当前签名，再打开安装器。校验失败时，点更新状态重新检查。如果系统要求允许安装应用，授权后返回，再点「安装」，应用会重新校验文件。测试同版本的其他构建时需手动打开签名 APK。
+
+长对话中临时改用 nanoMuse Cloud 重试一次时，压缩历史也使用这次选择的模型，原来的模型设置保持不变。后台屏操作后，即使前台应用没变，Hands 也会检查后台窗口是否进入支付步骤。
+
 ## 安装 {#install}
 
 1. 从[最新版本](https://github.com/nano-muse/nanoMuse/releases/latest)下载 `nanoMuse-<version>-arm64.apk`。如需校验文件完整性，执行 `sha256sum -c nanoMuse-<version>-arm64.apk.sha256`。

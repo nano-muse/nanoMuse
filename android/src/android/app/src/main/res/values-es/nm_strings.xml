@@ -1536,7 +1536,7 @@
     <string name="nm_version_verifying">Verificando paquete…</string>
     <string name="nm_version_ready">%1$s descargado, toca para instalar</string>
     <string name="nm_version_install">Instalar</string>
-    <string name="nm_version_download_failed">Error de descarga, toca para abrir la página de descargas</string>
+    <string name="nm_version_download_failed">Error al actualizar. Toca para volver a comprobar</string>
     <string name="nm_drawer_delete_all_side">Eliminar todo</string>
     <string name="nm_drawer_delete_all_side_title">¿Eliminar todos los chats secundarios?</string>
     <string name="nm_drawer_delete_all_side_confirm">¿Eliminar %1$d chats secundarios? Tu chat principal se conservará.</string>

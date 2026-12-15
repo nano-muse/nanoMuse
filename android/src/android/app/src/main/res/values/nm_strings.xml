@@ -1515,7 +1515,7 @@
     <string name="nm_version_verifying">Verifying package…</string>
     <string name="nm_version_ready">%1$s downloaded, tap to install</string>
     <string name="nm_version_install">Install</string>
-    <string name="nm_version_download_failed">Download failed, tap to open download page</string>
+    <string name="nm_version_download_failed">Update failed. Tap to check again</string>
     <string name="nm_drawer_delete_all_side">Delete all</string>
     <string name="nm_drawer_delete_all_side_title">Delete all side chats?</string>
     <string name="nm_drawer_delete_all_side_confirm">Delete %1$d side chats? Your main chat will stay.</string>

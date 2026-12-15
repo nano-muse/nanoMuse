@@ -1540,7 +1540,7 @@
     <string name="nm_version_verifying">Se verifică pachetul…</string>
     <string name="nm_version_ready">%1$s descărcat, atinge pentru a instala</string>
     <string name="nm_version_install">Instalează</string>
-    <string name="nm_version_download_failed">Descărcarea a eșuat, atinge pentru a deschide pagina de descărcări</string>
+    <string name="nm_version_download_failed">Actualizarea a eșuat. Atinge pentru a verifica din nou</string>
     <string name="nm_drawer_delete_all_side">Șterge tot</string>
     <string name="nm_drawer_delete_all_side_title">Ștergi toate chaturile secundare?</string>
     <string name="nm_drawer_delete_all_side_confirm">Ștergi %1$d chaturi secundare? Chatul principal va rămâne.</string>

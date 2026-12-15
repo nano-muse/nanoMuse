@@ -1,6 +1,9 @@
 package io.github.nanomuse.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openminis.app.BuildConfig
 import com.openminis.app.R
-import com.openminis.app.ui.components.openExternalUrl
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.github.nanomuse.community.UpdateCheck
 import io.github.nanomuse.ui.home.MuseTones
 
@@ -55,16 +61,12 @@ private fun statusLine(s: UpdateCheck.State): String = when {
     else -> stringResource(R.string.nm_version_have, s.latest.orEmpty())
 }
 
-/** The tap: download & install directly in-app when newer; fall back to mirror page only if download failed. */
+/** A stale index or failed verification requires a fresh check before another download. */
 private fun onTap(context: Context, s: UpdateCheck.State) {
-    if (s.downloading || s.verifying) return
-    if (s.newer) {
-        if (s.downloadError != null) {
-            openExternalUrl(context, UpdateCheck.DOWNLOAD_URL)
-        } else {
-            UpdateCheck.downloadAndInstall(context)
-        }
-    } else if (!s.checking) {
+    if (s.downloading || s.verifying || s.checking) return
+    if (s.newer && s.downloadError == null && !s.failed) {
+        UpdateCheck.downloadAndInstall(context)
+    } else {
         UpdateCheck.checkNow(context)
     }
 }
@@ -165,13 +167,33 @@ fun VersionLines(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val s = rememberVersionState()
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        val version = stringResource(R.string.nm_settings_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+        val channel = if (!BuildConfig.DEBUG && BuildConfig.NM_RELEASE_KEY) "Release" else "Debug"
+        val fingerprint by produceState<String?>(null, context) {
+            value = withContext(Dispatchers.IO) { UpdateCheck.signingFingerprint(context) }
+        }
+        val build = listOfNotNull(channel, BuildConfig.NM_REVISION, fingerprint?.take(12))
+            .filter { it.isNotBlank() }.joinToString(" · ")
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.clickable(onClickLabel = stringResource(R.string.nm_table_copy)) {
+                context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("nanoMuse", "$version · $channel · ${BuildConfig.NM_REVISION}" +
+                        (fingerprint?.let { " · SHA-256 $it" } ?: "")))
+                if (android.os.Build.VERSION.SDK_INT < 33) {
+                    Toast.makeText(context, R.string.nm_sysfile_copied, Toast.LENGTH_SHORT).show()
+                }
+            }.heightIn(min = 48.dp),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(version, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(build, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Text(
-            text = stringResource(R.string.nm_settings_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = if (s.newer && !s.downloading && !s.verifying && s.readyApkPath == null && s.downloadError == null) {
+            text = if (s.newer && !s.failed && !s.checking && !s.downloading && !s.verifying && s.readyApkPath == null && s.downloadError == null) {
                 stringResource(R.string.nm_version_out_update, s.latest.orEmpty())
             } else {
                 statusLine(s)

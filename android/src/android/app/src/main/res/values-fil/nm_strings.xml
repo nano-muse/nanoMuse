@@ -1536,7 +1536,7 @@
     <string name="nm_version_verifying">Vine-verify ang package…</string>
     <string name="nm_version_ready">Na-download na ang %1$s, i-tap para i-install</string>
     <string name="nm_version_install">I-install</string>
-    <string name="nm_version_download_failed">Nabigo ang pag-download, i-tap para buksan ang pahina ng download</string>
+    <string name="nm_version_download_failed">Hindi na-update. I-tap para tingnan ulit</string>
     <string name="nm_drawer_delete_all_side">Tanggalin lahat</string>
     <string name="nm_drawer_delete_all_side_title">Tanggalin ang lahat ng side chat?</string>
     <string name="nm_drawer_delete_all_side_confirm">Tanggalin ang %1$d side chat? Mananatili ang pangunahing chat mo.</string>

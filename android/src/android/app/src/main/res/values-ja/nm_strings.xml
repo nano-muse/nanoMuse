@@ -1532,7 +1532,7 @@
     <string name="nm_version_verifying">パッケージを確認中…</string>
     <string name="nm_version_ready">%1$s をダウンロードしました。タップしてインストール</string>
     <string name="nm_version_install">インストール</string>
-    <string name="nm_version_download_failed">ダウンロードに失敗しました。タップしてダウンロードページを開く</string>
+    <string name="nm_version_download_failed">更新できませんでした。タップして再確認</string>
     <string name="nm_drawer_delete_all_side">すべて削除</string>
     <string name="nm_drawer_delete_all_side_title">サイドチャットをすべて削除しますか？</string>
     <string name="nm_drawer_delete_all_side_confirm">%1$d 件のサイドチャットを削除します。メインチャットは残ります。</string>

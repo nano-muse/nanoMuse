@@ -3,7 +3,9 @@ package io.github.nanomuse.chat
 import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.LLMError
 import com.openminis.app.data.model.LLMMessage
+import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.LLMStreamChunk
+import com.openminis.app.provider.openai.OpenAIProvider
 import com.openminis.app.ui.chat.ChatViewModel.Companion.shouldSplitOnError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -14,6 +16,9 @@ import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -175,6 +180,20 @@ class CompactSegmentsTest {
             "done"
         }
         assertEquals(CompactSummary.transcript(history), seen.toString())
+    }
+
+    @Test fun `manual compaction follows the binding and a one-turn retry owns its summary`() {
+        val bound = OpenAIProvider(apiKey = "", model = LLMModel.gpt4oMini)
+        val temporary = OpenAIProvider(apiKey = "", model = LLMModel.gpt4oMini)
+        val manual = checkNotNull(CompactRoute.resolve(null, bound, "saved"))
+        assertSame(bound, manual.provider)
+        assertEquals(manual.key, CompactRoute.resolve(bound, bound, "saved")?.key)
+        val retry = checkNotNull(CompactRoute.resolve(temporary, bound, "saved"))
+        assertSame(temporary, retry.provider)
+        assertNotEquals(manual.key, retry.key)
+        assertEquals(retry.key, CompactRoute.resolve(temporary, null, null)?.key)
+        assertSame(bound, CompactRoute.resolve(null, bound, "saved")?.provider)
+        assertNull(CompactRoute.resolve(null, null, null))
     }
 
     @Test fun `changing the covered prefix route or task invalidates unfinished work`() = runTest {
