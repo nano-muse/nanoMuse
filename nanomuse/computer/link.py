@@ -362,9 +362,19 @@ class ComputerLink:
         without the app keep the Python capture."""
         max_width = self.settings.max_image_width or DEFAULT_MAX_WIDTH
         operator = self._operator()
-        if operator is not None:
+        # An Accessibility failure blocks input but need not block a permitted screenshot.
+        # Keep the read-only client separate so _hands() still refuses every input action.
+        capture_env = (
+            operator_mod.operator_env() if operator_mod.operator_owns_the_screen() else None
+        )
+        if operator is not None or capture_env is not None:
             try:
-                raw = operator_mod.operator_capture(operator.client, max_width)
+                if operator is not None:
+                    raw = operator.capture(max_width)
+                else:
+                    assert capture_env is not None
+                    client = operator_mod.OperatorClient(*capture_env)
+                    raw = operator_mod.operator_capture(client, max_width)
             except operator_mod.OperatorError as exc:
                 raise DeviceError(f"could not take a screenshot of this computer: {exc}") from exc
             if raw is not None:
@@ -601,7 +611,9 @@ class ComputerLink:
         elif action == "move":
             hands.move(x, y)
         elif action == "drag":
-            hands.drag(x, y, float(p.get("x2") or x), float(p.get("y2") or y))
+            x2 = float(p["x2"]) if p.get("x2") is not None else x
+            y2 = float(p["y2"]) if p.get("y2") is not None else y
+            hands.drag(x, y, x2, y2)
         elif action == "scroll":
             hands.scroll(x, y, float(p.get("dy") or 300))
         elif action == "type":
@@ -709,9 +721,7 @@ class ComputerLink:
             logger.exception("hands on_event")
 
 
-def _scale_nodes(
-    nodes: list[dict[str, Any]], sx: float, sy: float
-) -> list[dict[str, Any]]:
+def _scale_nodes(nodes: list[dict[str, Any]], sx: float, sy: float) -> list[dict[str, Any]]:
     """Scale AX node coordinates (`cx`, `cy`, `box`) when a Retina window screenshot is resized."""
     scaled: list[dict[str, Any]] = []
     for node in nodes:
@@ -721,7 +731,11 @@ def _scale_nodes(
         if isinstance(item.get("cy"), (int, float)):
             item["cy"] = round(float(item["cy"]) * sy)
         box = item.get("box")
-        if isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box):
+        if (
+            isinstance(box, list)
+            and len(box) == 4
+            and all(isinstance(v, (int, float)) for v in box)
+        ):
             item["box"] = [
                 round(float(box[0]) * sx),
                 round(float(box[1]) * sy),

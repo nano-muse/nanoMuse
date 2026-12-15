@@ -27,6 +27,7 @@ export interface MacPermissionDiagnostics {
   staleScreen: boolean;
   /** TCC lists ScreenCapture as granted while the running helper still reports screen denied (may need one restart to take effect). */
   screenTccGrantedWhileRunning: boolean;
+  accessibilityTccGrantedWhileRunning: boolean;
   /** The user enabled the outer `nanoMuse` app in System Settings while `nanoMuse Computer Use` itself is not enabled. */
   mainAppGrantedOnly: {
     accessibility: boolean;
@@ -43,6 +44,8 @@ export interface DiagnoseInput {
   helperScreenNeedsRestart?: boolean;
   /** True when TCC already reported `ScreenCapture = granted` at the moment this helper process started (cannot be a fresh toggle). */
   screenTccGrantedAtStart?: boolean;
+  /** Only a previously observed denial proves the switch changed in this process. */
+  accessibilityTccGrantedAtStart?: boolean;
   tcc: TccSnapshot;
 }
 
@@ -110,15 +113,20 @@ export function readTccSnapshot(
  */
 export function diagnoseMacPermissions(input: DiagnoseInput): MacPermissionDiagnostics {
   const { tcc } = input;
+  const accessibilityTccGrantedWhileRunning =
+    !input.helperAccessibility && input.accessibilityTccGrantedAtStart === false &&
+    tcc.helperAccessibility === "granted";
   const staleAccessibility =
+    !accessibilityTccGrantedWhileRunning &&
     !input.helperAccessibility &&
     !input.helperAccessibilityNeedsRestart &&
     tcc.helperAccessibility === "granted";
 
-  const screenStillDenied = input.helperScreen !== "granted";
+  // A transient SCK failure is neither a revocation nor a reason to reset TCC.
+  const screenStillDenied = input.helperScreen === "denied";
   const screenTccGrantedWhileRunning =
     screenStillDenied &&
-    !input.screenTccGrantedAtStart &&
+    input.screenTccGrantedAtStart === false &&
     tcc.helperScreen === "granted";
 
   const staleScreen =
@@ -142,9 +150,21 @@ export function diagnoseMacPermissions(input: DiagnoseInput): MacPermissionDiagn
     staleAccessibility,
     staleScreen,
     screenTccGrantedWhileRunning,
+    accessibilityTccGrantedWhileRunning,
     mainAppGrantedOnly,
     tcc,
   };
+}
+
+/** Re-evaluate the live grants at click time. Never clear a working or unconfirmed grant. */
+export function missingHelperServices(
+  kind: "accessibility" | "screen" | "all",
+  status: { accessibility: boolean; screen: string; accessibilityNeedsRestart?: boolean; screenNeedsRestart?: boolean },
+): TccService[] {
+  const services: TccService[] = [];
+  if ((kind === "accessibility" || kind === "all") && !status.accessibility && !status.accessibilityNeedsRestart) services.push("Accessibility");
+  if ((kind === "screen" || kind === "all") && status.screen === "denied" && !status.screenNeedsRestart) services.push("ScreenCapture");
+  return services;
 }
 
 /**

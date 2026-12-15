@@ -48,6 +48,9 @@ export interface Permissions {
   responsibleApp?: { pid?: number; name: string; bundleId?: string; path?: string }
   /** Bundle path of `nanoMuse Computer Use.app` on macOS, when present. */
   helperPath?: string
+  helperError?: string
+  screenError?: string
+  resetError?: string
   /** True when running a local ad-hoc signed helper build whose TCC entries can go stale after rebuilds. */
   adhocSigned: boolean
   /** True when TCC holds a granted Accessibility entry for an older ad-hoc build while this helper is denied. */
@@ -111,6 +114,9 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
   const [staleAccessibility, setStaleAccessibility] = useState(false)
   const [staleScreen, setStaleScreen] = useState(false)
   const [mainAppGrantedOnly, setMainAppGrantedOnly] = useState<{ accessibility: boolean; screen: boolean }>({ accessibility: false, screen: false })
+  const [helperError, setHelperError] = useState<string>()
+  const [screenError, setScreenError] = useState<string>()
+  const [resetError, setResetError] = useState<string>()
   const [resetting, setResetting] = useState(false)
   const [restartingHelper, setRestartingHelper] = useState(false)
   const [sessionLocked, setSessionLocked] = useState(false)
@@ -125,6 +131,8 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
       const {
         helper: viaHelper,
         helperPath: nextHelperPath,
+        helperError: startError,
+        screenError: probeError,
         responsibleApp: resp,
         adhocSigned: adhoc,
         staleAccessibility: staleAx,
@@ -140,6 +148,9 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
       else if (firstScreen.current !== 'granted' && next.screen === 'granted' && viaHelper !== true) setNeedsRelaunch(true)
       setHelper(viaHelper === true)
       setHelperPath(typeof nextHelperPath === 'string' && nextHelperPath ? nextHelperPath : undefined)
+      setHelperError(startError)
+      setScreenError(probeError)
+      if (isGranted(next.accessibility) && isGranted(next.screen)) setResetError(undefined)
       setResponsibleApp(resp)
       setAdhocSigned(adhoc === true)
       setStaleAccessibility(staleAx === true)
@@ -196,11 +207,15 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
     const fn = bridge()?.resetPermissions
     if (!fn || resetting) return
     setResetting(true)
+    setResetError(undefined)
     try {
-      await fn(kind)
+      const result = await fn(kind)
+      if (!result.ok) setResetError(result.errors.join(' / ') || 'macOS')
       setAskedKinds([])
-      refresh()
+    } catch (error) {
+      setResetError(error instanceof Error ? error.message : String(error))
     } finally {
+      refresh()
       setResetting(false)
     }
   }, [refresh, resetting])
@@ -225,6 +240,9 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
     staleScreen,
     mainAppGrantedOnly,
     resetting,
+    ...(helperError ? { helperError } : {}),
+    ...(screenError ? { screenError } : {}),
+    ...(resetError ? { resetError } : {}),
     reset,
     revealHelper,
     restartingHelper,

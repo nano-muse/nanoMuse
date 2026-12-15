@@ -12,6 +12,10 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Fixed intermittent macOS Computer Use failures after updates. The desktop waits for the helper before reporting readiness, checks screenshot and input access separately, and lets you repair one refused permission at a time. Chats with the screen tool receive the current readiness state when capture is available.
+- Kept the helper signature stable across equivalent local builds. Slow screenshots no longer cause background permission checks to disconnect the helper.
+- Fixed coordinates after a display change and dragging to the top or left edge. After you take over the mouse, the agent must check the screen again before sending a pending foreground action. Cancelled and disconnected requests drop queued input.
+
 ### Android
 
 ### iOS

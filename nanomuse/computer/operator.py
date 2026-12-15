@@ -246,8 +246,15 @@ class OperatorHands:
         return cls(OperatorClient(*found))
 
     def size(self) -> tuple[int, int]:
-        """The hands' screen space (``display.width/height`` of ``/info``)."""
+        """Current screen space, initially from /info and then from each screenshot."""
         return self._size
+
+    def capture(self, max_width: int) -> dict[str, Any] | None:
+        """Keep input coordinates paired with the frame, even across display changes."""
+        raw = operator_capture(self.client, max_width)
+        if raw and raw["screen_w"] > 0 and raw["screen_h"] > 0:
+            self._size = (raw["screen_w"], raw["screen_h"])
+        return raw
 
     # ------------------------------------------------------------------ the verbs
     def _run(self, action: str, **params: Any) -> None:
@@ -293,7 +300,7 @@ def operator_capture(
     picture's, ``screen_w``/``screen_h`` the hands' space. None when the operator has no
     picture (then the caller may try the Python capture)."""
     info = client.info()
-    if not info.get("available", False):
+    if not info.get("available", False) and info.get("can_capture") is not True:
         raise OperatorError(str(info.get("reason") or "the desktop operator is not available"))
     sw, sh = display_size(info)
     pw, ph = picture_size(sw, sh, max_width)
@@ -315,7 +322,9 @@ def operator_capture(
     }
     active = shot.get("active_window")
     if isinstance(active, dict):
-        app_id = str(active.get("app_id") or active.get("bundle_id") or active.get("app") or "")[:80]
+        app_id = str(active.get("app_id") or active.get("bundle_id") or active.get("app") or "")[
+            :80
+        ]
         app_name = str(active.get("app") or app_id)[:80]
         title = str(active.get("title") or "")[:160]
         if app_id or app_name:

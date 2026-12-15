@@ -74,8 +74,8 @@ export function makeComputerSection(t: Translate) {
       h('h2', null, t('cuPermissions')),
       gated
         ? h('div', { className: 'nm-card' },
-            row('accessibility', t('obAccessibility'), t('obAccessibilitySub')),
-            row('screen', t('obScreen'), t('obScreenSub')),
+            row('accessibility', t('obAccessibility'), t('obAccessibilitySub', { name: perms.helper ? 'nanoMuse Computer Use' : name })),
+            row('screen', t('obScreen'), t('obScreenSub', { name: perms.helper ? 'nanoMuse Computer Use' : name })),
             h(RelaunchNotice, { t, perms }),
             h('div', { className: 'nm-row' },
               h('span', { className: 'nm-row-sub nm-wrap' }, t(perms.helper ? 'pmOnlyHelper' : 'pmOnlyDesktop'), ' ', t('pmMonthly'))),
