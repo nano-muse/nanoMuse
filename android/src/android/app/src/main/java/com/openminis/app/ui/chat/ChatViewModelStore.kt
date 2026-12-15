@@ -117,6 +117,16 @@ object ChatViewModelStore {
         }
     }
 
+    /** Return an existing store owner for [sessionId] without allocating a new one. */
+    @Synchronized
+    fun existingOwnerFor(sessionId: String): ViewModelStoreOwner? {
+        val key = resolveKey(sessionId)
+        val store = stores[key] ?: return null
+        return object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = store
+        }
+    }
+
     @Synchronized
     fun setStreaming(sessionId: String, streaming: Boolean) {
         val key = resolveKey(sessionId)
