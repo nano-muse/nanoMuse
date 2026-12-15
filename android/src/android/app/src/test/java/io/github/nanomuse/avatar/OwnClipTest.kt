@@ -49,8 +49,10 @@ class OwnClipTest {
         assertEquals(Refusal.FORMAT, OwnClip.check(Probe("video/mp4", null, 8_000L, 300_000L)))
     }
 
-    @Test fun `a HEVC MOV is refused for its codec, not its container`() {
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/quicktime", codec = "video/hevc")))
+    @Test fun `a HEVC MOV and VP9 WebM clip are taken too`() {
+        assertNull(OwnClip.check(ok(container = "video/quicktime", codec = "video/hevc")))
+        assertNull(OwnClip.check(ok(container = "video/mp4", codec = "video/hevc")))
+        assertNull(OwnClip.check(ok(container = "video/webm", codec = "video/x-vnd.on2.vp9")))
     }
 
     @Test fun `30 MB is the largest file taken`() {
@@ -61,9 +63,9 @@ class OwnClipTest {
     }
 
     @Test fun `another codec or container is a format refusal`() {
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/hevc")))
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/x-vnd.on2.vp9")))
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/webm")))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/av01")))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/x-unknown")))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/x-msvideo")))
         assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/x-matroska")))
     }
 
@@ -80,7 +82,7 @@ class OwnClipTest {
     }
 
     @Test fun `the format is checked before the length and the length before the size`() {
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/hevc", durationMs = 60_000L, bytes = OwnClip.MAX_BYTES * 2)))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/av01", durationMs = 60_000L, bytes = OwnClip.MAX_BYTES * 2)))
         assertEquals(Refusal.TOO_LONG, OwnClip.check(ok(durationMs = 60_000L, bytes = OwnClip.MAX_BYTES * 2)))
     }
 

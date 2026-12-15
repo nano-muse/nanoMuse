@@ -141,7 +141,8 @@ internal class DeviceConversations(
 
     private fun call(device: String, action: String, args: JSONObject): JSONObject = invoke(device, action, args)
 
-    private fun find(id: String): JSONObject = list().first { it.getString("id") == id }
+    private fun find(id: String): JSONObject =
+        synchronized(lock) { read() }.first { it.getString("id") == id }
 
     private fun requireDevice(id: String) {
         val target = devices().find { it.id == id }
