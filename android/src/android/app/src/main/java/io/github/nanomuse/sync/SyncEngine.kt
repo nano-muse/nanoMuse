@@ -90,6 +90,7 @@ class SyncEngine(
         if (previous == account) return
         store.putMeta(SyncStore.ACCOUNT, account)
         store.putMeta(SyncStore.CURSOR, null)
+        store.putMeta(SyncStore.SIDE_CURSOR, null)
         val current = chats.mainSessionId()?.let { store.conversation(it) }
         if (current != null && !current.mine()) {
             val own = store.conversations().firstOrNull { it.kind == "main" && it.owner == account && !it.deleted && chats.session(it.sessionId) != null }
@@ -108,7 +109,7 @@ class SyncEngine(
     suspend fun push(): Int {
         ensureAccount()
         // adoption first: a phone that never pulled must not seed a second main chat
-        if (cursor() == null) pull()
+        if (cursor() == null || (sideChats() && store.meta(SyncStore.CURSOR_SCOPE) == SyncApi.SCOPE_MAIN)) pull()
         return pushOnce(retryMain = true)
     }
 
@@ -193,10 +194,7 @@ class SyncEngine(
         // #1041: NEVER auto-tombstone the permanent `main` home conversation merely because a local
         // session id was swapped or absent during startup/migration; drop the stale local map quietly instead.
         val missingMaps = store.conversations().filter { it.mine() && it.sessionId !in liveIds }
-        for (staleMain in missingMaps.filter { it.kind == "main" }) {
-            store.removeMessagesOf(staleMain.sessionId)
-            store.removeConversation(staleMain.sessionId)
-        }
+        for (staleMain in missingMaps.filter { it.kind == "main" }) detachMissingMain(staleMain)
         val deletedMaps = missingMaps.filter { side && it.kind != "main" }
         for (map in deletedMaps) {
             if (!map.pushed) {
@@ -218,14 +216,20 @@ class SyncEngine(
 
         var accepted = 0
         val rejected = mutableListOf<Rejection>()
-        // oldest first across every chat (a backfill is the whole history; tombstones, dated now, last);
-        // the conversations ride with the first batch so every message finds its cid
+        // The relay caps both arrays independently. Post all parents before their children,
+        // sharing the last conversation batch with the first message batch when possible.
+        suspend fun send(parents: List<OutConversation>, rows: List<OutMessage>) {
+            val r = api.push(deviceId, parents, rows)
+            accepted += r.accepted
+            rejected += r.rejected
+        }
+        val parents = convs.chunked(BATCH)
+        for (batch in parents.dropLast(1)) send(batch, emptyList())
+        // Oldest first across every chat, then the tombstones dated now.
         val ordered = preparedMsgs.sortedBy { it.createdAt }
         val batches = if (ordered.isEmpty()) listOf(emptyList()) else ordered.chunked(BATCH)
         batches.forEachIndexed { i, batch ->
-            val r = api.push(deviceId, if (i == 0) convs else emptyList(), batch)
-            accepted += r.accepted
-            rejected += r.rejected
+            send(if (i == 0) parents.lastOrNull().orEmpty() else emptyList(), batch)
         }
         val rejectedMids = rejected.mapNotNull { it.mid }.toSet()
         val rejectedCids = rejected.mapNotNull { it.cid }.toSet()
@@ -293,6 +297,14 @@ class SyncEngine(
         store.putMessages(store.messages(local.sessionId).map { it.copy(pushed = false) })
     }
 
+    // The local session vanished but the permanent home still exists on the relay. Its
+    // old mids would suppress the replacement's tail, including this device's own messages.
+    private suspend fun detachMissingMain(known: SyncConversation) {
+        store.putMeta(SyncStore.CURSOR, null)
+        store.removeMessagesOf(known.sessionId)
+        store.removeConversation(known.sessionId)
+    }
+
     // ── pull ──────────────────────────────────────────────────────────────
 
     /**
@@ -302,8 +314,23 @@ class SyncEngine(
      */
     suspend fun pull(): PullResult {
         ensureAccount()
-        val first = cursor() == null
-        var cursor = cursor() ?: 0L
+        for (known in store.conversations()) {
+            if (known.kind == "main" && known.mine() && chats.session(known.sessionId) == null) {
+                detachMissingMain(known)
+            }
+        }
+        val scope = if (sideChats()) SyncApi.SCOPE_ALL else SyncApi.SCOPE_MAIN
+        // An opt-in made while offline or signed out may have saved the preference without
+        // reaching sideChatsTurnedOn. A main-only cursor has already passed older side rows.
+        val widened = scope == SyncApi.SCOPE_ALL && store.meta(SyncStore.CURSOR_SCOPE) == SyncApi.SCOPE_MAIN
+        val start = cursor()
+        var tail = if (start == null || widened) TAIL else 0
+        var cursor = if (tail > 0) 0L else start ?: 0L
+        // A tail is only a snapshot. It can omit deletions and even new main turns
+        // when a busy side chat fills it. Replay the gap before committing the new cursor.
+        val replayFrom = if (widened && start != null) {
+            store.meta(SyncStore.SIDE_CURSOR)?.toLongOrNull() ?: start
+        } else null
         var applied = 0
         var skipped = 0
         val touched = mutableSetOf<String>()
@@ -312,9 +339,13 @@ class SyncEngine(
         // recovering from a local DB wipe/reinstall restores ALL its own non-deleted messages
         // across every page of the pull (not just the first one).
         val emptyAtPullStart = mutableSetOf<String>()
-        val scope = if (sideChats()) SyncApi.SCOPE_ALL else SyncApi.SCOPE_MAIN
         while (true) {
-            val page = api.changes(cursor, PAGE, scope, if (first && cursor == 0L) TAIL else 0)
+            val incoming = api.changes(cursor, PAGE, scope, tail)
+            if (sideChats() != (scope == SyncApi.SCOPE_ALL)) break
+            val page = if (start == null && tail > 0 && scope == SyncApi.SCOPE_ALL) {
+                withMissingHomeTail(incoming)
+            } else incoming
+            if (sideChats() != (scope == SyncApi.SCOPE_ALL)) break
             skipped += page.skipped
             applied += chats.transaction {
                 var n = 0
@@ -340,11 +371,34 @@ class SyncEngine(
                 }
                 n
             }
+            if (sideChats() != (scope == SyncApi.SCOPE_ALL)) break
+            if (tail > 0 && replayFrom != null && page.cursor > replayFrom) {
+                cursor = replayFrom
+                tail = 0
+                continue
+            }
+            tail = 0
             cursor = maxOf(cursor, page.cursor)
             store.putMeta(SyncStore.CURSOR, cursor.toString())
+            if (scope == SyncApi.SCOPE_ALL) store.putMeta(SyncStore.SIDE_CURSOR, cursor.toString())
+            store.putMeta(SyncStore.CURSOR_SCOPE, scope)
             if (!page.more || (page.conversations.isEmpty() && page.messages.isEmpty())) break
         }
         return PullResult(applied, touched, cursor, replied, skipped)
+    }
+
+    // On a fresh install the 300 newest rows across all chats can be entirely side
+    // messages. The extra main-only request cannot advance the all-scope cursor.
+    private suspend fun withMissingHomeTail(page: Changes): Changes {
+        if (page.skipped == 0) return page
+        val home = page.conversations.firstOrNull { it.kind == "main" && !it.deleted } ?: return page
+        if (page.messages.any { it.cid == home.cid && !it.deleted }) return page
+        val local = store.conversationByCid(home.cid)?.sessionId ?: mainSessionId()
+        if (local != null && chats.messages(local).isNotEmpty()) return page
+        val main = api.changes(0L, PAGE, SyncApi.SCOPE_MAIN, TAIL)
+        val seen = page.messages.mapTo(mutableSetOf()) { it.mid }
+        val extra = main.messages.filter { it.cid == home.cid && it.mid !in seen }
+        return page.copy(messages = extra + page.messages, skipped = (page.skipped - extra.size).coerceAtLeast(0))
     }
 
     private suspend fun applyConversation(c: RemoteConversation, touched: MutableSet<String>): Boolean {
@@ -460,7 +514,9 @@ class SyncEngine(
         val known = store.messageByMid(m.mid)
         if (m.deleted) {
             if (known == null) return false
-            if (!sideChats() && store.conversation(known.sessionId)?.kind == "side") return false // C9: side chats rest while off
+            val parent = store.conversation(known.sessionId) ?: return false
+            if (!parent.mine() || parent.cid != m.cid) return false
+            if (!sideChats() && parent.kind == "side") return false // C9: side chats rest while off
             chats.deleteMessage(known.messageId)
             store.removeMessages(listOf(known.messageId))
             touched += known.sessionId
@@ -506,7 +562,7 @@ class SyncEngine(
      */
     suspend fun sideChatsTurnedOn() {
         ensureAccount()
-        store.putMeta(SyncStore.CURSOR, null)
+        store.putMeta(SyncStore.CURSOR_SCOPE, SyncApi.SCOPE_MAIN)
     }
 
     /** Toggle multi-device media/screenshot sync without disturbing synced text. */

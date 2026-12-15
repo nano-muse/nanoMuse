@@ -1498,6 +1498,7 @@ class MuseService:
                 item = thread.inbox.get_nowait()
                 incoming = item if isinstance(item, Incoming) else Incoming(item)
                 text = incoming.text
+                self.sync.restore_pending_history(thread)
                 thread.busy = True
                 thread.agent.inbox = thread.inbox
                 if incoming.llm is not None:
@@ -1611,6 +1612,7 @@ class MuseService:
                     thread.agent.inbox = None
                     self._release_llm(thread)
                     thread.busy = False
+                    self.sync.restore_pending_history(thread)
                     thread.updated_at = now_iso()
                     self.ui.set_status("idle", "", thread.id)
                     self.bus.publish({"kind": "thread", "thread": thread.meta()})

@@ -109,10 +109,14 @@ export class DocsSync {
     return { sinceRev: this.state.sinceRev, revs: { ...this.state.revs }, hashes: { ...this.state.hashes } }
   }
 
-  reset(): void {
+  invalidate(): void {
     this.epoch += 1
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
+  }
+
+  reset(): void {
+    this.invalidate()
     this.state = { ...EMPTY_STATE, revs: {}, hashes: {} }
     this.tooLargeHashes.clear()
     this.unsupported = false
@@ -189,11 +193,13 @@ export class DocsSync {
   }
 
   private async pullLocked(tok: string, local: LocalDocsAdapter, force: boolean): Promise<boolean> {
+    const mine = this.epoch
     const since = force ? 0 : this.state.sinceRev
     let res
     try {
       res = await this.relay.docs(tok, since, false)
     } catch (error: unknown) {
+      if (mine !== this.epoch) return false
       if (error instanceof RelayError && (error.status === 404 || error.status === 405)) {
         this.unsupported = true
         this.log('debug', 'docs sync: relay does not implement /v1/me/docs yet; skipping')
@@ -201,9 +207,13 @@ export class DocsSync {
       }
       throw error
     }
-    if (res.rev > this.state.sinceRev) this.state.sinceRev = res.rev
+    if (mine !== this.epoch) return false
     for (const remote of res.docs) {
       if (!isSyncedDoc(remote.name) || typeof remote.content !== 'string') continue
+      // Our own write may be newer than this pull's cursor. Its echo must
+      // not undo an edit still waiting for the debounce timer.
+      const known = this.state.revs[remote.name] ?? 0
+      if (remote.rev < known || (remote.rev === known && remote.sha256 === this.state.hashes[remote.name])) continue
       const cur = local.rawDoc(remote.name)
       const localHash = cur.untouched ? '' : docSha256(cur.text)
       this.state.revs[remote.name] = remote.rev
@@ -214,6 +224,7 @@ export class DocsSync {
       if (remote.name === 'memory' && !cur.untouched && cur.text.trim() && this.state.hashes.memory !== localHash) {
         const merged = mergeMemoryMarkdown(cur.text, remote.content)
         await local.applyRemoteDoc('memory', merged, Math.max(cur.updatedAt, Math.round(remote.updatedAt * 1000)))
+        if (mine !== this.epoch) return false
         this.state.hashes.memory = remote.sha256
         continue
       }
@@ -222,12 +233,16 @@ export class DocsSync {
         continue
       }
       await local.applyRemoteDoc(remote.name, remote.content, Math.round(remote.updatedAt * 1000) || Date.now())
+      if (mine !== this.epoch) return false
       this.state.hashes[remote.name] = docSha256(local.rawDoc(remote.name).text)
     }
+    // Only a fully applied pull accounts for intervening changes to other documents.
+    if (res.rev > this.state.sinceRev) this.state.sinceRev = res.rev
     return true
   }
 
   private async pushLocked(tok: string, local: LocalDocsAdapter, doc: DocName): Promise<void> {
+    const mine = this.epoch
     const cur = local.rawDoc(doc)
     if (cur.untouched || !cur.text.trim()) return
     const hash = docSha256(cur.text)
@@ -237,11 +252,12 @@ export class DocsSync {
     const baseRev = this.state.revs[doc]
     try {
       const saved = await this.relay.putDoc(tok, doc, cur.text, this.deviceId(), baseRev)
+      if (mine !== this.epoch) return
       this.tooLargeHashes.delete(doc)
       this.state.revs[doc] = saved.rev
       this.state.hashes[doc] = saved.sha256 || hash
-      if (saved.rev > this.state.sinceRev) this.state.sinceRev = saved.rev
     } catch (error: unknown) {
+      if (mine !== this.epoch) return
       if (error instanceof RelayError && (error.status === 404 || error.status === 405)) {
         this.unsupported = true
         return
@@ -255,26 +271,27 @@ export class DocsSync {
         const remote = conflictCurrent(error)
         if (!remote) return
         this.state.revs[doc] = remote.rev
-        if (remote.rev > this.state.sinceRev) this.state.sinceRev = remote.rev
         if (doc === 'memory') {
           const merged = mergeMemoryMarkdown(cur.text, remote.content ?? '')
           await local.applyRemoteDoc('memory', merged, Math.max(cur.updatedAt, Math.round(remote.updatedAt * 1000)))
+          if (mine !== this.epoch) return
           const updated = local.rawDoc('memory').text
           const saved = await this.relay.putDoc(tok, 'memory', updated, this.deviceId(), remote.rev)
+          if (mine !== this.epoch) return
           this.state.revs.memory = saved.rev
           this.state.hashes.memory = saved.sha256 || docSha256(updated)
-          if (saved.rev > this.state.sinceRev) this.state.sinceRev = saved.rev
           return
         }
         const remoteMs = Math.round(remote.updatedAt * 1000)
         if (remoteMs >= cur.updatedAt) {
           await local.applyRemoteDoc(doc, remote.content ?? '', remoteMs || Date.now())
+          if (mine !== this.epoch) return
           this.state.hashes[doc] = docSha256(local.rawDoc(doc).text)
         } else {
           const saved = await this.relay.putDoc(tok, doc, cur.text, this.deviceId(), remote.rev)
+          if (mine !== this.epoch) return
           this.state.revs[doc] = saved.rev
           this.state.hashes[doc] = saved.sha256 || hash
-          if (saved.rev > this.state.sinceRev) this.state.sinceRev = saved.rev
         }
         return
       }

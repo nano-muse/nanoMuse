@@ -91,6 +91,8 @@ interface SyncStore {
 
     companion object {
         const val CURSOR = "cursor"
+        const val CURSOR_SCOPE = "cursor_scope"
+        const val SIDE_CURSOR = "side_cursor"
         const val ACCOUNT = "account"
     }
 }

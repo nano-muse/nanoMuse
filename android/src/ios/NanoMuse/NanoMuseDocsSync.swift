@@ -26,7 +26,7 @@ final class NanoMuseDocsSync {
 
     private var applying = false
     private var unsupported = false
-    private var syncing = false
+    private var pulls = NanoMusePullQueue()
     private var pendingPushes: [String: Task<Void, Never>] = [:]
     private var soulObserver: NSObjectProtocol?
     private var memoryObserver: NSObjectProtocol?
@@ -59,6 +59,7 @@ final class NanoMuseDocsSync {
     }
 
     func forget() {
+        pulls.forget()
         for (_, task) in pendingPushes { task.cancel() }
         pendingPushes.removeAll()
         unsupported = false
@@ -80,12 +81,13 @@ final class NanoMuseDocsSync {
     }
 
     func pull() {
-        guard !unsupported, NanoMuseCloud.isSignedIn, !syncing else { return }
+        guard !unsupported, NanoMuseCloud.isSignedIn else { return }
         let accountKey = who
-        syncing = true
-        Task { @MainActor in
-            defer { self.syncing = false }
-            await self.syncAll(expectedAccount: accountKey)
+        guard pulls.begin(for: accountKey) else { return }
+        Task { @MainActor [self] in
+            defer { if pulls.finish(for: who) { pull() } }
+            guard who == accountKey, NanoMuseCloud.isSignedIn else { return }
+            await syncAll(expectedAccount: accountKey)
         }
     }
 
@@ -123,6 +125,7 @@ final class NanoMuseDocsSync {
         do {
             reply = try await NanoMuseCloud.docs(sinceRev: since, meta: false)
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
+            guard who == expectedAccount else { return false }
             unsupported = true
             return false
         } catch {
@@ -183,8 +186,10 @@ final class NanoMuseDocsSync {
             defaults.removeObject(forKey: Keys.tooLargeHash(name))
             recordSaved(name, saved: saved, fallbackHash: hash)
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
+            guard who == expectedAccount else { return }
             unsupported = true
         } catch let error as NanoMuseCloudError where error.status == 413 || error.code == "too_large" {
+            guard who == expectedAccount else { return }
             defaults.set(hash, forKey: Keys.tooLargeHash(name))
             return
         } catch let error as NanoMuseCloudError where error.status == 400 && error.code == "no_secrets_in_docs" {

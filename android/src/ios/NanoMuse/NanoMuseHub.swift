@@ -84,6 +84,32 @@ enum NanoMuseHubErrors {
     }
 }
 
+/// A reconnect or update during a pull needs one more pass. Keep only the latest
+/// account and drop its pending request on sign-out, even when a response is late.
+struct NanoMusePullQueue {
+    private var running = false
+    private var pending: String?
+
+    mutating func begin(for account: String) -> Bool {
+        guard !account.isEmpty else { return false }
+        guard !running else {
+            pending = account
+            return false
+        }
+        running = true
+        return true
+    }
+
+    mutating func finish(for account: String) -> Bool {
+        running = false
+        let again = pending == account
+        pending = nil
+        return again
+    }
+
+    mutating func forget() { pending = nil }
+}
+
 // MARK: - The hub
 
 @MainActor
@@ -164,6 +190,7 @@ final class NanoMuseHub: ObservableObject {
     private var task: URLSessionWebSocketTask?
     /// Bumped on every connect; callbacks from an older socket compare against it and step aside.
     private var generation = 0
+    private var openingAccount = ""
     private var backoff: TimeInterval = 1
     private var stopping = false
     /// Close 4001 / 4002: the relay would say the same next time, so `autoStart` waits for a
@@ -204,6 +231,7 @@ final class NanoMuseHub: ObservableObject {
         let task = URLSession.shared.webSocketTask(with: request)
         task.maximumMessageSize = 16 * 1024 * 1024
         generation += 1
+        openingAccount = NanoMuseAccountData.shared.current
         self.task = task
         state = .connecting
         task.resume()
@@ -359,12 +387,20 @@ final class NanoMuseHub: ObservableObject {
     private func handle(_ frame: [String: Any]) {
         switch frame["type"] as? String {
         case "welcome":
+            guard !connected, enabled, NanoMuseCloud.isSignedIn,
+                  openingAccount == NanoMuseAccountData.shared.current,
+                  frame["device_id"] == nil || frame["device_id"] as? String == deviceId else { return }
             connected = true
             backoff = 1
             state = .connected
             devices = (frame["devices"] as? [[String: Any]] ?? []).compactMap(HubDevice.init)
             // C9: what the relay remembers of who is working on what (frames missed while away).
             NanoMusePresence.shared.refresh()
+            // The hub does not replay notifications missed during disconnects.
+            NanoMuseSync.shared.pull()
+            NanoMuseProfileSync.shared.pull()
+            NanoMuseDocsSync.shared.pull()
+            NanoMuseProviderSync.shared.pull()
         case "devices":
             guard connected else { return }
             devices = (frame["devices"] as? [[String: Any]] ?? []).compactMap(HubDevice.init)

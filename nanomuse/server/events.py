@@ -49,6 +49,7 @@ class Timeline:
         self._writing: asyncio.Future[Any] | None = None
         self._dirty = False
         self._version = 0
+        self._persisted = 0
         self._write_lock = threading.Lock()
         self._load()
 
@@ -71,7 +72,7 @@ class Timeline:
             ensure_ascii=False,
         )
 
-    def _write(self, payload: str, version: int) -> None:
+    def _write(self, payload: str, version: int, *, strict: bool = False) -> None:
         try:
             with self._write_lock:
                 if version < self._version:
@@ -80,7 +81,10 @@ class Timeline:
                 tmp = self.path.with_suffix(".tmp")
                 tmp.write_text(payload, "utf-8")
                 tmp.replace(self.path)
+                self._persisted = version
         except OSError as exc:  # pragma: no cover
+            if strict:
+                raise
             logger.warning("could not save timeline {}: {}", self.path, exc)
 
     def save(self) -> None:
@@ -106,6 +110,12 @@ class Timeline:
             return
         self._dirty = False
         self._writing = loop.run_in_executor(None, self._write, self._payload(), self._version)
+
+    def checkpoint(self) -> None:
+        """Persist this page before a sync cursor or a POST can outlive its messages."""
+        if self._persisted < self._version:
+            self._write(self._payload(), self._version, strict=True)
+        self._dirty = False
 
     def flush(self) -> None:
         """Write now, e.g. at shutdown; a scheduled write is dropped in its favour."""

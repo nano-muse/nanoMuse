@@ -100,6 +100,7 @@ class HubService:
         # the online state of the account's devices as the last `devices` frame had it,
         # for the `device` trigger kind; None until the first frame arrives
         self._devices_seen: dict[str, bool] | None = None
+        self._missed_updates = False
         # the agent's name and look, shared with the account's other devices
         self.profile = ProfileSync(self)
         # the agent's living Markdown docs (SOUL/USER/MEMORY/IDENTITY/AGENTS), synced across devices
@@ -300,6 +301,7 @@ class HubService:
         # An explicit leave, including a sign-out or account switch, starts a new scope.
         # Automatic reconnects stay inside the existing client and keep its last frame.
         self._devices_seen = None
+        self._missed_updates = False
         tasks = [t for t in self._tasks if not t.done()]
         for t in tasks:
             t.cancel()
@@ -392,7 +394,6 @@ class HubService:
 
     async def _activate_account(self, data: dict[str, Any], key: str) -> dict[str, Any]:
         self.last_me = {k: v for k, v in data.items() if k != "api_key"}
-        self.svc.app.vault.set(CLOUD_KEY, key)
         account: dict[str, Any] = data["account"] if isinstance(data.get("account"), dict) else {}
         previous = self.svc.sync.account_id or str(
             (self.data.get("cloud") or {}).get("account_id") or ""
@@ -402,6 +403,13 @@ class HubService:
             # and the account's models start over under the new key
             await self.leave()
             self.chat_models, self.gui_models, self.models = [], [], []
+        # Drain old requests before replacing the shared HTTP credential. A late
+        # response or pending document write must stay in its original session.
+        await self.profile.stop()
+        await self.docs.stop()
+        if previous and previous != str(account.get("id") or ""):
+            self.docs.forget()
+        self.svc.app.vault.set(CLOUD_KEY, key)
         self.data["cloud"] = {
             "base_url": self.cloud.base_url,
             "hint": str(account.get("hint") or ""),
@@ -523,6 +531,7 @@ class HubService:
         async with self.account_transition:
             self.account_epoch += 1
             n = await self.cloud.sign_out_all(True)
+            await self.leave()
             await self._forget_key()
             return n
 
@@ -555,6 +564,8 @@ class HubService:
             await self._forget_key()
 
     async def _forget_key(self) -> None:
+        await self.profile.stop()
+        await self.docs.stop()
         was_model = self._llm_is_cloud()
         self.svc.app.vault.delete(CLOUD_KEY)
         self.cloud.api_key = ""
@@ -711,6 +722,16 @@ class HubService:
 
     def _hub_state_changed(self, _state: str, _detail: str) -> None:
         """Publish connection state without losing device transitions across reconnects."""
+        if _state == "disconnected":
+            self._missed_updates = True
+        elif _state == "connected":
+            self.svc.sync.reconnected()
+            # First sign-in already fetches these. After a disconnect, notifications
+            # for name, avatar, connector and document changes may have been lost.
+            if self._missed_updates and self.signed_in and not self.account_transition.locked():
+                self.profile.pull_soon()
+                self.docs.pull_soon()
+            self._missed_updates = False
         self.publish()
 
     def _on_devices(self, devices: list[dict[str, Any]]) -> None:

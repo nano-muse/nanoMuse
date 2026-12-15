@@ -32,15 +32,40 @@ class HubReconnectTest {
         timeout: Long = 5_000,
         roster: (List<Device>) -> Unit = {},
         call: (IncomingCall) -> Unit = {},
+        onWelcome: () -> Unit = {},
         state: (Boolean, String) -> Unit,
     ) = HubClient(
         url = server.url("/v1/hub").toString().replaceFirst("http", "ws"),
         key = "test", hello = { JSONObject("""{"type":"hello","device":{"id":"phone"}}""") },
-        onCall = call, onDevices = roster, onState = state, welcomeTimeoutMs = timeout,
+        onCall = call, onDevices = roster, onState = state, welcomeTimeoutMs = timeout, onWelcome = onWelcome,
     )
 
     private val welcome = """{"type":"welcome","device_id":"phone","devices":[]}"""
     private fun early(id: String) = """{"type":"call","id":"$id","action":"info","args":{}}"""
+
+    @Test fun `missed changes are requested once per handshake and never for a different device`() {
+        val server = MockWebServer()
+        val lost = LinkedBlockingQueue<String>()
+        val refreshes = LinkedBlockingQueue<Int>()
+        server.enqueue(respond { it.send(welcome); it.send(welcome); it.close(1001, "switching") })
+        server.enqueue(respond { it.send(welcome.replace("phone", "other")); it.close(1001, "wrong device") })
+        server.enqueue(respond { it.send(welcome) })
+        val client = client(server, onWelcome = { refreshes.add(server.requestCount) }) { _, detail ->
+            if (detail.startsWith("closed")) lost.add(detail)
+        }
+        try {
+            client.start()
+            assertNotNull(lost.poll(5, TimeUnit.SECONDS))
+            assertEquals(1, refreshes.poll())
+            assertTrue(refreshes.isEmpty())
+            client.retrySoon()
+            assertNotNull(lost.poll(5, TimeUnit.SECONDS))
+            assertTrue(refreshes.isEmpty())
+            client.retrySoon()
+            assertEquals(3, refreshes.poll(5, TimeUnit.SECONDS))
+            assertTrue(refreshes.isEmpty())
+        } finally { client.stop(); server.close() }
+    }
 
     @Test fun `an early call waits for welcome and receives exactly one answer on that socket`() {
         val server = MockWebServer()

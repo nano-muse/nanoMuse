@@ -223,8 +223,6 @@ class DocsSyncEngine:
         remote_text = str(current.get("content") or "")
         remote_ts = float(current.get("updated_at") or 0.0)
         self.revs[name] = remote_rev
-        if remote_rev > self.since_rev:
-            self.since_rev = remote_rev
         if name == "memory":
             merged = merge_memory_markdown(local.content, remote_text)
             written = self.store.write("memory", merged, mode="replace", notify=False)
@@ -252,8 +250,8 @@ class DocsSyncEngine:
         rev = int(saved.get("rev") or 0)
         self.revs[name] = rev
         self.hashes[name] = str(saved.get("sha256") or fallback_sha)
-        if rev > self.since_rev:
-            self.since_rev = rev
+        # Only a collection read advances since_rev. A later local write says
+        # nothing about changes that were made to other documents in the meantime.
 
 
 class DocsSync(DocsSyncEngine):

@@ -41,6 +41,34 @@ final class NanoMuseRound5Tests: XCTestCase {
         XCTAssertFalse(NanoMuseComposerWatch.isMissing(attached: 1, hostHeight: 80, frameHeight: 64))
     }
 
+    func testReconnectDuringPullCoalescesIntoOneTrailingPass() {
+        var pulls = NanoMusePullQueue()
+        XCTAssertFalse(pulls.begin(for: ""))
+        XCTAssertTrue(pulls.begin(for: "a"))
+        XCTAssertFalse(pulls.begin(for: "a"))
+        XCTAssertFalse(pulls.begin(for: "a"))
+        XCTAssertTrue(pulls.finish(for: "a"))
+        XCTAssertTrue(pulls.begin(for: "a"))
+        XCTAssertFalse(pulls.finish(for: "a"))
+    }
+
+    func testReconnectDropsStaleAccountButKeepsNewSignIn() {
+        var pulls = NanoMusePullQueue()
+        XCTAssertTrue(pulls.begin(for: "a"))
+        XCTAssertFalse(pulls.begin(for: "a"))
+        XCTAssertFalse(pulls.finish(for: "b"))
+        XCTAssertTrue(pulls.begin(for: "a"))
+        XCTAssertFalse(pulls.begin(for: "a"))
+        pulls.forget()
+        XCTAssertFalse(pulls.finish(for: "a"))
+        XCTAssertTrue(pulls.begin(for: "a"))
+        pulls.forget()
+        XCTAssertFalse(pulls.begin(for: "b"))
+        XCTAssertTrue(pulls.finish(for: "b"))
+        XCTAssertTrue(pulls.begin(for: "b"))
+        XCTAssertFalse(pulls.finish(for: "b"))
+    }
+
     // MARK: - C9: scope, tail, the switch
 
     func testPullPathCarriesScopeAndTail() {
@@ -48,6 +76,54 @@ final class NanoMuseRound5Tests: XCTestCase {
         XCTAssertEqual(NanoMuseSync.pullPath(since: 0, sideChats: true, tail: 300), "/v1/sync/changes?since=0&limit=500&scope=all&tail=300")
         XCTAssertEqual(NanoMuseSync.pullPath(since: 4711, sideChats: false), "/v1/sync/changes?since=4711&limit=500&scope=main", "a normal pull: no tail")
         XCTAssertEqual(NanoMuseSync.tail, 300)
+    }
+
+    func testOnlyASkippedHomeNeedsAnExtraTail() {
+        var page: [String: Any] = [
+            "skipped": 1,
+            "conversations": [["cid": "home", "kind": "main"]],
+            "messages": [["cid": "side"]],
+        ]
+        XCTAssertEqual(NanoMuseSync.missingHome(in: page), "home")
+        page["skipped"] = 0
+        XCTAssertNil(NanoMuseSync.missingHome(in: page))
+        page["skipped"] = 1
+        page["messages"] = [["cid": "home"]]
+        XCTAssertNil(NanoMuseSync.missingHome(in: page))
+    }
+
+    func testOptInReadsTheGapAfterTheTail() {
+        let first = NanoMuseSync.pullPlan(cursor: 0, sideCursor: nil, sideChats: true, cursorIncludesSides: nil)
+        XCTAssertEqual(first.since, 0)
+        XCTAssertEqual(first.tail, 300)
+        XCTAssertNil(first.replayFrom)
+        let widened = NanoMuseSync.pullPlan(cursor: 800, sideCursor: nil, sideChats: true, cursorIncludesSides: false)
+        XCTAssertEqual(widened.since, 0)
+        XCTAssertEqual(widened.tail, 300)
+        XCTAssertEqual(widened.replayFrom, 800)
+        let reenabled = NanoMuseSync.pullPlan(cursor: 800, sideCursor: 200, sideChats: true, cursorIncludesSides: false)
+        XCTAssertEqual(reenabled.replayFrom, 200)
+        let caughtUp = NanoMuseSync.pullPlan(cursor: 900, sideCursor: 900, sideChats: true, cursorIncludesSides: true)
+        XCTAssertEqual(caughtUp.since, 900)
+        XCTAssertNil(caughtUp.tail)
+        XCTAssertNil(caughtUp.replayFrom)
+    }
+
+    func testBackfillBatchesParentsBeforeTheirMessages() {
+        let batches = NanoMuseSync.pushBatches(conversations: 401, messages: 402)
+        XCTAssertEqual(batches.map { $0.parents.count }, [200, 200, 1, 0, 0])
+        XCTAssertEqual(batches.map { $0.rows.count }, [0, 0, 200, 200, 2])
+        XCTAssertEqual(batches.flatMap { $0.parents }, Array(0..<401))
+        XCTAssertEqual(batches.flatMap { $0.rows }, Array(0..<402))
+        XCTAssertEqual(NanoMuseSync.pushBatches(conversations: 201, messages: 0).count, 2)
+        XCTAssertEqual(NanoMuseSync.pushBatches(conversations: 0, messages: 201).count, 2)
+        XCTAssertTrue(NanoMuseSync.pushBatches(conversations: 0, messages: 0).isEmpty)
+    }
+
+    func testSameSecondReplyChangesLocalSyncStamp() {
+        let sent = Date(timeIntervalSince1970: 1_700_000_000.2)
+        let answered = sent.addingTimeInterval(0.1)
+        XCTAssertNotEqual(NanoMuseSync.localStamp(sent), NanoMuseSync.localStamp(answered))
     }
 
     func testSideChatsAreOnlyTakenWithTheSwitchOn() {

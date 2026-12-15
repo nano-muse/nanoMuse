@@ -121,6 +121,8 @@ class HubClient(
     private val onPush: (JSONObject) -> Unit = {},
     /** Covers both the HTTP upgrade and the relay's welcome, even if control pings succeed. */
     private val welcomeTimeoutMs: Long = 30_000L,
+    /** Once per accepted handshake, including reconnects. The hub does not replay missed changes. */
+    private val onWelcome: () -> Unit = {},
 ) {
     // Older relays could forward a call during socket replacement, before welcome.
     // Keep raw frames for this handshake only, bounded even if welcome never arrives.
@@ -338,6 +340,10 @@ class HubClient(
                 devices = parseDevices(frame.optJSONArray("devices"))
                 onState(true, frame.optString("device_id"))
                 onDevices(devices)
+                // Legacy relays may leave the id out. An explicit mismatch is never ours.
+                if (waiting != null && (!frame.has("device_id") || frame.opt("device_id") == waiting.deviceId)) {
+                    runCatching { onWelcome() }.onFailure { AppLogger.warning(TAG, "sync on welcome: ${it.javaClass.simpleName}") }
+                }
                 if (waiting != null && frame.opt("device_id") == waiting.deviceId) {
                     for (text in waiting.calls.values) {
                         if (stopped || ws !== socket || !connected) return

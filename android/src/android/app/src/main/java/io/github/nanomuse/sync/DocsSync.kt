@@ -80,7 +80,9 @@ object DocsSync {
         val ctx = context.applicationContext
         app = ctx
         if (unsupported || !NanoMuseCloud.isSignedIn(ctx)) return
+        val expected = NanoMuseCloud.account(ctx)?.accountId ?: return
         worker.execute {
+            if (NanoMuseCloud.signedIn.value == false || NanoMuseCloud.account(ctx)?.accountId != expected) return@execute
             runCatching { syncAllBlocking(ctx) }
                 .onFailure { AppLogger.warning(TAG, "syncAll failed: ${it.message}") }
         }
@@ -127,6 +129,7 @@ object DocsSync {
         val reply = try {
             NanoMuseCloud.docs(context, sinceRev = since, meta = false)
         } catch (e: NanoMuseCloud.CloudException) {
+            if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return false
             if (e.status == 404 || e.status == 405) {
                 unsupported = true
                 AppLogger.info(TAG, "relay does not expose /v1/me/docs yet; skipping")
@@ -142,6 +145,7 @@ object DocsSync {
         }
         val arr = reply.optJSONArray("docs") ?: return true
         for (i in 0 until arr.length()) {
+            if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return false
             val item = arr.optJSONObject(i) ?: continue
             val name = item.optString("name", "")
             if (name !in SYNCED_NAMES || !item.has("content")) continue

@@ -396,7 +396,7 @@ final class NanoMuseProfileSync: ObservableObject {
     @Published private(set) var syncing = false
     @Published private(set) var lastError: String?
 
-    private var pulling = false
+    private var pulls = NanoMusePullQueue()
     /// The account the pull or push in flight is for (`NanoMuseAccountData.current`). A reply that
     /// lands after the phone moved to another account, or signed out, is dropped: it would write
     /// account A's name, face and connections over B's (Android: `ProfileSync.accountOf`).
@@ -470,11 +470,12 @@ final class NanoMuseProfileSync: ObservableObject {
     }
 
     func pull() {
-        guard NanoMuseCloud.isSignedIn, !pulling else { return }
-        pulling = true
+        guard NanoMuseCloud.isSignedIn else { return }
         let forAccount = who
+        guard pulls.begin(for: forAccount) else { return }
         Task { @MainActor [self] in
-            defer { pulling = false }
+            defer { if pulls.finish(for: who) { pull() } }
+            guard forAccount == who, NanoMuseCloud.isSignedIn else { return }
             do {
                 let head = try await NanoMuseRelayMedia.profile(withFace: false)
                 guard forAccount == who else { return }
@@ -530,6 +531,7 @@ final class NanoMuseProfileSync: ObservableObject {
                         // down as files; whatever mood is still missing is drawn here when enabled
                         remember(clips: full.clips)
                         await adoptClips(full.clips, forAccount: forAccount)
+                        guard forAccount == who else { return }
                         NanoMuseAvatarMotion.shared.animateIfEnabled()
                     }
                 } else if head.rev > 0, store.source != .dragon {
@@ -745,6 +747,7 @@ final class NanoMuseProfileSync: ObservableObject {
     /// second account's first pull compared the relay's `rev` with the first account's and
     /// skipped its name and face.
     func forget() {
+        pulls.forget()
         NanoMuseSharedConnectors.shared.forget()
         namePush?.cancel()
         UserDefaults.standard.removeObject(forKey: Keys.rev)

@@ -521,17 +521,29 @@ travels: side chats stay on the device that made them, and a device pulls with
 (a second switch under *Data controls*, off by default, **per device**; the
 relay has no account-wide setting for it) turns that around for the device it is
 flipped on: its side chats go up, the other devices' side chats come down, and
-the first pull after the flip starts over from zero. Two kinds of chat never
+the first pull after the flip starts over from zero. Enable it on both devices
+to exchange side chats. If the first request fails, the device remembers to try
+again after a restart. When you turn it back on, the device also checks for
+deletions since it last synced side chats.
+
+Two kinds of chat never
 travel, switch or no switch: a chat the desktop runs for another device's task
 (*From Pixel 8*, that device's conversation) and a chat the desktop's rooms run
 for themselves, the feed's daily batch among them (*Feed · <date>*, archived
 when it is done) — those are the agent's workbench, not conversations of the
 person's, and through 1.0.9 the batches did reach the phones as side chats
-once a day ([#713](https://github.com/nano-muse/nanoMuse/issues/713)). The first pull of a fresh
-sign-in asks for the **tail**, the newest 300 messages with the conversations
-they belong to, so a long history opens at once instead of paging from the
-start; the older messages it skipped stay on the relay and are not pulled. While a
-device is answering, the others show *kwai is working…* under the last message:
+once a day ([#713](https://github.com/nano-muse/nanoMuse/issues/713)).
+
+A new device starts with the most recent 300 messages in the selected scope.
+If side chats fill that page and older messages exist, it also requests the
+latest 300 messages from the main chat. Older history stays on the relay.
+After a disconnect, clients check for missed changes when the hub reconnects.
+A reconnect also checks for changes to the profile and shared documents.
+Clients that sync providers check their catalogues as well.
+
+A message that reaches the web runtime during a reply appears in the chat right away. The model reads it after the current turn finishes.
+
+While a device is answering, the others show *kwai is working…* under the last message:
 a `working` note that goes through the relay's memory and the hub, is never
 stored, and dies after ten minutes if the device never says it is done.
 

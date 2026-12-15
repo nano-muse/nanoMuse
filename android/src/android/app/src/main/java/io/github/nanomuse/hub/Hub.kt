@@ -123,6 +123,15 @@ object Hub {
             onCall = { call -> HubActions.handle(app, call) },
             onDevices = { list -> _devices.value = list },
             onState = { on, detail -> _status.value = HubStatus.socket(on, detail) },
+            onWelcome = {
+                if (NanoMuseCloud.canJoinHub(enabled(app)) && NanoMuseCloud.apiKey(app) == key) {
+                    // Each store applies its own switch, account checks and conflict rules.
+                    io.github.nanomuse.sync.ConversationSync.syncSoon(app)
+                    io.github.nanomuse.cloud.ProfileSync.pullSoon(app)
+                    io.github.nanomuse.sync.DocsSync.pullSoon(app)
+                    io.github.nanomuse.sync.ProviderSync.pullSoon(app)
+                }
+            },
             onProfile = { frame -> io.github.nanomuse.cloud.ProfileSync.onFrame(app, frame) },
             onDocs = { frame -> io.github.nanomuse.sync.DocsSync.onFrame(app, frame) },
             onProviders = { frame -> io.github.nanomuse.sync.ProviderSync.onFrame(app, frame) },

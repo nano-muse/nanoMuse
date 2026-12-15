@@ -8,13 +8,21 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Recovered missed chat and document updates after reconnecting and kept unsaved messages eligible for retry.
+
 ### Web
 
 ### Desktop
 
+- Restored recent main chat messages when side chats filled the first page and caught up on deletions after side chat sync resumed.
+
 ### Android
 
+- Retried missed conversations after reconnecting and split large chat lists into batches the relay accepts.
+
 ### iOS
+
+- Kept replies sent in the same second and retried messages that could not be saved while a chat was busy.
 
 ### Project
 

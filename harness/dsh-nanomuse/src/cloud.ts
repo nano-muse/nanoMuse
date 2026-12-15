@@ -1070,9 +1070,7 @@ export default class NanomuseCloud extends Service {
     await this.ownClip.init().catch((error: unknown) => this.ctx.logger.warn('nanomuse: own clip not read: %s', message(error)))
     this.profile.onChange(() => void this.animateNewFace().catch((error: unknown) => this.ctx.logger.warn('nanomuse: avatar motion: %s', message(error))))
     this.hub.onState(() => {
-      if (this.hub.connected) {
-        void this.providerSync.pull(false).catch((error: unknown) => this.ctx.logger.warn('nanomuse: provider sync pull failed: %s', message(error)))
-      }
+      if (this.hub.connected) void this.catchUpAccount().catch((error: unknown) => this.ctx.logger.warn('nanomuse: reconnect failed: %s', message(error)))
       this.broadcast()
     })
     this.hub.onDevices(() => this.broadcast())
@@ -1269,6 +1267,7 @@ export default class NanomuseCloud extends Service {
           },
           keep: async (sessionId, line) => kept.add(sessionId, line),
           forget: async (sessionId, mid) => kept.remove(sessionId, mid),
+          flush: () => kept.flush(),
           // another account signed in (C10): the last account's turns from elsewhere go; its mapping stays
           forgetAll: async () => {
             kept.clear()
@@ -1322,7 +1321,7 @@ export default class NanomuseCloud extends Service {
         sync.stop()
         this.sync = undefined
         this.kept = undefined
-        void kept.flush()
+        void kept.flush().catch(() => undefined) // RemoteStore already logged the failure.
       }, 'nanomuse cloud: sync off')
       this.hub.restartIfRunning()
     })
@@ -2837,7 +2836,9 @@ export default class NanomuseCloud extends Service {
   }
 
   private applyRemoteProvider(record: RelayProviderRecord): Promise<void> {
+    const epoch = this.accountEpoch
     return this.serialize(async () => {
+      if (epoch !== this.accountEpoch || !this.providerSync.view().enabled) return
       if (record.deleted || !record.baseUrl || isLoopbackUrl(record.baseUrl) || hasUserinfo(record.baseUrl)) return
       const existingEntry = Object.entries(this.state.providers ?? {}).find(
         ([id, row]) =>
@@ -2932,7 +2933,9 @@ export default class NanomuseCloud extends Service {
   }
 
   private removeRemoteProvider(syncId: string): Promise<void> {
+    const epoch = this.accountEpoch
     return this.serialize(async () => {
+      if (epoch !== this.accountEpoch || !this.providerSync.view().enabled) return
       const match = Object.entries(this.state.providers ?? {}).find(
         ([id, row]) =>
           id !== CHATGPT_PROVIDER &&
@@ -3497,6 +3500,8 @@ export default class NanomuseCloud extends Service {
   /** Invalidate work before changing credentials, including a sync service injected mid-transition. */
   private async beginAccountChange(): Promise<void> {
     this.accountEpoch += 1
+    this.docsSync.invalidate()
+    this.providerSync.invalidate()
     this.changingAccount = true
     this.state.accountTransition = true
     this.sync?.signedOut()
@@ -4201,11 +4206,30 @@ export default class NanomuseCloud extends Service {
     })
   }
 
-  /** Fetch the account's look now (a `profile` frame, or the person asked). */
-  async pullProfile(force = false): Promise<Profile> {
+  /** Hub frames missed while asleep are not replayed. Only read on welcome,
+   *  so a stale desktop snapshot cannot replace a change made on the phone. */
+  private async catchUpAccount(): Promise<void> {
+    if (!this.hub.connected || !this.state.account) return
+    const epoch = this.accountEpoch
     const token = await this.token()
-    if (token) await this.profile.pull(token, force)
-    return this.profile.current()
+    if (!token || epoch !== this.accountEpoch || !this.hub.connected) return
+    await Promise.all([
+      this.pullProfile().catch((error: unknown) => this.ctx.logger.warn('nanomuse: profile pull failed: %s', message(error))),
+      this.docsSync.pull(false, token).catch((error: unknown) => this.ctx.logger.warn('nanomuse: docs sync pull failed: %s', message(error))),
+      // Disabling providers deletes all rows. A re-enabled account can reuse the same revision.
+      this.providerSync.pull(true, token).catch((error: unknown) => this.ctx.logger.warn('nanomuse: provider sync pull failed: %s', message(error))),
+    ])
+  }
+
+  /** Serialize the profile write with sign-out, account replacement and local edits. */
+  pullProfile(force = false): Promise<Profile> {
+    const epoch = this.accountEpoch
+    return this.serialize(async () => {
+      if (epoch !== this.accountEpoch || !this.state.account) return this.profile.current()
+      const token = await this.token()
+      if (token && epoch === this.accountEpoch) await this.profile.pull(token, force)
+      return this.profile.current()
+    })
   }
 
   /** Rename this computer on the account's list (kept locally too, for the next hello). */

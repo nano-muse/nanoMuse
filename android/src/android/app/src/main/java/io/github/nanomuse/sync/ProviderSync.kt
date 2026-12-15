@@ -131,7 +131,9 @@ object ProviderSync {
         val ctx = context.applicationContext
         app = ctx
         if (_unsupported.value || !NanoMuseCloud.isSignedIn(ctx)) return
+        val expected = NanoMuseCloud.account(ctx)?.accountId ?: return
         worker.execute {
+            if (NanoMuseCloud.signedIn.value == false || NanoMuseCloud.account(ctx)?.accountId != expected) return@execute
             runCatching { syncAllBlocking(ctx) }
                 .onFailure { AppLogger.warning(TAG, "syncAll failed: ${it.message}") }
         }
@@ -260,7 +262,7 @@ object ProviderSync {
         val r = repo(context) ?: return
         runBlocking { r.awaitConfigLoaded() }
         for (entry in collectSyncable(context, r)) {
-            if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
+            if (!_enabled.value || NanoMuseCloud.account(context)?.accountId != expectedAccount) return
             pushEntryBlocking(context, entry)
         }
     }
@@ -269,9 +271,11 @@ object ProviderSync {
         val expectedAccount = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() } ?: return false
         val p = prefs(context)
         val since = if (force) 0 else p.getInt(KEY_SINCE_REV, 0)
+        val enabledAtStart = _enabled.value
         val reply = try {
             NanoMuseCloud.providers(context, sinceRev = since)
         } catch (e: NanoMuseCloud.CloudException) {
+            if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return false
             if (e.status == 404 || e.status == 405) {
                 _unsupported.value = true
                 AppLogger.info(TAG, "relay does not expose /v1/me/providers yet; skipping")
@@ -284,11 +288,13 @@ object ProviderSync {
         _unsupported.value = false
         val remoteEnabled = reply.optBoolean("enabled", true)
         val remoteRev = reply.optInt("rev", 0)
+        // A hub notification may have switched sync off in flight. Rev can reset on disable.
+        if (_enabled.value != enabledAtStart) return false
         val remoteCount = reply.optInt("count", 0)
         val edit = p.edit()
             .putBoolean(KEY_ENABLED, remoteEnabled)
             .putInt(KEY_COUNT, remoteCount)
-        if (remoteRev > p.getInt(KEY_SINCE_REV, 0)) edit.putInt(KEY_SINCE_REV, remoteRev)
+        if (force || !remoteEnabled || remoteRev > since) edit.putInt(KEY_SINCE_REV, remoteRev)
         if (!remoteEnabled) clearTrackingKeys(p, edit)
         edit.apply()
         _enabled.value = remoteEnabled
@@ -301,6 +307,7 @@ object ProviderSync {
 
         val arr = reply.optJSONArray("providers") ?: return true
         for (i in 0 until arr.length()) {
+            if (!_enabled.value || NanoMuseCloud.account(context)?.accountId != expectedAccount) return false
             val item = arr.optJSONObject(i) ?: continue
             val syncId = item.optString("id", "").trim()
             if (syncId.isEmpty()) continue

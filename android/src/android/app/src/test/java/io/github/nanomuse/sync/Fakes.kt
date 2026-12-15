@@ -222,7 +222,7 @@ class FakeRelay(private val names: Map<String, String> = emptyMap()) : SyncApi {
     override fun push(device: String, conversations: List<OutConversation>, messages: List<OutMessage>): PushResult {
         check()
         if (!enabled) throw SyncException(409, "sync_off", "sync is off")
-        if (messages.size > 200) throw SyncException(413, "http_413", "too many")
+        if (conversations.size > 200 || messages.size > 200) throw SyncException(413, "http_413", "too many")
         pushes++
         pushedBatches += messages.size
         var accepted = 0

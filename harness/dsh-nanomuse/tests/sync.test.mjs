@@ -1614,3 +1614,316 @@ test('a public check-in reaches the other device once as an ordinary assistant l
     assert.ok(relay.pushes.every(body => body.messages.every(m => !('authorized' in m))))
   } finally { sender.stop(); receiver.stop() }
 })
+
+test('returning to an account restores its mapped main chat before the sidebar chooses another one', async (t) => {
+  const relay = fakeRelay()
+  relay.add('main-a', 'main', 'Main')
+  relay.say('main-a', 'user', 'from phone')
+  const sessions = fakeSessions()
+  sessions.add('local-main', 'Main')
+  sessions.add('other', 'Unrelated chat')
+  const state = { ...emptyState(), accountId: 'b', owners: { 'local-main': 'a' }, cids: { 'local-main': 'main-a' } }
+  const { engine: e } = engine(relay, sessions, { state })
+  t.after(() => e.stop())
+  await e.accountChanged('a')
+  await e.pull()
+  assert.equal(e.view().mainSession, 'local-main')
+  assert.equal(await e.setMain('other'), 'local-main')
+  sessions.lines.get('local-main').push({ id: 'local', role: 'user', text: 'desktop reply', at: 1000 })
+  e.messageSent('local-main')
+  await e.push()
+  assert.deepEqual([...relay.msgs.values()].map(m => m.cid), ['main-a', 'main-a'])
+  assert.equal(sessions.created, 0)
+})
+
+test('side-chat opt-in backfill survives a failed pull and restart with a nonzero main cursor', async (t) => {
+  const relay = fakeRelay()
+  relay.add('side', 'side', 'Old chat')
+  relay.say('side', 'user', 'before opt-in')
+  const sessions = fakeSessions()
+  const { engine: e, saved } = engine(relay, sessions, { state: { ...emptyState(), cursor: relay.seq } })
+  t.after(() => e.stop())
+  relay.refuse = { status: 503, code: 'offline' }
+  await e.setSideChats(true)
+  await until(() => e.error === 'offline')
+  e.stop()
+  const { engine: resumed, saved: persisted } = engine(relay, sessions, { state: saved() })
+  t.after(() => resumed.stop())
+  await resumed.pull()
+  assert.deepEqual(sessions.appended.map(([, m]) => m.text), ['before opt-in'])
+  const { engine: next } = engine(relay, sessions, { state: persisted() })
+  t.after(() => next.stop())
+  await next.pull()
+  assert.equal(relay.gets.at(-1).since, relay.seq)
+  assert.equal(sessions.appended.length, 1)
+})
+
+test('side opt-in tail cannot skip an unseen main reply followed by a burst of side messages', async (t) => {
+  const relay = fakeRelay()
+  relay.add('main', 'main', 'Main')
+  relay.say('main', 'user', 'first')
+  const sessions = fakeSessions()
+  const { engine: e } = engine(relay, sessions, { sideChats: false })
+  t.after(() => e.stop())
+  await e.pull()
+  relay.say('main', 'assistant', 'still waiting')
+  relay.add('side', 'side', 'Busy')
+  for (let n = 0; n < TAIL + 5; n++) relay.say('side', 'user', String(n))
+  await e.setSideChats(true)
+  await until(() => e.state.cursor === relay.seq && !e.pulling)
+  assert.deepEqual(sessions.remote(e.state.mainSession).map(m => m.text), ['first', 'still waiting'])
+  assert.equal(sessions.appended.length, TAIL + 2)
+})
+
+test('failed outbound turns are retried on a hub reconnect without another local edit', async (t) => {
+  const relay = fakeRelay()
+  const sessions = fakeSessions()
+  sessions.add('main', 'Main', [{ id: 'one', role: 'user', text: 'offline prompt', at: 1000 }])
+  const { engine: e } = engine(relay, sessions, { state: { ...emptyState(), mainSession: 'main' } })
+  t.after(() => e.stop())
+  relay.refusePush = { status: 503, code: 'offline' }
+  e.messageSent('main')
+  await until(() => e.error === 'offline')
+  assert.equal(relay.msgs.size, 0)
+  e.onFrame({})
+  await tick(75)
+  assert.equal(relay.msgs.size, 1)
+  assert.deepEqual(relay.pushes[1].messages, relay.pushes[0].messages)
+})
+
+test('backfill limits chat headers independently of the message count', async (t) => {
+  const relay = fakeRelay()
+  const sessions = fakeSessions()
+  const { engine: e } = engine(relay, sessions)
+  t.after(() => e.stop())
+  for (let i = 0; i < MAX_POST_MESSAGES * 2 + 1; i++) {
+    sessions.add('s' + i, 'Chat ' + i)
+    e.sessionRenamed('s' + i)
+  }
+  await e.push()
+  assert.deepEqual(relay.pushes.map(r => r.conversations.length), [MAX_POST_MESSAGES, MAX_POST_MESSAGES, 1])
+  assert.ok(relay.pushes.every(r => r.messages.length === 0))
+})
+
+test('temporary session creation and local transcript failures do not acknowledge a page', async (t) => {
+  const relay = fakeRelay()
+  relay.add('main', 'main', 'Main chat')
+  const mid = relay.say('main', 'assistant', 'phone reply')
+  const sessions = fakeSessions()
+  const { engine: e, saved } = engine(relay, sessions)
+  t.after(() => e.stop())
+  for (const method of ['create', 'keep']) {
+    const original = sessions.api[method]
+    sessions.api[method] = async () => { throw new Error('disk full') }
+    await assert.rejects(e.pull(), /disk full/)
+    assert.equal(e.state.cursor, 0)
+    assert.equal(saved().cursor, 0)
+    assert.equal(e.state.pulled[mid], undefined)
+    sessions.api[method] = original
+  }
+  await e.pull()
+  assert.equal(saved().cursor, relay.seq)
+  assert.deepEqual(sessions.appended.map(([, m]) => m.mid), [mid])
+})
+
+test('a page is acknowledged only after its remote transcript is durable, including after a failed flush', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'nm-remote-retry-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, 'remote.json')
+  const store = new RemoteStore(path)
+  const write = store.write.bind(store)
+  store.write = async () => { throw new Error('disk full') }
+  const relay = fakeRelay()
+  relay.add('main', 'main', 'Main chat')
+  const mid = relay.say('main', 'assistant', 'phone reply')
+  const sessions = fakeSessions()
+  sessions.api.keep = async (sid, line) => store.add(sid, line)
+  sessions.api.flush = () => store.flush()
+  const { engine: e, saved } = engine(relay, sessions)
+  t.after(() => e.stop())
+  await assert.rejects(e.pull(), /disk full/)
+  assert.equal(e.state.cursor, 0)
+  assert.equal(saved().cursor, 0)
+  assert.equal(e.state.pulled[mid], undefined)
+  store.write = write
+  await e.pull()
+  assert.equal(saved().cursor, relay.seq)
+  assert.deepEqual(new RemoteStore(path).linesOf(e.state.mainSession).map(m => m.mid), [mid])
+  assert.equal(sessions.injected.length, 1)
+})
+
+test('disabling side sync during a media read suppresses both the blob and the pending chat', async (t) => {
+  const relay = fakeRelay()
+  const sessions = fakeSessions()
+  const reading = Promise.withResolvers()
+  const data = Promise.withResolvers()
+  const attachment = { name: 'snapshot.png', mime: 'image/png', read: async () => { reading.resolve(); return data.promise } }
+  sessions.add('side', 'Side', [{ id: 'm', role: 'user', text: 'picture', at: 1, attachments: [attachment] }])
+  const { engine: e } = engine(relay, sessions, { options: { pushDelayMs: 60000 } })
+  t.after(() => e.stop())
+  e.messageSent('side')
+  const pushing = e.push()
+  await reading.promise
+  await e.setSideChats(false)
+  data.resolve(Buffer.from('sample'))
+  await pushing
+  assert.equal(relay.pushes.length, 0)
+  assert.ok(!relay.calls.some(call => call.includes('/v1/blobs/')))
+})
+
+test('a pending offline delete is not resurrected on reconnect before the retry', async (t) => {
+  const relay = fakeRelay()
+  relay.add('old', 'side', 'Chat')
+  relay.say('old', 'user', 'message')
+  const sessions = fakeSessions()
+  const { engine: e } = engine(relay, sessions)
+  t.after(() => e.stop())
+  await e.pull()
+  const sid = Object.keys(e.state.cids)[0]
+  relay.refuse = { status: 503, code: 'offline' }
+  await e.deleteSession(sid)
+  relay.add('old', 'side', 'New name')
+  relay.say('old', 'assistant', 'late message')
+  e.onFrame({})
+  await until(() => relay.convs.get('old').deleted)
+  assert.equal(sessions.created, 1)
+  assert.equal(sessions.appended.length, 1)
+})
+
+test('a foreign session cannot be deleted and a matching tombstone cannot hide it', async (t) => {
+  const relay = fakeRelay()
+  relay.add('cid', 'side', 'Chat')
+  const sessions = fakeSessions()
+  const state = { ...emptyState(), sideChats: true, accountId: 'b', owners: { s: 'a' }, cids: { s: 'cid' } }
+  const { engine: e } = engine(relay, sessions, { state })
+  t.after(() => e.stop())
+  await e.accountChanged('b')
+  await e.deleteSession('s')
+  assert.equal(relay.convs.get('cid').deleted, false)
+  relay.tombstone('cid')
+  e.state.cursor = 1
+  await e.pull()
+  assert.equal(e.state.cids.s, 'cid')
+  assert.equal(e.isCleared('s'), false)
+})
+
+test('sidebar fallback cannot make a device task, room batch or synced side chat the main chat', async (t) => {
+  const relay = fakeRelay()
+  const sessions = fakeSessions()
+  relay.add('side', 'side', 'A side chat')
+  relay.say('side', 'user', 'side message')
+  const { engine: e } = engine(relay, sessions)
+  t.after(() => e.stop())
+  await e.pull()
+  const side = Object.keys(e.state.cids)[0]
+  assert.equal(await e.setMain('task-device'), '')
+  assert.equal(await e.setMain('batch-feed'), '')
+  assert.equal(await e.setMain(side), '')
+  relay.add('main', 'main', 'Main')
+  relay.say('main', 'user', 'main message')
+  await e.pull()
+  assert.notEqual(e.state.mainSession, side)
+  assert.equal(e.state.cids[side], 'side')
+  assert.deepEqual(sessions.remote(side).map(m => m.text), ['side message'])
+  assert.deepEqual(sessions.remote(e.state.mainSession).map(m => m.text), ['main message'])
+})
+
+test('first all-chat tail filled by side traffic also fetches main history without skipping a concurrent side row', async (t) => {
+  const relay = fakeRelay()
+  relay.add('main', 'main', 'Main')
+  relay.say('main', 'user', 'question')
+  relay.say('main', 'assistant', 'reply')
+  relay.add('side', 'side', 'Side')
+  for (let n = 0; n < TAIL + 3; n++) relay.say('side', 'user', String(n))
+  const cursor = relay.seq
+  const fetch = relay.fetch
+  relay.fetch = async (url, init) => {
+    if (url.includes('scope=main')) relay.say('side', 'assistant', 'next')
+    const res = await fetch(url, init)
+    if (!url.includes('scope=main') && url.includes('tail=')) {
+      // Relay 0.25 and later include main metadata even when its messages fall outside the tail.
+      const page = await res.json()
+      page.conversations.push(relay.convs.get('main'))
+      return Response.json(page)
+    }
+    return res
+  }
+  const sessions = fakeSessions()
+  const { engine: e, saved } = engine(relay, sessions)
+  t.after(() => e.stop())
+  await e.pull()
+  assert.deepEqual(sessions.remote(e.state.mainSession).map(m => m.text), ['question', 'reply'])
+  assert.equal(saved().cursor, cursor)
+  assert.equal(sessions.appended.length, TAIL + 2)
+  await e.pull()
+  assert.deepEqual(relay.gets.map(g => [g.since, g.scope, g.tail]), [[0, 'all', TAIL], [0, 'main', TAIL], [cursor, 'all', 0]])
+  assert.equal(sessions.appended.length, TAIL + 3)
+  assert.equal(sessions.appended.at(-1)[1].text, 'next')
+})
+
+test('repeat opt-in replays side deletions passed by main-only sync before uploading local changes', async (t) => {
+  const relay = fakeRelay()
+  relay.add('deleted', 'side', 'Old')
+  relay.say('deleted', 'user', 'old')
+  const sessions = fakeSessions()
+  const { engine: e, saved } = engine(relay, sessions)
+  t.after(() => e.stop())
+  await e.pull()
+  const sideCursor = relay.seq
+  const sid = Object.keys(e.state.cids)[0]
+  await e.setSideChats(false)
+  relay.tombstone('deleted')
+  relay.add('other', 'side', 'Other')
+  relay.say('other', 'user', 'live')
+  await e.pull()
+  assert.equal(saved().cursor, relay.seq)
+  assert.equal(e.isCleared(sid), false)
+  sessions.add(sid, 'Stale', [{ id: 'old', role: 'user', text: 'stale upload', at: 1 }])
+  relay.refuse = { status: 503, code: 'offline' }
+  await e.setSideChats(true)
+  await until(() => e.error === 'offline')
+  e.messageSent(sid)
+  await e.push()
+  assert.ok(!relay.pushes.some(p => p.messages.some(m => m.cid === 'deleted')))
+  e.stop()
+  const { engine: resumed } = engine(relay, sessions, { state: saved() })
+  t.after(() => resumed.stop())
+  await resumed.pull()
+  assert.equal(resumed.isCleared(sid), true)
+  assert.ok(relay.gets.some(g => g.scope === 'all' && g.since === sideCursor))
+  assert.equal(resumed.state.cursor, relay.seq)
+  assert.equal(resumed.state.sideBackfill, undefined)
+  assert.equal(sessions.appended.filter(([, m]) => m.text === 'live').length, 1)
+})
+
+test('a legacy opt-in resumes bounded deletion replay from the prior page after a restart', async (t) => {
+  const relay = fakeRelay()
+  const sessions = fakeSessions()
+  const state = {
+    ...emptyState(), cursor: 52, cids: { old: 'deleted' }, conversations: { deleted: { kind: 'side', title: 'Old' } },
+  }
+  relay.fetch = async url => {
+    const query = new URL(url).searchParams
+    const since = Number(query.get('since'))
+    const tail = Number(query.get('tail'))
+    relay.gets.push({ since, tail })
+    if (tail) return Response.json({ cursor: 52, conversations: [], messages: [], more: false })
+    const cursor = since + 1
+    const row = { cid: 'deleted', kind: 'side', seq: cursor, deleted: true }
+    return Response.json({ cursor, conversations: cursor === 52 ? [row] : [], messages: [], more: cursor < 52 })
+  }
+  const { engine: e, saved } = engine(relay, sessions, { state })
+  t.after(() => e.stop())
+  await e.setSideChats(true)
+  await until(() => !e.pulling)
+  assert.equal(relay.gets.length, 50)
+  assert.equal(saved().sideCursor, 49)
+  assert.equal(saved().sideBackfill, true)
+  e.stop()
+  const { engine: resumed } = engine(relay, sessions, { state: saved() })
+  t.after(() => resumed.stop())
+  await resumed.pull()
+  assert.equal(relay.gets.length, 54)
+  assert.equal(resumed.isCleared('old'), true)
+  assert.equal(resumed.state.sideBackfill, undefined)
+})
