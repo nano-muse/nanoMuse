@@ -112,6 +112,15 @@ in-app updater must first be upgraded with the downloaded installer. Development
 builds do not run an installer. This uses the existing installation behaviour;
 mixed copies or stale installation registration need to be sorted out separately.
 
+## Checking whether a device is online
+
+**Settings → Account** lists signed-in devices. **Devices** shows which ones can
+receive tasks right now. Conversation sync has its own switch on each device.
+If this computer loses its connection to the relay, the other devices’ status
+is unavailable until it reconnects. If only a phone is offline, open nanoMuse
+on that phone and check the first switch under **Devices**. Remote control can
+stay off.
+
 ## Using your own relay on Windows
 
 If you run a relay, Desktop can use its address. Follow [Running your own](cloud.md#running-your-own)

@@ -275,7 +275,7 @@ export function makeCloudSection(t: Translate, part: 'account' | 'data' = 'accou
         h(NetworkRows, { t }),
         // The account as the phone shows it — the pool in yuan, the ways on, invite, usage,
         // password, devices holding a key, the timeline, deletion — read live from the relay.
-        h(AccountPage, { t, status, locale: rooms.lang, onEnded: apply }),
+        h(AccountPage, { key: status.account?.id, t, status, locale: rooms.lang, onEnded: apply }),
         h('h3', { style: heading }, t('lookTitle')),
         h('div', { style: muted }, look.rev > 0 ? t('lookFrom', { name: look.name, look: lookWord }) : t('lookDefault')),
         h('h3', { style: heading }, t('devicesTitle')),
@@ -345,12 +345,12 @@ export function Devices({ t, hub }: DevicesProps): ReactNode {
         h('div', { style: muted }, hub.remoteControl ? t('remoteControlOn') : t('remoteControlOff'))),
       h(Switch, { checked: hub.remoteControl, onChange: setRemote, disabled: switching, label: t('remoteControl') })),
     others.length === 0
-      ? h('div', { style: muted }, t('devicesNone'))
+      ? h('div', { style: muted }, t(hub.connected ? 'devicesNone' : 'devicePresenceUnknown'))
       : others.map((d) =>
           h('div', { key: d.id, style: deviceRow },
             h(StateDot, { state: d.online ? 'done' : 'idle', size: 10 }),
-            h('span', { style: { flex: 1 } }, h('strong', null, d.name), ' · ', t(d.kind === 'phone' ? 'kindPhone' : 'kindComputer'), d.os ? ` · ${d.os}` : '', ' · ', d.online ? t('online') : t('offline')),
-            d.online ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: () => void call('devices/forget', { device_id: d.id }).catch(() => undefined) }, t('forget')))),
+            h('span', { style: { flex: 1 } }, h('strong', null, d.name), ' · ', t(d.kind === 'phone' ? 'kindPhone' : 'kindComputer'), d.os ? ` · ${d.os}` : '', ' · ', !hub.connected ? t('devicePresenceUnknown') : d.online ? t('online') : t('offline')),
+            !hub.connected || d.online ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: () => void call('devices/forget', { device_id: d.id }).catch(() => undefined) }, t('forget')))),
     h('div', { style: { ...muted, marginTop: 6 } }, t('devicesHint')))
 }
 
