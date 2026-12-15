@@ -88,17 +88,10 @@ enum NanoMuseCoreFilesExporter {
 
             // 2. Daily memory notes under memoryDir (excluding root persona docs already added).
             let handledTop: Set<String> = ["SOUL.md", "GLOBAL.md", "USER.md", "AGENT.md"]
-            if fm.fileExists(atPath: memoryDir.path),
-               let enumerator = fm.enumerator(at: memoryDir, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) {
+            if fm.fileExists(atPath: memoryDir.path) {
                 let basePath = memoryDir.standardizedFileURL.path
-                var files: [URL] = []
-                for case let fileURL as URL in enumerator {
-                    let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-                    guard vals?.isRegularFile == true else { continue }
-                    if Int64(vals?.fileSize ?? 0) > Self.maxSkillFileBytes { continue }
-                    files.append(fileURL)
-                }
-                for fileURL in files.sorted(by: { $0.path < $1.path }) {
+                let files = Self.collectRegularFiles(under: memoryDir, skipGit: false)
+                for fileURL in files {
                     let full = fileURL.standardizedFileURL.path
                     let rel = full.hasPrefix(basePath + "/") ? String(full.dropFirst(basePath.count + 1)) : fileURL.lastPathComponent
                     if handledTop.contains(rel) { continue }
@@ -107,21 +100,10 @@ enum NanoMuseCoreFilesExporter {
             }
 
             // 3. Skills directory tree (skipping .git and oversized files).
-            if fm.fileExists(atPath: skillsDir.path),
-               let enumerator = fm.enumerator(at: skillsDir, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey]) {
+            if fm.fileExists(atPath: skillsDir.path) {
                 let basePath = skillsDir.standardizedFileURL.path
-                var files: [URL] = []
-                for case let itemURL as URL in enumerator {
-                    if itemURL.lastPathComponent == ".git" {
-                        enumerator.skipDescendants()
-                        continue
-                    }
-                    let vals = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-                    guard vals?.isRegularFile == true else { continue }
-                    if Int64(vals?.fileSize ?? 0) > Self.maxSkillFileBytes { continue }
-                    files.append(itemURL)
-                }
-                for fileURL in files.sorted(by: { $0.path < $1.path }) {
+                let files = Self.collectRegularFiles(under: skillsDir, skipGit: true)
+                for fileURL in files {
                     let full = fileURL.standardizedFileURL.path
                     let rel = full.hasPrefix(basePath + "/") ? String(full.dropFirst(basePath.count + 1)) : fileURL.lastPathComponent
                     try addFileIfExists(fileURL, name: "skills/\(rel)")
@@ -156,6 +138,28 @@ enum NanoMuseCoreFilesExporter {
             let totalBytes = ((try? fm.attributesOfItem(atPath: outURL.path)[.size]) as? NSNumber)?.int64Value ?? 0
             return ExportResult(fileURL: outURL, fileCount: entries.count, totalBytes: totalBytes)
         }.value
+    }
+
+    private static func collectRegularFiles(under root: URL, skipGit: Bool) -> [URL] {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey]
+        ) else {
+            return []
+        }
+        var files: [URL] = []
+        while let itemURL = enumerator.nextObject() as? URL {
+            if skipGit && itemURL.lastPathComponent == ".git" {
+                enumerator.skipDescendants()
+                continue
+            }
+            let vals = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard vals?.isRegularFile == true else { continue }
+            if Int64(vals?.fileSize ?? 0) > maxSkillFileBytes { continue }
+            files.append(itemURL)
+        }
+        return files.sorted(by: { $0.path < $1.path })
     }
 
     static func sanitizeJSONData(_ data: Data) -> Data {
