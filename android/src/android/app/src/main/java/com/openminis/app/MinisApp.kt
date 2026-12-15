@@ -563,8 +563,6 @@ class MinisApp : Application(), ImageLoaderFactory {
         NativeOffloadServer.register("nanomuse-pc", io.github.nanomuse.reach.ReachOffloadHandler(this))
         // nanoMuse: nanomuse-backup — a backup with the page's saved choices, so a scheduled task can run one (#560).
         NativeOffloadServer.register("nanomuse-backup", io.github.nanomuse.backup.BackupOffloadHandler(this))
-        // nanoMuse: join the hub, so the user's other devices can reach this phone and it can reach them.
-        io.github.nanomuse.hub.Hub.autoStart(this)
         // T-config: minis-config — agent-facing settings management
         // (read/write registered ConfigFields with audit + revert).
         // Mirrors iOS `config_offload_register()` in ISHKernel.m.
@@ -678,6 +676,9 @@ class MinisApp : Application(), ImageLoaderFactory {
         io.github.nanomuse.sync.ProviderSync.init(this) // nanoMuse: own-key API providers shared across devices
         io.github.nanomuse.account.AccountData.init(this) // nanoMuse: whose chat is whose (contract C12)
         io.github.nanomuse.sync.ConversationSync.init(this) // nanoMuse: the conversations, the same on every device
+        // nanoMuse: the provider store starts empty and loads asynchronously. Restore the
+        // account before joining, even if the first Activity already reached the foreground.
+        io.github.nanomuse.cloud.NanoMuseCloud.restoreSession(this)
         io.github.nanomuse.avatar.AvatarStudio.init(this) // nanoMuse: the feed's files and its built-in routine
         val nmRiskNotifier = io.github.nanomuse.guard.RiskApprovalNotifier(this, ::isAppForeground)
         io.github.nanomuse.guard.RiskGate.backgroundNotifier = { nmRiskNotifier.notifyIfBackgrounded(it) }
@@ -697,6 +698,7 @@ class MinisApp : Application(), ImageLoaderFactory {
                 if (wasBackgrounded) {
                     _isAppForegroundFlow.value = true
                     // nanoMuse: recover a background service start the system refused, or a dropped hub.
+                    io.github.nanomuse.cloud.NanoMuseCloud.restoreSession(this@MinisApp)
                     io.github.nanomuse.hub.Hub.onForeground(this@MinisApp)
                 }
                 // T298: as soon as the app transitions background → foreground,

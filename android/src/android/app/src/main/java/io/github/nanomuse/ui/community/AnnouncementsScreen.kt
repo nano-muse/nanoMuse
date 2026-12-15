@@ -63,7 +63,7 @@ const val ROUTE_ANNOUNCEMENTS = "nm_announcements"
 @Composable
 private fun announcementState(): Pair<AnnouncementState, Long> {
     val context = LocalContext.current
-    val signedIn by NanoMuseCloud.signedIn(context).collectAsState()
+    val signedIn by NanoMuseCloud.signedIn.collectAsState()
     val selected = AnnouncementScope(
         NanoMuseCloud.baseUrl(context).trimEnd('/'), NanoMuseCloud.account(context)?.accountId.orEmpty(),
     )

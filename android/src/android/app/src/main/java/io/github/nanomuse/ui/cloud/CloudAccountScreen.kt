@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,7 +115,7 @@ fun CloudAccountScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var account by remember { mutableStateOf(NanoMuseCloud.account(context)) }
-    var signedIn by remember { mutableStateOf(NanoMuseCloud.isSignedIn(context)) }
+    val signedIn by NanoMuseCloud.signedIn.collectAsState()
     var sessions by remember { mutableStateOf<List<NanoMuseCloud.Session>>(emptyList()) }
     var events by remember { mutableStateOf<List<NanoMuseCloud.Event>>(emptyList()) }
     var refreshing by remember { mutableStateOf(false) }
@@ -136,8 +137,7 @@ fun CloudAccountScreen(
         scope.launch {
             try {
                 account = NanoMuseCloud.refresh(context)
-                signedIn = NanoMuseCloud.isSignedIn(context)
-                if (signedIn) {
+                if (signedIn == true && account != null) {
                     sessions = runCatching { NanoMuseCloud.sessions(context) }.getOrDefault(sessions)
                     events = runCatching { NanoMuseCloud.events(context) }.getOrDefault(events)
                 }
@@ -147,11 +147,10 @@ fun CloudAccountScreen(
             refreshing = false
         }
     }
-    LaunchedEffect(Unit) { if (signedIn) refresh() }
+    LaunchedEffect(signedIn) { if (signedIn == true) refresh() }
 
     fun leave() {
         account = null
-        signedIn = false
         sessions = emptyList()
         events = emptyList()
     }
@@ -176,7 +175,9 @@ fun CloudAccountScreen(
                 .verticalScroll(rememberScrollState()),
         ) {
             Spacer(Modifier.height(8.dp))
-            if (!signedIn) {
+            if (signedIn == null) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            } else if (signedIn == false) {
                 MuseCard {
                     Column(Modifier.padding(16.dp)) {
                         Text(stringResource(R.string.nm_cloud_not_signed_in), style = MaterialTheme.typography.titleMedium)
