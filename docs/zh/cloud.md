@@ -276,6 +276,8 @@ nanoMuse 是不收费的社区项目。公共中继 `cloud.nanomuse.cn` 的开�
 
 ## 部署自己的中继 {#running-your-own}
 
+升级时保留原来的 SQLite 存储方式。单库部署请留空 `CLOUD_RECORDS_DB`。分库部署恢复时，`CLOUD_DB` 和 `CLOUD_RECORDS_DB` 必须来自同一次备份。媒体文件和原来的 `CLOUD_SECRET` 也要备份。两个库的记录表重叠或缺少配套的数据库文件时，中继会停止启动。
+
 托管运行时启动时，如果保险库为空，可以从 `NANOMUSE_CLOUD_KEY` 读取账号密钥。已保存的同一中继 Cloud 聊天模型从首次请求起就使用新密钥。
 保险库已有账号密钥时，环境变量不会覆盖它。自有 key 模型和指向其他中继的已保存模型保持不变。
 

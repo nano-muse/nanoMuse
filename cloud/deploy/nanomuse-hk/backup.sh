@@ -1,5 +1,5 @@
 #!/bin/sh
-# Daily copy of the relay's SQLite database, taken with SQLite's own backup
+# Daily copy of the relay's SQLite databases, taken with SQLite's own backup
 # (consistent under WAL, no need to stop the container), gzipped, kept for 30
 # days, and, when cos.env says where, sent off the box encrypted. Run by
 # nanomuse-relay-backup.timer; harmless to run by hand.
@@ -44,24 +44,39 @@ if ! flock -n 9; then
 	exit 1
 fi
 mkdir -p "$out"
-python3 "$here/backup_preflight.py" "$relay/data/cloud.db" "$out"
+# Keep the fast host-only refusal for the default single file. Custom and split
+# deployments use the running container's actual paths and a combined budget.
+if [ -e "$relay/data/cloud.db" ]; then
+	python3 "$here/backup_preflight.py" "$relay/data/cloud.db" "$out"
+fi
 chown "$owner" "$out"
 stamp=$(date -u +%Y%m%d-%H%M%S)
-
-# sqlite3 inside the relay image (python:3.12-slim has the module, not the CLI):
-# python's sqlite3 backup API writes a consistent snapshot to a new file.
-docker exec -i nanomuse-relay python - "$stamp" <<'EOF'
-import sqlite3, sys
-src = sqlite3.connect("/srv/nanomuse-cloud/data/cloud.db")
-dst = sqlite3.connect(f"/srv/nanomuse-cloud/data/.backup-{sys.argv[1]}.db")
-with dst:
-    src.backup(dst)
-dst.close(); src.close()
-EOF
-mv "$relay/data/.backup-$stamp.db" "$out/cloud-$stamp.db"
-gzip -f "$out/cloud-$stamp.db"
-chown "$owner" "$out/cloud-$stamp.db.gz"
-chmod 600 "$out/cloud-$stamp.db.gz"
+stage=$(mktemp -d "$relay/data/.backup-XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+pending=$(mktemp "$out/.pending-XXXXXXXX")
+trap 'rm -rf "$stage"; rm -f "$pending"' EXIT
+chown 10001:10001 "$stage"
+available=$(df -PB1 "$out" | awk 'END {print $4}')
+layout=$(docker exec -i nanomuse-relay python - --snapshot "$available" \
+	"/srv/nanomuse-cloud/data/${stage##*/}" < "$here/backup_preflight.py")
+[ -s "$stage/cloud.db" ] && [ ! -L "$stage/cloud.db" ] || exit 1
+if [ "$layout" = split ]; then
+	[ -s "$stage/records.db" ] && [ ! -L "$stage/records.db" ] || exit 1
+	name="cloud-$stamp.tar.gz"
+	tar -C "$stage" -czf "$pending" cloud.db records.db
+elif [ "$layout" = single ]; then
+	name="cloud-$stamp.db.gz"
+	gzip -c "$stage/cloud.db" > "$pending"
+else
+	echo "backup: unexpected snapshot layout" >&2
+	exit 1
+fi
+chown "$owner" "$pending"
+chmod 600 "$pending"
+mv -n "$pending" "$out/$name"
+[ ! -e "$pending" ] || { echo "backup: duplicate timestamp" >&2; exit 1; }
+rm -rf "$stage"
+trap - EXIT
 
 # 0.29 keeps the record's files (pictures, clips) under data/blobs, one file per hash;
 # the rows in the database point at them. A mirror of the directory sits beside the
@@ -81,8 +96,8 @@ if [ -f "$relay/.env" ] && ! cmp -s "$relay/.env" "$out/env.latest" 2>/dev/null;
 	chmod 600 "$out/env-$stamp" "$out/env.latest"
 fi
 
-find "$out" -name 'cloud-*.db.gz' -mtime +"$keep" -delete
-echo "backup: $out/cloud-$stamp.db.gz ($(du -h "$out/cloud-$stamp.db.gz" | cut -f1))"
+find "$out" -maxdepth 1 -type f \( -name 'cloud-*.db.gz' -o -name 'cloud-*.tar.gz' \) -mtime +"$keep" -delete
+echo "backup: $out/$name ($(du -h "$out/$name" | cut -f1))"
 
 if [ -f "$relay/cos.env" ]; then
 	if ! command -v age >/dev/null || ! command -v rclone >/dev/null; then
@@ -94,14 +109,14 @@ if [ -f "$relay/cos.env" ]; then
 		# shellcheck disable=SC1091
 		. "$relay/cos.env"
 		set +a
-		enc="$out/.cloud-$stamp.db.gz.age"
+		enc="$out/.$name.age"
 		trap 'rm -f "$enc"' EXIT
-		age -r "$BACKUP_AGE_RECIPIENT" -o "$enc" "$out/cloud-$stamp.db.gz"
+		age -r "$BACKUP_AGE_RECIPIENT" -o "$enc" "$out/$name"
 		export RCLONE_CONFIG_COS_TYPE=s3 RCLONE_CONFIG_COS_PROVIDER=TencentCOS RCLONE_CONFIG_COS_ACL=private
 		export RCLONE_CONFIG_COS_ACCESS_KEY_ID="$COS_SECRET_ID" RCLONE_CONFIG_COS_SECRET_ACCESS_KEY="$COS_SECRET_KEY"
 		export RCLONE_CONFIG_COS_ENDPOINT="cos.$COS_REGION.myqcloud.com"
-		if rclone copyto --s3-no-check-bucket --s3-chunk-size 64M -q "$enc" "cos:$COS_BUCKET/relay/cloud-$stamp.db.gz.age"; then
-			echo "backup: off the box as relay/cloud-$stamp.db.gz.age in $COS_BUCKET"
+		if rclone copyto --s3-no-check-bucket --s3-chunk-size 64M -q "$enc" "cos:$COS_BUCKET/relay/$name.age"; then
+			echo "backup: off the box as relay/$name.age in $COS_BUCKET"
 		else
 			echo "backup: the upload to $COS_BUCKET failed; the local copy stands" >&2
 		fi

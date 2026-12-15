@@ -1,6 +1,6 @@
 """SQLite storage: accounts, keys, codes, the token ledger.
 
-One file, WAL mode, one connection guarded by a lock — the relay is I/O bound
+One file or a core and records pair, WAL mode, one connection guarded by a lock — the relay is I/O bound
 on the upstream, not on SQLite. Identifiers (phone / e-mail) are stored as
 their HMAC (the lookup key), a masked hint for the account page, and — so the
 operator can tell who is who — encrypted with a key derived from the
@@ -28,8 +28,7 @@ SESSION_HUB_RESERVATION_PREFIX = "session-"
 
 # Tables holding heavy immutable logs, full turn payloads, deduplicated message chunks,
 # legacy samples, telemetry calls, client events, and blob indexes. When CLOUD_RECORDS_DB
-# is set, these live in the attached `rec` SQLite file so the main `core.db` stays small
-# (< 2 GB) for continuous Litestream replication and rapid disaster recovery.
+# is set on a new installation, these live in the attached `rec` SQLite file.
 RECORD_TABLES = frozenset(
     {
         "samples",
@@ -587,6 +586,44 @@ def _like(text: str) -> str:
     return f"%{t}%"
 
 
+def _tables(conn: sqlite3.Connection, schema: str) -> set[str]:
+    return {row[0] for row in conn.execute(f"SELECT lower(name) FROM {schema}.sqlite_master WHERE type='table'")}
+
+
+def verify_record_layout(conn: sqlite3.Connection, split: bool, *, initializing: bool = False) -> None:
+    """Check placement before schema creation. SQLite resolves unqualified names in main first."""
+    core = _tables(conn, "main")
+    if not split:
+        # A split core opened alone would silently grow a second set of empty record tables.
+        if "accounts" not in core and RECORD_TABLES <= core:
+            raise ValueError("CLOUD_DB points at a records database. Restore the matching core database.")
+        if "relay_split" in core or ("request_admissions" in core and not core & RECORD_TABLES):
+            raise ValueError("Missing CLOUD_RECORDS_DB. Restore the matching records database before starting the relay.")
+        if not initializing and not ({"accounts"} | RECORD_TABLES) <= core:
+            raise ValueError("Incomplete relay database")
+        return
+
+    if core & RECORD_TABLES:
+        raise ValueError(
+            "CLOUD_DB already contains record tables. Keep both files. For a single-file upgrade leave CLOUD_RECORDS_DB unset. "
+            "If both files have been used together, stop and reconcile them offline before restarting."
+        )
+    records = _tables(conn, "rec")
+    if not core and not records and initializing:
+        return
+    if "accounts" not in core or "accounts" in records or not RECORD_TABLES <= records:
+        raise ValueError("Incomplete split database. Restore CLOUD_DB and CLOUD_RECORDS_DB from the same backup.")
+    if initializing and "relay_split" not in (core | records):
+        # Existing split installations from before the pair marker.
+        return
+    if "relay_split" in (core & records):
+        main_ids = [r[0] for r in conn.execute("SELECT pair_id FROM main.relay_split")]
+        record_ids = [r[0] for r in conn.execute("SELECT pair_id FROM rec.relay_split")]
+        if len(main_ids) == 1 and main_ids == record_ids:
+            return
+    raise ValueError("Mismatched split databases. Restore CLOUD_DB and CLOUD_RECORDS_DB from the same backup.")
+
+
 class Database:
     def __init__(self, path: str, records_path: str = ""):
         self.path = path
@@ -595,12 +632,17 @@ class Database:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
             if records_path:
-                rec_resolved = str(Path(records_path).resolve())
-                main_resolved = str(Path(path).resolve())
-                if rec_resolved != main_resolved:
-                    Path(records_path).parent.mkdir(parents=True, exist_ok=True)
-                    self.records_path = records_path
-                    self._rec_schema = "rec"
+                core, records = Path(path), Path(records_path)
+                if records_path == ":memory:":
+                    raise ValueError("CLOUD_RECORDS_DB must be a persistent file.")
+                if core.resolve() == records.resolve() or (core.exists() and records.exists() and core.samefile(records)):
+                    raise ValueError(
+                        "CLOUD_DB and CLOUD_RECORDS_DB must use different files. Leave CLOUD_RECORDS_DB unset for a single file."
+                    )
+                if not core.exists() and records.exists() and records.stat().st_size:
+                    raise ValueError("Missing CLOUD_DB. Restore the matching core database before starting the relay.")
+                self.records_path = records_path
+                self._rec_schema = "rec"
         # One connection behind one lock serialises the relay's own writes; the busy timeout
         # is for the other writers that open the same file (a backup taken with the backup
         # API, the admin CLI, a checkpoint by another process). Python's `timeout` already
@@ -608,6 +650,19 @@ class Database:
         # below says the same figure in one place for both, and a change here is the whole
         # change.
         self._conn_store = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=BUSY_TIMEOUT_S)
+        try:
+            if self._rec_schema:
+                if not Path(self.records_path).exists() and _tables(self._conn_store, "main"):
+                    raise ValueError(
+                        "CLOUD_DB already exists. Keep CLOUD_RECORDS_DB unset on single-file upgrades, "
+                        "or restore the missing records file for a split relay."
+                    )
+                Path(self.records_path).parent.mkdir(parents=True, exist_ok=True)
+                self._conn_store.execute("ATTACH DATABASE ? AS rec", (self.records_path,))
+            verify_record_layout(self._conn_store, bool(self._rec_schema), initializing=True)
+        except Exception:
+            self._conn_store.close()
+            raise
         self._conn_store.row_factory = sqlite3.Row
         self._lock_store = threading.RLock()
         self._reader: Database | None = None
@@ -634,13 +689,19 @@ class Database:
             # cost milliseconds under the lock, never a pass over a table
             self._conn.execute(f"PRAGMA analysis_limit={ANALYSIS_LIMIT}")
             if self._rec_schema:
-                self._conn.execute("ATTACH DATABASE ? AS rec", (self.records_path,))
                 self._conn.execute("PRAGMA rec.journal_mode=WAL")
                 self._conn.execute("PRAGMA rec.synchronous=NORMAL")
                 self._conn.execute("PRAGMA rec.cache_size=-32768")
             self._conn.executescript(CORE_SCHEMA)
             self._conn.executescript(RECORD_SCHEMA_TEMPLATE.format(rec=f"{self._rec_schema}." if self._rec_schema else ""))
             self._migrate()
+            if self._rec_schema and "relay_split" not in _tables(self._conn, "main"):
+                # Bind a pair once, so a missing or swapped records file cannot silently start fresh.
+                pair = uuid.uuid4().hex
+                with self.tx() as c:
+                    for schema in ("main", "rec"):
+                        c.execute(f"CREATE TABLE {schema}.relay_split (pair_id TEXT PRIMARY KEY)")
+                        c.execute(f"INSERT INTO {schema}.relay_split VALUES (?)", (pair,))
 
     @property
     def _conn(self) -> sqlite3.Connection:
@@ -4111,9 +4172,7 @@ class Database:
     def devices_all(self) -> list[sqlite3.Row]:
         """All remembered devices across all accounts in one indexed pass (replaces N+1 in /v1/admin/accounts)."""
         with self._lock:
-            return self._conn.execute(
-                "SELECT account_id, id, name, kind, os, last_seen FROM devices ORDER BY last_seen DESC"
-            ).fetchall()
+            return self._conn.execute("SELECT account_id, id, name, kind, os, last_seen FROM devices ORDER BY last_seen DESC").fetchall()
 
     def forget_device(self, account_id: str, device_id: str) -> None:
         with self.tx() as c:
@@ -4483,9 +4542,7 @@ class Database:
         while True:
             with self.tx() as c:
                 n = c.execute(
-                    "DELETE FROM events WHERE id IN ("
-                    "SELECT id FROM events WHERE ts<? AND kind<>'account.deleted' LIMIT ?"
-                    ")",
+                    "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE ts<? AND kind<>'account.deleted' LIMIT ?)",
                     (before, batch),
                 ).rowcount
             removed += n

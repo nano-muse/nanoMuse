@@ -143,3 +143,18 @@ def test_a_second_backup_is_refused_before_copying(locations):
     assert result.returncode == 1
     assert result.stderr.strip() == "backup: another backup is running"
     assert not list(source.parent.glob(".backup-*.db*"))
+
+
+def test_split_snapshot_budgets_both_databases_and_wals(monkeypatch, locations):
+    core, out = locations
+    records = core.with_name("records.db")
+    records.write_bytes(b"r" * 4000)
+    core.with_name("cloud.db-wal").write_bytes(b"c" * 32)
+    records.with_name("records.db-wal").write_bytes(b"w" * 500)
+    size = core.stat().st_size + 4000 + 32 + 500
+    required = 2 * size + preflight.BUSINESS_RESERVE
+    monkeypatch.setattr(preflight.os, "statvfs", lambda _: space(required), raising=False)
+    assert preflight.inspect_capacity(core, out, records, required - 1)["status"] == "insufficient_space"
+    result = preflight.inspect_capacity(core, out, records, required)
+    assert result["database_and_wal_bytes"] == size
+    assert result["status"] == "allowed"

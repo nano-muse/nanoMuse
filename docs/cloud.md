@@ -796,6 +796,8 @@ are the first line of the admin dashboard.
 
 ## Running your own
 
+Keep the existing SQLite layout when upgrading. Leave `CLOUD_RECORDS_DB` unset for a single database. Split installations need both `CLOUD_DB` and `CLOUD_RECORDS_DB` from the same snapshot. Back up the media and the original `CLOUD_SECRET` as well. The relay stops if the configured databases overlap or a paired file is missing.
+
 If a hosted runtime starts with an empty vault, it can take its account key from `NANOMUSE_CLOUD_KEY`. A saved Cloud chat model on that relay uses the new key on its first request.
 An account key already in the vault takes precedence over this environment variable. Own-key models and saved models pointing to another relay are left unchanged.
 

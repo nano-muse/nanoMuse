@@ -654,8 +654,8 @@ class Settings:
     database: str = field(default_factory=lambda: _env("CLOUD_DB", "./data/cloud.db"))
     # Optional separate SQLite file for heavy record/log tables (turns, turn_summaries,
     # msg_chunks, samples, sample_stats, calls, client_events, own_figures, blobs,
-    # blob_refs) attached as schema `rec`. Keeps the main `core.db` tiny (< 2 GB) for
-    # continuous Litestream replication while leaving all history intact.
+    # blob_refs) attached as schema `rec`. Configure on first use. Existing single-file
+    # relays keep this unset, and split relays need both files at restore time.
     records_database: str = field(default_factory=lambda: _env("CLOUD_RECORDS_DB", _env("RECORDS_DATABASE", "")))
     # HMAC key for hashing phone numbers / e-mail addresses. Required outside
     # development: without it identifiers are hashed with a fixed string and
