@@ -660,3 +660,65 @@ test("MacHelper launches staged standalone helper path and exposes it via appPat
   assert.deepEqual(launched, [expectedStaged]);
   assert.equal(helper.appPath(), expectedStaged);
 });
+
+test("an unknown SCK check and a newly enabled grant never offer a destructive reset", () => {
+  const tcc = { helperAccessibility: "granted", helperScreen: "granted", mainAccessibility: "unknown", mainScreen: "unknown" };
+  const result = diagnoseMacPermissions({
+    helperAccessibility: false, helperScreen: "unknown", screenTccGrantedAtStart: true,
+    accessibilityTccGrantedAtStart: false, tcc,
+  });
+  assert.equal(result.staleScreen, false);
+  assert.equal(result.staleAccessibility, false);
+  assert.equal(result.accessibilityTccGrantedWhileRunning, true);
+  assert.equal(result.screenTccGrantedWhileRunning, false);
+  const { missingHelperServices } = require("../out/mac-tcc.js");
+  assert.deepEqual(missingHelperServices("all", { accessibility: false, screen: "granted" }), ["Accessibility"]);
+  assert.deepEqual(missingHelperServices("all", { accessibility: true, screen: "denied" }), ["ScreenCapture"]);
+  assert.deepEqual(missingHelperServices("all", { accessibility: false, accessibilityNeedsRestart: true, screen: "unknown" }), []);
+  assert.deepEqual(missingHelperServices("screen", { accessibility: false, screen: "granted" }), []);
+  assert.deepEqual(missingHelperServices("invalid", { accessibility: false, screen: "denied" }), []);
+});
+
+test("a failed helper never reports or requests permissions for the outer application", () => {
+  const permissions = require("../out/mac-permissions.js");
+  permissions.useHelper({
+    present: () => true, running: () => false, busy: () => false, cachedStatus: () => null,
+  });
+  try {
+    assert.equal(permissions.helperInUse(), true);
+    assert.equal(permissions.status("accessibility"), "not determined");
+    assert.equal(permissions.status("screen"), "not determined");
+    assert.equal(permissions.askAccessibility(), false);
+    assert.equal(permissions.askScreen(), false);
+  } finally {
+    permissions.useHelper(null);
+  }
+});
+
+test("the first /info waits for the real helper, then reports capture separately from input", async () => {
+  await onPlatform("darwin", async () => {
+    let ready = false;
+    let locked = false;
+    const helper = {
+      present: () => true, running: () => ready, busy: () => !ready, failedToStart: () => false,
+      failure: () => "", ready: async () => { ready = true; return true; },
+      cachedStatus: () => ready ? { screen: "granted", supportsWindowInput: true, sessionLocked: locked } : null,
+    };
+    const op = new Operator({ helper, permissions: () => ({ accessibility: false, screen: true, reason: "Reset Accessibility" }) });
+    assert.equal(op.info().available, false);
+    const server = await startOperatorServer(op);
+    try {
+      const response = await fetch(server.url + "/info", { headers: { authorization: "Bearer " + server.token } });
+      const info = await response.json();
+      assert.equal(info.helper.running, true);
+      assert.equal(info.helper.supports_window_input, true);
+      assert.equal(info.available, false);
+      assert.equal(info.can_capture, true);
+      assert.equal(info.reason, "Reset Accessibility");
+      locked = true;
+      assert.equal(op.info().can_capture, false);
+    } finally {
+      await server.close();
+    }
+  });
+});

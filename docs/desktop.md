@@ -630,10 +630,12 @@ Edits to an own-key provider in Advanced model settings survive app restarts. Re
 
 The hands need two things from macOS: *Screen Recording* for the screenshots and
 *Accessibility* for the mouse and the keyboard. Since 0.1.38 both belong to a small app of
-their own, **nanoMuse Computer Use** (`nanoMuse.app/Contents/Helpers/nanoMuse Computer
-Use.app`, bundle id `io.github.nanomuse.desktop.computer-use`): that is the row you switch
-on in System Settings → Privacy & Security → Screen Recording and → Accessibility. nanoMuse
-Desktop itself holds neither.
+their own, **nanoMuse Computer Use** (bundle id `io.github.nanomuse.desktop.computer-use`).
+The desktop copies the bundled helper from `Contents/Helpers` to
+`~/.nanomuse/computer-use/nanoMuse Computer Use.app` and launches that copy independently.
+Enable **nanoMuse Computer Use** in System Settings → Privacy & Security under both Screen
+Recording and Accessibility. If you need to locate the running copy, use the Finder button
+in Settings → Computer use.
 
 Why a second app. macOS attributes a permission request to the *responsible process*, the
 one LaunchServices started, together with everything it spawned. A child process of the
@@ -673,15 +675,28 @@ Apple silicon):
    of nanoMuse itself restarts; the conversation goes on.
 3. **Accessibility.** The system's dialog again, then the switch next to **nanoMuse Computer
    Use** in the Accessibility pane; macOS asks for your password or Touch ID to flip it. It
-   takes effect at once.
+   may take a few seconds for the helper to restart and pick up the change.
 
-The Permissions page shows both rows live, names the helper as the thing to switch on, and
-its *Try it* buttons take a test screenshot and move the mouse through the real chain (the
-app → the runtime → the helper), so what passes there passes in a chat. Switch a grant off in
-the pane and the hands say so on their next step: *macOS: switch on nanoMuse Computer Use
-under System Settings → Privacy & Security → Screen Recording. The helper restarts by itself;
-the app does not need to.* (`403` from the operator; the runtime never falls back to `mss` or
-`screencapture`).
+The first status check waits for the helper to start. A failed launch leaves its permissions
+undetermined. Restart the helper from Settings → Computer use and check the displayed error
+if it still fails. Screen Recording alone allows a screenshot. Mouse and keyboard actions
+also require Accessibility. The two *Try it* buttons test each through the bundled runtime.
+
+A Mac chat that has the screen tool checks the local operator when assembling its context.
+When capture is ready, the chat receives a short readiness note that supersedes permission
+errors in older turns. This check requests no picture and includes no application names,
+window titles or credentials. It neither resumes old tasks nor approves new actions.
+
+If a switch is already on and the running helper still reports access denied, use the reset
+button for that permission in Settings → Computer use. Enable **nanoMuse Computer Use**
+again in the macOS prompt. The desktop checks the live grant before clearing the selected
+record and keeps working permissions. A temporary screen check failure can clear on retry.
+
+When you take over the pointer, the operator drops the old foreground action. The agent
+must take a fresh screenshot before acting again. A change of primary display or resolution
+also requires a new screenshot so the coordinates match. Stopping a task or disconnecting
+its request cancels queued input. An event already sent to the operating system cannot be
+recalled.
 
 **How the Screen Recording check works.** The helper's `/status` says `granted`, `denied` or
 `unknown`. `CGPreflightScreenCaptureAccess` is asked first (TCC's own answer, no prompt),
@@ -782,15 +797,14 @@ lines say why) is not that case: the hands refuse with the reason until it start
 than moving to the app's own grants that nobody switched on. The Permissions page names
 whichever is in use.
 
-The honest caveat: macOS keys a grant to the app's code signature. With a Developer ID
-signature the helper's *designated requirement* (identifier + team) is the same from build
-to build, so the grant survives updates. The project's certificate is still pending with
-the Account Holder, so today's builds are ad-hoc signed: an ad-hoc signature is keyed to the
-binary's hash, and every new build of the helper starts the two grants over (as it did for
-the app itself). Until the certificate is there, expect to switch the helper on again after
-each update and, when developing, after each `build.sh`: a helper you rebuilt is a new
-app to tccd, so `npm start` asks for both grants again each time the Swift changed (the
-TypeScript can change freely).
+macOS checks a grant against the helper’s code signature. For distribution, use a stable
+Developer ID and bundle identifier. For local ad-hoc builds, the code hash matters.
+The helper has its own version (`COMPUTER_USE_VERSION`) and a checked-in icon. Generating
+an icon for every package can change embedded timestamps and invalidate an otherwise
+unchanged grant. Run `bash harness/desktop/mac/computer-use/Tests/BuildIdentity.sh` on a
+Mac to compare two builds from the same checkout across desktop version changes.
+Changing Swift code, source paths, architecture, toolchain, icon or the helper version can
+still require fresh consent.
 
 ## macOS signing
 

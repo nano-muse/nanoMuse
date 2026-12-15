@@ -7,7 +7,8 @@
  * by the OS right after each operator pointer action. Before the next foreground action, if the
  * physical cursor moved beyond `thresholdPx` from that baseline, the user is actively using
  * their mouse — so we pause immediately instead of fighting over the cursor, and resume once
- * the user's mouse rests for `idleResumeMs` or they click Resume on the capsule.
+ * the user's mouse rests for `idleResumeMs` or they click Resume on the capsule. Resuming
+ * lets the operator take a fresh look. It must not replay the pre-yield action.
  *
  * Recording the OS cursor directly after each action keeps comparison in the exact same display
  * coordinate space across HiDPI, multi-monitor negative origins, and fractional scaling.
@@ -50,7 +51,7 @@ export interface UserInputGuardOptions {
   idleResumeMs?: number;
   /** How long after the last operator action the baseline stays active (default 30000 ms). */
   activeWindowMs?: number;
-  /** Maximum time to wait in yielded state before aborting cleanly (default 45000 ms). */
+  /** Keep the default below the runtime's 20 s request and device deadlines. */
   maxWaitMs?: number;
   /** Polling interval while yielded (default 150 ms). */
   pollMs?: number;
@@ -64,9 +65,11 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 const POINTER_ACTIONS = new Set([
   "move",
+  "mouse_move",
   "hover",
   "click",
   "left_click",
+  "left_single",
   "double_click",
   "left_double",
   "right_click",
@@ -74,11 +77,13 @@ const POINTER_ACTIONS = new Set([
   "middle_click",
   "drag",
   "left_click_drag",
+  "select",
   "scroll",
 ]);
 
 export function isForegroundYieldedAction(action: string): boolean {
-  return action !== "wait";
+  // A held modifier must always be releasable, even after an interruption.
+  return action !== "wait" && action !== "release";
 }
 
 export function isPointerPlacementAction(action: string): boolean {
@@ -108,7 +113,7 @@ export class UserInputGuard {
     this.settleJitterPx = options.settleJitterPx ?? 8;
     this.idleResumeMs = options.idleResumeMs ?? 2000;
     this.activeWindowMs = options.activeWindowMs ?? 30_000;
-    this.maxWaitMs = options.maxWaitMs ?? 45_000;
+    this.maxWaitMs = options.maxWaitMs ?? 15_000;
     this.pollMs = options.pollMs ?? 150;
     this.now = options.now ?? (() => Date.now());
     this.sleep = options.sleep ?? defaultSleep;
@@ -154,7 +159,7 @@ export class UserInputGuard {
    * Check whether the user moved their physical cursor away from the operator's last placed
    * point. If so, pause and yield until the user pauses for `idleResumeMs` or resumes manually.
    */
-  async beforeAction(action: string): Promise<YieldResult> {
+  async beforeAction(action: string, signal?: AbortSignal): Promise<YieldResult> {
     if (!isForegroundYieldedAction(action)) return { yielded: false, waitedMs: 0 };
     const baseline = this.lastPlaced;
     if (!baseline) return { yielded: false, waitedMs: 0 };
@@ -174,11 +179,14 @@ export class UserInputGuard {
     this.manualResume = false;
     this.abortReason = null;
     this.options.log?.(`operator: user moved mouse (${Math.round(moved)} px) — yielding control`);
-    this.options.onChange?.(this.state());
+    const disconnect = () => this.abort(typeof signal?.reason === "string" ? signal.reason : "The caller disconnected during mouse takeover.");
+    signal?.addEventListener("abort", disconnect, { once: true });
+    if (signal?.aborted) disconnect();
 
     let anchor = current;
     let stillSince = started;
     try {
+      this.options.onChange?.(this.state());
       while (true) {
         if (this.abortReason !== null) {
           throw new UserYieldAbortedError(this.abortReason);
@@ -209,6 +217,7 @@ export class UserInputGuard {
         await this.waitStep(this.pollMs);
       }
     } finally {
+      signal?.removeEventListener("abort", disconnect);
       this.yielded = false;
       this.yieldedSince = 0;
       this.yieldReason = "";

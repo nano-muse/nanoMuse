@@ -160,7 +160,7 @@ export function HandsTryRows({ t, perms, onScreenshot }: { t: Translate; perms: 
           'div',
           { className: `nm-hc-result${move.ok ? ' nm-hc-ok' : ' nm-hc-bad'}`, role: 'status' },
           move.ok ? h(IconCheck, { size: 16 }) : null,
-          h('span', { className: 'nm-wrap' }, move.ok ? t('pmTryMoveOk') : move.accessibility ? t('pmTryMoveNoAccess') : t('pmTryFailed', { error: move.error ?? '' })),
+          h('span', { className: 'nm-wrap' }, move.ok ? t('pmTryMoveOk') : move.accessibility ? t(perms.helper ? 'pmTryMoveNoAccessHelper' : 'pmTryMoveNoAccess') : t('pmTryFailed', { error: move.error ?? '' })),
           !move.ok && move.accessibility ? h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', onClick: () => perms.settings('accessibility') }, t('obOpenSettings')) : null,
         )
       : null,
@@ -222,14 +222,21 @@ export function HelperRecoveryNotice({ t, perms }: { t: Translate; perms: Permis
   const showHint = hasStale || hasMainOnly || perms.adhocSigned
   const hintKey = hasStale ? 'pmStaleTccHint' : hasMainOnly ? 'pmMainAppOnlyHint' : 'pmAdhocHint'
   const b = bridge()
-  const canReset = typeof b?.resetPermissions === 'function'
   const canReveal = typeof b?.revealPermissionHelper === 'function'
-  const resetKind: 'accessibility' | 'screen' | 'all' =
-    missingAx && missingScreen ? 'all' : missingScreen ? 'screen' : 'accessibility'
+  // Repair one refused permission at a time. A delayed probe or a failed launch
+  // must never invite the user to revoke a working grant.
+  const resetKind = missingAx && perms.staleAccessibility ? 'accessibility'
+    : missingScreen && perms.staleScreen ? 'screen'
+      : perms.states.accessibility === 'denied' ? 'accessibility'
+        : perms.states.screen === 'denied' ? 'screen' : undefined
+  const canReset = resetKind && typeof b?.resetPermissions === 'function' && !perms.helperError && !perms.restartingHelper
   return h(
     'div',
     { className: 'nm-row', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 8 } },
-    showHint ? h('span', { className: 'nm-row-sub nm-wrap' }, t(hintKey)) : null,
+    perms.helperError ? h('span', { role: 'alert', className: 'nm-row-sub nm-wrap' }, t('pmHelperStartError', { error: perms.helperError })) : null,
+    perms.screenError ? h('span', { role: 'status', className: 'nm-row-sub nm-wrap' }, t('pmScreenProbeError', { error: perms.screenError })) : null,
+    perms.resetError ? h('span', { role: 'alert', className: 'nm-row-sub nm-wrap' }, t('pmResetFailed', { error: perms.resetError })) : null,
+    showHint && !perms.helperError && !perms.restartingHelper && canReset ? h('span', { className: 'nm-row-sub nm-wrap' }, t(hintKey)) : null,
     h(
       'div',
       { className: 'nm-hc-actions', style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
@@ -242,7 +249,7 @@ export function HelperRecoveryNotice({ t, perms }: { t: Translate; perms: Permis
               disabled: perms.resetting,
               onClick: () => { void perms.reset(resetKind) },
             },
-            perms.resetting ? t('pmResettingPermissions') : t('pmResetPermissions'),
+            perms.resetting ? t('pmResettingPermissions') : t(resetKind === 'accessibility' ? 'pmResetAccessibility' : 'pmResetScreen'),
           )
         : null,
       canReveal

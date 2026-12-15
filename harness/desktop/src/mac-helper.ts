@@ -422,6 +422,8 @@ export class MacHelper {
   private lastFailure = "";
   private lastFailureAt = 0;
   private statusTimer: NodeJS.Timeout | null = null;
+  private pendingStatus: Promise<HelperStatus> | null = null;
+  private callsInFlight = 0;
   private lastAutoRestartAt = 0;
   private autoRestartAttempts = 0;
 
@@ -547,9 +549,7 @@ export class MacHelper {
       this.watchStatus();
       return true;
     } catch (exc) {
-      this.base = null;
-      this.token = "";
-      this.lastStatus = null;
+      this.disconnect();
       this.lastFailure = String((exc as Error).message ?? exc);
       this.lastFailureAt = Date.now();
       this.log(`${HELPER_NAME} did not start (${this.lastFailure}) — screenshots and actions are refused with this reason until it does`);
@@ -581,15 +581,21 @@ export class MacHelper {
     }
   }
 
-  /** The status every 2 s while running, so the synchronous readers see a grant flip within a moment. */
+  private disconnect(): void {
+    if (this.statusTimer) clearInterval(this.statusTimer);
+    this.statusTimer = null;
+    this.base = null;
+    this.token = "";
+    this.lastStatus = null;
+    this.pendingStatus = null;
+    this.callsInFlight = 0;
+  }
+
+  /** The Swift server handles requests serially. Don't queue probes behind an active operation. */
   private watchStatus(): void {
     if (this.statusTimer) clearInterval(this.statusTimer);
     this.statusTimer = setInterval(() => {
-      if (!this.base) {
-        if (this.statusTimer) clearInterval(this.statusTimer);
-        this.statusTimer = null;
-        return;
-      }
+      if (this.callsInFlight) return;
       void this.status().catch(() => undefined);
     }, 2000);
     this.statusTimer.unref?.();
@@ -601,26 +607,37 @@ export class MacHelper {
     const token = this.token;
     const current = () => this.base === base && this.token === token;
     const doFetch = this.options.fetch ?? fetch;
-    let res: Response;
+    const signal = AbortSignal.timeout(timeoutMs);
+    let res: Response | undefined;
+    let json: Record<string, unknown>;
+    this.callsInFlight += 1;
     try {
       res = await doFetch(base + path, {
         method,
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       });
+      json = await res.json() as Record<string, unknown>;
     } catch (exc) {
+      // A deadline only expires this request. The helper may still be finishing a click or
+      // capture, so keep its connection and never replay an action with an unknown result.
+      if (current() && (signal.aborted || (exc as Error)?.name === "TimeoutError")) {
+        throw new MacHelperError(`${method} ${path} timed out after ${timeoutMs / 1000} s`, 504, "timeout");
+      }
+      if (current() && res && exc instanceof SyntaxError) {
+        throw new MacHelperError("invalid helper response", res.ok ? 502 : res.status, "invalid_response");
+      }
       // An old process can fail after its replacement is ready. Only retire the process
       // this request belonged to; its failure must not disconnect the replacement.
       if (current()) {
         this.log(`${method} ${path}: ${String((exc as Error).message ?? exc)}; treating the helper as gone`);
-        this.base = null;
-        this.token = "";
-        this.lastStatus = null;
+        this.disconnect();
       }
       throw new MacHelperError("the helper is not answering", 503, "not_running");
+    } finally {
+      if (current()) this.callsInFlight -= 1;
     }
-    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     // Also reject a late success, including one whose JSON body arrived after the restart,
     // so status() and request() cannot replace the new process's permission cache.
     if (!current()) throw new MacHelperError("the helper restarted before the request completed", 503, "not_running");
@@ -701,10 +718,22 @@ export class MacHelper {
     });
   }
 
-  async status(): Promise<HelperStatus> {
+  status(): Promise<HelperStatus> {
+    if (this.pendingStatus) return this.pendingStatus;
+    const pending = this.readStatus().finally(() => {
+      if (this.pendingStatus === pending) this.pendingStatus = null;
+    });
+    this.pendingStatus = pending;
+    return pending;
+  }
+
+  private async readStatus(): Promise<HelperStatus> {
     const token = this.token;
+    const previous = this.lastStatus;
     const raw = await this.call<Record<string, unknown>>("GET", "/status");
     if (token !== this.token) throw new MacHelperError("the helper restarted before the status arrived", 503, "not_running");
+    // A permission request may already have supplied a newer answer than this probe.
+    if (this.lastStatus && this.lastStatus !== previous) return this.lastStatus;
     const status = this.parseStatus(raw);
     this.lastStatus = status;
     this.knownStatus = status;
@@ -789,15 +818,11 @@ export class MacHelper {
     if (this.stopping) return this.stopping;
     this.stopping = (async () => {
       if (this.starting) await this.starting;
-      if (this.statusTimer) clearInterval(this.statusTimer);
-      this.statusTimer = null;
       const base = this.base;
       const token = this.token;
       // Invalidate pending calls before waiting for /quit. ready() waits for this stop,
       // and old replies cannot put their permissions back into the cache.
-      this.base = null;
-      this.token = "";
-      this.lastStatus = null;
+      this.disconnect();
       if (base) {
         try {
           const doFetch = this.options.fetch ?? fetch;

@@ -71,7 +71,7 @@ import { ClientEvents } from './events.ts'
 import { DEFAULT_VIDEO_MODEL, hostOf, KNOWN_DASHSCOPE_MODELS, looksLikeVideoModel, probe as probeVideoModel, speaksDashScope, wizshotStudio, type VideoEndpoint } from './video.ts'
 import { PHONE_CARD_SECONDS, PhoneApprovals, type CardStatus } from './phone-approvals.ts'
 import { editImage as ownEditImage, generateImage as ownGenerateImage, imageShapeOf, type ImageEndpoint } from './images.ts'
-import { checkMove, checkScreenshot, displayInfo, isBlack, runtimeInfo, screenHead, type MoveCheck, type RuntimeInfo, type ScreenshotCheck } from './hands-check.ts'
+import { checkMove, checkScreenshot, displayInfo, isBlack, macHandsContext, runtimeInfo, screenHead, type MoveCheck, type RuntimeInfo, type ScreenshotCheck } from './hands-check.ts'
 import { apiOf, baseUrlFor, CAPABILITIES, capabilitiesForAuth, capabilitiesOf, CHATGPT_KEY_REF, CHATGPT_PROVIDER, ChatGptDesk, hasUserinfo, keyRefFor, kindOf, listModelRows, listModels, loadCatalogue, modelsOf, ownProviderRow, parseModelReasoning, regionOf, sighted, typedModelIds, USERINFO_TEXT, type Capability, type ChatGptState, type LoginView, type OwnModel, type OwnProvider, type ProviderEntry, type Region } from './providers.ts'
 import { inheritCloudCapacity, type CapacityProviders } from './cloud-llm.ts'
 import { fetchAnnouncements } from './announcements.ts'
@@ -1334,6 +1334,18 @@ export default class NanomuseCloud extends Service {
       void this.publishConnectors().catch((error: unknown) => this.ctx.logger.warn('nanomuse cloud: connectors not shared: %s', message(error)))
     })
     this.ctx.inject(['systemPrompt'], (ctx) => {
+      // A restored conversation can contain an old permission failure. Include the
+      // current operator verdict only where this chat actually has the screen tool.
+      if (process.platform === 'darwin' && process.env.NANOMUSE_OPERATOR_URL) {
+        ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+          const assembled = await next()
+          if (assembled.tools.some((tool) => tool.name === 'mcp__nanomuse__computer_screen')) {
+            const text = await macHandsContext()
+            if (text) assembled.contexts.push({ name: 'nanomuse-computer-status', text })
+          }
+          return assembled
+        })
+      }
       ctx.effect(() => ctx.systemPrompt.context({
         name: 'nanomuse-safety-level',
         order: 56,
@@ -4678,7 +4690,8 @@ export default class NanomuseCloud extends Service {
       if (b.type === 'image' && typeof b.data === 'string' && !image) image = { data: b.data, mime: typeof b.mimeType === 'string' ? b.mimeType : 'image/png' }
       else if (b.type === 'text' && typeof b.text === 'string') text += (text ? '\n' : '') + b.text
     }
-    if (!image) return
+    if (!image?.data) return
+    this.blackScreenAt = 0
     const head = screenHead(text)
     this.stageFrame(Buffer.from(image.data, 'base64'), image.mime, { ...head, sessionId, callId })
   }
