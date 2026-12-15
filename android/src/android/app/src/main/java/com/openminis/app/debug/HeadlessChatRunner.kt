@@ -35,26 +35,28 @@ internal object HeadlessChatRunner {
             ?: throw RPCException(-32000, "MinisApp not initialized")
 
     @Synchronized
-    private fun providerFor(context: Context, sessionId: String): ViewModelProvider {
+    private fun factoryFor(context: Context, sessionId: String): ViewModelProvider.Factory {
         val app = app(context)
+        return ChatViewModel.factory(
+            sessionId = sessionId,
+            chatRepository = app.chatRepository,
+            providerRepository = app.providerRepository,
+            appContext = app.applicationContext,
+            memoryRepository = app.memoryRepository,
+            skillRepository = app.skillRepository,
+            mcpRepository = app.mcpRepository,
+        )
+    }
+
+    @Synchronized
+    private fun providerFor(context: Context, sessionId: String): ViewModelProvider {
         // Share the process-wide ChatViewModelStore so the in-flight VM (with
         // its live streamJob + _isStreaming) is the same instance the UI's
         // ChatScreen will bind to when the user opens this session. Resolving
         // freshly from ChatViewModelStore avoids holding stale ViewModelProviders
         // after LRU eviction or session release.
         val owner = ChatViewModelStore.ownerFor(sessionId)
-        return ViewModelProvider(
-            owner,
-            ChatViewModel.factory(
-                sessionId = sessionId,
-                chatRepository = app.chatRepository,
-                providerRepository = app.providerRepository,
-                appContext = app.applicationContext,
-                memoryRepository = app.memoryRepository,
-                skillRepository = app.skillRepository,
-                mcpRepository = app.mcpRepository,
-            ),
-        )
+        return ViewModelProvider(owner, factoryFor(context, sessionId))
     }
 
     private fun viewModel(context: Context, sessionId: String): ChatViewModel =
@@ -541,8 +543,8 @@ internal object HeadlessChatRunner {
 
     // nanoMuse: a persistent stop must still match the current, unfinished turn receipt.
     suspend fun cancel(context: Context, sessionId: String, persistentTurn: String? = null): Boolean = withContext(Dispatchers.Main) {
-        val cached = providers[sessionId] ?: return@withContext false
-        val vm = cached[ChatViewModel::class.java]
+        val owner = ChatViewModelStore.existingOwnerFor(sessionId) ?: return@withContext false
+        val vm = ViewModelProvider(owner, factoryFor(context, sessionId))[ChatViewModel::class.java]
         if (persistentTurn != null) return@withContext vm.nmCancelHeadless(persistentTurn)
         val wasRunning = vm.isStreaming.value
         if (wasRunning) vm.cancelStream()
@@ -571,7 +573,7 @@ internal object HeadlessChatRunner {
     /** Drop the cached ViewModel for [sessionId] (used after delete). */
     @Synchronized
     fun forget(sessionId: String) {
-        providers.remove(sessionId)
+        ChatViewModelStore.release(sessionId)
     }
 
     private fun extractText(partsJson: String): String? {

@@ -45,7 +45,7 @@ enum SharedContainerStore {
 
     static func loadPendingShare() -> PendingShare? {
         let decoder = JSONDecoder()
-        decoder.dateEncodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .iso8601
         if let fileURL = pendingShareFileURL,
            let data = try? Data(contentsOf: fileURL),
            let decoded = try? decoder.decode(PendingShare.self, from: data) {

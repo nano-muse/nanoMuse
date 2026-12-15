@@ -92,7 +92,7 @@ struct SendToNanoMuseIntent: AppIntent {
 
         if isNewSession {
             vm.sessionSource = "shortcut"
-            await vm.ensureSessionReturningId()
+            _ = await vm.ensureSessionReturningId()
             if let placeholder = placeholderSid, let realSid = vm.sessionId {
                 _ = BackgroundKeepAliveManager.shared.armEagerlyForShortcut(
                     sessionId: realSid,
