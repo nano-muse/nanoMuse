@@ -51,7 +51,7 @@ NANOMUSE_CLOUD_BASE_URL="http://100.64.0.5:8787" nanomuse serve
 
 ## 4. 决定中继保存什么
 
-自己运行的中继仍然是中继。下面这些是运营者侧的设置，说明见 [cloud/README.md](../cloud/README.md)：
+以下设置由中继运营者管理，详见 [cloud/README.md](../../cloud/README.md)。
 
 | 设置 | 作用 |
 |---|---|
