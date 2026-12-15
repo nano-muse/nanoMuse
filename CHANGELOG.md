@@ -8,7 +8,30 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- In Unattended mode, only a local sign-in or verification code can prompt a hand-over. Skip steps that require new permission and report them without opening a question or approval card.
+### Web
+
+### Desktop
+
+### Android
+
+### iOS
+
+### Project
+
+## [1.0.12] - 2026-12-15 · Anchor
+
+### Cloud
+
+- Queued the Hub welcome before forwarding calls to a reconnecting device.
+- Added checks for missing and mixed record databases. The deployment backup now captures and verifies both files of a split database together.
+- Excluded opted-out conversations from research data available to administrators.
+
+### Runtime
+
+- Fixed a startup error when importing conversation sync before the server.
+- Separated WeCom group and direct conversations. Earlier conversations without a recorded chat type stayed local. Withheld replies when WeCom supplied an ambiguous destination.
+
+- Limited Unattended hand-overs to local sign-in and verification. Steps requiring new permission stopped without a question or approval card.
 - Stopping a task in Unattended mode no longer opens a survey. Manual feedback remains available.
 
 ### Web
@@ -17,6 +40,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Kept drafts in device chats and paused sending while the computer was disconnected. Delayed calls waited for the right connection.
 - Fixed stalled device connections and stale online indicators after a disconnect. The signed-in device list now loads independently of account usage and activity, with a retry option if the list is unavailable.
 - Fixed a completed screen hand-over returning an invalid tool result. Cancelling a hand-over now removes the card. Decline feedback also applies to tool calls logged as JSON strings.
 - Suppressed permission and question cards in Unattended chats. Routine input can proceed in a verified app window. Protected actions stop without requesting confirmation or replaying the action.
@@ -26,6 +50,9 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Checked the published checksum, package, version and signer before installation, including after a permission prompt. Added copyable build and signing details in About.
+- Used the temporary Cloud model for long-chat summaries on a one-turn retry. Checked the background window for payment steps.
+- Held early device calls until the current connection confirmed the device identity.
 - Fixed phones missing their live connection and first conversation sync when the app opened before the saved account was ready. Signing out and disabling device discovery still take precedence.
 - Fixed repeated interruptions when switching to a model with a smaller context window. Long history entries can be summarized in parts, with progress retained for Continue in the same chat.
 - Stopped saving incomplete JSON as side chat names. Opening an affected chat repairs the name from the first available user message.
@@ -34,9 +61,13 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### iOS
 
-- In Unattended mode, keep verified WeChat navigation quiet, stop protected actions without approval cards and limit hand-over to sign-in or verification. Avoid repeating a phone action after a lost response.
+- Kept verified WeChat navigation quiet in Unattended mode, stopped protected actions without prompting and limited hand-over to sign-in or verification. Avoided repeating a phone action after a lost response.
+- Cleared device presence and remote approvals on disconnect. Stopped delayed replies from crossing accounts.
+- Added optional iPhone Hands for devices with a local automation setup. It is off by default.
 
 ### Project
+
+- Updated the installation and self-hosting guides for signature checks, device reconnection and paired restores.
 
 ## [1.0.11] - 2026-12-10 · Lantern
 
