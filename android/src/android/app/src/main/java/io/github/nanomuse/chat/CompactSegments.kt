@@ -6,6 +6,8 @@ import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /**
@@ -165,5 +167,27 @@ internal class CompactSegments {
         }
         if (text.isEmpty()) throw CompactSummaryOutputException(CompactSummaryOutputException.Reason.INCOMPLETE)
         return Segment(text.toString(), cursor)
+    }
+}
+
+/**
+ * One history generation owns all partial checkpoints and deferred writes. Clear detaches it
+ * immediately, then serializes deletion behind any insert already in the database. A late
+ * completion from an old generation cannot republish its checkpoint in the new conversation.
+ */
+internal class CompactSession {
+    @Volatile var current = CompactSegments()
+        private set
+    private val writes = Mutex()
+
+    suspend fun write(owner: CompactSegments, insert: suspend () -> Unit): Boolean = writes.withLock {
+        if (current !== owner) return@withLock false
+        insert()
+        current === owner
+    }
+
+    suspend fun clear(delete: suspend () -> Unit) {
+        current = CompactSegments()
+        writes.withLock { delete() }
     }
 }

@@ -58,6 +58,21 @@ class ContextMaintenance(private val maxCompactions: Int = 3) {
         return Action.COMPACTED
     }
 
+    /** A provider rejected this exact request. First trim its prepared view, then (only if
+     * necessary) rebuild from the installed checkpoint. Never retry an unchanged request. */
+    internal suspend fun recoverOverflow(
+        measure: () -> Int,
+        forceTrim: suspend (afterCheckpoint: Boolean) -> Unit,
+        compact: suspend () -> Boolean,
+    ): Boolean {
+        val rejected = measure()
+        forceTrim(false)
+        if (measure() < rejected) return true
+        if (!compact()) return false
+        forceTrim(true)
+        return measure() < rejected
+    }
+
     private fun capacityAction(budget: ContextBudget.Plan, measured: Int, raw: Int): Action {
         if (measured < budget.hardLimit) return Action.PROCEED
         if (!usedCalibrationProbe && raw < budget.hardLimit) {

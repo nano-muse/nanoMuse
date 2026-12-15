@@ -16,7 +16,7 @@ import com.openminis.app.browser.BrowserTabPool
 import io.github.nanomuse.browser.nmBrowserHandOver // nanoMuse
 import io.github.nanomuse.chat.ContextMaintenance // nanoMuse
 import io.github.nanomuse.chat.CompactHistory // nanoMuse
-import io.github.nanomuse.chat.CompactSegments // nanoMuse
+import io.github.nanomuse.chat.CompactSession // nanoMuse
 import io.github.nanomuse.chat.CompactSummary // nanoMuse
 import io.github.nanomuse.chat.CompactSummaryIdleTimeoutException // nanoMuse
 import io.github.nanomuse.chat.CompactSummaryOutputException // nanoMuse
@@ -1099,7 +1099,7 @@ class ChatViewModel(
     val compactProgress: StateFlow<CompactProgress?> = _compactProgress.asStateFlow()
 
     // nanoMuse: segment progress belongs to this chat and never changes its saved history.
-    private val compactSegments = CompactSegments()
+    private val compactSession = CompactSession()
     private val compactCallsIssued = java.util.concurrent.atomic.AtomicInteger(0)
 
     /**
@@ -2116,6 +2116,7 @@ class ChatViewModel(
             appendSystemInfo("No provider configured. Cannot compact.", "compact")
             return
         }
+        val segments = compactSession.current // nanoMuse: bind this attempt to the original chat history.
         val history = agentHistory.toList()
         if (history.isEmpty()) {
             appendSystemInfo("Nothing to compact — the session is empty.", "compact")
@@ -2170,6 +2171,7 @@ class ChatViewModel(
         // start at prevIdx + 1. For v1 prev markers, firstKeptMessageId points
         // at "first kept" — start AT prevIdx (it was exclusive on right edge).
         val prev = _cachedLatestMarker
+        var existing: String? = null // nanoMuse: reuse only a checkpoint anchored in this history.
         val effectiveStartIdx: Int = if (prev == null) {
             0
         } else {
@@ -2182,6 +2184,7 @@ class ChatViewModel(
             val prevIdx = prevAnchorOrFirstKept?.let { id ->
                 history.indexOfFirst { it.dbMessageId == id }
             } ?: -1
+            if (prevIdx >= 0) existing = prev.summary // nanoMuse: also covers a v1 first-kept index of zero.
             if (prevIdx < 0) 0   // prev anchor not in current history — restart from top
             else if (prev.version >= 2) prevIdx + 1
             else prevIdx
@@ -2224,14 +2227,13 @@ class ChatViewModel(
             // user-facing message can say so and invite a retry.
             var timedOut = false
             try {
-                val existing = _compactSummary.value
                 // nanoMuse: estimate on IO with the limits of the route actually summarizing.
                 val window = effectiveContextWindowTokens(provider) ?: provider.model.contextWindowTokens
                 val model = nmResolvedModel(provider)
                 // nanoMuse: only our own deadline returns null; provider/parent timeouts
                 // retain their cause instead of being reported as a 900-second timeout.
                 val summary = (withTimeoutOrNull(timeoutMs) {
-                    compactSegments.summarize(
+                    segments.summarize(
                         messages = toCompact,
                         previousSummary = existing,
                         route = "${realSessionId.ifEmpty { sessionId }}/${_activeEntryId.value}/${provider.name}/${model.id}",
@@ -2336,13 +2338,12 @@ class ChatViewModel(
                     }
                     return@launch
                 }
-                chatRepository.dao.insertCompactMarker(marker)
-                _compactSummary.value = summary
-                // Keep the marker in memory so effectiveAgentHistory() can
-                // resolve the boundary on the very next outgoing turn.
-                // Mirrors iOS `cachedLatestMarker = marker`.
-                _cachedLatestMarker = marker
+                // nanoMuse: serialize against Clear and publish both fields on the UI thread.
+                if (!compactSession.write(segments) { chatRepository.dao.insertCompactMarker(marker) }) return@launch
                 withContext(Dispatchers.Main) {
+                    if (segments !== compactSession.current) return@withContext
+                    _compactSummary.value = summary
+                    _cachedLatestMarker = marker
                     // Gray out everything in the compacted range; the kept
                     // tail (last N user turns + tool/assistant follow-ups)
                     // stays full opacity. Determined by walking _messages
@@ -2399,8 +2400,8 @@ class ChatViewModel(
                         iconKind = "compact",
                         payload = summary,
                     )
+                    compactSucceeded = true // nanoMuse: only after publishing the matching checkpoint.
                 }
-                compactSucceeded = true
             } catch (e: CompactSummaryIdleTimeoutException) {
                 // nanoMuse: distinguish a silent stream from the absolute run deadline.
                 timedOut = true
@@ -2446,7 +2447,8 @@ class ChatViewModel(
                 if (compactJob?.isCancelled == true) {
                     runCatching {
                         withContext(NonCancellable + Dispatchers.Main) {
-                            appendSystemInfo("Compaction cancelled.", "compact")
+                            // nanoMuse: a cleared chat must stay empty even if cancellation was delayed.
+                            if (segments === compactSession.current) appendSystemInfo("Compaction cancelled.", "compact")
                         }
                     }
                 }
@@ -2460,8 +2462,11 @@ class ChatViewModel(
                     )
                 }
             } finally {
-                _isCompacting.value = false
-                _compactProgress.value = null
+                // nanoMuse: a new generation can already be compacting after Clear.
+                if (segments === compactSession.current) {
+                    _isCompacting.value = false
+                    _compactProgress.value = null
+                }
                 AppLogger.info(
                     TAG,
                     "[Compact] finished: success=$compactSucceeded timedOut=$timedOut " +
@@ -4866,7 +4871,10 @@ class ChatViewModel(
     fun clearChat() {
         if (!sessionLoaded.value) return // nanoMuse: keep drafts/history intact until initial restore completes.
         nmInvalidateSessionRestore() // nanoMuse: Clear must also cancel an idle snapshot read.
-        if (_isStreaming.value) cancelStream()
+        if (_isStreaming.value) stopStream(keepPartial = false) // nanoMuse: never save a reply being erased.
+        compactJob?.cancel() // nanoMuse: manual compaction can be running without a stream.
+        _isCompacting.value = false
+        _compactProgress.value = null
         val sid = activeSessionId
         io.github.nanomuse.guard.Grants.clearSession(sid) // nanoMuse: "allow for this chat" ends with the chat
         // T-streaming-side-channel: ensure no stale stream delta survives a
@@ -4881,6 +4889,7 @@ class ChatViewModel(
         agentHistory.clear()
         _error.value = null
         _cachedLatestMarker = null
+        _compactSummary.value = null // nanoMuse: the previous chat must never seed the next summary.
         toolLoopDetector.reset()
         _canResume.value = false
         _nmContinueAsk.value = null // nanoMuse
@@ -4904,9 +4913,12 @@ class ChatViewModel(
         io.github.nanomuse.hands.HandsRunMemory.shared.clear(sid)
         // Persist: drop messages + compact markers. Files (workspace,
         // attachments, offloads) intentionally retained.
-        viewModelScope.launch {
-            chatRepository.dao.deleteMessages(sid)
-            chatRepository.dao.deleteCompactMarkers(sid)
+        // nanoMuse: detach cached segments before returning, even when a previous write is suspended.
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            compactSession.clear {
+                chatRepository.dao.deleteMessages(sid)
+                chatRepository.dao.deleteCompactMarkers(sid)
+            }
             Log.i(TAG, "clearChat: session=$sid wiped (files preserved)")
         }
     }
@@ -8583,17 +8595,19 @@ class ChatViewModel(
                     var recoveredContext = false
                     if (!contextOverflowRetried && isContextTooLargeError(actual)) {
                         contextOverflowRetried = true
-                        val before = measureRawTokens()
-                        prepareContext(force = true)
-                        var shrunk = measureRawTokens() < before
-                        if (!shrunk) {
-                            val compacted = awaitCompaction()
-                            if (compacted) {
+                        // nanoMuse: re-read the installed checkpoint, preserving the current
+                        // reply and its completed tool results across this same-turn retry.
+                        recoveredContext = contextMaintenance.recoverOverflow(
+                            measure = ::measureRawTokens,
+                            forceTrim = { afterCheckpoint ->
+                                if (afterCheckpoint) {
+                                    preparedMessages = null
+                                    usageMeter.clear()
+                                }
                                 prepareContext(force = true)
-                                shrunk = measureRawTokens() < before
-                            }
-                        }
-                        recoveredContext = shrunk
+                            },
+                            compact = { awaitCompaction() },
+                        )
                     }
                     if ((isTransient || recoveredContext) && retryAttempt < AUTO_RETRY_DELAYS_SEC.size) {
                         val hintedRetryAfter = when (actual) {
@@ -11649,7 +11663,9 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
     }
 
 
-    fun cancelStream() {
+    fun cancelStream() = stopStream(keepPartial = true) // nanoMuse: normal Stop remains resumable.
+
+    private fun stopStream(keepPartial: Boolean) {
         // nanoMuse: the background screen runs in a native worker, outside the shell process.
         // Stop only the run owned by this chat, including either side of a draft-id rename.
         linkedSetOf(activeSessionId, sessionId, realSessionId)
@@ -11699,6 +11715,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
             // Mid-turn rename: sweep any lingering draft shell too.
             ExecutionCoordinator.stopCurrentCommand(sessionId)
         }
+        if (!keepPartial) return // nanoMuse: Clear discards this reply and the queued prompts.
         handleUserCancelledCleanup()
 
         // T189: iOS parity (AIChatViewModel.swift L2592-2610). If the user
@@ -11863,6 +11880,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
      * Always sets [_canResume] = true when there is something to resume from.
      */
     private fun handleUserCancelledCleanup() {
+        val historyOwner = compactSession.current // nanoMuse: a later Clear supersedes both deferred writes.
         val msgs = _messages.value.toMutableList()
         val lastIdx = io.github.nanomuse.chat.InterruptedReply.lastRealAssistantIndex(msgs) // nanoMuse: never the on-screen-only intro (#340)
         if (lastIdx < 0) return
@@ -11904,7 +11922,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                 )
             }
             viewModelScope.launch(Dispatchers.IO) {
-                persistToolResultMessage(parts)
+                compactSession.write(historyOwner) { persistToolResultMessage(parts) } // nanoMuse
             }
             // [T-android-group-pause-badge-restamp] A LIVE interruption just
             // happened: this is a real entry into the paused state, so the
@@ -11965,8 +11983,9 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
             viewModelScope.launch(Dispatchers.IO) {
                 val partsJson = buildAssistantPartsJson(parts)
                 // nanoMuse: a session id the database does not know yet (Stop inside the session insert) must not take the process down (#340)
-                runCatching { chatRepository.appendMessage(activeSessionId, "assistant", partsJson) }
-                    .onFailure { AppLogger.warning(TAG_STREAM, "cancel: interrupted reply not persisted: ${it.message}") }
+                runCatching {
+                    compactSession.write(historyOwner) { chatRepository.appendMessage(activeSessionId, "assistant", partsJson) }
+                }.onFailure { AppLogger.warning(TAG_STREAM, "cancel: interrupted reply not persisted: ${it.message}") }
             }
             // [T-android-group-pause-badge-restamp] A LIVE interruption just
             // happened: this is a real entry into the paused state, so the
