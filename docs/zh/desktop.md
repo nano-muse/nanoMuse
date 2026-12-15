@@ -4,6 +4,8 @@ nanoMuse 桌面版将智能体放进一个独立窗口，基于 [DeepSeek Harnes
 
 桌面版支持 Windows 10+、macOS 12+ 和 Linux（x64 与 arm64）。各平台都提供安装包，内含 harness、nanoMuse 插件包和手的运行时，无需先安装其他组件。运行时是实际执行屏幕操作等任务的本地程序。
 
+电脑与中继断开后，设备对话会保留草稿、暂停发送，其他设备的在线状态暂时显示为未知。电脑重连后即可继续发送。用量刷新失败时仍可加载设备列表。
+
 设备授权卡片会跟随所选的浅色或深色外观。每条用户消息的时间和「复制」按钮位于文字与附件下方，靠右排列。将鼠标移到消息上，或用键盘聚焦消息控件，即可显示「复制」。
 
 服务公告显示在对话输入框上方，点击可查看全文，也可关闭提示。**设置 → 公告**保留当前有效的公告，包括已经关闭提示的公告。关闭记录按中继服务和账号保存，公告修订后可以再次提示。应用启动及处于前台时检查公告，最多每 15 分钟一次；手动点击「刷新」可立即检查。检查失败不影响对话。公告只显示纯文本，HTTPS 链接仅在点击后打开。
@@ -260,7 +262,7 @@ Windows 的只读和工作区可写 PowerShell 命令使用 DSH 受限令牌 ACL
 
 ## macOS 权限 {#macos-permissions}
 
-手需要「录屏」权限截图，需要「辅助功能」权限控制鼠标和键盘。0.1.38 起，这两项属于独立的 **nanoMuse Computer Use** 辅助应用，位置为 `nanoMuse.app/Contents/Helpers/nanoMuse Computer Use.app`，bundle id 为 `io.github.nanomuse.desktop.computer-use`。在系统设置 → 隐私与安全性 → 录屏，以及辅助功能中，需要开启的都是它，而非 nanoMuse 桌面版本身。
+**nanoMuse Computer Use** 是独立的屏幕操作辅助程序。桌面版把它从安装包的 `Contents/Helpers` 复制到 `~/.nanomuse/computer-use/nanoMuse Computer Use.app`，再从该位置启动。在系统设置 → 隐私与安全性中，为它开启「录屏」和「辅助功能」。在 nanoMuse 设置 → 电脑操作中，可以用访达定位当前运行的副本。
 
 macOS 将权限归给 LaunchServices 启动的「责任进程」及其所有子进程，所以应用启动的 Python 运行时不会在权限面板单独出现。通过 `open` 启动的独立应用包则有自己的权限记录，可以用名称说明用途。Qt 的 *The Curious Case of the Responsible Process* 介绍了这种归属，Codex 的 *Codex Computer Use.app* 也采用相同方式。
 
@@ -310,7 +312,7 @@ macOS 将权限归给 LaunchServices 启动的「责任进程」及其所有子�
 
 不包含辅助程序的构建，或尚未执行 `build.sh` 的开发运行，使用 0.1.38 之前的方式：权限归 nanoMuse 桌面版本身，标识符为 `io.github.nanomuse.desktop`，通过 `@computer-use/node-mac-permissions`、`@computer-use/mac-screen-capture-permissions` 读取，`desktopCapturer` 截图，`@computer-use/nut-js` 输入。录屏授权后需「立即重启」应用。如果辅助程序包存在但未启动，则不属于这种情况：手会报告 `helper:` 的具体原因并拒绝操作，直到辅助程序启动，不会改用用户未开启的主应用权限。权限页会指出当前方式。
 
-macOS 将授权绑定到代码签名。Developer ID 签名的 designated requirement（由标识符和开发者团队组成的身份要求）跨构建保持一致，因此授权可跨更新保留。项目证书仍在等待 Account Holder，当前构建使用 ad-hoc 签名，它依赖二进制哈希，每次重新构建辅助程序都会需要两项重新授权，主应用原先也一样。正式证书就绪前，每次升级后需再次开启辅助程序权限；开发时每次 `build.sh` 后也要重新授权。Swift 变化会让 tccd 视为新应用，因此后续 `npm start` 再次申请两项权限；只改 TypeScript 不受此影响。
+macOS 按辅助程序的代码签名识别授权。相同源码的本地构建会沿用辅助程序独立的版本号和图标，降低桌面升级后重复授权的概率。Swift 代码、源码路径、架构、工具链、图标或辅助程序版本发生变化时，仍可能需要重新授权。可在 Mac 上运行 `bash harness/desktop/mac/computer-use/Tests/BuildIdentity.sh` 比较两次构建的身份。
 
 ## macOS 签名 {#macos-signing}
 

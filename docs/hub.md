@@ -50,9 +50,17 @@ network (0.1.13–0.1.23) is gone, so a computer that is missing from the phone'
 list has, nearly always, signed in with another account; *Settings → Computers*
 on the phone shows which account the phone uses.
 
-When a device reconnects, its new socket replaces the old one before the relay
-closes the old socket. Cleanup from an earlier connection cannot remove the
-replacement from the online device list. Deleting or disabling an account takes
+When a device reconnects, the relay queues `welcome` before any calls on the new
+socket, even while the previous socket is closing. With an older relay, the
+desktop and Android clients hold early calls until that socket receives a matching
+`welcome`. They discard them on disconnect. On iPhone, a disconnect clears online
+indicators and cancels remote approvals. Replies to calls stay on the original
+connection, including when you switch accounts. If the computer loses its own
+connection, device chats keep their drafts and show that the other device's
+status is unknown. Sending resumes when the computer reconnects.
+
+Cleanup from an earlier connection cannot remove the replacement from the
+online device list. Deleting or disabling an account takes
 effect before its live sockets close, so they cannot reconnect during cleanup.
 If reconnect setup is cancelled while the old socket closes, the interrupted
 connection is removed without disturbing a newer replacement.

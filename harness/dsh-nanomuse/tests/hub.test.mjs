@@ -141,6 +141,111 @@ test('an incoming call is answered by its handler; unknown actions are refused',
   h.client.stop()
 })
 
+const earlyCall = { type: 'call', id: 'early', action: 'notify', args: { text: 'hello' }, from: { id: 'phone-1' } }
+const welcome = { type: 'welcome', device_id: DEVICE.id, devices: [] }
+
+test('a legacy relay call waits for welcome on the same socket and runs once', async (t) => {
+  const h = harness()
+  t.after(() => h.client.stop())
+  const seen = []
+  h.client.handle('notify', async ({ text }) => {
+    seen.push(text)
+    return { shown: true }
+  })
+  h.client.start()
+  await tick()
+  const s = h.sockets[0]
+  s.open()
+  s.push(earlyCall)
+  s.push(earlyCall)
+  s.push({ ...earlyCall, id: 'next', args: { text: 'second' } })
+  await tick()
+  assert.deepEqual(seen, [])
+  s.push(welcome)
+  s.push(earlyCall)
+  s.push(welcome)
+  await tick()
+  assert.deepEqual(seen, ['hello', 'second'])
+  assert.deepEqual(s.sent.slice(1), ['early', 'next'].map((id) => ({ type: 'result', id, ok: true, body: { shown: true } })))
+})
+
+test('an early reply precedes a capability refresh on the same connection', async (t) => {
+  let actions = DEVICE.actions
+  const h = harness({ device: () => ({ ...DEVICE, actions }) })
+  t.after(() => h.client.stop())
+  const gate = Promise.withResolvers()
+  h.client.handle('notify', () => gate.promise)
+  h.client.start()
+  await tick()
+  const s = h.sockets[0]
+  s.open()
+  s.push(earlyCall)
+  actions = [...actions, 'task']
+  s.push(welcome)
+  await tick()
+  assert.equal(s.readyState, OPEN)
+  gate.resolve({ shown: true })
+  await tick()
+  assert.deepEqual(s.sent.at(-1), { type: 'result', id: 'early', ok: true, body: { shown: true } })
+  assert.equal(h.sockets.length, 2)
+})
+
+test('a delayed early handler cannot emit events or results on the replacement socket', async (t) => {
+  const h = harness()
+  t.after(() => h.client.stop())
+  const gate = Promise.withResolvers()
+  let count = 0
+  h.client.handle('notify', async (_, call) => {
+    count++
+    await gate.promise
+    call.event({ stage: 'done' })
+    return { shown: true }
+  })
+  h.client.start()
+  await tick()
+  const s = h.sockets[0]
+  s.open()
+  s.push(earlyCall)
+  s.push(welcome)
+  h.client.restart()
+  await tick()
+  const next = h.sockets[1]
+  next.open()
+  next.push(welcome)
+  gate.resolve()
+  s.push({ ...earlyCall, id: 'stale' })
+  await tick()
+  assert.equal(count, 1)
+  assert.deepEqual(next.sent.map((f) => f.type), ['hello'])
+})
+
+for (const reason of ['replaced', 'rejected', 'wrong identity', 'too many calls']) {
+  test(`early calls are discarded on this and future connections when a handshake fails (${reason})`, async (t) => {
+    const h = harness()
+    t.after(() => h.client.stop())
+    let count = 0
+    h.client.handle('notify', async () => { count++; return {} })
+    h.client.start()
+    await tick()
+    const s = h.sockets[0]
+    s.open()
+    s.push(earlyCall)
+    if (reason === 'too many calls') {
+      for (let n = 0; n < 32; n++) s.push({ ...earlyCall, id: String(n) })
+      assert.equal(s.readyState, 3)
+    }
+    if (reason === 'rejected') s.push({ type: 'error', code: 'unauthorized' })
+    if (reason !== 'replaced') s.push(reason === 'wrong identity' ? { ...welcome, device_id: 'other' } : welcome)
+    h.client.restart()
+    await tick()
+    h.sockets[1].open()
+    h.sockets[1].push(welcome)
+    s.push(welcome)
+    await tick()
+    assert.equal(count, 0)
+  })
+}
+
 test('a dropped socket reconnects; a refused key stops and reports', async () => {
   const h = harness()
   let states = 0

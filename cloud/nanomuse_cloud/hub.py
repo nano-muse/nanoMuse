@@ -180,6 +180,9 @@ class Connection:
             self.writer.cancel()
 
     async def send(self, frame: dict) -> None:
+        self.enqueue(frame)
+
+    def enqueue(self, frame: dict) -> None:
         """Queue a frame for the socket and return at once. Over SEND_QUEUE_FRAMES frames or
         SEND_QUEUE_BYTES bytes waiting, the peer is not reading: the socket is closed with
         4009 and the frame is not kept."""
@@ -511,14 +514,8 @@ class Hub:
             # _attach registers conn before awaiting the replaced socket's close.
             # Cancellation during that close must still stop and detach conn.
             await self._attach(conn)
-            await conn.send(
-                {
-                    "type": "welcome",
-                    "device_id": conn.device_id,
-                    "devices": self.devices(conn.account_id),
-                    "server": {"version": __version__, "frame_limit": self.frame_limit, "time": now(), "features": FEATURES},
-                }
-            )
+            if conn.closed or self.online.get(conn.account_id, {}).get(conn.device_id) is not conn:
+                return
             await self.broadcast_devices(conn.account_id)
             while True:
                 try:
@@ -644,13 +641,25 @@ class Hub:
         account = self.online.setdefault(conn.account_id, {})
         old = account.get(conn.device_id)
         account[conn.device_id] = conn
-        conn.start()
-        # the id and the account masked like every other line; the device's name is the
-        # person's own words and stays out of the log
-        log.info("hub: %s %s connected; account %s has %d online", conn.kind, conn.device_id[:12], conn.account_id[:8], len(account))
         if old is not None:
             old.stop()
-            await self._close(old.ws, 4003, "replaced by a newer connection")
+        try:
+            # Publish the connection and queue its welcome in the same event-loop turn.
+            # Peers can call it as soon as the old close yields. The FIFO writer must
+            # deliver welcome before any such call, including on a slow reconnect.
+            conn.enqueue(
+                {
+                    "type": "welcome",
+                    "device_id": conn.device_id,
+                    "devices": self.devices(conn.account_id),
+                    "server": {"version": __version__, "frame_limit": self.frame_limit, "time": now(), "features": FEATURES},
+                }
+            )
+            conn.start()
+            log.info("hub: %s %s connected; account %s has %d online", conn.kind, conn.device_id[:12], conn.account_id[:8], len(account))
+        finally:
+            if old is not None:
+                await self._close(old.ws, 4003, "replaced by a newer connection")
 
     async def _detach(self, conn: Connection) -> None:
         conn.stop()

@@ -135,6 +135,16 @@ interface Pending {
   cleanup(): void
 }
 
+// Legacy relays may forward calls while closing the previous socket, before welcome.
+// Keep these only for the lifetime of this handshake, bounded to one normal frame in total.
+interface Handshake {
+  deviceId: string
+  calls: Map<string, Record<string, unknown>>
+  bytes: number
+}
+const EARLY_CALLS = 32
+const EARLY_BYTES = 16 * 1024 * 1024
+
 const OPEN = 1
 /** How long to wait after the relay closed with `hub_paused`: its operator switched the hub off for a while. */
 const PAUSED_RETRY_MS = 120_000
@@ -373,6 +383,7 @@ export class HubClient {
       return
     }
     this.socket = socket
+    const handshake: Handshake = { deviceId: '', calls: new Map(), bytes: 0 }
     // Heartbeats start only after welcome. A stalled upgrade or a lost welcome used to
     // leave this socket in place forever, including after a network change.
     this.handshakeTimer = setTimeout(() => {
@@ -386,12 +397,13 @@ export class HubClient {
       // Snapshot device metadata when the socket actually opens so deferred capabilities
       // (e.g. task / task.status initialized during startup) are not missed on cold boot.
       const device = this.options.device()
+      handshake.deviceId = device.id
       this.sentActions = device.actions.join('\n')
       this.send({ type: 'hello', key, device })
     })
     socket.addEventListener('message', (event: { data: unknown }) => {
       if (this.socket !== socket) return
-      this.receive(typeof event.data === 'string' ? event.data : String(event.data))
+      this.receive(typeof event.data === 'string' ? event.data : String(event.data), handshake)
     })
     socket.addEventListener('error', () => {
       if (this.socket !== socket) return
@@ -433,7 +445,14 @@ export class HubClient {
     })
   }
 
-  private receive(raw: string): void {
+  private rejectHandshake(reason: string): void {
+    // Disconnect so the relay fails pending calls instead of silently discarding them.
+    this.closeSocket(1000, reason)
+    this.setConnected(false, reason)
+    this.scheduleReconnect()
+  }
+
+  private receive(raw: string, handshake: Handshake): void {
     let frame: Record<string, unknown>
     try {
       const parsed: unknown = JSON.parse(raw)
@@ -442,10 +461,25 @@ export class HubClient {
     } catch {
       return
     }
+    if (!this.connected && frame.type === 'call') {
+      const id = frame.id
+      if (!handshake.deviceId || typeof id !== 'string' || !id || handshake.calls.has(id)) return
+      handshake.bytes += Buffer.byteLength(raw)
+      if (handshake.calls.size >= EARLY_CALLS || handshake.bytes > EARLY_BYTES) {
+        return this.rejectHandshake('too many calls before welcome')
+      }
+      handshake.calls.set(id, frame)
+      return
+    }
     if (!this.connected && frame.type !== 'welcome' && frame.type !== 'error') return
     this.heard = true
     switch (frame.type) {
       case 'welcome': {
+        const socket = this.socket
+        const first = !this.connected
+        if (first && (!handshake.deviceId || frame.device_id !== handshake.deviceId)) {
+          return this.rejectHandshake('unexpected device identity in welcome')
+        }
         this.clearHandshake()
         this.deviceId = String(frame.device_id ?? this.options.device().id)
         this.devices = toDevices(frame.devices)
@@ -453,15 +487,28 @@ export class HubClient {
         this.features = Array.isArray(server.features) ? server.features.filter((f): f is string => typeof f === 'string') : []
         this.attempt = 0
         this.setConnected(true)
+        if (!this.connected || this.socket !== socket) return
         this.startPing()
         this.log('info', `hub: connected as ${this.deviceId}; ${this.devices.length} device(s) on the account`)
         for (const listener of this.listeners.devices) listener()
+        // Only the same, now authenticated socket may dispatch its calls. Never move a
+        // queued action onto a later connection or trust a mismatched device identity.
+        const replies: Promise<void>[] = []
+        if (!first) return
+        for (const [id, call] of handshake.calls) {
+          if (!this.connected || this.socket !== socket) return
+          replies.push(this.answer(call).finally(() => handshake.calls.delete(id)))
+        }
+        if (!this.connected || this.socket !== socket) return
         // If capabilities changed while waiting for `welcome` (e.g. task runner finished
-        // booting mid-handshake), immediately re-announce so phones never see stale actions.
+        // booting mid-handshake), re-announce without cutting off an early call's reply.
         const currentActions = this.options.device().actions.join('\n')
         if (currentActions !== this.sentActions) {
           this.log('info', 'hub: device capabilities updated during handshake; reconnecting to re-announce')
-          this.restart()
+          if (!replies.length) this.restart()
+          else void Promise.allSettled(replies).then(() => {
+            if (this.socket === socket && this.connected) this.restart()
+          })
         }
         return
       }
@@ -513,6 +560,10 @@ export class HubClient {
         return
       }
       case 'error': {
+        if (!this.connected) {
+          handshake.calls.clear()
+          handshake.deviceId = ''
+        }
         const id = typeof frame.id === 'string' ? frame.id : ''
         const code = String(frame.code ?? 'error')
         const text = String(frame.message ?? code)
@@ -528,7 +579,7 @@ export class HubClient {
         return
       }
       case 'call':
-        void this.answer(frame)
+        if (!handshake.calls.has(String(frame.id ?? ''))) void this.answer(frame)
         return
       default:
         return
@@ -545,13 +596,18 @@ export class HubClient {
       this.send({ type: 'result', id, ok: false, error: 'unknown_action', message: `this computer does not do '${action}'` })
       return
     }
-    const call: IncomingCall = { id, from, event: (body) => this.send({ type: 'event', id, body }) }
+    // A pending handler may finish after restart or sign-in under a different account.
+    const socket = this.socket
+    const reply = (value: Record<string, unknown>) => {
+      if (socket === this.socket && this.connected) this.send(value)
+    }
+    const call: IncomingCall = { id, from, event: (body) => reply({ type: 'event', id, body }) }
     try {
       const body = await handler(args, call)
-      this.send({ type: 'result', id, ok: true, body })
+      reply({ type: 'result', id, ok: true, body })
     } catch (error: unknown) {
       const code = error instanceof HubError ? error.code : 'failed'
-      this.send({ type: 'result', id, ok: false, error: code, message: message(error) })
+      reply({ type: 'result', id, ok: false, error: code, message: message(error) })
     }
   }
 

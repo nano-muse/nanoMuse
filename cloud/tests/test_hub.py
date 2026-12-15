@@ -823,39 +823,96 @@ def test_cancelled_reconnect_cleans_up_without_removing_a_newer_connection(repla
     asyncio.run(scenario())
 
 
+class _ReconnectSocket:
+    def __init__(self, close_gate: asyncio.Event | None = None) -> None:
+        self.close_gate = close_gate
+        self.close_started = asyncio.Event()
+        self.welcome = asyncio.Event()
+        self.call = asyncio.Event()
+        self.result = asyncio.Event()
+        self.incoming: asyncio.Queue[dict | None] = asyncio.Queue()
+        self.sent: list[dict] = []
+
+    async def accept(self) -> None:
+        pass
+
+    async def receive_text(self) -> str:
+        frame = await self.incoming.get()
+        if frame is None:
+            raise WebSocketDisconnect()
+        return json.dumps(frame)
+
+    async def send_text(self, text: str) -> None:
+        frame = json.loads(text)
+        self.sent.append(frame)
+        if frame["type"] == "welcome":
+            self.welcome.set()
+        if frame["type"] == "call":
+            self.call.set()
+        if frame["type"] == "result":
+            self.result.set()
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        self.close_started.set()
+        if self.close_gate is not None:
+            await self.close_gate.wait()
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_reconnect_queues_welcome_before_calls_while_old_socket_closes(client, cancel: bool) -> None:
+    """An online replacement can receive a call immediately, even during a slow close."""
+    from nanomuse_cloud.hub import Hub
+
+    cloud = client.app.state.cloud
+    caller = cloud.authenticate(sign_up(client, "welcome@example.com"))
+
+    async def scenario() -> None:
+        hub = Hub(cloud)
+        gate = asyncio.Event()
+        old_ws, peer_ws, new_ws = _ReconnectSocket(gate), _ReconnectSocket(), _ReconnectSocket()
+        old = Connection(ws=old_ws, account_id=caller.account_id, key_hash=caller.key_hash, device_id="pc-1", name="desk", kind="computer")
+        peer = Connection(
+            ws=peer_ws, account_id=caller.account_id, key_hash=caller.key_hash, device_id="phone-1", name="phone", kind="phone"
+        )
+        await hub._attach(old)
+        await hub._attach(peer)
+        new_ws.incoming.put_nowait(hello("computer", "pc-1", "desk"))
+        serving = asyncio.create_task(hub.serve(new_ws, caller))
+        try:
+            await asyncio.wait_for(old_ws.close_started.wait(), timeout=2)
+            call = {"type": "call", "id": "during-close", "to": "pc-1", "action": "info", "args": {}}
+            await hub.route(peer, call)
+            await asyncio.wait_for(new_ws.call.wait(), timeout=2)
+            assert [f["type"] for f in new_ws.sent] == ["welcome", "call"]
+            assert not old_ws.call.is_set()
+            if cancel:
+                serving.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(serving, timeout=2)
+                assert [f["code"] for f in peer_ws.sent if f.get("id") == call["id"]] == ["device_offline"]
+            else:
+                new_ws.incoming.put_nowait({"type": "result", "id": call["id"], "ok": True, "body": {"os": "test"}})
+                gate.set()
+                await asyncio.wait_for(peer_ws.result.wait(), timeout=2)
+                assert [f["body"] for f in peer_ws.sent if f.get("id") == call["id"]] == [{"os": "test"}]
+            assert [f for f in new_ws.sent if f["type"] == "call"] == [new_ws.sent[1]]
+            assert not hub.pending
+        finally:
+            gate.set()
+            new_ws.incoming.put_nowait(None)
+            if not serving.cancelled():
+                await asyncio.wait_for(serving, timeout=2)
+            await hub._detach(old)
+            await hub._detach(peer)
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("frame_type", ["call", "result"])
 def test_replaced_connection_cannot_route_late_frames(frame_type: str) -> None:
     """Queued input from the stopped socket cannot act as its replacement."""
     from nanomuse_cloud.hub import Hub
     from nanomuse_cloud.identifiers import parse
-
-    class _Socket:
-        def __init__(self, close_gate: asyncio.Event | None = None) -> None:
-            self.close_gate = close_gate
-            self.close_started = asyncio.Event()
-            self.welcome = asyncio.Event()
-            self.incoming: asyncio.Queue[dict | None] = asyncio.Queue()
-            self.sent: list[dict] = []
-
-        async def accept(self) -> None:
-            pass
-
-        async def receive_text(self) -> str:
-            frame = await self.incoming.get()
-            if frame is None:
-                raise WebSocketDisconnect()
-            return json.dumps(frame)
-
-        async def send_text(self, text: str) -> None:
-            frame = json.loads(text)
-            self.sent.append(frame)
-            if frame["type"] == "welcome":
-                self.welcome.set()
-
-        async def close(self, code: int = 1000, reason: str = "") -> None:
-            self.close_started.set()
-            if self.close_gate is not None:
-                await self.close_gate.wait()
 
     async def scenario() -> None:
         settings = Settings(database=":memory:", secret="test-secret", public_base="http://cloud.test")
@@ -867,7 +924,7 @@ def test_replaced_connection_cannot_route_late_frames(frame_type: str) -> None:
         caller = cloud.authenticate(cloud.sign_in(ident, code, "desk")[0])
         hub = Hub(cloud)
         gate = asyncio.Event()
-        old_ws, peer_ws, new_ws = _Socket(gate), _Socket(), _Socket()
+        old_ws, peer_ws, new_ws = _ReconnectSocket(gate), _ReconnectSocket(), _ReconnectSocket()
         peer = Connection(
             ws=peer_ws, account_id=caller.account_id, key_hash=caller.key_hash, device_id="phone-1", name="phone", kind="phone"
         )

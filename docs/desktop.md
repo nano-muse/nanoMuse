@@ -8,6 +8,10 @@ plugins ([harness.md](harness.md)). Windows 10+, macOS 12+, and Linux (x64 and a
 installer each, nothing to install first: the harness, the nanoMuse bundle and the
 runtime for the hands are inside.
 
+If this computer loses its connection to the relay, device chats keep drafts and
+pause sending. The other device's status stays unknown until this computer
+reconnects. A failed usage refresh does not stop the device list from loading.
+
 Device authorization cards follow the selected light or dark appearance. In the
 chat, each user message keeps its timestamp and Copy button below its text and
 attachments, aligned to the right. Hover over the message or focus its controls

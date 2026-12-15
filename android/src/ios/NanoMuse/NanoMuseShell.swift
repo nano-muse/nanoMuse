@@ -1476,6 +1476,7 @@ struct NanoMuseDrawer: View {
     /// Android: "Off" when the hub is off, "Only this one" when no other device is online, else the count.
     private var devicesLine: String {
         if !hub.enabled { return AppLocalized("Off") }
+        if !hub.connected { return AppLocalized("Unknown") }
         let online = hub.others.filter(\.online).count
         if online == 0 { return AppLocalized("Only this one") }
         return String(format: AppLocalized("%d devices"), online)

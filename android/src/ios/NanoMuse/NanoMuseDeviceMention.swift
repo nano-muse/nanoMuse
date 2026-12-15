@@ -93,6 +93,10 @@ enum NanoMuseDeviceMention {
         let device = hit.device
         let task = hit.task.isEmpty ? text : hit.task
         vm.nmLocalTurn(user: text)
+        guard NanoMuseHub.shared.connected else {
+            vm.nmLocalTurn(assistant: AppLocalized("Not connected to the hub right now."))
+            return true
+        }
         guard device.online else {
             vm.nmLocalTurn(assistant: String(format: AppLocalized("%@ is not online right now."), device.name))
             return true
@@ -102,7 +106,8 @@ enum NanoMuseDeviceMention {
         let live = NanoMuseDeviceReply(device: device, vm: vm)
         Task { @MainActor in
             do {
-                let reply = try await NanoMuseHub.shared.call(
+                guard let hub = live.connection() else { throw HubError(code: "disconnected", message: "") }
+                let reply = try await hub.call(
                     to: device.id,
                     action: "task",
                     // `language` (runtime 1.0.0, docs/hub.md): the Muse over there answers in
@@ -120,6 +125,7 @@ enum NanoMuseDeviceMention {
                         // here, where the task was typed (docs/hub.md): the card, or a remembered answer.
                         guard let id = body["approval_id"] as? String, let question = NanoMuseRemoteQuestion(body: body) else { return }
                         Task { @MainActor in
+                            guard live.connection() != nil else { return }
                             let outcome = await NanoMuseRemoteApprovals.shared.decide(question, from: device, sessionId: sessionId)
                             switch outcome {
                             case .allowed(let standing): if standing { notes.standing += 1 }
@@ -129,15 +135,19 @@ enum NanoMuseDeviceMention {
                             guard let allow = outcome.allow else { return }
                             var args: [String: Any] = ["approval_id": id, "allow": allow]
                             if let reason = outcome.declineReason { args["reason"] = reason }
-                            _ = try? await NanoMuseHub.shared.call(to: device.id, action: "approve", args: args, timeout: 30)
+                            _ = try? await live.connection()?.call(to: device.id, action: "approve", args: args, timeout: 30)
                         }
                     case "approval_result":
                         // Decided at the other device, or expired there: the card here goes.
                         guard let id = body["approval_id"] as? String else { return }
-                        Task { @MainActor in NanoMuseRemoteApprovals.shared.settled(id) }
+                        Task { @MainActor in
+                            if live.connection() != nil { NanoMuseRemoteApprovals.shared.settled(id) }
+                        }
                     default:
                         // A step starting or done, what that Muse says along the way: drawn as it comes.
-                        Task { @MainActor in live.apply(body) }
+                        Task { @MainActor in
+                            if live.connection() != nil { live.apply(body) }
+                        }
                     }
                 }
                 var answer = ((reply["text"] as? String) ?? (reply["answer"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -160,7 +170,7 @@ enum NanoMuseDeviceMention {
                 if let failure = error as? HubError, failure.code == "timeout" {
                     // A caller deadline or relay timeout does not stop the target by itself.
                     // Keep the original error if the bounded stop cannot reach that device.
-                    _ = try? await NanoMuseHub.shared.call(to: device.id, action: "stop", args: ["call": live.callId], timeout: 15)
+                    _ = try? await live.connection()?.call(to: device.id, action: "stop", args: ["call": live.callId], timeout: 15)
                 }
                 if live.stopped {
                     await live.finish(header: nil, answer: AppLocalized("Stopped."), replacing: false, completion: .stopped)

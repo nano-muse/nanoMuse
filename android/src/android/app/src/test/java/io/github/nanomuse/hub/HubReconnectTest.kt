@@ -2,6 +2,7 @@ package io.github.nanomuse.hub
 
 import com.openminis.app.R
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import okhttp3.WebSocket
@@ -14,10 +15,11 @@ import org.junit.Test
 
 /** Loopback sockets exercise the actual upgrade, welcome deadline, retry timer and roster. */
 class HubReconnectTest {
-    private fun respond(block: (WebSocket) -> Unit) =
+    private fun respond(reply: (JSONObject) -> Unit = {}, block: (WebSocket) -> Unit) =
         MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (JSONObject(text).optString("type") == "hello") block(webSocket)
+                val frame = JSONObject(text)
+                if (frame.optString("type") == "hello") block(webSocket) else reply(frame)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -29,12 +31,73 @@ class HubReconnectTest {
         server: MockWebServer,
         timeout: Long = 5_000,
         roster: (List<Device>) -> Unit = {},
+        call: (IncomingCall) -> Unit = {},
         state: (Boolean, String) -> Unit,
     ) = HubClient(
         url = server.url("/v1/hub").toString().replaceFirst("http", "ws"),
-        key = "test", hello = { JSONObject().put("type", "hello") },
-        onCall = {}, onDevices = roster, onState = state, welcomeTimeoutMs = timeout,
+        key = "test", hello = { JSONObject("""{"type":"hello","device":{"id":"phone"}}""") },
+        onCall = call, onDevices = roster, onState = state, welcomeTimeoutMs = timeout,
     )
+
+    private val welcome = """{"type":"welcome","device_id":"phone","devices":[]}"""
+    private fun early(id: String) = """{"type":"call","id":"$id","action":"info","args":{}}"""
+
+    @Test fun `an early call waits for welcome and receives exactly one answer on that socket`() {
+        val server = MockWebServer()
+        val sockets = LinkedBlockingQueue<WebSocket>()
+        val calls = LinkedBlockingQueue<String>()
+        val replies = LinkedBlockingQueue<JSONObject>()
+        server.enqueue(respond(reply = { replies.add(it) }) { socket ->
+            socket.send(early("first"))
+            socket.send(early("first"))
+            sockets.add(socket)
+        })
+        val client = client(server, call = {
+            calls.add(it.id)
+            it.result(JSONObject().put("ready", true))
+        }) { _, _ -> }
+        try {
+            client.start()
+            val socket = checkNotNull(sockets.poll(5, TimeUnit.SECONDS))
+            assertNull(calls.poll(150, TimeUnit.MILLISECONDS))
+            assertTrue(socket.send(welcome))
+            val result = checkNotNull(replies.poll(5, TimeUnit.SECONDS))
+            assertEquals("first", result.getString("id"))
+            assertTrue(result.getBoolean("ok"))
+            assertTrue(result.getJSONObject("body").getBoolean("ready"))
+            assertEquals("first", calls.poll())
+            assertTrue(socket.send(welcome))
+            assertNull(calls.poll(150, TimeUnit.MILLISECONDS))
+        } finally { client.stop(); server.close() }
+    }
+
+    @Test fun `no early call survives a disconnect overflow handshake error or mismatched identity`() {
+        for (scenario in listOf("close", "overflow", "error", "wrong-device")) {
+            val server = MockWebServer()
+            val ready = CountDownLatch(1)
+            val calls = LinkedBlockingQueue<String>()
+            server.enqueue(respond { socket ->
+                socket.send(early("first"))
+                when (scenario) {
+                    "close" -> socket.close(1001, "leaving")
+                    "overflow" -> repeat(32) { socket.send(early("call-$it")) }
+                    "error" -> {
+                        socket.send("""{"type":"error","id":"first","code":"refused"}""")
+                        socket.send(welcome)
+                    }
+                    "wrong-device" -> socket.send(welcome.replace("phone", "other"))
+                }
+            })
+            server.enqueue(respond { it.send(welcome) })
+            val client = client(server, call = { calls.add(it.id) }) { online, _ -> if (online) ready.countDown() }
+            try {
+                client.start()
+                assertTrue(scenario, ready.await(5, TimeUnit.SECONDS))
+                assertNull(scenario, calls.poll(150, TimeUnit.MILLISECONDS))
+                assertEquals(scenario, if (scenario in listOf("close", "overflow")) 2 else 1, server.requestCount)
+            } finally { client.stop(); server.close() }
+        }
+    }
 
     @Test fun `a socket that never gets welcome is replaced and cannot take its successor down`() {
         val server = MockWebServer()
