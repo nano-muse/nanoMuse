@@ -4,16 +4,14 @@ Bundled skills in Settings → Skills can be read, exported and switched off. Th
 
 Open **Settings → Permissions → Safety level** to choose Cautious, Balanced or
 Unattended. Fresh installations start in Unattended. An update keeps your
-previous safety level, and Reset All selects Balanced. In Unattended, tasks
-you start here can use tools and operate apps for the first time without routine
-approval cards. System permissions and protections still apply. If you enabled
-the original Unattended mode in an earlier build, select it again to
-allow first-use actions. Essential hand-overs in a local chat (such as browser or
-screen sign-in, verification codes, and CAPTCHA) and questions for missing details
-still reach you; if you already provided non-payment account login credentials in
-that chat, the agent can enter them directly without interrupting while keeping
-payment fields protected. You can leave a reason when you decline a chat approval,
-saved on this phone for matching requests.
+previous safety level, and Reset All selects Balanced. If you enabled the
+original Unattended mode in an earlier build, select it again to allow eligible
+first-use actions.
+
+Unattended tasks do not open approval or question cards. Only a missing
+sign-in or verification code in a local task can prompt you to take over.
+Payments, orders, deletions and steps requiring new permission stop quietly.
+The agent can continue other authorized work and report skipped steps.
 
 Screen tasks started in your chat use its safety level when Hands reaches a
 button such as Send. Background screen selects where Hands operates. The task

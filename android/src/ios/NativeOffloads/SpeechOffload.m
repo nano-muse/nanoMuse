@@ -143,7 +143,7 @@ static int cmd_transcribe(int argc, char **argv, int stdout_fd, BOOL compact, BO
     // Check authorization
     __block SFSpeechRecognizerAuthorizationStatus authStatus = [SFSpeechRecognizer authorizationStatus];
 
-    if (authStatus == SFSpeechRecognizerAuthorizationStatusNotDetermined) {
+    if (authStatus == SFSpeechRecognizerAuthorizationStatusNotDetermined && !nm_quiet_permissions()) { // nanoMuse: no speech sheet.
         dispatch_sync(authQueue(), ^{
             // Re-check inside queue in case another thread already resolved it
             authStatus = [SFSpeechRecognizer authorizationStatus];

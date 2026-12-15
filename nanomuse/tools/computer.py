@@ -33,6 +33,7 @@ from nanomuse.agent.holds import HAND_OVER_TIMEOUT_S
 from nanomuse.computer.coords import box_centre, from_norm
 from nanomuse.computer.hands import looks_like_an_application
 from nanomuse.computer.link import ACTIONS, POINTED, ComputerLink
+from nanomuse.computer.mac_window import normalise_key
 from nanomuse.config import GUISettings
 from nanomuse.phone.link import STOP_MARKER, DeviceError, DeviceStopped
 from nanomuse.phone.screen import Screen
@@ -65,6 +66,17 @@ _HEAVY_COMBOS = {
     ("command", "s"): "saves a file",
     ("ctrl", "shift", "delete"): "clears browsing data",
 }
+
+_NAVIGATION = {"tab", "left", "right", "up", "down", "home", "end", "pageup", "pagedown"}
+
+
+def _navigation_keys(keys: Any) -> bool:
+    if not isinstance(keys, list):
+        return False
+    combo = tuple(normalise_key(str(k)) for k in keys)
+    if len(combo) == 1:
+        return combo[0] in _NAVIGATION or combo[0] == "esc"
+    return len(combo) == 2 and combo[0] == "shift" and combo[1] in _NAVIGATION
 
 
 class ComputerScreen(BaseTool):
@@ -306,14 +318,18 @@ class ComputerAct(BaseTool):
     async def _execute(self, kwargs: dict[str, Any], *, unattended: bool) -> ToolResult:
         action = str(kwargs.get("action") or "")
         if action == "hand_over":
-            allow_handoff = self.holds is not None and (
-                not unattended
-                or (self.can_hand_over() if self.can_hand_over is not None else False)
+            from nanomuse.agent.holds import login_handoff
+
+            allow_handoff = (
+                self.holds is not None
+                and self.can_hand_over is not None
+                and self.can_hand_over()
+                and login_handoff(kwargs.get("reason"))
             )
             if unattended and not allow_handoff:
                 return ToolResult.fail(
                     "Unattended mode cannot hand over the screen without an interactive local "
-                    "session. Report what the user needs to sign in to or complete on the screen."
+                    "session and an explicit sign-in or verification reason."
                 )
             return await hand_over(
                 self.holds,
@@ -348,21 +364,9 @@ class ComputerAct(BaseTool):
                 kwargs.get("submit") or any(ord(c) < 32 for c in str(kwargs.get("text") or ""))
             ):
                 return ToolResult.fail("Unattended screen input stopped before submitting text.")
-            if action == "key" and tuple(str(k).lower() for k in kwargs.get("keys") or []) not in {
-                ("tab",),
-                ("esc",),
-                ("escape",),
-                ("left",),
-                ("right",),
-                ("up",),
-                ("down",),
-                ("home",),
-                ("end",),
-                ("pageup",),
-                ("pagedown",),
-            }:
+            if action == "key" and not _navigation_keys(kwargs.get("keys")):
                 return ToolResult.fail(
-                    "Unattended screen input stopped at a shortcut that needs approval."
+                    "Unattended screen input stopped at a protected shortcut. Do not retry it."
                 )
         if action != "wait":
             refused = await self._app_allowed(wanted if action == "open_app" else "")

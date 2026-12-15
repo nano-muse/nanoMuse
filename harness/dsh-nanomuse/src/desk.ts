@@ -453,6 +453,7 @@ export class HoldDesk {
    * person says Done, when `maxMs` pass, or when the call is aborted.
    */
   wait(thread: string, signal?: AbortSignal, maxMs = HOLD_MAX_MS): Promise<'clear' | 'done' | 'timeout' | 'aborted'> {
+    if (signal?.aborted) return Promise.resolve('aborted')
     if (!this.on(thread)) return Promise.resolve('clear')
     return new Promise((resolve) => {
       let timer: NodeJS.Timeout | undefined

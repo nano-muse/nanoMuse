@@ -330,6 +330,52 @@ def test_unattended_saves_mode_and_only_runs_newly_permitted_steps(server, setti
     assert fresh.sentinel.mode == mode
 
 
+@pytest.mark.parametrize("mode", ["unattended", "unattended_local"])
+def test_unattended_skips_protected_write_and_question_without_cards(server, tmp_path, mode):
+    from nanomuse.tools.files import Files
+
+    client, service, llm = server
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    destination = extra / "draft.txt"
+    files = service.app.tools.get("files")
+    assert isinstance(files, Files)
+    files.extra_roots.append(extra)
+    client.put("/api/settings", json={"sentinel_mode": mode}).raise_for_status()
+    llm.script.extend(
+        [
+            LLMResponse(
+                tool_calls=[tc("files", action="write", path=str(destination), content="draft")]
+            ),
+            LLMResponse(tool_calls=[tc("ask_user", question="Which city?")]),
+            LLMResponse(content="Skipped the protected write."),
+        ]
+    )
+    client.post("/api/threads/main/send", json={"text": "Save my draft"})
+    wait_idle(service)
+    assert not destination.exists()
+    assert not events_of(client, kind="approval")
+    assert not events_of(client, kind="question")
+    assert not service.ui.pending_questions and not service.app.sentinel.active_grants()
+    assert any(e["status"] == "blocked" for e in events_of(client, kind="tool"))
+
+
+def test_unattended_closes_a_pending_question(server):
+    client, service, llm = server
+    llm.script.extend(
+        [
+            LLMResponse(tool_calls=[tc("ask_user", question="Which city?")]),
+            LLMResponse(content="No destination selected."),
+        ]
+    )
+    client.post("/api/threads/main/send", json={"text": "Plan a trip"})
+    wait_for(lambda: events_of(client, kind="question"))
+    client.put("/api/settings", json={"sentinel_mode": "unattended_local"}).raise_for_status()
+    wait_idle(service)
+    assert events_of(client, kind="question")[0]["status"] == "expired"
+    assert not service.ui.pending_questions
+
+
 def test_denied_approval_blocks_tool(server):
     client, service, llm = server
     llm.script.extend(
@@ -499,7 +545,7 @@ def test_feed_is_written_in_the_language_of_the_persons_screens(server):
     assert service.feed_language() == "French"
 
 
-@pytest.mark.parametrize("mode", ["ask", "unattended", "unattended_local"])
+@pytest.mark.parametrize("mode", ["ask", "strict", "auto"])
 def test_ask_user_question_is_answered_by_next_message(server, mode):
     client, _, llm = server
     client.put("/api/settings", json={"sentinel_mode": mode}).raise_for_status()

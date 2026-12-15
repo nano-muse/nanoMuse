@@ -189,6 +189,7 @@ class Browser(BaseTool):
     # the holds registry (nanomuse.agent.holds): the tool waits while the user has the page
     holds: Any = None
     hand_over_timeout: float = HAND_OVER_TIMEOUT_S
+    can_hand_over: Callable[[object], bool] | None = None
     # An embedding with a browser of its own (a remote browser service, say) hands the tool a
     # factory: a new session takes the backend it returns instead of Playwright or the phone,
     # and that backend is driven, shown in the app and closed like the two built-in ones. The
@@ -341,16 +342,8 @@ class Browser(BaseTool):
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         action = args.get("action", "")
         raw_url = str(args.get("url", "")).strip()
-        norm_url = (
-            raw_url
-            if not raw_url or "://" in raw_url
-            else "https://" + raw_url
-        )
-        target = (
-            host_of(norm_url)
-            if action in ("navigate", "fetch")
-            else self._current_host()
-        )
+        norm_url = raw_url if not raw_url or "://" in raw_url else "https://" + raw_url
+        target = host_of(norm_url) if action in ("navigate", "fetch") else self._current_host()
         detail = (
             args.get("url")
             or args.get("text")
@@ -599,6 +592,10 @@ class Browser(BaseTool):
     async def _hand_over(self, reason: str | None) -> ToolResult:
         """The agent gives the page to the user (contract C1): a hold goes on with the reason,
         the user does their part and presses Done, and the page comes back as they left it."""
+        if self.can_hand_over is not None and not self.can_hand_over(reason):
+            return ToolResult.fail(
+                "Only local sign-in or verification can interrupt unattended work."
+            )
         reason = " ".join(str(reason or "").split())
         if not reason:
             return ToolResult.fail("`reason` is required: say what the user should do on the page")

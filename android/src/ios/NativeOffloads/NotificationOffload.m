@@ -373,7 +373,14 @@ static int cmd_schedule(int argc, char **argv, int stdout_fd, int stderr_fd, BOO
     __block BOOL granted = NO;
     dispatch_sync(notifAuthQueue, ^{
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound | UNAuthorizationOptionBadge)
+        // nanoMuse: query existing authorization only when the user chose Unattended.
+        if (nm_quiet_permissions()) {
+            [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+                granted = settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
+                    settings.authorizationStatus == UNAuthorizationStatusProvisional;
+                dispatch_semaphore_signal(sem);
+            }];
+        } else [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound | UNAuthorizationOptionBadge)
                               completionHandler:^(BOOL g, NSError *e) {
             granted = g;
             dispatch_semaphore_signal(sem);

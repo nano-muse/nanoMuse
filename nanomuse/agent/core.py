@@ -413,13 +413,12 @@ class MuseAgent:
             extra += (
                 "\n## Unattended safety level\n"
                 "Unattended mode skips routine permission cards for eligible local actions, so "
-                "handle routine choices yourself without interrupting. Do not be rigid when you "
-                "genuinely need the user: in a local chat, still use `hand_over` for account "
-                "sign-in, 2FA, or CAPTCHA on a browser or screen, and use `ask_user` for "
-                "missing required information they have not given you. If the user already "
-                "provided non-payment account credentials or choices upfront in this chat, "
-                "proceed directly without interrupting (never save credentials, and keep "
-                "payment and protected-action boundaries intact).\n"
+                "make routine choices without interrupting. Never use `ask_user` or request "
+                "approval. Skip blocked steps and explain what could not be completed. "
+                "Only a local person can take over the screen, and only for missing sign-in "
+                "details or a verification code. Use `hand_over` with a short, explicit login "
+                "reason. Never request a password or code in chat, or use a hand-over to ask "
+                "for payment, permissions or ordinary choices. Never save credentials.\n"
             )
         has_profile_doc = any(t.name == "profile_doc" for t in self.tools)
         docs_text = PersonaDocStore(self.settings.data_dir).render_prompt_sections(

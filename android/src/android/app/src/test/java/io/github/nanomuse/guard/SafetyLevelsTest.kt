@@ -64,7 +64,36 @@ class SafetyLevelsTest {
             assertEquals(ApprovalAction.STOP, level.decision(kind, remote, false, localTurn = true))
         }
         assertEquals(ApprovalAction.STOP, level.decision(GuardKind.SHELL, screen.copy(warnings = listOf("warning")), true, localTurn = true))
-        assertEquals(ApprovalAction.STOP, level.decision(GuardKind.SCREEN, screen.copy(riskClass = RiskClass.MONEY), true, localTurn = true))
+        assertEquals(ApprovalAction.STOP, level.decision(GuardKind.SCREEN, remote, true, localTurn = true))
+    }
+
+    @Test
+    fun `payments and deletion stop silently even on direct turns with grants`() {
+        val level = SafetyLevel.UNATTENDED
+        val deletion = screen.copy(riskClass = RiskClass.DESTRUCTIVE)
+        val mixed = RiskAssessment.merge(deletion, screen)
+        assertEquals(RiskClass.OUTBOUND, mixed.riskClass)
+        for (assessment in listOf(screen.copy(riskClass = RiskClass.MONEY), deletion, mixed)) {
+            for (kind in listOf(GuardKind.SHELL, GuardKind.SCREEN, GuardKind.BROWSER)) {
+                for (granted in listOf(false, true)) {
+                    assertEquals(ApprovalAction.STOP, level.decision(kind, assessment, granted, localTurn = true))
+                    assertEquals(ApprovalAction.STOP, level.decision(kind, assessment, granted))
+                    assertEquals(ApprovalAction.STOP, level.decision(kind, assessment.copy(warnings = listOf("blocked")), granted, true))
+                }
+                assertEquals(ApprovalAction.STOP, SafetyLevel.LEGACY_UNATTENDED.decision(kind, assessment, false, true))
+            }
+            for (kind in listOf(GuardKind.COMPUTER, GuardKind.DEVICE, GuardKind.SCHEDULED)) {
+                assertEquals(ApprovalAction.STOP, level.decision(kind, assessment, false, localTurn = true))
+            }
+        }
+    }
+
+    @Test
+    fun `only confirmed missing local sign-in can interrupt`() {
+        assertTrue(SafetyLevels.mayInterruptForLogin(true, true, false))
+        assertFalse(SafetyLevels.mayInterruptForLogin(true, true, true))
+        assertFalse(SafetyLevels.mayInterruptForLogin(true, false, false))
+        assertFalse(SafetyLevels.mayInterruptForLogin(false, true, false))
     }
 
     @Test

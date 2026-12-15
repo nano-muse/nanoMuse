@@ -7,7 +7,11 @@ nanoMuse iOS includes an optional, clean-room **iPhone Hands (Experimental)** pr
 ## Safety Boundaries
 
 - **Opt-in only**: Disabled by default (`Settings -> Hands -> iPhone Hands (Experimental)`). When disabled, the `iphone_hands` tool is not exposed to the model.
-- **Mandatory payment & destructive confirmation**: Taps or text inputs involving payment, ordering, checkout (`支付 / 付款 / 拼单 / 提交订单 / 立即购买 / pay / checkout`), shopping-app bottom action bars without a safe label, dedicated payment apps, or account/data deletion **always** prompt for explicit on-device confirmation — even when the Safety Level is set to Unattended.
+- **Protected actions** require explicit confirmation in interactive modes.
+  In Unattended mode a payment, order, deletion or uncertain WeChat control
+  stops without a prompt. Verified navigation, search and ordinary text input
+  in a local turn can proceed. A lost response never triggers an automatic
+  repeat of a potentially completed tap.
 
 ## Quick Setup for Internal Testing
 

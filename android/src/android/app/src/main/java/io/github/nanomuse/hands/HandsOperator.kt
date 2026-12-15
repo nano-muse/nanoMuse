@@ -188,6 +188,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     }
 
     private fun handoffOutcome(instruction: String?): Outcome {
+        if (SafetyLevels.unattended) return Outcome.Infeasible(SafetyLevels.NEEDS_PERMISSION)
         progress(HandsRunProgress.Phase.WAITING_USER)
         val prompt = instruction ?: context.getString(R.string.nm_hands_background_protected)
         if (!::display.isInitialized || !display.canHandOff || !display.driverReady()) return Outcome.NeedsUser(prompt)
@@ -375,8 +376,9 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
             }
             val provider = ProviderFactory.create(model.instance, model.apiKey, model.entry.model, context)
             val apps = if (background) listOfNotNull(app) else HandsApps.launchable(context)
-            val system = HandsPrompt.system(opts.task, apps.map { it.label }.take(MAX_APPS_IN_PROMPT), opts.agentName, opts.language) +
-                if (background) "\nYou are operating only the named app on a separate display. Home and switching apps are unavailable. For logins, protected screens or steps that a person must perform in the app, use take_over. The user can choose to bring the open app to their phone and finish there. Use ask_user for a question they can answer in chat." else ""
+            val system = HandsPrompt.system(opts.task, apps.map { it.label }.take(MAX_APPS_IN_PROMPT), opts.agentName, opts.language, quiet = SafetyLevels.unattended) +
+                if (background && SafetyLevels.unattended) "\nStay in the named app. Stop if a human is needed. Never ask a question or request a hand-over."
+                else if (background) "\nYou are operating only the named app on a separate display. Home and switching apps are unavailable. For logins, protected screens or steps that a person must perform in the app, use take_over. The user can choose to bring the open app to their phone and finish there. Use ask_user for a question they can answer in chat." else ""
             val turns = mutableListOf<Turn>()
             var lastResult: String? = null
             var formatErrors = 0
@@ -603,13 +605,14 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                         )
                     }
                     is HandsAction.AskUser -> {
+                        if (SafetyLevels.unattended) throw ManualStep(SafetyLevels.NEEDS_PERMISSION)
                         progress(HandsRunProgress.Phase.WAITING_USER, step = steps)
                         trace(traceDir, steps, parsed.thought, reply, "asked the user", lastScreen)
                         return finish(Outcome.NeedsUser(action.question.ifBlank { parsed.thought }), steps, runId, lastScreen, traceDir, log, model.label)
                     }
                     is HandsAction.TakeOver -> {
                         if (background) throw ManualStep(action.reason.ifBlank { parsed.thought }.ifBlank { context.getString(R.string.nm_hands_background_protected) })
-                        val cont = waitForUser(action.reason.ifBlank { parsed.thought })
+                        val cont = waitForLoginOrUser(svc, action.reason.ifBlank { parsed.thought })
                         step(runId, steps, "take_over", if (cont) "handed_over" else "stopped", thoughtMs)
                         if (!cont) return finish(Outcome.Stopped(stopReason.get() ?: "stopped"), steps, runId, lastScreen, traceDir, log, model.label)
                         lastResult = "the user did it themselves and says to continue; look at the screen as it is now."
@@ -673,7 +676,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                         lastResult = typeText(svc, action)
                         if (lastResult == HANDOFF) {
                             if (background) throw ManualStep(context.getString(R.string.nm_hands_background_secret))
-                            val cont = waitForUser(context.getString(com.openminis.app.R.string.nm_hands_secret_field))
+                            val cont = waitForLoginOrUser(svc, context.getString(com.openminis.app.R.string.nm_hands_secret_field))
                             if (!cont) return finish(Outcome.Stopped(stopReason.get() ?: "stopped"), steps, runId, lastScreen, traceDir, log, model.label)
                             lastResult = "that field is a password or code field, which you never type; the user filled it in and says to continue."
                         }
@@ -688,8 +691,8 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
                         lastTypedUserCredential = false
                         if (field != null && secretField(field) && !allowProvidedSubmit) {
                             if (background) throw ManualStep(context.getString(R.string.nm_hands_background_secret))
-                            if (SafetyLevels.autoApprovesLocal) {
-                                val cont = waitForUser(context.getString(com.openminis.app.R.string.nm_hands_secret_field))
+                            if (SafetyLevels.unattended) {
+                                val cont = waitForLoginOrUser(svc, context.getString(com.openminis.app.R.string.nm_hands_secret_field))
                                 if (!cont) return finish(Outcome.Stopped(stopReason.get() ?: "stopped"), steps, runId, lastScreen, traceDir, log, model.label)
                                 lastResult = "that field is a password or code field; the user handled it and says to continue."
                                 Thread.sleep(TAP_SETTLE_MS)
@@ -887,9 +890,23 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
 
     // ── the user's turn ────────────────────────────────────────────────────
 
+    private fun waitForLoginOrUser(svc: MinisAccessibilityService, reason: String): Boolean {
+        if (!SafetyLevels.unattended) return waitForUser(reason)
+        val field = focusedField(svc) ?: throw ManualStep(SafetyLevels.NEEDS_PERMISSION)
+        val (pkg, activity) = svc.foregroundPackage()
+        val missing = !background && field.isEditable && field.isVisibleToUser &&
+            (field.text.isNullOrBlank() || field.isShowingHintText) && secretField(field)
+        val protectedSurface = field.packageName?.toString() != pkg || paymentSecretField(field) ||
+            TapWords.isPaymentSurface(pkg, activity) || TapWords.isProtectedInputSurface(pkg, context.packageName)
+        if (!SafetyLevels.mayInterruptForLogin(isLocalTurn, missing, protectedSurface)) {
+            throw ManualStep(SafetyLevels.NEEDS_PERMISSION)
+        }
+        return waitForUser(context.getString(R.string.nm_hands_secret_field), verifiedLogin = true)
+    }
+
     /** Shows the take-over card and waits for Continue; false when Stop was tapped or nobody came. */
-    private fun waitForUser(reason: String): Boolean {
-        if (SafetyLevels.unattended && !isLocalTurn) throw ManualStep(reason)
+    private fun waitForUser(reason: String, verifiedLogin: Boolean = false): Boolean {
+        if (SafetyLevels.unattended && (!verifiedLogin || !isLocalTurn)) throw ManualStep(SafetyLevels.NEEDS_PERMISSION)
         val latch = CountDownLatch(1)
         userSignal.set(latch)
         progress(HandsRunProgress.Phase.WAITING_USER)
@@ -1097,6 +1114,7 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
     private fun typeText(svc: MinisAccessibilityService, action: HandsAction.InputText): String {
         val allowUserProvided = !background && SafetyLevels.autoApprovesLocal &&
             approvalContext[LocalApprovalScope]?.explicitlyProvided(action.text) == true
+        if (SafetyLevels.unattended && TapWords.looksPaymentSecret(action.field)) throw ManualStep(SafetyLevels.NEEDS_PERMISSION)
         val fieldLooksSecret = TapWords.looksSecret(action.field)
         if (fieldLooksSecret && (!allowUserProvided || TapWords.looksPaymentSecret(action.field))) return HANDOFF
         val node = focusedField(svc) ?: return "no text field has the cursor; tap the field first, then type in the next turn."

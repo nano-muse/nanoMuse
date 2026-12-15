@@ -696,7 +696,8 @@ fun ChatScreen(
     var nmSawRun by remember { mutableStateOf(false) }
     // nanoMuse: after a Stop in this chat, one question under the reply — why — with Skip (TurnFeedback)
     val nmStopAsk by io.github.nanomuse.ui.feedback.TurnFeedback.stopAsk.collectAsState()
-    val nmStopAskHere = nmStopAsk?.takeIf { !isStreaming && it.sessionId == viewModel.activeSessionId && it.sessionId.isNotEmpty() }
+    val nmStopSafety by io.github.nanomuse.guard.SafetyLevels.level.collectAsState() // nanoMuse: suppress pending Stop questions too.
+    val nmStopAskHere = nmStopAsk?.takeIf { !nmStopSafety.quiet && !isStreaming && it.sessionId == viewModel.activeSessionId && it.sessionId.isNotEmpty() }
     LaunchedEffect(nmStopAskHere) {
         val ask = nmStopAskHere ?: return@LaunchedEffect
         kotlinx.coroutines.delay((io.github.nanomuse.ui.feedback.TurnFeedback.STOP_ASK_MS - (System.currentTimeMillis() - ask.at)).coerceAtLeast(0))

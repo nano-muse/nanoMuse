@@ -8,17 +8,28 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- In Unattended mode, only a local sign-in or verification code can prompt a hand-over. Skip steps that require new permission and report them without opening a question or approval card.
+- Stopping a task in Unattended mode no longer opens a survey. Manual feedback remains available.
+
 ### Web
+
+- Closed pending questions when switching to Unattended and suppressed approval and question cards for both new and earlier Unattended settings.
 
 ### Desktop
 
+- Fixed a completed screen hand-over returning an invalid tool result. Cancelling a hand-over now removes the card. Decline feedback also applies to tool calls logged as JSON strings.
+- Suppressed permission and question cards in Unattended chats. Routine input can proceed in a verified app window. Protected actions stop without requesting confirmation or replaying the action.
 - Fixed intermittent macOS Computer Use failures after updates. The desktop waits for the helper before reporting readiness, checks screenshot and input access separately, and lets you repair one refused permission at a time. Chats with the screen tool receive the current readiness state when capture is available.
 - Kept the helper signature stable across equivalent local builds. Slow screenshots no longer cause background permission checks to disconnect the helper.
 - Fixed coordinates after a display change and dragging to the top or left edge. After you take over the mouse, the agent must check the screen again before sending a pending foreground action. Cancelled and disconnected requests drop queued input.
 
 ### Android
 
+- Kept payments, orders and deletions blocked without a prompt in Unattended mode, including deletion in compound commands. Reserved hand-over for local sign-in and verification.
+
 ### iOS
+
+- In Unattended mode, keep verified WeChat navigation quiet, stop protected actions without approval cards and limit hand-over to sign-in or verification. Avoid repeating a phone action after a lost response.
 
 ### Project
 

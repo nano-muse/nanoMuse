@@ -788,6 +788,40 @@ async def test_operator_waits_for_a_phone_that_drops_and_comes_back(settings: Se
     assert link2.task is None  # the end was recorded even though no phone heard it
 
 
+@pytest.mark.parametrize(
+    ("run", "action", "text"),
+    [
+        ("schedule", "hand_over", "Sign in"),
+        ("hub", "hand_over", "请登录"),
+        ("person", "hand_over", "Sign in and approve the purchase"),
+        ("person", "hand_over", "请确认登录权限"),
+        ("person", "hand_over", ""),
+        ("person", "ask_user", "Which city?"),
+        ("person", "ask_user", "请告诉我登录验证码"),
+    ],
+)
+async def test_unattended_operator_skips_other_steps_without_holds_or_notices(
+    settings: Settings, run: str, action: str, text: str
+):
+    from nanomuse.agent.holds import Holds
+
+    settings.sentinel.mode = "unattended_local"
+    link = PhoneLink(shots_dir=settings.agent.workspace / "screenshots")
+    phone = CapsulePhone(link, [PAY_SCREEN])
+    llm = MockLLM([labelled("Ask", action, text=text)])
+    operator, _ = make_operator(settings, link, llm, AutoApproveUI(), max_steps=3)
+    events = []
+    operator.holds = Holds(emit=events.append)
+    token = operator.sentinel.begin_task("Read the report", run=run)
+    try:
+        outcome = await asyncio.wait_for(operator.run("Read the report"), timeout=3)
+    finally:
+        operator.sentinel.end_task(token)
+    assert outcome.status == "failed" and "Unattended mode" in outcome.message
+    assert [t["event"] for t in phone.tasks] == ["begin", "end"]
+    assert not events
+
+
 async def test_operator_tells_the_capsule_when_it_needs_the_user(settings: Settings):
     link = PhoneLink(shots_dir=settings.agent.workspace / "screenshots")
     phone = CapsulePhone(link, [PAY_SCREEN])

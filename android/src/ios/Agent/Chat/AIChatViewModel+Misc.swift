@@ -76,7 +76,7 @@ extension AIChatViewModel {
         guard !text.isEmpty || !attachments.isEmpty, isProcessing else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let pendingAttachments = attachments
-        let prompt = QueuedPrompt(text: text, attachments: pendingAttachments)
+        let prompt = QueuedPrompt(text: text, attachments: pendingAttachments, directComposer: true) // nanoMuse: local input bar only.
         promptQueue.append(prompt)
         // Show in chat immediately with queued styling
         let chatMsg = ChatMessage(role: .user, content: text, isQueued: true)
