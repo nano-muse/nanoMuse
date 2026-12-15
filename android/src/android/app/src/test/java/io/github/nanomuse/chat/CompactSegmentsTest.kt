@@ -6,6 +6,9 @@ import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMStreamChunk
 import com.openminis.app.ui.chat.ChatViewModel.Companion.shouldSplitOnError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
@@ -224,6 +227,73 @@ class CompactSegmentsTest {
                 assertTrue(error === failure)
             }
             assertEquals(1, sent)
+        }
+    }
+
+    @Test fun `provider overflow reloads the checkpoint and retries with the completed tool result`() = runTest {
+        val tool = assistant("").copy(contentParts = listOf(AgentContentPart.ToolUse("id", "read", JSONObject())))
+        val result = user("").copy(contentParts = listOf(AgentContentPart.ToolResult("id", "read", "已有结果")))
+        val current = listOf(user("继续分析"), tool, result)
+        val original = listOf(user("旧问题"), assistant("x".repeat(10_000))) + current
+        var prepared = original
+        var history = original
+        val retries = mutableListOf<Boolean>()
+        val reduced = ContextMaintenance().recoverOverflow(
+            measure = { ContextEstimate.request(prepared) },
+            forceTrim = { reload ->
+                retries += reload
+                if (reload) prepared = history
+            },
+            compact = {
+                history = CompactHistory.retainRecentTurns(original, maxTokens = 500) + user("新摘要")
+                true
+            },
+        )
+        assertTrue(reduced)
+        assertEquals(listOf(false, true), retries)
+        assertEquals(current + user("新摘要"), prepared)
+        assertEquals(5, original.size)
+    }
+
+    @Test fun `overflow avoids duplicate compaction and never retries an unchanged request`() = runTest {
+        var tokens = 100
+        assertTrue(ContextMaintenance().recoverOverflow({ tokens }, { tokens = 50 }) { error("already smaller") })
+        for (installed in listOf(false, true)) {
+            val trims = mutableListOf<Boolean>()
+            assertFalse(ContextMaintenance().recoverOverflow({ tokens }, { trims += it }) { installed })
+            assertEquals(if (installed) listOf(false, true) else listOf(false), trims)
+        }
+    }
+
+    @Test fun `clearing while a marker is being inserted discards old writes and cached segments`() = runTest {
+        val session = CompactSession()
+        val old = session.current
+        val messages = listOf(user("first"), assistant("一".repeat(75_000)))
+        try {
+            old.run(messages, calls = 1) { _, _, _ -> "old-checkpoint" }
+            error("Expected one segment to remain")
+        } catch (_: CompactSummaryOutputException) { }
+        val finishInsert = CompletableDeferred<Unit>()
+        val rows = mutableListOf<String>()
+        val inserting = async(start = CoroutineStart.UNDISPATCHED) {
+            session.write(old) { finishInsert.await(); rows += "in-flight marker" }
+        }
+        val clearing = async(start = CoroutineStart.UNDISPATCHED) { session.clear { rows.clear() } }
+        val fresh = session.current
+        assertTrue(fresh !== old)
+        val newWrite = async(start = CoroutineStart.UNDISPATCHED) {
+            session.write(fresh) { rows += "fresh marker" }
+        }
+        finishInsert.complete(Unit)
+        assertFalse(inserting.await())
+        clearing.await()
+        assertTrue(newWrite.await())
+        assertFalse(session.write(old) { rows += "late partial reply" })
+        assertEquals(listOf("fresh marker"), rows)
+        fresh.run(messages) { message, call, _ ->
+            if (call == 1) assertTrue(segment(message).contains("first"))
+            assertFalse(message.content.contains("old-checkpoint"))
+            "new-checkpoint"
         }
     }
 }
