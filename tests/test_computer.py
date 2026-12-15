@@ -72,6 +72,11 @@ class FakeHands:
 @pytest.fixture()
 def fake_screen(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """`capture` answers from this list (the last entry repeats)."""
+    # Keep FakeHands screen-mode tests isolated from a developer Mac's live WindowServer.
+    monkeypatch.setattr(
+        "nanomuse.computer.mac_window.available",
+        lambda: (False, "window mode disabled in fake_screen tests"),
+    )
     screens = [dict(SCREEN_RAW)]
 
     def capture(max_width: int = 1600) -> dict[str, Any]:
