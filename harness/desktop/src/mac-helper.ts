@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { registerBundleWithLaunchServices } from "./mac-tcc";
 
@@ -257,10 +257,11 @@ function bundleFingerprint(bundlePath: string): string | null {
   hash.update(readFileSync(execFile));
   hash.update("\0");
   hash.update(readFileSync(plistFile));
-  const codeResources = join(bundlePath, "Contents", "_CodeSignature", "CodeResources");
-  if (existsSync(codeResources)) {
-    hash.update("\0");
-    hash.update(readFileSync(codeResources));
+  for (const resource of ["_CodeSignature/CodeResources", "Resources/AppIcon.icns"]) {
+    const file = join(bundlePath, "Contents", resource);
+    if (!existsSync(file)) continue;
+    hash.update(resource);
+    hash.update(readFileSync(file));
   }
   return hash.digest("hex");
 }
@@ -298,6 +299,7 @@ export function stageHelperBundle(
     throw new Error(`could not stage ${HELPER_NAME}.app to ${stageDir}${detail ? ` (${detail})` : ""}`);
   }
   try {
+    if (bundleFingerprint(stagingApp) !== sourceHash) throw new Error(`The staged copy of ${HELPER_NAME} does not match the installed app.`);
     if (existsSync(targetApp)) renameSync(targetApp, backupApp);
     renameSync(stagingApp, targetApp);
     rmSync(backupApp, { recursive: true, force: true });
@@ -424,8 +426,8 @@ export class MacHelper {
   private statusTimer: NodeJS.Timeout | null = null;
   private pendingStatus: Promise<HelperStatus> | null = null;
   private callsInFlight = 0;
-  private lastAutoRestartAt = 0;
-  private autoRestartAttempts = 0;
+  private readonly retried = { screen: false, accessibility: false };
+  private readonly lastAutoRestartAt = { screen: 0, accessibility: 0 };
 
   constructor(private readonly options: MacHelperOptions) {}
 
@@ -486,7 +488,9 @@ export class MacHelper {
   ready(): Promise<boolean> {
     if (this.restarting) return this.restarting;
     if (this.stopping) return this.stopping.then(() => this.ready());
-    return this.ensureStarted();
+    // The first /status can itself trigger a restart. Do not hand an operator
+    // or a permission request the process that is about to exit.
+    return this.ensureStarted().then((ok) => this.restarting ?? ok);
   }
 
   private ensureStarted(): Promise<boolean> {
@@ -646,6 +650,12 @@ export class MacHelper {
   }
 
   private parseStatus(raw: Record<string, unknown>): HelperStatus {
+    // LaunchServices may know multiple installed copies. Never present a grant from
+    // another bundle as belonging to the copy we registered and launched.
+    if (typeof raw.bundle_path === "string" && raw.bundle_path && this.activeAppPath &&
+        raw.bundle_path !== this.activeAppPath && realpathSync.native(raw.bundle_path) !== realpathSync.native(this.activeAppPath)) {
+      throw new MacHelperError(`macOS started a different copy of ${HELPER_NAME}. Quit other copies and retry.`, 503, "wrong_bundle");
+    }
     const screen = raw.screen === "granted" || raw.screen === "denied" ? raw.screen : "unknown";
     const display = raw.display && typeof raw.display === "object" ? (raw.display as HelperStatus["display"]) : undefined;
     let responsibleApp: HelperResponsibleApp | undefined;
@@ -684,38 +694,38 @@ export class MacHelper {
     };
   }
 
-  /**
-   * Break the macOS TCC restart deadlocks automatically:
-   * - Screen Recording: preflight flipped ON while running, but ScreenCaptureKit keeps returning
-   *   `userDeclined` until this process restarts (`screenNeedsRestart`).
-   * - Accessibility: `AXIsProcessTrusted()` flipped ON, but `CGPreflightPostEventAccess()` stays
-   *   cached OFF until restart (`accessibilityNeedsRestart`).
-   * Cooldown + attempt cap guarantees we never spin-loop if macOS genuinely refuses the grant.
-   */
+  /** One fresh process per newly enabled permission. A persistent mismatch needs an
+   * explicit request, not another restart every time the Settings page polls. */
   private maybeAutoRestart(status: HelperStatus): void {
-    const reason: "screen" | "accessibility" | null = status.screenNeedsRestart
-      ? "screen"
-      : status.accessibilityNeedsRestart
-        ? "accessibility"
-        : null;
-    if (!reason) {
-      this.autoRestartAttempts = 0;
-      return;
-    }
-    if (this.options.autoRestartOnGrantFlip === false) return;
-    if (this.restarting || this.stopping) return;
-    const cooldown = this.options.autoRestartCooldownMs ?? 15_000;
+    if (status.screen === "granted" || status.screenPreflight === false) this.retried.screen = false;
+    if (status.accessibility || status.axTrusted === false) this.retried.accessibility = false;
+    this.restartForGrant(status.screenNeedsRestart === true, status.accessibilityNeedsRestart === true);
+  }
+
+  /** Live probes and the TCC fallback share one restart budget. Never interrupt an action. */
+  restartForGrant(screen: boolean, accessibility: boolean): void {
+    if (this.options.autoRestartOnGrantFlip === false || this.restarting || this.stopping || this.callsInFlight) return;
+    const status = this.cachedStatus();
+    if (!status) return;
     const now = Date.now();
-    if (this.autoRestartAttempts >= 3 || now - this.lastAutoRestartAt < cooldown) return;
-    this.lastAutoRestartAt = now;
-    this.autoRestartAttempts += 1;
-    this.log(`${reason} grant flipped while running (attempt ${this.autoRestartAttempts}/3) — restarting helper automatically`);
+    const cooldown = this.options.autoRestartCooldownMs ?? 15_000;
+    const eligible = (kind: "screen" | "accessibility") =>
+      !this.retried[kind] && now - this.lastAutoRestartAt[kind] >= cooldown;
+    const retryScreen = screen && status.screen === "denied" && eligible("screen");
+    const retryInput = accessibility && !status.accessibility && eligible("accessibility");
+    if (!retryScreen && !retryInput) return;
+    if (retryScreen) {
+      this.retried.screen = true;
+      this.lastAutoRestartAt.screen = now;
+    }
+    if (retryInput) {
+      this.retried.accessibility = true;
+      this.lastAutoRestartAt.accessibility = now;
+    }
+    const reason = retryScreen ? "screen" : "accessibility";
+    this.log(`${reason} grant changed while running, restarting helper`);
     this.options.onAutoRestart?.(reason);
-    queueMicrotask(() => {
-      if (this.base && !this.restarting && !this.stopping) {
-        void this.restart().catch(() => undefined);
-      }
-    });
+    void this.restart().catch(() => undefined);
   }
 
   status(): Promise<HelperStatus> {

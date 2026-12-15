@@ -65,8 +65,10 @@ export interface Permissions {
   reset(kind?: 'accessibility' | 'screen' | 'all'): Promise<void>
   /** Reveal `nanoMuse Computer Use.app` in Finder for easy drag-and-drop into System Settings. */
   revealHelper(): Promise<boolean>
-  /** True while a permission preflight just flipped ON and the helper is auto-restarting to activate it. */
+  /** The shell is actually replacing the helper process. */
   restartingHelper: boolean
+  /** macOS reports the switch as on, but the running helper cannot use it yet. */
+  pendingGrants: { accessibility: boolean; screen: boolean }
   /** True when macOS screen is locked. */
   sessionLocked: boolean
   /** When the system was last asked (ms); 0 before the first reading. The rows can say the status is live. */
@@ -119,6 +121,7 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
   const [resetError, setResetError] = useState<string>()
   const [resetting, setResetting] = useState(false)
   const [restartingHelper, setRestartingHelper] = useState(false)
+  const [pendingGrants, setPendingGrants] = useState({ accessibility: false, screen: false })
   const [sessionLocked, setSessionLocked] = useState(false)
   const [lastCheck, setLastCheck] = useState(0)
   const live = useLive()
@@ -138,6 +141,7 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
         staleAccessibility: staleAx,
         staleScreen: staleScr,
         mainAppGrantedOnly: mainOnly,
+        restartingHelper: busy,
         screenNeedsRestart,
         accessibilityNeedsRestart,
         sessionLocked: locked,
@@ -159,7 +163,11 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
         accessibility: mainOnly?.accessibility === true,
         screen: mainOnly?.screen === true,
       })
-      setRestartingHelper(Boolean(screenNeedsRestart || accessibilityNeedsRestart))
+      setRestartingHelper(busy === true)
+      setPendingGrants({
+        accessibility: accessibilityNeedsRestart === true && !isGranted(next.accessibility),
+        screen: screenNeedsRestart === true && !isGranted(next.screen),
+      })
       setSessionLocked(locked === true)
       setStates(rest)
       setLastCheck(Date.now())
@@ -229,7 +237,9 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
     allow,
     settings,
     granted: (kind) => isGranted(states[kind]),
-    asked: (kind) => askedKinds.includes(kind) && !isGranted(states[kind]),
+    // After AX trust lands a new native request can ask for PostEvent. Opening
+    // Settings alone never makes that request.
+    asked: (kind) => askedKinds.includes(kind) && !isGranted(states[kind]) && !(kind === 'accessibility' && pendingGrants.accessibility),
     needsRelaunch,
     relaunch,
     helper,
@@ -246,6 +256,7 @@ export function usePermissions(kinds: PermissionKind[]): Permissions {
     reset,
     revealHelper,
     restartingHelper,
+    pendingGrants,
     sessionLocked,
     lastCheck,
     blackScreen: live.blackScreenAt > 0,

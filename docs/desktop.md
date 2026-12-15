@@ -696,7 +696,13 @@ Apple silicon):
 The first status check waits for the helper to start. A failed launch leaves its permissions
 undetermined. Restart the helper from Settings → Computer use and check the displayed error
 if it still fails. Screen Recording alone allows a screenshot. Mouse and keyboard actions
-also require Accessibility. The two *Try it* buttons test each through the bundled runtime.
+also require Accessibility. The two *Try* buttons test each through the bundled runtime.
+
+After a new grant the app can restart the helper once for that permission. If the
+Accessibility switch is on but mouse and keyboard input still fails, request Accessibility
+again in *Settings → Computer use*. If capture fails, check the **nanoMuse Computer Use**
+entry under Screen Recording and restart the helper. You can fix either permission
+without resetting the other one.
 
 A Mac chat that has the screen tool checks the local operator when assembling its context.
 When capture is ready, the chat receives a short readiness note that supersedes permission
@@ -753,7 +759,7 @@ The pre-0.1.38 `desktopCapturer` path remains only for a build without the helpe
   picture failed, the line says why, and the chat got the same words. There is no `using the
   Electron path` any more.
 
-Then Settings → Computer use → *Try it*: the test screenshot is the helper's picture, or the
+Then choose *Try* next to *Take a test screenshot* in Settings → Computer use. The test screenshot is the helper's picture, or the
 error above.
 
 **The quarantine flag.** The disk image you download carries macOS's quarantine flag, and so

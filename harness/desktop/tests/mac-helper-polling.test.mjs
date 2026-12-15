@@ -109,3 +109,19 @@ test("a slow status reply cannot undo a newer permission result or trigger a res
   assert.equal(helper.cachedStatus().screen, "granted");
   assert.deepEqual(calls, ["/status", "/request"]);
 });
+
+test("grant recovery never tears down an in-flight action and retries after it settles", async (t) => {
+  const { helper, calls, routes } = await startHelper(t);
+  const action = Promise.withResolvers();
+  routes["/execute"] = () => action.promise;
+  routes["/status"] = () => Response.json({ screen: "denied", screen_needs_restart: true, accessibility: true });
+  const click = helper.execute({ action: "click" });
+  await helper.status();
+  helper.restartForGrant(true, false);
+  assert.deepEqual(calls, ["/execute", "/status"]);
+  action.resolve(Response.json({ ok: true }));
+  assert.equal((await click).ok, true);
+  await helper.status();
+  await helper.ready();
+  assert.deepEqual(calls, ["/execute", "/status", "/status", "/quit", "/status"]);
+});

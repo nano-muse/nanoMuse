@@ -192,6 +192,55 @@ test("MacHelper automatically restarts when Accessibility is trusted but PostEve
   assert.equal(helper.cachedStatus().accessibility, true);
 });
 
+test("persistent PostEvent refusal stays actionable, and a later screen grant can still recover", async (t) => {
+  const dir = scratch();
+  const reasons = [];
+  const requests = [];
+  let pid = 0;
+  const state = {
+    screen: "denied", screen_preflight: false, screen_needs_restart: false,
+    accessibility: false, ax_trusted: true, post_event: false, accessibility_needs_restart: true,
+  };
+  const helper = new MacHelper({
+    appPath: fakeBundle(dir), dataDir: join(dir, "data"),
+    register: () => true, quarantine: () => ({ result: "none", detail: "" }),
+    autoRestartCooldownMs: 0, onAutoRestart: (reason) => reasons.push(reason),
+    launch: async (_app, args) => {
+      pid++;
+      writeFileSync(args[args.indexOf("--port-file") + 1], JSON.stringify({ port: 4200 + pid }));
+    },
+    fetch: async (url, init) => {
+      if (url.endsWith("/quit")) return Response.json({ ok: true });
+      if (url.endsWith("/request")) requests.push([pid, JSON.parse(init.body).what]);
+      return Response.json({ ...state, pid });
+    },
+  });
+  t.after(() => helper.stop());
+  assert.equal(await helper.ready(), true);
+  assert.equal(helper.busy(), false, "first ready must wait for the replacement");
+  await helper.request("accessibility");
+  assert.deepEqual(requests, [[2, "accessibility"]]);
+  for (let i = 0; i < 4; i++) {
+    await helper.status();
+    helper.restartForGrant(false, true);
+    await helper.ready();
+  }
+  assert.equal(helper.cachedStatus().accessibility, false);
+  assert.deepEqual(reasons, ["accessibility"]);
+  Object.assign(state, { screen_preflight: true, screen_needs_restart: true });
+  await helper.status();
+  await helper.ready();
+  assert.deepEqual(reasons, ["accessibility", "screen"]);
+  Object.assign(state, { screen: "granted", screen_needs_restart: false, ax_trusted: false, accessibility_needs_restart: false });
+  await helper.status();
+  helper.restartForGrant(true, false);
+  assert.equal(helper.busy(), false, "a working screen grant needs no restart");
+  Object.assign(state, { ax_trusted: true, accessibility_needs_restart: true });
+  await helper.status();
+  await helper.ready();
+  assert.deepEqual(reasons, ["accessibility", "screen", "accessibility"], "revoking and granting starts a fresh attempt");
+});
+
 // ---- 2. Background /window/execute & OperatorServer routes -------------------------------
 
 test("OperatorServer routes /window/execute, /window/show, /window/ax and /window AX nodes without triggering foreground yield", async (t) => {
@@ -624,6 +673,20 @@ test("stageHelperBundle extracts nested Contents/Helpers bundle to standalone pa
   assert.equal(copies, 2);
   assert.equal(readFileSync(join(third.path, "Contents", "MacOS", HELPER_NAME), "utf8"), "binary-v2");
 
+  // A damaged resource can invalidate the deployed bundle signature even when
+  // CodeResources and the executable are unchanged. Never install a partial copy.
+  mkdirSync(join(nested, "Contents", "Resources"));
+  writeFileSync(join(nested, "Contents", "Resources", "AppIcon.icns"), "icon");
+  const partialCopy = (cmd, args) => {
+    const result = fakeDitto(cmd, args);
+    rmSync(join(args[1], "Contents", "Resources", "AppIcon.icns"));
+    return result;
+  };
+  assert.throws(() => stageHelperBundle(nested, stageDir, partialCopy, "darwin"), /does not match/);
+  assert.equal(readFileSync(join(third.path, "Contents", "MacOS", HELPER_NAME), "utf8"), "binary-v2");
+  assert.equal(stageHelperBundle(nested, stageDir, fakeDitto, "darwin").status, "staged");
+  assert.equal(stageHelperBundle(nested, stageDir, fakeDitto, "darwin").status, "reused");
+
   // Non-nested path is left untouched.
   const standalone = stageHelperBundle(first.path, stageDir, fakeDitto, "darwin");
   assert.equal(standalone.status, "skipped");
@@ -659,6 +722,27 @@ test("MacHelper launches staged standalone helper path and exposes it via appPat
   assert.equal(await helper.ready(), true);
   assert.deepEqual(launched, [expectedStaged]);
   assert.equal(helper.appPath(), expectedStaged);
+});
+
+test("a grant reported by a different installed helper never becomes the active grant", async (t) => {
+  const root = scratch();
+  const expected = fakeBundle(join(root, "current"));
+  const wrong = fakeBundle(join(root, "previous"));
+  const helper = new MacHelper({
+    appPath: expected, dataDir: join(root, "data"),
+    register: () => true, quarantine: () => ({ result: "none", detail: "" }),
+    launch: async (_app, args) => {
+      writeFileSync(args[args.indexOf("--port-file") + 1], JSON.stringify({ port: 4312 }));
+    },
+    fetch: async (url) => Response.json(url.endsWith("/quit") ? { ok: true } : {
+      screen: "granted", accessibility: true, bundle_path: wrong,
+    }),
+  });
+  t.after(() => helper.stop());
+  assert.equal(await helper.ready(), false);
+  assert.match(helper.failure(), /different copy/);
+  assert.equal(helper.cachedStatus(), null);
+  assert.equal(helper.lastKnownStatus(), null);
 });
 
 test("an unknown SCK check and a newly enabled grant never offer a destructive reset", () => {

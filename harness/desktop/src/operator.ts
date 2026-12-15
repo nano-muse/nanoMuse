@@ -382,6 +382,18 @@ export class Operator {
     };
   }
 
+  private helperPermissionText(kind: "screen" | "accessibility"): string {
+    const status = this.options.helper?.cachedStatus();
+    if (kind === "screen") {
+      return status?.screenNeedsRestart
+        ? "Screen Recording is on but capture still fails. Check nanoMuse Computer Use in System Settings, then restart the helper."
+        : HELPER_SCREEN_PERMISSION_TEXT;
+    }
+    return status?.accessibilityNeedsRestart
+      ? "Accessibility is on but macOS still blocks input. Request Accessibility again in nanoMuse Settings → Computer use."
+      : "Enable nanoMuse Computer Use in System Settings → Privacy & Security → Accessibility.";
+  }
+
   availability(): { available: boolean; reason: string } {
     if (process.platform === "linux" && isWaylandSession()) return { available: false, reason: WAYLAND_TEXT };
     // macOS with a helper bundle that was tried and did not start: that is the reason, not the
@@ -402,6 +414,9 @@ export class Operator {
       if (missing.length) {
         // with the helper the switch to flip is its row, and no app restart is involved
         const helper = this.options.helper?.running() === true;
+        const status = this.options.helper?.cachedStatus();
+        if (!p.accessibility && status?.accessibilityNeedsRestart) return { available: false, reason: this.helperPermissionText("accessibility") };
+        if (!p.screen && status?.screenNeedsRestart) return { available: false, reason: this.helperPermissionText("screen") };
         return {
           available: false,
           reason: p.reason || (p.accessibility
@@ -538,7 +553,7 @@ export class Operator {
         ...(activeWindow ? { active_window: activeWindow } : {}),
       };
     } catch (exc) {
-      if (exc instanceof MacHelperError && exc.status === 403) throw new OperatorError(`no screenshot: ${HELPER_SCREEN_PERMISSION_TEXT}`, 403);
+      if (exc instanceof MacHelperError && exc.status === 403) throw new OperatorError(`no screenshot: ${this.helperPermissionText("screen")}`, 403);
       // the helper's own text already opens with "no screenshot:"; said once
       const why = String((exc as Error).message ?? exc).replace(/^no screenshot:\s*/, "");
       this.log(`helper screenshot failed (${why}) — not falling back to desktopCapturer`);
@@ -689,7 +704,7 @@ export class Operator {
     } catch (exc) {
       if (exc instanceof MacHelperError) {
         if (exc.status === 403) {
-          throw new OperatorError("macOS: switch on nanoMuse Computer Use under System Settings → Privacy & Security → Accessibility.", 403);
+          throw new OperatorError(this.helperPermissionText("accessibility"), 403);
         }
         throw new OperatorError(exc.message, exc.code === "not_running" ? 503 : exc.status);
       }
@@ -734,7 +749,10 @@ export class Operator {
   private windowError(exc: unknown, what: string): OperatorError {
     if (exc instanceof OperatorError) return exc;
     if (exc instanceof MacHelperError) {
-      if (exc.status === 403) return new OperatorError(`${what}: ${HELPER_SCREEN_PERMISSION_TEXT}`, 403);
+      if (exc.status === 403) {
+        const kind = exc.code === "accessibility_denied" ? "accessibility" : "screen";
+        return new OperatorError(`${what}: ${this.helperPermissionText(kind)}`, 403);
+      }
       if (exc.status === 404) return new OperatorError(`${what}: ${exc.message}`, 404);
       this.log(`helper window capture failed (${exc.message})`);
       return new OperatorError(`${what}: ${HELPER_NAME}: ${exc.message}`, exc.code === "not_running" ? 503 : exc.status);
@@ -1045,7 +1063,7 @@ export class Operator {
     try {
       return await helper.execute({ ...action, action: kind, ...(start ? { x: start.x, y: start.y } : {}), ...(end ? { x2: end.x, y2: end.y } : {}) });
     } catch (exc) {
-      if (exc instanceof MacHelperError) throw new OperatorError(exc.status === 403 ? `macOS: switch on nanoMuse Computer Use under System Settings → Privacy & Security → Accessibility.` : exc.message, exc.status === 403 ? 403 : exc.status >= 500 ? 503 : exc.status);
+      if (exc instanceof MacHelperError) throw new OperatorError(exc.status === 403 ? this.helperPermissionText("accessibility") : exc.message, exc.status >= 500 ? 503 : exc.status);
       throw exc;
     }
   }

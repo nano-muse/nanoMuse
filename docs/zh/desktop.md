@@ -276,9 +276,9 @@ macOS 将权限归给 LaunchServices 启动的「责任进程」及其所有子�
 
 1. 先从磁盘映像将 nanoMuse 拖入「应用程序」，再从该目录打开，原因见下文隔离标记。进入设置 → 电脑操作 → 权限，或等到首次使用手时，应用会先说明申请内容和原因。
 2. **录屏**。系统提示 nanoMuse Computer Use 请求录制屏幕和音频，点击「打开系统设置」，开启列表中的 **nanoMuse Computer Use**。macOS 15+ 的面板名为「屏幕与系统录音」。系统可能建议「退出并重新打开」辅助程序，任意选择均可，应用会自行重启辅助程序，下一张截图即可捕获实际屏幕。主应用不重启，对话不中断。
-3. **辅助功能**。系统再次提示后，在辅助功能面板开启 **nanoMuse Computer Use**，用密码或 Touch ID 确认，立即生效。
+3. **辅助功能**。系统再次提示后，在辅助功能面板开启 **nanoMuse Computer Use**，用密码或 Touch ID 确认。辅助程序可能需要几秒钟来读取新授权。
 
-权限页实时显示两项状态，明确指出应开启辅助程序。「试一下」会经过实际链路，应用 → 运行时 → 辅助程序，截图并移动鼠标，因此通过这里的测试后，聊天也可使用。关闭某项权限后，下一步操作会提示在系统设置 → 隐私与安全性 → 录屏开启 nanoMuse Computer Use，并说明辅助程序自行重启，主应用无需重启。操作器返回 `403`，运行时不会偷偷改用 `mss` 或 `screencapture`。
+在「设置 → 电脑操作」里，分别点「截一张测试图」和「把鼠标动一下」旁的「试」。新授权后，nanoMuse 会按需为该项权限重启一次辅助程序。若辅助功能开关已打开，鼠标和键盘仍无法操作，请再次申请辅助功能。若无法截图，请在系统设置的屏幕录制列表里检查 **nanoMuse Computer Use**，再重启辅助程序。两项权限可以单独处理，无需重置另一项。操作器返回 `403` 时，运行时不会改用 `mss` 或 `screencapture`。
 
 **如何检查录屏权限**。辅助程序的 `/status` 返回 `granted`、`denied`、`unknown`。先调用 `CGPreflightScreenCaptureAccess`，直接读取 TCC（macOS 隐私权限管理系统）的结果，不弹窗；否表示 `denied`。macOS 14+ 返回是时，还需调用 ScreenCaptureKit 的 `SCShareableContent` 确认。若抛出 `userDeclined`、`noDisplayList`，仍为 `denied` 并说明原因；其他错误为 `unknown`，下一次仍会尝试截图并报告实际错误。因此 `granted` 表示可实际得到截图，不只是开关处于开启。申请仍通过 `CGRequestScreenCaptureAccess` 系统对话框和设置面板深层链接完成。
 
@@ -296,7 +296,7 @@ macOS 将权限归给 LaunchServices 启动的「责任进程」及其所有子�
 - `permissions: accessibility=granted screen=granted (nanoMuse Computer Use <version>, capture ScreenCaptureKit)` 是启动时读取的权限。如果设置开关已开却为 `screen=denied`，版本号后会附 ScreenCaptureKit 的原因。
 - `operator: helper screenshot failed (…) — not falling back to desktopCapturer` 表示截图失败，附原因，与聊天中的错误相同。不会再出现 `using the Electron path`。
 
-再进入设置 → 电脑操作，点「试一下」，应得到辅助程序截图或上述明确错误。
+再进入设置 → 电脑操作，点「截一张测试图」旁的「试」，应得到辅助程序截图或上述明确错误。
 
 **隔离标记为何影响启动**。下载的磁盘映像带 macOS quarantine 隔离标记，从中复制的辅助程序等文件也带此标记。通过 Gatekeeper 的「仍要打开」只批准了 nanoMuse，LaunchServices 独立启动的辅助程序仍可能未获批准。此时它会从 `/private/var/folders/…/AppTranslocation/<random>/d/` 的只读转移副本启动，每次路径不同，也可能弹出无法验证的对话框，始终无法响应。
 

@@ -761,7 +761,6 @@ let tccCacheValue: MacPermissionDiagnostics | null = null;
 let tccObservedPid = 0;
 let screenTccGrantedAtStart: boolean | undefined;
 let accessibilityTccGrantedAtStart: boolean | undefined;
-const tccRestartedPids = new Set<number>();
 
 function resetTccCache(): void {
   tccCacheAt = 0;
@@ -794,7 +793,6 @@ function macTccDiagnostics(force = false): MacPermissionDiagnostics | null {
     tccObservedPid = pid;
     screenTccGrantedAtStart = undefined;
     accessibilityTccGrantedAtStart = undefined;
-    tccRestartedPids.clear();
   }
   if (tcc.helperScreen !== "unknown") screenTccGrantedAtStart ??= tcc.helperScreen === "granted";
   if (tcc.helperAccessibility !== "unknown") accessibilityTccGrantedAtStart ??= tcc.helperAccessibility === "granted";
@@ -1032,26 +1030,18 @@ function registerBridge(): void {
     // the helper's grants, fresh, when it runs — started again when it went away (the
     // "Quit & Reopen" the Screen Recording switch offers ends it); `helper` tells the page
     // which rows to name
-    if (macHelper?.present() && (await helperReady())) await macHelper.status().catch(() => undefined);
+    const h = helper();
+    if (h?.present() && (await h.ready())) await h.status().catch(() => undefined);
     const diag = macPermissions.helperDiagnostics();
     const tccDiag = macTccDiagnostics();
-    const helperPid = diag?.pid ?? 0;
-    if (
-      macPermissions.helperInUse() &&
-      (tccDiag?.screenTccGrantedWhileRunning || tccDiag?.accessibilityTccGrantedWhileRunning) &&
-      helperPid > 0 &&
-      !tccRestartedPids.has(helperPid)
-    ) {
-      tccRestartedPids.add(helperPid);
-      log("permissions: a helper grant changed while running — restarting helper");
-      void macHelper?.restart();
-    }
+    h?.restartForGrant(tccDiag?.screenTccGrantedWhileRunning === true, tccDiag?.accessibilityTccGrantedWhileRunning === true);
     const helperPath = diag?.bundlePath || (macHelper?.present() ? macHelper.appPath() : undefined);
     return {
       accessibility: permissionState("accessibility"),
       screen: permissionState("screen"),
       microphone: permissionState("microphone"),
       helper: macPermissions.helperInUse(),
+      restartingHelper: h?.busy() === true,
       ...(macHelper?.failedToStart() && !macHelper.busy() ? { helperError: macHelper.failure() } : {}),
       ...(diag?.screen === "unknown" && diag.screenDetail ? { screenError: diag.screenDetail } : {}),
       ...(helperPath ? { helperPath } : {}),
@@ -1093,7 +1083,6 @@ function registerBridge(): void {
     tccObservedPid = 0;
     screenTccGrantedAtStart = undefined;
     accessibilityTccGrantedAtStart = undefined;
-    tccRestartedPids.clear();
     if (helper()?.present()) {
       await macHelper?.restart().catch((exc: unknown) => log(`permissions: helper restart after reset failed: ${String(exc)}`));
     }
@@ -1926,42 +1915,23 @@ async function relaunchNow(): Promise<boolean> {
 let screenGrantWatch: NodeJS.Timeout | null = null;
 let accessibilityGrantWatch: NodeJS.Timeout | null = null;
 
-/**
- * After Accessibility was requested for the helper: watch for `AXIsProcessTrusted()` flipping ON
- * while `CGPreflightPostEventAccess()` stays cached OFF in the old process, and silently restart
- * the helper so PostEvent picks up the grant immediately.
- */
+/** MacHelper handles native preflight changes. These watches also catch a change
+ * visible only to TCC while the running helper still sees a cached refusal. */
 function watchAccessibilityGrant(): void {
   if (process.platform !== "darwin" || accessibilityGrantWatch || !macPermissions.helperInUse()) return;
   if (permissionState("accessibility") === "granted") return;
   const started = Date.now();
   accessibilityGrantWatch = setInterval(() => {
     if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) void macHelper.ready();
-    const diag = macPermissions.helperDiagnostics();
-    const pid = diag?.pid ?? 0;
-    const flipped = pid > 0 && !tccRestartedPids.has(pid) && macTccDiagnostics()?.accessibilityTccGrantedWhileRunning;
-    if (diag?.accessibilityNeedsRestart || flipped) {
-      if (flipped) tccRestartedPids.add(pid);
-      if (accessibilityGrantWatch) clearInterval(accessibilityGrantWatch);
-      accessibilityGrantWatch = null;
-      log("permissions: Accessibility trusted while PostEvent cached off — restarting helper");
-      void macHelper?.restart();
-      return;
-    }
     if (permissionState("accessibility") === "granted" || Date.now() - started > 5 * 60_000) {
       if (accessibilityGrantWatch) clearInterval(accessibilityGrantWatch);
       accessibilityGrantWatch = null;
+      return;
     }
+    if (macTccDiagnostics()?.accessibilityTccGrantedWhileRunning) macHelper?.restartForGrant(false, true);
   }, 1500);
 }
 
-/**
- * After the Screen Recording pane was opened for the person: watch for the switch to flip
- * (the system has no event for it). When the helper is in use, break the ScreenCaptureKit
- * restart deadlock by watching `screenNeedsRestart` (`CGPreflightScreenCaptureAccess()` ON
- * while SCK still reports `userDeclined` until restart), then silently restarting the helper.
- * Gives up quietly after five minutes; the Computer-use page keeps its own notice.
- */
 function watchScreenGrant(): void {
   if (process.platform !== "darwin" || screenGrantWatch) return;
   if (permissionState("screen") === "granted") return;
@@ -1971,32 +1941,15 @@ function watchScreenGrant(): void {
     if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) {
       void macHelper.ready().catch((exc: unknown) => log(`permissions: helper ready failed: ${String(exc)}`));
     }
-    const diag = macPermissions.helperDiagnostics();
-    const tccDiag = macTccDiagnostics();
-    const helperPid = diag?.pid ?? 0;
-    const tccFlippedWhileRunning = Boolean(
-      macPermissions.helperInUse() &&
-      tccDiag?.screenTccGrantedWhileRunning &&
-      helperPid > 0 &&
-      !tccRestartedPids.has(helperPid),
-    );
-    const helperPreflightFlipped = Boolean(macPermissions.helperInUse() && diag?.screenNeedsRestart);
-    if (!helperPreflightFlipped && !tccFlippedWhileRunning && permissionState("screen") !== "granted") {
-      if (Date.now() - started > 5 * 60_000 && screenGrantWatch) {
-        clearInterval(screenGrantWatch);
-        screenGrantWatch = null;
-      }
+    const granted = permissionState("screen") === "granted";
+    if (!granted && Date.now() - started <= 5 * 60_000) {
+      if (macTccDiagnostics()?.screenTccGrantedWhileRunning) macHelper?.restartForGrant(true, false);
       return;
     }
     if (screenGrantWatch) clearInterval(screenGrantWatch);
     screenGrantWatch = null;
-    if (macPermissions.helperInUse()) {
-      if (tccFlippedWhileRunning && helperPid > 0) tccRestartedPids.add(helperPid);
-      // the grant is the helper's: a quiet restart of that one process, nothing to ask
-      log("permissions: Screen Recording granted to the helper while running — restarting it");
-      void macHelper?.restart().catch((exc: unknown) => log(`permissions: helper restart failed: ${String(exc)}`));
-      return;
-    }
+    // A live capture from the helper already proves the switch took effect.
+    if (!granted || macPermissions.helperInUse()) return;
     log("permissions: Screen Recording granted while running — offering a relaunch");
     void dialog
       .showMessageBox({
