@@ -129,6 +129,9 @@ echo "== signature (bottom-up, preserving clean helper bundle signature)"
 sign_macho_tree() {
   local root="$1"
   [ -d "$root" ] || return 0
+  # Sign deepest Mach-O binaries first so nested subcomponents (e.g.
+  # Electron Framework.framework/Versions/A/Helpers/app_shim_loader on x64)
+  # are sealed before their parent framework binary is signed.
   while IFS= read -r -d '' binary; do
     # Executable scripts are resources; each Mach-O signature must succeed.
     kind="$(file -b "$binary")"
@@ -136,7 +139,8 @@ sign_macho_tree() {
       codesign --force --sign "$identity" "${sign_flags[@]}" "$binary"
     fi
   done < <(find "$root" -type f \
-    \( -perm -u+x -o -name "*.so" -o -name "*.dylib" -o -name "*.node" \) -print0)
+    \( -perm -u+x -o -name "*.so" -o -name "*.dylib" -o -name "*.node" \) -print0 \
+    | perl -0 -e 'print sort { ($b =~ tr|/||) <=> ($a =~ tr|/||) || $a cmp $b } <>')
 }
 
 # 1. Loose inner code under Resources (runtime, staged dsh, unpacked native addons).
