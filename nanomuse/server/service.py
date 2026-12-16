@@ -483,6 +483,8 @@ class MuseService:
         self.app.tools.add(CodingAgents(coding=self.coding))
         self.token = self._load_token()
         self._scheduler: asyncio.Task[None] | None = None
+        # stop() has begun: a worker it cancels starts no successor it would not wait for
+        self._closing = False
         # webhook deliveries accepted, by trigger id (monotonic seconds): the rate limit's
         # word while the first run is still going (deliver_hook)
         self._hook_accepted: dict[str, float] = {}
@@ -557,6 +559,7 @@ class MuseService:
             logger.warning("starting: {} failed: {}: {}", name, type(exc).__name__, exc)
 
     async def stop(self) -> None:
+        self._closing = True
         loop = asyncio.get_running_loop()
         workers: list[asyncio.Task[None]] = []
         scheduler = self._scheduler
@@ -1398,7 +1401,10 @@ class MuseService:
 
     def _ensure_worker(self, thread: Thread) -> None:
         if thread.worker is None or thread.worker.done():
-            thread.worker = asyncio.create_task(self._worker(thread), name=f"thread-{thread.id}")
+            self._spawn_worker(thread)
+
+    def _spawn_worker(self, thread: Thread) -> None:
+        thread.worker = asyncio.create_task(self._worker(thread), name=f"thread-{thread.id}")
 
     def _begin_shadow_goal(self, delivery_id: str) -> tuple[Goal, Any, str, int] | None:
         if not self.app.shadow_goals.enabled or not delivery_id:
@@ -1484,6 +1490,7 @@ class MuseService:
 
     async def _worker(self, thread: Thread) -> None:
         token = current_thread.set(thread.id)
+        user_stopped = False
         try:
             while not thread.inbox.empty():
                 item = thread.inbox.get_nowait()
@@ -1558,6 +1565,7 @@ class MuseService:
                     )
                     shadow_ctx = None
                     if thread.stopping:
+                        user_stopped = True
                         self._settle_stopped(thread)
                         # the person stopped this run: the occurrence is over, not owed
                         if incoming.delivery:
@@ -1605,6 +1613,15 @@ class MuseService:
                     self.bus.publish({"kind": "thread", "thread": thread.meta()})
         finally:
             current_thread.reset(token)
+            # A message sent while the stopped run was still winding down found this task
+            # not done yet, so no worker was started for it: start one now.
+            if (
+                user_stopped
+                and not self._closing
+                and not thread.inbox.empty()
+                and self.threads.get(thread.id) is thread
+            ):
+                self._spawn_worker(thread)
 
     def _release_llm(self, thread: Thread) -> None:
         """A run ended: the thread goes back to the configured model client. The client the
