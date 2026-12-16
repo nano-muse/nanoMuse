@@ -133,9 +133,28 @@ final class NanoMuseRound5Tests: XCTestCase {
         XCTAssertTrue(NanoMuseSync.takes(kind: "main", sideChats: true))
     }
 
-    func testSideChatSwitchDefaultsOff() {
-        UserDefaults.standard.removeObject(forKey: "nanomuse.sync.sidechats")
-        XCTAssertFalse(NanoMuseSync.shared.sideChats)
+    func testSideChatDefaultPreservesDeviceChoiceAndLegacyCursor() throws {
+        let suite = "NanoMuseRound5Tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "nanomuse.sync.sidechats"
+        defaults.set(false, forKey: "nanomuse.sync.enabled")
+        XCTAssertTrue(NanoMuseSync.readSideChats(from: defaults))
+        XCTAssertFalse(defaults.bool(forKey: "nanomuse.sync.enabled"))
+        XCTAssertNil(defaults.object(forKey: key))
+        let legacy = NanoMuseSync.pullPlan(cursor: 800, sideCursor: nil,
+                                            sideChats: NanoMuseSync.readSideChats(from: defaults), cursorIncludesSides: nil)
+        XCTAssertEqual(legacy.since, 0)
+        XCTAssertEqual(legacy.tail, 300)
+        XCTAssertEqual(legacy.replayFrom, 800)
+        defaults.set(false, forKey: key)
+        XCTAssertFalse(NanoMuseSync.readSideChats(from: defaults))
+        let optedOut = NanoMuseSync.pullPlan(cursor: 800, sideCursor: nil,
+                                             sideChats: NanoMuseSync.readSideChats(from: defaults), cursorIncludesSides: nil)
+        XCTAssertEqual(optedOut.since, 800)
+        XCTAssertNil(optedOut.tail)
+        defaults.set(true, forKey: key)
+        XCTAssertTrue(NanoMuseSync.readSideChats(from: defaults))
     }
 
     // MARK: - C9: presence

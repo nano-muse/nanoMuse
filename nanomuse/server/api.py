@@ -505,7 +505,7 @@ class CloudContributeBody(BaseModel):
 
 class SyncStateBody(BaseModel):
     enabled: bool | None = None
-    # C9: this device's side chats too (per device, default off)
+    # C9: include side chats on this device by default
     side_chats: bool | None = None
 
 

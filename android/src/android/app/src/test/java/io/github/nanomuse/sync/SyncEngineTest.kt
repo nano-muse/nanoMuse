@@ -1,5 +1,6 @@
 package io.github.nanomuse.sync
 
+import android.content.SharedPreferences
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,6 +8,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** Contract C7's client rules, against the fake relay: ids, adoption, merge, tombstones, cursor, the switch. */
 class SyncEngineTest {
@@ -279,6 +281,39 @@ class SyncEngineTest {
         assertEquals(401, relay.msgs.size)
         assertEquals((0..400).map { "question-$it" }, relay.msgs.values.map { it.text })
         assertEquals(0, p.engine.push())
+    }
+
+    @Test fun `side chats default on only for a device without a saved choice`() {
+        var saved: Boolean? = null
+        val prefs = Mockito.mock(SharedPreferences::class.java) { call ->
+            if (call.method.name == "getBoolean") {
+                assertEquals("side_chats", call.getArgument<String>(0))
+                saved ?: call.getArgument<Boolean>(1)
+            } else Mockito.RETURNS_DEFAULTS.answer(call)
+        }
+        assertTrue(ConversationSync.readSideChats(prefs))
+        saved = false
+        assertFalse(ConversationSync.readSideChats(prefs))
+        saved = true
+        assertTrue(ConversationSync.readSideChats(prefs))
+    }
+
+    @Test fun `default side sync adopts old unscoped cursor before a local push just once`() = runTest {
+        val relay = FakeRelay()
+        relay.seed("desktop", "side", "side", "Trip", 100)
+        relay.seedMessage("desktop", "side", "mid", "user", "tickets", 101)
+        val p = phone(relay, "phone-a", sideChats = false)
+        p.engine.pull()
+        p.store.putMeta(SyncStore.CURSOR_SCOPE, null)
+        p.chats.addSession("local")
+        p.chats.user("local", "plan")
+        val upgraded = SyncEngine(p.store, p.chats, relay, "phone-a", "acct-1")
+        upgraded.push()
+        assertEquals(Triple(0L, SyncApi.SCOPE_ALL, SyncEngine.TAIL), relay.changeCalls.last())
+        assertEquals(1, p.chats.messages(p.store.conversationByCid("side")!!.sessionId).size)
+        assertEquals(setOf("tickets", "plan"), relay.msgs.values.map { it.text }.toSet())
+        assertEquals(0, upgraded.push())
+        assertEquals(1, relay.changeCalls.count { it.second == SyncApi.SCOPE_ALL && it.third > 0 })
     }
 
     @Test fun `a side chat opt-in survives a restart before the first all-scope pull`() = runTest {

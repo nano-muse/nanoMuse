@@ -5,6 +5,7 @@ conversation, tombstones, the switch — and the ``@<device>`` mention in the co
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
 import sys
 import time
@@ -334,12 +335,11 @@ def synced(
 ) -> Iterator[tuple[TestClient, MuseService, MockLLM, FakeSyncRelay]]:
     """A signed-in runtime (a key in the vault, the hub switched off so no socket opens) whose
     sync engine talks to the fake relay; pushes go out a few milliseconds after a turn. Side
-    chats are switched on here (C9 default is off; the C9 tests below cover the default)."""
+    chats use the default setting."""
     settings.server.token = "secret-token"
     settings.hub.enabled = False
     settings.hub.device_id = "pc-self"
     settings.hub.name = "Desk"
-    settings.sync.side_chats = True
     settings.cloud.base_url = "http://127.0.0.1:9"  # never reached: every relay call is faked
 
     async def fake_models(self: CloudClient) -> list[dict[str, Any]]:
@@ -644,13 +644,14 @@ def test_a_mention_hands_the_turn_to_the_device(synced, monkeypatch: pytest.Monk
 
 # ----------------------------------------------------------------------------- C8: one thread
 def _signed_in(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch, side_chats: bool = True
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, side_chats: bool | None = None
 ) -> MuseService:
     settings.server.token = "secret-token"
     settings.hub.enabled = False
     settings.hub.device_id = "pc-self"
     settings.hub.name = "Desk"
-    settings.sync.side_chats = side_chats
+    if side_chats is not None:
+        settings.sync.side_chats = side_chats
     settings.cloud.base_url = "http://127.0.0.1:9"
 
     async def fake_models(self: CloudClient) -> list[dict[str, Any]]:
@@ -839,7 +840,7 @@ def test_sync_state_survives_a_restart(settings: Settings, tmp_path: Path) -> No
 def main_only(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[TestClient, MuseService, MockLLM, FakeSyncRelay]]:
-    """The default: side chats off — the main conversation alone moves."""
+    """A device configured to sync only the main conversation."""
     service = _signed_in(settings, monkeypatch, side_chats=False)
     relay = FakeSyncRelay()
     service.sync.client = relay  # type: ignore[assignment]
@@ -850,7 +851,49 @@ def main_only(
         yield client, service, llm, relay
 
 
-def test_side_chats_stay_local_by_default(main_only) -> None:
+def test_side_chats_sync_by_default(synced) -> None:
+    client, _, _, relay = synced
+    assert client.get("/api/sync/state").json()["side_chats"] is True
+    assert relay.pulls[0] == {"since": 0, "limit": 500, "scope": "all", "tail": 300}
+
+
+async def test_side_default_replays_legacy_scope_without_resetting_main(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    relay = FakeSyncRelay()
+    relay.add_conversation("phone-side", "side", "Earlier")
+    relay.add_message("phone-side", "user", "before upgrade")
+    relay.add_conversation("phone-main", "main")
+    cursor = relay.seq
+    service.sync.path.write_text(json.dumps({"cursor": cursor}), encoding="utf-8")
+    engine = service.sync = engine_mod.ConversationSync(service)
+    engine.client = relay  # type: ignore[assignment]
+    try:
+        assert engine.cursor == cursor and engine.side_chats
+        await engine.pull()
+        assert relay.pulls[0] == {"since": 0, "limit": 500, "scope": "all", "tail": 300}
+        assert relay.pulls[1]["since"] == cursor
+        assert engine.thread_of("phone-side") is not None
+        restarted = engine_mod.ConversationSync(service)
+        assert restarted.cursor == cursor and not restarted.state.get("refresh_sides")
+    finally:
+        await engine.stop()
+
+
+def test_saved_side_opt_out_and_disabled_sync_survive_new_default(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.cloud.sync = False
+    service = _signed_in(settings, monkeypatch)
+    assert service.sync.side_chats and not service.sync.active
+    service.sync.path.write_text(json.dumps({"side_chats": False, "cursor": 9}), encoding="utf-8")
+    restored = engine_mod.ConversationSync(service)
+    assert not restored.active and restored.scope == "main"
+    assert restored.cursor == 9 and not restored.state.get("refresh_sides")
+
+
+def test_side_chats_stay_local_when_disabled(main_only) -> None:
     client, service, llm, relay = main_only
     st = client.get("/api/sync/state").json()
     assert st["enabled"] is True and st["side_chats"] is False and st["working"] == []

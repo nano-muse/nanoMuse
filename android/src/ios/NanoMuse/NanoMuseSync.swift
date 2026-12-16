@@ -13,8 +13,8 @@
 //  and shown as the other device's bubble with a "From {device}" caption.
 //  Pulled side conversations are ordinary chats here. Files and images stay
 //  where they were made; only their names and sizes travel.
-//  C9 (0.1.38): side chats are per device — "Also sync side chats", default
-//  off: only the main goes up, the pull asks `scope=main`, side rows that
+//  C9: "Also sync side chats" is on by default for each device. When
+//  turned off, only the main goes up, the pull asks `scope=main`, side rows that
 //  still arrive are ignored. Switching it on pulls everything once
 //  (`since=0&scope=all&tail=300`, idempotent) and the side chats go up with
 //  the next push. The first pull of a table is `since=0&tail=300`: the last
@@ -147,7 +147,7 @@ final class NanoMuseSync: ObservableObject {
         static let enabled = "nanomuse.sync.enabled"
         /// Multi-device media/screenshot sync switch. Default on.
         static let mediaEnabled = "nanomuse.sync.media"
-        /// C9: "Also sync side chats", per device. Default off.
+        /// C9: "Also sync side chats", per device. Default on.
         static let sideChats = "nanomuse.sync.sidechats"
     }
 
@@ -207,10 +207,13 @@ final class NanoMuseSync: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Keys.mediaEnabled) }
     }
 
-    /// C9: whether this device's side chats travel too. Default off: they stay on this phone and
-    /// the other devices' side chats do not come here.
+    /// C9: existing devices keep an explicit choice, including an opt-out on an older build.
+    static func readSideChats(from defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: Keys.sideChats) == nil || defaults.bool(forKey: Keys.sideChats)
+    }
+
     var sideChats: Bool {
-        get { UserDefaults.standard.bool(forKey: Keys.sideChats) }
+        get { Self.readSideChats(from: .standard) }
         set { UserDefaults.standard.set(newValue, forKey: Keys.sideChats) }
     }
 

@@ -450,9 +450,8 @@ card for the person), and `detail` is the step's own words, at most 160
 characters, so the line reads *kwai is working: opening the booking site* or
 *kwai is waiting for you*. A device that posts without the two fields is shown
 as plain working; a client that does not know them ignores them. The relay
-keeps these in memory only. By
-default only the main conversation is synced; side chats travel only from and to
-devices that turned *Also sync side chats* on. Nothing else is synchronised:
+keeps these in memory only. With conversation sync on, the main chat and side
+chats sync by default. Each device can turn off *Also sync side chats*. Nothing else is synchronised:
 keys, providers and settings stay where they were entered, and files and images
 stay on the device that made them. How the apps use it is in
 [every-device.md](every-device.md#the-same-conversations-everywhere).

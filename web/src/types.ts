@@ -302,7 +302,7 @@ export interface ThreadMeta {
 export interface SyncState {
   /** the switch on this device */
   enabled: boolean;
-  /** C9: this device's side chats too (per device, default off); off = the main chat only */
+  /** C9: include side chats on this device by default; off = the main chat only */
   side_chats?: boolean;
   /** C9: the other devices' turns under way on synced chats */
   working?: WorkingPresence[];

@@ -166,7 +166,7 @@ function fakeSessions() {
   return s
 }
 
-/** The C7/C8 tests ran with every chat syncing; C9's default (main only) is tested on its own below. */
+/** Without a saved state, exercise the same defaults as a fresh install. */
 function engine(relay, sessions, extra = {}) {
   let saved
   let changes = 0
@@ -177,7 +177,7 @@ function engine(relay, sessions, extra = {}) {
     deviceId: () => 'pc-1',
     isTaskSession: (id) => id.startsWith('task-'),
     isBatchSession: (id) => id.startsWith('batch-'),
-    load: () => extra.state ?? { ...emptyState(), sideChats: extra.sideChats ?? true },
+    load: () => extra.state ?? (extra.sideChats === undefined ? undefined : { ...emptyState(), sideChats: extra.sideChats }),
     save: async (state) => { saved = JSON.parse(JSON.stringify(state)) },
     onChange: () => { changes += 1 },
     log: () => undefined,
@@ -530,9 +530,57 @@ test('a pull keeps the other devices’ rows for the transcript and hands the mo
   e.stop()
 })
 
-// ---- contract C9: main first ------------------------------------------------------------------
+// ---- contract C9: per-device scope -------------------------------------------------------------
 
-test('C9: side chats stay local by default — only the main conversation goes up, the pull asks for scope=main, a side row makes no session; the switch turns both on and off', async () => {
+test('C9: a fresh desktop syncs side chats both ways and excludes device tasks and feed batches', async (t) => {
+  const relay = fakeRelay()
+  relay.add('phone', 'side', 'Phone')
+  relay.say('phone', 'user', 'from phone')
+  const sessions = fakeSessions()
+  for (const id of ['desktop', 'task-work', 'batch-day']) {
+    sessions.add(id, id, [{ id: 'u', role: 'user', text: id, at: 1000 }])
+  }
+  const { engine: e, saved } = engine(relay, sessions)
+  t.after(() => e.stop())
+  assert.equal(e.view().sideChats, true)
+  e.start()
+  await until(() => relay.msgs.size > 1)
+  assert.equal(relay.gets[0].scope, 'all')
+  assert.deepEqual(sessions.appended.map(([, m]) => m.text), ['from phone'])
+  assert.deepEqual([...relay.msgs.values()].map(m => m.text), ['from phone', 'desktop'])
+  assert.equal(saved().sideChats, true)
+})
+
+test('C9: a missing side preference replays history once, preserving the master switch and cursor', async (t) => {
+  const relay = fakeRelay()
+  relay.add('side', 'side', 'Phone')
+  relay.say('side', 'user', 'older than the main cursor')
+  const sessions = fakeSessions()
+  const state = { ...emptyState(), cursor: relay.seq, enabled: false, mediaEnabled: false }
+  delete state.sideChats
+  const { engine: e, saved } = engine(relay, sessions, { state })
+  t.after(() => e.stop())
+  assert.equal(e.view().sideChats, true)
+  assert.equal(e.view().mediaEnabled, false)
+  assert.equal(e.view().enabled, false)
+  assert.equal(e.state.cursor, relay.seq)
+  assert.equal(e.state.sideBackfill, true)
+  await e.pull()
+  await e.push()
+  assert.deepEqual(relay.calls, [])
+  await e.setEnabled(true)
+  await until(() => !e.pulling && !!saved() && !saved().sideBackfill)
+  assert.deepEqual(relay.gets[0], { since: 0, limit: 500, scope: 'all', tail: TAIL })
+  assert.deepEqual(sessions.appended.map(([, m]) => m.text), ['older than the main cursor'])
+  e.stop()
+  const { engine: resumed } = engine(relay, sessions, { state: saved() })
+  t.after(() => resumed.stop())
+  await resumed.pull()
+  assert.equal(relay.gets.at(-1).since, relay.seq)
+  assert.equal(sessions.appended.length, 1)
+})
+
+test('C9: a saved opt-out keeps side chats local while the main conversation still syncs', async () => {
   const relay = fakeRelay()
   relay.add('their-side', 'side', 'Dinner plans')
   relay.say('their-side', 'user', 'book a table')
@@ -609,10 +657,10 @@ test('C9: side chats stay local by default — only the main conversation goes u
   await until(() => [...relay.msgs.values()].some((m) => m.text === 'main answer'))
   await tick(30)
   assert.ok(![...relay.msgs.values()].some((m) => m.text === 'side answer'))
-  // the setting survives a sign-in to another account; a 0.1.37 state reads as off
+  // An explicit false survives both restart and a sign-in to another account.
+  assert.equal(migrate(saved()).sideChats, false)
   await e.accountChanged('acct-2')
   assert.equal(e.state.sideChats, false)
-  assert.equal(migrate({ accountId: 'a', cursor: 1, enabled: true, mainSession: '', cids: {}, mids: {}, titles: {}, conversations: {}, pulled: {}, hidden: [], toArchive: [] }).sideChats, false)
   e.stop()
 })
 
@@ -1641,7 +1689,7 @@ test('side-chat opt-in backfill survives a failed pull and restart with a nonzer
   relay.add('side', 'side', 'Old chat')
   relay.say('side', 'user', 'before opt-in')
   const sessions = fakeSessions()
-  const { engine: e, saved } = engine(relay, sessions, { state: { ...emptyState(), cursor: relay.seq } })
+  const { engine: e, saved } = engine(relay, sessions, { state: { ...emptyState(), sideChats: false, cursor: relay.seq } })
   t.after(() => e.stop())
   relay.refuse = { status: 503, code: 'offline' }
   await e.setSideChats(true)
@@ -1900,7 +1948,7 @@ test('a legacy opt-in resumes bounded deletion replay from the prior page after 
   const relay = fakeRelay()
   const sessions = fakeSessions()
   const state = {
-    ...emptyState(), cursor: 52, cids: { old: 'deleted' }, conversations: { deleted: { kind: 'side', title: 'Old' } },
+    ...emptyState(), sideChats: false, cursor: 52, cids: { old: 'deleted' }, conversations: { deleted: { kind: 'side', title: 'Old' } },
   }
   relay.fetch = async url => {
     const query = new URL(url).searchParams

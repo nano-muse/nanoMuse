@@ -4,6 +4,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Enabled side chat sync by default on devices without a saved preference. Kept saved off settings and recovered recent side chats after upgrades.
+
 ### Cloud
 
 ### Runtime

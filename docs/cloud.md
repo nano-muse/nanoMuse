@@ -515,15 +515,14 @@ turning the switch on sends the device's whole eligible history, oldest first,
 rename on any device, including the first conversation's naming, reaches the
 others on the next pull.
 
-**Main first** (0.1.38, relay 0.20). By default only the main conversation
-travels: side chats stay on the device that made them, and a device pulls with
-`scope=main` so other devices' side chats never arrive. *Also sync side chats*
-(a second switch under *Data controls*, off by default, **per device**; the
-relay has no account-wide setting for it) turns that around for the device it is
-flipped on: its side chats go up, the other devices' side chats come down, and
-the first pull after the flip starts over from zero. Enable it on both devices
-to exchange side chats. If the first request fails, the device remembers to try
-again after a restart. When you turn it back on, the device also checks for
+**Side chats** (C9, relay 0.20). With conversation sync on, version 1.0.12
+includes side chats by default (`scope=all`). *Settings → Data controls → Also
+sync side chats* applies to this device. The relay has no account-wide switch
+for side chats. Both devices must have the setting on. A saved off setting
+survives upgrades and limits this device to the main chat (`scope=main`).
+When the scope expands, the first pull requests recent messages from zero
+and the client catches up from the saved cursor. If the first request fails,
+the device retries after a restart. When you turn it back on, the device also checks for
 deletions since it last synced side chats.
 
 Two kinds of chat never

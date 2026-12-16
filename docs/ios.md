@@ -492,8 +492,8 @@ Ours, in `NanoMuse/`:
   an update the old one can show a few more times, a reinstall shows the new one at once.
 - **Side chats and presence (0.1.38, Contract C9)** (`NanoMuseSync.swift`, `NanoMusePresence.swift`,
   `NanoMuseSyncSettings.swift`, `NanoMuseFromDeviceCaption.swift`): *Data controls → Also sync
-  side chats* is per device and off by default: only the main conversation goes up and the pull
-  asks `scope=main`; side rows that still arrive are ignored. Turning it on pulls once from
+  side chats* is on by default for each device. Turning it off limits sync to the main chat
+  (`scope=main`) and ignores incoming side chats. Turning it back on pulls once from
   `since=0&scope=all&tail=300` (idempotent by `mid`) and the side chats go up with the next push;
   turning it off narrows the traffic again and deletes nothing. A table's first pull is
   `since=0&tail=300`: the newest 300 texts, not the whole history. Presence: `POST

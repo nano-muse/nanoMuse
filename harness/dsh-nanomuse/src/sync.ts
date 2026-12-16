@@ -25,8 +25,8 @@
  * reaches the sessions here), then the whole eligible history of this computer goes
  * up, oldest first, 200 messages a POST.
  *
- * **Main first** (C9). Only the main conversation syncs unless this device's "Also sync
- * side chats" is on (`state.sideChats`): off, side chats are neither pushed nor pulled
+ * **Chat scope** (C9). Main and side chats sync by default. When this device's "Also sync
+ * side chats" is off (`state.sideChats`), side chats are neither pushed nor pulled
  * (`scope=main`), and a side row that still arrives makes no session. The first pull of an
  * account asks for the newest 300 messages (`tail=300`); the switch going on pulls the
  * account's side chats the same way, once. While a turn runs here on a synced conversation
@@ -574,9 +574,9 @@ export interface SyncState {
   mediaEnabled: boolean
   /** The session that is the main chat here: the account's one main conversation. */
   mainSession: string
-  /** "Also sync side chats" (C9), per device, off by default: off → only the main conversation goes up and comes down. */
+  /** "Also sync side chats" (C9) is on by default. Each device keeps its own choice. */
   sideChats: boolean
-  /** Set on opt-in until the first all-chat tail is safely stored. */
+  /** Set when widening the scope until the all-chat history is safely stored. */
   sideBackfill?: boolean
   /** Last all-chat cursor while main-only pulls advance past side updates and deletions. */
   sideCursor?: number
@@ -621,7 +621,15 @@ export function clearedDescendants(roots: readonly string[], headers: readonly {
 }
 
 export function emptyState(): SyncState {
-  return { accountId: '', cursor: 0, enabled: true, mediaEnabled: true, mainSession: '', sideChats: false, cids: {}, owners: {}, mids: {}, titles: {}, conversations: {}, pulled: {}, hidden: [], toArchive: [], cleared: {} }
+  return { accountId: '', cursor: 0, enabled: true, mediaEnabled: true, mainSession: '', sideChats: true, cids: {}, owners: {}, mids: {}, titles: {}, conversations: {}, pulled: {}, hidden: [], toArchive: [], cleared: {} }
+}
+
+function beginSideBackfill(state: SyncState): void {
+  state.sideBackfill = true
+  // Older snapshots with known side chats lack a safe starting cursor for tombstones.
+  if (state.sideCursor === undefined && Object.values(state.conversations).some(c => c.kind === 'side')) {
+    state.sideCursor = 0
+  }
 }
 
 /**
@@ -633,7 +641,7 @@ export function emptyState(): SyncState {
  */
 export function migrate(state: SyncState | undefined): SyncState {
   if (!state) return emptyState()
-  const next: SyncState = { ...emptyState(), ...state, mediaEnabled: state.mediaEnabled !== false, sideChats: state.sideChats === true, owners: { ...(state.owners ?? {}) }, cleared: { ...Object.fromEntries((state.toArchive ?? []).map((id) => [id, state.cids?.[id] ?? ''])), ...(state.cleared ?? {}) } }
+  const next: SyncState = { ...emptyState(), ...state, mediaEnabled: state.mediaEnabled !== false, sideChats: state.sideChats === undefined || state.sideChats === true, owners: { ...(state.owners ?? {}) }, cleared: { ...Object.fromEntries((state.toArchive ?? []).map((id) => [id, state.cids?.[id] ?? ''])), ...(state.cleared ?? {}) } }
   if ('mirrors' in next || !state.conversations) {
     delete next.mirrors
     next.cursor = 0
@@ -645,6 +653,9 @@ export function migrate(state: SyncState | undefined): SyncState {
   if (!state.owners && state.accountId) {
     for (const sessionId of Object.keys(next.cids)) next.owners[sessionId] = state.accountId
   }
+  // Preserve every saved false. A missing setting can accompany a main-only
+  // cursor that has already advanced past the other devices' side chats.
+  if (state.sideChats === undefined) beginSideBackfill(next)
   return next
 }
 
@@ -1107,11 +1118,7 @@ export class SyncEngine {
     if (on === this.state.sideChats) return this.view()
     this.state.sideChats = on
     if (on) {
-      this.state.sideBackfill = true
-      // Older snapshots with known side chats lack a safe starting cursor for tombstones.
-      if (this.state.sideCursor === undefined && Object.values(this.state.conversations).some(c => c.kind === 'side')) {
-        this.state.sideCursor = 0
-      }
+      beginSideBackfill(this.state)
     } else {
       if (!this.state.sideBackfill) this.state.sideCursor = this.state.cursor
       delete this.state.sideBackfill

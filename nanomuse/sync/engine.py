@@ -26,13 +26,11 @@ addressed to another device (``Thread.device``) and chats another device opened 
 (``Thread.remote_from``) are not synced — the other device has the same conversation as
 its own.
 
-**Main first** (C9, relay 0.20). By default only the main conversation syncs: pushes send
-``kind: main`` alone and pulls ask for ``scope=main``. *Settings → Data controls → Also sync
-side chats* (``side_chats`` here, default from ``[sync] side_chats``) turns the side chats
-on for this device: they are pushed too, pulls ask for ``scope=all``, and the moment it is
-turned on one pull from ``since=0&scope=all&tail=300`` brings the other devices' side chats
-(idempotent by ``mid`` / ``cid``). Off again stops pushing and pulling them; what was synced
-stays where it is. A fresh device's first pull asks for the **tail** — the newest 300
+**Side chats** (C9, relay 0.20). Devices sync main and side chats by default
+(``scope=all``). Turning off *Settings → Data controls → Also sync side chats* limits
+pushes and pulls to the main conversation (``scope=main``) and keeps existing copies.
+Turning it back on pulls ``since=0&scope=all&tail=300`` once, deduplicated by mid and cid.
+A fresh device's first pull asks for the **tail** — the newest 300
 messages and their conversations — so the chat is on screen in seconds; older history stays
 on the devices that wrote it. **Presence**: a turn that starts on a synced conversation
 posts ``working: true`` to the relay right after the person's message went up, and
@@ -183,6 +181,10 @@ class ConversationSync:
                 if isinstance(data.get(key), dict):
                     self.state[key] = {str(k): str(v) for k, v in data[key].items()}
 
+            # A legacy cursor may have advanced with only main chat changes.
+            if "side_chats" not in data and self.side_chats and self.cursor > 0:
+                self._prepare_side_refresh()
+
     def _save(self) -> None:
         try:
             # written aside and moved on, like every other state file here: a device losing
@@ -201,7 +203,7 @@ class ConversationSync:
 
     @property
     def side_chats(self) -> bool:
-        return bool(self.state.get("side_chats", False))
+        return bool(self.state["side_chats"])
 
     @property
     def scope(self) -> str:
@@ -478,6 +480,17 @@ class ConversationSync:
                     t.cancel()
         return {**self.view(), "relay": relay}
 
+    def _prepare_side_refresh(self) -> None:
+        self.state["refresh_sides"] = True
+        # Persist before scheduling. An offline toggle, interrupted first request or
+        # restart must not leave a main-only cursor masquerading as an all-chat cursor.
+        if "side_cursor" not in self.state and any(
+            tid != MAIN_THREAD and self.owner_of(tid) == self.account_id
+            for tid in self.state["cids"]
+        ):
+            # A snapshot from before we saved the last all-chat cursor.
+            self.state["side_cursor"] = 0
+
     def set_side_chats(self, on: bool) -> dict[str, Any]:
         """Data controls → *Also sync side chats* (C9). On: this device's side chats go up
         (oldest first, with the next push) and one pull from zero with ``scope=all&tail=300``
@@ -486,19 +499,11 @@ class ConversationSync:
         if on == self.side_chats:
             return self.view()
         self._revision += 1
-        # Persist before scheduling. An offline toggle, interrupted first request or
-        # restart must not leave a main-only cursor masquerading as an all-chat cursor.
-        if (
-            on
-            and "side_cursor" not in self.state
-            and any(
-                tid != MAIN_THREAD and self.owner_of(tid) == self.account_id
-                for tid in self.state["cids"]
-            )
-        ):
-            # A snapshot from before we saved the last all-chat cursor.
-            self.state["side_cursor"] = 0
-        self.state.update(side_chats=on, refresh_sides=on)
+        self.state["side_chats"] = on
+        if on:
+            self._prepare_side_refresh()
+        else:
+            self.state.pop("refresh_sides", None)
         self._save()
         if self.active:
             self.pull_soon()

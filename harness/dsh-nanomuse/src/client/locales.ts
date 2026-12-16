@@ -127,7 +127,7 @@ export const en = {
   syncNotReady: 'Sync is not up yet; try again in a moment.',
   // this device's own switch (C9)
   syncSide: 'Also sync side chats',
-  syncSideWhy: "Off: side chats stay on this device. On: this device's side chats go to the account and the other devices' side chats come here.",
+  syncSideWhy: 'Side chats sync by default. Turn this off to sync only the main chat on this device. Previously synced chats stay available.',
   // own-key API providers synced between the account's devices
   providerSyncSwitch: 'Sync API providers between my devices',
   providerSyncWhy: 'Your API provider endpoints, models and keys are encrypted at rest with AES-256-GCM on nanoMuse Cloud so every signed-in device shares them. Local loopback addresses and OAuth sign-ins stay on this device.',
@@ -1891,7 +1891,7 @@ export const zh: typeof en = {
   syncOffConfirm: '关闭后会从 nanoMuse Cloud 删除已同步的对话。每台设备上的对话保留。',
   syncNotReady: '同步还没就绪，稍后再试。',
   syncSide: '同时同步旁聊',
-  syncSideWhy: '关：旁聊只留在本机。开：本机的旁聊上传到账号，其他设备的旁聊也会同步过来。',
+  syncSideWhy: '默认同步旁聊。关闭后，这台设备只同步主要聊天，已同步的旁聊会保留。',
   providerSyncSwitch: '在我的设备之间同步 API 服务商',
   providerSyncWhy: '你的 API 服务商地址、模型列表与密钥会以 AES-256-GCM 加密保存在 nanoMuse Cloud，以便所有登录设备共享。本机回环地址与 OAuth 登录仅留在本机。',
   providerSyncKept: '目前同步了 {n} 个 API 服务商。',

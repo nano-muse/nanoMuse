@@ -173,7 +173,7 @@ export function SyncControls({ signedIn }: { signedIn: boolean }) {
     if (!window.confirm(t("The synced conversations are removed from nanoMuse Cloud. The chats on each device stay. This cannot be undone."))) return;
     void run(() => api.syncDelete(), t("Synced conversations deleted."));
   };
-  // C9: side chats, per device — off by default; on brings the other devices' over once
+  // C9: the runtime supplies the saved preference or its configured default.
   const flipSide = (on: boolean) => {
     void run(
       () => api.syncSetSideChats(on),
@@ -196,7 +196,7 @@ export function SyncControls({ signedIn }: { signedIn: boolean }) {
           <MuseCard className="mt-3">
             <MuseSwitchRow label={t("Also sync side chats")} checked={syncOn && !!sync.side_chats} disabled={busy || !syncOn} onChange={flipSide} />
           </MuseCard>
-          <MuseCaption>{t("Off: side chats stay on this device. On: this device's side chats go to the account and the other devices' side chats come here.")}</MuseCaption>
+          <MuseCaption>{t("Side chats sync through your account between devices with this setting on. Turning it off keeps existing copies.")}</MuseCaption>
         </>
       )}
       {stored && (

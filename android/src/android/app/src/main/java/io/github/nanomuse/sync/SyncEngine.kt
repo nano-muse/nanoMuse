@@ -38,7 +38,7 @@ data class PullResult(
  * `mid`, this phone's own echoes skipped; pulled side chats are ordinary, continuable chats;
  * rows written elsewhere remember their device for the "From Pixel 8" caption ([captions]).
  *
- * Contract C9 (0.1.38): main first. With [sideChats] off (the default) only the main chat
+ * Contract C9 (0.1.38): main first. With [sideChats] off only the main chat
  * goes up and only `scope=main` comes down; side chats stay on the phone, and side rows that
  * arrive anyway are ignored. The first pull of an account — and the one right after the
  * side-chat switch is turned on — asks for the tail (`since=0&tail=300`): the newest rows
@@ -62,8 +62,8 @@ class SyncEngine(
     private val account: String,
     private val now: () -> Long = { System.currentTimeMillis() },
     private val newId: () -> String = { UUID.randomUUID().toString() },
-    /** Settings → Data controls → "Also sync side chats": per device, off by default (C9). */
-    private val sideChats: () -> Boolean = { false },
+    /** Settings → Data controls → "Also sync side chats": per device, on by default (C9). */
+    private val sideChats: () -> Boolean = { DEFAULT_SIDE_CHATS },
     /** Multi-device media/screenshot sync: default ON. */
     private val mediaEnabled: () -> Boolean = { true },
     /** The signed-in account is not the last one (C10): the caller drops what it cached of the old one. */
@@ -109,7 +109,7 @@ class SyncEngine(
     suspend fun push(): Int {
         ensureAccount()
         // adoption first: a phone that never pulled must not seed a second main chat
-        if (cursor() == null || (sideChats() && store.meta(SyncStore.CURSOR_SCOPE) == SyncApi.SCOPE_MAIN)) pull()
+        if (cursor() == null || (sideChats() && store.meta(SyncStore.CURSOR_SCOPE) != SyncApi.SCOPE_ALL)) pull()
         return pushOnce(retryMain = true)
     }
 
@@ -320,9 +320,9 @@ class SyncEngine(
             }
         }
         val scope = if (sideChats()) SyncApi.SCOPE_ALL else SyncApi.SCOPE_MAIN
-        // An opt-in made while offline or signed out may have saved the preference without
-        // reaching sideChatsTurnedOn. A main-only cursor has already passed older side rows.
-        val widened = scope == SyncApi.SCOPE_ALL && store.meta(SyncStore.CURSOR_SCOPE) == SyncApi.SCOPE_MAIN
+        // A legacy cursor may predate scope tracking. Like a main-only cursor, it can
+        // already have passed older side rows. Adopt the all-chat tail once before pushing.
+        val widened = scope == SyncApi.SCOPE_ALL && store.meta(SyncStore.CURSOR_SCOPE) != SyncApi.SCOPE_ALL
         val start = cursor()
         var tail = if (start == null || widened) TAIL else 0
         var cursor = if (tail > 0) 0L else start ?: 0L
@@ -617,6 +617,8 @@ class SyncEngine(
     suspend fun hidden(): Set<String> = hidden(store, account)
 
     companion object {
+        const val DEFAULT_SIDE_CHATS = true
+
         /** The session ids whose mapping belongs to an account other than [account] (C10); nothing while signed out ([account] null). */
         suspend fun hidden(store: SyncStore, account: String?): Set<String> {
             account ?: return emptySet()

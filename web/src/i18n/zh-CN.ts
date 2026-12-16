@@ -1901,8 +1901,8 @@ const zhCN: Record<string, string> = {
   "Synced conversations deleted.": "已删除已同步的对话。",
   // Main first (contract C9): side chats per device, the working line
   "Also sync side chats": "同时同步旁聊",
-  "Off: side chats stay on this device. On: this device's side chats go to the account and the other devices' side chats come here.":
-    "关：旁聊只留在本机。开：本机的旁聊上传到账号，其他设备的旁聊也会同步过来。",
+  "Side chats sync through your account between devices with this setting on. Turning it off keeps existing copies.":
+    "旁聊会通过你的账号在开启此项的设备间同步。关闭后，已同步的记录会保留。",
   "On. This device's side chats go to the account; the other devices' are on their way.": "已打开。本机的旁聊会上传到账号，其他设备的旁聊正在同步过来。",
   "Off. Side chats stay on this device from now on.": "已关闭。从现在起，旁聊只留在本机。",
   "{device} is working…": "{device} 正在处理…",

@@ -200,7 +200,7 @@ Python 运行时的 `files` 最多返回 2,000 个目录项。如果还有更多
 
 从 0.1.38、中继 0.20 起，hub 还传递**哪台设备正在回答**。设备开始或结束同步对话中的一轮任务时，调用 `/v1/sync/working`，其他连接收到 `working {cid, from, device_name, working, at}`。App 会在最后一条消息下显示「kwai 正在处理…」，直到收到 `working: false`、实际回复，或经过十分钟。中继 0.31 起，`working: true` 可附 `state` 和 `detail`：`state` 为 `working` 或等待用户卡片的 `waiting`；`detail` 为最多 160 字的步骤描述。例如界面可显示「kwai 正在处理：打开订票网站」或「kwai 在等你确认」。未发送新字段的设备仍显示一般工作状态，旧客户端忽略新字段。这些状态仅保存在中继内存。
 
-默认只同步主要聊天；旁聊仅在都开启「同时同步旁聊」的设备之间同步。key、服务商和设置仍留在填写它们的设备，文件和图片仍留在生成设备。各端的使用方式见 [every-device.md](every-device.md#the-same-conversations-everywhere)。
+开启对话同步后，默认同步主要聊天和旁聊。可以在各设备上单独关闭「同时同步旁聊」。key、服务商和设置仍留在填写它们的设备，文件和图片仍留在生成设备。各端的使用方式见 [every-device.md](every-device.md#the-same-conversations-everywhere)。
 
 ## 代码位置 {#the-code}
 

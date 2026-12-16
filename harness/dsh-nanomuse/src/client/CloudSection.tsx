@@ -45,8 +45,8 @@ export interface SyncView {
  * Data controls, the first card (contract C7): *Sync conversations between my devices*, on by
  * default while signed in. Off tells the relay, which deletes what it stores; *Delete synced
  * conversations* empties the store and keeps the switch and the chats on every device. Under
- * it, *Also sync side chats* (C9): this device's own switch, off by default — off, only the
- * main conversation goes up and comes down.
+ * it, *Also sync side chats* (C9) is on by default. Turning it off limits this device to
+ * syncing the main conversation.
  */
 export function SyncControls({ t }: { t: Translate }): ReactNode {
   const [view, setView] = useState<SyncView | undefined>()
@@ -98,7 +98,7 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
     h('div', { style: muted }, t('syncMediaWhy')),
     h('div', { style: { ...row, justifyContent: 'space-between', marginTop: 8 }, 'data-testid': 'nm-sync-side' },
       h('span', null, t('syncSide')),
-      h(Switch, { checked: view?.sideChats === true, onChange: flipSide, disabled: busy || !view || view.enabled !== true, label: t('syncSide') })),
+      h(Switch, { checked: view?.sideChats !== false, onChange: flipSide, disabled: busy || !view || view.enabled !== true, label: t('syncSide') })),
     h('div', { style: muted }, t('syncSideWhy')),
     stored ? h('div', { style: { marginTop: 6 } }, h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: wipe }, t('syncDelete'))) : null,
     notice ? h('div', { style: muted }, notice) : null,

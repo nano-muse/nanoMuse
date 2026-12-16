@@ -215,10 +215,10 @@ instructions         = ""              # extra rules appended to the system prom
 
 ```toml
 [sync]
-side_chats = false   # off: only the main conversation travels between devices
+side_chats = true   # 设为 false 时只同步主要聊天。
 ```
 
-整个账号的同步开关位于应用的数据控制 → 同步。这里设置的是本机「同时同步旁聊」的默认值。关闭时，只上传和拉取主要聊天，旁聊留在创建它的设备，也不会接收其他设备的旁聊。开启后，本机旁聊会同步到账号，也会接收其他设备的旁聊。用户在应用中的选择保存在 `sync.json`，优先于本文件，详见 [every-device.md](every-device.md#the-same-conversations-everywhere)。
+整个账号的同步开关位于应用的数据控制 → 同步。本机「同时同步旁聊」默认开启。关闭时，只上传和拉取主要聊天，旁聊留在创建它的设备，也不会接收其他设备的旁聊。开启后，本机旁聊会同步到账号，也会接收其他设备的旁聊。用户在应用中的选择保存在 `sync.json`，优先于本文件，详见 [every-device.md](every-device.md#the-same-conversations-everywhere)。
 
 ## `[cloud]` 与 `[hub]` {#cloud-and-hub}
 
