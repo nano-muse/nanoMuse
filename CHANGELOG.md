@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed a message sent right after pressing Stop, while the stopped run was still winding down, staying unanswered until another message arrived; remote device turns on that conversation no longer report it as busy.
+
 ### Web
 
 ### Desktop
