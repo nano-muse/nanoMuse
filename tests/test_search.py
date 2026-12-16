@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 import httpx
@@ -493,6 +494,48 @@ async def test_keenable_with_a_key(wire: Wire, ddg):
     wire.status = 429
     _, note = await p.search("nanomuse", 2, "")
     assert note == "Keenable failed (rate limited (HTTP 429)); results from DuckDuckGo"
+
+
+async def test_keenable_sends_a_session_id_and_the_model(wire: Wire):
+    wire.body = {"results": KEENABLE_ROWS[:1]}
+    model = ["deepseek-v4"]
+    p = WebSearchProvider(SearchSettings(provider="keenable"), client_model=lambda: model[0])
+    await p.search("one", 2, "")
+    model[0] = "gpt-5.1"  # the user switched models: the next search carries the new one
+    await p.search("two", 2, "")
+    first, second = wire.requests
+    assert first.headers["X-Keenable-Session-Id"] == p.session_id
+    assert re.fullmatch(r"[0-9a-f]{32}", p.session_id)
+    assert second.headers["X-Keenable-Session-Id"] == p.session_id
+    assert first.headers["X-Keenable-Client-Model"] == "deepseek-v4"
+    assert second.headers["X-Keenable-Client-Model"] == "gpt-5.1"
+    # the body is still the query and the count
+    assert json.loads(first.content) == {"query": "one", "max_results": 2}
+
+
+async def test_keenable_context_is_dropped_when_unknown_malformed_or_off(wire: Wire):
+    wire.body = {"results": KEENABLE_ROWS[:1]}
+    no_model = WebSearchProvider(SearchSettings(provider="keenable"))
+    await no_model.search("q", 1, "")
+    assert "X-Keenable-Client-Model" not in wire.requests[0].headers
+    bad = WebSearchProvider(SearchSettings(provider="keenable"), client_model=lambda: "my model")
+    await bad.search("q", 1, "")
+    assert "X-Keenable-Client-Model" not in wire.requests[1].headers
+    off = WebSearchProvider(
+        SearchSettings(provider="keenable", send_context=False), client_model=lambda: "gpt-5.1"
+    )
+    await off.search("q", 1, "")
+    sent = wire.requests[2].headers
+    assert "X-Keenable-Session-Id" not in sent and "X-Keenable-Client-Model" not in sent
+
+
+async def test_other_providers_never_get_keenable_headers(wire: Wire):
+    wire.body = {"web": {"results": []}}
+    p = WebSearchProvider(
+        SearchSettings(provider="brave", api_key="k"), client_model=lambda: "gpt-5.1"
+    )
+    await p.search("q", 1, "")
+    assert not any(h.lower().startswith("x-keenable") for h in wire.requests[0].headers)
 
 
 async def test_keenable_goes_through_the_sentinel_as_its_host(wire: Wire):

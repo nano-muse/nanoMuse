@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Keenable searches now carry a random per-run session id and the name of the model the app is running, as headers; `send_context = false` under `[connectors.search]` sends neither.
+
 ### Web
 
 ### Desktop

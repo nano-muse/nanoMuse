@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
@@ -96,6 +98,9 @@ YOU_USER_AGENT = "youdotcom-integration/nano-muse-nanomuse"
 PARALLEL_MCP_URL = "https://search.parallel.ai/mcp"
 # Keenable's keyless endpoint wants the calling app's name; it goes on every Keenable request.
 KEENABLE_TITLE = "nanoMuse"
+# Keenable's optional context headers: a malformed value is dropped, not sent.
+KEENABLE_SESSION_ID = re.compile(r"[A-Za-z0-9._-]{8,64}")
+KEENABLE_CLIENT_MODEL = re.compile(r"[A-Za-z0-9._:/@+-]{1,100}")
 MCP_PROTOCOL_VERSION = "2025-06-18"
 AIMLAPI_RUN_URL = "https://tools.aimlapi.com/v1/tools/run"
 # The most one search may cost; `web/search` quotes less than this for up to 20 results.
@@ -133,10 +138,18 @@ def _region(region: str) -> tuple[str, str]:
 class WebSearchProvider:
     """One provider, chosen by settings, with DuckDuckGo behind it as the fallback."""
 
-    def __init__(self, settings: SearchSettings, vault: CredentialVault | None = None):
+    def __init__(
+        self,
+        settings: SearchSettings,
+        vault: CredentialVault | None = None,
+        client_model: Callable[[], str] | None = None,
+    ):
         self.settings = settings
         self.vault = vault
+        # The model the app is running now; read per search, since the user can switch it.
+        self.client_model = client_model
         # Parallel counts its free tier per session: one id for the life of this provider.
+        # Keenable gets the same random id, to group one run's searches.
         self.session_id = uuid.uuid4().hex
 
     @property
@@ -461,6 +474,12 @@ class WebSearchProvider:
         }
         if key:
             headers["X-API-Key"] = key
+        if self.settings.send_context:
+            if KEENABLE_SESSION_ID.fullmatch(self.session_id):
+                headers["X-Keenable-Session-Id"] = self.session_id
+            model = (self.client_model() if self.client_model else "").strip()
+            if KEENABLE_CLIENT_MODEL.fullmatch(model):
+                headers["X-Keenable-Client-Model"] = model
         url = "https://api.keenable.ai/v1/search" + ("" if key else "/public")
         async with _client() as client:
             resp = await client.post(
