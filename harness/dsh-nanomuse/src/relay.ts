@@ -40,12 +40,13 @@ export function withTimeout(fetchImpl: typeof fetch, defaultMs: number): TimedFe
         if (!operation) return res
         const wrapBody = <T>(fn: () => Promise<T>): Promise<T> => fn().catch(rethrow)
         return new Proxy(res, {
-          get(target, prop, receiver) {
+          get(target, prop) {
+            // Electron's fetch uses private fields in Response getters such as ok and status.
+            const value = Reflect.get(target, prop, target)
             if (prop === 'json' || prop === 'text' || prop === 'arrayBuffer' || prop === 'blob') {
-              const method = Reflect.get(target, prop, target) as () => Promise<unknown>
+              const method = value as () => Promise<unknown>
               return () => wrapBody(() => method.call(target))
             }
-            const value = Reflect.get(target, prop, receiver)
             return typeof value === 'function' ? value.bind(target) : value
           },
         })

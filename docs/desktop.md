@@ -119,7 +119,9 @@ mixed copies or stale installation registration need to be sorted out separately
 ## Checking whether a device is online
 
 **Settings → Account** lists signed-in devices. **Devices** shows which ones can
-receive tasks right now. Conversation sync has its own switch on each device.
+receive tasks right now. To check conversation sync, open **Settings → Data controls**.
+Version 1.0.12 fixes an error that could stop the desktop app from reading
+a successful sync response even when the device appeared online.
 If this computer loses its connection to the relay, the other devices’ status
 is unavailable until it reconnects. If only a phone is offline, open nanoMuse
 on that phone and check the first switch under **Devices**. Remote control can
