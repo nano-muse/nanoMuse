@@ -435,6 +435,9 @@ class SearchSettings(BaseModel):
     base_url: str = ""
     # False: a failed search fails, instead of going to DuckDuckGo's host as well.
     fallback: bool = True
+    # Keenable only: send a random per-run session id and the model's name with each search, so
+    # the provider can group one run's searches. False sends neither.
+    send_context: bool = True
 
 
 class ConnectorSettings(BaseModel):
