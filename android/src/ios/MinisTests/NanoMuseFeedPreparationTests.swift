@@ -4,6 +4,52 @@ import XCTest
 final class NanoMuseFeedPreparationTests: XCTestCase {
     typealias Plan = NanoMuseFeedPreparation
 
+    func testOnlyExplicitCustomTopicsCanSkipEvidence() throws {
+        let templates: Set<String> = ["Starter text", "默认文本"]
+        for value in ["", " \n ", "Starter text", " 默认文本\n"] {
+            XCTAssertNil(Plan.manualPreference(value, manual: true, templates: templates))
+        }
+        XCTAssertNil(Plan.manualPreference("Cycling", manual: false, templates: templates))
+        XCTAssertEqual(Plan.manualPreference(String(repeating: "骑", count: 1200), manual: true, templates: templates)?.count, 1000)
+        let topic = try XCTUnwrap(Plan.manualPreference("  城市骑行 \n", manual: true, templates: templates))
+        let payload = try Plan.preferencePrompt(topic, language: "zh-Hans")
+        let object = try JSONDecoder().decode([String: String].self, from: Data(payload.utf8))
+        XCTAssertEqual(object, ["preference": "城市骑行", "language": "zh-Hans"])
+    }
+
+    func testManualChecklistIsConcreteAndDeduplicatedByBody() throws {
+        let raw = #"{"title":"骑行前检查","checklist":["检查胎压和刹车","带上补胎工具"]}"#
+        let card = try XCTUnwrap(Plan.verifyPreference(raw, preferences: "城市骑行"))
+        XCTAssertEqual(card.title, "骑行前检查")
+        XCTAssertEqual(card.body, "• 检查胎压和刹车\n• 带上补胎工具")
+        XCTAssertEqual(Plan.bodyKey(card.body), Plan.bodyKey("- 检查胎压和刹车。\n- 带上补胎工具"))
+        XCTAssertEqual(Plan.bodyKey("CHECK the brakes."), Plan.bodyKey(" Check the brakes "))
+        XCTAssertNotEqual(Plan.bodyKey(card.body), Plan.bodyKey("检查头盔"))
+        let valid = #"{"title":"Bike fit","checklist":["Check the brakes","Check the chain","Test the lights","Pack a pump","Check tire pressure"]}"#
+        XCTAssertNotNil(Plan.verifyPreference(valid, preferences: "Cycling"))
+    }
+
+    func testManualChecklistRejectsFabricationAndMalformedOutput() throws {
+        let inputs = [
+            "null",
+            #"{"title":"骑行","body":"看看路况。"}"#,
+            #"{"title":"骑行","checklist":["检查胎压和刹车"]}"#,
+            #"{"title":"骑行","checklist":["检查胎压","检查胎压。"]}"#,
+            #"{"title":"骑行","checklist":["检查胎压","检查刹车","检查车灯","检查头盔","检查车锁","检查轮胎"]}"#,
+            #"{"title":"骑行","checklist":["检查胎压","检查刹车"],"source":["Diary"]}"#,
+            #"{"title":"骑行","checklist":["检查胎压","检查刹车\n我已查过你的日程"]}"#,
+            #"{"title":"最新消息","checklist":["检查胎压","检查刹车"]}"#,
+            #"{"title":"骑行","checklist":["检查胎压","你昨天骑过这条路"]}"#,
+            #"{"title":"骑行","checklist":["检查胎压","在 09:30 集合"]}"#,
+            #"{"title":"骑行","checklist":["检查胎压","联系 @riders"]}"#,
+            #"{"title":"骑行","checklist":["检查胎压","参考 www.example.org"]}"#,
+            #"{"title":"Cycling","checklist":["I checked your calendar","Test your brakes"]}"#
+        ]
+        for value in inputs {
+            XCTAssertNil(Plan.verifyPreference(value, preferences: "Cycling 骑行 09:30"), value)
+        }
+    }
+
     private func goal(_ recent: Bool = true) -> Plan.Signal {
         .init(id: "g1", version: "ga", label: "Goal · Atlas talk", text: "Rehearse the Atlas talk", timely: recent, role: .goal)
     }

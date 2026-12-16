@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">今日のフィードを書いてください。</string>
     <string name="nm_feed_default_preferences">私が関心を持っていることについてのフィードを作ってください。短く率直に、ざっと読めるように。釣り見出しはなしで。</string>
     <string name="nm_feed_intro_title">フィードについて</string>
-    <string name="nm_feed_intro_desc">エージェントが覚えていること（メモリファイル、直近 1 週間の日記、あなたの目標）から書く短い投稿です。下の一文が今後のすべての投稿の方針になります。いつでも編集できます。</string>
+    <string name="nm_feed_intro_desc">「サイクリング前の準備」などのテーマを入力し、「今すぐ書く」をタップするとチェックリストを作成します。毎日のルーティンでは目標や最近の記録を参照します。</string>
     <string name="nm_feed_edit">編集</string>
     <string name="nm_feed_got_it">わかりました</string>
     <string name="nm_feed_save">保存</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">メモ</string>
     <string name="nm_feed_empty_title">フィードにはまだ何もありません</string>
     <string name="nm_feed_empty_body">%1$s に、目標と最近のメモに関係があるかを確認します。役に立つ内容があれば、下書き、チェックリスト、または確認したい質問がここに表示されます。</string>
-    <string name="nm_feed_nothing_new">今は新しく準備するものはありません。</string>
+    <string name="nm_feed_nothing_new">最近のメモに新しい内容はありません。フィード設定で具体的なテーマを入力し、もう一度作成してください。</string>
+    <string name="nm_feed_manual_failed">投稿を作成できませんでした。モデルの設定を確認するか、テーマを絞ってください。</string>
+    <string name="nm_feed_duplicate">このリストはすでにフィードにあります。別のテーマをお試しください。</string>
     <string name="nm_feed_empty_how_title">一文で方向づける</string>
     <string name="nm_feed_empty_how_body">右上のスライダーをタップして、もっと読みたいことを伝えたり、毎日のルーティンをオフにしたり、最初の 1 日分を今すぐ書かせたりできます。</string>
     <string name="nm_feed_card_posted">フィードに追加しました</string>

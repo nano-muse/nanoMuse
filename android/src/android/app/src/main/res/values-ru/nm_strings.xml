@@ -227,7 +227,7 @@
     <string name="nm_feed_prompt">Напиши сегодняшнюю ленту.</string>
     <string name="nm_feed_default_preferences">Собери мне ленту о том, что мне важно. Коротко и по делу, легко пробежать глазами, без кликбейта.</string>
     <string name="nm_feed_intro_title">О ленте</string>
-    <string name="nm_feed_intro_desc">Короткие посты, которые агент пишет для вас из того, что помнит: файлы памяти, дневник за последнюю неделю, ваши цели. Фраза ниже направляет каждый новый пост; меняйте её в любой момент.</string>
+    <string name="nm_feed_intro_desc">Укажите тему, например подготовку к велопрогулке, и нажмите «Написать сейчас», чтобы получить список дел. Ежедневная процедура учитывает цели и недавние заметки.</string>
     <string name="nm_feed_edit">Изменить</string>
     <string name="nm_feed_got_it">Понятно</string>
     <string name="nm_feed_save">Сохранить</string>
@@ -252,7 +252,9 @@
     <string name="nm_feed_type_note">Заметка</string>
     <string name="nm_feed_empty_title">В ленте пока пусто</string>
     <string name="nm_feed_empty_body">В %1$s лента ищет связь между вашими целями и недавними заметками. Если найдётся что-то полезное, здесь появится черновик, список дел или вопрос.</string>
-    <string name="nm_feed_nothing_new">Пока нечего готовить.</string>
+    <string name="nm_feed_nothing_new">В заметках нет новых сведений. Укажите тему в настройках ленты и запустите создание записи ещё раз.</string>
+    <string name="nm_feed_manual_failed">Не удалось создать запись. Проверьте модель или уточните тему.</string>
+    <string name="nm_feed_duplicate">Этот список уже есть в ленте. Попробуйте другую тему.</string>
     <string name="nm_feed_empty_how_title">Направьте её одной фразой</string>
     <string name="nm_feed_empty_how_body">Нажмите на ползунки вверху справа, чтобы сказать, чего вы хотите больше, выключить ежедневную рутину или попросить меня написать первый день прямо сейчас.</string>
     <string name="nm_feed_card_posted">Добавлено в вашу ленту</string>

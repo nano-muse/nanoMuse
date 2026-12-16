@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">오늘의 피드를 써 주세요.</string>
     <string name="nm_feed_default_preferences">제가 관심 있는 것들로 피드를 만들어 주세요. 짧고 직설적으로, 훑어보기 쉽게, 낚시성 제목 없이.</string>
     <string name="nm_feed_intro_title">피드 소개</string>
-    <string name="nm_feed_intro_desc">에이전트가 기억하는 것(메모리 파일, 지난 한 주의 일기, 목표)으로 써 주는 짧은 글입니다. 아래 문장이 앞으로의 모든 글을 이끕니다. 언제든 수정하세요.</string>
+    <string name="nm_feed_intro_desc">자전거 타기 전 준비처럼 구체적인 주제를 입력하고 ‘지금 쓰기’를 누르면 체크리스트가 만들어집니다. 매일 실행되는 루틴은 목표와 최근 기록을 참고합니다.</string>
     <string name="nm_feed_edit">편집</string>
     <string name="nm_feed_got_it">알겠어요</string>
     <string name="nm_feed_save">저장</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">메모</string>
     <string name="nm_feed_empty_title">아직 피드에 글이 없습니다</string>
     <string name="nm_feed_empty_body">%1$s에 피드가 목표와 최근 메모 사이의 연관성을 살펴봅니다. 도움이 되는 내용이 있으면 여기에 초안, 체크리스트 또는 질문이 표시됩니다.</string>
-    <string name="nm_feed_nothing_new">지금은 새로 준비할 내용이 없습니다.</string>
+    <string name="nm_feed_nothing_new">최근 메모에 새 내용이 없습니다. 피드 설정에 주제를 입력하고 다시 작성해 보세요.</string>
+    <string name="nm_feed_manual_failed">게시물을 작성하지 못했습니다. 모델을 확인하거나 더 구체적인 주제를 입력해 보세요.</string>
+    <string name="nm_feed_duplicate">피드에 이미 있는 목록입니다. 다른 주제로 시도해 보세요.</string>
     <string name="nm_feed_empty_how_title">한 문장으로 방향 잡기</string>
     <string name="nm_feed_empty_how_body">오른쪽 위의 슬라이더를 탭해서 더 보고 싶은 것을 알려 주거나, 매일 루틴을 끄거나, 첫날 글을 지금 쓰게 하세요.</string>
     <string name="nm_feed_card_posted">피드에 추가했습니다</string>

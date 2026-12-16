@@ -85,6 +85,7 @@ object ScheduledAgentRunner {
         firedTriggerAtMs: Long? = null, // nanoMuse: [GH#557] armed trigger instant
         requireEnabledFeed: Boolean = false,
         retryAttempt: Int = 0,
+        feedWrite: io.github.nanomuse.feed.FeedWriteRequest? = null, // nanoMuse: explicit Feed button only
     ): String? {
         val app = context.applicationContext as? MinisApp ?: run {
             AppLogger.error(TAG, "Application is not MinisApp — skipping task ${task.id}")
@@ -101,12 +102,13 @@ object ScheduledAgentRunner {
             return null
         }
 
+        // nanoMuse: never dispatch an old Feed button request as a regular tool-enabled task.
+        val preparation = io.github.nanomuse.feed.FeedPreparationRunner.identify(app, task, feedWrite)
+        if (feedWrite != null && (preparation == null || requireEnabledFeed || firedTriggerAtMs != null)) return null
+
         // Hold a bounded PARTIAL_WAKE_LOCK across both handoff and execution (covers Feed runs
         // and cases where FGS cannot start after inexact alarm fallback in overnight Doze).
         val wakeLock = acquireWakeLock(app, task.id)
-
-        // nanoMuse: bind the built-in Feed run to this account before session resolution can suspend.
-        val preparation = io.github.nanomuse.feed.FeedPreparationRunner.identify(app, task)
 
         // Kick the FGS so the agent loop survives Doze / screen-off. Guard against
         // ForegroundServiceStartNotAllowedException on Android 12+ when an inexact alarm fires.

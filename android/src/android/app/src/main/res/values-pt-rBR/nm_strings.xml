@@ -222,7 +222,7 @@
     <string name="nm_feed_prompt">Escreva o feed de hoje.</string>
     <string name="nm_feed_default_preferences">Monte um feed sobre o que me interessa. Curto e direto, fácil de passar os olhos, sem caça-cliques.</string>
     <string name="nm_feed_intro_title">Sobre o feed</string>
-    <string name="nm_feed_intro_desc">Posts curtos que seu agente escreve para você a partir do que lembra: seus arquivos de memória, a última semana do diário, suas metas. A frase abaixo orienta cada post daqui em diante; edite quando quiser.</string>
+    <string name="nm_feed_intro_desc">Digite um tema, como os preparativos para um passeio de bicicleta, e toque em “Escrever agora” para gerar uma lista. A rotina diária usa metas e notas recentes.</string>
     <string name="nm_feed_edit">Editar</string>
     <string name="nm_feed_got_it">Entendi</string>
     <string name="nm_feed_save">Salvar</string>
@@ -247,7 +247,9 @@
     <string name="nm_feed_type_note">Nota</string>
     <string name="nm_feed_empty_title">Nada no feed ainda</string>
     <string name="nm_feed_empty_body">Às %1$s, o feed procura relações entre suas metas e suas anotações recentes. Se encontrar algo útil, você verá um rascunho, uma lista de tarefas ou uma pergunta aqui.</string>
-    <string name="nm_feed_nothing_new">Não há nada novo para preparar no momento.</string>
+    <string name="nm_feed_nothing_new">Nada de novo nas suas anotações. Insira um tema nos ajustes do feed e tente escrever novamente.</string>
+    <string name="nm_feed_manual_failed">Não foi possível criar a publicação. Confira o modelo ou especifique melhor o tema.</string>
+    <string name="nm_feed_duplicate">Esta lista já está no seu feed. Tente outro tema.</string>
     <string name="nm_feed_empty_how_title">Oriente com uma frase</string>
     <string name="nm_feed_empty_how_body">Toque nos controles no canto superior direito para me dizer do que quer mais, desligar a rotina diária ou pedir que eu escreva o primeiro dia agora.</string>
     <string name="nm_feed_card_posted">Adicionado ao seu feed</string>

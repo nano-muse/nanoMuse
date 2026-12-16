@@ -4,6 +4,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Fixed manual Feed writing on phones, desktop and web. It now saves the topic you just entered and can write a post even when you have no recent notes or goals.
+
 - Enabled side chat sync by default on devices without a saved preference. Kept saved off settings and recovered recent side chats after upgrades.
 
 ### Cloud

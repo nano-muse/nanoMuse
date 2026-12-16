@@ -221,7 +221,7 @@
     <string name="nm_feed_prompt">Isulat ang feed ngayong araw.</string>
     <string name="nm_feed_default_preferences">Gumawa ng feed para sa akin tungkol sa mga bagay na mahalaga sa akin. Maikli at diretso, madaling basahin nang mabilis, walang clickbait.</string>
     <string name="nm_feed_intro_title">Tungkol sa feed</string>
-    <string name="nm_feed_intro_desc">Mga maiikling post na isinusulat ng agent mo para sa iyo mula sa mga naaalala nito: ang mga memory file mo, ang diary ng nakaraang linggo, ang mga layunin mo. Ang pangungusap sa ibaba ang gumagabay sa bawat post mula ngayon; i-edit ito anumang oras.</string>
+    <string name="nm_feed_intro_desc">Maglagay ng paksa, gaya ng paghahanda sa pagbibisikleta, at i-tap ang “Isulat ito ngayon” para sa isang listahan. Ginagamit ng pang-araw-araw na gawain ang mga layunin at mga kamakailang tala.</string>
     <string name="nm_feed_edit">I-edit</string>
     <string name="nm_feed_got_it">Sige</string>
     <string name="nm_feed_save">I-save</string>
@@ -246,7 +246,9 @@
     <string name="nm_feed_type_note">Tala</string>
     <string name="nm_feed_empty_title">Wala pang laman ang feed</string>
     <string name="nm_feed_empty_body">Sa %1$s, naghahanap ang feed ng kaugnayan sa mga layunin at kamakailang tala mo. Kung may kapaki-pakinabang na ugnayan, makakakita ka rito ng draft, checklist o tanong.</string>
-    <string name="nm_feed_nothing_new">Walang bagong kailangang ihanda ngayon.</string>
+    <string name="nm_feed_nothing_new">Walang bago sa mga tala mo. Maglagay ng paksa sa mga setting ng feed at subukang magsulat muli.</string>
+    <string name="nm_feed_manual_failed">Hindi makagawa ng post. Suriin ang modelo o gawing mas tiyak ang paksa.</string>
+    <string name="nm_feed_duplicate">Nasa feed mo na ang listahang ito. Sumubok ng ibang paksa.</string>
     <string name="nm_feed_empty_how_title">Gabayan ito sa isang pangungusap</string>
     <string name="nm_feed_empty_how_body">I-tap ang mga slider sa kanang itaas para sabihin sa akin kung ano ang gusto mong madagdagan, i-off ang araw-araw na routine, o ipasulat na sa akin ngayon ang unang araw.</string>
     <string name="nm_feed_card_posted">Naidagdag sa feed mo</string>

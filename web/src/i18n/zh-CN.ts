@@ -107,9 +107,9 @@ const zhCN: Record<string, string> = {
   "One extra model review per day at most, when a goal or upcoming event has new context. Quiet hours apply.": "目标或即将开始的日程有了新线索时，每天最多额外调用一次模型，并遵守免打扰时段。",
   "Goal": "目标",
   "Prepare now": "现在准备一份",
-  "Nothing new to prepare from your saved information.": "根据已有信息，暂时没有新的事情要准备。",
-  "Your agent can turn related goals, calendar entries and things you have told it into a draft or a brief. Each preparation shows the records it used.": "智能体会从有关联的目标、日程和你提过的事情中准备草稿或提纲，每份材料都可以查看依据。",
-  "Open Feed settings to choose what to prepare and when to check.": "在动态设置中可以选择希望准备什么，以及什么时候检查。",
+  "No new material in your records. Enter a topic in Feed settings to write a post.": "近期记录里暂无新内容。可以在动态设置里填个主题，再点「现在准备一份」。",
+  "Enter a topic to write your first post. Daily preparations can draw on related goals, calendar events and recent conversations.": "填一个主题就能写第一条动态。每日例程还可以根据有关联的目标、日程和近期对话准备材料。",
+  "Open Feed settings, enter a topic and select Prepare now.": "点右上角的滑杆，填好主题，再点「现在准备一份」。",
   Chat: "聊天",
   Feed: "动态",
   Ideas: "点子",
@@ -319,6 +319,7 @@ const zhCN: Record<string, string> = {
 
   // ── Feed ──────────────────────────────────────────────────────────────────────────
   "Writing…": "正在写…",
+  "A post is already being prepared. Try again in a moment.": "正在准备另一条动态，请稍后再试。",
   "While you were away": "你离开期间",
   "Could not write posts: {error}": "无法生成动态：{error}",
   "Nothing yet. Once {name} works on a goal in the background or needs your approval, it shows up here.":
@@ -1795,9 +1796,9 @@ const zhCN: Record<string, string> = {
   // the Feed the way the Android app draws it
   "Feed settings": "动态设置",
   "About the feed": "动态版块说明",
-  "Your feed is driven by the instruction below. Any edit you make here applies to every post from now on.": "动态由下面这句话来定。在这里改动它，今后的每一条帖子都会照着来。",
+  "Prepare now saves your topic and writes one post from it. Leave this blank to use your existing records.": "「现在准备一份」会保存主题，只根据这个主题写一条动态。留空则根据已有记录准备。",
   "Feed instructions": "动态指令",
-  "Build me a feed about what I care about. Keep it short and direct, easy to skim, no clickbait.": "给我做一个关于我关心的事的动态。短一点、直接一点，扫一眼就能看完，别搞标题党。",
+  "For example, what should I check before a bike ride?": "比如，周末骑行前要检查什么？",
   "Got it": "知道了",
   "Write it now": "现在写一版",
   "Nothing in the feed yet": "动态里还没有内容",

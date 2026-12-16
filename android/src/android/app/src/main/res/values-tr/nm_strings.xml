@@ -221,7 +221,7 @@
     <string name="nm_feed_prompt">Bugünün akışını yaz.</string>
     <string name="nm_feed_default_preferences">Bana önem verdiğim şeyler hakkında bir akış hazırla. Kısa ve doğrudan olsun, göz atması kolay, tık tuzağı yok.</string>
     <string name="nm_feed_intro_title">Akış hakkında</string>
-    <string name="nm_feed_intro_desc">Ajanının hatırladıklarından (bellek dosyaların, son bir haftanın günlüğü, hedeflerin) senin için yazdığı kısa gönderiler. Aşağıdaki cümle bundan sonra her gönderiyi yönlendirir; istediğin zaman düzenle.</string>
+    <string name="nm_feed_intro_desc">Bisiklet gezisine hazırlık gibi bir konu girin ve kontrol listesi için “Şimdi yaz”a dokunun. Günlük rutin hedefleri ve son notları kullanır.</string>
     <string name="nm_feed_edit">Düzenle</string>
     <string name="nm_feed_got_it">Anladım</string>
     <string name="nm_feed_save">Kaydet</string>
@@ -246,7 +246,9 @@
     <string name="nm_feed_type_note">Not</string>
     <string name="nm_feed_empty_title">Akışta henüz bir şey yok</string>
     <string name="nm_feed_empty_body">Akış, saat %1$s olduğunda hedeflerinle son notların arasındaki bağlantılara bakar. Yararlı bir bağlantı bulursa burada bir taslak, kontrol listesi veya soru görürsün.</string>
-    <string name="nm_feed_nothing_new">Şu anda hazırlanacak yeni bir şey yok.</string>
+    <string name="nm_feed_nothing_new">Notlarınızda yeni bir bilgi yok. Akış ayarlarına bir konu girip yazmayı yeniden deneyin.</string>
+    <string name="nm_feed_manual_failed">Gönderi oluşturulamadı. Modeli kontrol edin veya konuyu daraltın.</string>
+    <string name="nm_feed_duplicate">Bu liste akışınızda zaten var. Başka bir konu deneyin.</string>
     <string name="nm_feed_empty_how_title">Tek cümleyle yönlendir</string>
     <string name="nm_feed_empty_how_body">Neyi daha çok istediğini söylemek, günlük rutini kapatmak ya da ilk günü hemen yazdırmak için sağ üstteki kaydırıcılara dokun.</string>
     <string name="nm_feed_card_posted">Akışına eklendi</string>

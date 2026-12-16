@@ -227,7 +227,7 @@
     <string name="nm_feed_prompt">Napisz dzisiejsze aktualności.</string>
     <string name="nm_feed_default_preferences">Przygotuj mi aktualności o tym, co mnie interesuje. Krótko i konkretnie, łatwo przejrzeć, bez clickbaitu.</string>
     <string name="nm_feed_intro_title">O aktualnościach</string>
-    <string name="nm_feed_intro_desc">Krótkie wpisy, które twój agent pisze dla ciebie z tego, co pamięta: twoich plików pamięci, dziennika z ostatniego tygodnia, twoich celów. Zdanie poniżej steruje od teraz każdym wpisem; możesz je zmienić w każdej chwili.</string>
+    <string name="nm_feed_intro_desc">Wpisz temat, na przykład przygotowania do wycieczki rowerowej, i stuknij „Napisz teraz”, aby uzyskać listę kontrolną. Codzienna rutyna uwzględnia cele i ostatnie notatki.</string>
     <string name="nm_feed_edit">Edytuj</string>
     <string name="nm_feed_got_it">Rozumiem</string>
     <string name="nm_feed_save">Zapisz</string>
@@ -252,7 +252,9 @@
     <string name="nm_feed_type_note">Notatka</string>
     <string name="nm_feed_empty_title">W aktualnościach nic jeszcze nie ma</string>
     <string name="nm_feed_empty_body">O %1$s kanał szuka powiązań między Twoimi celami a ostatnimi notatkami. Jeśli znajdzie coś przydatnego, pojawi się tu szkic, lista kontrolna lub pytanie.</string>
-    <string name="nm_feed_nothing_new">Na razie nie ma nic nowego do przygotowania.</string>
+    <string name="nm_feed_nothing_new">Brak nowych informacji w notatkach. Podaj temat w ustawieniach kanału i spróbuj ponownie.</string>
+    <string name="nm_feed_manual_failed">Nie udało się napisać wpisu. Sprawdź model lub doprecyzuj temat.</string>
+    <string name="nm_feed_duplicate">Ta lista jest już w kanale. Spróbuj innego tematu.</string>
     <string name="nm_feed_empty_how_title">Pokieruj jednym zdaniem</string>
     <string name="nm_feed_empty_how_body">Dotknij suwaków w prawym górnym rogu, aby powiedzieć mi, czego chcesz więcej, wyłączyć codzienną rutynę albo kazać mi napisać pierwszy dzień już teraz.</string>
     <string name="nm_feed_card_posted">Dodano do twoich aktualności</string>

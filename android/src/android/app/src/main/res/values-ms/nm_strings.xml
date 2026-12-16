@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">Tulis suapan hari ini.</string>
     <string name="nm_feed_default_preferences">Buatkan saya suapan tentang perkara yang saya pedulikan. Ringkas dan terus, mudah diimbas, tiada umpan klik.</string>
     <string name="nm_feed_intro_title">Tentang suapan</string>
-    <string name="nm_feed_intro_desc">Catatan pendek yang ejen anda tulis untuk anda daripada apa yang diingatinya: fail memori anda, diari seminggu lepas, matlamat anda. Ayat di bawah mengemudi setiap catatan mulai sekarang; sunting bila-bila masa.</string>
+    <string name="nm_feed_intro_desc">Masukkan topik seperti persiapan berbasikal dan ketik “Tulis sekarang” untuk mendapatkan senarai semak. Rutin harian merujuk matlamat dan nota terkini.</string>
     <string name="nm_feed_edit">Sunting</string>
     <string name="nm_feed_got_it">Faham</string>
     <string name="nm_feed_save">Simpan</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">Nota</string>
     <string name="nm_feed_empty_title">Belum ada apa-apa dalam suapan</string>
     <string name="nm_feed_empty_body">Pada pukul %1$s, suapan mencari kaitan antara matlamat dan nota terbaharu anda. Jika ada kaitan yang berguna, draf, senarai semak atau soalan akan dipaparkan di sini.</string>
-    <string name="nm_feed_nothing_new">Tiada perkara baharu untuk disediakan buat masa ini.</string>
+    <string name="nm_feed_nothing_new">Tiada yang baharu daripada nota anda. Masukkan topik dalam tetapan suapan dan cuba tulis semula.</string>
+    <string name="nm_feed_manual_failed">Siaran tidak dapat ditulis. Semak model atau cuba topik yang lebih khusus.</string>
+    <string name="nm_feed_duplicate">Senarai ini sudah ada dalam suapan anda. Cuba topik lain.</string>
     <string name="nm_feed_empty_how_title">Kemudikan dengan satu ayat</string>
     <string name="nm_feed_empty_how_body">Ketik penggelongsor di penjuru kanan atas untuk memberitahu saya apa yang anda mahu lebih, mematikan rutin harian, atau minta saya tulis hari pertama sekarang.</string>
     <string name="nm_feed_card_posted">Ditambah ke suapan anda</string>

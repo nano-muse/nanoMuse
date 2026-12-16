@@ -894,6 +894,8 @@ export interface ContextWatchSettings {
 }
 
 export interface FeedPostsData {
+  revision?: string;
+  busy?: boolean;
   on_change?: boolean;
   followups_enabled?: boolean;
   followup_push?: boolean;

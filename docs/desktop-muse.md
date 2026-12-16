@@ -582,6 +582,8 @@ passwords for the agent. Check-ins arrive in nanoMuse chat and can appear in sys
 
 Set the optional due date in Goals. While the desktop app is running and the Feed routine is enabled, it can add one local follow-up per day after the scheduled time. The card explains which deadline or recent goal check brought it up, includes a planned step when available, and opens the original conversation. You can mute an individual goal. This follow-up works without a model.
 
+In Feed settings, enter a topic and select *Write now*. This saves your edit and writes a short post from the topic alone, even with an empty Feed or a paused routine. To look up new information with tools, use *Research and write posts* instead.
+
 The Feed can also prepare material from an unfinished goal or a recent request you wrote in a completed conversation. A separate memory, conversation or saved file label can supply a relevant constraint. For example, a promise to contact a museum and a saved accessibility requirement can become an editable booking inquiry. Expand the sources on the card to see where the information came from. The preparation call uses the current chat model without tools. Daily reading is also on by default unless you previously turned it off, and you can request research explicitly. Feed settings controls reading separately from preparation and chat check-ins.
 
 A chat can hold several unfinished commitments. You can discuss something else and come back to one by name. If you say the museum visit moved to Friday, its original request stays attached to the new date. Saying that you sent the museum inquiry withdraws its preparation and leaves your other commitments alone. A date agreed the previous week stays eligible when the due date draws near. A writing request that already received a draft also stops generating one.
@@ -601,8 +603,7 @@ serves `/nanomuse/rooms/*` and streams changes to the browser half:
   picture when the page it read had one, ♡ and **Discuss** (a side chat opened on the
   post). The room opens on the phone's intro card (*About the feed*: what the posts are
   made of, *Edit preferences*, *Got it*); while it is empty the words say when the daily
-  routine runs (*Every day at 08:00 I read what I remember about you …*) with **Write it
-  now**; the first day is written when the first conversation ends, and the daily routine
+  routine runs (*Every day at 08:00 I read what I remember about you …*) with **Write now** when a topic is saved; the first day is written when the first conversation ends, and the daily routine
   (08:00, a schedule you can move or switch off under the sliders) is created the first
   time the room opens. A dot on the rail marks posts newer than your last visit. The agent
   can also post from any chat with `feed_post`.

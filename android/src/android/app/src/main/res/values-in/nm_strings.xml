@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">Tulis feed hari ini.</string>
     <string name="nm_feed_default_preferences">Buatkan aku feed tentang hal-hal yang kupedulikan. Singkat dan langsung, mudah dibaca sekilas, tanpa umpan klik.</string>
     <string name="nm_feed_intro_title">Tentang feed</string>
-    <string name="nm_feed_intro_desc">Tulisan pendek yang ditulis agenmu dari apa yang diingatnya: file memorimu, catatan harian seminggu terakhir, tujuanmu. Kalimat di bawah mengarahkan setiap tulisan mulai sekarang; ubah kapan saja.</string>
+    <string name="nm_feed_intro_desc">Masukkan topik seperti persiapan bersepeda, lalu ketuk “Tulis sekarang” untuk membuat daftar periksa. Rutinitas harian menggunakan tujuan dan catatan terbaru.</string>
     <string name="nm_feed_edit">Edit</string>
     <string name="nm_feed_got_it">Mengerti</string>
     <string name="nm_feed_save">Simpan</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">Catatan</string>
     <string name="nm_feed_empty_title">Feed masih kosong</string>
     <string name="nm_feed_empty_body">Pada pukul %1$s, feed mencari kaitan antara tujuan dan catatan terbaru Anda. Jika ada kaitan yang berguna, draf, daftar periksa, atau pertanyaan akan muncul di sini.</string>
-    <string name="nm_feed_nothing_new">Saat ini tidak ada hal baru yang perlu disiapkan.</string>
+    <string name="nm_feed_nothing_new">Tidak ada yang baru dari catatan Anda. Masukkan topik di pengaturan feed lalu coba tulis lagi.</string>
+    <string name="nm_feed_manual_failed">Postingan tidak dapat dibuat. Periksa model atau coba topik yang lebih spesifik.</string>
+    <string name="nm_feed_duplicate">Daftar ini sudah ada di feed Anda. Coba topik lain.</string>
     <string name="nm_feed_empty_how_title">Arahkan dengan satu kalimat</string>
     <string name="nm_feed_empty_how_body">Ketuk ikon pengatur di kanan atas untuk memberi tahu apa yang kamu ingin lebih banyak, mematikan rutinitas harian, atau memintaku menulis hari pertama sekarang.</string>
     <string name="nm_feed_card_posted">Ditambahkan ke feed-mu</string>

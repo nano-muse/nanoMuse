@@ -222,7 +222,7 @@
     <string name="nm_feed_prompt">Écris le fil du jour.</string>
     <string name="nm_feed_default_preferences">Construis-moi un fil sur ce qui m’importe. Court et direct, facile à parcourir, sans racolage.</string>
     <string name="nm_feed_intro_title">À propos du fil</string>
-    <string name="nm_feed_intro_desc">De courts billets que votre agent écrit pour vous à partir de ce dont il se souvient : vos fichiers de mémoire, la dernière semaine de journal, vos objectifs. La phrase ci-dessous guide chaque billet à partir de maintenant ; modifiez-la quand vous voulez.</string>
+    <string name="nm_feed_intro_desc">Indiquez un sujet, comme les préparatifs d’une sortie à vélo, puis touchez « L’écrire maintenant » pour obtenir une liste. La routine quotidienne utilise vos objectifs et vos notes récentes.</string>
     <string name="nm_feed_edit">Modifier</string>
     <string name="nm_feed_got_it">Compris</string>
     <string name="nm_feed_save">Enregistrer</string>
@@ -247,7 +247,9 @@
     <string name="nm_feed_type_note">Note</string>
     <string name="nm_feed_empty_title">Rien dans le fil pour l’instant</string>
     <string name="nm_feed_empty_body">À %1$s, le fil cherche un lien entre vos objectifs et vos notes récentes. Selon ce qu’il trouve, il peut vous proposer un brouillon, une liste de tâches ou une question.</string>
-    <string name="nm_feed_nothing_new">Il n’y a rien de nouveau à préparer pour le moment.</string>
+    <string name="nm_feed_nothing_new">Rien de nouveau dans vos notes. Saisissez un sujet dans les réglages du fil et relancez la rédaction.</string>
+    <string name="nm_feed_manual_failed">Impossible de rédiger la publication. Vérifiez le modèle ou précisez le sujet.</string>
+    <string name="nm_feed_duplicate">Cette liste figure déjà dans votre fil. Essayez un autre sujet.</string>
     <string name="nm_feed_empty_how_title">Guidez-le en une phrase</string>
     <string name="nm_feed_empty_how_body">Touchez les curseurs en haut à droite pour me dire ce que vous voulez voir davantage, désactiver la routine quotidienne, ou me faire écrire le premier jour tout de suite.</string>
     <string name="nm_feed_card_posted">Ajouté à votre fil</string>

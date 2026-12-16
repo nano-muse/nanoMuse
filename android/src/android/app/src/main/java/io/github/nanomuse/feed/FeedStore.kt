@@ -50,12 +50,16 @@ object FeedStore {
 
     fun defaultPreferences(): String = appContext.getString(R.string.nm_feed_default_preferences)
 
-    fun savePreferences(text: String) {
+    @Synchronized fun savePreferences(text: String): Boolean {
         runCatching {
             prefsFile.parentFile?.mkdirs()
             prefsFile.writeText(text.trim() + "\n")
-        }.onFailure { AppLogger.warning(TAG, "preferences not saved: ${it.message}") }
+        }.onFailure {
+            AppLogger.warning(TAG, "preferences not saved: ${it.message}")
+            return false
+        }
         _preferences.value = text.trim().ifEmpty { defaultPreferences() }
+        return true
     }
 
     @Synchronized fun setLiked(post: FeedPost, liked: Boolean) {

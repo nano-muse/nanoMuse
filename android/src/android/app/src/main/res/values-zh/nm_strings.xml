@@ -217,7 +217,7 @@
     <string name="nm_feed_prompt">写今天的动态。</string>
     <string name="nm_feed_default_preferences">给我做一个关于我关心的事的动态。短一点、直接一点，扫一眼就能看完，别搞标题党。</string>
     <string name="nm_feed_intro_title">关于动态</string>
-    <string name="nm_feed_intro_desc">这里是你的智能体为你写的短帖子，取材于它记得的东西：记忆文件、最近一周的日记、你的目标。下面这句话决定今后每一条帖子的方向，随时可以改。</string>
+    <string name="nm_feed_intro_desc">填一个具体主题，比如「周末骑行前要检查什么」，点「现在写一版」就能生成清单。每日动态会参考目标和近期记录。</string>
     <string name="nm_feed_edit">编辑</string>
     <string name="nm_feed_got_it">知道了</string>
     <string name="nm_feed_save">保存</string>
@@ -242,7 +242,9 @@
     <string name="nm_feed_type_note">随记</string>
     <string name="nm_feed_empty_title">动态里还没有内容</string>
     <string name="nm_feed_empty_body">动态会在 %1$s 查看目标和近期记录。有具体关联时，这里会出现一份草稿、一张清单或一个值得确认的问题。</string>
-    <string name="nm_feed_nothing_new">目前没有新的内容需要准备。</string>
+    <string name="nm_feed_nothing_new">近期记录里暂无新内容。点右上角的滑杆，填一个具体主题，再点「现在写一版」。</string>
+    <string name="nm_feed_manual_failed">这次没能写出动态。请检查模型是否可用，或换个更具体的主题。</string>
+    <string name="nm_feed_duplicate">动态里已有这份清单。可以换个主题再试。</string>
     <string name="nm_feed_empty_how_title">一句话就能调整</string>
     <string name="nm_feed_empty_how_body">点右上角的滑杆，告诉我你想多看什么、关掉每天的例程，或者让我现在就写第一天。</string>
     <string name="nm_feed_card_posted">已加入动态</string>

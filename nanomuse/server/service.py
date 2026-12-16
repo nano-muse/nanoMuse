@@ -134,7 +134,7 @@ Write at most {n} posts. Each needs a concrete observation from the supplied con
 Answer with a JSON array only, no prose. Each item: {{"title": "<max 10 words>", "body": "<60-160 words of Markdown; short paragraphs or a list; no heading>", "area": "<one of: planning, research, goals, money, health, home, learning, people, files, fun>", "prompt": "<a request the user could send you to follow up, or empty>"}}. Write in the user's language ({language})."""
 
 FEED_DEFAULT_TIME = "08:00"  # the daily routine, local time (contract C5)
-FEED_MIN_GAP_HOURS = 4  # a batch asked for by hand shortly before the hour counts as the day's
+FEED_MIN_GAP_HOURS = 4  # Minimum gap between routine or legacy batches.
 FEED_RETRY_S = 3600  # after a failed batch (the model down), the next try an hour later
 FEED_KEEP = 200
 _FEED_TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
@@ -2697,6 +2697,15 @@ class MuseService:
         data["time"] = _feed_time(data.get("time")) or FEED_DEFAULT_TIME
         return data
 
+    def feed_revision(self, data: dict[str, Any]) -> str:
+        """Bind a manual write to the account and instructions the person actually saw."""
+        scope = self._chat_followup_scope()
+        if not scope:
+            return ""
+        return preparations.fingerprint(
+            scope, str(self.hub.account_epoch), data.get("instructions_generation", "")
+        )
+
     def feed_view(self, data: dict[str, Any] | None = None) -> dict[str, Any]:
         """New preparations expire with their evidence. Older reading posts stay in the feed."""
         data = self.feed_posts() if data is None else data
@@ -2710,10 +2719,12 @@ class MuseService:
                 "on_change",
                 "followup_push",
                 "followups_enabled",
+                "busy",
                 "error",
             )
             if k in data
         }
+        view["revision"] = self.feed_revision(data)
         chat_settings = self._chat_followup_settings(data)
         view["chat_followups"] = chat_settings["enabled"] is True
         current: dict[str, bool] = {}
@@ -2757,8 +2768,9 @@ class MuseService:
         """The feed's preferences: what to write about, and the daily routine (on or off, and
         when). A ``time`` that is not ``HH:MM`` is refused with :class:`ValueError`."""
         data = self.feed_posts()
-        if text is not None:
-            data["instructions"] = text.strip()[:2000]
+        if text is not None and (instructions := text.strip()[:2000]) != data["instructions"]:
+            data["instructions"] = instructions
+            data["instructions_generation"] = new_id("feed")
         if daily is not None:
             data["daily"] = bool(daily)
         if on_change is not None:
@@ -2864,7 +2876,7 @@ class MuseService:
         if written.tzinfo is None:
             written = written.replace(tzinfo=UTC)
         if datetime.now(UTC) - written < timedelta(hours=FEED_MIN_GAP_HOURS):
-            return False  # "Write it now" shortly before the hour is today's batch
+            return False  # A recent legacy batch also counts toward today's routine.
         return written < self.feed_scheduled_at()
 
     def _feed_context(self) -> list[str]:
@@ -2966,14 +2978,28 @@ class MuseService:
         prepare_only: bool = False,
     ) -> dict[str, Any]:
         """Prepare something from current records; an explicit request can also write ordinary posts."""
+        manual = prepare_only and not scheduled and not changed
         if self._writing_feed:
-            return self.feed_posts()
+            data = self.feed_posts()
+            if manual:
+                data["busy"] = True
+            return data
         self._writing_feed = True
         try:
             data = self.feed_posts()
             if scheduled and (not data["daily"] or self.profile.in_quiet_hours()):
                 return data
-            offered = self._preparation_sources(data) if scheduled or prepare_only else {}
+            # A manual request with a specific topic needs no private sources. Keep the
+            # scheduled evidence check and legacy batch endpoint independent of this path.
+            revision = self.feed_revision(data) if manual else None
+            if manual and not revision:
+                raise ValueError("The current chat account is still changing.")
+            by_topic = manual and bool(data["instructions"].strip())
+            offered = (
+                self._preparation_sources(data)
+                if (scheduled or prepare_only) and not by_topic
+                else {}
+            )
             signature = preparations.review_signature(offered)
             grounded = preparations.has_material(offered)
             if changed:
@@ -2987,14 +3013,28 @@ class MuseService:
                 # Claim the discretionary daily call before waiting for the model, including on a restart.
                 data["last_change_review"] = now_iso()
                 self._save_feed(data)
-            if (scheduled or prepare_only) and not grounded:
-                data["generated_at"] = now_iso()
-                data["last_preparation_input"] = signature
-                self._save_feed(data)
+            if (scheduled or prepare_only) and not grounded and not by_topic:
+                if not manual:
+                    data["generated_at"] = now_iso()
+                    data["last_preparation_input"] = signature
+                    self._save_feed(data)
                 return data
             pairs = preparations.candidate_pairs(offered)
             direct = preparations.draft_pair(offered, pairs)
-            if direct:
+            if by_topic:
+                messages = [
+                    Message.system(preparations.PREFERENCE_PROMPT),
+                    Message.user(
+                        json.dumps(
+                            {
+                                "language": self.feed_language(),
+                                "instructions": data["instructions"],
+                            },
+                            ensure_ascii=False,
+                        )
+                    ),
+                ]
+            elif direct:
                 a, b = pairs[direct]
                 context = {
                     "language": self.feed_language(),
@@ -3062,6 +3102,8 @@ class MuseService:
                 response = await self.app.llm.ask_complete(messages, tools=None)
             # Preferences and posts can change while the model is writing.
             latest = self.feed_posts()
+            if manual and revision != self.feed_revision(latest):
+                return latest
             if scheduled and (
                 not latest["daily"]
                 or self.profile.in_quiet_hours()
@@ -3088,12 +3130,20 @@ class MuseService:
             current = self._preparation_sources(latest) if grounded else {}
             # A new message may resolve the matter while the model is writing.
             if grounded and preparations.review_signature(current) != signature:
-                self._feed_retry_after_change = time.monotonic() + 600
+                if not manual:
+                    self._feed_retry_after_change = time.monotonic() + 600
                 return latest
             recent_bases = data.get("preparation_history", [])
             for raw in parsed:
                 if not isinstance(raw, dict) or not (post := _feed_post(raw)):
                     continue
+                if by_topic:
+                    # A reading post has no verified sources or hidden follow-up command.
+                    if raw.get("sources") or re.search(
+                        r"https?://", post["title"] + post["body"], re.I
+                    ):
+                        continue
+                    post["prompt"] = ""
                 if grounded:
                     extra = preparations.prepare(raw, offered, current)
                     if extra is None or extra["basis"] in recent_bases:
@@ -3103,21 +3153,26 @@ class MuseService:
                 if grounded or title not in seen:
                     posts.append(post)
                     seen.add(title)
-                if len(posts) >= (1 if grounded else n):
+                if len(posts) >= (1 if grounded or by_topic else n):
                     break
+            if by_topic and not posts:
+                raise ValueError("The model did not return a new Feed post for these instructions.")
             if grounded:
                 data["preparation_history"] = ([p["basis"] for p in posts] + recent_bases)[:200]
-                data["last_preparation_input"] = signature
+                if not manual:
+                    data["last_preparation_input"] = signature
             now = now_iso()
             for p in posts:
                 p["id"] = new_id("post")
                 p["ts"] = now
             data["posts"] = [*posts, *data["posts"]]
-            if not changed:
+            # The person is already reading the Feed. Keep the daily run and its alert
+            # available even when the manual request finishes just before the scheduled time.
+            if not changed and not manual:
                 data["generated_at"] = now
             self._save_feed(data)
             self.bus.publish({"kind": "feed_posts"})
-            if posts:
+            if posts and not manual:
                 self._notify_feed(data, datetime.now().astimezone())
             return data
         finally:

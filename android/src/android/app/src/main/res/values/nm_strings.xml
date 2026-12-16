@@ -221,7 +221,7 @@
     <string name="nm_feed_prompt">Write today\'s feed.</string>
     <string name="nm_feed_default_preferences">Build me a feed about what I care about. Keep it short and direct, easy to skim, no clickbait.</string>
     <string name="nm_feed_intro_title">About the feed</string>
-    <string name="nm_feed_intro_desc">Short posts your agent writes for you from what it remembers: your memory files, the last week of diary, your goals. The sentence below steers every post from now on; edit it any time.</string>
+    <string name="nm_feed_intro_desc">Enter a topic, such as getting ready for a bike ride, then tap “Write it now” for a checklist. The daily routine looks for related goals and recent notes.</string>
     <string name="nm_feed_edit">Edit</string>
     <string name="nm_feed_got_it">Got it</string>
     <string name="nm_feed_save">Save</string>
@@ -246,7 +246,9 @@
     <string name="nm_feed_type_note">Note</string>
     <string name="nm_feed_empty_title">Nothing in the feed yet</string>
     <string name="nm_feed_empty_body">At %1$s the Feed looks for a connection between your goals and recent notes. When it finds something useful, a draft, checklist or question appears here.</string>
-    <string name="nm_feed_nothing_new">There is nothing new to prepare right now.</string>
+    <string name="nm_feed_nothing_new">Nothing new from your notes. Enter a topic in Feed settings and tap Write it now.</string>
+    <string name="nm_feed_manual_failed">Could not write a post. Check your model or try a more specific topic.</string>
+    <string name="nm_feed_duplicate">This checklist is already in your feed. Try a different topic.</string>
     <string name="nm_feed_empty_how_title">Steer it with one sentence</string>
     <string name="nm_feed_empty_how_body">Tap the sliders at the top right to tell me what you want more of, switch the daily routine off, or have me write the first day now.</string>
     <string name="nm_feed_card_posted">Added to your feed</string>

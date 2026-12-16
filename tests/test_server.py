@@ -471,6 +471,7 @@ def test_feed_posts_written_for_the_user(server):
     r = client.get("/api/feed/posts")
     # The daily routine and local chat follow-ups are available without configuration.
     assert r.json() == {
+        "revision": service.feed_revision(service.feed_posts()),
         "chat_followups": True,
         "on_change": True,
         "followup_push": True,
@@ -518,6 +519,98 @@ def test_feed_posts_written_for_the_user(server):
     assert [p["title"] for p in client.get("/api/feed/posts").json()["posts"]] == [
         "Ride before the rain"
     ]
+
+
+def test_manual_feed_uses_only_saved_instructions_even_with_private_records(server, monkeypatch):
+    client, service, llm = server
+    topic = "Give me a checklist for starting a small garden."
+    initial = client.get("/api/feed/posts").json()["revision"]
+    saved = client.put(
+        "/api/feed/instructions", json={"instructions": topic, "revision": initial}
+    ).json()
+    assert saved["revision"] and saved["revision"] != initial
+    # A scheduled pass still needs evidence, even with explicit instructions.
+    assert asyncio.run(service.write_feed_posts(scheduled=True))["posts"] == []
+    assert not llm.calls
+
+    def no_private_data(*args):
+        pytest.fail("A manual topic must not read private context for the model.")
+
+    service.settings.agent.user_profile = "Private details for gardening."
+    service.app.goals.create("Find a sunny garden plot")
+    monkeypatch.setattr(service, "_feed_context", no_private_data)
+    monkeypatch.setattr(service, "_preparation_sources", no_private_data)
+    example = {"title": "Picking a spot", "body": "Check the shade at noon.", "prompt": "hidden"}
+    llm.script.append(LLMResponse(content=json.dumps([example, {"title": "More", "body": "More"}])))
+    result = client.post(
+        "/api/feed/posts/refresh?prepare_only=true", json={"revision": saved["revision"]}
+    ).json()
+    (post,) = result["posts"]
+    assert post["title"] == example["title"] and post["prompt"] == "" and "sources" not in post
+    (call,) = llm.calls
+    assert not call["tools"]
+    system, user = call["messages"]
+    assert "no tools" in system.content and "Private details" not in system.content
+    assert json.loads(user.content) == {"language": service.feed_language(), "instructions": topic}
+
+
+def test_prepare_now_preserves_the_daily_run_and_reports_an_active_writer(server, monkeypatch):
+    client, service, llm = server
+    refresh = "/api/feed/posts/refresh?prepare_only=true"
+    assert client.post(refresh).json()["generated_at"] is None
+    assert "last_preparation_input" not in service.feed_posts() and not llm.calls
+    service.set_feed_instructions("Cycling")
+    assert service.feed_posts_due()
+    with monkeypatch.context() as pending:
+        pending.setattr(service, "_writing_feed", True)
+        assert client.post(refresh).json()["busy"] is True
+        assert not llm.calls
+    assert "busy" not in service.feed_posts()
+    monkeypatch.setattr(service, "_notify_feed", lambda *_: pytest.fail("Unexpected daily alert"))
+    llm.script.append(LLMResponse(content='[{"title":"Bike check","body":"Check tire pressure."}]'))
+    result = client.post(refresh).json()
+    assert result["posts"] and result["generated_at"] is None
+    assert service.feed_posts_due() and "last_preparation_input" not in service.feed_posts()
+
+
+def test_manual_feed_rejects_stale_save_and_refresh_and_unusable_output(server):
+    client, service, llm = server
+    api = "/api/feed/instructions"
+    refresh = "/api/feed/posts/refresh?prepare_only=true"
+    old = client.put(api, json={"instructions": "Cycling"}).json()["revision"]
+    client.put(api, json={"instructions": "Cooking"})
+    current = client.put(api, json={"instructions": "Cycling"}).json()["revision"]
+    assert current != old
+    assert client.put(api, json={"instructions": "Wrong", "revision": old}).status_code == 409
+    assert client.post(refresh, json={"revision": old}).status_code == 409
+    assert service.feed_posts()["instructions"] == "Cycling" and not llm.calls
+    for bad in ("[]", "not a post", '[{"title":"News","body":"A claim","sources":["fake"]}]'):
+        llm.script.append(LLMResponse(content=bad))
+        view = client.post(refresh, json={"revision": current}).json()
+        assert view["error"] and view["posts"] == []
+        assert service.feed_posts()["generated_at"] is None
+
+
+@pytest.mark.parametrize("change", ["account", "instructions"])
+def test_manual_feed_discards_inflight_result_after_account_or_instructions_change(
+    server, monkeypatch, change
+):
+    client, service, _ = server
+    saved = client.put("/api/feed/instructions", json={"instructions": "Cycling"}).json()
+
+    async def change_during_request(*args, **kwargs):
+        if change == "account":
+            service.hub.account_epoch += 1
+        else:
+            service.set_feed_instructions("Cooking")
+        return LLMResponse(content='[{"title":"Old topic","body":"Do not show"}]')
+
+    monkeypatch.setattr(service.app.llm, "ask_complete", change_during_request)
+    response = client.post(
+        "/api/feed/posts/refresh?prepare_only=true", json={"revision": saved["revision"]}
+    )
+    assert response.status_code == 409
+    assert service.feed_posts()["posts"] == [] and service.feed_posts()["generated_at"] is None
 
 
 def test_feed_is_written_in_the_language_of_the_persons_screens(server):

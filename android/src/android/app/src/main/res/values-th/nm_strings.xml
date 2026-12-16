@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">เขียนฟีดของวันนี้</string>
     <string name="nm_feed_default_preferences">สร้างฟีดเกี่ยวกับสิ่งที่ฉันสนใจ สั้น ตรงประเด็น อ่านผ่าน ๆ ได้ง่าย ไม่ใช้พาดหัวล่อคลิก</string>
     <string name="nm_feed_intro_title">เกี่ยวกับฟีด</string>
-    <string name="nm_feed_intro_desc">โพสต์สั้น ๆ ที่เอเจนต์เขียนให้คุณจากสิ่งที่มันจำได้ ไฟล์ความทรงจำ ไดอารี่สัปดาห์ล่าสุด และเป้าหมายของคุณ ประโยคด้านล่างจะกำกับทิศทางของทุกโพสต์นับจากนี้ แก้ไขได้ทุกเมื่อ</string>
+    <string name="nm_feed_intro_desc">ใส่หัวข้อ เช่น การเตรียมตัวก่อนปั่นจักรยาน แล้วแตะ “เขียนตอนนี้” เพื่อสร้างรายการตรวจสอบ กิจวัตรประจำวันจะอ้างอิงเป้าหมายและบันทึกล่าสุด</string>
     <string name="nm_feed_edit">แก้ไข</string>
     <string name="nm_feed_got_it">เข้าใจแล้ว</string>
     <string name="nm_feed_save">บันทึก</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">บันทึก</string>
     <string name="nm_feed_empty_title">ยังไม่มีอะไรในฟีด</string>
     <string name="nm_feed_empty_body">เมื่อถึงเวลา %1$s ฟีดจะค้นหาความเชื่อมโยงระหว่างเป้าหมายกับบันทึกล่าสุดของคุณ หากพบสิ่งที่เป็นประโยชน์ คุณจะเห็นฉบับร่าง รายการตรวจสอบ หรือคำถามที่นี่</string>
-    <string name="nm_feed_nothing_new">ตอนนี้ยังไม่มีเรื่องใหม่ที่ต้องเตรียม</string>
+    <string name="nm_feed_nothing_new">ยังไม่มีข้อมูลใหม่จากบันทึก ระบุหัวข้อในการตั้งค่าฟีดแล้วลองเขียนอีกครั้ง</string>
+    <string name="nm_feed_manual_failed">เขียนโพสต์ไม่ได้ โปรดตรวจสอบโมเดลหรือลองระบุหัวข้อให้ชัดเจนขึ้น</string>
+    <string name="nm_feed_duplicate">มีรายการนี้ในฟีดแล้ว ลองหัวข้ออื่น</string>
     <string name="nm_feed_empty_how_title">กำกับทิศทางด้วยประโยคเดียว</string>
     <string name="nm_feed_empty_how_body">แตะไอคอนตัวเลื่อนที่มุมขวาบนเพื่อบอกฉันว่าคุณอยากได้อะไรมากขึ้น ปิดกิจวัตรรายวัน หรือให้ฉันเขียนวันแรกตอนนี้เลย</string>
     <string name="nm_feed_card_posted">เพิ่มลงฟีดของคุณแล้ว</string>

@@ -153,6 +153,7 @@ class FeedInstructionsBody(BaseModel):
     """The feed's preferences; only the fields given change (``daily``/``time`` are the
     daily routine, see ``MuseService.feed_posts``)."""
 
+    revision: str | None = None
     instructions: str | None = None
     followups: bool | None = None
     followup_push: bool | None = None
@@ -160,6 +161,10 @@ class FeedInstructionsBody(BaseModel):
     on_change: bool | None = None
     daily: bool | None = None
     time: str | None = None
+
+
+class FeedRefreshBody(BaseModel):
+    revision: str | None = None
 
 
 class PublicWatchToggle(BaseModel):
@@ -2020,8 +2025,15 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    def check_feed_revision(revision: str | None) -> None:
+        if revision is not None and (
+            not revision or svc.feed_revision(svc.feed_posts()) != revision
+        ):
+            raise HTTPException(409, "The account or Feed instructions changed. Please try again.")
+
     @app.put("/api/feed/instructions", dependencies=dep)
     async def feed_instructions(body: FeedInstructionsBody) -> dict[str, Any]:
+        check_feed_revision(body.revision)
         try:
             data = svc.set_feed_instructions(
                 body.instructions,
@@ -2042,13 +2054,18 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         return {"ok": True}
 
     @app.post("/api/feed/posts/refresh", dependencies=dep)
-    async def feed_refresh(prepare_only: bool = False) -> dict[str, Any]:
+    async def feed_refresh(
+        prepare_only: bool = False, body: FeedRefreshBody | None = None
+    ) -> dict[str, Any]:
+        revision = body.revision if body else None
+        check_feed_revision(revision)
         try:
-            return svc.feed_view(await svc.write_feed_posts(prepare_only=prepare_only))
+            data = await svc.write_feed_posts(prepare_only=prepare_only)
         except Exception as exc:  # noqa: BLE001 — the model may be down; the app shows why
             data = svc.feed_posts()
             data["error"] = f"{type(exc).__name__}: {exc}"
-            return svc.feed_view(data)
+        check_feed_revision(revision)
+        return svc.feed_view(data)
 
     @app.put("/api/feed/posts/{post_id}/handled", dependencies=dep)
     async def feed_handled(post_id: str) -> dict[str, bool]:

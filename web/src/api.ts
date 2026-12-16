@@ -305,7 +305,7 @@ export const api = {
   /** The feed's preferences; only the fields given change (`daily`/`time` are the 08:00 routine). */
   hideFeedFollowup: (id: string, choice: "tomorrow" | "dismiss") =>
     request<{ ok: boolean }>(`/api/feed/followups/${encodeURIComponent(id)}?choice=${choice}`, { method: "PUT" }),
-  setFeedInstructions: (body: { instructions?: string; daily?: boolean; time?: string; followups?: boolean; followup_push?: boolean; chat_followups?: boolean; on_change?: boolean }) =>
+  setFeedInstructions: (body: { revision?: string; instructions?: string; daily?: boolean; time?: string; followups?: boolean; followup_push?: boolean; chat_followups?: boolean; on_change?: boolean }) =>
     request<FeedPostsData>("/api/feed/instructions", { method: "PUT", body: JSON.stringify(body) }),
   publicWatches: () => request<PublicWatchView>("/api/feed/watches"),
   setPublicWatches: (revision: string, enabled: boolean) =>
@@ -320,7 +320,7 @@ export const api = {
   contextResources: () => request<ContextResource[]>("/api/feed/context/resources"),
   setContextWatch: (body: Pick<ContextWatchSettings, "revision" | "mail" | "calendar" | "local_context"> & { resources: string[] }) =>
     request<ContextWatchSettings>("/api/feed/context", { method: "PUT", body: JSON.stringify(body) }),
-  refreshFeedPosts: () => request<FeedPostsData>("/api/feed/posts/refresh?prepare_only=true", { method: "POST" }),
+  refreshFeedPosts: (revision?: string) => request<FeedPostsData>("/api/feed/posts/refresh?prepare_only=true", json({ revision })),
   handlePreparation: (id: string) => request<{ ok: boolean }>(`/api/feed/posts/${encodeURIComponent(id)}/handled`, { method: "PUT" }),
   deleteFeedPost: (id: string) => request<{ ok: boolean }>(`/api/feed/posts/${id}`, { method: "DELETE" }),
   upcoming: () => request<UpcomingData>("/api/upcoming"),

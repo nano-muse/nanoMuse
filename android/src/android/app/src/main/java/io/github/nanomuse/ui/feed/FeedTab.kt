@@ -489,11 +489,26 @@ private fun FeedSettingsSheet(onDismiss: () -> Unit, onEditRoutine: (String) -> 
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val prefs by FeedStore.preferences.collectAsState()
-    var text by remember(prefs) { mutableStateOf(prefs) }
+    val editorOwner = AccountData.key(context)
+    var text by remember(editorOwner, prefs) { mutableStateOf(prefs) }
     val taskStore = remember { ScheduledTaskStore(context) }
     val tasks by taskStore.observe().collectAsState(initial = taskStore.all())
     val task = remember(tasks) { FeedFlow.taskId(context)?.let { id -> tasks.firstOrNull { it.id == id } } }
     val generating by FeedFlow.generating.collectAsState()
+
+    fun saveAndClose(write: Boolean) {
+        if (editorOwner != AccountData.key(context)) {
+            onDismiss()
+            return
+        }
+        if (text.trim() != prefs && !FeedStore.savePreferences(text)) {
+            android.widget.Toast.makeText(context, R.string.file_save_failed_toast, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        FeedFlow.acknowledgeIntro(context)
+        if (write) FeedFlow.generateNow(context)
+        onDismiss()
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = ChatColors.background) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
@@ -589,7 +604,7 @@ private fun FeedSettingsSheet(onDismiss: () -> Unit, onEditRoutine: (String) -> 
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !generating) { FeedFlow.generateNow(context); onDismiss() }
+                            .clickable(enabled = !generating) { saveAndClose(write = true) }
                             .padding(horizontal = 14.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -604,7 +619,7 @@ private fun FeedSettingsSheet(onDismiss: () -> Unit, onEditRoutine: (String) -> 
             }
             Spacer(Modifier.height(18.dp))
             Button(
-                onClick = { FeedStore.savePreferences(text); FeedFlow.acknowledgeIntro(context); onDismiss() },
+                onClick = { saveAndClose(write = false) },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = MuseTones.action, contentColor = Color.White),
                 modifier = Modifier.fillMaxWidth().height(46.dp),

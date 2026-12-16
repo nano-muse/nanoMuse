@@ -221,7 +221,7 @@
     <string name="nm_feed_prompt">Escribe el feed de hoy.</string>
     <string name="nm_feed_default_preferences">Hazme un feed sobre lo que me importa. Breve y directo, fácil de ojear, sin clickbait.</string>
     <string name="nm_feed_intro_title">Sobre el feed</string>
-    <string name="nm_feed_intro_desc">Publicaciones breves que tu agente escribe para ti a partir de lo que recuerda: tus archivos de memoria, la última semana del diario, tus metas. La frase de abajo guía cada publicación a partir de ahora; edítala cuando quieras.</string>
+    <string name="nm_feed_intro_desc">Escribe un tema, como preparar una salida en bici, y pulsa «Escribirlo ahora» para obtener una lista. La rutina diaria consulta tus objetivos y notas recientes.</string>
     <string name="nm_feed_edit">Editar</string>
     <string name="nm_feed_got_it">Entendido</string>
     <string name="nm_feed_save">Guardar</string>
@@ -246,7 +246,9 @@
     <string name="nm_feed_type_note">Nota</string>
     <string name="nm_feed_empty_title">Nada en el feed todavía</string>
     <string name="nm_feed_empty_body">A las %1$s el feed busca conexiones entre tus objetivos y tus notas recientes. Si encuentra algo útil, aquí verás un borrador, una lista de tareas o una pregunta.</string>
-    <string name="nm_feed_nothing_new">Ahora mismo no hay nada nuevo que preparar.</string>
+    <string name="nm_feed_nothing_new">No hay novedades en tus notas. Indica un tema en los ajustes del feed y vuelve a escribir.</string>
+    <string name="nm_feed_manual_failed">No se pudo crear la publicación. Revisa el modelo o concreta el tema.</string>
+    <string name="nm_feed_duplicate">Esta lista ya está en tu feed. Prueba con otro tema.</string>
     <string name="nm_feed_empty_how_title">Guíalo con una frase</string>
     <string name="nm_feed_empty_how_body">Toca los controles de arriba a la derecha para decirme de qué quieres más, desactivar la rutina diaria o pedirme que escriba el primer día ahora.</string>
     <string name="nm_feed_card_posted">Añadida a tu feed</string>
