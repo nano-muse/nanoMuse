@@ -929,10 +929,28 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         if (TapWords.blocksTap(SafetyLevels.level.value, pkg, context.packageName, onScreen)) {
             return TapGate(denied = SafetyLevels.NEEDS_PERMISSION, shown = shown)
         }
-        val cls = TapWords.classifyTap(target, onScreen, pkg, y, screenHeight) ?: return TapGate(shown = shown)
+        // nanoMuse: Solina item 1 on the phone screen too. A pre-authorised 18+ age gate
+        // proceeds; cookie/terms/continue go through the approval card per app.
+        val consentKind = io.github.nanomuse.solina.ConsentWords.classify(shown)
+        if (consentKind == io.github.nanomuse.solina.ConsentKind.AGE &&
+            io.github.nanomuse.solina.SolinaPrefs.current.mayConfirmAge
+        ) {
+            return TapGate(notice = "Age confirmation clicked under your standing permission.", shown = shown)
+        }
+        val cls = TapWords.classifyTap(target, onScreen, pkg, y, screenHeight)
+            ?: if (consentKind != null) RiskClass.CONSENT else return TapGate(shown = shown)
         val appLabel = HandsApps.labelOf(context, pkg)
         val short = shown.take(40)
-        val assessment = RiskAssessment(cls, TapWords.reason(cls, short, appLabel), appLabel?.let { "app:$it" })
+        // nanoMuse: consent grants are bound to kind + app package.
+        val assessment = if (cls == RiskClass.CONSENT && consentKind != null) {
+            RiskAssessment(
+                cls,
+                io.github.nanomuse.solina.ConsentWords.reason(consentKind, short, appLabel),
+                io.github.nanomuse.solina.ConsentWords.target(consentKind, pkg?.let { "app:$it" }),
+            )
+        } else {
+            RiskAssessment(cls, TapWords.reason(cls, short, appLabel), appLabel?.let { "app:$it" })
+        }
         val decidable = cls != RiskClass.MONEY
         val outcome = runBlocking(approvalContext) {
             RiskGate.check(

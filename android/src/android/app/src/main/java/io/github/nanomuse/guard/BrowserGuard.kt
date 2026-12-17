@@ -121,6 +121,37 @@ object BrowserGuard {
         if (!t.found) return Verdict.Proceed
         val label = listOf(t.text, t.aria).firstOrNull { it.isNotBlank() } ?: return Verdict.Proceed
         val host = t.host.ifBlank { null }
+        // nanoMuse: Solina item 1, standing consent. An 18+ age gate the user pre-authorised
+        // in Settings is clicked without a handover; cookie/terms/continue ask per site,
+        // with "always for this site" remembered as a CONSENT grant for that host only.
+        val consent = io.github.nanomuse.solina.ConsentWords.classify(label)
+        if (consent != null) {
+            val shortConsent = label.take(40)
+            if (consent == io.github.nanomuse.solina.ConsentKind.AGE) {
+                if (io.github.nanomuse.solina.SolinaPrefs.current.mayConfirmAge) {
+                    AppLogger.info(TAG, "age confirmation pre-authorised by user on $host")
+                    return Verdict.Proceed
+                }
+                return Verdict.Ask(
+                    RiskAssessment(
+                        RiskClass.CONSENT,
+                        io.github.nanomuse.solina.ConsentWords.reason(consent, shortConsent, host),
+                        io.github.nanomuse.solina.ConsentWords.target(consent, host),
+                    ),
+                    shortConsent,
+                )
+            }
+            val target = io.github.nanomuse.solina.ConsentWords.target(consent, host)
+            if (Grants.allows(RiskClass.CONSENT, target, null)) return Verdict.Proceed
+            return Verdict.Ask(
+                RiskAssessment(
+                    RiskClass.CONSENT,
+                    io.github.nanomuse.solina.ConsentWords.reason(consent, shortConsent, host),
+                    target,
+                ),
+                shortConsent,
+            )
+        }
         val cls = TapWords.classify(label) ?: return Verdict.Proceed
         val short = label.take(40)
         return Verdict.Ask(RiskAssessment(cls, TapWords.reason(cls, short, host), host), short)

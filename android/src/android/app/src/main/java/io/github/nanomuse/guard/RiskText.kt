@@ -89,6 +89,7 @@ object RiskText {
         RiskClass.REMOTE -> context.getString(R.string.nm_risk_class_remote)
         RiskClass.MONEY -> context.getString(R.string.nm_risk_class_money)
         RiskClass.INSTALL -> context.getString(R.string.nm_risk_class_install)
+        RiskClass.CONSENT -> context.getString(R.string.nm_risk_class_consent) // nanoMuse
         RiskClass.SAFE -> ""
     }
 

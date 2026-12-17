@@ -1509,4 +1509,23 @@
     <string name="nm_version_ready">%1$s 已下载，点此安装</string>
     <string name="nm_version_install">安装</string>
     <string name="nm_version_download_failed">下载失败，点此打开下载页</string>
+    <string name="nm_risk_class_consent">同意确认</string>
+    <string name="nm_solina_section">Solina 权限</string>
+    <string name="nm_solina_section_footer">这些开关也可以在聊天中告诉智能体来设置，全部可撤销。</string>
+    <string name="nm_solina_age18">18 岁以上年龄确认</string>
+    <string name="nm_solina_age18_detail">智能体自己点击 18+ 年龄确认，不再交回给你</string>
+    <string name="nm_solina_adult">成人专区</string>
+    <string name="nm_solina_adult_detail">自愿开启，有锁，默认隐藏</string>
+    <string name="nm_solina_adult_confirm">确认你已满 18 岁以开启成人专区</string>
+    <string name="nm_solina_root">Root 权限</string>
+    <string name="nm_solina_root_granted">已由 %1$s 授权</string>
+    <string name="nm_solina_root_manager">被询问时在 %1$s 中授权</string>
+    <string name="nm_solina_root_none">未找到 root 管理器，Shizuku 和无障碍仍可使用</string>
+    <string name="nm_solina_profile">使用模式</string>
+    <string name="nm_solina_profile_footer">每种模式分别限制功能。儿童模式禁止成人内容、年龄确认和购买。</string>
+    <string name="nm_solina_profile_personal">个人</string>
+    <string name="nm_solina_profile_work">工作</string>
+    <string name="nm_solina_profile_child">儿童</string>
+    <string name="nm_solina_profile_guest">访客</string>
+    <string name="nm_solina_profile_child_note">儿童模式已开启：成人专区和年龄确认已关闭</string>
 </resources>

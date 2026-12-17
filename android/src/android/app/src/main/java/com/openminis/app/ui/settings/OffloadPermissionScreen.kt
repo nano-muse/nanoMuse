@@ -110,6 +110,9 @@ fun OffloadPermissionScreen(
         // nanoMuse: the approvals the user chose to remember, revocable here.
         io.github.nanomuse.ui.guard.GrantsSection()
 
+        // nanoMuse: Solina switches (age confirmation, adult section, profile, root).
+        io.github.nanomuse.ui.solina.SolinaSettingsSection()
+
         autoCategories.forEach { (category, tools) ->
             SettingsSection(header = stringResource(categoryHeaderRes(category))) {
                 tools.forEachIndexed { idx, tool ->

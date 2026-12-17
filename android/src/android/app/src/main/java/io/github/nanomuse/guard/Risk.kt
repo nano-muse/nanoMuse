@@ -19,6 +19,9 @@ enum class RiskClass {
      * remembered.
      */
     REMOTE,
+    // nanoMuse: routine consent tap (cookie, terms, continue) on one site/app; asks first,
+    // "always for this site/app" may be remembered (Solina item 1).
+    CONSENT,
     /**
      * Moves money. Asks at the moment of paying, every time — unless the user chose, on the
      * card and confirmed with the phone's screen lock, to remember it for that one app or site.
@@ -29,7 +32,7 @@ enum class RiskClass {
     val tier: RiskTier
         get() = when (this) {
             SAFE, INSTALL -> RiskTier.NOTICE
-            DESTRUCTIVE, OUTBOUND, REMOTE -> RiskTier.CONFIRM
+            DESTRUCTIVE, OUTBOUND, REMOTE, CONSENT -> RiskTier.CONFIRM // nanoMuse: CONSENT
             MONEY -> RiskTier.HIGHEST
         }
 }
@@ -79,7 +82,8 @@ data class RiskAssessment(
 ) {
     val needsApproval: Boolean
         get() = warnings.isNotEmpty() || riskClass == RiskClass.DESTRUCTIVE ||
-            riskClass == RiskClass.OUTBOUND || riskClass == RiskClass.REMOTE || riskClass == RiskClass.MONEY
+            riskClass == RiskClass.OUTBOUND || riskClass == RiskClass.REMOTE || riskClass == RiskClass.MONEY ||
+            riskClass == RiskClass.CONSENT // nanoMuse: routine consent asks first
 
     companion object {
         val SAFE = RiskAssessment(RiskClass.SAFE, "")
