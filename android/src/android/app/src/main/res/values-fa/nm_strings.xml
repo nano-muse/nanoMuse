@@ -1458,4 +1458,22 @@
     <string name="nm_solina_profile_child">کودک</string>
     <string name="nm_solina_profile_guest">مهمان</string>
     <string name="nm_solina_profile_child_note">پروفایل کودک روشن است: بخش بزرگسالانه و تایید سن خاموش‌اند</string>
+    <string name="nm_solina_diag">عیب‌یابی و سلامت اپ</string>
+    <string name="nm_solina_diag_footer">بدون سرور و بدون فیلترشکن کار می‌کند. هر بررسی می‌گوید چه چیزی خراب است و چطور درست می‌شود.</string>
+    <string name="nm_solina_today_jalali">امروز، تقویم شمسی</string>
+    <string name="nm_solina_stop_all">توقف همه‌چیز</string>
+    <string name="nm_solina_stop_all_detail">تا وقتی روشن است، کارهای نیازمند تایید ایجنت انجام نمی‌شوند</string>
+    <string name="nm_solina_audit">دفتر ثبت کارها</string>
+    <string name="nm_solina_audit_footer">روی موردی که فلش دارد بزن تا اگر شد برگردد.</string>
+    <string name="nm_solina_audit_empty">هنوز چیزی ثبت نشده است</string>
+    <string name="nm_solina_log_export">خروجی امن لاگ</string>
+    <string name="nm_solina_log_export_footer">رمزها و اطلاعات شخصی قبل از ساخت فایل حذف می‌شوند. قبل از ارسال خودت می‌بینی‌اش. لاگ کامل هیچ‌وقت از این گوشی بیرون نمی‌رود.</string>
+    <string name="nm_solina_log_safe">لاگ خلاصه امن</string>
+    <string name="nm_solina_log_safe_detail">برای هر کسی که کمکت می‌کند</string>
+    <string name="nm_solina_log_technical">لاگ فنی پاکسازی‌شده</string>
+    <string name="nm_solina_log_technical_detail">برای ایجنت یا توسعه‌دهنده، باز هم بدون رمز و اطلاعات شخصی</string>
+    <string name="nm_solina_log_preview">پیش‌نمایش لاگ</string>
+    <string name="nm_solina_log_preview_detail">%1$d مورد رمز یا اطلاعات شخصی حذف شد.</string>
+    <string name="nm_solina_log_suspicious">هنوز چیزی شبیه رمز مانده است، پس ارسال بسته است. به جای آن همین صفحه را به کسی که کمکت می‌کند نشان بده.</string>
+    <string name="nm_solina_log_share">اشتراک فایل لاگ</string>
 </resources>

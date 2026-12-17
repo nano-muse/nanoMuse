@@ -232,6 +232,16 @@ object RiskGate {
             "class" to assessment.riskClass.name.lowercase(),
             "warnings" to assessment.warnings.size.takeIf { it > 0 },
         )
+        // nanoMuse: Solina item 17, the big stop switch refuses gated actions outright.
+        if (io.github.nanomuse.solina.SolinaPrefs.current.stopAll && assessment.needsApproval) {
+            io.github.nanomuse.solina.AuditLog.record(
+                kind.name.lowercase(), preview, "refused: stop-all is on",
+            )
+            return GateOutcome.Denied(
+                "Stopped: the user turned on Stop everything in Settings → Permissions. " +
+                    "Do not retry until they turn it off.",
+            )
+        }
         val level = SafetyLevels.level.value
         val covered = Grants.allows(assessment.riskClass, assessment.target, sessionId, allowWildcard = !level.quiet)
         val action = level.decision(kind, assessment, covered, coroutineContext[LocalApprovalScope]?.enabled == true)
@@ -264,6 +274,12 @@ object RiskGate {
                         (reason?.let { " User's reason for the decline: $it" } ?: ""))
                 }
             }
+            // nanoMuse: audit book (item 17) for actions that needed approval.
+            if (assessment.needsApproval) {
+                io.github.nanomuse.solina.AuditLog.record(
+                    kind.name.lowercase(), preview, "allowed automatically",
+                )
+            }
             val policy = if (automaticApproval) "unattended" else "allow"
             ClientEvents.sentinelDecision(sessionId, about + mapOf("decision" to "allow", "policy" to policy, "by" to "policy"))
             return GateOutcome.Allowed(
@@ -290,6 +306,15 @@ object RiskGate {
                 "by" to if (decision == RiskDecision.TIMEOUT) "timeout" else answeredBy.remove(request.id) ?: BY_PERSON,
                 "waited_s" to (System.currentTimeMillis() - request.createdAt) / 1000,
             ),
+        )
+        // nanoMuse: audit book (item 17), with undo for a remembered grant.
+        io.github.nanomuse.solina.AuditLog.record(
+            kind.name.lowercase(),
+            preview,
+            "decision: " + decision.name.lowercase(),
+            undo = if (decision == RiskDecision.ALLOW_ALWAYS && assessment.target != null) {
+                "revoke-grant:" + Grants.key(assessment.riskClass, assessment.target)
+            } else null,
         )
         return when (decision) {
             RiskDecision.ALLOW_ONCE -> GateOutcome.Allowed()

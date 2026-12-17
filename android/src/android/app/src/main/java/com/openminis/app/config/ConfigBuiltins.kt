@@ -92,6 +92,16 @@ internal object ConfigBuiltins {
             )
         )
         r.register(
+            PrefsBoolField(
+                path = "solina.stopAll",
+                displayName = "Stop everything",
+                description = "When on, gated agent actions are refused until the user turns it off.",
+                prefs = prefs,
+                key = io.github.nanomuse.solina.SolinaPrefs.KEY_STOP_ALL,
+                defaultValue = false,
+            )
+        )
+        r.register(
             PrefsStringField(
                 path = "solina.profile",
                 displayName = "Active profile",

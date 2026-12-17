@@ -1528,4 +1528,22 @@
     <string name="nm_solina_profile_child">儿童</string>
     <string name="nm_solina_profile_guest">访客</string>
     <string name="nm_solina_profile_child_note">儿童模式已开启：成人专区和年龄确认已关闭</string>
+    <string name="nm_solina_diag">诊断与健康</string>
+    <string name="nm_solina_diag_footer">无需服务器和 VPN。每个检查都会说明问题和修复方法。</string>
+    <string name="nm_solina_today_jalali">今天，波斯历</string>
+    <string name="nm_solina_stop_all">停止一切</string>
+    <string name="nm_solina_stop_all_detail">开启时，需要批准的智能体操作会被拒绝</string>
+    <string name="nm_solina_audit">操作记录</string>
+    <string name="nm_solina_audit_footer">点击带箭头的条目可撤销。</string>
+    <string name="nm_solina_audit_empty">尚无记录</string>
+    <string name="nm_solina_log_export">安全导出日志</string>
+    <string name="nm_solina_log_export_footer">生成文件前会删除密钥和个人数据，分享前可预览。完整日志永不离开本机。</string>
+    <string name="nm_solina_log_safe">安全摘要日志</string>
+    <string name="nm_solina_log_safe_detail">可发给任何帮助你的人</string>
+    <string name="nm_solina_log_technical">技术日志（已脱敏）</string>
+    <string name="nm_solina_log_technical_detail">给智能体或开发者，同样不含密钥</string>
+    <string name="nm_solina_log_preview">日志预览</string>
+    <string name="nm_solina_log_preview_detail">已删除 %1$d 项密钥或个人数据。</string>
+    <string name="nm_solina_log_suspicious">仍有疑似密钥内容，已阻止分享。请把此屏幕给帮助你的人看。</string>
+    <string name="nm_solina_log_share">分享日志文件</string>
 </resources>

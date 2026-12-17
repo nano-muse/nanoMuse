@@ -1474,4 +1474,22 @@
     <string name="nm_solina_profile_child">طفل</string>
     <string name="nm_solina_profile_guest">ضيف</string>
     <string name="nm_solina_profile_child_note">وضع الطفل يعمل: قسم البالغين وتأكيد العمر متوقفان</string>
+    <string name="nm_solina_diag">التشخيص وصحة التطبيق</string>
+    <string name="nm_solina_diag_footer">يعمل بدون خادم وبدون VPN. كل فحص يقول ما الخطأ وكيف يصلح.</string>
+    <string name="nm_solina_today_jalali">اليوم، التقويم الشمسي</string>
+    <string name="nm_solina_stop_all">إيقاف كل شيء</string>
+    <string name="nm_solina_stop_all_detail">عند التفعيل ترفض إجراءات الوكيل التي تحتاج موافقة</string>
+    <string name="nm_solina_audit">سجل الإجراءات</string>
+    <string name="nm_solina_audit_footer">اضغط على عنصر بسهم للتراجع إن أمكن.</string>
+    <string name="nm_solina_audit_empty">لا شيء مسجل بعد</string>
+    <string name="nm_solina_log_export">تصدير آمن للسجل</string>
+    <string name="nm_solina_log_export_footer">تزال الأسرار والبيانات الشخصية قبل إنشاء الملف. تعاينه قبل المشاركة. السجل الكامل لا يغادر هذا الهاتف أبدا.</string>
+    <string name="nm_solina_log_safe">سجل ملخص آمن</string>
+    <string name="nm_solina_log_safe_detail">لأي شخص يساعدك</string>
+    <string name="nm_solina_log_technical">سجل تقني منقح</string>
+    <string name="nm_solina_log_technical_detail">لوكيل أو مطور، وبدون أسرار أيضا</string>
+    <string name="nm_solina_log_preview">معاينة السجل</string>
+    <string name="nm_solina_log_preview_detail">تمت إزالة %1$d من الأسرار أو البيانات الشخصية.</string>
+    <string name="nm_solina_log_suspicious">ما زال هناك شيء يشبه سرا، لذا المشاركة محظورة. أظهر هذه الشاشة لمن يساعدك بدلا من ذلك.</string>
+    <string name="nm_solina_log_share">مشاركة ملف السجل</string>
 </resources>

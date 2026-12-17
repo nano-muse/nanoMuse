@@ -33,12 +33,14 @@ object SolinaPrefs {
     const val KEY_ADULT = "adult_section"
     const val KEY_PROFILE = "profile"
     const val KEY_ROOT = "root_access"
+    const val KEY_STOP_ALL = "stop_all"
 
     data class Snapshot(
         val age18Confirmation: Boolean = false,
         val adultSection: Boolean = false,
         val profile: SolinaProfile = SolinaProfile.PERSONAL,
         val rootAccess: Boolean = false,
+        val stopAll: Boolean = false,
     ) {
         /** The agent may click an 18+ age-confirmation gate itself (item 1). */
         val mayConfirmAge: Boolean
@@ -74,6 +76,7 @@ object SolinaPrefs {
             adultSection = p.getBoolean(KEY_ADULT, false),
             profile = SolinaProfile.fromStored(p.getString(KEY_PROFILE, null)),
             rootAccess = p.getBoolean(KEY_ROOT, false),
+            stopAll = p.getBoolean(KEY_STOP_ALL, false),
         )
     }
 
@@ -101,6 +104,13 @@ object SolinaPrefs {
             if (profile == SolinaProfile.CHILD) putBoolean(KEY_ADULT, false)
         }?.apply()
         reload()
+    }
+
+    /** Item 17: the big stop switch. While on, gated actions are refused. */
+    fun setStopAll(on: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_STOP_ALL, on)?.apply()
+        reload()
+        AuditLog.record("stop-all", if (on) "on" else "off", "done")
     }
 
     fun setRootAccess(on: Boolean) {

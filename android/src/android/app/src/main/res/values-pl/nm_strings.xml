@@ -1564,4 +1564,22 @@
     <string name="nm_solina_profile_child">Child</string>
     <string name="nm_solina_profile_guest">Guest</string>
     <string name="nm_solina_profile_child_note">Child profile is on: adult section and age confirmation are off</string>
+    <string name="nm_solina_diag">Diagnostics and health</string>
+    <string name="nm_solina_diag_footer">Works with no server and no VPN. Every check says what is wrong and how to fix it.</string>
+    <string name="nm_solina_today_jalali">Today, Jalali calendar</string>
+    <string name="nm_solina_stop_all">Stop everything</string>
+    <string name="nm_solina_stop_all_detail">While on, the agent's gated actions are refused</string>
+    <string name="nm_solina_audit">Audit book</string>
+    <string name="nm_solina_audit_footer">Tap an entry with an arrow to undo it where possible.</string>
+    <string name="nm_solina_audit_empty">Nothing recorded yet</string>
+    <string name="nm_solina_log_export">Safe log export</string>
+    <string name="nm_solina_log_export_footer">Secrets and personal data are removed before the file is made. You preview it before sharing. The full log never leaves this phone.</string>
+    <string name="nm_solina_log_safe">Safe summary log</string>
+    <string name="nm_solina_log_safe_detail">For anyone helping you</string>
+    <string name="nm_solina_log_technical">Technical redacted log</string>
+    <string name="nm_solina_log_technical_detail">For an agent or developer, still no secrets</string>
+    <string name="nm_solina_log_preview">Log preview</string>
+    <string name="nm_solina_log_preview_detail">%1$d secret or personal items were removed.</string>
+    <string name="nm_solina_log_suspicious">Something secret-looking remains, so sharing is blocked. Show this screen to whoever helps you instead.</string>
+    <string name="nm_solina_log_share">Share log file</string>
 </resources>
