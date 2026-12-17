@@ -9,6 +9,20 @@ import org.junit.Test
 
 /** At most four screenshots per model request (C9 item 4), on top of OpenMinis' byte budget. */
 class ScreenshotBudgetTest {
+    @Test fun onlyRealByteDropsNotifyOncePerOpenChat() {
+        val notice = RequestBudgetNotice()
+        val images = List(6) { img() }
+        val base = ImageBudget.planRequestBudget(images)
+        assertTrue(ScreenshotBudget.apply(base, images, List(6) { true }).mutated)
+        assertFalse(notice.shouldNotify("first", base))
+        val tight = ImageBudget.planRequestBudget(images, maxBytes = 4000L)
+        assertTrue(notice.shouldNotify("first", tight))
+        assertFalse(notice.shouldNotify("first", base))
+        assertFalse(notice.shouldNotify("first", ImageBudget.planRequestBudget(images, maxBytes = 3000L)))
+        assertTrue(notice.shouldNotify("second", tight))
+        assertTrue(RequestBudgetNotice().shouldNotify("other", tight))
+    }
+
     private fun img(size: Int = 1000, path: String? = null) = ImageBudget.BudgetImage(ByteArray(size), path, "image/jpeg")
 
     @Test fun `up to four screenshots nothing goes`() {

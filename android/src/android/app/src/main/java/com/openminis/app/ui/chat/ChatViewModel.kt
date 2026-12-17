@@ -991,6 +991,8 @@ class ChatViewModel(
      * UI Snackbar can show a different message ("older images compacted")
      * and the two events don't race.
      */
+    // nanoMuse: track real byte-limit warnings separately from normal screenshot rotation.
+    private val nmBudgetNotice = io.github.nanomuse.chat.RequestBudgetNotice()
     private val _requestBudgetEvent = MutableSharedFlow<ImageBudget.RequestBudgetPlan>(extraBufferCapacity = 4)
     val requestBudgetEvent: SharedFlow<ImageBudget.RequestBudgetPlan> = _requestBudgetEvent.asSharedFlow()
 
@@ -1935,14 +1937,13 @@ class ChatViewModel(
      * value here — including OFF — because the user's explicit "turn it
      * off for this session" must persist as distinct from "never set".
      *
-     * Uses [ensureSession] so toggling on a draft (no DB row yet) first
-     * materialises the row, mirroring how toggleMemoryEnabled lands its
-     * preference on the persisted id rather than the `__new__…` draft key.
+     * nanoMuse: a draft keeps its choice until the first insert, including explicit OFF.
      */
     private fun persistThinkingOverride(level: ThinkingLevel) {
         viewModelScope.launch {
-            val sid = ensureSession()
-            chatRepository.dao.updateThinkingOverride(sid, level.name)
+            nmPromotion.saveThinking(level) { sid, choice ->
+                chatRepository.dao.updateThinkingOverride(sid, choice.name)
+            }
         }
     }
 
@@ -2670,9 +2671,11 @@ class ChatViewModel(
         if (images.isEmpty()) return messages
 
         // nanoMuse: the four newest screenshots only, whatever the bytes — the relay caps a request at 6 MiB (C9)
+        val candidates = images.map { it.image }
+        val bytePlan = ImageBudget.planRequestBudget(candidates)
         val plan = io.github.nanomuse.chat.ScreenshotBudget.apply(
-            ImageBudget.planRequestBudget(images.map { it.image }),
-            images.map { it.image },
+            bytePlan,
+            candidates,
             images.map { it.screenshot },
         )
         if (!plan.mutated) return messages
@@ -2733,7 +2736,10 @@ class ChatViewModel(
         }
 
         if (!preview) { // nanoMuse: a size check is not a new image-budget event (#719).
-            _requestBudgetEvent.tryEmit(plan)
+            // nanoMuse: rotating out the fifth screenshot alone does not mean 25 MB was exceeded.
+            if (nmBudgetNotice.shouldNotify(realSessionId.ifEmpty { sessionId }, bytePlan)) {
+                _requestBudgetEvent.tryEmit(bytePlan)
+            }
             AppLogger.info(
                 TAG,
                 "applyRequestImageBudget: dropped=${plan.droppedCount}/${plan.totalCount} keptBytes=${plan.keptBytes}B elidedBytes=${plan.elidedBytes}B",
@@ -3307,6 +3313,12 @@ class ChatViewModel(
             nmDisplayedSessionId.value = value.ifEmpty { sessionId }
         }
 
+    // nanoMuse: initialize before loadSession applies a draft's model-group defaults.
+    private val nmPromotion = io.github.nanomuse.chat.SessionPromotion(
+        currentId = { realSessionId },
+        exists = { chatRepository.getSession(it) != null },
+    )
+
     // nanoMuse: the first conversation — scripted opening, "what should I call
     // you?", then the name chooser. Logic lives in io.github.nanomuse.onboarding;
     // this VM only seeds the virtual messages, intercepts the name, and appends
@@ -3468,7 +3480,7 @@ class ChatViewModel(
                     // iPhone; a draft has no row to write it to and keeps it in memory
                     group?.defaultThinkingLevel?.takeIf { it != _thinkingLevel.value }?.let { level ->
                         _thinkingLevel.value = level
-                        if (realSessionId.isNotEmpty()) chatRepository.dao.updateThinkingOverride(realSessionId, level.name)
+                        persistThinkingOverride(level) // nanoMuse: keep draft and persisted picks consistent.
                     }
                     AppLogger.info(TAG, "🔀RESOLVE ${if (isMain) "main chat" else "draft"} follows the chat slot: group=${pick.groupId} entry=${_activeEntryId.value} model=${currentModel?.id}")
                 }
@@ -3672,9 +3684,10 @@ class ChatViewModel(
     // nanoMuse: called only after device authentication, never persist protection against a draft key.
     suspend fun ensureSessionForProtection(): String = ensureSession()
 
-    private suspend fun ensureSession(): String {
-        val existingId = realSessionId
-        if (existingId.isNotEmpty() && chatRepository.getSession(existingId) != null) return existingId
+    // nanoMuse: serialize first writes through Room insertion and draft resource migration.
+    private suspend fun ensureSession(): String = nmPromotion.ensure(::createPromotedSession)
+
+    private suspend fun createPromotedSession(existingId: String, thinking: ThinkingLevel?): String {
         val modelId = currentModel?.id ?: providerRepository.allVisibleEntries().firstOrNull()?.model?.id ?: "unknown"
         // [T-memory-global-toggle-settings-ui-android] Snapshot the
         // current in-memory `_memoryEnabled` into the new row. For a
@@ -3684,6 +3697,7 @@ class ChatViewModel(
         val session = chatRepository.createSession(
             modelId = modelId,
             memoryEnabled = _memoryEnabled.value,
+            thinkingOverride = thinking?.name, // nanoMuse: use the draft's choice on the first insert.
         )
         realSessionId = session.id
         // #959: if a non-draft session (e.g. a tracked Goal's chat) was deleted under this VM,
@@ -4655,10 +4669,7 @@ class ChatViewModel(
         val level = group.defaultThinkingLevel ?: return
         if (_thinkingLevel.value == level) return
         _thinkingLevel.value = level
-        viewModelScope.launch {
-            val sid = ensureSession()
-            chatRepository.dao.updateThinkingOverride(sid, level.name)
-        }
+        persistThinkingOverride(level) // nanoMuse: opening a draft alone must not create a session.
     }
 
     /**

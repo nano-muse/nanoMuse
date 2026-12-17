@@ -18,9 +18,20 @@ import android.view.Display
 import android.view.Surface
 import androidx.annotation.Keep
 import io.github.nanomuse.guard.TapWords
+import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
+
+/** Show the platform failure instead of the wrapper thrown by Method.invoke. */
+internal tailrec fun displaySetupCause(error: Throwable): Throwable {
+    val cause = when (error) {
+        is InvocationTargetException -> error.targetException
+        is ExceptionInInitializerError -> error.cause
+        else -> null
+    }
+    return if (cause == null || cause === error) error else displaySetupCause(cause)
+}
 
 /** A checkout can open in the pinned task without changing its package or window ID. */
 internal fun handsActivityAllowsAutomation(pkg: String, activity: String?): Boolean =
@@ -95,7 +106,9 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
             return intArrayOf(display.displayId, userId)
         } catch (failure: Throwable) {
             releaseDisplay()
-            throw IllegalStateException("Could not create an isolated background screen: ${failure.message ?: failure.javaClass.simpleName}", failure)
+            val cause = displaySetupCause(failure)
+            val reason = cause.message?.takeIf { it.isNotBlank() } ?: cause.javaClass.simpleName
+            throw IllegalStateException("Could not create an isolated background screen: $reason", cause)
         } finally {
             Binder.restoreCallingIdentity(identity)
         }
@@ -257,7 +270,13 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
     }
 
     private fun hideKeyboard(id: Int) {
-        val wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)
+        // The standalone app_process bridge has no ApplicationSharedMemory on Android 17.
+        // Only obtain the window service here. Keep the per-display policy readback mandatory.
+        val binder = Class.forName("android.os.ServiceManager")
+            .getMethod("getService", String::class.java).invoke(null, Context.WINDOW_SERVICE) as? IBinder
+            ?: error("Android's window service is unavailable.")
+        val wm = checkNotNull(Class.forName("android.view.IWindowManager\$Stub")
+            .getMethod("asInterface", IBinder::class.java).invoke(null, binder))
         val api = Class.forName("android.view.IWindowManager")
         api.getMethod("setDisplayImePolicy", Integer.TYPE, Integer.TYPE).invoke(wm, id, IME_HIDE)
         check(api.getMethod("getDisplayImePolicy", Integer.TYPE).invoke(wm, id) == IME_HIDE) {

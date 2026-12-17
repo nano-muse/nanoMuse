@@ -17,6 +17,22 @@ Screen tasks started in your chat use its safety level when Hands reaches a
 button such as Send. Background screen selects where Hands operates. The task
 reports what completed and which step needs separate permission, if any.
 
+Opening a new side chat with a default thinking level leaves it as a draft.
+The first message saves the chat and the chosen thinking level together.
+Mixed-language chat text follows the writing direction of each paragraph.
+Code blocks stay left to right.
+
+When preparing a chat, the app reads up to 6,000 characters of global memory and up to 4,000 per daily log, with 8,000 in total across the daily logs. The original files stay intact.
+
+During screen tasks, the app keeps the four newest screenshots in the request.
+Rotating out older screenshots is silent. If the 25 MB image limit drops images,
+the app shows one notice while that chat is open.
+
+On a background screen, Hands checks keyboard isolation before launching an app.
+When typing in an ordinary field, Hands checks the value on the same field.
+If Android cannot confirm it, check the screen before trying again or submitting.
+The built-in browser reports an error when a field is read-only or rejects an edit.
+
 The model sees every skill enabled for the current conversation, including its name, up to 1024 Unicode characters of its description and its actual `SKILL.md` path. Full instructions stay on disk until needed. Importing or updating a skill preserves its complete source, including license, allowed tools and nested metadata. Quoted and multiline descriptions are parsed as text; nested fields cannot replace top-level names or descriptions. File viewing shows the actual source, and editing a skill keeps its existing directory ID. Names without ASCII letters also receive a stable directory ID.
 
 Fields already discarded by an older import need the original file or URL to restore them. Updating from that source keeps the existing skill's enablement and conversation overrides.

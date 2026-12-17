@@ -589,9 +589,18 @@ First-run: enable "nanoMuse" under Settings → Accessibility, then `service pin
             args.hasFlag("append") -> (node.text?.toString() ?: "") + text
             else                   -> text
         }
-        return if (svc.setNodeText(node, finalText))
-            ok(args, JSONObject().put("text", finalText).put("action", "setText"))
-        else err(args, "ACTION_FAILED", "ACTION_SET_TEXT failed (node may not be editable)")
+        // nanoMuse: an accepted accessibility action alone does not confirm a WebView edit.
+        if (!svc.setNodeText(node, finalText)) {
+            return err(args, "ACTION_FAILED", "ACTION_SET_TEXT failed (node may not be editable)")
+        }
+        return when (io.github.nanomuse.hands.confirmFieldValue(node, finalText)) {
+            io.github.nanomuse.hands.FieldConfirmation.MATCH ->
+                ok(args, JSONObject().put("text", finalText).put("action", "setText"))
+            io.github.nanomuse.hands.FieldConfirmation.PROTECTED ->
+                ok(args, JSONObject().put("action", "setText").put("verified", false))
+            io.github.nanomuse.hands.FieldConfirmation.UNCONFIRMED ->
+                err(args, "UNVERIFIED", "Field value not confirmed. Check the screen before submitting or retrying.")
+        }
     }
 
     private fun inputClear(args: OffloadArgs): NativeOffloadResult {

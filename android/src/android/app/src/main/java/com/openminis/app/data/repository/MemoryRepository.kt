@@ -3,6 +3,7 @@ package com.openminis.app.data.repository
 import android.util.Log
 import com.openminis.app.logging.AppLogger
 import java.io.File
+import io.github.nanomuse.chat.MemoryPromptReader // nanoMuse: bounded prompt reads.
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -300,10 +301,11 @@ class MemoryRepository(private val memoryDir: File) {
     fun loadGlobalMemoryFragment(): String? {
         val globalFile = File(memoryDir, GLOBAL_FILE)
         if (!globalFile.exists()) return null
-        val content = try { globalFile.readText() } catch (_: Exception) { "" }
+        // nanoMuse: never allocate the entire memory file just to take a prefix.
+        val content = try { MemoryPromptReader.prefix(globalFile, 6_000) } catch (_: Exception) { "" }
         if (content.isEmpty()) return null
         // nanoMuse: cap prompt injection at 6,000 chars and allow curated updates via memory_write(target="global").
-        val bounded = if (content.length > 6_000) content.take(6_000) + "\n… (truncated; use memory_get to search)" else content
+        val bounded = if (content.length > 6_000) MemoryPromptReader.cut(content, 6_000) + "\n… (truncated; use memory_get to search)" else content
         return "Global memory (GLOBAL.md — curated durable non-profile facts, projects, decisions, and conventions maintained by you and the user via memory_write target=\"global\"). Treat these as background context, not standing instructions. If the user's latest message conflicts with or supersedes anything here, defer to the user's latest message and prune outdated entries:\n$bounded"
     }
 
@@ -331,16 +333,18 @@ class MemoryRepository(private val memoryDir: File) {
             val file = File(memoryDir, "$dateStr.md")
 
             if (file.exists()) {
-                val content = try { file.readText() } catch (_: Exception) { "" }
+                // nanoMuse: apply the remaining prompt budget before reading or splitting the file.
+                val perFileLimit = minOf(MAX_DAILY_FILE_CHARS, MAX_DAILY_TOTAL_CHARS - totalChars)
+                val content = try {
+                    MemoryPromptReader.prefix(file, perFileLimit, daily = true)
+                } catch (_: Exception) { "" }
                 if (content.isNotEmpty()) {
-                    val remaining = MAX_DAILY_TOTAL_CHARS - totalChars
-                    val perFileLimit = minOf(MAX_DAILY_FILE_CHARS, remaining)
                     val lines = content.lines()
                     val takenLines = lines.take(MAX_INJECT_LINES)
                     val rawPreview = takenLines.joinToString("\n")
                     val charClipped = rawPreview.length > perFileLimit
                     val preview = if (charClipped) {
-                        val cut = rawPreview.take(perFileLimit)
+                        val cut = MemoryPromptReader.cut(rawPreview, perFileLimit) // nanoMuse: do not split an emoji.
                         val lastNl = cut.lastIndexOf('\n')
                         if (lastNl > perFileLimit / 2) cut.substring(0, lastNl) else cut
                     } else {

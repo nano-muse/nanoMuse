@@ -45,3 +45,15 @@ object ScreenshotBudget {
         )
     }
 }
+
+/** One per chat view model. Previews never call this, so they cannot consume a warning. */
+internal class RequestBudgetNotice {
+    private var warnedSession: String? = null
+
+    @Synchronized
+    fun shouldNotify(session: String, bytePlan: ImageBudget.RequestBudgetPlan): Boolean {
+        if (!bytePlan.mutated || session == warnedSession) return false
+        warnedSession = session
+        return true
+    }
+}

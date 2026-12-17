@@ -1133,6 +1133,9 @@ internal class HandsOperator(private val context: Context) : HandsStopTarget {
         }
         val ok = svc.setNodeText(node, action.text)
         lastTypedUserCredential = ok && (fieldLooksSecret || nodeIsSecret)
+        if (ok && !lastTypedUserCredential && confirmFieldValue(node, action.text) != FieldConfirmation.MATCH) {
+            return "Android accepted the edit but the field value could not be verified. Check the screen before submitting or typing again."
+        }
         val typedDesc = if (fieldLooksSecret || nodeIsSecret) {
             "typed the user-provided credential into the field."
         } else {

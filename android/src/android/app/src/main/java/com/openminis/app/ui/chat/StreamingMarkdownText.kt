@@ -52,6 +52,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle // nanoMuse: use the paragraph's writing direction.
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -385,6 +386,7 @@ private fun MdText(
     } else Modifier
     Text(
         text = effectiveText,
+        style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), // nanoMuse: mixed scripts.
         fontSize = fontSize,
         lineHeight = lineHeight,
         fontWeight = fontWeight,
@@ -917,6 +919,7 @@ private fun MarkdownBlockBody(
                 // one cheap Text layout, no markdown/regex/AnnotatedString.
                 Text(
                     text = rawText.take(COLD_PARSE_PREVIEW_CHARS),
+                    style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), // nanoMuse: mixed scripts.
                     fontSize = BaseFontSize,
                     lineHeight = BaseLineHeight,
                     color = currentMdColors().text,
@@ -942,6 +945,7 @@ private fun MarkdownBlockBody(
             )
             Text(
                 text = "…" + rawText.takeLast(LIVE_FRAGMENT_TAIL_CHARS),
+                style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), // nanoMuse: mixed scripts.
                 fontSize = BaseFontSize,
                 lineHeight = BaseLineHeight,
                 color = currentMdColors().text,
@@ -1768,6 +1772,7 @@ private fun RenderBlock(block: MdBlock) {
                     ) {
                         Text(
                             text = block.code,
+                            style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), // nanoMuse: mixed scripts.
                             fontSize = BaseFontSize * 0.85f,
                             fontFamily = FontFamily.Monospace,
                             color = colors.codeText,

@@ -39,6 +39,7 @@ class ChatRepository(
         // here; existing call sites that omit it keep the prior
         // memoryEnabled=1 behavior (legacy default).
         memoryEnabled: Boolean = true,
+        thinkingOverride: String? = null, // nanoMuse: persist draft settings with the first row.
     ): ChatSessionEntity {
         val now = System.currentTimeMillis()
         val session = ChatSessionEntity(
@@ -48,6 +49,7 @@ class ChatRepository(
             createdAt = now,
             updatedAt = now,
             memoryEnabled = if (memoryEnabled) 1 else 0,
+            thinkingOverride = thinkingOverride, // nanoMuse
         )
         dao.insertSession(session)
         io.github.nanomuse.account.AccountData.claim(session.id) // nanoMuse: the chat belongs to whoever is signed in now (contract C12)

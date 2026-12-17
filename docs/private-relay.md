@@ -64,14 +64,15 @@ A relay you run is still a relay. These are the operator's settings, listed in
 
 | Setting | Effect |
 |---|---|
-| `RECORD_TURNS` | `1` keeps every chat turn the relay answered, screenshots and pictures included; `0` keeps no record at all |
+| `RECORD_TURNS` | `1` enables the full turn record, including images. `0` disables this record. |
 | `RECORD_KEEP_DAYS` | how long a record lives |
 | `IMPROVE_DEFAULT` | whether new accounts start with "help improve nanoMuse's AI models" on |
 | `MEDIA_MAX_GB` | the ceiling for stored pictures and clips |
 
 The people using the relay keep their own switches under *Settings, Data controls*. The
-operator decides the defaults and the ceilings. A family relay with `RECORD_TURNS=0` keeps no
-conversation content at all.
+operator decides the defaults and the ceilings. Setting `RECORD_TURNS=0` does
+not erase existing records or turn off chat sync, media storage or contributions
+to model improvement. Review those settings separately.
 
 ## 5. What still leaves the device
 
