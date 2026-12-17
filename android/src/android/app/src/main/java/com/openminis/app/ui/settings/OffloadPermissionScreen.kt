@@ -114,6 +114,8 @@ fun OffloadPermissionScreen(
         io.github.nanomuse.ui.solina.SolinaSettingsSection()
         // nanoMuse: Jalali date, health, audit book, safe log export (items 2, 17, 25, 27).
         io.github.nanomuse.ui.solina.SolinaDiagnosticsSection()
+        // nanoMuse: messengers, invisible reading, translate, voice, automation (3, 4, 10, 20, 26).
+        io.github.nanomuse.ui.solina.SolinaMessengersSection()
 
         autoCategories.forEach { (category, tools) ->
             SettingsSection(header = stringResource(categoryHeaderRes(category))) {

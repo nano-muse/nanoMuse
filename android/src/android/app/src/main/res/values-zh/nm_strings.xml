@@ -1546,4 +1546,18 @@
     <string name="nm_solina_log_preview_detail">已删除 %1$d 项密钥或个人数据。</string>
     <string name="nm_solina_log_suspicious">仍有疑似密钥内容，已阻止分享。请把此屏幕给帮助你的人看。</string>
     <string name="nm_solina_log_share">分享日志文件</string>
+    <string name="nm_solina_messengers">通讯应用与隐形阅读</string>
+    <string name="nm_solina_messengers_footer">默认隐形阅读：不发送已读回执，聊天保持未读。发送始终需要你批准并显示准确收件人和文本。</string>
+    <string name="nm_solina_messenger_detail">从通知隐形阅读</string>
+    <string name="nm_solina_messenger_open">始终允许打开 %1$s 聊天</string>
+    <string name="nm_solina_messenger_open_detail">打开可能标记已读。关闭表示每次询问。</string>
+    <string name="nm_solina_translate_voice">实时翻译与免提语音</string>
+    <string name="nm_solina_translate_voice_footer">将任意页面、照片或文档译成波斯语并起草回复。免提模式朗读重要消息，适合驾驶或农活。</string>
+    <string name="nm_solina_live_translate">实时翻译</string>
+    <string name="nm_solina_live_translate_detail">翻译此页、总结并起草回复</string>
+    <string name="nm_solina_hands_free">免提语音</string>
+    <string name="nm_solina_hands_free_detail">朗读重要消息</string>
+    <string name="nm_solina_automation">条件自动化</string>
+    <string name="nm_solina_automation_footer">规则在触发时让智能体行动，敏感操作仍需批准。</string>
+    <string name="nm_solina_automation_empty">尚无规则。在聊天中说，例如早上7点总结我的消息。</string>
 </resources>
