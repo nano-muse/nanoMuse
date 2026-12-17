@@ -17,7 +17,7 @@ object Caps {
     )
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(SolinaPrefs.FILE, Context.MODE_PRIVATE)
+        context.getSharedPreferences(SolinaPrefs.PREFS_NAME, Context.MODE_PRIVATE)
 
     fun limits(context: Context): Limits = Limits(
         dailyCostUsd = prefs(context).getFloat("caps.cost", 0f).toDouble(),
