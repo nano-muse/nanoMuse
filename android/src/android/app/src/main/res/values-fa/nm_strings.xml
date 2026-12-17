@@ -1476,4 +1476,18 @@
     <string name="nm_solina_log_preview_detail">%1$d مورد رمز یا اطلاعات شخصی حذف شد.</string>
     <string name="nm_solina_log_suspicious">هنوز چیزی شبیه رمز مانده است، پس ارسال بسته است. به جای آن همین صفحه را به کسی که کمکت می‌کند نشان بده.</string>
     <string name="nm_solina_log_share">اشتراک فایل لاگ</string>
+    <string name="nm_solina_messengers">پیام‌رسان‌ها و خواندن نامرئی</string>
+    <string name="nm_solina_messengers_footer">خواندن به صورت پیش‌فرض نامرئی است: تیک خوانده‌شدن نمی‌خورد و گفتگوها خوانده‌نشده می‌مانند. ارسال همیشه با تایید تو و با نمایش دقیق گیرنده و متن است.</string>
+    <string name="nm_solina_messenger_detail">خواندن نامرئی از اعلان‌ها</string>
+    <string name="nm_solina_messenger_open">همیشه اجازه باز کردن گفتگوهای %1$s</string>
+    <string name="nm_solina_messenger_open_detail">باز کردن ممکن است پیام‌ها را خوانده‌شده کند. خاموش یعنی هر بار بپرس.</string>
+    <string name="nm_solina_translate_voice">ترجمه زنده و صدای دست‌آزاد</string>
+    <string name="nm_solina_translate_voice_footer">هر صفحه، عکس یا سند را به فارسی ترجمه کن و پاسخ را آماده کن. دست‌آزاد پیام‌های مهم را بلند می‌خواند، برای رانندگی یا کار مزرعه.</string>
+    <string name="nm_solina_live_translate">ترجمه زنده</string>
+    <string name="nm_solina_live_translate_detail">این صفحه را ترجمه کن، خلاصه کن، پاسخ را آماده کن</string>
+    <string name="nm_solina_hands_free">صدای دست‌آزاد</string>
+    <string name="nm_solina_hands_free_detail">پیام‌های مهم را بلند بخوان</string>
+    <string name="nm_solina_automation">خودکارسازی شرطی</string>
+    <string name="nm_solina_automation_footer">قانون‌ها از ایجنت می‌خواهند هنگام یک رویداد عمل کند. کارهای حساس باز هم تایید تو را می‌خواهند.</string>
+    <string name="nm_solina_automation_empty">هنوز قانونی نیست. در گفتگو بگو، مثلا ساعت ۷ صبح پیام‌هایم را خلاصه کن.</string>
 </resources>

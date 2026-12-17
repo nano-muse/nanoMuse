@@ -40,6 +40,26 @@ class MinisNotificationListenerService : NotificationListenerService() {
         // until the listener has actually observed its own post.
         val key = postKey(sbn.packageName, sbn.id)
         postedLatches.remove(key)?.countDown()
+        // nanoMuse: hands-free mode (item 20) reads important messenger messages aloud.
+        // Reading the notification sends no read receipt (item 10).
+        runCatching {
+            if (io.github.nanomuse.solina.SolinaPrefs.current.handsFree) {
+                val app = io.github.nanomuse.solina.Messengers.appForPackage(sbn.packageName)
+                if (app != null && io.github.nanomuse.solina.Messengers.isEnabled(this, app)) {
+                    val extras = sbn.notification.extras
+                    val title = extras.getCharSequence("android.title")?.toString().orEmpty()
+                    val text = extras.getCharSequence("android.text")?.toString().orEmpty()
+                    if (text.isNotBlank() &&
+                        io.github.nanomuse.solina.Messengers.looksImportant(text)
+                    ) {
+                        io.github.nanomuse.solina.Messengers.speakAloud(
+                            this,
+                            (app.label + " " + title + ": " + text).take(300),
+                        )
+                    }
+                }
+            }
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {}

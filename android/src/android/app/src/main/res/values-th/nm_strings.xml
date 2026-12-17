@@ -1570,4 +1570,18 @@
     <string name="nm_solina_log_preview_detail">%1$d secret or personal items were removed.</string>
     <string name="nm_solina_log_suspicious">Something secret-looking remains, so sharing is blocked. Show this screen to whoever helps you instead.</string>
     <string name="nm_solina_log_share">Share log file</string>
+    <string name="nm_solina_messengers">Messengers and invisible reading</string>
+    <string name="nm_solina_messengers_footer">Reading is invisible by default: no read receipt, chats stay unread. Sending always needs your approval with the exact recipient and text.</string>
+    <string name="nm_solina_messenger_detail">Read invisibly from notifications</string>
+    <string name="nm_solina_messenger_open">Always allow opening %1$s chats</string>
+    <string name="nm_solina_messenger_open_detail">Opening can mark messages read. Off means ask every time.</string>
+    <string name="nm_solina_translate_voice">Live translation and hands-free voice</string>
+    <string name="nm_solina_translate_voice_footer">Translate any page, photo or document to Persian and draft the reply. Hands-free reads important messages aloud, for driving or farm work.</string>
+    <string name="nm_solina_live_translate">Live translation</string>
+    <string name="nm_solina_live_translate_detail">Translate this page, summarise it, draft the reply</string>
+    <string name="nm_solina_hands_free">Hands-free voice</string>
+    <string name="nm_solina_hands_free_detail">Read important messages aloud</string>
+    <string name="nm_solina_automation">Conditional automation</string>
+    <string name="nm_solina_automation_footer">Rules ask the agent to act on a trigger. Sensitive actions still need your approval.</string>
+    <string name="nm_solina_automation_empty">No rules yet. Ask in chat, for example at 7 in the morning summarise my messages.</string>
 </resources>

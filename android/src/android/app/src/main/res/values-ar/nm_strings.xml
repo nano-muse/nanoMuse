@@ -1492,4 +1492,18 @@
     <string name="nm_solina_log_preview_detail">تمت إزالة %1$d من الأسرار أو البيانات الشخصية.</string>
     <string name="nm_solina_log_suspicious">ما زال هناك شيء يشبه سرا، لذا المشاركة محظورة. أظهر هذه الشاشة لمن يساعدك بدلا من ذلك.</string>
     <string name="nm_solina_log_share">مشاركة ملف السجل</string>
+    <string name="nm_solina_messengers">تطبيقات المراسلة والقراءة الخفية</string>
+    <string name="nm_solina_messengers_footer">القراءة خفية افتراضيا: لا علامة قراءة وتبقى المحادثات غير مقروءة. الإرسال يحتاج موافقتك دائما مع المستلم والنص الدقيق.</string>
+    <string name="nm_solina_messenger_detail">قراءة خفية من الإشعارات</string>
+    <string name="nm_solina_messenger_open">السماح دائما بفتح محادثات %1$s</string>
+    <string name="nm_solina_messenger_open_detail">الفتح قد يجعل الرسائل مقروءة. الإيقاف يعني السؤال كل مرة.</string>
+    <string name="nm_solina_translate_voice">الترجمة الفورية والصوت دون يدين</string>
+    <string name="nm_solina_translate_voice_footer">ترجم أي صفحة أو صورة أو مستند إلى الفارسية وجهز الرد. وضع دون يدين يقرأ الرسائل المهمة بصوت عال للقيادة أو العمل.</string>
+    <string name="nm_solina_live_translate">الترجمة الفورية</string>
+    <string name="nm_solina_live_translate_detail">ترجم هذه الصفحة ولخصها وجهز الرد</string>
+    <string name="nm_solina_hands_free">الصوت دون يدين</string>
+    <string name="nm_solina_hands_free_detail">اقرأ الرسائل المهمة بصوت عال</string>
+    <string name="nm_solina_automation">الأتمتة الشرطية</string>
+    <string name="nm_solina_automation_footer">القواعد تطلب من الوكيل العمل عند حدث. الإجراءات الحساسة ما زالت تحتاج موافقتك.</string>
+    <string name="nm_solina_automation_empty">لا قواعد بعد. اطلب في المحادثة، مثلا لخص رسائلي في 7 صباحا.</string>
 </resources>
