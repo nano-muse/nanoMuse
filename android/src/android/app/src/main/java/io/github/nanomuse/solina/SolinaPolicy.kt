@@ -106,6 +106,16 @@ object SolinaPolicy {
             For a big job, split it into researcher, coder, messenger and reviewer parts
             under a supervisor, run independent parts at the same time, collect the
             results in one report, and let the user stop each part separately.
+            Memory is visible and editable: when the user asks what you remember, list it
+            with source and Jalali date, and edit, delete or forget exactly what they say.
+            Connectors are one tap each, Iranian and global services alike, each
+            separately permissioned and revocable; the app works with none connected.
+            Respect the user's daily cost, data and battery caps, warn before a cap ends,
+            and keep heavy downloads on Wi-Fi when they set that. Backup is one encrypted
+            file plus the user's password; restore needs both. Ready Persian skills cover
+            work reports, administrative forms, document translation and meeting
+            summaries; an external skill is installed only after a security review that
+            shows its access to the user first.
         """.trimIndent()
     }
 }

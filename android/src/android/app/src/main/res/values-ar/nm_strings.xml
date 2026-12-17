@@ -1516,4 +1516,24 @@
     <string name="nm_solina_multi_agent_detail">باحث ومبرمج ومراسل ومراجع في وقت واحد، وكل واحد قابل للإيقاف</string>
     <string name="nm_solina_wifi_only">التنزيل عبر Wi-Fi فقط</string>
     <string name="nm_solina_wifi_only_detail">التنزيلات الثقيلة تنتظر Wi-Fi</string>
+    <string name="nm_solina_memory">ما أتذكره عنك</string>
+    <string name="nm_solina_memory_footer">اضغط على عنصر لحذفه. يظهر المصدر والتاريخ الشمسي لكل عنصر.</string>
+    <string name="nm_solina_memory_empty">لا شيء محفوظ بعد</string>
+    <string name="nm_solina_memory_forget">انس كل شيء</string>
+    <string name="nm_solina_memory_forget_detail">تحذف كل الذاكرة. لا يمكن التراجع.</string>
+    <string name="nm_solina_connectors">موصلات بضغطة واحدة</string>
+    <string name="nm_solina_connectors_footer">خدمات إيرانية وعالمية، كل واحدة منفصلة الإذن وقابلة للإلغاء. التطبيق يعمل بدون أي منها.</string>
+    <string name="nm_solina_connector_detail">صل من قائمة الموصلات، واقطع متى شئت</string>
+    <string name="nm_solina_caps">حدود التكلفة والبيانات والبطارية</string>
+    <string name="nm_solina_caps_footer">اضغط للتغيير. الوكيل يحذر قبل انتهاء الحد.</string>
+    <string name="nm_solina_cap_cost">حد تكلفة النموذج اليومي</string>
+    <string name="nm_solina_cap_data">حد الإنترنت اليومي</string>
+    <string name="nm_solina_cap_battery">حد البطارية اليومي</string>
+    <string name="nm_solina_cap_none">بدون حد</string>
+    <string name="nm_solina_backup_skills">نسخة احتياطية مشفرة ومهارات فارسية</string>
+    <string name="nm_solina_backup_skills_footer">ملف مشفر واحد مع كلمة سرك يستعيد على هاتف جديد. المهارات الخارجية تثبت فقط بعد مراجعة أمنية تعرض صلاحياتها.</string>
+    <string name="nm_solina_backup">إنشاء نسخة احتياطية مشفرة</string>
+    <string name="nm_solina_backup_detail">الذاكرة وسجل الإجراءات في ملف واحد</string>
+    <string name="nm_solina_backup_password">كلمة سر النسخة، 8 أحرف على الأقل</string>
+    <string name="nm_solina_backup_make">إنشاء ومشاركة</string>
 </resources>

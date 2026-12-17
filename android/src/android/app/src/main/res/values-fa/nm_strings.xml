@@ -1500,4 +1500,24 @@
     <string name="nm_solina_multi_agent_detail">پژوهشگر، برنامه‌نویس، پیام‌رسان و بازبین هم‌زمان، هر کدام قابل توقف</string>
     <string name="nm_solina_wifi_only">دانلود فقط با وای‌فای</string>
     <string name="nm_solina_wifi_only_detail">دانلودهای سنگین منتظر وای‌فای می‌مانند</string>
+    <string name="nm_solina_memory">آنچه از تو به یاد دارم</string>
+    <string name="nm_solina_memory_footer">برای حذف هر مورد رویش بزن. منبع و تاریخ شمسی هر مورد نشان داده می‌شود.</string>
+    <string name="nm_solina_memory_empty">هنوز چیزی به یاد ندارم</string>
+    <string name="nm_solina_memory_forget">همه را فراموش کن</string>
+    <string name="nm_solina_memory_forget_detail">همه حافظه پاک می‌شود. برگشتی ندارد.</string>
+    <string name="nm_solina_connectors">اتصال‌های یک‌ضربه‌ای</string>
+    <string name="nm_solina_connectors_footer">خدمت‌های ایرانی و جهانی، هر کدام جدا وصل، با اجازه جدا و قابل قطع. اپ بدون هیچ اتصالی هم کار می‌کند.</string>
+    <string name="nm_solina_connector_detail">از فهرست اتصال‌ها وصل کن، هر وقت خواستی قطع کن</string>
+    <string name="nm_solina_caps">سقف هزینه، اینترنت و باتری</string>
+    <string name="nm_solina_caps_footer">برای تغییر رویش بزن. ایجنت قبل از تمام شدن سقف هشدار می‌دهد.</string>
+    <string name="nm_solina_cap_cost">سقف هزینه روزانه مدل</string>
+    <string name="nm_solina_cap_data">سقف اینترنت روزانه</string>
+    <string name="nm_solina_cap_battery">سقف باتری روزانه</string>
+    <string name="nm_solina_cap_none">بدون سقف</string>
+    <string name="nm_solina_backup_skills">پشتیبان رمزدار و مهارت‌های فارسی</string>
+    <string name="nm_solina_backup_skills_footer">یک فایل رمزدار با رمز خودت روی گوشی جدید برمی‌گردد. مهارت بیرونی فقط بعد از بررسی امنیتی و نمایش دسترسی‌هایش نصب می‌شود.</string>
+    <string name="nm_solina_backup">ساخت پشتیبان رمزدار</string>
+    <string name="nm_solina_backup_detail">حافظه و دفتر ثبت، در یک فایل</string>
+    <string name="nm_solina_backup_password">رمز پشتیبان، دست‌کم ۸ نویسه</string>
+    <string name="nm_solina_backup_make">بساز و اشتراک بگذار</string>
 </resources>
