@@ -1490,4 +1490,14 @@
     <string name="nm_solina_automation">خودکارسازی شرطی</string>
     <string name="nm_solina_automation_footer">قانون‌ها از ایجنت می‌خواهند هنگام یک رویداد عمل کند. کارهای حساس باز هم تایید تو را می‌خواهند.</string>
     <string name="nm_solina_automation_empty">هنوز قانونی نیست. در گفتگو بگو، مثلا ساعت ۷ صبح پیام‌هایم را خلاصه کن.</string>
+    <string name="nm_solina_work">مرورگر، ترمینال، دانلود و سرعت</string>
+    <string name="nm_solina_work_footer">دانلود برای محتوایی است که حق استفاده‌اش را داری. کلید نادیده گرفتن حق نشر وجود ندارد و قفل محتوا شکسته نمی‌شود.</string>
+    <string name="nm_solina_browser_terminal">مرورگر قوی و ترمینال لینوکس</string>
+    <string name="nm_solina_browser_terminal_detail">زبانه، ورود ماندگار، حالت ناشناس، حالت خواندن و دسکتاپ، دانلود با ادامه؛ بسته‌ها، پایتون، نود، گیت و اس‌اس‌اچ</string>
+    <string name="nm_solina_repo_speed">کار سریع با گیت‌هاب و مخزن</string>
+    <string name="nm_solina_repo_speed_detail">اول رابط برنامه‌نویسی بدون کلون، کلون کم‌عمق، گام‌های موازی، متن سبک، مدل درست برای هر کار</string>
+    <string name="nm_solina_multi_agent">چند ایجنت زیر نظر سرپرست</string>
+    <string name="nm_solina_multi_agent_detail">پژوهشگر، برنامه‌نویس، پیام‌رسان و بازبین هم‌زمان، هر کدام قابل توقف</string>
+    <string name="nm_solina_wifi_only">دانلود فقط با وای‌فای</string>
+    <string name="nm_solina_wifi_only_detail">دانلودهای سنگین منتظر وای‌فای می‌مانند</string>
 </resources>

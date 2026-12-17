@@ -1588,4 +1588,14 @@
     <string name="nm_solina_automation">Conditional automation</string>
     <string name="nm_solina_automation_footer">Rules ask the agent to act on a trigger. Sensitive actions still need your approval.</string>
     <string name="nm_solina_automation_empty">No rules yet. Ask in chat, for example at 7 in the morning summarise my messages.</string>
+    <string name="nm_solina_work">Browser, terminal, downloads and speed</string>
+    <string name="nm_solina_work_footer">Downloads are for content you have the right to use. There is no ignore-copyright switch and no DRM breaking.</string>
+    <string name="nm_solina_browser_terminal">Strong browser and Linux terminal</string>
+    <string name="nm_solina_browser_terminal_detail">Tabs, logins, incognito, reader and desktop mode, downloads with resume; packages, Python, Node, Git and SSH</string>
+    <string name="nm_solina_repo_speed">Fast GitHub and repo work</string>
+    <string name="nm_solina_repo_speed_detail">API first without cloning, shallow clone, parallel steps, light context, right model for the job</string>
+    <string name="nm_solina_multi_agent">Several agents under a supervisor</string>
+    <string name="nm_solina_multi_agent_detail">Researcher, coder, messenger and reviewer at the same time, each stoppable</string>
+    <string name="nm_solina_wifi_only">Downloads on Wi-Fi only</string>
+    <string name="nm_solina_wifi_only_detail">Heavy downloads wait for Wi-Fi</string>
 </resources>

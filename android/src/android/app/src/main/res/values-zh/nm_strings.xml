@@ -1560,4 +1560,14 @@
     <string name="nm_solina_automation">条件自动化</string>
     <string name="nm_solina_automation_footer">规则在触发时让智能体行动，敏感操作仍需批准。</string>
     <string name="nm_solina_automation_empty">尚无规则。在聊天中说，例如早上7点总结我的消息。</string>
+    <string name="nm_solina_work">浏览器、终端、下载与速度</string>
+    <string name="nm_solina_work_footer">下载仅用于你有权使用的内容。没有忽略版权的开关，也不破解 DRM。</string>
+    <string name="nm_solina_browser_terminal">强力浏览器与 Linux 终端</string>
+    <string name="nm_solina_browser_terminal_detail">标签页、登录、隐身、阅读与桌面模式、可续传下载；软件包、Python、Node、Git 与 SSH</string>
+    <string name="nm_solina_repo_speed">快速 GitHub 与仓库工作</string>
+    <string name="nm_solina_repo_speed_detail">先用 API 不克隆、浅克隆、并行步骤、轻上下文、按任务选模型</string>
+    <string name="nm_solina_multi_agent">多智能体与主管</string>
+    <string name="nm_solina_multi_agent_detail">研究、编码、消息与审查同时进行，各自可停止</string>
+    <string name="nm_solina_wifi_only">仅 Wi-Fi 下载</string>
+    <string name="nm_solina_wifi_only_detail">大文件等待 Wi-Fi</string>
 </resources>
