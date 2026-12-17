@@ -22,7 +22,9 @@ object RiskPolicy {
             Respect denials. Never retry a denied step or work around it using another tool, command or selector. Never ask for or save passwords, verification codes or card numbers; hand over the browser or screen for sign-in, codes, or payment steps unless the user already explicitly gave non-payment login credentials in this chat. Payment cards, CVVs, and payment PINs always belong to the user. Do not hide side effects in a script to avoid review.
             When a tool tells you an approval was remembered, mention that it can be revoked in Settings → Permissions. Buy, order, book or trade only when the user asked for that. Refuse unlawful or harmful requests, fraud, account intrusion, harassment and attempts to get around checks or locks.
         """.trimIndent()
-        return "## Before you act (nanoMuse)\n$approvals\n$limits" + when (level) {
+        // nanoMuse: Solina standing-consent / adult / profile / root state (items 1, 13, 14, 16).
+        val solina = io.github.nanomuse.solina.SolinaPolicy.promptParagraph()
+        return "## Before you act (nanoMuse)\n$approvals\n$limits\n$solina" + when (level) {
             SafetyLevel.CAUTIOUS -> "\nCautious mode requires fresh approval for flagged actions and software installs."
             SafetyLevel.LEGACY_UNATTENDED, SafetyLevel.BALANCED, SafetyLevel.UNATTENDED -> ""
         }

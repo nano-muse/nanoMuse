@@ -1533,4 +1533,23 @@
     <string name="nm_version_ready">%1$s dimuat turun, ketik untuk memasang</string>
     <string name="nm_version_install">Pasang</string>
     <string name="nm_version_download_failed">Muat turun gagal, ketik untuk membuka halaman muat turun</string>
+    <string name="nm_risk_class_consent">Consent</string>
+    <string name="nm_solina_section">Solina permissions</string>
+    <string name="nm_solina_section_footer">These switches are also settable by telling the agent in chat. Everything here is revocable.</string>
+    <string name="nm_solina_age18">Over-18 age confirmation</string>
+    <string name="nm_solina_age18_detail">The agent clicks 18+ age gates itself instead of handing over</string>
+    <string name="nm_solina_adult">Adult section</string>
+    <string name="nm_solina_adult_detail">Opt-in, locked, hidden by default</string>
+    <string name="nm_solina_adult_confirm">Confirm you are over 18 to enable the adult section</string>
+    <string name="nm_solina_root">Root access</string>
+    <string name="nm_solina_root_granted">Granted by %1$s</string>
+    <string name="nm_solina_root_manager">Grant it in %1$s when asked</string>
+    <string name="nm_solina_root_none">No root manager found, Shizuku and accessibility still work</string>
+    <string name="nm_solina_profile">Profile</string>
+    <string name="nm_solina_profile_footer">Each profile gates features separately. Child blocks adult content, age confirmations and purchases.</string>
+    <string name="nm_solina_profile_personal">Personal</string>
+    <string name="nm_solina_profile_work">Work</string>
+    <string name="nm_solina_profile_child">Child</string>
+    <string name="nm_solina_profile_guest">Guest</string>
+    <string name="nm_solina_profile_child_note">Child profile is on: adult section and age confirmation are off</string>
 </resources>

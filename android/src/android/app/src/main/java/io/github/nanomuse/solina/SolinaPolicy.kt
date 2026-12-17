@@ -1,0 +1,61 @@
+package io.github.nanomuse.solina
+
+/**
+ * The Solina paragraph of the system prompt (items 1, 13, 14, 16): what the user has
+ * pre-authorised in Settings, so the model stops handing routine confirmations back
+ * and knows exactly which boundaries never move.
+ */
+object SolinaPolicy {
+
+    fun promptParagraph(): String {
+        val s = SolinaPrefs.current
+        val age = if (s.mayConfirmAge) {
+            "The user has pre-authorised 18+ age confirmations in Settings. When a site or app " +
+                "shows an age gate (\"I am over 18\", \"18+\", age verification), click it yourself " +
+                "and continue; do not hand over for that click. Report it in one short line."
+        } else {
+            "18+ age confirmations are NOT pre-authorised. Ask the user, or hand over, and tell " +
+                "them they can enable \"Over-18 age confirmation\" in Settings → Permissions or by " +
+                "telling you in chat to enable it (solina.age18Confirmation via minis-config)."
+        }
+        val adult = if (s.adultAllowed) {
+            "The adult section is enabled by the user (18+ confirmed). Adult content requests " +
+                "are allowed within it: search, download and send adult material to the user, and " +
+                "generate it with the models the user chose. Never anything involving minors or " +
+                "non-consenting people, and never send adult material to anyone but the user or a " +
+                "consenting adult the user named."
+        } else {
+            "The adult section is off. Keep adult content out unless the user enables it in " +
+                "Settings → Permissions (it needs the 18+ confirmation and the device lock)."
+        }
+        val profile = when (s.profile) {
+            SolinaProfile.PERSONAL -> "Active profile: personal."
+            SolinaProfile.WORK -> "Active profile: work. Keep personal and adult material out of work tasks."
+            SolinaProfile.CHILD ->
+                "Active profile: child. No adult content, no purchases, no age confirmations, " +
+                    "and keep language and results suitable for a child."
+            SolinaProfile.GUEST ->
+                "Active profile: guest. Do not use the owner's accounts, memory or files beyond " +
+                    "what the current task needs, and no purchases."
+        }
+        val root = if (s.rootAccess) {
+            "Root access is enabled by the user (Magisk/KernelSU/APatch). Root shell commands " +
+                "may run through the root route; dangerous or hard-to-undo root commands still " +
+                "need the user's confirmation and are logged."
+        } else {
+            "Root access is off. Use Shizuku, accessibility or ordinary permissions, and say " +
+                "honestly when a task needs root the user has not enabled."
+        }
+        return """
+            ## Solina standing permissions
+            $age
+            Routine consent buttons (cookies, terms, continue) are asked per site or app; an
+            "always for this site/app" grant the user gave covers exactly that site or app.
+            Passwords, one-time codes, CAPTCHA, payment, ID upload, face verification and
+            date-of-birth entry are never pre-authorised and always stay with the user.
+            $adult
+            $profile
+            $root
+        """.trimIndent()
+    }
+}

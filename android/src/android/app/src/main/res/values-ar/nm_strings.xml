@@ -1455,4 +1455,23 @@
     <string name="nm_version_verifying">جارٍ التحقق من الحزمة…</string>
     <string name="nm_version_ready">تم تنزيل %1$s، انقر للتثبيت</string>
     <string name="nm_version_download_failed">فشل التنزيل، انقر لفتح صفحة التنزيل</string>
+    <string name="nm_risk_class_consent">موافقة</string>
+    <string name="nm_solina_section">أذونات سولينا</string>
+    <string name="nm_solina_section_footer">يمكن ضبط هذه المفاتيح أيضا بإخبار الوكيل في المحادثة. كل شيء هنا قابل للإلغاء.</string>
+    <string name="nm_solina_age18">تأكيد العمر فوق 18</string>
+    <string name="nm_solina_age18_detail">ينقر الوكيل على تأكيد العمر بنفسه</string>
+    <string name="nm_solina_adult">قسم البالغين</string>
+    <string name="nm_solina_adult_detail">اختياري ومقفل ومخفي افتراضيا</string>
+    <string name="nm_solina_adult_confirm">أكد أنك فوق 18 لتفعيل قسم البالغين</string>
+    <string name="nm_solina_root">صلاحية الروت</string>
+    <string name="nm_solina_root_granted">منحها %1$s</string>
+    <string name="nm_solina_root_manager">امنحها في %1$s عند الطلب</string>
+    <string name="nm_solina_root_none">لم يتم العثور على مدير روت، ويعمل Shizuku وإمكانية الوصول</string>
+    <string name="nm_solina_profile">الملف الشخصي</string>
+    <string name="nm_solina_profile_footer">كل ملف يقيد الميزات بشكل منفصل. وضع الطفل يمنع محتوى البالغين وتأكيد العمر والشراء.</string>
+    <string name="nm_solina_profile_personal">شخصي</string>
+    <string name="nm_solina_profile_work">عمل</string>
+    <string name="nm_solina_profile_child">طفل</string>
+    <string name="nm_solina_profile_guest">ضيف</string>
+    <string name="nm_solina_profile_child_note">وضع الطفل يعمل: قسم البالغين وتأكيد العمر متوقفان</string>
 </resources>

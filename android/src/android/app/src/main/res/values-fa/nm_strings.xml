@@ -1439,4 +1439,23 @@
     <string name="nm_version_verifying">در حال بررسی بسته…</string>
     <string name="nm_version_ready">%1$s بارگیری شد؛ برای نصب لمس کنید</string>
     <string name="nm_version_download_failed">بارگیری ناموفق بود؛ برای بازکردن صفحه بارگیری لمس کنید</string>
+    <string name="nm_risk_class_consent">تایید</string>
+    <string name="nm_solina_section">مجوزهای سولینا</string>
+    <string name="nm_solina_section_footer">این کلیدها با گفتن به ایجنت در چت هم قابل تنظیم‌اند. همه اینجا قابل لغو است.</string>
+    <string name="nm_solina_age18">تایید سن بالای 18 سال</string>
+    <string name="nm_solina_age18_detail">ایجنت دکمه تایید سن سایت‌ها را خودش می‌زند</string>
+    <string name="nm_solina_adult">بخش بزرگسالانه</string>
+    <string name="nm_solina_adult_detail">اختیاری، قفل‌دار، پیش‌فرض پنهان</string>
+    <string name="nm_solina_adult_confirm">برای فعال کردن بخش بزرگسالانه تایید کن بالای 18 سال هستی</string>
+    <string name="nm_solina_root">دسترسی روت</string>
+    <string name="nm_solina_root_granted">مجوز داده‌شده توسط %1$s</string>
+    <string name="nm_solina_root_manager">وقتی پرسید در %1$s مجوز بده</string>
+    <string name="nm_solina_root_none">مدیر روت پیدا نشد، شیزوکو و دسترسی‌پذیری همچنان کار می‌کنند</string>
+    <string name="nm_solina_profile">پروفایل</string>
+    <string name="nm_solina_profile_footer">هر پروفایل قابلیت‌ها را جدا محدود می‌کند. کودک محتوای بزرگسالانه و تایید سن و خرید را می‌بندد.</string>
+    <string name="nm_solina_profile_personal">شخصی</string>
+    <string name="nm_solina_profile_work">کاری</string>
+    <string name="nm_solina_profile_child">کودک</string>
+    <string name="nm_solina_profile_guest">مهمان</string>
+    <string name="nm_solina_profile_child_note">پروفایل کودک روشن است: بخش بزرگسالانه و تایید سن خاموش‌اند</string>
 </resources>

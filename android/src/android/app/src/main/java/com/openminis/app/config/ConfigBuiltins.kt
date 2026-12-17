@@ -50,6 +50,58 @@ internal object ConfigBuiltins {
         registerDefaults(r, providerRepo)
         registerSoul(r, context)
         registerMemory(r, context)
+        registerSolina(r, context) // nanoMuse: Solina switches, settable from chat
+    }
+
+// nanoMuse: Solina feature switches (items 1, 13, 14, 16). Same prefs file and keys as
+    // Settings → Permissions (SolinaPrefs), so telling the agent in chat "enable the
+    // over-18 confirmation" flips the same switch; the config confirm dialog is the
+    // user's explicit statement. Child profile still blocks age/adult in SolinaPrefs.
+    private fun registerSolina(r: ConfigRegistry, context: Context) {
+        val prefs = context.getSharedPreferences(
+            io.github.nanomuse.solina.SolinaPrefs.PREFS_NAME, Context.MODE_PRIVATE,
+        )
+        r.register(
+            PrefsBoolField(
+                path = "solina.age18Confirmation",
+                displayName = "Over-18 age confirmation",
+                description = "When on, the agent clicks 18+ age-confirmation gates itself instead of handing over. Set it only when the user explicitly asks in chat. Passwords, codes, CAPTCHA and payment are never covered.",
+                prefs = prefs,
+                key = io.github.nanomuse.solina.SolinaPrefs.KEY_AGE18,
+                defaultValue = false,
+            )
+        )
+        r.register(
+            PrefsBoolField(
+                path = "solina.adultSection",
+                displayName = "Adult section",
+                description = "Opt-in adult section (needs the over-18 confirmation; never in child profile). Set it only when the user explicitly asks in chat.",
+                prefs = prefs,
+                key = io.github.nanomuse.solina.SolinaPrefs.KEY_ADULT,
+                defaultValue = false,
+            )
+        )
+        r.register(
+            PrefsBoolField(
+                path = "solina.rootAccess",
+                displayName = "Root access",
+                description = "Allow root shell commands after the user grants root in Magisk/KernelSU/APatch. Dangerous root commands still need confirmation.",
+                prefs = prefs,
+                key = io.github.nanomuse.solina.SolinaPrefs.KEY_ROOT,
+                defaultValue = false,
+            )
+        )
+        r.register(
+            PrefsStringField(
+                path = "solina.profile",
+                displayName = "Active profile",
+                description = "personal, work, child or guest. Child blocks the adult section, age confirmations and purchases.",
+                prefs = prefs,
+                key = io.github.nanomuse.solina.SolinaPrefs.KEY_PROFILE,
+                defaultValue = "personal",
+                regex = "^(personal|work|child|guest)$",
+            )
+        )
     }
 
     // -- Memory — global default toggle for the persistent memory feature --
