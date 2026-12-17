@@ -52,7 +52,8 @@ class MinisNotificationListenerService : NotificationListenerService() {
                     if (text.isNotBlank() &&
                         io.github.nanomuse.solina.Messengers.looksImportant(text)
                     ) {
-                        com.openminis.app.speech.TextToSpeechManager.speakQueued(
+                        io.github.nanomuse.solina.Messengers.speakAloud(
+                            this,
                             (app.label + " " + title + ": " + text).take(300),
                         )
                     }
