@@ -118,6 +118,8 @@ fun OffloadPermissionScreen(
         io.github.nanomuse.ui.solina.SolinaMessengersSection()
         // nanoMuse: browser/terminal, downloads, repo speed, multi-agent (11, 12, 15, 24).
         io.github.nanomuse.ui.solina.SolinaWorkSection()
+        // nanoMuse: memory, connectors, caps, backup, Persian skills (18, 19, 21, 22, 23).
+        io.github.nanomuse.ui.solina.SolinaMemorySection()
 
         autoCategories.forEach { (category, tools) ->
             SettingsSection(header = stringResource(categoryHeaderRes(category))) {

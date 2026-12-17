@@ -1599,4 +1599,24 @@
     <string name="nm_solina_multi_agent_detail">Researcher, coder, messenger and reviewer at the same time, each stoppable</string>
     <string name="nm_solina_wifi_only">Downloads on Wi-Fi only</string>
     <string name="nm_solina_wifi_only_detail">Heavy downloads wait for Wi-Fi</string>
+    <string name="nm_solina_memory">What I remember about you</string>
+    <string name="nm_solina_memory_footer">Tap an entry to delete it. Source and Jalali date are shown for every entry.</string>
+    <string name="nm_solina_memory_empty">Nothing remembered yet</string>
+    <string name="nm_solina_memory_forget">Forget everything</string>
+    <string name="nm_solina_memory_forget_detail">Every memory entry is deleted. This cannot be undone.</string>
+    <string name="nm_solina_connectors">One-tap connectors</string>
+    <string name="nm_solina_connectors_footer">Iranian and global services, each separately connected, permissioned and revocable. The app works with none connected.</string>
+    <string name="nm_solina_connector_detail">Connect in the connectors catalogue, revoke any time</string>
+    <string name="nm_solina_caps">Cost, data and battery caps</string>
+    <string name="nm_solina_caps_footer">Tap to change. The agent warns before a cap ends.</string>
+    <string name="nm_solina_cap_cost">Daily model cost cap</string>
+    <string name="nm_solina_cap_data">Daily internet cap</string>
+    <string name="nm_solina_cap_battery">Daily battery cap</string>
+    <string name="nm_solina_cap_none">No cap</string>
+    <string name="nm_solina_backup_skills">Encrypted backup and Persian skills</string>
+    <string name="nm_solina_backup_skills_footer">One encrypted file plus your password restores on a new phone. External skills install only after a security review showing their access.</string>
+    <string name="nm_solina_backup">Make encrypted backup</string>
+    <string name="nm_solina_backup_detail">Memory and audit book, one file</string>
+    <string name="nm_solina_backup_password">Backup password, at least 8 characters</string>
+    <string name="nm_solina_backup_make">Make and share</string>
 </resources>

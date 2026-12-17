@@ -1564,4 +1564,24 @@
     <string name="nm_solina_multi_agent_detail">研究、编码、消息与审查同时进行，各自可停止</string>
     <string name="nm_solina_wifi_only">仅 Wi-Fi 下载</string>
     <string name="nm_solina_wifi_only_detail">大文件等待 Wi-Fi</string>
+    <string name="nm_solina_memory">我记得的关于你的事</string>
+    <string name="nm_solina_memory_footer">点击条目删除。每条都显示来源和波斯历日期。</string>
+    <string name="nm_solina_memory_empty">尚未记住任何内容</string>
+    <string name="nm_solina_memory_forget">忘记全部</string>
+    <string name="nm_solina_memory_forget_detail">删除全部记忆，无法恢复。</string>
+    <string name="nm_solina_connectors">一键连接器</string>
+    <string name="nm_solina_connectors_footer">伊朗与全球服务，各自连接、授权与撤销。无连接也能使用。</string>
+    <string name="nm_solina_connector_detail">在连接器目录中连接，随时撤销</string>
+    <string name="nm_solina_caps">费用、流量与电量上限</string>
+    <string name="nm_solina_caps_footer">点击修改。智能体在到达上限前警告。</string>
+    <string name="nm_solina_cap_cost">每日模型费用上限</string>
+    <string name="nm_solina_cap_data">每日流量上限</string>
+    <string name="nm_solina_cap_battery">每日电量上限</string>
+    <string name="nm_solina_cap_none">无上限</string>
+    <string name="nm_solina_backup_skills">加密备份与波斯语技能</string>
+    <string name="nm_solina_backup_skills_footer">一个加密文件加你的密码即可在新手机恢复。外部技能须经安全审查并显示权限后安装。</string>
+    <string name="nm_solina_backup">创建加密备份</string>
+    <string name="nm_solina_backup_detail">记忆与操作记录，一个文件</string>
+    <string name="nm_solina_backup_password">备份密码，至少8个字符</string>
+    <string name="nm_solina_backup_make">创建并分享</string>
 </resources>
