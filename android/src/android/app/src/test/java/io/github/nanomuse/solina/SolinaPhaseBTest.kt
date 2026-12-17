@@ -12,10 +12,10 @@ class SolinaPhaseBTest {
 
     @Test
     fun jalaliConversionKnownDates() {
-        // Nowruz 1404 = 20 March 2025; 30 Azar 1405 = 21 December 2026.
+        // Nowruz 1404 = 21 March 2025 (1403 was a leap year); 30 Azar 1405 = 21 December 2026.
         assertEquals(
             JalaliCalendar.JalaliDate(1404, 1, 1),
-            JalaliCalendar.fromGregorian(LocalDate.of(2025, 3, 20)),
+            JalaliCalendar.fromGregorian(LocalDate.of(2025, 3, 21)),
         )
         assertEquals(
             LocalDate.of(2026, 12, 21),
