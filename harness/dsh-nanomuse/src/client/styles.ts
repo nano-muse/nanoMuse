@@ -389,6 +389,19 @@ html[data-nm-muse] [data-chat-flow-kind="turn-tail"] [class*="_timeEnd"] { font-
 /* The user's words: the ink pill on the right (black with white text in the light, white with black
    in the dark). The agent's: a quiet grey one a step off the canvas. A link inside your pill keeps the
    pill's text colour, underlined, and a selection on it is a translucent wash of that colour. */
+/* Resolve each chat paragraph from its own text, including replies synced from a phone. */
+html[data-nanomuse] [data-chat-flow-kind="user"] [class*="_bubble"],
+html[data-nanomuse] [data-chat-flow-kind="assistant-step"] [class*="_markdown"],
+html[data-nanomuse] [data-chat-flow-kind] :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, th, td),
+.nm-remote-text, .nm-device-prompt, .nm-md :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, th, td) {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+html[data-nanomuse] [data-chat-flow-kind] pre, .nm-md pre {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
 html[data-nm-muse] [data-chat-flow-kind="user"] [class*="_bubble"] { background: var(--nm-user-bubble) !important; color: var(--nm-user-bubble-fg); border-radius: 18px !important; padding: 9px 14px !important; }
 html[data-nm-muse] [data-chat-flow-kind="user"] [class*="_bubble"] a { color: inherit; text-decoration: underline; }
 html[data-nm-muse] [data-chat-flow-kind="user"] [class*="_bubble"] ::selection { background: var(--nm-user-bubble-selection); color: var(--nm-user-bubble-fg); }

@@ -12,11 +12,15 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed follow-up messages getting stuck when sent while a stopped task was still finishing.
+
 - Recovered missed chat and document updates after reconnecting and kept unsaved messages eligible for retry.
 
 ### Web
 
 ### Desktop
+
+- Fixed the order of punctuation in mixed Persian, Arabic and English chat paragraphs, including replies synced from a phone.
 
 - Fixed a desktop error that stopped conversation sync when the app read a successful relay response.
 - Restored recent main chat messages when side chats filled the first page and caught up on deletions after side chat sync resumed.

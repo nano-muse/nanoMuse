@@ -494,6 +494,7 @@ class MuseService:
         self._feed_retry_after_change = 0.0
         self._feed_failed_at: float | None = None
         self._started = False
+        self._closing = False
         self.started_at = now_iso()
         self.next_goal_pass_at: datetime | None = None
         # the scheduler naps on this: `wake()` (POST /api/tick — the phone's alarm) ends the
@@ -528,6 +529,7 @@ class MuseService:
         is given up after its timeout with a warning, so that the app still opens."""
         if self._started:
             return
+        self._closing = False
         started = time.monotonic()
         await self._step("tools", self.app.start(), 90)
         self._started = True
@@ -557,6 +559,7 @@ class MuseService:
             logger.warning("starting: {} failed: {}: {}", name, type(exc).__name__, exc)
 
     async def stop(self) -> None:
+        self._closing = True
         loop = asyncio.get_running_loop()
         workers: list[asyncio.Task[None]] = []
         scheduler = self._scheduler
@@ -1117,8 +1120,12 @@ class MuseService:
         for ev in list(thread.timeline.tail(50)):
             if ev.get("type") in ("approval", "question") and ev.get("status") == "pending":
                 self.ui.patch(thread_id, ev["id"], status="expired")
-        thread.stopping = True
-        thread.worker.cancel()
+        if not thread.stopping:
+            # A send during cancellation still sees a running task. Recheck once its
+            # cleanup has finished. A second Stop only drops what was queued since.
+            thread.stopping = True
+            thread.worker.add_done_callback(lambda _: self._ensure_worker(thread))
+            thread.worker.cancel()
         while not thread.inbox.empty():
             dropped = thread.inbox.get_nowait()
             if isinstance(dropped, Incoming) and dropped.delivery:
@@ -1405,8 +1412,14 @@ class MuseService:
         target.write_bytes(data)
         return self.attachment(target.relative_to(self.workspace()).as_posix())
 
+    def _has_work(self, thread: Thread) -> bool:
+        # Deletion and account changes can retire the conversation during a stop.
+        return (
+            not self._closing and self.threads.get(thread.id) is thread and not thread.inbox.empty()
+        )
+
     def _ensure_worker(self, thread: Thread) -> None:
-        if thread.worker is None or thread.worker.done():
+        if self._has_work(thread) and (thread.worker is None or thread.worker.done()):
             thread.worker = asyncio.create_task(self._worker(thread), name=f"thread-{thread.id}")
 
     def _begin_shadow_goal(self, delivery_id: str) -> tuple[Goal, Any, str, int] | None:
@@ -1494,7 +1507,7 @@ class MuseService:
     async def _worker(self, thread: Thread) -> None:
         token = current_thread.set(thread.id)
         try:
-            while not thread.inbox.empty():
+            while self._has_work(thread):
                 item = thread.inbox.get_nowait()
                 incoming = item if isinstance(item, Incoming) else Incoming(item)
                 text = incoming.text

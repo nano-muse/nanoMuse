@@ -8,6 +8,8 @@ plugins ([harness.md](harness.md)). Windows 10+, macOS 12+, and Linux (x64 and a
 installer each, nothing to install first: the harness, the nanoMuse bundle and the
 runtime for the hands are inside.
 
+Chat paragraphs follow the first letter with a clear writing direction. Persian and Arabic paragraphs can sit alongside English ones. Code blocks stay left to right.
+
 If this computer loses its connection to the relay, device chats keep drafts and
 pause sending. The other device's status stays unknown until this computer
 reconnects. A failed usage refresh does not stop the device list from loading.

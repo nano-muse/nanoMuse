@@ -13,10 +13,11 @@ const browser = [process.env.CHROME_BIN, 'google-chrome', 'chromium', 'microsoft
   .filter(Boolean).find((name) => spawnSync(name, ['--version']).status === 0)
 const plugin = fileURLToPath(new URL('..', import.meta.url))
 
-function mount({ h, createRoot, renderRemoteBubbles, DeviceConversationPanel, openDeviceConversation }) {
+function mount({ ensureStyles, h, createRoot, renderRemoteBubbles, DeviceConversationPanel, openDeviceConversation }) {
+  ensureStyles()
   const prompt = '**按原样显示**'
   const answer = [
-    '## 研究领域', '', '- **统计学**', '', '| 年份 | 方向 |', '| --- | --- |', '| 2020 | 优化 |',
+    '## 研究领域', '', 'این فایل Word/Excel را باز کن.', '', 'Open this file.', '', '- **统计学**', '', '| 年份 | 方向 |', '| --- | --- |', '| 2020 | 优化 |',
     '', '---', '', '```', '## literal', '```', '', '<img alt="示例">',
   ].join('\n')
   const lines = ['user', 'assistant'].map((role, i) => ({
@@ -63,6 +64,19 @@ function mount({ h, createRoot, renderRemoteBubbles, DeviceConversationPanel, op
         text('pre code')?.trimEnd(), !!root?.querySelector('hr'), !!root?.querySelector('img')]
     }
     const result = {
+      mixedText: [assistant, bound].map((parent) => {
+        const paragraphs = Array.from(parent.querySelectorAll('.nm-md p')).slice(0, 2)
+        // Compare the actual visual order of the first letter and final stop.
+        return paragraphs.map((p) => {
+          const range = document.createRange()
+          const x = (i) => {
+            range.setStart(p.firstChild, i)
+            range.setEnd(p.firstChild, i + 1)
+            return range.getBoundingClientRect().left
+          }
+          return x(0) > x(p.firstChild.length - 1)
+        })
+      }),
       synced: elements(assistant?.querySelector('.nm-remote-bubble')),
       bound: elements(bound?.querySelector(':scope > div')),
       boundPresence: bound?.querySelector(':scope > p')?.textContent,
@@ -89,11 +103,12 @@ test('phone replies render Markdown in synced and device-bound chats, while a ty
     stdin: {
       resolveDir: plugin,
       contents: [
+        "import { ensureStyles } from './src/client/styles.ts'",
         "import { createElement as h } from 'react'",
         "import { createRoot } from 'react-dom/client'",
         "import { renderRemoteBubbles } from './src/client/RemoteBubbles.ts'",
         "import { DeviceConversationPanel, openDeviceConversation } from './src/client/DeviceConversationPanel.tsx'",
-        '(' + mount.toString() + ')({h, createRoot, renderRemoteBubbles, DeviceConversationPanel, openDeviceConversation})',
+        '(' + mount.toString() + ')({ensureStyles, h, createRoot, renderRemoteBubbles, DeviceConversationPanel, openDeviceConversation})',
       ].join('\n'),
     },
     outfile: join(dir, 'fixture.js'), bundle: true, minify: true, platform: 'browser',
@@ -111,7 +126,8 @@ test('phone replies render Markdown in synced and device-bound chats, while a ty
   ], { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] })
   const captured = /data-test-result="([^"]+)"/.exec(output)
   assert.ok(captured, 'the browser fixture did not finish')
-  const { synced, bound, boundPresence, boundSendDisabled, boundDraft, source, literalPrompt, cleanedUp, local, localLabel, notification } = JSON.parse(decodeURIComponent(captured[1]))
+  const { mixedText, synced, bound, boundPresence, boundSendDisabled, boundDraft, source, literalPrompt, cleanedUp, local, localLabel, notification } = JSON.parse(decodeURIComponent(captured[1]))
+  assert.deepEqual(mixedText, [[true, false], [true, false]], 'mixed Persian and English use separate paragraph directions')
   assert.equal(local, 'Would you like help with <b>the museum</b>?')
   assert.equal(localLabel, 'chatCheckIn')
   assert.deepEqual(notification, { title: 'nanoMuse', body: 'chatCheckIn' }, 'desktop alerts never contain the private commitment')

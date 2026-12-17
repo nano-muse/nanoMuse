@@ -143,7 +143,7 @@ export function DeviceConversationPanel({ t, connected, devices }: { t: Translat
       h('p', null, t(!connected ? 'devicePresenceUnknown' : !target?.online ? 'deviceOffline' : canStartBoundDeviceChat(target) ? 'deviceOnline' : 'deviceNotReachable')),
       ...chat.turns.map((turn) => h('div', { key: turn.id },
         turn.destination ? h('small', null, label(turn.destination.id, turn.destination.name)) : null,
-        h('p', { style: { whiteSpace: 'pre-wrap' } }, turn.text),
+        h('p', { className: 'nm-device-prompt', style: { whiteSpace: 'pre-wrap' } }, turn.text),
         turn.answer != null ? h(Markdown, { text: turn.answer }) : h('p', null, stateText(turn.state)),
         turn.error ? h('small', null, turn.error) : null)),
       ...(pending && connected && activeTarget?.online ? events.map((event, index) => event.stage === 'approval'
