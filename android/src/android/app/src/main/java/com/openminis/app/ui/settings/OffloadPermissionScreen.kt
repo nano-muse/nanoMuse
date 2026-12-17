@@ -112,6 +112,8 @@ fun OffloadPermissionScreen(
 
         // nanoMuse: Solina switches (age confirmation, adult section, profile, root).
         io.github.nanomuse.ui.solina.SolinaSettingsSection()
+        // nanoMuse: Jalali date, health, audit book, safe log export (items 2, 17, 25, 27).
+        io.github.nanomuse.ui.solina.SolinaDiagnosticsSection()
 
         autoCategories.forEach { (category, tools) ->
             SettingsSection(header = stringResource(categoryHeaderRes(category))) {

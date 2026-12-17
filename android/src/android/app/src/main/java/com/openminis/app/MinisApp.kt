@@ -669,6 +669,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         io.github.nanomuse.guard.SafetyLevels.init(this) // nanoMuse: local approval level
         io.github.nanomuse.solina.SolinaPrefs.init(this) // nanoMuse: Solina feature switches
         io.github.nanomuse.solina.RootAccess.refresh(this) // nanoMuse: root manager status
+        io.github.nanomuse.solina.AuditLog.init(this) // nanoMuse: audit book (item 17)
         io.github.nanomuse.guard.DeclineNotes.init(this) // nanoMuse: private reasons entered on approval cards
         io.github.nanomuse.feed.FeedFlow.init(this) // nanoMuse
         io.github.nanomuse.chat.RoutineWakes.init(this) // nanoMuse: which chat rows a routine sent

@@ -46,8 +46,16 @@ object SolinaPolicy {
             "Root access is off. Use Shizuku, accessibility or ordinary permissions, and say " +
                 "honestly when a task needs root the user has not enabled."
         }
+        val jalaliToday = JalaliCalendar.today()
+        val holiday = JalaliCalendar.holiday(jalaliToday)
         return """
             ## Solina standing permissions
+            Today is $jalaliToday in the Jalali calendar${holiday?.let { " ($it)" } ?: ""} (${java.time.LocalDate.now()}).
+            Understand Persian dates and times (for example a Jalali day and month, or
+            "tomorrow at 7") and answer with Jalali dates when the user writes Persian.
+            When something fails or you are stuck, say the exact cause from the log in simple
+            words and tell the user they can say "لاگ بده" or use Settings, Permissions,
+            safe log export to get a redacted log file they can share safely.
             $age
             Routine consent buttons (cookies, terms, continue) are asked per site or app; an
             "always for this site/app" grant the user gave covers exactly that site or app.
