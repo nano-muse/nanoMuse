@@ -36,6 +36,7 @@ object SolinaPrefs {
     const val KEY_STOP_ALL = "stop_all"
     const val KEY_LIVE_TRANSLATE = "live_translate"
     const val KEY_HANDS_FREE = "hands_free"
+    const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
 
     data class Snapshot(
         val age18Confirmation: Boolean = false,
@@ -45,6 +46,7 @@ object SolinaPrefs {
         val stopAll: Boolean = false,
         val liveTranslate: Boolean = false,
         val handsFree: Boolean = false,
+        val wifiOnlyDownloads: Boolean = false,
     ) {
         /** The agent may click an 18+ age-confirmation gate itself (item 1). */
         val mayConfirmAge: Boolean
@@ -83,6 +85,7 @@ object SolinaPrefs {
             stopAll = p.getBoolean(KEY_STOP_ALL, false),
             liveTranslate = p.getBoolean(KEY_LIVE_TRANSLATE, false),
             handsFree = p.getBoolean(KEY_HANDS_FREE, false),
+            wifiOnlyDownloads = p.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, false),
         )
     }
 
@@ -126,6 +129,11 @@ object SolinaPrefs {
 
     fun setHandsFree(on: Boolean) {
         prefs?.edit()?.putBoolean(KEY_HANDS_FREE, on)?.apply()
+        reload()
+    }
+
+    fun setWifiOnlyDownloads(on: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_WIFI_ONLY_DOWNLOADS, on)?.apply()
         reload()
     }
 

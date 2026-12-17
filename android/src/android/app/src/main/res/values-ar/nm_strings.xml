@@ -1506,4 +1506,14 @@
     <string name="nm_solina_automation">الأتمتة الشرطية</string>
     <string name="nm_solina_automation_footer">القواعد تطلب من الوكيل العمل عند حدث. الإجراءات الحساسة ما زالت تحتاج موافقتك.</string>
     <string name="nm_solina_automation_empty">لا قواعد بعد. اطلب في المحادثة، مثلا لخص رسائلي في 7 صباحا.</string>
+    <string name="nm_solina_work">المتصفح والطرفية والتنزيلات والسرعة</string>
+    <string name="nm_solina_work_footer">التنزيل للمحتوى الذي يحق لك استخدامه. لا يوجد مفتاح لتجاهل حقوق النشر ولا كسر للحماية.</string>
+    <string name="nm_solina_browser_terminal">متصفح قوي وطرفية لينكس</string>
+    <string name="nm_solina_browser_terminal_detail">علامات تبويب وتسجيل دخول وتصفح خفي ووضع القراءة وسطح المكتب وتنزيل قابل للاستئناف؛ حزم وبايثون ونود وGit وSSH</string>
+    <string name="nm_solina_repo_speed">عمل سريع مع GitHub والمستودعات</string>
+    <string name="nm_solina_repo_speed_detail">واجهة البرمجة أولا دون نسخ، نسخ ضحل، خطوات متوازية، سياق خفيف، النموذج المناسب لكل مهمة</string>
+    <string name="nm_solina_multi_agent">عدة وكلاء تحت مشرف</string>
+    <string name="nm_solina_multi_agent_detail">باحث ومبرمج ومراسل ومراجع في وقت واحد، وكل واحد قابل للإيقاف</string>
+    <string name="nm_solina_wifi_only">التنزيل عبر Wi-Fi فقط</string>
+    <string name="nm_solina_wifi_only_detail">التنزيلات الثقيلة تنتظر Wi-Fi</string>
 </resources>

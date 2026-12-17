@@ -116,6 +116,8 @@ fun OffloadPermissionScreen(
         io.github.nanomuse.ui.solina.SolinaDiagnosticsSection()
         // nanoMuse: messengers, invisible reading, translate, voice, automation (3, 4, 10, 20, 26).
         io.github.nanomuse.ui.solina.SolinaMessengersSection()
+        // nanoMuse: browser/terminal, downloads, repo speed, multi-agent (11, 12, 15, 24).
+        io.github.nanomuse.ui.solina.SolinaWorkSection()
 
         autoCategories.forEach { (category, tools) ->
             SettingsSection(header = stringResource(categoryHeaderRes(category))) {
