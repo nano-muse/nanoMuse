@@ -1560,7 +1560,7 @@
     <string name="nm_solina_diag_footer">Works with no server and no VPN. Every check says what is wrong and how to fix it.</string>
     <string name="nm_solina_today_jalali">Today, Jalali calendar</string>
     <string name="nm_solina_stop_all">Stop everything</string>
-    <string name="nm_solina_stop_all_detail">While on, the agent's gated actions are refused</string>
+    <string name="nm_solina_stop_all_detail">While on, the agent gated actions are refused</string>
     <string name="nm_solina_audit">Audit book</string>
     <string name="nm_solina_audit_footer">Tap an entry with an arrow to undo it where possible.</string>
     <string name="nm_solina_audit_empty">Nothing recorded yet</string>
