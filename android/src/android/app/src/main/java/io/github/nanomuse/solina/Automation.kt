@@ -25,7 +25,7 @@ object Automation {
     private const val KEY = "automation.rules"
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(SolinaPrefs.FILE, Context.MODE_PRIVATE)
+        context.getSharedPreferences(SolinaPrefs.PREFS_NAME, Context.MODE_PRIVATE)
 
     fun rules(context: Context): List<Rule> {
         val raw = prefs(context).getString(KEY, null) ?: return emptyList()

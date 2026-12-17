@@ -38,7 +38,7 @@ object Messengers {
 
     // Per-app switches live in the same prefs file as the other Solina settings.
     private fun prefs(context: Context) =
-        context.getSharedPreferences(SolinaPrefs.FILE, Context.MODE_PRIVATE)
+        context.getSharedPreferences(SolinaPrefs.PREFS_NAME, Context.MODE_PRIVATE)
 
     fun isEnabled(context: Context, app: App): Boolean =
         prefs(context).getBoolean("messenger.${app.id}", false)
@@ -71,11 +71,12 @@ object Messengers {
      * anything: no read receipt, the chats stay unread in their apps.
      */
     fun readInvisible(context: Context): List<InvisibleMessage> {
-        val service = MinisNotificationListenerService.getInstance() ?: return emptyList()
+        val active = MinisNotificationListenerService.getActiveNotifications()
+            ?: return emptyList()
         val enabled = enabledApps(context).map { it.id }.toSet()
         if (enabled.isEmpty()) return emptyList()
         val out = mutableListOf<InvisibleMessage>()
-        for (sbn in service.activeNotifications ?: emptyArray()) {
+        for (sbn in active) {
             val app = appForPackage(sbn.packageName) ?: continue
             if (app.id !in enabled) continue
             val extras = sbn.notification.extras
@@ -95,6 +96,16 @@ object Messengers {
         "فوری", "مهم", "امروز", "فردا", "ساعت", "جلسه", "پرداخت", "رمز", "کد",
         "urgent", "important", "meeting", "payment", "code",
     )
+
+    private var speaker: com.openminis.app.speech.TextToSpeechManager? = null
+
+    /** Hands-free read-aloud (item 20), one shared on-device voice. */
+    fun speakAloud(context: Context, text: String) {
+        val tts = speaker ?: com.openminis.app.speech.TextToSpeechManager()
+            .also { it.init(context.applicationContext) }
+            .also { speaker = it }
+        tts.speakQueued(text)
+    }
 
     fun looksImportant(text: String): Boolean {
         val lower = text.lowercase()
