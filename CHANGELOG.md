@@ -4,6 +4,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Added Health Vietnam to the connector catalogue (open MCP, no credentials) for educational health guides, 60 clinical calculators, and 52 quiz methodologies (includes PHI warning and data-policy link).
+
 ### Cloud
 
 ### Runtime
