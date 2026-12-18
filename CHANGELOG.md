@@ -14,6 +14,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- The "older images left out" notice no longer appears on every request of a long Hands run. It counts only the person's own pictures, each once per session; the screenshots that a request leaves out since C9 stay quiet, and the model still gets their placeholders (#1065).
+
 ### iOS
 
 ### Project
