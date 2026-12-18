@@ -1223,6 +1223,21 @@
       }
     },
     {
+      "id": "healthvietnam",
+      "name": "Health Vietnam",
+      "category": "misc",
+      "url": "https://healthvietnam.com/mcp",
+      "auth": {
+        "kind": "none"
+      },
+      "docs": "https://github.com/healthvietnam/healthvietnam.com",
+      "color": "#0D9488",
+      "about": {
+        "en": "Evidence-based clinical guides, WHO-APAC health calculator methodologies and multilingual medical reference.",
+        "zh": "循证医学指南、WHO 亚太临床计算器方法学与多语言健康参考资料。"
+      }
+    },
+    {
       "id": "mercadopago",
       "name": "Mercado Pago",
       "category": "money",
