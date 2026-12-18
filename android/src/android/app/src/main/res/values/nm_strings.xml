@@ -1524,6 +1524,10 @@
     <string name="nm_solina_adult">Adult section</string>
     <string name="nm_solina_adult_detail">Opt-in, locked, hidden by default</string>
     <string name="nm_solina_adult_confirm">Confirm you are over 18 to enable the adult section</string>
+    <string name="nm_solina_adult_image">Adult image provider</string>
+    <string name="nm_solina_adult_image_detail">Adult image requests go to this provider/model, so the chat model does not refuse them first. Only your already-configured image providers are listed.</string>
+    <string name="nm_solina_adult_image_none">None chosen (ordinary image model)</string>
+    <string name="nm_solina_adult_image_model">Adult image model</string>
     <string name="nm_solina_root">Root access</string>
     <string name="nm_solina_root_granted">Granted by %1$s</string>
     <string name="nm_solina_root_manager">Grant it in %1$s when asked</string>

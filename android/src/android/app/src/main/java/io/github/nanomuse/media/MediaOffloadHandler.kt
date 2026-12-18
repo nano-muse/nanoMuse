@@ -10,6 +10,8 @@ import com.openminis.app.sandbox.NativeOffloadResult
 import com.openminis.app.sandbox.PRootKernel
 import io.github.nanomuse.sandbox.SandboxPaths
 import io.github.nanomuse.avatar.ImageGen
+import io.github.nanomuse.solina.AdultImageRouting
+import io.github.nanomuse.solina.SolinaPrefs
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.io.File
@@ -21,7 +23,7 @@ import java.util.Locale
  * `nanomuse-media` — the agent's way to the image and video models, from the sandbox shell:
  *
  *     nanomuse-media status
- *     nanomuse-media image --prompt "<text>" [--from <picture>] [--size 1024x1024] [--name out.png]
+ *     nanomuse-media image --prompt "<text>" [--from <picture>] [--size 1024x1024] [--name out.png] [--adult]
  *     nanomuse-media video --prompt "<text>" [--from <picture>] [--seconds 4-15] [--ratio 16:9] [--name out.mp4]
  *
  * Files land in the session's `/var/minis/attachments/`, and the JSON reply carries a `markdown`
@@ -48,13 +50,32 @@ class MediaOffloadHandler(private val context: Context) : NativeOffloadHandler {
         return JSONObject()
             .put("image_model", image?.let { JSONObject().put("model", it.model).put("provider", it.label) } ?: JSONObject.NULL)
             .put("video_model", video?.let { JSONObject().put("model", it.model).put("provider", it.label) } ?: JSONObject.NULL)
+            .put("adult_allowed", SolinaPrefs.current.adultAllowed)
+            .put("adult_image_provider_chosen", SolinaPrefs.current.adultImageProviderId.isNotBlank())
             .put("settings", MediaModels.DEEP_LINK)
     }
 
     private fun image(args: Args, sessionId: String?): NativeOffloadResult {
         val prompt = args.get("prompt")?.trim().orEmpty()
         if (prompt.isEmpty()) return NativeOffloadResult(2, "nanomuse-media image: --prompt is required\n")
-        val ep = MediaModels.imageEndpoint(context) ?: return missing("image")
+        // Item 14: `--adult` routes to the image provider the user chose for adult work
+        // (Settings, Permissions), so the chat model never pre-refuses on the app's behalf.
+        val adult = args.get("adult") != null
+        val ep = if (adult) {
+            when (val route = AdultImageRouting.route(SolinaPrefs.current)) {
+                AdultImageRouting.Route.NotAllowed -> return adultRefused(
+                    "adult_not_allowed", AdultImageRouting.NOT_ALLOWED_FA,
+                )
+                is AdultImageRouting.Route.Configured ->
+                    ImageGen.endpointFor(context, route.providerId, route.model)
+                        ?: return adultRefused("adult_no_provider", AdultImageRouting.NO_PROVIDER_FA)
+                AdultImageRouting.Route.DefaultImageModel ->
+                    MediaModels.imageEndpoint(context)
+                        ?: return adultRefused("adult_no_provider", AdultImageRouting.NO_PROVIDER_FA)
+            }
+        } else {
+            MediaModels.imageEndpoint(context) ?: return missing("image")
+        }
         val reference = args.get("from")?.let { path ->
             loadPicture(path, sessionId) ?: return NativeOffloadResult(2, "nanomuse-media: cannot read picture '$path'\n")
         }
@@ -65,6 +86,13 @@ class MediaOffloadHandler(private val context: Context) : NativeOffloadHandler {
             }
         } catch (e: Exception) {
             AppLogger.warning(TAG, "image failed: ${e.message}")
+            // Item 14: a provider content block is reported honestly (its own rule, the
+            // toggle cannot override it) with the download route offered — no excuses.
+            if (adult && AdultImageRouting.looksLikeContentBlock(e.message.orEmpty())) {
+                return adultRefused(
+                    "adult_provider_blocked", AdultImageRouting.BLOCKED_FA, e.message,
+                )
+            }
             return failed("image", e.message ?: "failed")
         }
         val name = fileName(args.get("name"), "png")
@@ -119,6 +147,18 @@ class MediaOffloadHandler(private val context: Context) : NativeOffloadHandler {
             .put("tell_user", "Explain this in a sentence and give the link [Image & video models](${MediaModels.DEEP_LINK}); do not invent a result.")
             .toString(2) + "\n",
     )
+
+    /** Item 14: honest adult-route refusal; [tellFa] is relayed to the user as-is. */
+    private fun adultRefused(error: String, tellFa: String, detail: String? = null): NativeOffloadResult =
+        NativeOffloadResult(
+            4,
+            JSONObject()
+                .put("ok", false)
+                .put("error", error)
+                .put("message", detail ?: tellFa)
+                .put("tell_user", "Relay this honestly in the user's language, do not invent another reason, and offer the download route: $tellFa")
+                .toString(2) + "\n",
+        )
 
     private fun failed(kind: String, message: String): NativeOffloadResult = NativeOffloadResult(
         1,
@@ -196,7 +236,7 @@ class MediaOffloadHandler(private val context: Context) : NativeOffloadHandler {
 
 Usage:
   nanomuse-media status
-  nanomuse-media image --prompt "<text>" [--from <picture>] [--size 1024x1024] [--name out.png]
+  nanomuse-media image --prompt "<text>" [--from <picture>] [--size 1024x1024] [--name out.png] [--adult]
   nanomuse-media video --prompt "<text>" [--from <picture>] [--seconds 4-15] [--ratio 16:9] [--name out.mp4]
 
 Files are written to /var/minis/attachments/ and the JSON reply carries a `markdown`
@@ -204,6 +244,9 @@ line to put in the answer so the file shows inline. `--from` takes a sandbox pat
 minis://attachments/... link (image: edit that picture; video: start from it).
 Video takes 1-5 minutes and is billed per second; keep --seconds low.
 Exit 3 means the needed model is not configured — tell the user and link minis://settings/media.
+--adult (adult section on): routes to the image provider the user chose for adult work;
+exit 4 means not allowed / no such provider / the provider itself blocked it — relay the
+honest explanation in tell_user and offer downloading instead.
 """
     }
 }

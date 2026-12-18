@@ -1463,6 +1463,10 @@
     <string name="nm_solina_adult">قسم البالغين</string>
     <string name="nm_solina_adult_detail">اختياري ومقفل ومخفي افتراضيا</string>
     <string name="nm_solina_adult_confirm">أكد أنك فوق 18 لتفعيل قسم البالغين</string>
+    <string name="nm_solina_adult_image">مزود صور البالغين</string>
+    <string name="nm_solina_adult_image_detail">تذهب طلبات صور البالغين إلى هذا المزود والنموذج حتى لا يرفضها نموذج المحادثة أولا. تظهر فقط مزودات الصور التي وصلتها بنفسك.</string>
+    <string name="nm_solina_adult_image_none">غير مختار (نموذج الصور العادي)</string>
+    <string name="nm_solina_adult_image_model">نموذج صور البالغين</string>
     <string name="nm_solina_root">صلاحية الروت</string>
     <string name="nm_solina_root_granted">منحها %1$s</string>
     <string name="nm_solina_root_manager">امنحها في %1$s عند الطلب</string>

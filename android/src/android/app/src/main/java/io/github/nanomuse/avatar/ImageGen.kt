@@ -225,6 +225,22 @@ object ImageGen {
         return Endpoint(inst, key, model)
     }
 
+    /**
+     * A specific already-configured provider as an image endpoint (item 14: the adult
+     * image provider the user picked). Null when that provider is gone, disabled, has
+     * no usable key, or cannot draw — the caller says so honestly instead of silently
+     * falling back to a different provider.
+     */
+    fun endpointFor(context: Context, instanceId: String, model: String): Endpoint? {
+        val app = context.applicationContext as? MinisApp ?: return null
+        val repo = app.providerRepositoryOrNull ?: return null
+        val inst = eligibleInstances(context).firstOrNull { it.id == instanceId } ?: return null
+        val chosen = model.trim().ifBlank { suggestedModel(context, inst) }
+        if (chosen.isBlank()) return null
+        val key = repo.usableApiKey(inst) ?: return null
+        return Endpoint(inst, key, chosen)
+    }
+
     fun save(context: Context, instanceId: String, model: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_INSTANCE, instanceId).putString(KEY_MODEL, model.trim()).apply()

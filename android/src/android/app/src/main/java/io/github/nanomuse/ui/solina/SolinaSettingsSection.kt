@@ -12,6 +12,7 @@ import com.openminis.app.ui.settings.SettingsChoiceRow
 import com.openminis.app.ui.settings.SettingsRow
 import com.openminis.app.ui.settings.SettingsSection
 import com.openminis.app.ui.settings.SettingsSwitchRow
+import io.github.nanomuse.avatar.ImageGen
 import io.github.nanomuse.guard.DeviceCredential
 import io.github.nanomuse.solina.RootAccess
 import io.github.nanomuse.solina.SolinaPrefs
@@ -46,8 +47,8 @@ fun SolinaSettingsSection() {
         SettingsSwitchRow(
             title = stringResource(R.string.nm_solina_adult),
             subtitle = stringResource(R.string.nm_solina_adult_detail),
-            checked = state.adultAllowed,
-            enabled = !child,
+            checked = state.adultSection && state.age18Confirmation,
+            enabled = !child && state.profile != SolinaProfile.WORK,
             onCheckedChange = { on ->
                 if (!on) {
                     SolinaPrefs.setAdultSection(false)
@@ -65,6 +66,45 @@ fun SolinaSettingsSection() {
                 }
             },
         )
+        // Item 14: which already-configured image provider/model adult image requests
+        // go to, so the chat model does not pre-refuse them.
+        if (state.adultSection && !child) {
+            SettingsRow(
+                title = stringResource(R.string.nm_solina_adult_image),
+                subtitle = stringResource(R.string.nm_solina_adult_image_detail),
+                showChevron = false,
+            )
+            SettingsChoiceRow(
+                title = stringResource(R.string.nm_solina_adult_image_none),
+                selected = state.adultImageProviderId.isBlank(),
+                onSelect = { SolinaPrefs.setAdultImageProvider("", "") },
+            )
+            val providers = ImageGen.eligibleInstances(context)
+            providers.forEach { inst ->
+                SettingsChoiceRow(
+                    title = inst.label,
+                    selected = state.adultImageProviderId == inst.id,
+                    onSelect = {
+                        SolinaPrefs.setAdultImageProvider(
+                            inst.id, ImageGen.suggestedModel(context, inst),
+                        )
+                    },
+                )
+            }
+            providers.firstOrNull { it.id == state.adultImageProviderId }?.let { inst ->
+                SettingsRow(
+                    title = stringResource(R.string.nm_solina_adult_image_model),
+                    showChevron = false,
+                )
+                ImageGen.availableModels(context, inst).forEach { model ->
+                    SettingsChoiceRow(
+                        title = model,
+                        selected = state.adultImageModel == model,
+                        onSelect = { SolinaPrefs.setAdultImageProvider(inst.id, model) },
+                    )
+                }
+            }
+        }
         SettingsSwitchRow(
             title = stringResource(R.string.nm_solina_root),
             subtitle = when {

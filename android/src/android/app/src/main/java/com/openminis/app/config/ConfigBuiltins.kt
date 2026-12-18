@@ -81,6 +81,28 @@ internal object ConfigBuiltins {
                 defaultValue = false,
             )
         )
+        // nanoMuse: item 14 adult image routing — provider instance id + model the user
+        // chose for adult image work (blank = none; the ordinary image model is tried).
+        r.register(
+            PrefsStringField(
+                path = "solina.adultImageProvider",
+                displayName = "Adult image provider",
+                description = "Provider instance id chosen for adult image generation (from the already-configured image providers). Blank means none chosen. Set it only when the user explicitly asks in chat.",
+                prefs = prefs,
+                key = io.github.nanomuse.solina.SolinaPrefs.KEY_ADULT_IMAGE_PROVIDER,
+                defaultValue = "",
+            )
+        )
+        r.register(
+            PrefsStringField(
+                path = "solina.adultImageModel",
+                displayName = "Adult image model",
+                description = "Model name on the adult image provider. Blank means that provider's suggested image model. Set it only when the user explicitly asks in chat.",
+                prefs = prefs,
+                key = io.github.nanomuse.solina.SolinaPrefs.KEY_ADULT_IMAGE_MODEL,
+                defaultValue = "",
+            )
+        )
         r.register(
             PrefsBoolField(
                 path = "solina.rootAccess",

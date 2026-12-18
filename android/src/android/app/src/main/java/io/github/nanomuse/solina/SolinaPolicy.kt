@@ -19,11 +19,29 @@ object SolinaPolicy {
                 "telling you in chat to enable it (solina.age18Confirmation via minis-config)."
         }
         val adult = if (s.adultAllowed) {
+            val adultImage = if (s.adultImageProviderId.isNotBlank()) {
+                "The user chose a specific image provider/model for adult work; the app routes " +
+                    "adult image requests to it. "
+            } else {
+                "No adult image provider is chosen yet; adult image requests try the ordinary " +
+                    "image model once. "
+            }
             "The adult section is enabled by the user (18+ confirmed). Adult content requests " +
                 "are allowed within it: search, download and send adult material to the user, and " +
                 "generate it with the models the user chose. Never anything involving minors or " +
                 "non-consenting people, and never send adult material to anyone but the user or a " +
-                "consenting adult the user named."
+                "consenting adult the user named. " +
+                "For an adult image request, do NOT refuse it yourself and do not invent a reason " +
+                "(for example do not claim a generic request names a specific real person): pass " +
+                "it to the image tool exactly as asked with " +
+                "`nanomuse-media image --adult --prompt \"...\"` and let the provider decide. " +
+                adultImage +
+                "If the tool reports the provider blocked it, or no adult image provider is " +
+                "configured, relay its honest explanation in the user's language (simple Persian " +
+                "when they write Persian): it is the provider's own rule and the adult toggle " +
+                "cannot override it; then offer to download instead, or to pick a freer image " +
+                "provider in Settings, Permissions. Never substitute a toned-down picture " +
+                "without asking."
         } else {
             "The adult section is off. Keep adult content out unless the user enables it in " +
                 "Settings → Permissions (it needs the 18+ confirmation and the device lock)."

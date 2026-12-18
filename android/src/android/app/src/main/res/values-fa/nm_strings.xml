@@ -1447,6 +1447,10 @@
     <string name="nm_solina_adult">بخش بزرگسالانه</string>
     <string name="nm_solina_adult_detail">اختیاری، قفل‌دار، پیش‌فرض پنهان</string>
     <string name="nm_solina_adult_confirm">برای فعال کردن بخش بزرگسالانه تایید کن بالای 18 سال هستی</string>
+    <string name="nm_solina_adult_image">ارائه‌دهنده عکس بزرگسالانه</string>
+    <string name="nm_solina_adult_image_detail">درخواست عکس بزرگسالانه می‌ره به این ارائه‌دهنده و مدل، تا مدل چت خودش اول ردش نکنه. فقط ارائه‌دهنده‌های عکسی که خودت وصل کردی اینجان.</string>
+    <string name="nm_solina_adult_image_none">انتخاب نشده (مدل عکس معمولی)</string>
+    <string name="nm_solina_adult_image_model">مدل عکس بزرگسالانه</string>
     <string name="nm_solina_root">دسترسی روت</string>
     <string name="nm_solina_root_granted">مجوز داده‌شده توسط %1$s</string>
     <string name="nm_solina_root_manager">وقتی پرسید در %1$s مجوز بده</string>

@@ -37,6 +37,8 @@ object SolinaPrefs {
     const val KEY_LIVE_TRANSLATE = "live_translate"
     const val KEY_HANDS_FREE = "hands_free"
     const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
+    const val KEY_ADULT_IMAGE_PROVIDER = "adult_image_provider_id"
+    const val KEY_ADULT_IMAGE_MODEL = "adult_image_model"
 
     data class Snapshot(
         val age18Confirmation: Boolean = false,
@@ -47,14 +49,21 @@ object SolinaPrefs {
         val liveTranslate: Boolean = false,
         val handsFree: Boolean = false,
         val wifiOnlyDownloads: Boolean = false,
+        /** Item 14: the image provider/model the user chose for adult work; blank = none chosen. */
+        val adultImageProviderId: String = "",
+        val adultImageModel: String = "",
     ) {
         /** The agent may click an 18+ age-confirmation gate itself (item 1). */
         val mayConfirmAge: Boolean
             get() = age18Confirmation && profile != SolinaProfile.CHILD
 
-        /** The adult section is usable (item 14): opt-in, age-confirmed, never in child profile. */
+        /**
+         * The adult section is usable (item 14): opt-in, age-confirmed, never in the
+         * child profile, and kept out of the work profile.
+         */
         val adultAllowed: Boolean
-            get() = adultSection && age18Confirmation && profile != SolinaProfile.CHILD
+            get() = adultSection && age18Confirmation &&
+                profile != SolinaProfile.CHILD && profile != SolinaProfile.WORK
 
         /** Purchases and other money moves stay with the user in child/guest profiles. */
         val moneyAllowed: Boolean
@@ -86,6 +95,8 @@ object SolinaPrefs {
             liveTranslate = p.getBoolean(KEY_LIVE_TRANSLATE, false),
             handsFree = p.getBoolean(KEY_HANDS_FREE, false),
             wifiOnlyDownloads = p.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, false),
+            adultImageProviderId = p.getString(KEY_ADULT_IMAGE_PROVIDER, null).orEmpty(),
+            adultImageModel = p.getString(KEY_ADULT_IMAGE_MODEL, null).orEmpty(),
         )
     }
 
@@ -134,6 +145,15 @@ object SolinaPrefs {
 
     fun setWifiOnlyDownloads(on: Boolean) {
         prefs?.edit()?.putBoolean(KEY_WIFI_ONLY_DOWNLOADS, on)?.apply()
+        reload()
+    }
+
+    /** Item 14: pick (or clear, with a blank id) the adult image provider/model. */
+    fun setAdultImageProvider(providerId: String, model: String) {
+        prefs?.edit()
+            ?.putString(KEY_ADULT_IMAGE_PROVIDER, providerId)
+            ?.putString(KEY_ADULT_IMAGE_MODEL, if (providerId.isBlank()) "" else model)
+            ?.apply()
         reload()
     }
 

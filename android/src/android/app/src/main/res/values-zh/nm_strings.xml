@@ -1517,6 +1517,10 @@
     <string name="nm_solina_adult">成人专区</string>
     <string name="nm_solina_adult_detail">自愿开启，有锁，默认隐藏</string>
     <string name="nm_solina_adult_confirm">确认你已满 18 岁以开启成人专区</string>
+    <string name="nm_solina_adult_image">Adult image provider</string>
+    <string name="nm_solina_adult_image_detail">Adult image requests go to this provider/model, so the chat model does not refuse them first. Only your already-configured image providers are listed.</string>
+    <string name="nm_solina_adult_image_none">None chosen (ordinary image model)</string>
+    <string name="nm_solina_adult_image_model">Adult image model</string>
     <string name="nm_solina_root">Root 权限</string>
     <string name="nm_solina_root_granted">已由 %1$s 授权</string>
     <string name="nm_solina_root_manager">被询问时在 %1$s 中授权</string>
