@@ -10,6 +10,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Reduced pauses during long chats by trimming oversized samples without repeatedly encoding the full history.
 - Reduced delays during sign-in and account refresh by looking up only that account’s calls and files.
 
 ### Runtime

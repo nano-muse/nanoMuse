@@ -207,6 +207,8 @@ and that the same address signing up again is a new, empty account. See
 
 ## Data controls
 
+For oversized samples, the relay reserves space for the opening message and final exchange, then fits recent messages within the remaining limit.
+
 *Settings → Data controls → Help improve nanoMuse's AI models* is a switch each
 person owns, the same on the phone, the web app, the desktop and the console.
 Off, the relay forwards a chat request and keeps nothing of it. On, each turn

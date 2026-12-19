@@ -210,9 +210,19 @@ def _fit_messages(messages: list, max_chars: int) -> tuple[str, bool]:
     if len(text) <= max_chars:
         return text, False
     msgs = [dict(m) for m in messages if isinstance(m, dict)]
-    # 1. drop from the middle, oldest first, keeping the first message and the last two
-    while len(text) > max_chars and len(msgs) > 3:
-        del msgs[1]
+    # Reserve the opening message and last exchange. Each additional message costs
+    # its own JSON plus ", ". Stop at the first one that would break the budget.
+    # Re-encoding every shrinking prefix blocked the event loop on long histories.
+    if len(msgs) > 3:
+        start = len(msgs) - 2
+        remaining = max_chars - len(json.dumps([msgs[0], *msgs[-2:]], ensure_ascii=False))
+        while start > 2 and remaining > 0:
+            cost = len(json.dumps(msgs[start - 1], ensure_ascii=False)) + 2
+            if cost > remaining:
+                break
+            remaining -= cost
+            start -= 1
+        msgs = [msgs[0], *msgs[start:]]
         text = json.dumps(msgs, ensure_ascii=False)
     # 2. cut the longest text until it fits (a single huge paste, a long system prompt)
     for _ in range(50):
