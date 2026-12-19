@@ -153,9 +153,11 @@ def read_trace(path: Path) -> list[dict[str, Any]]:
             line = line.strip()
             if line:
                 try:
-                    records.append(json.loads(line))
+                    parsed = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                if isinstance(parsed, dict):
+                    records.append(parsed)
     except OSError:
         return []
     return records
