@@ -66,6 +66,8 @@ feishu = ["lark-oapi>=1.5,<2"]
 dingtalk = ["dingtalk-stream>=0.24,<1"]
 wecom = ["wecom-aibot-sdk-python>=0.1.7,<0.2"]
 channels = ["nanomuse[feishu,dingtalk,wecom]"]
+# web search through several keyless services one after another (docs/configuration.md)
+webrouter = ["webrouter>=0.17.0"]
 all = ["nanomuse[browser,hands,dev,channels]"]
 
 [project.scripts]

@@ -1817,7 +1817,13 @@ export function SearchCard({
       : (info?.label ?? s.provider)
     : t("{provider} needs {what}; searches use DuckDuckGo until then", {
         provider: info?.label ?? s.provider,
-        what: info?.needs_key ? t("a key") : t("an instance URL"),
+        what: info?.needs_key
+          ? t("a key")
+          : s.provider === "webrouter"
+            ? t("its extra installed ({command})", {
+                command: "pip install 'nanomuse[webrouter]'",
+              })
+            : t("an instance URL"),
       });
 
   const save = async () => {

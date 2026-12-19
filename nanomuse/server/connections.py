@@ -873,8 +873,8 @@ class Connections:
 
     def set_search(self, body: dict[str, Any]) -> dict[str, Any]:
         """Who answers web searches: DuckDuckGo (nothing to set), Brave, Tavily, Serply,
-        SpecStream or AI/ML API with a key, You.com, Parallel or Keenable with or without one, or a SearXNG instance
-        by URL."""
+        SpecStream or AI/ML API with a key, You.com, Parallel or Keenable with or without one, WebRouter
+        with its extra installed, or a SearXNG instance by URL."""
         from nanomuse.search import PROVIDERS as SEARCH_PROVIDERS
 
         web = dict(self.data.get("search") or {})
@@ -905,6 +905,7 @@ class Connections:
     async def test_search(self) -> dict[str, Any]:
         """One search against the configured provider, no fallback."""
         from nanomuse.search import PROVIDERS as SEARCH_PROVIDERS
+        from nanomuse.search import WEBROUTER_INSTALL
 
         provider = self._search_provider() or WebSearchProvider(
             self.settings.connectors.search, vault=self.vault
@@ -912,6 +913,8 @@ class Connections:
         if not provider.configured:
             needs_key = SEARCH_PROVIDERS[provider.name]["needs_key"]
             what = "an API key" if needs_key else "the instance URL"
+            if provider.name == "webrouter":
+                what = f"the webrouter extra ({WEBROUTER_INSTALL})"
             return {"ok": False, "error": f"{provider.label} needs {what} first"}
         return await provider.probe()
 

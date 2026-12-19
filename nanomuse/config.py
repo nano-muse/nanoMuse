@@ -413,7 +413,7 @@ class ContactsSettings(BaseModel):
 class SearchSettings(BaseModel):
     """Who answers ``web_search``. DuckDuckGo needs nothing and is the default; Brave,
     Tavily, Serply, SpecStream and AI/ML API want a key, You.com, Parallel and Keenable take one or go without,
-    SearXNG wants the URL of an instance. A failed search falls back to DuckDuckGo once,
+    WebRouter wants its extra installed and no key, SearXNG wants the URL of an instance. A failed search falls back to DuckDuckGo once,
     with a note, so a lapsed key does not stop a task."""
 
     provider: Literal[
@@ -426,6 +426,7 @@ class SearchSettings(BaseModel):
         "keenable",
         "specstream",
         "aimlapi",
+        "webrouter",
         "searxng",
     ] = "duckduckgo"
     # Brave / Tavily / Serply / SpecStream / AI/ML API, You.com, Parallel and Keenable optionally.
@@ -1062,6 +1063,7 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
             "keenable",
             "specstream",
             "aimlapi",
+            "webrouter",
             "searxng",
         ):
             if web.provider != search["provider"]:
