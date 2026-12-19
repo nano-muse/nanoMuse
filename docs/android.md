@@ -17,6 +17,19 @@ Screen tasks started in your chat use its safety level when Hands reaches a
 button such as Send. Background screen selects where Hands operates. The task
 reports what completed and which step needs separate permission, if any.
 
+Turn on **Settings → Appearance → Conversation → Show message times** to see when
+you sent a message or received a reply. Times are hidden by default. The last
+seven days use relative times. Tap a time for the date, seconds and time zone.
+
+You can drag the read-aloud button up or down between the chat header and the
+bottom controls. A saved position in the way of the menu moves back into reach.
+
+Scheduled tasks can start with the screen off. When the alarm fires, nanoMuse
+requests a foreground service and continues loading settings and waiting for
+connectivity after the alarm receiver returns. Android still controls background
+execution and network access. If a run starts late, compare the alarm time with
+the dispatch time in the `ScheduledTaskRecv` and `ScheduledAgentRunner` logs.
+
 Opening a new side chat with a default thinking level leaves it as a draft.
 The first message saves the chat and the chosen thinking level together.
 Mixed-language chat text follows the writing direction of each paragraph.

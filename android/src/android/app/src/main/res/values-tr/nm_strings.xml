@@ -421,6 +421,7 @@
     <string name="nm_appearance_header_model_title">Modeli adın altında göster</string>
     <string name="nm_appearance_header_model_footer">Muse yalnızca adı gösterir. Model grubunu ve sağlayıcı · model bilgisini adın altında görmek için bunu aç; değiştirmek için üzerine dokun. Kapalıyken model ••• → Model altında ve Ayarlar’dadır.</string>
     <string name="nm_appearance_section_chat">Konuşma</string>
+    <string name="nm_appearance_message_times">Mesaj saatlerini göster</string>
     <string name="nm_appearance_steps_title">Ajanın adımlarını göster</string>
     <string name="nm_appearance_steps_footer">Kapalıyken sohbette yalnızca yanıtlar kalır ve yüzün altındaki satır ajanın şu anda ne yaptığını söyler. Açıkken her adım sohbette görünür: kullandığı her araç, akıl yürütmesi ve adımın ayrıntılarını açan, yazma alanının üstündeki bir çubuk.</string>
     <string name="nm_chat_menu_model">Model</string>

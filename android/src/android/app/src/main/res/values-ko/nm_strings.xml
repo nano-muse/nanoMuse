@@ -418,6 +418,7 @@
     <string name="nm_appearance_header_model_title">이름 아래에 모델 표시</string>
     <string name="nm_appearance_header_model_footer">Muse는 이름만 표시합니다. 켜면 그 아래에 모델 그룹과 제공자 · 모델이 보이고, 탭해서 바꿀 수 있습니다. 끄면 모델은 ••• → 모델과 설정에 있습니다.</string>
     <string name="nm_appearance_section_chat">대화</string>
+    <string name="nm_appearance_message_times">메시지 시간 표시</string>
     <string name="nm_appearance_steps_title">에이전트의 단계 표시</string>
     <string name="nm_appearance_steps_footer">끄면 채팅에는 답장만 남고, 얼굴 아래 줄이 에이전트가 지금 하는 일을 알려 줍니다. 켜면 모든 단계가 채팅에 보입니다. 사용하는 각 도구, 추론, 그리고 단계 세부 정보를 여는 입력창 위의 막대.</string>
     <string name="nm_chat_menu_model">모델</string>

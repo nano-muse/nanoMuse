@@ -406,6 +406,7 @@
     <string name="nm_appearance_header_model_title">在名字下方顯示模型</string>
     <string name="nm_appearance_header_model_footer">Muse 只顯示名字。開啟後名字下方會顯示模型群組和服務商 · 模型，點它可以切換。關閉時模型在 ••• → 模型和設定裡。</string>
     <string name="nm_appearance_section_chat">對話</string>
+    <string name="nm_appearance_message_times">顯示訊息時間</string>
     <string name="nm_appearance_steps_title">顯示執行步驟</string>
     <string name="nm_appearance_steps_footer">關閉時，聊天裡只保留回覆，頭像下面那一行說明它正在做什麼。開啟後每一步都會出現在聊天裡：用到的每個工具、它的推理，以及輸入框上方一條可以打開步驟詳情的狀態列。</string>
     <string name="nm_chat_menu_model">模型</string>

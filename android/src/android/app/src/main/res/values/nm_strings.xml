@@ -415,6 +415,7 @@
     <string name="nm_appearance_header_model_title">Show the model under the name</string>
     <string name="nm_appearance_header_model_footer">Muse shows only the name. Turn this on to see the model group and provider · model under it; tap them to switch. Off, the model is under ••• → Model and in Settings.</string>
     <string name="nm_appearance_section_chat">Conversation</string>
+    <string name="nm_appearance_message_times">Show message times</string>
     <string name="nm_appearance_steps_title">Show the agent\'s steps</string>
     <string name="nm_appearance_steps_footer">Off, the chat keeps only the replies, and the line under the face says what the agent is doing right now. On, every step shows in the chat: each tool it uses, its reasoning, and a bar over the composer that opens the step\'s details.</string>
     <string name="nm_chat_menu_model">Model</string>

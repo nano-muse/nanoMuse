@@ -421,6 +421,7 @@
     <string name="nm_appearance_header_model_title">Modell unter dem Namen zeigen</string>
     <string name="nm_appearance_header_model_footer">Muse zeigt nur den Namen. Schalte das ein, um darunter Modellgruppe und Anbieter · Modell zu sehen; tippe darauf, um zu wechseln. Aus: Das Modell steht unter ••• → Modell und in den Einstellungen.</string>
     <string name="nm_appearance_section_chat">Gespräch</string>
+    <string name="nm_appearance_message_times">Nachrichtenzeiten anzeigen</string>
     <string name="nm_appearance_steps_title">Schritte des Agenten zeigen</string>
     <string name="nm_appearance_steps_footer">Aus: Der Chat behält nur die Antworten, und die Zeile unter dem Gesicht sagt, was der Agent gerade tut. An: Jeder Schritt erscheint im Chat: jedes Werkzeug, seine Überlegungen und eine Leiste über dem Eingabefeld, die die Details des Schritts öffnet.</string>
     <string name="nm_chat_menu_model">Modell</string>

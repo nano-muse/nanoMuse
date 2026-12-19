@@ -418,6 +418,7 @@
     <string name="nm_appearance_header_model_title">名前の下にモデルを表示</string>
     <string name="nm_appearance_header_model_footer">Muse は名前だけを表示します。これをオンにすると、その下にモデルグループと「プロバイダ · モデル」が表示され、タップして切り替えられます。オフのときは、モデルは ••• → モデルと設定にあります。</string>
     <string name="nm_appearance_section_chat">会話</string>
+    <string name="nm_appearance_message_times">メッセージの時刻を表示</string>
     <string name="nm_appearance_steps_title">エージェントのステップを表示</string>
     <string name="nm_appearance_steps_footer">オフのときは、チャットには返信だけが残り、顔の下の一行がエージェントの今の作業を示します。オンのときは、すべてのステップがチャットに表示されます：使った各ツール、推論、そして入力欄の上にステップの詳細を開くバーが出ます。</string>
     <string name="nm_chat_menu_model">モデル</string>

@@ -276,6 +276,13 @@ row under *Settings → nanoMuse Cloud*; phone: *Settings → Providers → Open
 Sign in*). Signed in, it covers chat and the hands only: the Codex backend has
 no image or video endpoints, so pictures and clips still want a key.
 
+With ChatGPT sign-in, Android and the Python runtime use a cache key derived
+from the chat ID. It stays stable when Android compacts the chat. Cache reuse
+depends on the provider. Android counts a reported zero as a cache miss and
+leaves requests with no cache data out of the hit rate. Reasoning tokens are
+part of the output total. A single turn can make several model calls, so
+the input total can exceed the context window for one call.
+
 From a terminal it is the same flow: `nanomuse chatgpt login` opens the page
 and waits for the browser to come back, `nanomuse chatgpt status` says who is
 signed in and until when, `nanomuse chatgpt logout` forgets it; then

@@ -150,6 +150,8 @@ Android 从设置顶部卡片进入 设置 → 模型，iPhone 从设置第一�
 
 ChatGPT 使用 OpenAI 自家 Codex 的授权流程。网页入口为 连接 →「或者用 ChatGPT 套餐登录」；桌面版为 设置 → nanoMuse Cloud 中的 ChatGPT 行；手机为 设置 → 服务商 → OpenAI →「登录」。登录后支持对话和屏幕操作，Codex 通道没有图像或视频接口，媒体生成仍需配置 key。
 
+登录 ChatGPT 后，Android 和 Python 运行时会根据对话标识生成缓存键。Android 压缩对话后仍沿用同一个键，能否命中缓存取决于服务商。Android 统计命中率时会计入明确返回的零命中，跳过没有缓存数据的请求。推理 token 已计入输出总量。一轮对话可能多次调用模型，累计输入可以超过单次调用的上下文窗口。
+
 终端也可完成同一流程：`nanomuse chatgpt login` 打开登录页并等待浏览器回调；`nanomuse chatgpt status` 查看当前账号及有效期；`nanomuse chatgpt logout` 删除登录状态。随后在 `config.toml` 设置 `[llm] provider = "chatgpt"`，无需 `base_url` 或 `api_key`，`model` 留空时默认 `gpt-5.6-sol`。浏览器需要能访问运行时所在机器的 1455 端口。运行时位于其他机器时，将浏览器最终停留的完整地址复制到命令行提示处，或提交给 `POST /api/chatgpt/callback {"url": …}`，详见 [configuration.md](configuration.md#a-chatgpt-plan-instead-of-a-key)。
 
 **手机代理或 VPN 可能拦截登录回调**。 Android 登录页会返回 `http://localhost:1455/auth/callback`，此地址应由同一手机上的 App 接收。Clash 等代理或 VPN 如果接管全部地址，或代为解析 `localhost`，可能把回调送入隧道，造成浏览器连接错误、App 一直等待。可把 `localhost` 和 `127.0.0.1` 加入代理直连列表后重新登录；也可复制错误页地址，粘贴到「登录」按钮下方的输入框，点「继续」，直接将授权码交给等待中的流程，绕过代理。输入框通常约十秒后出现，检测到手机代理可能接管回调时立即出现。Anthropic、xAI、OpenRouter 使用同类跳转，也有此输入框；Kimi 使用设备码登录，不需要回调框。

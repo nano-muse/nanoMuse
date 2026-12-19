@@ -3315,6 +3315,9 @@ class ChatViewModel(
         set(value) {
             field = value
             nmDisplayedSessionId.value = value.ifEmpty { sessionId }
+            // nanoMuse: preserve the Codex cache key when a promoted draft is reopened.
+            viewModelScope.coroutineContext[io.github.nanomuse.cloud.Provenance.Session]?.cacheSessionId =
+                nmDisplayedSessionId.value
         }
 
     // nanoMuse: initialize before loadSession applies a draft's model-group defaults.
@@ -5877,6 +5880,7 @@ class ChatViewModel(
         val attachmentUris = pendingAttachments.filterNot { it.isImage }.map { it.uri }
         val chatMsg = ChatMessage(
             id = "queued_msg_${prompt.id}",
+            createdAt = System.currentTimeMillis(), // nanoMuse: hidden until the prompt leaves the queue
             role = "user",
             content = trimmed,
             imageUris = imageUris,
@@ -6067,6 +6071,7 @@ class ChatViewModel(
             // attachments / images / file chips render the same.
             val queuedUserMsg = ChatMessage(
                 id = userEntity.id,
+                createdAt = userEntity.createdAt, // nanoMuse: persisted queued turn
                 role = "user",
                 content = userText,
                 imageUris = prepared.imageUris,
@@ -6622,7 +6627,8 @@ class ChatViewModel(
         val partsJson = """[{"type":"text","value":${escapeJson(text)}}]"""
         val entity = chatRepository.appendMessage(sid, "user", partsJson)
         agentHistory.add(LLMMessage(role = LLMMessage.Role.USER, content = text))
-        _messages.value = _messages.value + ChatMessage(id = entity.id, role = "user", content = text)
+        // nanoMuse: a locally sent line uses the same time as its restored row.
+        _messages.value = _messages.value + ChatMessage(id = entity.id, role = "user", content = text, createdAt = entity.createdAt)
     }
 
     private suspend fun nmAppendAssistantLine(sid: String, text: String) {
@@ -6633,6 +6639,7 @@ class ChatViewModel(
         _canResume.value = false
         _messages.value = _messages.value + ChatMessage(
             id = entity.id,
+            createdAt = entity.createdAt, // nanoMuse: persisted local or remote reply
             role = "assistant",
             content = text,
             toolBlocks = listOf(AssistantBlock(id = "${entity.id}_text", kind = "text", content = text)),
@@ -6896,6 +6903,7 @@ class ChatViewModel(
 
             val userMsg = ChatMessage(
                 id = persistedUser.id,
+                createdAt = persistedUser.createdAt, // nanoMuse: actual send time
                 role = "user",
                 // The bubble shows the SHORT body with markers removed; the
                 // pasted blocks appear beside it as file cards (below).
@@ -10256,6 +10264,8 @@ class ChatViewModel(
         val updated = current.toMutableList()
         updated[idx] = current[idx].copy(
             content = content,
+            // nanoMuse: a live response is dated on delivery, never when the placeholder opens.
+            createdAt = System.currentTimeMillis(),
             isStreaming = false,
             toolBlocks = toolBlocks.toList(),
             isAwaitingModelResponse = isAwaitingModelResponse,
@@ -10426,9 +10436,8 @@ class ChatViewModel(
     ): String? {
         if (parts.isEmpty()) return null
         val partsJson = buildAssistantPartsJson(parts, toolBlockMeta)
-        val tokenJson = usage?.let {
-            """{"inputTokens":${it.inputTokens},"outputTokens":${it.outputTokens},"cacheCreationTokens":${it.cacheCreationInputTokens ?: 0},"cacheReadTokens":${it.cacheReadInputTokens ?: 0},"latestContextTokens":${it.latestContextTokens}}"""
-        }
+        // nanoMuse: retain reported cache misses and the reasoning subset of output.
+        val tokenJson = usage?.let { io.github.nanomuse.models.usageRecord(it) }
         val entity = chatRepository.appendMessage(
             realSessionId.ifEmpty { sessionId }, "assistant", partsJson, tokenJson,
             reasoningContent = reasoningContent,
@@ -10474,9 +10483,8 @@ class ChatViewModel(
             }
             append("]")
         }
-        val tokenJson = usage?.let {
-            """{"inputTokens":${it.inputTokens},"outputTokens":${it.outputTokens},"cacheCreationTokens":${it.cacheCreationInputTokens ?: 0},"cacheReadTokens":${it.cacheReadInputTokens ?: 0},"latestContextTokens":${it.latestContextTokens}}"""
-        }
+        // nanoMuse: retain reported cache misses and the reasoning subset of output.
+        val tokenJson = usage?.let { io.github.nanomuse.models.usageRecord(it) }
         chatRepository.appendMessage(
             realSessionId.ifEmpty { sessionId }, "assistant", partsJson, tokenJson,
             reasoningContent = reasoningContent,
@@ -12522,6 +12530,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                 attachmentUris = restoredAttachmentUris,
                 toolBlocks = blocks,
                 sourceDbIds = listOf(entity.id),
+                createdAt = entity.createdAt, // nanoMuse: restored message time
                 // [T-error-persist-android] Restore the persisted terminal error
                 // so the inline error banner + Retry button survive a reload.
                 // Coalesce a blank value to null: the UI gate is `error?.let`, so
@@ -12569,6 +12578,7 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                     // an assistant row that gets folded into a later
                     // assistant turn).
                     sourceDbIds = prev.sourceDbIds + msg.sourceDbIds,
+                    createdAt = msg.createdAt, // nanoMuse: use the last row, like the merged ID
                     // [T-error-persist-android] The error sticker is written
                     // to the LAST assistant row of the turn, so the later row
                     // (`msg`) wins; fall back to `prev` if only it carried one.

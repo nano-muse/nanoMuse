@@ -421,6 +421,7 @@
     <string name="nm_appearance_header_model_title">Ipakita ang modelo sa ilalim ng pangalan</string>
     <string name="nm_appearance_header_model_footer">Pangalan lang ang ipinapakita ng Muse. I-on ito para makita ang grupo ng modelo at provider · modelo sa ilalim nito; i-tap ang mga ito para lumipat. Kapag naka-off, nasa ••• → Modelo at sa Mga setting ang modelo.</string>
     <string name="nm_appearance_section_chat">Usapan</string>
+    <string name="nm_appearance_message_times">Ipakita ang oras ng mga mensahe</string>
     <string name="nm_appearance_steps_title">Ipakita ang mga hakbang ng agent</string>
     <string name="nm_appearance_steps_footer">Kapag naka-off, mga sagot lang ang pinapanatili ng chat, at sinasabi ng linya sa ilalim ng mukha kung ano ang ginagawa ng agent ngayon. Kapag naka-on, lumalabas sa chat ang bawat hakbang: bawat tool na ginagamit nito, ang pangangatwiran nito, at isang bar sa ibabaw ng composer na nagbubukas ng mga detalye ng hakbang.</string>
     <string name="nm_chat_menu_model">Modelo</string>

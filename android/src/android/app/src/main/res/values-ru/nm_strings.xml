@@ -427,6 +427,7 @@
     <string name="nm_appearance_header_model_title">Показывать модель под именем</string>
     <string name="nm_appearance_header_model_footer">Muse показывает только имя. Включите, чтобы видеть под ним группу моделей и провайдера · модель; нажмите на них, чтобы переключить. Выкл.: модель находится в ••• → Модель и в Настройках.</string>
     <string name="nm_appearance_section_chat">Разговор</string>
+    <string name="nm_appearance_message_times">Показывать время сообщений</string>
     <string name="nm_appearance_steps_title">Показывать шаги агента</string>
     <string name="nm_appearance_steps_footer">Выкл.: в чате остаются только ответы, а строка под лицом говорит, что агент делает сейчас. Вкл.: каждый шаг виден в чате, то есть каждый инструмент, его рассуждения и полоска над полем ввода, открывающая детали шага.</string>
     <string name="nm_chat_menu_model">Модель</string>

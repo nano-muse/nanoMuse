@@ -34,6 +34,7 @@ import com.openminis.app.data.db.ChatDao
 import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.ProviderConfig
 import com.openminis.app.data.model.ProviderType
+import io.github.nanomuse.models.UsageBreakdown // nanoMuse: separate missing usage details from zero.
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,11 +78,11 @@ private data class ModelStats(
     var inputTokens: Long = 0,
     var outputTokens: Long = 0,
     var cacheCreationTokens: Long = 0,
-    var cacheReadTokens: Long = 0,
+    val breakdown: UsageBreakdown = UsageBreakdown(), // nanoMuse: reported subset counts.
     val distinctDays: MutableSet<String> = mutableSetOf(),
     val distinctSessions: MutableSet<String> = mutableSetOf(),
 ) {
-    val totalInput: Long get() = inputTokens + cacheReadTokens + cacheCreationTokens
+    val totalInput: Long get() = inputTokens + breakdown.cached + cacheCreationTokens
 }
 
 private data class ProviderGroup(val name: String, val models: List<ModelStats>)
@@ -89,13 +90,9 @@ private data class ProviderGroup(val name: String, val models: List<ModelStats>)
 private data class GrandTotal(
     val totalInput: Long = 0,
     val outputTokens: Long = 0,
-    val cacheReadTokens: Long = 0,
+    val breakdown: UsageBreakdown = UsageBreakdown(), // nanoMuse: only known reads contribute to the rate.
     val cacheCreationTokens: Long = 0,
-) {
-    val cacheHitRate: Double?
-        get() = if (totalInput <= 0 || cacheReadTokens <= 0) null
-        else (cacheReadTokens.toDouble() / totalInput) * 100
-}
+)
 
 /**
  * [T-android-usage-orphan-rows] Bucket for usage rows whose session row is
@@ -169,7 +166,9 @@ fun UsageStatsScreen(
             }
         }
 
-        val statsMap = mutableMapOf<String, ModelStats>()
+        // nanoMuse: model ids can be reused by different providers.
+        val statsMap = mutableMapOf<Triple<String, String, Attribution>, ModelStats>()
+        val totals = UsageBreakdown()
         val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
         for (record in records) {
@@ -177,7 +176,7 @@ fun UsageStatsScreen(
             val input = usage.optLong("inputTokens", 0)
             val output = usage.optLong("outputTokens", 0)
             val cacheCr = usage.optLong("cacheCreationTokens", usage.optLong("cacheCreationInputTokens", 0))
-            val cacheRd = usage.optLong("cacheReadTokens", usage.optLong("cacheReadInputTokens", 0))
+            totals.add(usage) // nanoMuse: include zero cache hits only if explicitly reported.
 
             // [T-android-usage-orphan-rows] GH#168: modelId is null for a
             // message whose session row is gone (LEFT JOIN). Those tokens were
@@ -207,13 +206,13 @@ fun UsageStatsScreen(
                 ?: resolved?.second
                 ?: UNKNOWN_PROVIDER
 
-            val stats = statsMap.getOrPut("$modelKey#${attribution.name}") {
+            val stats = statsMap.getOrPut(Triple(provider, modelKey, attribution)) { // nanoMuse: group by provider too.
                 ModelStats(modelKey, displayName, provider, attribution)
             }
             stats.inputTokens += input
             stats.outputTokens += output
             stats.cacheCreationTokens += cacheCr
-            stats.cacheReadTokens += cacheRd
+            stats.breakdown.add(usage) // nanoMuse: keep reasoning separate from the total output.
             stats.distinctDays.add(dateFormat.format(Date(record.createdAt)))
             stats.distinctSessions.add(record.sessionId)
         }
@@ -231,7 +230,7 @@ fun UsageStatsScreen(
         grandTotal = GrandTotal(
             totalInput = allStats.sumOf { it.totalInput },
             outputTokens = allStats.sumOf { it.outputTokens },
-            cacheReadTokens = allStats.sumOf { it.cacheReadTokens },
+            breakdown = totals, // nanoMuse: sum only measured cache traffic for hit rates.
             cacheCreationTokens = allStats.sumOf { it.cacheCreationTokens },
         )
 
@@ -246,9 +245,11 @@ fun UsageStatsScreen(
             val stats = listOfNotNull(
                 stringResource(R.string.usage_label_total_input) to formatCount(grandTotal.totalInput),
                 stringResource(R.string.usage_label_output) to formatCount(grandTotal.outputTokens),
-                if (grandTotal.cacheReadTokens > 0) stringResource(R.string.usage_label_cache_read) to formatCount(grandTotal.cacheReadTokens) else null,
+                // nanoMuse: reported reasoning is already included in output.
+                grandTotal.breakdown.reasoning?.let { stringResource(R.string.token_usage_thinking_label) to formatCount(it) },
+                grandTotal.breakdown.hitRate?.let { stringResource(R.string.usage_label_cache_read) to formatCount(grandTotal.breakdown.cached) },
                 if (grandTotal.cacheCreationTokens > 0) stringResource(R.string.usage_label_cache_creation) to formatCount(grandTotal.cacheCreationTokens) else null,
-                grandTotal.cacheHitRate?.let { rate -> stringResource(R.string.usage_label_cache_hit_rate) to String.format("%.1f%%", rate) },
+                grandTotal.breakdown.hitRate?.let { rate -> stringResource(R.string.usage_label_cache_hit_rate) to String.format("%.1f%%", rate) },
             )
             stats.forEachIndexed { idx, (label, value) ->
                 SettingsValueRow(
@@ -335,13 +336,13 @@ private fun ExpandableModelRow(model: ModelStats, showDivider: Boolean) {
             Column(modifier = Modifier.padding(start = 32.dp, end = 16.dp, bottom = 8.dp)) {
                 DetailRow(stringResource(R.string.usage_detail_input), formatCount(model.inputTokens))
                 DetailRow(stringResource(R.string.usage_detail_output), formatCount(model.outputTokens))
-                if (model.cacheReadTokens > 0) DetailRow(stringResource(R.string.usage_label_cache_read), formatCount(model.cacheReadTokens))
-                if (model.cacheCreationTokens > 0) DetailRow(stringResource(R.string.usage_label_cache_creation), formatCount(model.cacheCreationTokens))
-                val modelTotalInput = model.totalInput
-                if (modelTotalInput > 0 && model.cacheReadTokens > 0) {
-                    val rate = (model.cacheReadTokens.toDouble() / modelTotalInput) * 100
+                // nanoMuse: distinguish an explicit zero from an absent or legacy count.
+                model.breakdown.reasoning?.let { DetailRow(stringResource(R.string.token_usage_thinking_label), formatCount(it)) }
+                model.breakdown.hitRate?.let { rate ->
+                    DetailRow(stringResource(R.string.usage_label_cache_read), formatCount(model.breakdown.cached))
                     DetailRow(stringResource(R.string.usage_label_cache_hit_rate), String.format("%.1f%%", rate))
                 }
+                if (model.cacheCreationTokens > 0) DetailRow(stringResource(R.string.usage_label_cache_creation), formatCount(model.cacheCreationTokens))
                 val days = model.distinctDays.size
                 val sessions = model.distinctSessions.size
                 if (days > 0) {

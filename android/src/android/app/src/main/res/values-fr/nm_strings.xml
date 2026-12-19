@@ -422,6 +422,7 @@
     <string name="nm_appearance_header_model_title">Afficher le modèle sous le nom</string>
     <string name="nm_appearance_header_model_footer">Muse n’affiche que le nom. Activez ceci pour voir dessous le groupe de modèles et fournisseur · modèle ; touchez-les pour changer. Désactivé, le modèle se trouve sous ••• → Modèle et dans les Réglages.</string>
     <string name="nm_appearance_section_chat">Conversation</string>
+    <string name="nm_appearance_message_times">Afficher l’heure des messages</string>
     <string name="nm_appearance_steps_title">Afficher les étapes de l’agent</string>
     <string name="nm_appearance_steps_footer">Désactivé, la discussion ne garde que les réponses, et la ligne sous le visage dit ce que l’agent fait en ce moment. Activé, chaque étape s’affiche dans la discussion : chaque outil utilisé, son raisonnement, et une barre au-dessus du champ de saisie qui ouvre le détail de l’étape.</string>
     <string name="nm_chat_menu_model">Modèle</string>

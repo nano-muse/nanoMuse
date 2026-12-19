@@ -14,15 +14,18 @@ import com.openminis.app.R // nanoMuse
 import com.openminis.app.debug.HeadlessChatRunner
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.service.AgentForegroundService
+import com.openminis.app.service.SessionActivityTracker
+import io.github.nanomuse.account.AccountData
+import io.github.nanomuse.scheduled.AlarmWork
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
 
 /**
  * [T-android-scheduled-tasks-design] Headless agent launch for scheduled
@@ -74,7 +77,9 @@ object ScheduledAgentRunner {
      *   alarm was armed for, recorded on the run so the history can show
      *   which of the task's times it belongs to. Null for runs started by
      *   hand (Run now, the CLI), which belong to no scheduled time.
-     * @return the session id once the action has been DISPATCHED (resolved +
+     * @param fromAlarm nanoMuse: transfer ownership synchronously and return null immediately.
+     *   The app scope resolves the session after the broadcast has finished.
+     * @return for callers outside a receiver, the session id once the action has been DISPATCHED (resolved +
      *   prompt sent), or null when the runner couldn't even start (no provider,
      *   target chat gone, MinisApp not initialized).
      */
@@ -86,6 +91,7 @@ object ScheduledAgentRunner {
         requireEnabledFeed: Boolean = false,
         retryAttempt: Int = 0,
         feedWrite: io.github.nanomuse.feed.FeedWriteRequest? = null, // nanoMuse: explicit Feed button only
+        fromAlarm: Boolean = false, // nanoMuse: owns a service lease before resolving a session.
     ): String? {
         val app = context.applicationContext as? MinisApp ?: run {
             AppLogger.error(TAG, "Application is not MinisApp — skipping task ${task.id}")
@@ -106,76 +112,94 @@ object ScheduledAgentRunner {
         val preparation = io.github.nanomuse.feed.FeedPreparationRunner.identify(app, task, feedWrite)
         if (feedWrite != null && (preparation == null || requireEnabledFeed || firedTriggerAtMs != null)) return null
 
-        // Hold a bounded PARTIAL_WAKE_LOCK across both handoff and execution (covers Feed runs
-        // and cases where FGS cannot start after inexact alarm fallback in overnight Doze).
-        val wakeLock = acquireWakeLock(app, task.id)
+        // nanoMuse: capture the owner and Feed identity before the alarm leaves the receiver.
+        val owner = if (fromAlarm) AccountData.key(app) else null
+        fun current(): Boolean = owner == null || (
+            AlarmWork.current(task, ScheduledTaskStore(app).get(task.id), owner, AccountData.key(app)) &&
+                (preparation == null || io.github.nanomuse.feed.FeedPreparationRunner.current(app, preparation))
+            )
 
-        // Kick the FGS so the agent loop survives Doze / screen-off. Guard against
-        // ForegroundServiceStartNotAllowedException on Android 12+ when an inexact alarm fires.
-        if (preparation == null) {
-            runCatching {
-                AgentForegroundService.startService(
-                    context = app,
-                    sessionCount = 1,
-                    toolStatus = "Scheduled: ${task.label.ifBlank { "task" }}",
-                )
-            }.onFailure { t ->
-                AppLogger.warning(TAG, "FGS start refused for task=${task.id}: ${t.message} (continuing under wake lock)")
+        suspend fun resolve(): String? {
+            val id = withContext(Dispatchers.IO) {
+                // A cold provider load may outlast the broadcast's 8 s deadline.
+                withTimeoutOrNull(10_000L) { app.providerRepository.awaitConfigLoaded() }
+                if (current()) resolveSessionId(app, task) else null
             }
+            if (id == null && current()) {
+                ScheduledTaskManager(app).markFired(
+                    task.id, null, app.getString(R.string.scheduled_task_run_now_failed),
+                    ok = false, scheduledForMs = firedTriggerAtMs,
+                )
+            }
+            return id
         }
 
-        val sessionId = withContext(Dispatchers.IO) {
-            resolveSessionId(app, task)
-        } ?: run {
-            releaseWakeLock(wakeLock)
+        suspend fun executeAndRecord(sessionId: String) {
+            val netReady = waitForNetwork(app, maxWaitMs = 30_000L)
+            if (!netReady) AppLogger.warning(TAG, "task=${task.id}: network not validated after 30s Doze wake")
+            currentCoroutineContext().ensureActive()
+            if (!current()) return
+            AppLogger.info(TAG, "dispatch task=${task.id} retry=$retryAttempt networkReady=$netReady")
+            val result = dispatch(app, task, sessionId, true, preparation, requireEnabledFeed || firedTriggerAtMs != null)
+            currentCoroutineContext().ensureActive()
+            if (!current() || preparation != null && !io.github.nanomuse.feed.FeedPreparationRunner.current(app, preparation)) return
+            val preview = (result.responseText ?: "").take(200).ifBlank { "(no response)" }
+            val ok = result.status == "Completed" && !result.timedOut
+            AppLogger.info(TAG, "finished task=${task.id} status=${result.status}")
+            // Never replay a timed-out turn. The underlying chat may still be finishing an action.
+            if (result.status == "Error" && !result.timedOut && firedTriggerAtMs != null &&
+                retryAttempt < MAX_DOZE_RETRIES && isTransientMorningFailure(preview, !netReady)
+            ) {
+                val delayMs = DOZE_RETRY_DELAYS_MS.getOrElse(retryAttempt) { 300_000L }
+                ScheduledTaskManager(app).scheduleRetry(task.id, firedTriggerAtMs, retryAttempt + 1, delayMs)
+            }
             ScheduledTaskManager(app).markFired(
-                task.id,
-                null,
-                "Could not resolve model or session on wake-up",
-                ok = false,
-                scheduledForMs = firedTriggerAtMs,
+                task.id, sessionId, preview, ok = ok, scheduledForMs = firedTriggerAtMs,
             )
+            postCompletionNotification(app, task, sessionId, preview, ok, result.responseText)
+        }
+
+        val wakeLock = acquireWakeLock(app, task.id)
+        if (fromAlarm) {
+            SessionActivityTracker.alarmWork.handoff(
+                scope = bgScope,
+                start = SessionActivityTracker::refreshAlarmService,
+                finish = {
+                    releaseWakeLock(wakeLock)
+                    SessionActivityTracker.refreshAlarmService()
+                },
+            ) {
+                try {
+                    resolve()?.let { executeAndRecord(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.error(TAG, "alarm task=${task.id} failed: ${e.javaClass.simpleName}")
+                    if (current()) ScheduledTaskManager(app).markFired(
+                        task.id, null, app.getString(R.string.scheduled_task_run_now_failed),
+                        ok = false, scheduledForMs = firedTriggerAtMs,
+                    )
+                }
+            }
             return null
         }
 
-        AppLogger.info(
-            TAG,
-            "running task=${task.id} label=\"${task.label}\" " +
-                "mode=${task.targetMode.encode()} session=$sessionId wait=$waitForCompletion retry=$retryAttempt",
-        )
-
-        suspend fun executeAndRecord() {
-            try {
-                val netReady = waitForNetwork(app, maxWaitMs = 30_000L)
-                if (!netReady) {
-                    AppLogger.warning(TAG, "task=${task.id}: network not validated after 30s Doze wake")
-                }
-                val result = dispatch(app, task, sessionId, true, preparation, requireEnabledFeed || firedTriggerAtMs != null)
-                if (preparation != null && !io.github.nanomuse.feed.FeedPreparationRunner.current(app, preparation)) return
-                val preview = (result.responseText ?: "").take(200).ifBlank { "(no response)" }
-                val ok = result.status != "Error" && result.status != "Timeout"
-                if (!ok && firedTriggerAtMs != null && retryAttempt < MAX_DOZE_RETRIES && isTransientMorningFailure(preview, !netReady)) {
-                    val delayMs = DOZE_RETRY_DELAYS_MS.getOrElse(retryAttempt) { 300_000L }
-                    ScheduledTaskManager(app).scheduleRetry(task.id, firedTriggerAtMs, retryAttempt + 1, delayMs)
-                }
-                ScheduledTaskManager(app).markFired(
-                    task.id, sessionId, preview, ok = ok, scheduledForMs = firedTriggerAtMs,
-                )
-                postCompletionNotification(app, task, sessionId, preview, ok, result.responseText)
-            } finally {
-                releaseWakeLock(wakeLock)
+        // Manual callers still need the actual session ID before returning to their UI.
+        var transferred = false
+        try {
+            if (preparation == null) AlarmWork.requestService({
+                AgentForegroundService.startService(app, 1, app.getString(R.string.notif_one_task_running))
+            }) { AppLogger.warning(TAG, "FGS start refused: ${it.javaClass.simpleName}") }
+            val id = resolve() ?: return null
+            if (waitForCompletion) executeAndRecord(id)
+            else {
+                bgScope.launch { executeAndRecord(id) }.invokeOnCompletion { releaseWakeLock(wakeLock) }
+                transferred = true
             }
+            return id
+        } finally {
+            if (!transferred) releaseWakeLock(wakeLock)
         }
-
-        if (waitForCompletion) {
-            executeAndRecord()
-            return sessionId
-        }
-
-        bgScope.launch {
-            executeAndRecord()
-        }
-        return sessionId
     }
 
     /**
@@ -234,9 +258,6 @@ object ScheduledAgentRunner {
     }.also { if (it.status == "Error") io.github.nanomuse.chat.RoutineWakes.disarm(sessionId) } // nanoMuse: a prompt that never went out leaves no mark
 
     private suspend fun resolveSessionId(app: MinisApp, task: ScheduledTask): String? {
-        // Cold-start after overnight OEM kill: provider config loads asynchronously in MinisApp;
-        // await it so we never see an empty provider list and abort morning alarms.
-        runCatching { withTimeout(10_000L) { app.providerRepository.awaitConfigLoaded() } }
         return when (val mode = task.targetMode) {
             is ScheduledTargetMode.AppendToSession -> {
                 // Follow-up: the target session must still exist. If the user
@@ -414,40 +435,18 @@ object ScheduledAgentRunner {
             return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }
-        if (hasInternet()) return true
-        return withTimeoutOrNull(maxWaitMs) {
-            suspendCancellableCoroutine { cont ->
-                var done = false
-                val cb = object : ConnectivityManager.NetworkCallback() {
-                    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                        if (!done &&
-                            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                        ) {
-                            done = true
-                            runCatching { cm.unregisterNetworkCallback(this) }
-                            if (cont.isActive) cont.resume(true)
-                        }
-                    }
-                    override fun onAvailable(network: Network) {
-                        if (!done && hasInternet()) {
-                            done = true
-                            runCatching { cm.unregisterNetworkCallback(this) }
-                            if (cont.isActive) cont.resume(true)
-                        }
-                    }
-                }
-                runCatching { cm.registerDefaultNetworkCallback(cb) }.onFailure {
-                    if (cont.isActive) cont.resume(hasInternet())
-                    return@suspendCancellableCoroutine
-                }
-                cont.invokeOnCancellation { runCatching { cm.unregisterNetworkCallback(cb) } }
-                if (!done && hasInternet()) {
-                    done = true
-                    runCatching { cm.unregisterNetworkCallback(cb) }
-                    if (cont.isActive) cont.resume(true)
+        // nanoMuse: Android can validate the network while registration is still returning.
+        return AlarmWork.awaitNetwork(maxWaitMs, ::hasInternet) { ready ->
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    ) ready()
                 }
             }
-        } ?: hasInternet()
+            cm.registerDefaultNetworkCallback(callback)
+            fun detach() { runCatching { cm.unregisterNetworkCallback(callback) } }
+            ::detach
+        }
     }
 }

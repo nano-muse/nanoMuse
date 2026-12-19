@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeout
  *
  * This is a HANDOFF, not a run: everything here must finish in
  * milliseconds. goAsync() covers only "load the task, arm the next
- * occurrence, start the FGS and dispatch the prompt"; the agent loop
+ * occurrence, start the FGS and hand off the run"; the agent loop
  * itself then runs on [ScheduledAgentRunner]'s app-scoped scope, kept
  * alive by the foreground service (and its wake lock) rather than by this
  * broadcast.
@@ -79,8 +79,9 @@ class ScheduledTaskAlarmReceiver : BroadcastReceiver() {
                         AppLogger.warning(TAG, "task $taskId not found in store — skipping")
                         return@withTimeout
                     }
-                    if (!task.enabled && retryAttempt == 0) {
-                        AppLogger.info(TAG, "task $taskId disabled — skipping fire")
+                    // nanoMuse: skip disabled repeats and stale retries for rearmed one-shots.
+                    if (!io.github.nanomuse.scheduled.AlarmWork.canReceive(task, retryAttempt)) {
+                        AppLogger.info(TAG, "task $taskId no longer due, skipping fire")
                         return@withTimeout
                     }
                     // Schedule the next occurrence FIRST (only on original trigger, not delayed retry)
@@ -96,6 +97,7 @@ class ScheduledTaskAlarmReceiver : BroadcastReceiver() {
                         firedTriggerAtMs = triggerAtMs,
                         requireEnabledFeed = true, // nanoMuse: even alarms armed before trigger timestamps
                         retryAttempt = retryAttempt,
+                        fromAlarm = true, // nanoMuse: never await cold-start IO on this broadcast.
                     )
                 }
             } catch (t: Throwable) {

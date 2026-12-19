@@ -418,6 +418,7 @@
     <string name="nm_appearance_header_model_title">แสดงโมเดลใต้ชื่อ</string>
     <string name="nm_appearance_header_model_footer">Muse แสดงเฉพาะชื่อ เปิดตัวเลือกนี้เพื่อดูกลุ่มโมเดลและ ผู้ให้บริการ · โมเดล ใต้ชื่อ แตะเพื่อสลับได้ เมื่อปิด โมเดลจะอยู่ใต้ ••• → โมเดล และในการตั้งค่า</string>
     <string name="nm_appearance_section_chat">บทสนทนา</string>
+    <string name="nm_appearance_message_times">แสดงเวลาของข้อความ</string>
     <string name="nm_appearance_steps_title">แสดงขั้นตอนของเอเจนต์</string>
     <string name="nm_appearance_steps_footer">เมื่อปิด แชทจะแสดงเฉพาะคำตอบ และบรรทัดใต้ใบหน้าจะบอกว่าเอเจนต์กำลังทำอะไรอยู่ เมื่อเปิด ทุกขั้นตอนจะแสดงในแชท เครื่องมือแต่ละตัวที่ใช้ การให้เหตุผล และแถบเหนือช่องพิมพ์ที่เปิดดูรายละเอียดของขั้นตอนได้</string>
     <string name="nm_chat_menu_model">โมเดล</string>

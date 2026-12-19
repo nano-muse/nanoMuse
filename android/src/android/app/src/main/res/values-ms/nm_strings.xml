@@ -418,6 +418,7 @@
     <string name="nm_appearance_header_model_title">Tunjukkan model di bawah nama</string>
     <string name="nm_appearance_header_model_footer">Muse hanya menunjukkan nama. Hidupkan ini untuk melihat kumpulan model dan penyedia · model di bawahnya; ketik untuk bertukar. Jika mati, model ada di bawah ••• → Model dan dalam Tetapan.</string>
     <string name="nm_appearance_section_chat">Perbualan</string>
+    <string name="nm_appearance_message_times">Tunjukkan masa mesej</string>
     <string name="nm_appearance_steps_title">Tunjukkan langkah ejen</string>
     <string name="nm_appearance_steps_footer">Jika mati, sembang hanya menyimpan balasan, dan baris di bawah wajah menyatakan apa yang ejen sedang lakukan. Jika hidup, setiap langkah dipaparkan dalam sembang: setiap alat yang digunakannya, penaakulannya, dan satu bar di atas ruang mesej yang membuka butiran langkah itu.</string>
     <string name="nm_chat_menu_model">Model</string>

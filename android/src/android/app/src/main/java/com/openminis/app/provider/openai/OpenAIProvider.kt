@@ -679,7 +679,12 @@ class OpenAIProvider private constructor(
         } else if (usesChatCompletionsAPI) {
             buildRequestBody(messages, systemPrompt, maxTokens, stream = true, temperature = temperature, imageParts = imageParts, tools = tools, thinkingLevel = thinkingLevel)
         } else {
-            buildResponsesAPIBody(messages, systemPrompt, maxTokens, stream = true, imageParts = imageParts, tools = tools, thinkingLevel = thinkingLevel)
+            // nanoMuse: a compacted history can start with a different message from the same chat.
+            buildResponsesAPIBody(
+                messages, systemPrompt, maxTokens, stream = true, imageParts = imageParts, tools = tools,
+                thinkingLevel = thinkingLevel,
+                sessionId = coroutineContext[io.github.nanomuse.cloud.Provenance.Session]?.cacheSessionId,
+            )
         }
         // T302: serialize the request body exactly once. Pre-T302 we called
         // body.toString() three times per request (debug log + OAuth byte
@@ -1208,6 +1213,11 @@ class OpenAIProvider private constructor(
                                 // budget-truncated answer, so downstream code needs
                                 // no new branch: the loop stops, the text persists,
                                 // and the UI can mark it truncated.
+                                // nanoMuse: retained partial replies may include billable usage too.
+                                event.optJSONObject("response")?.optJSONObject("usage")?.let { usage ->
+                                    sawUsageBlock = true
+                                    send(LLMStreamChunk.Usage(parseResponsesAPIUsage(usage)))
+                                }
                                 finishReason = "length"
                                 sawFinishReason = true
                                 break
@@ -2498,6 +2508,10 @@ class OpenAIProvider private constructor(
             outputTokens = usage.optInt("completion_tokens", 0),
             cacheReadInputTokens = cacheRead,
             latestContextTokens = promptTokens,
+            // nanoMuse: keep explicit misses in the denominator even when cacheRead is null.
+            cacheReadReported = cacheRead != null ||
+                usage.optJSONObject("prompt_tokens_details")?.optInt("cached_tokens", -1) == 0 ||
+                usage.optInt("prompt_cache_hit_tokens", -1) == 0,
         )
     }
 
@@ -2872,6 +2886,7 @@ class OpenAIProvider private constructor(
         imageParts: List<LLMMessage.ImagePart> = emptyList(),
         tools: List<AgentToolDefinition> = emptyList(),
         thinkingLevel: ThinkingLevel = ThinkingLevel.OFF,
+        sessionId: String? = null, // nanoMuse: only used on the Codex OAuth route.
     ): JSONObject {
         // T264: same vision-capability gate as buildRequestBody. Responses API
         // path (Codex OAuth) is currently always wired to a vision-capable
@@ -2895,17 +2910,11 @@ class OpenAIProvider private constructor(
         resolvedServiceTier()?.let { body.put("service_tier", it) }
         body.put("store", false)
         body.put("parallel_tool_calls", true)
-        // Stable per-conversation cache key so the Responses API can hit prompt
-        // cache across turns. Codex CLI sets this to its conversation_id; at
-        // this layer we don't have one, so we hash the first user message —
-        // re-sent verbatim every turn of the same chat → stable across turns,
-        // distinct between chats. iOS does the same in
-        // OpenAIAgentProvider.swift:325 + derivePromptCacheKey() at line 515.
-        // Without this, each turn was treated as a separate prompt by the
-        // Responses-API cache regardless of how byte-stable the prefix was —
-        // that's the missing piece between Android (~70%) and iOS (90%+) on
-        // the Codex OAuth / forceResponsesAPI path.
-        body.put("prompt_cache_key", derivePromptCacheKey(messages))
+        // nanoMuse: never export the local chat id. Other endpoints keep the existing key.
+        val cacheKey = if (isOAuth && !sessionId.isNullOrBlank()) {
+            io.github.nanomuse.models.codexCacheKey(sessionId)
+        } else derivePromptCacheKey(messages)
+        body.put("prompt_cache_key", cacheKey)
         // T-responses-include: `include: ["reasoning.encrypted_content"]` is a
         // ChatGPT-backend-only field. Third-party Responses-API-compatible
         // proxies (non-OpenAI) don't recognize it and reject the request with
@@ -3453,29 +3462,9 @@ class OpenAIProvider private constructor(
         }
     }
 
-    /** Parse usage from Responses API format. */
-    private fun parseResponsesAPIUsage(usage: JSONObject): LLMUsage {
-        val inputTokens = usage.optInt("input_tokens", 0)
-        // Responses API reports cache hits at `input_tokens_details.cached_tokens`
-        // (distinct from Chat Completions' `prompt_tokens_details.cached_tokens`).
-        // Mirrors iOS OpenAIProvider.swift:640. Without this, even a perfectly
-        // cached Responses-API request showed cacheRead=0 in usage stats —
-        // making T126's prompt_cache_key wiring look like it had no effect.
-        val cacheRead = usage.optJSONObject("input_tokens_details")
-            ?.optInt("cached_tokens")?.takeIf { it > 0 }
-        // `input_tokens` is the FULL input (cached subset included); subtract the
-        // cached portion so `inputTokens` is fresh-only, matching Anthropic — else
-        // the cache is counted twice in `input + cacheRead` (deflates hit rate).
-        // Guard: only subtract when non-negative; no cache field → unchanged.
-        // latestContextTokens stays the full input (that IS the context size).
-        val freshInput = cacheRead?.let { (inputTokens - it).takeIf { d -> d >= 0 } } ?: inputTokens
-        return LLMUsage(
-            inputTokens = freshInput,
-            outputTokens = usage.optInt("output_tokens", 0),
-            cacheReadInputTokens = cacheRead,
-            latestContextTokens = inputTokens,
-        )
-    }
+    // nanoMuse: preserve reported zero hits and reasoning tokens without double counting.
+    private fun parseResponsesAPIUsage(usage: JSONObject): LLMUsage =
+        io.github.nanomuse.models.responsesUsage(usage)
 
     private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError {
         // nanoMuse: the relay's "allowance used up" is a 429 with a structured body, and the

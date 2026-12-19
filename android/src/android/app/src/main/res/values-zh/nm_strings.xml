@@ -411,6 +411,7 @@
     <string name="nm_appearance_header_model_title">在名字下方显示模型</string>
     <string name="nm_appearance_header_model_footer">Muse 只显示名字。打开后名字下方会显示模型组和服务商 · 模型，点它可以切换。关闭时模型在 ••• → 模型和设置里。</string>
     <string name="nm_appearance_section_chat">对话</string>
+    <string name="nm_appearance_message_times">显示消息时间</string>
     <string name="nm_appearance_steps_title">显示执行步骤</string>
     <string name="nm_appearance_steps_footer">关闭时，聊天里只保留回复，头像下面那一行说明它正在做什么。打开后每一步都会出现在聊天里：用到的每个工具、它的推理，以及输入框上方一条可以打开步骤详情的状态条。</string>
     <string name="nm_chat_menu_model">模型</string>

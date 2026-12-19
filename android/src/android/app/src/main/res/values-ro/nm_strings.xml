@@ -424,6 +424,7 @@
     <string name="nm_appearance_header_model_title">Arată modelul sub nume</string>
     <string name="nm_appearance_header_model_footer">Muse arată doar numele. Pornește asta ca să vezi grupul de modele și furnizor · model dedesubt; atinge-le pentru a comuta. Oprit, modelul e sub ••• → Model și în Setări.</string>
     <string name="nm_appearance_section_chat">Conversație</string>
+    <string name="nm_appearance_message_times">Afișează ora mesajelor</string>
     <string name="nm_appearance_steps_title">Arată pașii agentului</string>
     <string name="nm_appearance_steps_footer">Oprit, chatul păstrează doar răspunsurile, iar rândul de sub față spune ce face agentul chiar acum. Pornit, fiecare pas apare în chat: fiecare unealtă folosită, raționamentul lui și o bară deasupra câmpului de scris care deschide detaliile pasului.</string>
     <string name="nm_chat_menu_model">Model</string>

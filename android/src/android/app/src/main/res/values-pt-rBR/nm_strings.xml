@@ -422,6 +422,7 @@
     <string name="nm_appearance_header_model_title">Mostrar o modelo sob o nome</string>
     <string name="nm_appearance_header_model_footer">O Muse mostra só o nome. Ligue isto para ver o grupo de modelos e provedor · modelo embaixo; toque neles para trocar. Desligado, o modelo fica em ••• → Modelo e em Configurações.</string>
     <string name="nm_appearance_section_chat">Conversa</string>
+    <string name="nm_appearance_message_times">Mostrar horário das mensagens</string>
     <string name="nm_appearance_steps_title">Mostrar os passos do agente</string>
     <string name="nm_appearance_steps_footer">Desligado, a conversa mostra só as respostas, e a linha sob o rosto diz o que o agente está fazendo agora. Ligado, cada passo aparece na conversa: cada ferramenta usada, o raciocínio e uma barra sobre o campo de mensagem que abre os detalhes do passo.</string>
     <string name="nm_chat_menu_model">Modelo</string>

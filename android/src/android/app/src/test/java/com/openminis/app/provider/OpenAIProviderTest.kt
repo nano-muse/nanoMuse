@@ -122,6 +122,7 @@ class OpenAIProviderTest {
         // nanoMuse: the usage chunk did arrive; only the zero cache count is dropped.
         assertEquals(10, response.usage?.inputTokens)
         assertNull(response.usage?.cacheReadInputTokens)
+        assertEquals(true, response.usage?.cacheReadReported) // nanoMuse: a measured miss.
     }
 
     // nanoMuse: a stream with no content and no finish_reason is the documented transient

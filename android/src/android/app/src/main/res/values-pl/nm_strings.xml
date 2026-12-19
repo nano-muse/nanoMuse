@@ -427,6 +427,7 @@
     <string name="nm_appearance_header_model_title">Pokazuj model pod imieniem</string>
     <string name="nm_appearance_header_model_footer">Muse pokazuje tylko imię. Włącz, aby widzieć pod nim grupę modeli oraz dostawcę · model; dotknij ich, aby przełączyć. Gdy wyłączone, model jest w ••• → Model i w Ustawieniach.</string>
     <string name="nm_appearance_section_chat">Rozmowa</string>
+    <string name="nm_appearance_message_times">Pokazuj godziny wiadomości</string>
     <string name="nm_appearance_steps_title">Pokazuj kroki agenta</string>
     <string name="nm_appearance_steps_footer">Gdy wyłączone, czat zachowuje tylko odpowiedzi, a linia pod twarzą mówi, co agent właśnie robi. Gdy włączone, każdy krok pojawia się w czacie: każde użyte narzędzie, rozumowanie i pasek nad polem wiadomości, który otwiera szczegóły kroku.</string>
     <string name="nm_chat_menu_model">Model</string>

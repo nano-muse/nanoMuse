@@ -40,6 +40,7 @@ from nanomuse.llm.chatgpt import (
 )
 from nanomuse.llm.openai_chat import PartialStreamError
 from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
+from nanomuse.llm.session import new_fallback, session_id
 from nanomuse.llm.vision import content_parts, has_images, without_images
 from nanomuse.schema import Function, LLMResponse, Message, ToolCall
 
@@ -255,7 +256,7 @@ class StreamState:
     calls_by_item_id: dict[str, str] = field(default_factory=dict)
     calls_by_output_index: dict[int, str] = field(default_factory=dict)
     finish_reason: str | None = None
-    usage: dict[str, int] = field(default_factory=dict)
+    usage: dict[str, Any] = field(default_factory=dict)
     error: dict[str, Any] | None = None
     done: bool = False
 
@@ -489,16 +490,25 @@ class StreamState:
         }
 
 
-def _usage(raw: Any) -> dict[str, int]:
+def _usage(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return {}
     prompt = int(raw.get("input_tokens") or 0)
     completion = int(raw.get("output_tokens") or 0)
-    return {
+    usage: dict[str, Any] = {
         "prompt_tokens": prompt,
         "completion_tokens": completion,
         "total_tokens": int(raw.get("total_tokens") or prompt + completion),
     }
+    # Subsets of the reported totals. Keep explicit zero distinct from unavailable.
+    for source, target, key, total in (
+        ("input", "prompt", "cached_tokens", prompt),
+        ("output", "completion", "reasoning_tokens", completion),
+    ):
+        count = _obj(raw.get(f"{source}_tokens_details")).get(key)
+        if type(count) is int and 0 <= count <= total:
+            usage[f"{target}_tokens_details"] = {key: count}
+    return usage
 
 
 async def sse_events(lines: AsyncIterator[str]) -> AsyncIterator[dict[str, Any]]:
@@ -655,6 +665,7 @@ class CodexLLM(BaseLLM):
             client = CodexClient(Auth(store, proxy=proxy), timeout=settings.timeout, proxy=proxy)
         self.client = client
         self.model = settings.model or DEFAULT_MODEL
+        self._session_fallback = new_fallback()
 
     async def close(self) -> None:
         await self.client.close()
@@ -680,9 +691,22 @@ class CodexLLM(BaseLLM):
         if tools:
             body["tools"] = tools
             body["tool_choice"] = tool_choice
+        extra = dict(self.settings.extra_body or {})
+        if self.client.url == RESPONSES_URL and "prompt_cache_key" not in extra:
+            # Unlike a random chat id, a CLI session name can be personal. Send an opaque,
+            # endpoint-specific key and never add one to a custom transport destination.
+            scope = session_id(self._session_fallback)
+            body["prompt_cache_key"] = str(
+                uuid.uuid5(uuid.NAMESPACE_URL, f"{RESPONSES_URL}#{scope}")
+            )
+        if "reasoning_effort" in extra:
+            body["reasoning_effort"] = extra.pop("reasoning_effort")
         codex_body = to_codex(body)
-        if self.settings.extra_body:
-            codex_body.update(self.settings.extra_body)
+        # Native Responses settings win over the chat-style shortcut when both are set.
+        reasoning = extra.get("reasoning")
+        if isinstance(reasoning, dict) and (effort := codex_body["reasoning"].get("effort")):
+            extra["reasoning"] = {"effort": effort, **reasoning}
+        codex_body.update(extra)
         # a turn on the person's own sign-in: counted in its turn and, when the runtime is
         # signed in to nanoMuse Cloud, sent up to the account's record afterwards
         call = begin_call(None)

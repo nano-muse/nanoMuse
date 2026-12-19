@@ -418,6 +418,7 @@
     <string name="nm_appearance_header_model_title">Tampilkan model di bawah nama</string>
     <string name="nm_appearance_header_model_footer">Muse hanya menampilkan nama. Nyalakan untuk melihat grup model dan penyedia · model di bawahnya; ketuk untuk berpindah. Saat mati, model ada di ••• → Model dan di Pengaturan.</string>
     <string name="nm_appearance_section_chat">Percakapan</string>
+    <string name="nm_appearance_message_times">Tampilkan waktu pesan</string>
     <string name="nm_appearance_steps_title">Tampilkan langkah-langkah agen</string>
     <string name="nm_appearance_steps_footer">Saat mati, chat hanya menyimpan balasan, dan baris di bawah wajah menyebutkan apa yang sedang dilakukan agen. Saat nyala, setiap langkah tampil di chat: setiap alat yang dipakainya, penalarannya, dan bilah di atas kotak tulis yang membuka detail langkah itu.</string>
     <string name="nm_chat_menu_model">Model</string>

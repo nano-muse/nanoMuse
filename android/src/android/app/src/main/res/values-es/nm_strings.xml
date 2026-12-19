@@ -421,6 +421,7 @@
     <string name="nm_appearance_header_model_title">Mostrar el modelo bajo el nombre</string>
     <string name="nm_appearance_header_model_footer">Muse muestra solo el nombre. Actívalo para ver debajo el grupo de modelos y proveedor · modelo; tócalos para cambiar. Desactivado, el modelo está en ••• → Modelo y en Ajustes.</string>
     <string name="nm_appearance_section_chat">Conversación</string>
+    <string name="nm_appearance_message_times">Mostrar la hora de los mensajes</string>
     <string name="nm_appearance_steps_title">Mostrar los pasos del agente</string>
     <string name="nm_appearance_steps_footer">Desactivado, el chat conserva solo las respuestas y la línea bajo la cara dice qué está haciendo el agente ahora. Activado, cada paso se muestra en el chat: cada herramienta que usa, su razonamiento y una barra sobre el cuadro de mensaje que abre los detalles del paso.</string>
     <string name="nm_chat_menu_model">Modelo</string>

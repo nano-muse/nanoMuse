@@ -66,6 +66,9 @@ object Provenance {
         companion object Key : CoroutineContext.Key<Session>
 
         @Volatile var turns: (() -> Int)? = null
+
+        // A draft becomes a saved chat before its first call. A reopened chat uses the saved id.
+        @Volatile var cacheSessionId: String = sessionId
     }
 
     /** A screen task under way on this thread: its id and the step the model is asked about. */

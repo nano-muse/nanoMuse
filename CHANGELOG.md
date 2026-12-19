@@ -12,6 +12,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Kept a stable cache key for each ChatGPT conversation and preserved the reported cache and reasoning counts in the Python runtime.
+
 - Fixed follow-up messages getting stuck when sent while a stopped task was still finishing.
 
 - Recovered missed chat and document updates after reconnecting and kept unsaved messages eligible for retry.
@@ -27,6 +29,11 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed macOS permission requests interrupted by helper restarts and distinguished blocked input from failed screen capture.
 
 ### Android
+
+- Kept scheduled task setup running after the alarm receiver returned and stopped retrying timed-out runs.
+- Kept the read-aloud button clear of the chat header and bottom controls, including after restoring a saved position.
+- Added optional message times under sent messages and finished replies. Tapping a time shows the date and time zone.
+- Kept the ChatGPT cache key stable across compaction, distinguished cache misses from missing data and showed reported reasoning tokens within the output total.
 
 - Limited memory file reads when preparing chat context so long diary entries no longer load in full.
 - Kept a model group's thinking level on new drafts and prevented concurrent first writes from creating duplicate side chats.

@@ -599,6 +599,7 @@ fun ChatScreen(
     // composer) are a Setting (Appearance → Conversation), off by default;
     // the status line under the face carries what it is doing instead.
     val nmShowSteps by io.github.nanomuse.ui.chat.rememberShowSteps()
+    val nmMessageClock = io.github.nanomuse.ui.chat.rememberMessageClock() // nanoMuse: opt-in times
     // nanoMuse: hoist global read-replies state and player out of the voice panel so the
     // chat overflow menu can toggle Read replies in text mode too, and honor "Read final reply only".
     LaunchedEffect(Unit) { com.openminis.app.speech.VoiceOutputState.init(context) }
@@ -4299,6 +4300,10 @@ fun ChatScreen(
                                 },
                             )
                             } // nanoMuse: close NmRoutineWakeRow
+                            // nanoMuse: queued prompts have no delivery time yet.
+                            if (!item.message.isQueued) {
+                                io.github.nanomuse.ui.chat.MessageTime(nmMessageClock, item.message.createdAt, end = true)
+                            }
                             } // close UserBubble SideEffect + UserMessageBubble block
                             // nanoMuse: in the home shell the agent's reply is Muse's —
                             // grey bubbles per block, no name above each turn (the face
@@ -4492,11 +4497,15 @@ fun ChatScreen(
                                 nmDisplayedSessionId, item.runId, onOpen = { handsReplay = it },
                             )
                             // nanoMuse: the two thumbs under the newest finished reply (and under an older one that was voted on)
-                            is FlatChatItem.NanoMuseThumbs -> io.github.nanomuse.ui.feedback.ThumbsRow(
-                                sessionId = viewModel.activeSessionId,
-                                messageId = item.messageId.substringBefore('#'),
-                                newest = !isStreaming && item.messageId.substringBefore('#') == messages.lastOrNull { it.role == "assistant" }?.id,
-                            )
+                            is FlatChatItem.NanoMuseThumbs -> Column {
+                                // nanoMuse: keep the time outside the selectable Markdown and the feedback controls.
+                                io.github.nanomuse.ui.chat.MessageTime(nmMessageClock, item.createdAt, end = false)
+                                io.github.nanomuse.ui.feedback.ThumbsRow(
+                                    sessionId = viewModel.activeSessionId,
+                                    messageId = item.messageId.substringBefore('#'),
+                                    newest = !isStreaming && item.messageId.substringBefore('#') == messages.lastOrNull { it.role == "assistant" }?.id,
+                                )
+                            }
                             // nanoMuse: under the dots, how long this step has waited and how many are ahead at the relay
                             is FlatChatItem.AssistantTyping -> Column {
                                 TypingIndicator()
@@ -4687,6 +4696,8 @@ fun ChatScreen(
                     else -> 0.dp
                 }
                 com.openminis.app.ui.chat.voice.SpeechPlayerCapsule(
+                    // nanoMuse: the list slides under the header. The speech button must not.
+                    modifier = Modifier.padding(top = padding.calculateTopPadding()),
                     bottomObstructionPx = with(LocalDensity.current) { bottomChromeHeight.roundToPx() },
                     additionalObstructionDp = fabStackTopDp,
                 )

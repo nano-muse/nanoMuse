@@ -50,7 +50,9 @@ class ScheduledTaskManager(private val context: Context) {
         val t = store.get(taskId) ?: return
         val updated = t.copy(enabled = enabled)
         store.upsert(updated)
-        if (enabled) registerAlarm(updated) else cancelAlarm(taskId)
+        // nanoMuse: re-enabling a one-shot replaces any delayed retry from its previous run.
+        cancelAlarm(taskId)
+        if (enabled) registerAlarm(updated)
     }
 
     fun delete(taskId: String) {
@@ -201,6 +203,15 @@ class ScheduledTaskManager(private val context: Context) {
         val pi = buildPendingIntent(taskId)
         alarmManager.cancel(pi)
         pi.cancel()
+        // nanoMuse: edits, disabling, deletion and sign-out also invalidate a pending Doze retry.
+        val retry = Intent(context, ScheduledTaskAlarmReceiver::class.java).apply { action = ACTION_FIRE }
+        PendingIntent.getBroadcast(
+            context, ("retry:$taskId").hashCode(), retry,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )?.let {
+            alarmManager.cancel(it)
+            it.cancel()
+        }
     }
 
     // nanoMuse: [GH#557] triggerAtMs is an intent extra only: extras do
