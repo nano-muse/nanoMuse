@@ -276,7 +276,12 @@ class MemoryIndex:
 
     def status(self) -> dict[str, Any]:
         e = self.embedder
-        indexed = len(self._load()) if e.enabled else 0
+        indexed = 0
+        if e.enabled:
+            # The cache can still hold vectors of memories removed since it loaded them.
+            # Count only vectors whose memory is still in the store.
+            live = {item.id for item in self.store.all(limit=None)}
+            indexed = sum(1 for memory_id in self._load() if memory_id in live)
         return {
             "mode": e.mode,
             "model": e.model,

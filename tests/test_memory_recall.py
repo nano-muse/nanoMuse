@@ -260,6 +260,8 @@ async def test_index_finds_by_meaning_and_keeps_vectors(tmp_path: Path, fake: Fa
     store.update(alice.id, "Weekly 1:1 with Alice moved to Fridays")
     tz = next(m for m in store.all() if "UTC" in m.content)
     store.forget(tz.id)
+    after_forget = store.index.status()
+    assert after_forget["indexed"] == 5 and after_forget["total"] == 5
     before = len(fake.requests)
     await store.search_async("meeting with alice", limit=2)
     assert len(fake.requests) == before + 2  # one re-embed, one query
