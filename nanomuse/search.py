@@ -107,6 +107,7 @@ WEBROUTER_CHAIN: tuple[tuple[str, dict[str, Any], str, str], ...] = (
     ("parallel-mcp", {}, "search.parallel.ai", "Parallel"),
     ("keenable", {"allow_keyless": True}, "api.keenable.ai", "Keenable"),
 )
+WEBROUTER_FALLBACK_HOST = "html.duckduckgo.com"
 WEBROUTER_INSTALL = "pip install 'nanomuse[webrouter]'"
 TIMEOUT = 20.0
 # On You.com requests only, at the vendor's request, so they can tell nanoMuse's traffic apart.
@@ -187,8 +188,10 @@ class WebSearchProvider:
         if self.name == "you" and self.api_key():
             return str(PROVIDERS[self.name]["keyed_host"])
         if self.name == "webrouter":
-            # every host the chain can reach, in the order it tries them
-            return ", ".join(host for _name, _options, host, _label in WEBROUTER_CHAIN)
+            hosts = [host for _name, _options, host, _label in WEBROUTER_CHAIN]
+            if self.settings.fallback:
+                hosts.append(WEBROUTER_FALLBACK_HOST)
+            return ", ".join(hosts)
         return str(PROVIDERS[self.name]["host"])
 
     def api_key(self) -> str:
@@ -321,13 +324,19 @@ class WebSearchProvider:
             return await self._searxng(query, max_results, region)
         return await self._ddg(query, max_results, region)
 
-    @staticmethod
-    async def _ddg(query: str, max_results: int, region: str) -> list[SearchResult]:
+    async def _ddg(self, query: str, max_results: int, region: str) -> list[SearchResult]:
+        # DDGS can use multiple engines in auto mode. Keep WebRouter's fallback on its disclosed host.
+        backend = "duckduckgo" if self.name == "webrouter" else "auto"
+
         def _search() -> list[dict[str, Any]]:
             from ddgs import DDGS
 
             with DDGS() as ddgs:
-                return list(ddgs.text(query, region=region or "wt-wt", max_results=max_results))
+                return list(
+                    ddgs.text(
+                        query, region=region or "wt-wt", max_results=max_results, backend=backend
+                    )
+                )
 
         rows = await asyncio.to_thread(_search)
         return [

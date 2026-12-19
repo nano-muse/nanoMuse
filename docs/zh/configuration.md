@@ -401,7 +401,7 @@ Parallel 每次搜索调用一次 [Search MCP](https://docs.parallel.ai/integrat
 
 Keenable 不带 key 时访问 `api.keenable.ai/v1/search/public`，每个地址每小时可搜索 1,000 次，无需账号。超限后会说明原因，由 DuckDuckGo 补查一次。[keenable.ai/console](https://keenable.ai/console) 提供的 key 以 `X-API-Key` 发送到同一主机的 `/v1/search`，解除每小时限制，所以哨兵始终显示 `api.keenable.ai`。每个请求都包含无 key 接口要求的 `X-Keenable-Title: nanoMuse`，用于标识调用应用；除此之外只发送查询和结果数量。摘要取页面正文开头，并整理为一行。
 
-WebRouter 是开源库，用 `pip install 'nanomuse[webrouter]'` 安装。未安装时该服务商视为未配置，`nanomuse doctor` 会给出这条命令，搜索交给 DuckDuckGo。它不需要 key，也不读取环境变量里的 key，所以为别的程序设置的 key 不会被发出去。每次搜索按顺序尝试以下免 key 服务，直到有一家返回结果：Nimble（`sdk.nimbleway.com`）、Tavily（`api.tavily.com`）、You.com（`api.you.com`）、Exa（`mcp.exa.ai`）、Parallel（`search.parallel.ai`）、Keenable（`api.keenable.ai`）。查询可能到达其中任何一家，因此哨兵在搜索前把六个主机都列为目的地，结果上方的说明写明实际作答的是哪一家。所有服务都失败时，和其他服务商一样由 DuckDuckGo 补查一次。发送的只有查询和结果数量。
+WebRouter 是开源库，用 `pip install 'nanomuse[webrouter]'` 安装。未安装时该服务商视为未配置，`nanomuse doctor` 会给出这条命令，搜索交给 DuckDuckGo。它不需要 key，也不读取环境变量里的 key，所以为别的程序设置的 key 不会被发出去。每次搜索按顺序尝试以下免 key 服务，直到有一家返回结果：Nimble（`sdk.nimbleway.com`）、Tavily（`api.tavily.com`）、You.com（`api.you.com`）、Exa（`mcp.exa.ai`）、Parallel（`search.parallel.ai`）、Keenable（`api.keenable.ai`）。查询可能到达其中任何一家，因此哨兵在搜索前把六个主机都列为目的地，结果上方的说明写明实际作答的是哪一家。启用后备搜索时，哨兵也会列出 DuckDuckGo（`html.duckduckgo.com`）。如果所有服务都失败，就由 DuckDuckGo 补查一次。发送的只有查询和结果数量。
 
 SpecStream 把查询发到 `api.specstream.ai/v1/web-search`，在 [specstream.ai/workspace](https://specstream.ai/workspace) 拿到的 key 以 Bearer token 发送，使用 fast 档并返回页面段落：每条结果的摘要是它页面里最贴近查询的段落，拼成一行；没有段落时用页面摘要。`region` 以 `country` 和 `language` 传入。账号余额不足或达到消费上限时会说明原因。开启回退时，由 DuckDuckGo 补查一次。
 

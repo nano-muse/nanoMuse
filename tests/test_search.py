@@ -62,14 +62,16 @@ def ddg(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """DuckDuckGo answers from a list instead of the network; records the calls."""
     calls: list[dict[str, Any]] = []
 
-    async def fake(query: str, max_results: int, region: str) -> list[SearchResult]:
+    async def fake(
+        _self: WebSearchProvider, query: str, max_results: int, region: str
+    ) -> list[SearchResult]:
         calls.append({"query": query, "max_results": max_results, "region": region})
         return [
             SearchResult(title=r["title"], url=r["href"], snippet=r["body"])
             for r in DDG_ROWS[:max_results]
         ]
 
-    monkeypatch.setattr(WebSearchProvider, "_ddg", staticmethod(fake))
+    monkeypatch.setattr(WebSearchProvider, "_ddg", fake)
     return calls
 
 
@@ -558,7 +560,7 @@ WEBROUTER_HOSTS = (
 async def test_webrouter_names_the_service_that_answered(webrouter: FakeWebRouter, ddg):
     p = WebSearchProvider(SearchSettings(provider="webrouter"))
     # keyless is a configured provider; the Sentinel sees every host the chain can reach
-    assert p.configured and p.host == WEBROUTER_HOSTS
+    assert p.configured and p.host == f"{WEBROUTER_HOSTS}, html.duckduckgo.com"
     assert p.describe() == "WebRouter (no key: 6 keyless services, one after another)"
     results, note = await p.search("nanomuse agent", 2, "cn-zh")
     assert note == "WebRouter: answered by Nimble (sdk.nimbleway.com)" and ddg == []
@@ -610,10 +612,66 @@ async def test_webrouter_without_its_extra(monkeypatch: pytest.MonkeyPatch, ddg)
 async def test_webrouter_goes_through_the_sentinel_as_every_host(webrouter: FakeWebRouter):
     tool = WebSearch(provider=WebSearchProvider(SearchSettings(provider="webrouter")))
     assessment = tool.assess({"query": "q"})
-    assert assessment.egress and assessment.egress_target == WEBROUTER_HOSTS
+    assert (
+        assessment.egress and assessment.egress_target == f"{WEBROUTER_HOSTS}, html.duckduckgo.com"
+    )
     assert assessment.egress_configured
     out = await tool.execute(query="nanomuse")
     assert out.output.startswith("(WebRouter: answered by Nimble (sdk.nimbleway.com))\n1. nanoMuse")
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+async def test_webrouter_contacts_only_disclosed_hosts(
+    monkeypatch: pytest.MonkeyPatch, fallback: bool
+):
+    pytest.importorskip("web_router")
+    from ddgs.http_client import HttpClient
+
+    requests: list[str] = []
+
+    def unavailable(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.host)
+        return httpx.Response(503, json={"detail": "unavailable"}, request=request)
+
+    def fail_search(_transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+        return unavailable(request)
+
+    async def fail_async_search(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        return unavailable(request)
+
+    def duckduckgo_response(
+        _client: HttpClient, _method: str, url: str, **_kwargs: Any
+    ) -> httpx.Response:
+        requests.append(httpx.URL(url).host)
+        return httpx.Response(
+            200,
+            text='<div class="body"><h2>nanoMuse</h2>'
+            '<a href="https://example.com/muse">nanoMuse search result</a></div>',
+        )
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", fail_search)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fail_async_search)
+    monkeypatch.setattr(HttpClient, "request", duckduckgo_response)
+
+    tool = WebSearch(
+        provider=WebSearchProvider(SearchSettings(provider="webrouter", fallback=fallback))
+    )
+    assessment = tool.assess({"query": "nanoMuse"})
+    result = await tool.execute(query="nanoMuse", max_results=1)
+
+    expected = WEBROUTER_HOSTS.split(", ")
+    if fallback:
+        expected.append("html.duckduckgo.com")
+        assert (
+            "results from DuckDuckGo" in result.output and "nanoMuse search result" in result.output
+        )
+    else:
+        assert result.error and "WebRouter failed" in result.error
+    assert assessment.egress_target == ", ".join(expected)
+    assert list(dict.fromkeys(requests)) == expected
+    assert requests.count("html.duckduckgo.com") == int(fallback)
 
 
 def test_webrouter_ignores_keys_in_the_environment(monkeypatch: pytest.MonkeyPatch):
