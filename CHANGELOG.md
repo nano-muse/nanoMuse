@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Goal evidence collection now refuses malformed `file://` workspace addresses with a host hidden in the path instead of raising on Python 3.15.
+
 ### Web
 
 ### Desktop
