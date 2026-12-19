@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed phone trace reading to skip malformed lines that are valid JSON but not objects, so `nanomuse phone traces` and `phone trace` no longer crash on such files.
+
 ### Web
 
 ### Desktop
