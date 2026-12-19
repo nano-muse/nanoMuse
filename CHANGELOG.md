@@ -30,7 +30,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Limited memory file reads when preparing chat context so long diary entries no longer load in full.
 - Kept a model group's thinking level on new drafts and prevented concurrent first writes from creating duplicate side chats.
-- Stopped showing the 25 MB warning for routine screenshot rotation and limited genuine image budget notices to once per open chat.
+- Kept older screenshots silent and showed a notice for each newly omitted photo you attached.
 - Changed how the background screen checks keyboard isolation on Android 17 and surfaced the underlying setup error.
 - Checked that ordinary input fields retained typed text and corrected how the built-in browser updates and clears forms.
 - Set chat text direction per paragraph and kept code blocks left to right.

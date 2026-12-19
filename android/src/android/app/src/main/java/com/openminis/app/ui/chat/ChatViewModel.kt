@@ -991,10 +991,9 @@ class ChatViewModel(
      * UI Snackbar can show a different message ("older images compacted")
      * and the two events don't race.
      */
-    // nanoMuse: track real byte-limit warnings separately from normal screenshot rotation.
-    private val nmBudgetNotice = io.github.nanomuse.chat.RequestBudgetNotice()
     private val _requestBudgetEvent = MutableSharedFlow<ImageBudget.RequestBudgetPlan>(extraBufferCapacity = 4)
     val requestBudgetEvent: SharedFlow<ImageBudget.RequestBudgetPlan> = _requestBudgetEvent.asSharedFlow()
+    private val imageElisionNotice = io.github.nanomuse.chat.ImageElisionNotice() // nanoMuse: #1065
 
     /**
      * [T-android-tool-autoscroll] Fire-and-forget edge events that ask the
@@ -2736,10 +2735,15 @@ class ChatViewModel(
         }
 
         if (!preview) { // nanoMuse: a size check is not a new image-budget event (#719).
-            // nanoMuse: rotating out the fifth screenshot alone does not mean 25 MB was exceeded.
-            if (nmBudgetNotice.shouldNotify(realSessionId.ifEmpty { sessionId }, bytePlan)) {
-                _requestBudgetEvent.tryEmit(bytePlan)
-            }
+            // nanoMuse: tell the person only about their own pictures, each once per session,
+            // not the screenshots C9 rotates out on every Hands step (#1065).
+            val newlyElided = imageElisionNotice.newlyElided(
+                realSessionId.ifEmpty { sessionId },
+                images.filter { ImageBudget.ImagePartId.of(it.image.data) in plan.droppedIds }
+                    .map { it.image to it.screenshot },
+            )
+            // the snackbar shows the count it is given: the pictures that are news
+            if (newlyElided > 0) _requestBudgetEvent.tryEmit(plan.copy(droppedCount = newlyElided))
             AppLogger.info(
                 TAG,
                 "applyRequestImageBudget: dropped=${plan.droppedCount}/${plan.totalCount} keptBytes=${plan.keptBytes}B elidedBytes=${plan.elidedBytes}B",

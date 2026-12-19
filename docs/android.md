@@ -25,8 +25,8 @@ Code blocks stay left to right.
 When preparing a chat, the app reads up to 6,000 characters of global memory and up to 4,000 per daily log, with 8,000 in total across the daily logs. The original files stay intact.
 
 During screen tasks, the app keeps the four newest screenshots in the request.
-Rotating out older screenshots is silent. If the 25 MB image limit drops images,
-the app shows one notice while that chat is open.
+Older screenshots drop out silently. If the 25 MB limit leaves out one of your attachments,
+the app tells you once for that picture while the chat is open.
 
 On a background screen, Hands checks keyboard isolation before launching an app.
 When typing in an ordinary field, Hands checks the value on the same field.
