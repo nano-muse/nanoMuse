@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Forgetting memories by text now matches case variants in every script, not only ASCII; SQLite's LIKE folded ASCII alone.
+
 ### Web
 
 ### Desktop
