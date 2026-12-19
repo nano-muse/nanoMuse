@@ -439,6 +439,32 @@ def test_collect_workspace_evidence_blocks_escapes_and_symlinks(
     store.close()
 
 
+@pytest.mark.parametrize(
+    "subject",
+    (
+        "file:////evil-host/share/file",
+        "file://///evil-host/share/file",
+        "file:///%5c%5cevil-host/share/file",
+    ),
+)
+def test_collect_workspace_evidence_refuses_a_file_url_with_a_hidden_authority(
+    tmp_path: Path, subject: str
+) -> None:
+    store = GoalStore(tmp_path / "goals.db")
+    goal = store.create("Security boundary")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    contract = _make_contract(goal.id, subject=subject)
+
+    assert (
+        collect_workspace_evidence(
+            goal, contract, "run-hidden-host", 1, workspace=workspace, now=100
+        )
+        == []
+    )
+    store.close()
+
+
 @pytest.mark.asyncio
 async def test_default_app_wiring_verifies_contract_end_to_end(tmp_path: Path) -> None:
     settings = Settings()
