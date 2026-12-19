@@ -354,7 +354,9 @@ it is gone. `/v1/me.contribute.record` tells the apps what is held:
 /v1/me/contribute` carries the same `record`. The account page at `/app`
 shows the record (turns, own-key turns, files, how long the relay keeps
 them) above the *Help improve* switch, and offers the one delete whenever
-either holds anything.
+either holds anything. Each file counts once per account, even when several
+conversations reference it. The relay looks up the account’s calls and file
+references without reading conversation bodies.
 
 **Questions and calls (0.31).** A person's one message often takes the
 agent several model calls: it asks for a screenshot, taps, reads the screen

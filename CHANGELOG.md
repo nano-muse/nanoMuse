@@ -10,6 +10,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Reduced delays during sign-in and account refresh by looking up only that account’s calls and files.
+
 ### Runtime
 
 - Kept a stable cache key for each ChatGPT conversation and preserved the reported cache and reasoning counts in the Python runtime.

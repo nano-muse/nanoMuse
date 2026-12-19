@@ -890,7 +890,7 @@ def create_app(
             str(body.get("device_id") or ""),
             str(body.get("device_kind") or ""),
         )
-        me = cloud.me(caller, client_place(request))
+        me = await asyncio.to_thread(cloud.me, caller, client_place(request))
         return {"api_key": key, "created": created, **me}
 
     @app.post("/v1/auth/login")
@@ -914,7 +914,7 @@ def create_app(
             str(body.get("device_id") or ""),
             str(body.get("device_kind") or ""),
         )
-        me = cloud.me(caller, client_place(request))
+        me = await asyncio.to_thread(cloud.me, caller, client_place(request))
         return {"api_key": key, "created": False, **me}
 
     @app.post("/v1/auth/password", status_code=204)
@@ -948,7 +948,7 @@ def create_app(
 
     @app.get("/v1/me")
     async def me(request: Request, caller: Caller = Depends(caller_dep)) -> dict:
-        return cloud.me(caller, client_place(request))
+        return await asyncio.to_thread(cloud.me, caller, client_place(request))
 
     @app.get("/v1/me/invite")
     async def me_invite(caller: Caller = Depends(caller_dep)) -> dict:

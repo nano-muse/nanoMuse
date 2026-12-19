@@ -2683,6 +2683,13 @@ class Database:
         with self._lock:
             return int(self._conn.execute(sql, args).fetchone()[0])
 
+    # Start with this account's references. Several owners can point at the same file.
+    _ACCOUNT_BLOB_TOTALS = (
+        "SELECT COUNT(*) AS files, COALESCE(SUM(b.bytes),0) AS bytes "
+        "FROM (SELECT DISTINCT sha256 FROM blob_refs WHERE account_id=?) AS held "
+        "CROSS JOIN blobs b WHERE b.sha256=held.sha256"
+    )
+
     def record_totals(self, since: int = 0, account_id: str | None = None) -> dict[str, int]:
         """Turns, accounts, tokens and referenced media since ``since``, and the store's size
         (every file once, whoever references it) — for Data controls and the operator's page."""
@@ -2691,23 +2698,28 @@ class Database:
             "SUM(completion_tokens) AS completion_tokens, SUM(media) AS media, SUM(media_bytes) AS media_bytes, "
             "SUM(CASE WHEN source='own' THEN 1 ELSE 0 END) AS own, "
             f"SUM(CASE WHEN status='partial' THEN 1 ELSE 0 END) AS partial, {self._TURNS} "
-            "FROM turns INDEXED BY turns_figures WHERE ts>=?"
         )
-        args: list[Any] = [since]
-        if account_id is not None:
-            q += " AND account_id=?"
-            args.append(account_id)
+        args: tuple[int | str, ...]
+        if account_id is None:
+            q += "FROM turns INDEXED BY turns_figures WHERE ts>=?"
+            args = (since,)
+        else:
+            # Drive the join from this account's distinct seconds. Each (ts, account_id)
+            # then seeks the covering index once, even when several calls share a second.
+            # Reading the sums via turns_account alone would fetch the large body rows.
+            q += (
+                "FROM (SELECT DISTINCT ts AS stamp FROM turns INDEXED BY turns_account "
+                "WHERE account_id=? AND ts>=?) AS times "
+                "CROSS JOIN turns INDEXED BY turns_figures WHERE ts=times.stamp AND account_id=?"
+            )
+            args = (account_id, since, account_id)
         with self._lock:
             r = self._conn.execute(q, args).fetchone()
             out = {k: int(r[k] or 0) for k in r.keys()}
             if account_id is None:
                 s = self._conn.execute("SELECT COUNT(*) AS files, SUM(bytes) AS bytes FROM blobs").fetchone()
             else:
-                s = self._conn.execute(
-                    "SELECT COUNT(*) AS files, SUM(b.bytes) AS bytes FROM blobs b "
-                    "WHERE EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256=b.sha256 AND r.account_id=?)",
-                    (account_id,),
-                ).fetchone()
+                s = self._conn.execute(self._ACCOUNT_BLOB_TOTALS, (account_id,)).fetchone()
             out["files"] = int(s["files"] or 0)
             out["store_bytes"] = int(s["bytes"] or 0)
             return out
@@ -2794,13 +2806,7 @@ class Database:
     def account_blob_bytes(self, account_id: str) -> int:
         """The bytes of every file the account holds a reference to, for its cap."""
         with self._lock:
-            return int(
-                self._conn.execute(
-                    "SELECT COALESCE(SUM(b.bytes),0) FROM blobs b "
-                    "WHERE EXISTS (SELECT 1 FROM blob_refs r WHERE r.sha256=b.sha256 AND r.account_id=?)",
-                    (account_id,),
-                ).fetchone()[0]
-            )
+            return int(self._conn.execute(self._ACCOUNT_BLOB_TOTALS, (account_id,)).fetchone()["bytes"])
 
     def blob_exists(self, sha: str) -> bool:
         with self._lock:
