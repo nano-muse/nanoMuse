@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Forgetting, dropping or clearing a memory now removes its stored embedding at once instead of leaving it for the next semantic search to clean up.
+
 ### Web
 
 ### Desktop

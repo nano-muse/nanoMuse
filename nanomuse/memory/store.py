@@ -249,6 +249,7 @@ class MemoryStore:
         if item is None:
             return False
         self._conn.execute("DELETE FROM memories WHERE id = ?", (item.id,))
+        self._forget_vectors([item.id])
         self._log("forget", [item], None, "")
         self._conn.commit()
         return True
@@ -278,12 +279,14 @@ class MemoryStore:
         if not items:
             return 0
         self._conn.executemany("DELETE FROM memories WHERE id = ?", [(m.id,) for m in items])
+        self._forget_vectors([m.id for m in items])
         self._log("forget", items, None, f"matched {query!r}")
         self._conn.commit()
         return len(items)
 
     def clear(self) -> int:
         cur = self._conn.execute("DELETE FROM memories")
+        self._conn.execute("DELETE FROM memory_vectors")
         self._conn.commit()
         return cur.rowcount
 
@@ -431,6 +434,7 @@ class MemoryStore:
         )
         for m in before:
             self._conn.execute("DELETE FROM memories WHERE id = ?", (m.id,))
+        self._forget_vectors([m.id for m in before])
         self._insert(after)
         change = self._log(action, before, after, reason)
         self._conn.commit()
@@ -442,6 +446,7 @@ class MemoryStore:
         if item is None:
             return None
         self._conn.execute("DELETE FROM memories WHERE id = ?", (item.id,))
+        self._forget_vectors([item.id])
         change = self._log("drop", [item], None, reason)
         self._conn.commit()
         return change
@@ -462,6 +467,7 @@ class MemoryStore:
             return change
         if change.after is not None:
             self._conn.execute("DELETE FROM memories WHERE id = ?", (change.after.id,))
+            self._forget_vectors([change.after.id])
         for m in change.before:
             exists = self._conn.execute(
                 "SELECT 1 FROM memories WHERE id = ? OR content = ?", (m.id, m.content)
@@ -520,6 +526,13 @@ class MemoryStore:
         self._conn.commit()
 
     # ------------------------------------------------------------------ helpers
+    def _forget_vectors(self, ids: list[str]) -> None:
+        """Drop the stored vectors of memories this change removes, in the same transaction."""
+        if ids:
+            self._conn.executemany(
+                "DELETE FROM memory_vectors WHERE memory_id = ?", [(i,) for i in ids]
+            )
+
     def _insert(self, item: MemoryItem) -> None:
         self._conn.execute(
             "INSERT INTO memories (id, content, category, created_at, source, updated_at) VALUES (?,?,?,?,?,?)",
