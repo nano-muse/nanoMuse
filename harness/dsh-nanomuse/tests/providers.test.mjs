@@ -141,6 +141,25 @@ test('AI/ML API is offered for own-key chat without unverified media capabilitie
   }
 })
 
+test('Xindu is offered for own-key chat across cn and global without unverified media capabilities', () => {
+  const provider = catalogue.find((p) => p.id === 'xindu')
+  assert.ok(provider)
+  assert.equal(provider.name, 'Xindu')
+  assert.equal(provider.name_zh, '星渡（Xindu）')
+  assert.equal(provider.key_url, 'https://xindu.xyz')
+  assert.equal(baseUrlFor(provider, 'cn'), 'https://xindu.xyz/v1')
+  assert.equal(baseUrlFor(provider, 'global'), 'https://xindu.xyz/v1')
+  assert.equal(provider.defaults.chat, 'deepseek-v3.2')
+  assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
+  assert.ok(waysOn(catalogue, 'cn').rest.some((p) => p.id === 'xindu'))
+  assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'xindu'))
+  for (const region of ['cn', 'global']) {
+    for (const capability of ['vision', 'image', 'video']) {
+      assert.ok(!providersWith(catalogue, capability, region).some((p) => p.id === 'xindu'))
+    }
+  }
+})
+
 test('loadCatalogue reads the asset next to lib/ and gives an empty list for a missing file', async () => {
   assert.ok((await loadCatalogue()).length >= 15)
   assert.deepEqual(await loadCatalogue('/nonexistent/providers.json'), [])
@@ -214,7 +233,7 @@ test('models: the endpoint’s list sorted into chat, image and video by id; sig
   assert.deepEqual(modelsOf(bailian, []).map((m) => m.id), ['deepseek-v4.1-flash', 'qwen3.8-27b', 'qwen-image-3.0', 'wan2.2-i2v-flash'])
   // a provider without image capability does not get an image model from a list that names one
   const deepseek = catalogue.find((p) => p.id === 'deepseek')
-  assert.deepEqual(modelsOf(deepseek, ['deepseek-flash', 'some-image-model']).map((m) => m.id), ['deepseek-flash'])
+  assert.deepEqual(modelsOf(deepseek, ['deepseek-v3.2', 'some-image-model']).map((m) => m.id), ['deepseek-v3.2'])
   const row = ownProviderRow({ provider: 'bailian', label: 'Alibaba Cloud Bailian', protocol: 'openai', baseURL: bailian.base_url, keyRef: keyRefFor('bailian'), capabilities: bailian.capabilities, models: listed, at: 1 })
   assert.equal(row.api, 'openai-completions')
   assert.equal(row.apiKeyEnv, 'NANOMUSE_KEY_BAILIAN')
@@ -515,14 +534,14 @@ test('reasoningFor: the first matching rule, without regard to case; the list wi
   const openrouter = catalogue.find((p) => p.id === 'openrouter').reasoning
   assert.deepEqual(reasoningFor(openrouter, 'z-ai/glm-5.3', { levels: ['low', 'high', 'max'], default: 'max' }), { levels: ['low', 'high', 'max'], default: 'max' })
   assert.equal(reasoningFor(openrouter, 'z-ai/glm-5.3'), undefined)
-  assert.equal(reasoningFor(undefined, 'deepseek-flash'), undefined)
+  assert.equal(reasoningFor(undefined, 'deepseek-v3.2'), undefined)
 })
 
 test('the adapter row: the documented levels as reasoningEfforts, each sent as its own name, and the compat that puts pi-ai on the vendor wire', () => {
   const hint = (id) => catalogue.find((p) => p.id === id).reasoning
   // DeepSeek: `thinking: {type: "enabled"}` beside `reasoning_effort`; no `off`, so nothing goes out until a level is picked
-  const deepseek = ownProviderRow(rowOf('deepseek', 'openai', 'https://api.deepseek.com/v1', ['deepseek-flash', 'deepseek-v4-pro']), hint('deepseek'))
-  assert.deepEqual(deepseek.models[0], { id: 'deepseek-flash', displayName: 'deepseek-flash', input: ['text'], reasoningEfforts: { low: 'low', high: 'high', max: 'max' }, compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true } })
+  const deepseek = ownProviderRow(rowOf('deepseek', 'openai', 'https://api.deepseek.com/v1', ['deepseek-v3.2', 'deepseek-v4-pro']), hint('deepseek'))
+  assert.deepEqual(deepseek.models[0], { id: 'deepseek-v3.2', displayName: 'deepseek-v3.2', input: ['text'], reasoningEfforts: { low: 'low', high: 'high', max: 'max' }, compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true } })
   assert.equal('off' in deepseek.models[0].reasoningEfforts, false)
   // OpenAI's plain field; a model the vendor documents no level for shows no control
   const openai = ownProviderRow(rowOf('openai', 'openai', 'https://api.openai.com/v1', ['gpt-5.4', 'gpt-4.1']), hint('openai'))
@@ -546,10 +565,10 @@ test('the adapter row: the documented levels as reasoningEfforts, each sent as i
   assert.equal(anthropic.models[1].reasoningEfforts, undefined)
   // a wire that does not ride the row's API declares nothing, as does no hint at all (today's row, byte for byte)
   assert.deepEqual(reasoningFields(hint('anthropic'), 'openai-completions', { id: 'claude-sonnet-5-5' }), {})
-  assert.deepEqual(reasoningFields(hint('deepseek'), 'anthropic-messages', { id: 'deepseek-flash' }), {})
-  const bare = rowOf('deepseek', 'openai', 'https://api.deepseek.com/v1', ['deepseek-flash'])
+  assert.deepEqual(reasoningFields(hint('deepseek'), 'anthropic-messages', { id: 'deepseek-v3.2' }), {})
+  const bare = rowOf('deepseek', 'openai', 'https://api.deepseek.com/v1', ['deepseek-v3.2'])
   assert.deepEqual(ownProviderRow(bare), ownProviderRow(bare, undefined))
-  assert.deepEqual(ownProviderRow(bare).models[0], { id: 'deepseek-flash', displayName: 'deepseek-flash', input: ['text'] })
+  assert.deepEqual(ownProviderRow(bare).models[0], { id: 'deepseek-v3.2', displayName: 'deepseek-v3.2', input: ['text'] })
   // image and video rows never carry a level
   const zhipu = ownProviderRow({ ...rowOf('zhipu', 'openai', 'https://open.bigmodel.cn/api/paas/v4', ['glm-5.3']), models: [{ id: 'glm-5.3', name: 'glm-5.3', vision: false, kind: 'chat' }, { id: 'glm-image', name: 'glm-image', vision: false, kind: 'image' }] }, hint('zhipu'))
   assert.equal(zhipu.models.length, 1)
@@ -571,9 +590,9 @@ test('listModelRows keeps what OpenRouter says about a model; modelsOf carries i
   assert.equal(models.find((m) => m.id === 'unbiased/pareto-26.10-preview').reasoning, undefined)
   // a provider whose hint has rules, not the list: what a gateway in front of it says is not kept
   const deepseek = catalogue.find((p) => p.id === 'deepseek')
-  assert.equal(modelsOf(deepseek, [{ id: 'deepseek-flash', reasoning: { levels: ['low'] } }])[0].reasoning, undefined)
+  assert.equal(modelsOf(deepseek, [{ id: 'deepseek-v3.2', reasoning: { levels: ['low'] } }])[0].reasoning, undefined)
   // ids alone still work
-  assert.deepEqual(modelsOf(deepseek, ['deepseek-flash']).map((m) => m.id), ['deepseek-flash'])
+  assert.deepEqual(modelsOf(deepseek, ['deepseek-v3.2']).map((m) => m.id), ['deepseek-v3.2'])
 })
 
 const win32 = process.platform === 'win32'

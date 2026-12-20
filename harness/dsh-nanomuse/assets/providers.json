@@ -619,6 +619,23 @@
       "verified": "2026-12"
     },
     {
+      "id": "xindu",
+      "name": "Xindu",
+      "name_zh": "星渡（Xindu）",
+      "protocol": "openai",
+      "base_url": "https://xindu.xyz/v1",
+      "key_url": "https://xindu.xyz",
+      "auth": ["key"],
+      "regions": ["cn", "global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "deepseek-v3.2"
+      },
+      "note": "A prepaid OpenAI-compatible gateway with one key for GPT, Claude, Gemini, DeepSeek, Qwen, GLM and other models; requests go through Xindu rather than directly to the model labs. Model ids are listed by its /v1/models endpoint. Chat only here, on the OpenAI shape: the default model is deepseek-v3.2, and any chat id from that list can be set instead.",
+      "note_zh": "预付费的 OpenAI 兼容网关，一把 key 用 GPT、Claude、Gemini、DeepSeek、Qwen、GLM 等模型；请求经由星渡网关转发，不直接发往各模型厂商。模型 id 以它的 /v1/models 列表为准。这里只有对话，走 OpenAI 格式：默认模型是 deepseek-v3.2，也可以改填这个列表里的任意对话模型 id。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",
