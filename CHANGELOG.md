@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added Hopscotch to the own-key catalogue: an OpenAI-compatible router at `https://api.hopscotchlabs.ai/v1`, a key from [platform.hopscotchlabs.ai/keys](https://platform.hopscotchlabs.ai/keys); one key reaches models from several labs. Model ids name the provider that serves the model (`provider/model`), as its `/v1/models` list names them (the list needs the key); the default model is `z-ai/glm-5.3`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape; picture input, image generation and video are not claimed.
+
 ### Web
 
 ### Desktop

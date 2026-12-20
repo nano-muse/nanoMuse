@@ -74,6 +74,7 @@ short videos.
 | LLMTR | ● | | | | outside mainland China | [llmtr.com](https://llmtr.com/dashboard/keys) |
 | WorldRouter | ● | | | | outside mainland China | [worldrouter.ai](https://www.worldrouter.ai/dashboard/api-keys) |
 | AI/ML API | ● | | | | outside mainland China | [aimlapi.com](https://aimlapi.com/app/keys) |
+| Hopscotch | ● | | | | outside mainland China | [hopscotchlabs.ai](https://platform.hopscotchlabs.ai/keys) |
 | Ollama / LM Studio / vLLM (on your machine) | ● | | | | both | no key |
 
 Only Bailian has a dot under *Clips* because nanoMuse's clip generation speaks
@@ -119,6 +120,7 @@ or paste it into a chat.**
 - **LLMTR.** A key from [llmtr.com/dashboard/keys](https://llmtr.com/dashboard/keys); prepaid, and one key reaches models from several labs. Base URL `https://llmtr.com/v1`. Model ids carry the vendor's name, as `https://llmtr.com/v1/models` lists them (public, no key needed); the default model is `qwen/qwen3.8-flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape.
 - **WorldRouter.** A key from [worldrouter.ai/dashboard/api-keys](https://www.worldrouter.ai/dashboard/api-keys); prepaid, and one key reaches GPT, Claude, Gemini, DeepSeek, GLM and other models ([docs](https://www.worldrouter.ai/docs)). Base URL `https://inference-api.worldrouter.ai/v1`. Model ids are listed at [worldrouter.ai/models](https://www.worldrouter.ai/models); the default model is `deepseek-v4-flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape.
 - **AI/ML API.** A key from [aimlapi.com/app/keys](https://aimlapi.com/app/keys); pay as you go, and one key reaches GPT, Claude, Gemini, DeepSeek, Qwen, GLM and other models ([docs](https://docs.aimlapi.com)). Base URL `https://api.aimlapi.com/v1`. Model ids carry the vendor's name, as `https://api.aimlapi.com/v1/models` lists them (public, no key needed; the chat models are the rows with `type` `openai/chat-completions`); the default model is `deepseek/deepseek-v4-flash`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape.
+- **Hopscotch.** A key from [platform.hopscotchlabs.ai/keys](https://platform.hopscotchlabs.ai/keys); one key reaches models from several labs ([docs](https://docs.hopscotchlabs.ai/integrations/overview)). Base URL `https://api.hopscotchlabs.ai/v1`. Model ids name the provider that serves the model (`provider/model`), as `https://api.hopscotchlabs.ai/v1/models` lists them (the list needs the key); the default model is `z-ai/glm-5.3`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape.
 
 **Paste it into nanoMuse.**
 

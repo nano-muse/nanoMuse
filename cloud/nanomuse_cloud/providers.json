@@ -619,6 +619,23 @@
       "verified": "2026-12"
     },
     {
+      "id": "hopscotch",
+      "name": "Hopscotch",
+      "name_zh": "Hopscotch",
+      "protocol": "openai",
+      "base_url": "https://api.hopscotchlabs.ai/v1",
+      "key_url": "https://platform.hopscotchlabs.ai/keys",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "z-ai/glm-5.3"
+      },
+      "note": "An OpenAI-compatible router with one key for models from several labs. Model ids name the provider that serves the model (provider/model), as its /v1/models list names them; that list needs the key. Chat only here, on the OpenAI shape: the default model is z-ai/glm-5.3, and any chat id from that list can be set instead.",
+      "note_zh": "OpenAI 兼容的路由服务，一把 key 用多家厂商的模型。模型 id 写明提供该模型的服务商（服务商/模型），以它的 /v1/models 列表为准，这个列表需要 key 才能查看。这里只有对话，走 OpenAI 格式：默认模型是 z-ai/glm-5.3，也可以改填这个列表里的任意对话模型 id。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",
