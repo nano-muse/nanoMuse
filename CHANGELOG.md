@@ -11,6 +11,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
+- Added Xindu (`星渡`) to the own-key catalogue: a prepaid OpenAI-compatible gateway at `https://xindu.xyz/v1`, a key from [xindu.xyz](https://xindu.xyz); one key reaches GPT, Claude, Gemini, DeepSeek, Qwen, GLM and other models, and requests go through Xindu rather than directly to the model labs. Model ids come from `/v1/models`; the default model is `deepseek-v3.2`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape; picture input, image generation and video are not claimed.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 
 ### Web
