@@ -201,7 +201,7 @@ def _valid_base_url(value: str) -> bool:
         return False
     if u.username is not None or u.password is not None:
         return False
-    if u.query or u.fragment or value.endswith("/"):
+    if u.query or u.fragment or u.path or value.endswith("/"):
         return False
     if port is not None and not (1 <= port <= 65535):
         return False

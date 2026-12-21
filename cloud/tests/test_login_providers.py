@@ -234,9 +234,11 @@ def test_registry_helpers_authorize_url_validation_and_return():
     assert lp.callback_url(cfg) == "http://cloud.test/v1/auth/oauth/wechat/callback"
 
     lp.validate_config(p, cfg)
+    lp.validate_config(p, {**cfg, "external_base_url": "https://cloud.example.com"})
     for bad in (
         {**cfg, "external_base_url": "ftp://cloud.test"},
         {**cfg, "external_base_url": "http://cloud.test/"},
+        {**cfg, "external_base_url": "https://cloud.example.com/path"},
         {**cfg, "external_base_url": "http://u:p@cloud.test"},
         {**cfg, "external_base_url": "http://cloud.test?a=1"},
         {**cfg, "external_base_url": "http://cloud.test#frag"},

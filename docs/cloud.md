@@ -844,9 +844,11 @@ whatever relay serves it at `/app`.
 
 The relay's operator can turn the three base sign-in methods on or off and
 configure third-party sign-in from the admin console's *Login methods* page,
-or through the admin API (`GET` and `PUT /v1/admin/login-methods` and the
-provider routes below). Changes apply at once, are kept in the database and
-survive a restart.
+or through the admin API (`GET` and `PUT /v1/admin/login-methods`,
+`PUT /v1/admin/login-providers/{provider_id}` and
+`POST /v1/admin/login-providers/{provider_id}/test`; the admin routes are
+listed in [`cloud/README.md`](../cloud/README.md)). Changes apply at once,
+are kept in the database and survive a restart.
 
 **Base switches.** Each method is on by default. The environment sets the
 starting value with `LOGIN_PASSWORD`, `LOGIN_PHONE_CODE` and
@@ -958,8 +960,10 @@ The binding rules:
   with a key issued `via: "wechat"`. A disabled existing account is refused
   with `403 account_disabled` and nothing is merged. The standalone WeChat
   account is deleted only if it is still waiting for a binding and has no API
-  keys, no devices and no spend beyond its sign-up grant or credit; otherwise
-  the relay answers `409 link_conflict` and nothing changes. The existing
+  keys, no devices, no ledger rows other than its sign-up grant or credit
+  (`grant`, `credit`) and no spend; if the pending account no longer holds
+  the matching WeChat identity, or those conditions do not hold, the relay
+  answers `409 link_conflict` and nothing changes. The existing
   account keeps its own pool and inviter, nothing is moved from the standalone
   account, and no invite reward is paid; an invite code on the standalone
   account is discarded. The existing account's timeline records
@@ -969,10 +973,11 @@ The binding rules:
   step.
 - **Expired or spent links:** `link/code` and `link/verify` answer
   `400 oauth_link` for an unknown, spent or expired link token or an account
-  that is no longer waiting for a binding. `link/verify` also answers
-  `400 code_wrong` or `code_expired`, `403 account_disabled` for a disabled
-  existing account, and `403 not_invited` on a private relay when a new
-  identifier is not on the allowed list.
+  that is no longer waiting for a binding, and `403 account_disabled` when the
+  pending account is disabled. `link/verify` also answers `400 code_wrong` or
+  `code_expired`, `403 account_disabled` for a disabled existing account, and
+  `403 not_invited` on a private relay when a new identifier is not on the
+  allowed list.
 - **Cleanup:** the relay's hourly sweep deletes accounts that have waited for
   a binding for over 30 days and never received an API key, together with
   their identity and OAuth rows. States, tickets and link tokens are stored as
@@ -991,7 +996,7 @@ POST /v1/auth/login         {identifier, password, device, device_id?, device_ki
 GET  /v1/auth/oauth/{provider}/start ?return=&invite=        → 302 to the provider's authorize page (one-time state, 10 min); 404 provider_unavailable, 429 rate_limited
 GET  /v1/auth/oauth/{provider}/callback ?code=&state=       → 302 back with a one-time ticket (5 min) or login_error (oauth_state | oauth_cancelled | oauth_failed | account_disabled | signup_closed | rate_limited)
 POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?} → {api_key, …, created: false} or {binding_required: true, link_token, provider_id, hint}; 400 oauth_ticket, 403 account_disabled
-POST /v1/auth/link/code     {link_token, identifier}          → 204 (a binding code; ignores the phone and e-mail sign-in switches); 400 oauth_link, 403 account_disabled | not_invited, 429 code_too_often, 502 send_failed
+POST /v1/auth/link/code     {link_token, identifier}          → 204 (a binding code; ignores the phone and e-mail sign-in switches); 400 oauth_link | phone_region | channel_unsupported, 403 account_disabled | not_invited, 429 code_too_often, 502 send_failed
 POST /v1/auth/link/verify   {link_token, identifier, code, device, device_id?, device_kind?} → {api_key, …, created: true} for a new identifier, {api_key, …, created: false} when merged into the existing account; 400 oauth_link | code_wrong | code_expired, 403 account_disabled | not_invited, 409 link_conflict
 POST /v1/auth/password      Bearer  {password, current?}      → 204; "" with current removes it; 400 password_short | password_long | password_weak | password_wrong | password_required
 POST /v1/auth/session-key   Bearer  {device?, ttl_s?}         → {api_key, expires_at}; a key that lapses on its own (90 days at most), issued with a computer Hub reservation that its runtime may replace once with a free id; 403 session_from_session

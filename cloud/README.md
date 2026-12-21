@@ -92,7 +92,7 @@ Errors carry a stable `code` the app can turn into a sentence:
 | 400 | `provider_incomplete` | enabling or previewing a third-party sign-in provider without its AppID, AppSecret and public base URL |
 | 404 | `provider_unavailable` | that third-party sign-in provider does not exist, or is not enabled and fully configured |
 | 400 | `oauth_ticket` / `oauth_link` | the one-time sign-in ticket or binding link is unknown, expired or already used; start the sign-in again |
-| 409 | `link_conflict` | a pending WeChat account could not merge into the existing account: the pending account already has keys, devices or spend, or the binding link was already spent; start the WeChat sign-in again |
+| 409 | `link_conflict` | a pending WeChat account could not merge into the existing account: the pending account already has keys, devices or spend, or its WeChat identity no longer matches the pending account; start the WeChat sign-in again |
 | 403 | `session_from_session` | `POST /v1/auth/session-key` was called with a session key; only a device's standing key may mint one, so a leaked short-lived key cannot renew itself |
 | 404 | `model_not_offered` | not on the chat menu |
 | 400 | `image_edit_unsupported` | the model accepts text-to-image requests; use a provider with reference-image editing for an edit |
@@ -225,7 +225,7 @@ for the full list. The ones that matter:
 | `PASSWORD_MAX_ATTEMPTS`, `LOCKOUT_S` | 5, 900 | wrong passwords before an account is locked for that long (a code still works) |
 | `PASSWORD_RESET_WINDOW_S` | 1800 | after a sign-in with a code, how long a new password may be set without the old one (the way back in when it is forgotten) |
 | `LOGIN_FAIL_PER_IP_HOUR` | 30 | wrong passwords from one network address per hour across accounts; concurrent password checks reserve a slot before hashing, successful checks release it; per relay process, 0 = off |
-| `LOGIN_PASSWORD`, `LOGIN_PHONE_CODE`, `LOGIN_EMAIL_CODE` | `1` | environment defaults for the three base sign-in switches (password, phone number code, e-mail code); `0` or `false` turns one off. The admin *Login methods* page can override each one, and at least one login method must stay on |
+| `LOGIN_PASSWORD`, `LOGIN_PHONE_CODE`, `LOGIN_EMAIL_CODE` | `1` | environment defaults for the three base sign-in switches (password, phone number code, e-mail code); `0`, `false` or `no` turns one off. The admin *Login methods* page can override each one, and at least one login method must stay on |
 | `CODE_TTL_S`, `CODE_MAX_ATTEMPTS` | 600, 5 | how long a sign-in code is good for, and how many wrong guesses it survives |
 | `CODE_PER_IDENTIFIER_10M`, `CODE_PER_IP_HOUR` | 3, 10 | codes one number or address may request per ten minutes, and one network address per hour; past either the request is answered `429 code_too_often` |
 | `CODE_SENDER` | `log` | `log`, `smtp`, `aliyun` or `both` (SMS for phones, mail for addresses) |

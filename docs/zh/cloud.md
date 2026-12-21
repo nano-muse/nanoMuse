@@ -301,7 +301,7 @@ docker compose up -d    # Caddy fetches the TLS certificate
 
 ## 登录方式与第三方登录 {#login-methods}
 
-运营者可在管理控制台的「登录方式」页或通过管理接口（见下文）开关三种基础登录方式，并配置第三方登录。修改立即生效，保存在数据库中，重启后保留。
+运营者可在管理控制台的「登录方式」页或通过管理接口（`GET` 与 `PUT /v1/admin/login-methods`、`PUT /v1/admin/login-providers/{provider_id}`、`POST /v1/admin/login-providers/{provider_id}/test`，管理接口清单见 [`cloud/README.md`](../../cloud/README.md)）开关三种基础登录方式，并配置第三方登录。修改立即生效，保存在数据库中，重启后保留。
 
 **基础登录方式开关。** 三种方式默认开启。环境变量 `LOGIN_PASSWORD`、`LOGIN_PHONE_CODE`、`LOGIN_EMAIL_CODE` 决定初始值，设为 `0`、`false` 或 `no` 即关闭。管理页会在每个开关旁显示环境默认值，运营者保存的覆盖值优先；清除覆盖后恢复环境默认值。
 
@@ -335,9 +335,9 @@ docker compose up -d    # Caddy fetches the TLS certificate
 绑定规则：
 
 - **新的标识符**：账号保留原 id、创建时间和额度池，渠道、提示和标识符改为该手机号或邮箱，并清除等待绑定标记。响应中 `created: true`，签发的 key 的 `via` 为 `"wechat"`。只有这条路径会接受 start 请求带来的邀请码，奖励按普通邀请在账号首次计费请求时结算。
-- **已有账号的标识符**：在一个数据库事务中把微信身份移到该已有账号，响应中 `created: false`，签发的 key 的 `via` 为 `"wechat"`。目标账号被停用时返回 `403 account_disabled`，不做合并。仅当独立微信账号仍在等待绑定，且没有任何 API key、设备，也没有注册赠送之外的账本记录或消费时才会删除该独立账号；否则返回 `409 link_conflict`，不做任何改动。已有账号保留自己的额度池和邀请人，独立账号的余额不会转入，也不发放邀请奖励，独立账号上的邀请码作废。已有账号的时间线记录 `account.linked` 和 `sign_in.wechat_linked`。
+- **已有账号的标识符**：在一个数据库事务中把微信身份移到该已有账号，响应中 `created: false`，签发的 key 的 `via` 为 `"wechat"`。目标账号被停用时返回 `403 account_disabled`，不做合并。仅当独立微信账号仍在等待绑定，且没有任何 API key、设备，也没有注册赠送或额度（`grant`、`credit`）之外的账本记录或消费时才会删除该独立账号；否则，或独立账号已不再持有对应的微信身份时，返回 `409 link_conflict`，不做任何改动。已有账号保留自己的额度池和邀请人，独立账号的余额不会转入，也不发放邀请奖励，独立账号上的邀请码作废。已有账号的时间线记录 `account.linked` 和 `sign_in.wechat_linked`。
 - **之后的登录**：微信身份绑定后，再次用微信登录时直接凭 ticket 换取该账号的 key，不再需要绑定。
-- **过期或已使用的链接**：link_token 未知、已使用、已过期，或账号已不再等待绑定，`link/code` 与 `link/verify` 返回 `400 oauth_link`。`link/verify` 还会返回 `400 code_wrong` 或 `code_expired`；目标已有账号被停用时返回 `403 account_disabled`；私有中继上新的标识符不在允许列表时返回 `403 not_invited`。
+- **过期或已使用的链接**：link_token 未知、已使用、已过期，或账号已不再等待绑定，`link/code` 与 `link/verify` 返回 `400 oauth_link`；等待绑定的账号被停用时返回 `403 account_disabled`。`link/verify` 还会返回 `400 code_wrong` 或 `code_expired`；目标已有账号被停用时返回 `403 account_disabled`；私有中继上新的标识符不在允许列表时返回 `403 not_invited`。
 - **清理**：中继每小时清理等待绑定超过 30 天且从未获得 API key 的账号，并删除其身份与 OAuth 相关记录。state、ticket 和 link_token 只保存哈希，一次性使用，并按上述时限过期。
 
 ## 通信协议 {#protocol}
@@ -353,7 +353,7 @@ POST /v1/auth/login         {identifier, password, device, device_id?, device_ki
 GET  /v1/auth/oauth/{provider}/start ?return=&invite=        → 302 跳转到服务商授权页（一次性 state，10 分钟）；404 provider_unavailable, 429 rate_limited
 GET  /v1/auth/oauth/{provider}/callback ?code=&state=       → 302 跳回，带一次性 ticket（5 分钟）或 login_error（oauth_state | oauth_cancelled | oauth_failed | account_disabled | signup_closed | rate_limited）
 POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?} → {api_key, …, created: false} 或 {binding_required: true, link_token, provider_id, hint}；400 oauth_ticket, 403 account_disabled
-POST /v1/auth/link/code     {link_token, identifier}          → 204（绑定验证码；不受手机号和邮箱登录开关影响）；400 oauth_link, 403 account_disabled | not_invited, 429 code_too_often, 502 send_failed
+POST /v1/auth/link/code     {link_token, identifier}          → 204（绑定验证码；不受手机号和邮箱登录开关影响）；400 oauth_link | phone_region | channel_unsupported, 403 account_disabled | not_invited, 429 code_too_often, 502 send_failed
 POST /v1/auth/link/verify   {link_token, identifier, code, device, device_id?, device_kind?} → 新标识符返回 {api_key, …, created: true}，合并到已有账号返回 {api_key, …, created: false}；400 oauth_link | code_wrong | code_expired, 403 account_disabled | not_invited, 409 link_conflict
 POST /v1/auth/password      Bearer  {password, current?}      → 204; "" with current removes it; 400 password_short | password_long | password_weak | password_wrong | password_required
 POST /v1/auth/session-key   Bearer  {device?, ttl_s?}         → {api_key, expires_at}; 最长 90 天，签发时绑定到中继生成的 computer Hub 预留身份，运行时可将它替换一次，但只能使用空闲 ID；403 session_from_session
