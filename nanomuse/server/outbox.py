@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from nanomuse.logger import logger
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
@@ -145,13 +147,25 @@ class DeliveryOutbox:
             "SELECT run_id, thread, payload_json FROM pending_shadow_notices ORDER BY created_at"
         ).fetchall()
         out: list[tuple[str, str, dict[str, Any]]] = []
+        corrupt_ids: list[str] = []
         for row in rows:
             try:
                 payload = json.loads(row["payload_json"])
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as exc:
+                logger.warning("dropping corrupt pending shadow notice {}: {}", row["run_id"], exc)
+                corrupt_ids.append(row["run_id"])
                 continue
             if isinstance(payload, dict):
                 out.append((row["run_id"], row["thread"], payload))
+            else:
+                logger.warning("dropping non-object pending shadow notice {}", row["run_id"])
+                corrupt_ids.append(row["run_id"])
+        if corrupt_ids:
+            self._conn.executemany(
+                "DELETE FROM pending_shadow_notices WHERE run_id=?",
+                [(rid,) for rid in corrupt_ids],
+            )
+            self._conn.commit()
         return out
 
     @contextmanager

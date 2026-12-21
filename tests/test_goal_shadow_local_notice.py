@@ -433,18 +433,18 @@ def test_once_per_run_dedupe_and_conflict_isolation(settings: Settings) -> None:
         criterion_conflict_rec,
     )
     assert conflict_staged is not None
-    # Stage in pending_shadow_notices to match production flow before flushing.
-    restarted.deliveries._conn.execute(
-        "INSERT INTO pending_shadow_notices (run_id, thread, payload_json, created_at) "
-        "VALUES (?,?,?,?)",
-        (
-            conflict_staged[0],
-            conflict_staged[1],
-            json.dumps(conflict_staged[2], ensure_ascii=False),
-            "2026-12-21T00:00:00+00:00",
-        ),
+    # Stage via the real outbox claim/complete path before flushing.
+    delivery = restarted.deliveries.claim(
+        "goal:criterion-conflict-test",
+        kind="goal",
+        source_id=goal.id,
+        occurrence="1",
+        thread=MAIN_THREAD,
+        text="check",
+        label="check",
     )
-    restarted.deliveries._conn.commit()
+    assert delivery is not None
+    restarted.deliveries.complete(delivery.id, shadow_notice=conflict_staged)
     assert restarted._flush_shadow_notice(*conflict_staged) is True
     notices = _notices(restarted)
     assert len(notices) == 2
@@ -540,6 +540,29 @@ def test_crash_after_delivery_commit_recovers_notice_once(settings: Settings) ->
     assert sum(1 for ev in reloaded.events if ev.get("shadow_run_id") == run_id) == 1
     restarted.deliveries.close()
     restarted.app.shadow_goals.close()
+
+
+def test_corrupt_pending_shadow_notice_is_cleared(settings: Settings) -> None:
+    service, _ = _make_service(settings)
+    service.deliveries._conn.execute(
+        "INSERT INTO pending_shadow_notices (run_id, thread, payload_json, created_at) "
+        "VALUES (?,?,?,?)",
+        ("service:bad-json", MAIN_THREAD, "{not-json", "2026-12-21T00:00:00+00:00"),
+    )
+    service.deliveries._conn.execute(
+        "INSERT INTO pending_shadow_notices (run_id, thread, payload_json, created_at) "
+        "VALUES (?,?,?,?)",
+        ("service:non-dict", MAIN_THREAD, "[1,2,3]", "2026-12-21T00:00:01+00:00"),
+    )
+    service.deliveries._conn.commit()
+
+    assert service.deliveries.pending_shadow_notices() == []
+    remaining = service.deliveries._conn.execute(
+        "SELECT run_id FROM pending_shadow_notices"
+    ).fetchall()
+    assert remaining == []
+    service.deliveries.close()
+    service.app.shadow_goals.close()
 
 
 def test_crash_after_timeline_flush_before_clear_does_not_duplicate(settings: Settings) -> None:

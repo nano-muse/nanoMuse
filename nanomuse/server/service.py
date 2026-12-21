@@ -1552,13 +1552,7 @@ class MuseService:
                     # Preserve the newer disk timeline (including any chat events written
                     # alongside the notice) and keep any local events not yet on disk.
                     if in_memory_event is None and persisted is not None:
-                        disk_ids = {e.get("id") for e in persisted.events}
-                        merged = list(persisted.events)
-                        for local_ev in timeline.events:
-                            if local_ev.get("id") not in disk_ids:
-                                merged.append(local_ev)
-                        timeline.events = merged[-timeline.max_events :]
-                        timeline._index = {e["id"]: e for e in timeline.events}
+                        timeline.merge_from(persisted.events)
                     self.deliveries.clear_shadow_notice(run_id, commit=False)
                     return True
                 if in_memory_event is None:

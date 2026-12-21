@@ -13,6 +13,7 @@ import asyncio
 import json
 import threading
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -85,6 +86,7 @@ class Timeline:
         try:
             with self._write_lock:
                 if version < self._version:
+                    # Superseded by a newer snapshot; return False so callers stay conservative.
                     return False
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.path.with_suffix(".tmp")
@@ -151,6 +153,16 @@ class Timeline:
             self.events = self.events[-self.max_events :]
         self.save()
         return event
+
+    def merge_from(self, disk_events: Sequence[dict[str, Any]]) -> None:
+        """Merge newer disk events with any local events not yet persisted, preserving order."""
+        disk_ids = {e.get("id") for e in disk_events}
+        merged = list(disk_events)
+        for local_ev in self.events:
+            if local_ev.get("id") not in disk_ids:
+                merged.append(local_ev)
+        self.events = merged[-self.max_events :]
+        self._index = {e["id"]: e for e in self.events}
 
     def update(self, event_id: str, **fields: Any) -> dict[str, Any] | None:
         ev = self._index.get(event_id)
