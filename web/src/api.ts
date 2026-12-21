@@ -431,6 +431,9 @@ export const api = {
   setSearch: (body: Record<string, unknown>) =>
     request<ConnectionsData["search"]>("/api/connections/search", { method: "PUT", body: JSON.stringify(body) }),
   testSearch: () => request<TestResult>("/api/connections/search/test", { method: "POST" }),
+  setFetch: (body: Record<string, unknown>) =>
+    request<ConnectionsData["fetch"]>("/api/connections/fetch", { method: "PUT", body: JSON.stringify(body) }),
+  testFetch: () => request<TestResult>("/api/connections/fetch/test", { method: "POST" }),
   setEmail: (body: Record<string, unknown>) =>
     request<ConnectionsData["email"]>("/api/connections/email", { method: "PUT", body: JSON.stringify(body) }),
   disconnectEmail: () => request<ConnectionsData["email"]>("/api/connections/email", { method: "DELETE" }),

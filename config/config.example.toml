@@ -212,6 +212,14 @@ provider = "duckduckgo"               # duckduckgo | brave | tavily | serply | y
 # base_url = "http://127.0.0.1:8080"    # searxng
 # fallback = false                      # a failed search fails instead of going to DuckDuckGo
 
+[connectors.fetch]
+# Who answers web_fetch. The direct fetch needs nothing: a GET from this machine. DeepSeek's
+# Fetch API takes a DeepSeek API key and returns the page as Markdown; a failed fetch falls
+# back to the direct GET once, with a note.
+provider = "http"                     # http | deepseek
+# api_key = "{{vault:FETCH_API_KEY}}"   # deepseek: nanomuse vault set FETCH_API_KEY
+# fallback = false                     # a failed DeepSeek fetch fails instead of fetching directly
+
 [skills]
 # How a job is done, written down once: folders with a SKILL.md (the Agent Skills format).
 # Eleven are built in; yours go in <data_dir>/skills (or `dir`), and a folder with the same

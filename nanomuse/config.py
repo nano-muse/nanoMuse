@@ -412,9 +412,9 @@ class ContactsSettings(BaseModel):
 
 class SearchSettings(BaseModel):
     """Who answers ``web_search``. DuckDuckGo needs nothing and is the default; Brave,
-    Tavily, Serply, SpecStream and AI/ML API want a key, You.com, Parallel and Keenable take one or go without,
-    SearXNG wants the URL of an instance. A failed search falls back to DuckDuckGo once,
-    with a note, so a lapsed key does not stop a task."""
+    Tavily, Serply, SpecStream, AI/ML API and DeepSeek want a key, You.com, Parallel and
+    Keenable take one or go without, SearXNG wants the URL of an instance. A failed search
+    falls back to DuckDuckGo once, with a note, so a lapsed key does not stop a task."""
 
     provider: Literal[
         "duckduckgo",
@@ -426,14 +426,28 @@ class SearchSettings(BaseModel):
         "keenable",
         "specstream",
         "aimlapi",
+        "deepseek",
         "searxng",
     ] = "duckduckgo"
-    # Brave / Tavily / Serply / SpecStream / AI/ML API, You.com, Parallel and Keenable optionally.
-    # May be a vault placeholder: the app stores it as {{vault:SEARCH_API_KEY}}.
+    # Brave / Tavily / Serply / SpecStream / AI/ML API / DeepSeek, You.com, Parallel and
+    # Keenable optionally. May be a vault placeholder: the app stores it as
+    # {{vault:SEARCH_API_KEY}}.
     api_key: str = ""
     # SearXNG: your instance, e.g. "http://127.0.0.1:8080".
     base_url: str = ""
     # False: a failed search fails, instead of going to DuckDuckGo's host as well.
+    fallback: bool = True
+
+
+class FetchSettings(BaseModel):
+    """Who answers ``web_fetch``. ``http`` fetches the page from this machine with a GET and
+    converts it to text; ``deepseek`` asks DeepSeek's Fetch API, which fetches the page from
+    its servers and returns Markdown, with a key in ``api_key``."""
+
+    provider: Literal["http", "deepseek"] = "http"
+    # DeepSeek only. May be a vault placeholder: the app stores it as {{vault:FETCH_API_KEY}}.
+    api_key: str = ""
+    # False: a failed DeepSeek fetch fails, instead of also fetching the page directly.
     fallback: bool = True
 
 
@@ -442,6 +456,7 @@ class ConnectorSettings(BaseModel):
     calendar: CalendarSettings = Field(default_factory=CalendarSettings)
     contacts: ContactsSettings = Field(default_factory=ContactsSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
+    fetch: FetchSettings = Field(default_factory=FetchSettings)
 
 
 class SkillsSettings(BaseModel):
@@ -916,6 +931,15 @@ def _apply_env_overrides(raw: dict[str, Any]) -> None:
             if key == "provider" and val != search.get("provider", "duckduckgo"):
                 search.pop("api_key", None)
             search[key] = val
+    for env, key in (
+        ("NANOMUSE_FETCH_PROVIDER", "provider"),
+        ("NANOMUSE_FETCH_API_KEY", "api_key"),
+    ):
+        if val := os.environ.get(env):
+            fetch = raw.setdefault("connectors", {}).setdefault("fetch", {})
+            if key == "provider" and val != fetch.get("provider", "http"):
+                fetch.pop("api_key", None)
+            fetch[key] = val
     server = raw.setdefault("server", {})
     if val := os.environ.get("NANOMUSE_SERVER_HOST"):
         server["host"] = val
@@ -1062,6 +1086,7 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
             "keenable",
             "specstream",
             "aimlapi",
+            "deepseek",
             "searxng",
         ):
             if web.provider != search["provider"]:
@@ -1070,6 +1095,16 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
         for key in ("api_key", "base_url"):
             if key in search and search[key] is not None:
                 setattr(web, key, str(search[key]).strip().rstrip("/"))
+    if fetch := data.get("fetch"):
+        fetcher = settings.connectors.fetch
+        if fetch.get("provider") in ("http", "deepseek"):
+            if fetcher.provider != fetch["provider"]:
+                fetcher.api_key = ""
+            fetcher.provider = fetch["provider"]
+        if "api_key" in fetch and fetch["api_key"] is not None:
+            fetcher.api_key = str(fetch["api_key"]).strip()
+        if "fallback" in fetch and fetch["fallback"] is not None:
+            fetcher.fallback = bool(fetch["fallback"])
     if email := data.get("email"):
         for key in ("enabled", "imap_host", "imap_port", "smtp_host", "smtp_port", "smtp_starttls"):
             if key in email and email[key] is not None:
@@ -1292,6 +1327,7 @@ __all__ = [
     "ConnectorSettings",
     "DEFAULT_DATA_DIR",
     "EmailSettings",
+    "FetchSettings",
     "HandsSettings",
     "HubSettings",
     "LLMSettings",

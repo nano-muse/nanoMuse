@@ -34,6 +34,7 @@ from nanomuse.config import (
     save_app_settings,
 )
 from nanomuse.contacts import OWN
+from nanomuse.fetch import WebFetchProvider
 from nanomuse.llm.chatgpt import DEFAULT_MODEL as CHATGPT_DEFAULT_MODEL
 from nanomuse.logger import logger
 from nanomuse.private import keep_private
@@ -49,6 +50,7 @@ from nanomuse.tools import (
     MCPManager,
     ReadEmails,
     SendEmail,
+    WebFetch,
     WebSearch,
     playwright_available,
 )
@@ -61,6 +63,7 @@ if TYPE_CHECKING:
 LLM_KEY = "LLM_API_KEY"
 EMBEDDINGS_KEY = "EMBEDDINGS_API_KEY"
 SEARCH_KEY = "SEARCH_API_KEY"
+FETCH_KEY = "FETCH_API_KEY"
 GUI_KEY = "GUI_API_KEY"
 IMAGE_KEY = "IMAGE_API_KEY"
 VIDEO_KEY = "VIDEO_API_KEY"
@@ -592,6 +595,7 @@ class Connections:
             "endpoints": self.endpoints.view(),
             "embeddings": self._embeddings_view(),
             "search": self._search_view(),
+            "fetch": self._fetch_view(),
             "email": {
                 "enabled": email.enabled,
                 "configured": configured,
@@ -871,10 +875,81 @@ class Connections:
         tool = self.svc.app.tools.get("web_search")
         return tool.provider if isinstance(tool, WebSearch) else None
 
+    def _fetch_view(self) -> dict[str, Any]:
+        from nanomuse.fetch import PROVIDERS as FETCH_PROVIDERS
+
+        fetcher = self.settings.connectors.fetch
+        key = fetcher.api_key
+        if not key:
+            key_source = "none"
+        elif self.vault.has_placeholders(key):
+            key_source = "vault" if self.vault.get(FETCH_KEY) else "missing"
+        else:
+            key_source = "config"
+        provider = self._fetch_provider()
+        return {
+            "provider": fetcher.provider,
+            "key_source": key_source,
+            "configured": provider.configured if provider else True,
+            "from_app": bool(self.data.get("fetch")),
+            "providers": [
+                {
+                    "id": pid,
+                    "label": p["label"],
+                    "needs_key": p["needs_key"],
+                    "keys_url": p.get("keys_url", ""),
+                }
+                for pid, p in FETCH_PROVIDERS.items()
+            ],
+        }
+
+    def _fetch_provider(self) -> WebFetchProvider | None:
+        tool = self.svc.app.tools.get("web_fetch")
+        return tool.provider if isinstance(tool, WebFetch) else None
+
+    def set_fetch(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Who answers web fetches: the direct GET from this machine, or DeepSeek's Fetch
+        API with a key."""
+        from nanomuse.fetch import PROVIDERS as FETCH_PROVIDERS
+
+        fetch = dict(self.data.get("fetch") or {})
+        if body.get("provider") is not None:
+            if body["provider"] not in FETCH_PROVIDERS:
+                raise ValueError("provider must be one of " + ", ".join(FETCH_PROVIDERS))
+            if body["provider"] != self.settings.connectors.fetch.provider:
+                # A credential saved for the previous provider must not be sent to this one.
+                fetch["api_key"] = ""
+            fetch["provider"] = body["provider"]
+        api_key = body.get("api_key")
+        if api_key:
+            self.vault.set(FETCH_KEY, str(api_key).strip())
+            fetch["api_key"] = "{{vault:" + FETCH_KEY + "}}"
+        elif api_key == "":
+            self.vault.delete(FETCH_KEY)
+            fetch["api_key"] = ""
+        self.data["fetch"] = fetch
+        self._save()
+        apply_app_settings(self.settings, {"fetch": fetch})
+        self._publish()
+        return self._fetch_view()
+
+    async def test_fetch(self) -> dict[str, Any]:
+        """One fetch against the configured provider, no fallback."""
+        from nanomuse.fetch import PROVIDERS as FETCH_PROVIDERS
+
+        provider = self._fetch_provider() or WebFetchProvider(
+            self.settings.connectors.fetch, vault=self.vault
+        )
+        if not provider.configured:
+            needs_key = FETCH_PROVIDERS[provider.name]["needs_key"]
+            what = "an API key" if needs_key else "nothing"
+            return {"ok": False, "error": f"{provider.label} needs {what} first"}
+        return await provider.probe()
+
     def set_search(self, body: dict[str, Any]) -> dict[str, Any]:
         """Who answers web searches: DuckDuckGo (nothing to set), Brave, Tavily, Serply,
-        SpecStream or AI/ML API with a key, You.com, Parallel or Keenable with or without one, or a SearXNG instance
-        by URL."""
+        SpecStream, AI/ML API or DeepSeek with a key, You.com, Parallel or Keenable with or
+        without one, or a SearXNG instance by URL."""
         from nanomuse.search import PROVIDERS as SEARCH_PROVIDERS
 
         web = dict(self.data.get("search") or {})

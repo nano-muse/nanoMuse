@@ -8,6 +8,9 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added DeepSeek as an optional web search provider (`provider = "deepseek"` in `[connectors.search]` or *Connections → Web search*): it calls `api.deepseek.com/v1/tools/search` with a DeepSeek API key, bills each search to that account, uses each result's summary as the snippet, falls back to DuckDuckGo with the reason, and sends the key to that host only.
+- Added DeepSeek's Fetch API as an optional `web_fetch` provider (`provider = "deepseek"` in `[connectors.fetch]` or *Connections → Web fetch*, key in the vault as `FETCH_API_KEY`): it returns the page as Markdown and title from `api.deepseek.com/v1/tools/fetch`, falls back to the direct GET with a note, and shows its configured host to the Sentinel; the direct GET remains the default.
+
 ### Web
 
 ### Desktop

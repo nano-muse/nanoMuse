@@ -1912,6 +1912,7 @@ async def _doctor(settings: Settings, check_model: bool) -> None:
                 "memory.embeddings = on, but the embeddings endpoint cannot be used",
             )
     if app_ is not None:
+        from nanomuse.fetch import WebFetchProvider
         from nanomuse.search import WebSearchProvider
 
         web = WebSearchProvider(settings.connectors.search, vault=app_.vault)
@@ -1920,6 +1921,13 @@ async def _doctor(settings: Settings, check_model: bool) -> None:
             f"web search: {web.describe()}"
             + ("" if web.configured else " · searches fall back to DuckDuckGo"),
             f"connectors.search.provider = {web.name}, but it is not configured",
+        )
+        fetcher = WebFetchProvider(settings.connectors.fetch, vault=app_.vault)
+        line(
+            None if fetcher.configured else False,
+            f"web fetch: {fetcher.describe()}"
+            + ("" if fetcher.configured else " · fetches go directly"),
+            f"connectors.fetch.provider = {fetcher.name}, but it is not configured",
         )
     if app_ is not None:
         box = app_.sandbox

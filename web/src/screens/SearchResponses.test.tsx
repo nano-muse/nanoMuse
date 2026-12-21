@@ -5,7 +5,7 @@ import { api } from "../api";
 import { setLocaleSetting } from "../i18n";
 import type { CodingAgent, CodingSession, ConnectionsData, Contact } from "../types";
 import { NewChatSheet } from "./CodingScreen";
-import { ContactsCard, SearchCard } from "./ConnectionsScreen";
+import { ContactsCard, FetchCard, SearchCard } from "./ConnectionsScreen";
 
 vi.mock("../store", () => ({ useStore: () => ({ toast: () => {} }) }));
 vi.mock("../components/Sheet", () => ({ Sheet: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
@@ -94,6 +94,30 @@ describe("web search credentials", () => {
     act(() => { key().props.onChange({ target: { value: "draft-for-specstream" } }); });
     await act(async () => { screen!.update(card({ ...savedSearch })); });
     expect(key().props.value).toBe("");
+  });
+});
+
+describe("web fetch credentials", () => {
+  it("clears an unsaved key when a different provider is selected or settings refresh", async () => {
+    const providers = [
+      { id: "http", label: "Direct fetch", needs_key: false, keys_url: "" },
+      { id: "deepseek", label: "DeepSeek", needs_key: true, keys_url: "https://platform.deepseek.com/api_keys" },
+    ];
+    const savedFetch: ConnectionsData["fetch"] = {
+      provider: "deepseek", key_source: "vault", configured: true, from_app: true, providers,
+    };
+    const card = (fetch: ConnectionsData["fetch"]) => <FetchCard data={{ fetch } as ConnectionsData} onChange={() => {}} />;
+    await act(async () => { screen = create(card(savedFetch)); });
+    act(() => { screen!.root.findByType("button").props.onClick(); });
+    const key = () => screen!.root.findByProps({ type: "password" });
+    act(() => { key().props.onChange({ target: { value: "draft-for-deepseek" } }); });
+    act(() => {
+      screen!.root.findAllByType("button").find((button) => button.props.children === "Direct fetch")!.props.onClick();
+    });
+    expect(screen!.root.findAllByProps({ type: "password" })).toHaveLength(0);
+    await act(async () => { screen!.update(card({ ...savedFetch })); });
+    // still saved on DeepSeek; the draft was cleared when the provider changed
+    expect(screen!.root.findAllByType("button").find((button) => button.props.children === "DeepSeek")!.props.className).toContain("border-accent");
   });
 });
 

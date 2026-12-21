@@ -33,6 +33,7 @@ These win over the file. They cover the settings people change most often and wh
 | `NANOMUSE_WORKSPACE` | `agent.workspace` (default: `./workspace` when the current directory has one, else `<data_dir>/workspace`) |
 | `NANOMUSE_SENTINEL_MODE` | `sentinel.mode` |
 | `NANOMUSE_SEARCH_PROVIDER`, `NANOMUSE_SEARCH_API_KEY`, `NANOMUSE_SEARCH_BASE_URL` | `[connectors.search]` |
+| `NANOMUSE_FETCH_PROVIDER`, `NANOMUSE_FETCH_API_KEY` | `[connectors.fetch]` |
 | `NANOMUSE_SERVER_HOST`, `NANOMUSE_SERVER_PORT`, `NANOMUSE_SERVER_TOKEN` | `[server]` |
 | `NANOMUSE_BROWSER_ENABLED=1` | `browser.enabled = true` (only ever turns it on; the browser Docker image sets it; the phone sets it through `NANOMUSE_DEVICE`) |
 | `NANOMUSE_BROWSER_BACKEND` | `browser.backend`: `auto`, `playwright` or `device` |
@@ -346,12 +347,12 @@ Besides the sources there is always *My contacts*, `<data_dir>/contacts.vcf`: th
 
 ### Web search
 
-Who answers `web_search`. DuckDuckGo needs nothing and is the default, but it is scraped rather than served: it rate-limits and breaks now and then. For searches that always work, name a provider with an API: [Brave Search](https://brave.com/search/api/), [Tavily](https://app.tavily.com/) or [Serply](https://serply.io/) (for Google results) or [SpecStream](https://specstream.ai/docs/search-api) or [AI/ML API](https://docs.aimlapi.com/quickstart/toolbox) with a key, [You.com](https://you.com/platform/api-keys), [Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp) or [Keenable](https://docs.keenable.ai/api-reference) with or without one, or a [SearXNG](https://docs.searxng.org/) instance you run yourself (with `json` among its `search.formats`). The same choice is on the phone under *Connections → Web search*, where the key goes to the vault as `SEARCH_API_KEY` and *Test* runs one search.
+Who answers `web_search`. DuckDuckGo needs nothing and is the default, but it is scraped rather than served: it rate-limits and breaks now and then. For searches that always work, name a provider with an API: [Brave Search](https://brave.com/search/api/), [Tavily](https://app.tavily.com/) or [Serply](https://serply.io/) (for Google results) or [SpecStream](https://specstream.ai/docs/search-api), [AI/ML API](https://docs.aimlapi.com/quickstart/toolbox) or [DeepSeek](https://api-docs.deepseek.com/zh-cn/guides/search/) with a key, [You.com](https://you.com/platform/api-keys), [Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp) or [Keenable](https://docs.keenable.ai/api-reference) with or without one, or a [SearXNG](https://docs.searxng.org/) instance you run yourself (with `json` among its `search.formats`). The same choice is on the phone under *Connections → Web search*, where the key goes to the vault as `SEARCH_API_KEY` and *Test* runs one search.
 
 ```toml
 [connectors.search]
-provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | searxng
-api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi, and you, parallel or keenable if you have one: nanomuse vault set SEARCH_API_KEY
+provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | deepseek | searxng
+api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi / deepseek, and you, parallel or keenable if you have one: nanomuse vault set SEARCH_API_KEY
 base_url = ""                    # searxng: your instance, e.g. "http://127.0.0.1:8080"
 fallback = true                  # false: a failed search fails instead of going to DuckDuckGo
 ```
@@ -368,7 +369,22 @@ AI/ML API runs the `web/search` tool of its [Toolbox](https://docs.aimlapi.com/q
 
 A successful AI/ML API reply must confirm that the run completed and include a result list. An empty list is valid; a missing status or malformed result is a failure, including in the connection test. With fallback disabled, those failures are reported without querying DuckDuckGo. The documented `insufficient_funds` error is reported as a balance problem rather than a refused key.
 
-Whichever is picked, a search that fails (a lapsed key, a rate limit, an instance that is down) is answered by DuckDuckGo instead, once, with a note on top of the results saying so, so the task goes on (the query then reaches DuckDuckGo's host as well as the one you chose; set `fallback = false` under `[connectors.search]` if that must not happen); `nanomuse doctor` reports a provider that is missing what it needs. The `region` argument of the tool (`cn-zh`, `us-en`) is passed to every provider that takes one, in its own terms; Tavily, Parallel and Keenable take none. The provider's host is a destination you chose, so a search after private data was read does not need approval the way an unknown host would (see [taint tracking](sentinel.md#taint-tracking)); `web_fetch` of a result still does.
+DeepSeek sends the query to `api.deepseek.com/v1/tools/search`, the [Search API](https://api-docs.deepseek.com/zh-cn/guides/search/), with the key from [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) (the same key as its models) as a Bearer token. Only the query and the number of results (capped at 50) go out; each search is billed to that DeepSeek account. A result's snippet is its longer `summary` (the short `snippet` when there is none), joined onto one line and cut at 400 characters. The `region` argument is not sent, because the API takes an IP address for localization rather than a region code. A refused key, an empty balance, a rate limit or a reply without a result list falls back to DuckDuckGo once, with the reason. The key goes to `api.deepseek.com` only: a redirect is treated as a failure and not followed.
+
+Whichever is picked, a search that fails (a lapsed key, a rate limit, an instance that is down) is answered by DuckDuckGo instead, once, with a note on top of the results saying so, so the task goes on (the query then reaches DuckDuckGo's host as well as the one you chose; set `fallback = false` under `[connectors.search]` if that must not happen); `nanomuse doctor` reports a provider that is missing what it needs. The `region` argument of the tool (`cn-zh`, `us-en`) is passed to every provider that takes one, in its own terms; Tavily, Parallel, Keenable and DeepSeek take none. The provider's host is a destination you chose, so a search after private data was read does not need approval the way an unknown host would (see [taint tracking](sentinel.md#taint-tracking)); `web_fetch` of a result still does.
+
+### Web fetch
+
+Who answers `web_fetch`. The direct fetch needs nothing and is the default: a GET from this machine, HTML converted to Markdown and JSON pretty-printed. For pages that are hard to read directly, [DeepSeek's Fetch API](https://api-docs.deepseek.com/zh-cn/guides/search/) fetches the page from DeepSeek's servers and returns its Markdown text and title, with the key from [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) (the same key as its models and its search provider). Each successful fetch is billed to that DeepSeek account. A failed fetch, a refused page or a missing key falls back to the direct GET once, with a note on top of the result; set `fallback = false` to fail instead. The key goes to `api.deepseek.com` only: a redirect is treated as a failure and not followed.
+
+```toml
+[connectors.fetch]
+provider = "http"                      # http | deepseek
+api_key  = "{{vault:FETCH_API_KEY}}"   # deepseek: nanomuse vault set FETCH_API_KEY
+fallback = true                        # false: a failed DeepSeek fetch fails instead of fetching directly
+```
+
+The same choice is in the app under *Connections → Web fetch*, where the key goes to the vault as `FETCH_API_KEY` and *Test* fetches `https://example.com/` once. When DeepSeek is picked with a key and `fallback = false`, the Sentinel shows `api.deepseek.com` as the destination, a host you chose, so a fetch after private data was read does not need approval. With the fallback on (the default), a failed fetch may also reach the page's own host, which the model chose, so the Sentinel shows that host as it does for the direct GET. `nanomuse doctor` reports a fetch provider that is missing its key.
 
 ## `[triggers]`
 

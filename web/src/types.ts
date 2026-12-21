@@ -1146,6 +1146,7 @@ export interface ConnectionsData {
       | "keenable"
       | "specstream"
       | "aimlapi"
+      | "deepseek"
       | "searxng";
     /** SearXNG instance */
     base_url: string;
@@ -1159,6 +1160,19 @@ export interface ConnectionsData {
       needs_key: boolean;
       /** works without a key; one raises the limit (You.com, Parallel, Keenable) */
       optional_key?: boolean;
+      keys_url: string;
+    }>;
+  };
+  fetch: {
+    provider: "http" | "deepseek";
+    key_source: "none" | "vault" | "config" | "missing";
+    /** what the provider needs is there (a key) */
+    configured: boolean;
+    from_app: boolean;
+    providers: Array<{
+      id: string;
+      label: string;
+      needs_key: boolean;
       keys_url: string;
     }>;
   };
@@ -1346,6 +1360,9 @@ export interface TestResult {
   provider?: string;
   results?: number;
   first?: string;
+  /** fetch test */
+  title?: string;
+  chars?: number;
 }
 
 export interface StateSnapshot {

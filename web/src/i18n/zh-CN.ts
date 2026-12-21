@@ -1011,6 +1011,16 @@ const zhCN: Record<string, string> = {
   "A SearXNG you run, with the JSON format enabled in its settings.": "你自己运行的 SearXNG，需在其设置中启用 JSON 格式。",
   "{provider} · {n} results · {ms} ms": "{provider} · {n} 条结果 · {ms} 毫秒",
 
+  // web fetch providers
+  "Web fetch": "网页抓取",
+  "{provider} needs {what}; pages are fetched directly until then":
+    "{provider}还需要{what}，在此之前直接抓取网页",
+  nothing: "无需配置",
+  "Pages are fetched from this machine with a GET and converted to text. DeepSeek's Fetch API fetches them from its servers as Markdown, with a DeepSeek API key and a charge per successful fetch. Whichever you pick, a failed fetch falls back to the direct GET with a note.":
+    "网页默认由这台机器直接 GET 获取并转为文本。DeepSeek 的 Fetch API 由它的服务器抓取并返回 Markdown，使用 DeepSeek 的 API 密钥，每次成功抓取计费。无论选哪个，抓取失败时都会退回直接 GET 并附上说明。",
+  "Stored encrypted in the vault as FETCH_API_KEY.": "加密存入保险库，名为 FETCH_API_KEY。",
+  "{provider} · {n} chars · {ms} ms": "{provider} · {n} 字符 · {ms} 毫秒",
+
   // recall by meaning (embeddings)
   "Recall by meaning": "按含义召回",
   "Keyword recall only": "仅按关键词召回",
