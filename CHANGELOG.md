@@ -17,6 +17,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Added WebRouter as an optional search provider. The settings list which services can receive a search, and results name the service that answered.
 
+- Kept DuckDuckGo searches on DuckDuckGo and showed all possible search destinations, including fallback, on the approval card.
+
 - Stopped retrying quota refusals returned inside successful HTTP responses and fixed model lists from gateways that use `models` instead of `data`.
 
 - Fixed a Python 3.15 error that interrupted goal verification when a file address was invalid.

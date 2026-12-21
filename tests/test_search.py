@@ -13,9 +13,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from nanomuse import search as search_mod
-from nanomuse.config import SearchSettings, Settings, apply_app_settings, load_app_settings
+from nanomuse.config import (
+    SearchSettings,
+    SentinelSettings,
+    Settings,
+    apply_app_settings,
+    load_app_settings,
+)
 from nanomuse.llm import MockLLM
 from nanomuse.search import SearchResult, WebSearchProvider, _region
+from nanomuse.sentinel import Decision, Policy
 from nanomuse.server.api import create_app
 from nanomuse.server.service import MuseService
 from nanomuse.tools import WebSearch
@@ -418,7 +425,9 @@ async def test_parallel_cancellation(monkeypatch: pytest.MonkeyPatch, ddg):
 async def test_parallel_goes_through_the_sentinel_as_its_host(wire: Wire):
     tool = WebSearch(provider=WebSearchProvider(SearchSettings(provider="parallel")))
     assessment = tool.assess({"query": "q"})
-    assert assessment.egress and assessment.egress_target == "search.parallel.ai"
+    assert (
+        assessment.egress and assessment.egress_target == "search.parallel.ai, html.duckduckgo.com"
+    )
     assert assessment.egress_configured
 
 
@@ -500,7 +509,7 @@ async def test_keenable_with_a_key(wire: Wire, ddg):
 async def test_keenable_goes_through_the_sentinel_as_its_host(wire: Wire):
     tool = WebSearch(provider=WebSearchProvider(SearchSettings(provider="keenable")))
     assessment = tool.assess({"query": "q"})
-    assert assessment.egress and assessment.egress_target == "api.keenable.ai"
+    assert assessment.egress and assessment.egress_target == "api.keenable.ai, html.duckduckgo.com"
     assert assessment.egress_configured
 
 
@@ -597,6 +606,8 @@ async def test_webrouter_without_its_extra(monkeypatch: pytest.MonkeyPatch, ddg)
     monkeypatch.setattr(search_mod, "_webrouter_installed", lambda: False)
     p = WebSearchProvider(SearchSettings(provider="webrouter"))
     assert not p.configured
+    assessment = WebSearch(provider=p).assess({"query": "q"})
+    assert assessment.egress_target == "html.duckduckgo.com" and not assessment.egress_configured
     assert p.describe() == "WebRouter (not installed: pip install 'nanomuse[webrouter]')"
     results, note = await p.search("nanomuse", 2, "")
     assert note == (
@@ -620,11 +631,26 @@ async def test_webrouter_goes_through_the_sentinel_as_every_host(webrouter: Fake
     assert out.output.startswith("(WebRouter: answered by Nimble (sdk.nimbleway.com))\n1. nanoMuse")
 
 
+@pytest.mark.parametrize(
+    ("settings", "primary", "configured"),
+    [
+        (SearchSettings(), [], True),
+        (SearchSettings(provider="brave", api_key="k"), ["api.search.brave.com"], True),
+        (SearchSettings(provider="brave"), [], False),
+        (SearchSettings(provider="webrouter"), WEBROUTER_HOSTS.split(", "), True),
+    ],
+    ids=["default", "brave", "missing-key", "webrouter"],
+)
 @pytest.mark.parametrize("fallback", [True, False])
-async def test_webrouter_contacts_only_disclosed_hosts(
-    monkeypatch: pytest.MonkeyPatch, fallback: bool
-):
-    pytest.importorskip("web_router")
+async def test_search_contacts_only_disclosed_hosts(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: SearchSettings,
+    primary: list[str],
+    configured: bool,
+    fallback: bool,
+) -> None:
+    if settings.provider == "webrouter":
+        pytest.importorskip("web_router")
     from ddgs.http_client import HttpClient
 
     requests: list[str] = []
@@ -655,23 +681,51 @@ async def test_webrouter_contacts_only_disclosed_hosts(
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fail_async_search)
     monkeypatch.setattr(HttpClient, "request", duckduckgo_response)
 
-    tool = WebSearch(
-        provider=WebSearchProvider(SearchSettings(provider="webrouter", fallback=fallback))
-    )
+    provider = WebSearchProvider(settings.model_copy(update={"fallback": fallback}))
+    tool = WebSearch(provider=provider)
     assessment = tool.assess({"query": "nanoMuse"})
     result = await tool.execute(query="nanoMuse", max_results=1)
 
-    expected = WEBROUTER_HOSTS.split(", ")
-    if fallback:
+    expected = list(primary)
+    use_ddg = settings.provider == "duckduckgo" or fallback
+    if use_ddg:
         expected.append("html.duckduckgo.com")
-        assert (
-            "results from DuckDuckGo" in result.output and "nanoMuse search result" in result.output
-        )
+        assert "nanoMuse search result" in result.output
+        assert ("results from DuckDuckGo" in result.output) == (settings.provider != "duckduckgo")
     else:
-        assert result.error and "WebRouter failed" in result.error
-    assert assessment.egress_target == ", ".join(expected)
+        assert result.error and provider.label in result.error
+    assert assessment.egress_target == (", ".join(expected) or None)
+    assert assessment.egress is bool(expected)
+    assert assessment.egress_configured is configured
     assert list(dict.fromkeys(requests)) == expected
-    assert requests.count("html.duckduckgo.com") == int(fallback)
+    assert requests.count("html.duckduckgo.com") == int(use_ddg)
+
+
+async def test_missing_duckduckgo_backend_never_selects_another_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ddgs.engines import ENGINES
+    from ddgs.http_client import HttpClient
+
+    def unexpected_request(*_args: Any, **_kwargs: Any) -> None:
+        pytest.fail("a missing DuckDuckGo engine must stop the search")
+
+    monkeypatch.delitem(ENGINES["text"], "duckduckgo")
+    monkeypatch.setattr(HttpClient, "request", unexpected_request)
+    result = await WebSearch().execute(query="nanoMuse")
+    assert result.error and "DuckDuckGo" in result.error
+
+
+def test_fallback_does_not_inherit_trust_from_an_unconfigured_provider() -> None:
+    tool = WebSearch(provider=WebSearchProvider(SearchSettings(provider="brave")))
+    args = {"query": "test"}
+    assessment = tool.assess(args)
+    primary_only = Policy(SentinelSettings(egress_allowlist=["api.search.brave.com"]))
+    assert primary_only.evaluate(tool.name, args, assessment, tainted=True).decision == Decision.ASK
+    fallback_only = Policy(SentinelSettings(egress_allowlist=["html.duckduckgo.com"]))
+    assert (
+        fallback_only.evaluate(tool.name, args, assessment, tainted=True).decision == Decision.ALLOW
+    )
 
 
 def test_webrouter_ignores_keys_in_the_environment(monkeypatch: pytest.MonkeyPatch):
@@ -940,7 +994,9 @@ async def test_aimlapi_goes_through_the_sentinel_as_its_host(wire: Wire):
     settings = SearchSettings(provider="aimlapi", api_key="aiml-key")
     tool = WebSearch(provider=WebSearchProvider(settings))
     assessment = tool.assess({"query": "q"})
-    assert assessment.egress and assessment.egress_target == "tools.aimlapi.com"
+    assert (
+        assessment.egress and assessment.egress_target == "tools.aimlapi.com, html.duckduckgo.com"
+    )
     assert assessment.egress_configured
 
 
@@ -955,7 +1011,9 @@ async def test_specstream_goes_through_the_sentinel_as_its_host(wire: Wire):
     settings = SearchSettings(provider="specstream", api_key="ss-key")
     tool = WebSearch(provider=WebSearchProvider(settings))
     assessment = tool.assess({"query": "q"})
-    assert assessment.egress and assessment.egress_target == "api.specstream.ai"
+    assert (
+        assessment.egress and assessment.egress_target == "api.specstream.ai, html.duckduckgo.com"
+    )
     assert assessment.egress_configured
 
 
@@ -1066,7 +1124,8 @@ async def test_probe_reports_the_provider(wire: Wire):
 async def test_tool_renders_results_and_the_note(wire: Wire, ddg):
     tool = WebSearch(provider=WebSearchProvider(SearchSettings(provider="brave", api_key="k")))
     assessment = tool.assess({"query": "q"})
-    assert assessment.egress_target == "api.search.brave.com" and assessment.egress_configured
+    assert assessment.egress_target == "api.search.brave.com, html.duckduckgo.com"
+    assert assessment.egress_configured
     wire.body = {
         "web": {"results": [{"title": "A", "url": "https://a.example", "description": "first"}]}
     }
@@ -1080,7 +1139,7 @@ async def test_tool_renders_results_and_the_note(wire: Wire, ddg):
     # the default tool is DuckDuckGo
     plain = WebSearch()
     assert plain.provider.name == "duckduckgo"
-    assert plain.assess({"query": "q"}).egress_target == "duckduckgo.com"
+    assert plain.assess({"query": "q"}).egress_target == "html.duckduckgo.com"
 
 
 def test_settings_layering(settings: Settings, monkeypatch: pytest.MonkeyPatch):

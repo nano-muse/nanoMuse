@@ -107,7 +107,7 @@ WEBROUTER_CHAIN: tuple[tuple[str, dict[str, Any], str, str], ...] = (
     ("parallel-mcp", {}, "search.parallel.ai", "Parallel"),
     ("keenable", {"allow_keyless": True}, "api.keenable.ai", "Keenable"),
 )
-WEBROUTER_FALLBACK_HOST = "html.duckduckgo.com"
+DUCKDUCKGO_HOST = "html.duckduckgo.com"
 WEBROUTER_INSTALL = "pip install 'nanomuse[webrouter]'"
 TIMEOUT = 20.0
 # On You.com requests only, at the vendor's request, so they can tell nanoMuse's traffic apart.
@@ -182,7 +182,7 @@ class WebSearchProvider:
 
     @property
     def host(self) -> str:
-        """Where a search goes — what the Sentinel shows as the egress target."""
+        """The selected provider's host for diagnostics, or WebRouter's service chain."""
         if self.name == "searxng":
             return urlparse(self.settings.base_url).hostname or "searxng"
         if self.name == "you" and self.api_key():
@@ -190,9 +190,21 @@ class WebSearchProvider:
         if self.name == "webrouter":
             hosts = [host for _name, _options, host, _label in WEBROUTER_CHAIN]
             if self.settings.fallback:
-                hosts.append(WEBROUTER_FALLBACK_HOST)
+                hosts.append(DUCKDUCKGO_HOST)
             return ", ".join(hosts)
         return str(PROVIDERS[self.name]["host"])
+
+    def egress(self) -> tuple[str | None, bool]:
+        """Possible query recipients for approval, and whether the provider is configured."""
+        if not self.configured:
+            # Only a single fallback host can reach the Sentinel's hostname allowlist.
+            return (DUCKDUCKGO_HOST if self.settings.fallback else None), False
+        if self.name == "duckduckgo":
+            return DUCKDUCKGO_HOST, True
+        host = self.host
+        if self.settings.fallback and self.name != "webrouter" and host != DUCKDUCKGO_HOST:
+            return f"{host}, {DUCKDUCKGO_HOST}", True
+        return host, True
 
     def api_key(self) -> str:
         key = self.settings.api_key
@@ -325,16 +337,25 @@ class WebSearchProvider:
         return await self._ddg(query, max_results, region)
 
     async def _ddg(self, query: str, max_results: int, region: str) -> list[SearchResult]:
-        # DDGS can use multiple engines in auto mode. Keep WebRouter's fallback on its disclosed host.
-        backend = "duckduckgo" if self.name == "webrouter" else "auto"
-
         def _search() -> list[dict[str, Any]]:
             from ddgs import DDGS
+            from ddgs.engines import ENGINES
 
+            # DDGS silently switches to all engines if a named backend is missing.
+            engine = ENGINES.get("text", {}).get("duckduckgo")
+            if (
+                engine is None
+                or engine.disabled
+                or not engine.search_url.startswith(f"https://{DUCKDUCKGO_HOST}/")
+            ):
+                raise SearchError("DuckDuckGo search is unavailable")
             with DDGS() as ddgs:
                 return list(
                     ddgs.text(
-                        query, region=region or "wt-wt", max_results=max_results, backend=backend
+                        query,
+                        region=region or "wt-wt",
+                        max_results=max_results,
+                        backend="duckduckgo",
                     )
                 )
 
