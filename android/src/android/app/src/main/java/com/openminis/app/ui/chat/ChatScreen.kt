@@ -4666,9 +4666,13 @@ fun ChatScreen(
                     downFabVisible -> fabBaseDp + 36.dp
                     else -> 0.dp
                 }
+                // nanoMuse: keep the TTS capsule above chat vignettes and scroll
+                // FABs, and clamp its drag range below the overlay top bar.
                 com.openminis.app.ui.chat.voice.SpeechPlayerCapsule(
+                    modifier = Modifier.zIndex(1f),
                     bottomObstructionPx = with(LocalDensity.current) { bottomChromeHeight.roundToPx() },
                     additionalObstructionDp = fabStackTopDp,
+                    topObstructionDp = padding.calculateTopPadding(),
                 )
 
                 // T261: tool-detail sheet hoisted out of LazyColumn item

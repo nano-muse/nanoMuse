@@ -130,6 +130,10 @@ fun SpeechPlayerCapsule(
      * disagree about where the FABs are.
      */
     additionalObstructionDp: androidx.compose.ui.unit.Dp = 0.dp,
+    // nanoMuse: height of the overlay top bar (status bar, header and
+    // announcement banner) that draws above the chat pane and must stay out of
+    // the capsule's vertical drag range.
+    topObstructionDp: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { VoiceOutputState.init(context) }
@@ -241,6 +245,8 @@ fun SpeechPlayerCapsule(
         val edgeMarginPx = with(density) { 16.dp.toPx() }
         val restBottomPx = with(density) { (12.dp + animatedLift).toPx() }
         val maxHPx = with(density) { maxHeight.toPx() }
+        // nanoMuse: keep the capsule out of the overlay top bar and bottom chrome.
+        val topObstructionPx = with(density) { topObstructionDp.toPx() }
 
         // Clamp a proposed VERTICAL offset so the capsule stays fully inside
         // the host box, `edgeMargin` away from its top and bottom. Mirrors iOS
@@ -251,14 +257,18 @@ fun SpeechPlayerCapsule(
         // `coerceIn` requires min <= max; when the box is shorter than the
         // capsule plus its margins (a very short box mid-IME animation) the
         // range inverts, so it is guarded rather than allowed to throw.
-        fun clampY(py: Float): Float {
-            if (capsuleH <= 0 || maxHPx <= 0f) return py
-            // Resting top of the capsule inside this box.
-            val restTop = maxHPx - restBottomPx - capsuleH
-            val minY = edgeMarginPx - restTop
-            val maxY = (maxHPx - edgeMarginPx - capsuleH) - restTop
-            return if (minY <= maxY) py.coerceIn(minY, maxY) else 0f
-        }
+        fun clampY(py: Float): Float = io.github.nanomuse.ui.chat.clampSpeechPlayerCapsuleDragY(
+            proposedY = py,
+            containerHeightPx = maxHPx,
+            capsuleHeightPx = capsuleH.toFloat(),
+            restBottomPx = restBottomPx,
+            edgeMarginPx = edgeMarginPx,
+            topObstructionPx = topObstructionPx,
+            bottomObstructionPx = bottomObstructionPx.toFloat(),
+        )
+        // nanoMuse: read live clamp bounds inside pointerInput(expanded) without
+        // restarting an active gesture when header or chrome heights update.
+        val currentClampY by androidx.compose.runtime.rememberUpdatedState(::clampY)
 
         // Restore the persisted position once the capsule has been measured
         // (the clamp is a no-op before that). Re-runs when the box or capsule
@@ -275,7 +285,17 @@ fun SpeechPlayerCapsule(
         // code. The stale X stays on disk harmlessly and is overwritten as 0
         // on the next drag release.
         val savedOffset by VoiceOutputState.dragOffsetDp.collectAsState()
-        LaunchedEffect(savedOffset, capsuleH, maxHPx, isDragging) {
+        // nanoMuse: re-clamp whenever header or bottom obstructions change so
+        // previously saved offsets cannot stay trapped under the top bar.
+        LaunchedEffect(
+            savedOffset,
+            capsuleH,
+            maxHPx,
+            restBottomPx,
+            topObstructionPx,
+            bottomObstructionPx,
+            isDragging,
+        ) {
             if (isDragging || capsuleH <= 0) return@LaunchedEffect
             val targetY = savedOffset?.let { (_, yDp) ->
                 with(density) { yDp.dp.toPx() }
@@ -330,7 +350,8 @@ fun SpeechPlayerCapsule(
                         // Consume so the parent list can't also scroll from the
                         // same pointer stream.
                         change.consume()
-                        dragY = clampY(dragY + dragAmountY)
+                        // nanoMuse: invoke latest clamp bounds from rememberUpdatedState.
+                        dragY = currentClampY(dragY + dragAmountY)
                     }
                 },
         ) {

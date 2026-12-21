@@ -14,6 +14,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Clamped the floating Android TTS capsule below the overlay top bar and above the bottom chrome, and raised it above chat vignettes and scroll buttons so it can no longer get trapped behind the three-dot menu.
+
 ### iOS
 
 ### Project
