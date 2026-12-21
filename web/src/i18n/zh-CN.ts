@@ -1691,6 +1691,27 @@ const zhCN: Record<string, string> = {
   "That is not the current password.": "当前密码不正确。",
   "Enter the current password.": "请输入当前密码。",
   "That sign-in is already gone.": "那个登录已经不存在了。",
+  // -- WeChat sign-in, login method switches and binding --
+  "That sign-in method is turned off on this relay.": "这台中转关闭了这种登录方式。",
+  "That sign-in method is not available on this relay.": "这台中转不提供这种登录方式。",
+  "This sign-in has expired; start again.": "这次登录已过期，请重新开始。",
+  "WeChat sign-in did not finish. Try again.": "微信登录没有完成，请再试一次。",
+  "Sign-in was cancelled.": "已取消登录。",
+  "No sign-in method is enabled on this relay.": "这台中转没有启用任何登录方式。",
+  "The sign-in provider is not configured.": "登录服务商还没有配置。",
+  "Could not link this account; try again.": "没能绑定这个账号，请再试一次。",
+  "Bind a phone number or an e-mail address first.": "请先绑定手机号或邮箱。",
+  "Sign in with WeChat": "微信登录",
+  "Sign in with {name}": "用{name}登录",
+  "Mainland China phone number": "中国大陆手机号",
+  "Only e-mail codes are sent on this relay.": "这台中转只发送邮箱验证码。",
+  "Only phone codes are sent on this relay.": "这台中转只发送手机验证码。",
+  "Bind a phone number or e-mail": "绑定手机号或邮箱",
+  "WeChat sign-in needs a phone number or e-mail. If that number or address already has an account, you sign in to that account.":
+    "微信登录需要绑定手机号或邮箱。如果这个手机号或邮箱已经有账号，会登录到那个账号。",
+  "Phone number or e-mail": "手机号或邮箱",
+  "Send code": "发送验证码",
+  Verify: "验证",
 
   // -- reaching the runtime --
   "Cannot reach your nanoMuse right now.": "现在连不上你的 nanoMuse。",

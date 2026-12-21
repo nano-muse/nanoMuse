@@ -192,6 +192,18 @@ export const api = {
   cloudMe: () => request<CloudMe>("/api/cloud/me"),
   /** The relay's public figures (relay 0.15); {} from an older relay. */
   cloudConfig: () => request<CloudConfig>("/api/cloud/config"),
+  /** Spend a one-time WeChat sign-in ticket: signed in, or a link token to bind a phone/e-mail first. */
+  oauthExchange: (ticket: string) =>
+    request<{ binding_required?: boolean; link_token?: string; provider_id?: string; hint?: string } & CloudAccount>(
+      "/api/cloud/oauth/exchange",
+      json({ ticket }),
+    ),
+  /** Send the code that binds a phone or e-mail to the pending WeChat sign-in. */
+  oauthLinkCode: (link_token: string, identifier: string) =>
+    request<{ ok: boolean }>("/api/cloud/oauth/link/code", json({ link_token, identifier })),
+  /** Finish the binding with the code; the sign-in completes into that phone/e-mail's account. */
+  oauthLinkVerify: (link_token: string, identifier: string, code: string) =>
+    request<CloudAccount>("/api/cloud/oauth/link/verify", json({ link_token, identifier, code })),
   cloudContribute: (on: boolean) => request<{ on: boolean; samples: number; default_on?: boolean; privacy_url?: string }>("/api/cloud/contribute", json({ on })),
   cloudDeleteSamples: () => request<{ deleted: number }>("/api/cloud/samples", { method: "DELETE" }),
   cloudUseAsModel: (model = "") => request<Record<string, unknown>>("/api/cloud/use-as-model", json({ model })),
