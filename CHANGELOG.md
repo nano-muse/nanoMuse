@@ -34,6 +34,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### Android
 
 - Added `minis-sessions-cli usage` to check saved models and token counts per assistant message without returning chat text.
+- Fixed a freeze when opening or streaming a reply with a line starting with a hashtag or issue number.
 - Kept scheduled task setup running after the alarm receiver returned and stopped retrying timed-out runs.
 - Kept the read-aloud button clear of the chat header and bottom controls, including after restoring a saved position.
 - Added optional message times under sent messages and finished replies. Tapping a time shows the date and time zone.

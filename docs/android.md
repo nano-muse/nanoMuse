@@ -320,6 +320,8 @@ Library lists end above the pill as well, so their last row is never under it.
 
 Consecutive tool steps appear together when the assistant has only sent whitespace between them. Text before or after a step keeps its Markdown formatting, including when you reopen the chat.
 
+In replies, a line like `#123` or `#topic` stays plain text. Use a space after the `#` for a heading, as in `# Notes`.
+
 While a reply streams, scrolling towards older messages pauses automatic following immediately.
 New text, tool cards and keyboard layout changes do not resume it. Use the down-arrow
 button, scroll back to the latest message, or send a message to follow the conversation again.
