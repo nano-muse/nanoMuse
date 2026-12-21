@@ -117,29 +117,38 @@ class DeliveryOutbox:
         ).fetchall()
         return [self._delivery(row) for row in rows]
 
+    def _mark_done(self, delivery_id: str) -> bool:
+        cur = self._conn.execute(
+            "UPDATE scheduled_deliveries SET status='done', completed_at=? "
+            "WHERE id=? AND status='pending'",
+            (_now(), delivery_id),
+        )
+        return cur.rowcount == 1
+
     def complete(
         self,
         delivery_id: str,
         *,
         shadow_notice: tuple[str, str, dict[str, Any]] | None = None,
     ) -> Delivery | None:
-        try:
-            cur = self._conn.execute(
-                "UPDATE scheduled_deliveries SET status='done', completed_at=? "
-                "WHERE id=? AND status='pending'",
-                (_now(), delivery_id),
-            )
-            if cur.rowcount == 1 and shadow_notice is not None:
+        with self._conn:
+            if self._mark_done(delivery_id) and shadow_notice is not None:
                 run_id, thread_id, payload = shadow_notice
-                self._conn.execute(
-                    "INSERT OR IGNORE INTO pending_shadow_notices "
-                    "(run_id, thread, payload_json, created_at) VALUES (?,?,?,?)",
-                    (run_id, thread_id, json.dumps(payload, ensure_ascii=False), _now()),
-                )
-            self._conn.commit()
-        except Exception:
-            self._conn.rollback()
-            raise
+                # Retry the optional insert once. Never replay completed work just
+                # because a notice could not be stored. Real delivery errors propagate.
+                for _ in range(2):
+                    try:
+                        self._conn.execute(
+                            "INSERT OR IGNORE INTO pending_shadow_notices "
+                            "(run_id, thread, payload_json, created_at) VALUES (?,?,?,?)",
+                            (run_id, thread_id, json.dumps(payload, ensure_ascii=False), _now()),
+                        )
+                        break
+                    except (sqlite3.Error, TypeError, ValueError) as exc:
+                        logger.warning("could not store goal shadow notice {}: {}", run_id, exc)
+                        # SQLite can roll back the entire transaction on a write error.
+                        if not self._conn.in_transaction and not self._mark_done(delivery_id):
+                            break
         return self.get(delivery_id)
 
     def pending_shadow_notices(self) -> list[tuple[str, str, dict[str, Any]]]:
@@ -151,7 +160,7 @@ class DeliveryOutbox:
         for row in rows:
             try:
                 payload = json.loads(row["payload_json"])
-            except json.JSONDecodeError as exc:
+            except (ValueError, TypeError, RecursionError) as exc:
                 logger.warning("dropping corrupt pending shadow notice {}: {}", row["run_id"], exc)
                 corrupt_ids.append(row["run_id"])
                 continue
@@ -161,11 +170,11 @@ class DeliveryOutbox:
                 logger.warning("dropping non-object pending shadow notice {}", row["run_id"])
                 corrupt_ids.append(row["run_id"])
         if corrupt_ids:
-            self._conn.executemany(
-                "DELETE FROM pending_shadow_notices WHERE run_id=?",
-                [(rid,) for rid in corrupt_ids],
-            )
-            self._conn.commit()
+            with self._conn:
+                self._conn.executemany(
+                    "DELETE FROM pending_shadow_notices WHERE run_id=?",
+                    [(rid,) for rid in corrupt_ids],
+                )
         return out
 
     @contextmanager

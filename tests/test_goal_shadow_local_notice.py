@@ -610,26 +610,78 @@ def test_timeline_write_failure_keeps_pending_notice_for_recovery(settings: Sett
 def test_one_shot_notice_insert_failure_retries_with_staged_notice(settings: Settings) -> None:
     service, goal = _make_service(settings)
     _set_evidence(service, goal, value=False)
-    original_complete = service.deliveries.complete
-    failed_once = False
+    inserts = 0
 
-    def fail_first_insert(
-        delivery_id: str, *, shadow_notice: tuple[str, str, dict[str, Any]] | None = None
-    ) -> Any:
-        nonlocal failed_once
-        if shadow_notice is not None and not failed_once:
-            failed_once = True
-            # Simulate a one-shot DB failure while inserting the shadow notice (rolls back).
-            raise RuntimeError("transient insert error")
-        return original_complete(delivery_id, shadow_notice=shadow_notice)
+    def first_insert() -> bool:
+        nonlocal inserts
+        inserts += 1
+        return inserts == 1
 
-    service.deliveries.complete = fail_first_insert  # type: ignore[method-assign]
+    service.deliveries._conn.create_function("first_insert", 0, first_insert)
+    service.deliveries._conn.execute(
+        "CREATE TRIGGER reject_first_notice BEFORE INSERT ON pending_shadow_notices "
+        "WHEN first_insert() BEGIN SELECT RAISE(ROLLBACK, 'transient insert error'); END"
+    )
     _run_advance(settings, service, goal, check=_assert_no_pending)
 
-    assert failed_once is True
+    assert inserts == 2
     notices = _notices(service)
     assert len(notices) == 1
     assert notices[0]["text"] == GOAL_SHADOW_MISMATCH_NOTICE
+
+
+@pytest.mark.parametrize("failure", ["ABORT", "ROLLBACK"])
+def test_failed_notice_storage_cannot_replay_a_completed_goal(
+    settings: Settings, failure: str
+) -> None:
+    service, goal = _make_service(settings)
+    _set_evidence(service, goal, value=False)
+    service.deliveries._conn.execute(
+        "CREATE TRIGGER reject_notice BEFORE INSERT ON pending_shadow_notices "
+        f"BEGIN SELECT RAISE({failure}, 'notice storage unavailable'); END"
+    )
+    with TestClient(create_app(settings, service)) as client:
+        client.headers["Authorization"] = "Bearer secret-token"
+        assert client.post(f"/api/goals/{goal.id}/advance").status_code == 200
+        thread = service.threads[MAIN_THREAD]
+        _wait_for(lambda: thread.worker is not None and thread.worker.done())
+        finished = service.app.goals.get(goal.id)
+        assert finished is not None and finished.status == "done"
+        assert not _notices(service)
+
+    restarted, _ = _make_service(settings)
+    try:
+        replayed: list[Any] = []
+        restarted._queue_delivery = replayed.append  # type: ignore[method-assign]
+        restarted._recover_deliveries()
+        assert not replayed
+        assert not restarted.deliveries.pending()
+    finally:
+        restarted.deliveries.close()
+        restarted.app.shadow_goals.close()
+
+
+def test_unreadable_notices_do_not_block_other_deliveries(settings: Settings) -> None:
+    service, _ = _make_service(settings)
+    try:
+        reminder = service.deliveries.claim(
+            "reminder:pending",
+            kind="reminder",
+            source_id="pending",
+            occurrence="once",
+            thread=MAIN_THREAD,
+            text="Check the report",
+            label="Reminder",
+        )
+        assert reminder is not None
+        service.deliveries._conn.execute("DROP TABLE pending_shadow_notices")
+        replayed: list[Any] = []
+        service._queue_delivery = replayed.append  # type: ignore[method-assign]
+        service._recover_deliveries()
+        assert replayed == [reminder]
+    finally:
+        service.deliveries.close()
+        service.app.shadow_goals.close()
 
 
 def test_concurrent_recovery_emits_notice_only_once(settings: Settings) -> None:

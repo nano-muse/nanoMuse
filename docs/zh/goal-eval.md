@@ -55,7 +55,9 @@ NANOMUSE_LIVE=1 NANOMUSE_GOAL_EVAL_OUTPUT=./goal-eval-output \
 `run_id` 与 `attempt`。常驻服务启动时通过 `recover_stale_runs` 将已失活的运行记录记为中断，再重放未完成投递。CLI 目标运行也会在记录新尝试前恢复失活记录，同时保留仍在运行的 CLI 和服务实例。Windows 进程查询失败时保留原运行记录，直到能确认所属进程已经退出。
 覆盖正常完成、执行失败、预算中止、用户停止与停机中断场景，同时排除普通聊天和 `goal_check` 问候提醒；影子观察器本身对 `GoalStore` 保持只读（正常的推进执行仍按原有流程更新目标步骤），遇到冲突时保留首份已提交终态并记录冲突，存储失败时隔离为 `observation_loss` 而不中断主流程；未挂载合约时记为 `contract_missing` 与 `unknown`，已挂载合约但暂无证据采集器时记为 `unknown` 与 `collect_evidence`。连续第三次 `unknown` 会记录为需要人工复核（`escalate`，原因为 `verification_budget_exhausted`），不会自动发起审批或改变目标状态。
 
-当 `agent.goal_shadow_eval` 开启且服务运行挂载了已确认的合约时，目标在本次运行中转为 `done` 但结论不是 `verified`，会随投递完成在 `scheduled-deliveries.db` 中原子持久化一条待发的本地 `warn` 提示，并在投递结算后写入会话时间线并立即刷盘（进程若在两者之间退出，重启且开关仍开启时会按 `run_id` 去重补发；损坏的待发行会记录告警并清理）。若恢复时磁盘上已存在该条提示，旧内存时间线会从磁盘合并而不是覆盖磁盘；同一 `timeline.json` 的通用多进程并发写仍沿用原有单写进程模型。只有在结论为 `contradicted` 或存在 `not_met`/`conflict` 判据时提示与合约不符；其余情况（包括 `unknown`、其余判据仅处于 `unknown` 的 `partial`，以及影子账本收尾未返回记录）均提示证据不足未能核验。该提示仅保存在本地，不参与 Feed 后台任务归组，不进入模型历史，也不参与跨设备同步，并且不会改变目标状态。由于 `GoalStore` 尚未记录写入 `done` 状态的运行 ID，提示依据智能体运行前后的状态快照判断，不会把取证期间外部改成的 `done` 归因给本次运行。
+开启 `agent.goal_shadow_eval` 后，如果有已确认合约的目标在运行期间变成 `done`，但核验结果不是 `verified`，服务会在本地对话中提示一次。结果为 `contradicted` 或有判据为 `not_met`、`conflict` 时，提示目标与合约不符。其他情况提示证据不足。服务仅比较运行前后的状态，无法判断是谁把目标标记为完成。
+
+提示不改变目标状态，不进入动态、模型历史或跨设备同步。服务将提示与任务完成记录一起保存到 `scheduled-deliveries.db`。重启时若仍开启核验，服务会补发尚未显示的提示。保存提示失败时会重试一次，仍失败则记录错误，任务保持完成。
 
 `nanomuse goals shadow` 以只读方式读取账本，不会创建或修改文件。报告包含运行数与各结论计数、目标状态为完成且建议为 `replan`（排除 `unknown` 结论）的虚假完成数、`unknown` 结论数、`file.sha256.v1` 与 `file.bytes.v1` 证据数、冲突数、账本全局的 `observation_loss`、损坏的快照行数，以及最近未达到 `verified` 的已完成运行。可用 `--goal-id` 将运行与冲突计数限定到单个目标（冲突按首个认领该运行的 goal 统计，`observation_loss` 保持全局口径），用 `--limit` 指定最近记录条数，用 `--json` 输出机器可读结果。`goal-shadow.db` 不存在时报告零值，不创建文件或目录。
 

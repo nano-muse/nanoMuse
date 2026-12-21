@@ -2036,8 +2036,13 @@ class MuseService:
         for delivery in self.deliveries.unfinalized():
             self._finalize_delivery(delivery)
         if self.app.shadow_goals.enabled:
-            for run_id, thread_id, payload in self.deliveries.pending_shadow_notices():
-                self._flush_shadow_notice(run_id, thread_id, payload)
+            try:
+                notices = self.deliveries.pending_shadow_notices()
+            except sqlite3.Error as exc:
+                logger.warning("could not recover goal shadow notices: {}", exc)
+            else:
+                for run_id, thread_id, payload in notices:
+                    self._flush_shadow_notice(run_id, thread_id, payload)
         for delivery in self.deliveries.pending():
             holder = _ACTIVE_DELIVERY_HOSTS.get(delivery.id)
             if delivery.id in self._active_deliveries or (
