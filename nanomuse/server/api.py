@@ -519,6 +519,23 @@ class CloudPasswordBody(BaseModel):
     current: str | None = Field(default=None, max_length=128)
 
 
+# The relay's one-time ``ticket`` and ``link_token`` use min_length 1: the relay decides
+# their real shape, and short test fixtures must still reach the handler.
+class CloudOAuthExchangeBody(BaseModel):
+    ticket: str = Field(min_length=1, max_length=200)
+
+
+class CloudOAuthLinkCodeBody(BaseModel):
+    link_token: str = Field(min_length=1, max_length=200)
+    identifier: str = Field(min_length=3, max_length=200)
+
+
+class CloudOAuthLinkVerifyBody(BaseModel):
+    link_token: str = Field(min_length=1, max_length=200)
+    identifier: str = Field(min_length=3, max_length=200)
+    code: str = Field(min_length=4, max_length=12)
+
+
 class CloudSignOutAllBody(BaseModel):
     all: bool = False
 
@@ -1391,6 +1408,30 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
     async def cloud_login(body: CloudLoginBody) -> dict[str, Any]:
         try:
             return _with_nudges(await svc.hub.login(body.identifier, body.password))
+        except CloudError as exc:
+            raise _cloud_http(exc) from exc
+
+    @app.post("/api/cloud/oauth/exchange", dependencies=dep)
+    async def cloud_oauth_exchange(body: CloudOAuthExchangeBody) -> dict[str, Any]:
+        try:
+            return _with_nudges(await svc.hub.oauth_exchange(body.ticket))
+        except CloudError as exc:
+            raise _cloud_http(exc) from exc
+
+    @app.post("/api/cloud/oauth/link/code", dependencies=dep)
+    async def cloud_oauth_link_code(body: CloudOAuthLinkCodeBody) -> dict[str, Any]:
+        try:
+            await svc.hub.oauth_link_code(body.link_token, body.identifier)
+        except CloudError as exc:
+            raise _cloud_http(exc) from exc
+        return {"ok": True}
+
+    @app.post("/api/cloud/oauth/link/verify", dependencies=dep)
+    async def cloud_oauth_link_verify(body: CloudOAuthLinkVerifyBody) -> dict[str, Any]:
+        try:
+            return _with_nudges(
+                await svc.hub.oauth_link_verify(body.link_token, body.identifier, body.code)
+            )
         except CloudError as exc:
             raise _cloud_http(exc) from exc
 

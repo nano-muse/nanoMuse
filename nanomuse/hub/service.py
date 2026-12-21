@@ -382,6 +382,39 @@ class HubService:
         data = await self.cloud.login(identifier, password, self.device_name)
         return await self._signed_in(data)
 
+    async def oauth_exchange(self, ticket: str) -> dict[str, Any]:
+        """Sign in with a one-time OAuth ticket; a WeChat account without a phone number
+        or an e-mail address comes back as a binding step instead."""
+        identifier = ticket.strip()
+        if not identifier:
+            raise CloudError(400, "oauth_ticket", "This sign-in has expired; start again.")
+        data = await self.cloud.oauth_exchange(identifier, self.device_name)
+        if data.get("binding_required"):
+            return {
+                "binding_required": True,
+                "link_token": str(data.get("link_token") or ""),
+                "provider_id": str(data.get("provider_id") or ""),
+                "hint": str(data.get("hint") or ""),
+            }
+        return await self._signed_in(data)
+
+    async def oauth_link_code(self, link_token: str, identifier: str) -> None:
+        ident = identifier.strip()
+        if not ident:
+            raise CloudError(400, "bad_identifier", "Enter a phone number or an e-mail address.")
+        await self.cloud.oauth_link_code(link_token.strip(), ident)
+
+    async def oauth_link_verify(
+        self, link_token: str, identifier: str, code: str
+    ) -> dict[str, Any]:
+        ident = identifier.strip()
+        if not ident:
+            raise CloudError(400, "bad_identifier", "Enter a phone number or an e-mail address.")
+        data = await self.cloud.oauth_link_verify(
+            link_token.strip(), ident, code.strip(), self.device_name
+        )
+        return await self._signed_in(data)
+
     async def _signed_in(self, data: dict[str, Any]) -> dict[str, Any]:
         key = str(data.get("api_key") or "")
         if not key:
