@@ -294,6 +294,8 @@ embedding_api_key  = ""        # a key of its own, "{{vault:EMBEDDINGS_API_KEY}}
 
 任何 OpenAI 兼容的 `/embeddings` 接口都可使用，包括 OpenAI，默认 `text-embedding-3-small`，多数网关也采用该默认值；[Ollama](https://ollama.com)，需先运行 `ollama pull qwen3-embedding:0.6b`，该小模型支持中英文，也是 `:11434` 的默认值；OpenRouter 则使用 `openai/text-embedding-3-small`。DeepSeek 不提供向量模型，可将 `embedding_base_url` 指向其他服务，常见做法是搭配本地 Ollama，也可以只用关键词检索。
 
+删除记忆时，各个模型为它保存的向量会一起删除，正在进行的检索也会跳过这条记忆。如果从变更记录中恢复这条记忆，下次按含义检索时会重新生成向量。
+
 `auto` 在每次启动时尝试一次接口，失败后改用关键词检索并记录原因，不会每轮重复失败；无法连接的接口会在五分钟后重试。`on` 同样允许检索退回关键词，但会将失败记为警告，并使 `nanomuse doctor` 检查失败。`off` 不生成向量。
 
 `embedding_api_key` 为空时，在模型自身接口使用模型的 key；从应用设置时会保存为 `{{vault:EMBEDDINGS_API_KEY}}`。`llm.extra_headers` 只发往对话模型的服务地址，不会发给这里配置的其他地址。应用的连接 → 按含义召回可配置并测试这些选项；`nanomuse memory recall "…"` 会显示能找到哪些记忆及其接近程度。

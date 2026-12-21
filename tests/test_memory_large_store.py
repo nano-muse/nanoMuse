@@ -73,6 +73,12 @@ async def test_semantic_recall_keeps_old_vectors_and_reuses_them(tmp_path: Path)
     index = MemoryIndex(store, LocalEmbedder())  # type: ignore[arg-type]
     assert (await index.search("房东", limit=1))[0].id == old
     assert len(store.vectors("fixture")) == 1501
+    store._conn.execute("INSERT INTO memory_vectors VALUES ('orphan', 'fixture', '', X'')")
+    store._conn.commit()
+    # Indexing a limited listing can clean up legacy orphans but must keep older memories.
+    assert await index.ensure(store.all())
+    stored = store.vectors("fixture")
+    assert old in stored and "orphan" not in stored
     store.add("One more unrelated memory")
     assert (await index.closest("房东", limit=1))[0][1].id == old
     assert old in store.vectors("fixture")

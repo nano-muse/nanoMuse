@@ -88,9 +88,11 @@ def test_forgetting_a_memory_drops_the_vectors_stored_for_it(tmp_path: Path):
     gone = store.add("Forget this")
     kept = store.add("Keep this")
     store.put_vectors("model", {gone.id: ("gone", [0.0, 1.0]), kept.id: ("kept", [1.0, 0.0])})
+    store.put_vectors("other", {gone.id: ("gone", [1.0])})
 
     assert store.forget(gone.id)
     assert set(store.vectors("model")) == {kept.id}
+    assert store.vectors("other") == {}
     assert store.forget_matching("keep") == 1
     assert store.vectors("model") == {}
     store.close()
@@ -114,7 +116,10 @@ def test_replace_restore_drop_and_clear_drop_vectors_of_removed_memories(tmp_pat
     assert store.vectors("model") == {}
 
     store.add("Last fact")
-    store.put_vectors("model", {"m_orphan": ("orphan", [1.0])})
+    # Simulate an orphan left by a version that allowed saving a vector after deletion.
+    store._conn.execute("INSERT INTO memory_vectors VALUES ('m_orphan', 'model', 'orphan', X'')")
+    assert "m_orphan" in store.vectors("model")
+    assert store.indexed_count("model") == 0
     assert store.clear() == 1
     assert store.vectors("model") == {}
     store.close()

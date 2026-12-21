@@ -326,10 +326,12 @@ class MemoryStore:
         scored.sort(key=lambda p: (-p[0], p[1].created_at))
         return [copy_item(item) for _, item in scored[:limit]]
 
-    def _prepare_search(self) -> None:
+    def change_stamp(self) -> tuple[int, int]:
         # total_changes covers this connection, data_version covers other connections.
-        # Embedding writes may invalidate this cache too; correctness comes first.
-        stamp = (self._conn.total_changes, self._conn.execute("PRAGMA data_version").fetchone()[0])
+        return self._conn.total_changes, self._conn.execute("PRAGMA data_version").fetchone()[0]
+
+    def _prepare_search(self) -> None:
+        stamp = self.change_stamp()
         if stamp == self._search_stamp:
             return
         items = self.all(limit=None)
@@ -379,7 +381,9 @@ class MemoryStore:
         if len(items) <= limit:
             return items
         if self.index is not None:
-            return self._fill(await self.index.search(context, limit=limit), items, limit)
+            matched = await self.index.search(context, limit=limit)
+            # A recent memory may have been forgotten while the endpoint was responding.
+            return self._fill(matched, self._recent(limit), limit)
         return self._fill(self.search(context, limit=limit), items, limit)
 
     def similar(
@@ -492,6 +496,15 @@ class MemoryStore:
         self._conn.commit()
 
     # ------------------------------------------------------------------ vectors
+    def indexed_count(self, model: str) -> int:
+        """Count stored vectors for live, recallable memories without decoding them."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) FROM memory_vectors v JOIN memories m ON m.id = v.memory_id "
+            "WHERE v.model = ? AND m.category <> 'approval_feedback'",
+            (model,),
+        ).fetchone()
+        return int(row[0])
+
     def vectors(self, model: str) -> dict[str, tuple[str, list[float]]]:
         """Stored vectors for ``model``: memory id → (hash of the text, vector)."""
         out: dict[str, tuple[str, list[float]]] = {}
@@ -503,11 +516,39 @@ class MemoryStore:
             out[row["memory_id"]] = (row["hash"], vec.tolist())
         return out
 
-    def put_vectors(self, model: str, entries: dict[str, tuple[str, list[float]]]) -> None:
-        self._conn.executemany(
-            "INSERT INTO memory_vectors (memory_id, model, hash, vector) VALUES (?,?,?,?) "
-            "ON CONFLICT(memory_id, model) DO UPDATE SET hash = excluded.hash, vector = excluded.vector",
-            [(mid, model, h, array("f", vec).tobytes()) for mid, (h, vec) in entries.items()],
+    def put_vectors(
+        self,
+        model: str,
+        entries: dict[str, tuple[str, list[float]]],
+        *,
+        contents: dict[str, str] | None = None,
+    ) -> None:
+        # Compare and write in one statement. Another connection may have removed or
+        # edited the memory while its embedding request was in flight.
+        with self._conn:
+            self._conn.executemany(
+                "INSERT INTO memory_vectors (memory_id, model, hash, vector) "
+                "SELECT id, ?, ?, ? FROM memories WHERE id = ? AND category <> 'approval_feedback' "
+                "AND content = COALESCE(?, content) "
+                "ON CONFLICT(memory_id, model) DO UPDATE SET hash = excluded.hash, vector = excluded.vector",
+                (
+                    (
+                        model,
+                        h,
+                        array("f", vec).tobytes(),
+                        mid,
+                        contents[mid] if contents is not None else None,
+                    )
+                    for mid, (h, vec) in entries.items()
+                ),
+            )
+
+    def prune_vectors(self, model: str) -> None:
+        """Remove orphan vectors left by older versions, never a live row outside a listing."""
+        self._conn.execute(
+            "DELETE FROM memory_vectors WHERE model = ? AND NOT EXISTS "
+            "(SELECT 1 FROM memories WHERE id = memory_vectors.memory_id AND category <> 'approval_feedback')",
+            (model,),
         )
         self._conn.commit()
 
@@ -515,9 +556,7 @@ class MemoryStore:
         if not ids:
             return
         if model is None:
-            self._conn.executemany(
-                "DELETE FROM memory_vectors WHERE memory_id = ?", [(i,) for i in ids]
-            )
+            self._forget_vectors(ids)
         else:
             self._conn.executemany(
                 "DELETE FROM memory_vectors WHERE memory_id = ? AND model = ?",
