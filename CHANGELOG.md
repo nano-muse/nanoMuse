@@ -15,6 +15,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added a local notice when a goal is marked done but verification finds a mismatch or lacks evidence. It appears only when goal evaluation is enabled and never changes the goal.
+
 - Removed stored vectors when memories were forgotten and stopped pending searches from returning those memories.
 - Fixed case-insensitive memory deletion for text such as “München” and “Москве”.
 

@@ -2037,6 +2037,8 @@ const zhCN: Record<string, string> = {
   "the address must start with http:// or https://": "地址必须以 http:// 或 https:// 开头",
   "that is nanoMuse Cloud; it is the account, not an endpoint": "那是 nanoMuse Cloud；它是账号，不是接口",
   "a key has no spaces in it": "密钥里不会有空格",
+  "Marked done, but {goal} does not match its confirmed contract.": "已标记为完成，但「{goal}」与已确认的合约不符。",
+  "Marked done, but {goal} could not be verified against its confirmed contract.": "已标记为完成，但未能核验「{goal}」是否符合已确认的合约。",
 };
 
 export default zhCN;
