@@ -258,10 +258,11 @@ async def test_index_finds_by_meaning_and_keeps_vectors(tmp_path: Path, fake: Fa
     # a changed memory is embedded again; a forgotten one loses its vector
     alice = next(m for m in store.all() if "Alice" in m.content)
     store.update(alice.id, "Weekly 1:1 with Alice moved to Fridays")
+    assert store.index.status()["indexed"] == 5
     tz = next(m for m in store.all() if "UTC" in m.content)
     store.forget(tz.id)
     after_forget = store.index.status()
-    assert after_forget["indexed"] == 5 and after_forget["total"] == 5
+    assert after_forget["indexed"] == 4 and after_forget["total"] == 5
     before = len(fake.requests)
     await store.search_async("meeting with alice", limit=2)
     assert len(fake.requests) == before + 2  # one re-embed, one query
@@ -280,6 +281,11 @@ async def test_index_finds_by_meaning_and_keeps_vectors(tmp_path: Path, fake: Fa
     # closest, with the cosines, for the CLI
     top = await store.index.closest("做饭 dinner", limit=2)
     assert top[0][1].content.startswith("Vegetarian") and top[0][0] > top[1][0]
+    food = top[0][1]
+    store.update(food.id, food.content, "approval_feedback")
+    status = store.index.status()
+    assert status["indexed"] == status["total"] == 4
+    assert store.count() == 5
     store.close()
 
 

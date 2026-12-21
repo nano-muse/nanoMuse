@@ -8,7 +8,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- Removed stored vectors when memories were forgotten and stopped pending searches from returning those memories.
+- Removed old vectors when memories were edited or forgotten and stopped pending searches from returning outdated text.
 - Fixed case-insensitive memory deletion for text such as “München” and “Москве”.
 
 ### Web
