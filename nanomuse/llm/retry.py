@@ -98,13 +98,16 @@ def inline_error(value: Any) -> dict[str, Any]:
 
 def inline_error_label(error: dict[str, Any]) -> str:
     """Only display known codes. Gateways sometimes echo the request in an error."""
+    transient = ""
     for field in ("code", "type", "message"):
         code = error.get(field)
         if isinstance(code, str):
             code = code.strip().lower()
-            if code in _NON_RETRYABLE_CODES or code in _RETRYABLE_CODES:
+            if code in _NON_RETRYABLE_CODES:
                 return code
-    return "upstream error"
+            if code in _RETRYABLE_CODES and not transient:
+                transient = code
+    return transient or "upstream error"
 
 
 def _extract_error_dict(exc: BaseException) -> dict[str, Any]:
@@ -191,10 +194,14 @@ def is_retryable_llm_error(exc: BaseException) -> bool:
         return False
 
     err = _extract_error_dict(exc)
-    if err.get("paused") is True:
+    if err.get("paused") is True or inline_error_label(err) in _NON_RETRYABLE_CODES:
         return False
 
     msg = str(exc)
+    # A gateway error can have a deliberately generic display label. Its message
+    # still distinguishes a temporary overload from a permanent quota refusal.
+    if isinstance(err.get("message"), str):
+        msg += "\n" + err["message"]
     if _NON_RETRYABLE_TEXT_RE.search(msg):
         return False
 

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 
+import httpx
 import openai
 import pytest
 
@@ -255,3 +257,50 @@ async def test_busy_frame_retries_only_before_visible_output() -> None:
     assert extract_retry_after_seconds(failure.value.__cause__) == 1
     assert shown == ["finished", "partial"] and create.await_count == 3
     await llm.close()
+
+
+@pytest.mark.parametrize(
+    ("stream", "sse", "error", "attempts"),
+    [
+        (False, False, {"message": "The provider is busy"}, 2),
+        (
+            False,
+            False,
+            {"code": "rate_limit_exceeded", "message": "You exceeded your current quota"},
+            1,
+        ),
+        (True, False, {"code": "insufficient_quota"}, 1),
+        (True, False, {"code": "unrecognized"}, 1),
+        (True, True, {"code": "429", "type": "insufficient_quota", "status": 429}, 1),
+        (True, True, {"code": "provider_busy"}, 2),
+    ],
+)
+async def test_sdk_handles_json_and_stream_errors_without_echoing_input(
+    monkeypatch: pytest.MonkeyPatch, stream: bool, sse: bool, error: dict, attempts: int
+) -> None:
+    """The real SDK raises before yielding an SSE error, and skips non-SSE JSON entirely."""
+    from nanomuse.llm import openai_chat
+
+    calls = 0
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        body = {"error": {**error, "message": error.get("message", "") + " private detail"}}
+        if not sse:
+            return httpx.Response(200, json=body)
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, text=f"data: {json.dumps(body)}\n\n"
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(openai_chat, "proxied_http", lambda *_: client)
+    monkeypatch.setattr(openai_chat, "wait_with_retry_after", lambda **_: lambda _: 0)
+    llm = OpenAIChatLLM(LLMSettings(api_key="x", stream=stream, max_retries=1))
+    try:
+        with pytest.raises(openai.APIError) as failure:
+            await llm._send({"model": "m", "messages": []}, None)
+        assert calls == attempts
+        assert "private detail" not in str(failure.value)
+    finally:
+        await llm.close()

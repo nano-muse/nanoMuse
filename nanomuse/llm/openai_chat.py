@@ -53,12 +53,30 @@ except ImportError:
     import httpx as _httpx  # type: ignore[no-redef]
 
 
-def _check_completion(payload: Any) -> None:
-    """Some compatible clients return the error as a field instead of raising it."""
-    if error := inline_error(getattr(payload, "error", None)):
-        # The SDK requires a request, but no real address or credentials belong in it.
-        request = _httpx.Request("POST", "https://api.openai.invalid/v1/chat/completions")
-        raise openai.APIError(inline_error_label(error), request, body=error)
+def _gateway_failure(value: Any) -> openai.APIError | None:
+    """Keep the error for retry classification without displaying a gateway's raw message."""
+    if not (error := inline_error(value)):
+        return None
+    request = _httpx.Request("POST", "https://api.openai.invalid/v1/chat/completions")
+    return openai.APIError(inline_error_label(error), request, body=error)
+
+
+async def _check_stream_response(stream: Any) -> None:
+    # Some gateways ignore stream=True on refusals. The SSE decoder would skip
+    # the JSON body and turn it into a retryable empty completion.
+    response = getattr(stream, "response", None)
+    if response is None:
+        return
+    mime = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if mime != "application/json" and not mime.endswith("+json"):
+        return
+    await response.aread()
+    try:
+        payload = response.json()
+    except ValueError:
+        return  # Let the SDK consume the cached bytes if the content type was wrong.
+    if isinstance(payload, dict) and (failure := _gateway_failure(payload.get("error"))):
+        raise failure
 
 
 class EmptyCompletion(RuntimeError):
@@ -213,7 +231,8 @@ class OpenAIChatLLM(BaseLLM):
     # ------------------------------------------------------------------ internals
     async def _ask_once(self, params: dict[str, Any]) -> LLMResponse:
         completion = await self.client.chat.completions.create(**params, stream=False)
-        _check_completion(completion)
+        if failure := _gateway_failure(getattr(completion, "error", None)):
+            raise failure
         if not completion.choices:
             # some gateways answer a content filter or an overload with a 200 and no choices
             raise EmptyCompletion("the endpoint answered with no choices")
@@ -257,9 +276,11 @@ class OpenAIChatLLM(BaseLLM):
         model: str | None = None
 
         try:
+            await _check_stream_response(stream)
             next_unindexed = 0
             async for chunk in stream:
-                _check_completion(chunk)
+                if failure := _gateway_failure(getattr(chunk, "error", None)):
+                    raise failure
                 if chunk.usage:
                     usage = chunk.usage.model_dump(exclude_none=True)
                 model = model or getattr(chunk, "model", None)
@@ -301,13 +322,18 @@ class OpenAIChatLLM(BaseLLM):
                         if tc.function.arguments:
                             acc["arguments"] += tc.function.arguments
         except Exception as exc:
+            # The SDK itself raises a base APIError before yielding a standard SSE error.
+            # Keep HTTP status and transport exceptions intact.
+            failure = _gateway_failure(exc.body) if type(exc) is openai.APIError else None
             # what the person already saw is not shown twice: text or thinking streamed live
             if (content_parts and on_delta is not None) or (
                 reasoning_parts and on_reasoning_delta is not None
             ):
                 raise PartialStreamError(
                     "the model stream failed after visible text was shown; it was not retried"
-                ) from exc
+                ) from (failure or exc)
+            if failure is not None:
+                raise failure from None
             raise
         finally:
             closer = getattr(stream, "close", None) or getattr(stream, "aclose", None)
