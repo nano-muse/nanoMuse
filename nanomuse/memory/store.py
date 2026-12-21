@@ -189,14 +189,24 @@ class MemoryStore:
         item = self.get(memory_id)
         if item is None:
             return None
+        was_feedback = item.category == "approval_feedback"
         item.content = content
         item.category = category or item.category
         item.updated_at = _now()
-        self._conn.execute(
-            "UPDATE memories SET content = ?, category = ?, updated_at = ? WHERE id = ?",
-            (item.content, item.category, item.updated_at, item.id),
-        )
-        self._conn.commit()
+        with self._conn:
+            self._conn.execute(
+                "UPDATE memories SET content = ?, category = ?, updated_at = ? WHERE id = ?",
+                (item.content, item.category, item.updated_at, item.id),
+            )
+            # Keep vectors for a label-only edit, never for an approval note or old text.
+            self._conn.execute(
+                "DELETE FROM memory_vectors WHERE memory_id = ? AND (? OR hash <> ?)",
+                (
+                    item.id,
+                    was_feedback or item.category == "approval_feedback",
+                    content_hash(content),
+                ),
+            )
         return item
 
     def get(self, memory_id: str) -> MemoryItem | None:
@@ -290,8 +300,11 @@ class MemoryStore:
         self._conn.commit()
         return cur.rowcount
 
-    def count(self) -> int:
-        return int(self._conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+    def count(self, *, include_approval_feedback: bool = True) -> int:
+        sql = "SELECT COUNT(*) FROM memories"
+        if not include_approval_feedback:
+            sql += " WHERE category <> 'approval_feedback'"
+        return int(self._conn.execute(sql).fetchone()[0])
 
     # ------------------------------------------------------------------ retrieval
     def search(self, query: str, limit: int = 10) -> list[MemoryItem]:
@@ -525,21 +538,21 @@ class MemoryStore:
     ) -> None:
         # Compare and write in one statement. Another connection may have removed or
         # edited the memory while its embedding request was in flight.
+        expected = (
+            contents
+            if contents is not None
+            else {mid: item.content for mid in entries if (item := self.get(mid)) is not None}
+        )
         with self._conn:
             self._conn.executemany(
                 "INSERT INTO memory_vectors (memory_id, model, hash, vector) "
                 "SELECT id, ?, ?, ? FROM memories WHERE id = ? AND category <> 'approval_feedback' "
-                "AND content = COALESCE(?, content) "
+                "AND content = ? "
                 "ON CONFLICT(memory_id, model) DO UPDATE SET hash = excluded.hash, vector = excluded.vector",
                 (
-                    (
-                        model,
-                        h,
-                        array("f", vec).tobytes(),
-                        mid,
-                        contents[mid] if contents is not None else None,
-                    )
+                    (model, h, array("f", vec).tobytes(), mid, expected[mid])
                     for mid, (h, vec) in entries.items()
+                    if mid in expected and content_hash(expected[mid]) == h
                 ),
             )
 

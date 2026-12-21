@@ -17,7 +17,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Added a local notice when a goal is marked done but verification finds a mismatch or lacks evidence. It appears only when goal evaluation is enabled and never changes the goal.
 
-- Removed stored vectors when memories were forgotten and stopped pending searches from returning those memories.
+- Removed old vectors when memories were edited or forgotten and stopped pending searches from returning outdated text.
 - Fixed case-insensitive memory deletion for text such as “München” and “Москве”.
 
 - Fixed phone trace listing and HTML export when a line contains valid JSON but is not a trace record.

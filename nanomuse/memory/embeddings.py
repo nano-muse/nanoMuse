@@ -299,7 +299,7 @@ class MemoryIndex:
             "reason": e.reason,
             "dims": e.dims,
             "indexed": indexed,
-            "total": self.store.count(),
+            "total": self.store.count(include_approval_feedback=False),
             "status": e.status,
         }
 

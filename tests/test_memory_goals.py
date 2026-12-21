@@ -6,7 +6,7 @@ import pytest
 
 from nanomuse.goals import GoalStore
 from nanomuse.memory import MemoryStore
-from nanomuse.memory.store import tokenize
+from nanomuse.memory.store import content_hash, tokenize
 
 
 def test_tokenize_mixed():
@@ -87,8 +87,12 @@ def test_forgetting_a_memory_drops_the_vectors_stored_for_it(tmp_path: Path):
     store = MemoryStore(tmp_path / "m.db")
     gone = store.add("Forget this")
     kept = store.add("Keep this")
-    store.put_vectors("model", {gone.id: ("gone", [0.0, 1.0]), kept.id: ("kept", [1.0, 0.0])})
-    store.put_vectors("other", {gone.id: ("gone", [1.0])})
+    gone_hash = content_hash(gone.content)
+    store.put_vectors(
+        "model",
+        {gone.id: (gone_hash, [0.0, 1.0]), kept.id: (content_hash(kept.content), [1.0, 0.0])},
+    )
+    store.put_vectors("other", {gone.id: (gone_hash, [1.0])})
 
     assert store.forget(gone.id)
     assert set(store.vectors("model")) == {kept.id}
@@ -98,20 +102,48 @@ def test_forgetting_a_memory_drops_the_vectors_stored_for_it(tmp_path: Path):
     store.close()
 
 
+def test_edit_invalidates_vectors_for_all_models_and_rejects_late_writes(tmp_path: Path):
+    store = MemoryStore(tmp_path / "m.db")
+    writer = MemoryStore(store.path)
+    item = store.add("Window seat")
+    old = {item.id: (content_hash(item.content), [1.0])}
+    for model in ("one", "two"):
+        store.put_vectors(model, old)
+
+    writer.update(item.id, "  Window seat  ", "preference")
+    assert store.vectors("one") == store.vectors("two") == old
+    writer.update(item.id, "Aisle seat")
+    assert store.vectors("one") == store.vectors("two") == {}
+    store.put_vectors("one", old)
+    assert store.indexed_count("one") == 0
+    assert store.vectors("one") == {}
+
+    new = {item.id: (content_hash("Aisle seat"), [0.5])}
+    store.put_vectors("one", new)
+    assert store.indexed_count("one") == 1
+    writer.update(item.id, "Aisle seat", "approval_feedback")
+    assert store.vectors("one") == {}
+    store.put_vectors("one", new)
+    assert store.vectors("one") == {}
+    writer.close()
+    store.close()
+
+
 def test_replace_restore_drop_and_clear_drop_vectors_of_removed_memories(tmp_path: Path):
     store = MemoryStore(tmp_path / "m.db")
     source = store.add("First fact")
-    store.put_vectors("model", {source.id: ("first", [1.0, 0.0])})
+    source_vector = {source.id: (content_hash(source.content), [1.0, 0.0])}
+    store.put_vectors("model", source_vector)
 
     change = store.replace([source.id], "First fact, merged", reason="test")
     assert change is not None and change.after is not None
     assert store.vectors("model") == {}
 
-    store.put_vectors("model", {change.after.id: ("merged", [0.0, 1.0])})
+    store.put_vectors("model", {change.after.id: (content_hash(change.after.content), [0.0, 1.0])})
     store.restore(change.id)
     assert store.vectors("model") == {}
 
-    store.put_vectors("model", {source.id: ("first", [1.0, 0.0])})
+    store.put_vectors("model", source_vector)
     assert store.drop(source.id) is not None
     assert store.vectors("model") == {}
 
