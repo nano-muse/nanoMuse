@@ -1817,7 +1817,13 @@ export function SearchCard({
       : (info?.label ?? s.provider)
     : t("{provider} needs {what}; searches use DuckDuckGo until then", {
         provider: info?.label ?? s.provider,
-        what: info?.needs_key ? t("a key") : t("an instance URL"),
+        what: info?.needs_key
+          ? t("a key")
+          : s.provider === "webrouter"
+            ? t("its extra installed ({command})", {
+                command: "pip install 'nanomuse[webrouter]'",
+              })
+            : t("an instance URL"),
       });
 
   const save = async () => {
@@ -1888,6 +1894,13 @@ export function SearchCard({
           ))}
         </div>
       </Field>
+      {provider === "webrouter" && (
+        <p className="text-[12.5px] text-muted leading-snug">
+          {t(
+            "WebRouter can send the same query to Nimble, Tavily, You.com, Exa, Parallel and Keenable in turn. If none answers and fallback is on, it also goes to DuckDuckGo.",
+          )}
+        </p>
+      )}
       {takesKey && (
         <Field
           label={needsKey ? t("API key") : t("API key (optional)")}
