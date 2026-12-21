@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
+from urllib.error import URLError
 
 import pytest
 from typer.testing import CliRunner
@@ -436,6 +437,61 @@ def test_collect_workspace_evidence_blocks_escapes_and_symlinks(
             )
             == []
         )
+    store.close()
+
+
+@pytest.mark.parametrize(
+    "subject",
+    (
+        "file:////evil-host/share/file",
+        "file://///evil-host/share/file",
+        "file:///%5c%5cevil-host/share/file",
+    ),
+)
+def test_collect_workspace_evidence_refuses_a_file_url_with_a_hidden_authority(
+    tmp_path: Path, subject: str
+) -> None:
+    store = GoalStore(tmp_path / "goals.db")
+    goal = store.create("Security boundary")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    contract = _make_contract(goal.id, subject=subject)
+
+    assert (
+        collect_workspace_evidence(
+            goal, contract, "run-hidden-host", 1, workspace=workspace, now=100
+        )
+        == []
+    )
+    store.close()
+
+
+@pytest.mark.parametrize(
+    "error",
+    (
+        URLError("file:// scheme is supported only on localhost"),
+        ValueError("bad path"),
+    ),
+)
+def test_collect_workspace_evidence_treats_a_url_conversion_failure_as_invalid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError | ValueError
+) -> None:
+    store = GoalStore(tmp_path / "goals.db")
+    goal = store.create("Security boundary")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    contract = _make_contract(goal.id, subject="file:///workspace/<draft>.md")
+
+    def fail(_path: str) -> str:
+        raise error
+
+    monkeypatch.setattr("nanomuse.goals.contracts.url2pathname", fail)
+    assert (
+        collect_workspace_evidence(
+            goal, contract, "run-conversion-failure", 1, workspace=workspace, now=100
+        )
+        == []
+    )
     store.close()
 
 

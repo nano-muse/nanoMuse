@@ -107,7 +107,8 @@ replaced or removed parent directory leaves the criterion unknown. Collection ru
 loop thread on normal completion and failure paths. Workspace collectors check the
 artifact's current state when a run finishes, so a `verified` verdict confirms that the
 workspace currently satisfies the contract rather than attributing which run originally
-created the file.
+created the file. An invalid `file://` address leaves that criterion without evidence.
+The collector still checks the other files.
 The LLM `goals` tool has no contract write action (`shell` access remains subject to
 Sentinel approvals), targets outside the workspace, oversized files or escaping symlinks
 record no evidence, uncontracted goals still record `contract_missing` and `unknown`, and

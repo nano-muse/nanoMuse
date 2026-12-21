@@ -15,6 +15,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed a Python 3.15 error that interrupted goal verification when a file address was invalid.
+
 - Kept a stable cache key for each ChatGPT conversation and preserved the reported cache and reasoning counts in the Python runtime.
 
 - Fixed follow-up messages getting stuck when sent while a stopped task was still finishing.
