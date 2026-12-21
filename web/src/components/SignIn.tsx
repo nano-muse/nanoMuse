@@ -312,15 +312,17 @@ export function SignIn({
       ) : (
         <>
           {error && <div role="alert" className="rounded-2xl bg-rose-500/12 px-3 py-2 text-[12.5px] text-rose-700 dark:text-rose-300">{error}</div>}
-          <div role="alert" className="rounded-2xl bg-amber-500/12 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-300">
-            {t("No sign-in method is enabled on this relay.")}
-          </div>
+          {providers.length === 0 && (
+            <div role="alert" className="rounded-2xl bg-amber-500/12 px-3 py-2 text-[12.5px] text-amber-700 dark:text-amber-300">
+              {t("No sign-in method is enabled on this relay.")}
+            </div>
+          )}
         </>
       )}
       {providers.length > 0 && (
         <div className="space-y-2">
           {providers.map((p) => (
-            <a key={p.id} href={oauthStartUrl(p, fromHere, pendingInvite())} className={cx(secondaryBtn, "w-full")}>
+            <a key={p.id} href={oauthStartUrl(p, fromHere, invite.trim() || pendingInvite())} className={cx(secondaryBtn, "w-full")}>
               {p.id === "wechat" ? t("Sign in with WeChat") : t("Sign in with {name}", { name: p.name })}
             </a>
           ))}

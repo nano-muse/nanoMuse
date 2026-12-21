@@ -77,7 +77,10 @@ export function OAuthLink({
     }
   };
 
-  const submit = () => void (sent ? verify() : sendCode());
+  const submit = () => {
+    if (busy) return;
+    void (sent ? verify() : sendCode());
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px] sm:items-center" role="dialog" aria-modal="true" aria-labelledby={titleId}>
@@ -116,7 +119,7 @@ export function OAuthLink({
               inputMode={identifierInputMode(identifier)}
               autoComplete="username"
               autoFocus
-              placeholder="you@example.com"
+              placeholder={t("138 0000 0000 or you@example.com")}
               className={cx(inputCls, "mt-1")}
             />
           </div>
