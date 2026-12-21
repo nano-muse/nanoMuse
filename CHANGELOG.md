@@ -33,6 +33,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Fixed scheduled messages picking up another turn’s reply and tasks getting stuck when a waiting run was cancelled.
 - Kept scheduled task setup running after the alarm receiver returned and stopped retrying timed-out runs.
 - Kept the read-aloud button clear of the chat header and bottom controls, including after restoring a saved position.
 - Added optional message times under sent messages and finished replies. Tapping a time shows the date and time zone.
