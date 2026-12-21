@@ -9,6 +9,8 @@
     GET  /v1/auth/oauth/{provider_id}/start ?return=&invite=    → 302 to the provider's authorize page (one-time state, 10 min)
     GET  /v1/auth/oauth/{provider_id}/callback ?code=&state=    → 302 back with ticket (5 min, one-time) or login_error
     POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?} → {api_key, ..., created: false} or {binding_required: true, link_token, provider_id, hint} (no key until bound)
+    POST /v1/auth/link/code   {link_token, identifier}           → 204 (binding code for a pending WeChat account; ignores the phone/e-mail sign-in switches)
+    POST /v1/auth/link/verify {link_token, identifier, code, device, device_id?, device_kind?} → {api_key, ..., created: true} for a new identifier, or {api_key, ..., created: false} when merged into the existing account (403 account_disabled, 409 link_conflict)
     GET  /v1/me                                                 → account, tokens, spend (¥ spent / pool / left), invite, contribute, usage by kind, models, recent, nudges
     GET  /v1/nudges                                             → when the apps may ask for a star (0.18; public, cached an hour; the operator's policy over the defaults)
     GET  /v1/me/invite                                          → the invite code and link, who came with it, what they brought
@@ -943,6 +945,41 @@ def create_app(
         payload, _ = await asyncio.to_thread(
             cloud.exchange_ticket,
             str(body.get("ticket", "")),
+            str(body.get("device", ""))[:80],
+            str(body.get("device_id") or ""),
+            str(body.get("device_kind") or ""),
+        )
+        return payload
+
+    @app.post("/v1/auth/link/code", status_code=204)
+    async def auth_link_code(request: Request) -> Response:
+        """Send a binding code for a pending WeChat account; not governed by the
+        phone/e-mail sign-in switches."""
+        body = await _json(request)
+        try:
+            ident = parse(str(body.get("identifier", "")))
+        except BadIdentifier as e:
+            raise CloudError(400, "bad_identifier", "Enter a mainland phone number or an e-mail address") from e
+        await asyncio.to_thread(cloud.oauth_link_code, str(body.get("link_token", "")), ident, client_ip(request))
+        return Response(status_code=204)
+
+    @app.post("/v1/auth/link/verify")
+    async def auth_link_verify(request: Request) -> dict:
+        """Finish binding: a new identifier completes the WeChat account, an existing one
+        takes over the WeChat identity and the shell account is deleted."""
+        body = await _json(request)
+        try:
+            ident = parse(str(body.get("identifier", "")))
+        except BadIdentifier as e:
+            raise CloudError(400, "bad_identifier", "Enter a mainland phone number or an e-mail address") from e
+        code = normalize_code(str(body.get("code", "")))
+        if not code.isascii() or not code.isdigit() or len(code) != 6:
+            raise CloudError(400, "code_wrong", "The code is six digits")
+        payload, _ = await asyncio.to_thread(
+            cloud.oauth_link_verify,
+            str(body.get("link_token", "")),
+            ident,
+            code,
             str(body.get("device", ""))[:80],
             str(body.get("device_id") or ""),
             str(body.get("device_kind") or ""),

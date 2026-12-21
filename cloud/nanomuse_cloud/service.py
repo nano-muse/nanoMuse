@@ -500,6 +500,7 @@ class Cloud:
         self._on_disable: Callable[[str], None] | None = None
         self._last_abuse_sweep_at: float = 0.0
         self._last_oauth_purge_at: float = 0.0
+        self._last_pending_sweep_at: float = 0.0
         # 0.29: the record's files — next to the database unless MEDIA_DIR says otherwise;
         # a relay on an in-memory database (the tests) writes them to a temporary directory
         media_dir = settings.media_dir
@@ -1188,6 +1189,135 @@ class Cloud:
         self.db.add_event(acct["id"], f"sign_in.{row['provider_id']}", device)
         return {"api_key": key, "created": False, **self.me(caller)}, "ok"
 
+    def _link_account(self, link_token: str) -> tuple[dict[str, Any], sqlite3.Row]:
+        """The unused, unexpired binding link and its pending WeChat account; the same
+        `oauth_link` error for an unknown, spent or expired link and for an account that
+        is no longer waiting to be bound."""
+        row = self.db.oauth_link_get(_token_hash(link_token or ""))
+        if row is None:
+            raise CloudError(400, "oauth_link", "This sign-in has expired; start again")
+        acct = self.db.account(row["account_id"])
+        if acct is None or not acct["pending_link"]:
+            raise CloudError(400, "oauth_link", "This sign-in has expired; start again")
+        if acct["disabled"]:
+            raise CloudError(403, "account_disabled", "This account is disabled")
+        return row, acct
+
+    def oauth_link_code(self, link_token: str, ident: Identifier, ip: str) -> None:
+        """Send a binding code to a phone or e-mail the pending WeChat account will bind
+        to. The phone/e-mail sign-in switches do not apply: binding is the step a WeChat
+        account must finish. An identifier with an account gets its code too (the merge
+        path); a disabled target is refused at verify with `account_disabled`."""
+        self._link_account(link_token)
+        if ident.channel == "phone" and not ident.value.startswith("+86"):
+            raise CloudError(
+                400,
+                "phone_region",
+                "Codes reach mainland China numbers only for now; elsewhere, sign in with an e-mail address",
+            )
+        if not self.sender.accepts(ident):
+            raise CloudError(
+                400,
+                "channel_unsupported",
+                f"This relay does not send codes by {'SMS' if ident.channel == 'phone' else 'e-mail'}",
+            )
+        target = self._account_for(ident)
+        if target is None and not self.allowed(ident):
+            raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        limited, code_id, superseded_ids = self.db.insert_code_limited(
+            ident.hash(self.s.hmac_key),
+            _code_hash(self.s.hmac_key, code),
+            ip,
+            self.s.code_ttl_s,
+            self.s.code_per_identifier_10m,
+            self.s.code_per_ip_hour,
+        )
+        if limited == "identifier":
+            raise CloudError(429, "code_too_often", "Too many codes for this address; wait a few minutes")
+        if limited == "ip":
+            raise CloudError(429, "code_too_often", "Too many codes from this network; wait an hour")
+        try:
+            self.sender.send(ident, code)
+        except SendError as e:
+            self.db.rollback_failed_code(code_id, superseded_ids)
+            if e.reason == "too_often":
+                raise CloudError(429, "code_too_often", "Too many codes for this number; wait a few minutes") from e
+            raise CloudError(502, "send_failed", f"Could not send the code ({e})") from e
+
+    def oauth_link_verify(
+        self,
+        link_token: str,
+        ident: Identifier,
+        code: str,
+        device: str,
+        hub_device_id: str = "",
+        hub_device_kind: str = "",
+    ) -> tuple[dict[str, Any], str]:
+        """Finish binding a pending WeChat account to a verified phone or e-mail: a new
+        identifier completes the account (`created: true`, invite applied); an existing
+        account takes over the WeChat identity and the empty shell is deleted (`created:
+        false`, no invite reward, no balance moved)."""
+        row, acct = self._link_account(link_token)
+        link_hash = _token_hash(link_token or "")
+        provider_id = str(row["provider_id"])
+        result = self.db.check_code(ident.hash(self.s.hmac_key), _code_hash(self.s.hmac_key, code.strip()), self.s.code_max_attempts)
+        if result == "expired":
+            raise CloudError(400, "code_expired", "The code has expired; ask for a new one")
+        if result == "wrong":
+            raise CloudError(400, "code_wrong", "That code is not right")
+        target = self._account_for(ident)
+        if target is not None:
+            if target["disabled"]:
+                raise CloudError(403, "account_disabled", "This account is disabled")
+        elif not self.allowed(ident):
+            raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
+        if target is None:
+            done = self.db.complete_pending_account(
+                acct["id"],
+                ident.hash(self.s.hmac_key),
+                ident.channel,
+                ident.hint,
+                self.crypto.encrypt(acct["id"], ident.value),
+                link_hash,
+            )
+            if not done:
+                if self.db.oauth_link_get(link_hash) is None:
+                    raise CloudError(400, "oauth_link", "This sign-in has expired; start again")
+                raise CloudError(409, "link_conflict", "This sign-in was already completed; sign in again with WeChat")
+            self.db.add_event(acct["id"], "account.linked_identifier", ident.channel)
+            if row["invite"]:
+                self._accept_invite(acct["id"], row["invite"])
+            key, caller = self._issue_key(
+                acct["id"],
+                device,
+                via=provider_id,
+                hub_device_id=hub_device_id,
+                hub_device_kind=hub_device_kind,
+                replace_hub_identity=bool(hub_device_id),
+            )
+            self.db.add_event(acct["id"], f"sign_in.{provider_id}", device)
+            return {"api_key": key, "created": True, **self.me(caller)}, "ok"
+        identities = [r for r in self.db.identity_for_account(acct["id"]) if r["provider_id"] == provider_id]
+        if not identities:
+            raise CloudError(409, "link_conflict", "This sign-in was already completed; sign in again with WeChat")
+        merged = self.db.merge_pending_identity(acct["id"], target["id"], provider_id, identities[0]["subject_hash"], link_hash)
+        if not merged:
+            if self.db.oauth_link_get(link_hash) is None:
+                raise CloudError(400, "oauth_link", "This sign-in has expired; start again")
+            raise CloudError(409, "link_conflict", "This WeChat account could not be linked to the existing account")
+        self.db.add_event(target["id"], "account.linked", provider_id)
+        key, caller = self._issue_key(
+            target["id"],
+            device,
+            via=provider_id,
+            hub_device_id=hub_device_id,
+            hub_device_kind=hub_device_kind,
+            replace_hub_identity=bool(hub_device_id),
+        )
+        self.db.add_event(target["id"], f"sign_in.{provider_id}_linked", device)
+        return {"api_key": key, "created": False, **self.me(caller)}, "ok"
+
     def public_config(self) -> dict:
         """What a client may know before anyone signs in — the figures the sign-in pages and
         the account screens print, so a change on the operator's page shows everywhere at
@@ -1632,6 +1762,17 @@ class Cloud:
                 self.db.oauth_purge_expired()
             except Exception as e:  # noqa: BLE001
                 log.warning("oauth: could not purge expired rows: %s", e)
+        # once an hour: WeChat shell accounts never bound within 30 days are deleted
+        if self._last_pending_sweep_at == 0.0 or mono - self._last_pending_sweep_at >= 3600.0:
+            self._last_pending_sweep_at = mono
+            try:
+                stale = self.db.pending_link_accounts_before(now() - 30 * 86400)
+                for row in stale:
+                    self.db.delete_account(row["id"])
+                if stale:
+                    log.info("oauth: swept %d stale pending account(s)", len(stale))
+            except Exception as e:  # noqa: BLE001
+                log.warning("oauth: could not sweep stale pending accounts: %s", e)
         return fired
 
     # -- invitations ------------------------------------------------------------------
