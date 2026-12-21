@@ -61,6 +61,13 @@ class ChatRepository(
     /** All persisted token_usage JSON strings for a session (one per LLM call). */
     suspend fun sessionTokenUsages(sessionId: String): List<String> = dao.tokenUsages(sessionId)
 
+    // nanoMuse: the CLI may only report usage from visible chats owned by this account.
+    internal suspend fun sessionUsagePage(
+        sessionId: String, offset: Int, limit: Int, startMs: Long?, endMs: Long?,
+    ): List<io.github.nanomuse.models.SessionUsageRow>? = appContext?.let {
+        io.github.nanomuse.models.readSessionUsage(it, dao, sessionId, offset, limit, startMs, endMs)
+    }
+
     /**
      * [T-android-session-paused-badge-hardkill] Session ids whose agent loop was
      * left interrupted, derived purely from the persisted message tail — so the

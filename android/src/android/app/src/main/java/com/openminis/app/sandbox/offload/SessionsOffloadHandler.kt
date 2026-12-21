@@ -55,11 +55,13 @@ class SessionsOffloadHandler(
                 "list" -> cmdList(args)
                 "search" -> cmdSearch(args)
                 "messages" -> cmdMessages(args)
+                // nanoMuse: a separate command keeps older clients from silently returning text.
+                "usage" -> cmdUsage(args)
                 else -> {
                     val err = errorEnvelope(
                         sub,
                         "INVALID_ARGS",
-                        "Unknown command '$sub'. Valid: list, search, messages. " +
+                        "Unknown command '$sub'. Valid: list, search, messages, usage. " +
                             "Use --help for details.",
                     )
                     NativeOffloadResult(
@@ -217,6 +219,32 @@ class SessionsOffloadHandler(
         return emit("messages", data, args)
     }
 
+    // nanoMuse: missing records stay unknown, and the count refers to saved replies, not calls.
+    private fun cmdUsage(args: OffloadArgs): NativeOffloadResult {
+        fun fail(exit: Int, code: String, message: String): NativeOffloadResult {
+            val err = errorEnvelope("usage", code, message)
+            return NativeOffloadResult(exit, OffloadOutput.formatBody(err.toString(2), args) + "\n")
+        }
+        val id = args.get("id")?.takeIf { it.isNotBlank() }
+            ?: return fail(EXIT_INVALID_ARGS, "INVALID_ARGS", "--id <session_id> is required.")
+        val limit = parseLimit(args)
+        val offset = (args.getInt("offset") ?: 0).coerceAtLeast(0)
+        val start = parseDate(args.get("start"))
+        val end = parseEndDate(args.get("end"))
+        val rows = runBlocking {
+            repo.sessionUsagePage(id, offset, limit + 1, start, end)
+        } ?: return fail(77, "UNAVAILABLE", "Usage is unavailable for this conversation.")
+        val messages = JSONArray()
+        rows.take(limit).forEach { messages.put(it.report()) }
+        val data = JSONObject()
+            .put("offset", offset)
+            .put("limit", limit)
+            .put("has_more", rows.size > limit)
+            .put("count", messages.length())
+            .put("assistant_messages", messages)
+        return emit("usage", data, args)
+    }
+
     // ─── arg parsing helpers ──────────────────────────────────────────
 
     private fun parseIds(args: OffloadArgs): List<String>? {
@@ -300,6 +328,7 @@ class SessionsOffloadHandler(
             timeZone = TimeZone.getDefault()
         }
 
+        // nanoMuse: document usage separately from the transcript commands.
         private const val HELP_TEXT = """minis-sessions-cli - Query historical chat sessions and messages
 
 USAGE:
@@ -309,11 +338,12 @@ COMMANDS:
   list      List recent sessions (default: 50, max: 100)
   search    Search message content across sessions (requires --keywords)
   messages  Read messages from a specific session (requires --id)
+  usage     Show saved model and token counts per assistant message, without text (requires --id)
 
 OPTIONS:
   --keywords <words>    Space-separated keywords (AND logic, required for search)
   --ids <id1,id2,...>   Filter by comma-separated session IDs (list/search)
-  --id <session_id>     Session ID to read messages from (messages)
+  --id <session_id>     Session ID to read from (messages, usage)
   --full                (messages only) Return full message text up to 50000 chars
   --offset <n>          Skip first n messages, 0-based (default: 0)
   --start <YYYY-MM-DD>  Filter results after this date (inclusive)
@@ -336,6 +366,11 @@ OUTPUT (messages):
   by default; up to 50000 with --full). Messages longer than the cap carry
   "truncated": true. Response also includes: session_id, offset, limit, full,
   max_chars, total (total message count).
+
+OUTPUT (usage):
+  assistant_messages lists creation times and any saved model_id and token_usage.
+  Missing counts are unknown. Reasoning tokens are included in output tokens.
+  Offset and count refer to assistant messages, not API calls. Check has_more for more pages.
 
 WORKFLOW:
   1. Use 'list' or 'list --keywords <topic>' to find relevant sessions

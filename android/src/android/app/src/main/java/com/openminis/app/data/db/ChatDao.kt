@@ -241,6 +241,22 @@ interface ChatDao {
     @Query("SELECT token_usage FROM messages WHERE session_id = :sessionId AND token_usage IS NOT NULL")
     suspend fun tokenUsages(sessionId: String): List<String>
 
+    // nanoMuse: report saved assistant usage without reading text, tools or reasoning.
+    @Query("""
+        SELECT created_at AS createdAt,
+               CASE WHEN length(model_id) <= 192 THEN model_id END AS modelId,
+               CASE WHEN length(token_usage) <= 1024 THEN token_usage END AS tokenUsage
+        FROM messages
+        WHERE session_id = :sessionId AND role = 'assistant'
+          AND (:startMs IS NULL OR created_at >= :startMs)
+          AND (:endMs IS NULL OR created_at <= :endMs)
+        ORDER BY sort_order ASC, created_at ASC, id ASC
+        LIMIT :limit OFFSET :offset
+    """)
+    suspend fun assistantUsagePage(
+        sessionId: String, offset: Int, limit: Int, startMs: Long?, endMs: Long?,
+    ): List<io.github.nanomuse.models.SessionUsageRow>
+
     /**
      * Fetch all token usage records joined with session model_id for aggregation.
      *
