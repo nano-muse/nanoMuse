@@ -165,6 +165,8 @@ nanomuse phone trace pt-20260923-230710-5be7
 nanomuse phone trace pt-20260923-230710-5be7 -o trace.html
 ```
 
+Both `phone traces` and `phone trace` skip lines that are not valid JSON objects and continue reading the rest of the trace.
+
 The HTML page is self-contained (every screenshot inlined, the tap drawn as a ring and the swipe as a line on the very screen the model saw), so a run can be sent around or attached to an issue as one file.
 
 ## The device protocol

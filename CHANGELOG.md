@@ -15,6 +15,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed phone trace listing and HTML export when a line contains valid JSON but is not a trace record.
+
 - Added WebRouter as an optional search provider. The settings list which services can receive a search, and results name the service that answered.
 
 - Stopped retrying quota refusals returned inside successful HTTP responses and fixed model lists from gateways that use `models` instead of `data`.
