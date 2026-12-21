@@ -57,6 +57,8 @@ export const en = {
   errAccountDisabled: 'This account has been disabled.',
   errBadCredentials: 'That address and password do not match.',
   errLocked: 'Too many wrong passwords. Wait a while, or sign in with a code.',
+  errLoginMethodDisabled: 'That sign-in method is turned off on this relay. Use another one.',
+  errNoLoginMethod: 'No sign-in method is enabled on this relay.',
   phone: 'phone',
   email: 'e-mail',
   // the look
@@ -1802,6 +1804,8 @@ export const zh: typeof en = {
   errAccountDisabled: '这个账号已被停用。',
   errBadCredentials: '地址和密码对不上。',
   errLocked: '密码错误次数太多。等一会儿，或改用验证码登录。',
+  errLoginMethodDisabled: '这台中继关闭了这种登录方式，请换一种。',
+  errNoLoginMethod: '这台中继没有启用任何登录方式。',
   phone: '手机号',
   email: '邮箱',
   lookTitle: '名字和形象',

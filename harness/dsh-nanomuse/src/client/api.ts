@@ -98,6 +98,7 @@ export function failureText(t: Translate, err: unknown): string {
   if (code === 'account_disabled') return t('errAccountDisabled')
   if (code === 'bad_credentials') return t('errBadCredentials')
   if (code === 'locked') return t('errLocked')
+  if (code === 'login_method_disabled') return t('errLoginMethodDisabled')
   if (code === 'rate_limited' || code === 'too_many_in_flight' || code === 'provider_busy' || status === 429) return t('errBusy')
   if (code === 'signed_out' || code === 'bad_key' || status === 401) return t('errSignedOut')
   if (status >= 500 && status !== 504) return t('errRelay', { status })

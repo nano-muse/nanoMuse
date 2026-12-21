@@ -114,6 +114,21 @@ test("the relay's sign-in refusals read in the person's language, not as the wir
   }
 })
 
+test('a relay with a sign-in method switched off says so in both languages', () => {
+  const t = translator(en)
+  const z = translator(zh)
+  assert.equal(failureText(t, { code: 'login_method_disabled' }), en.errLoginMethodDisabled)
+  assert.equal(failureText(t, { code: 'login_method_disabled' }), 'That sign-in method is turned off on this relay. Use another one.')
+  assert.equal(failureText(z, { code: 'login_method_disabled' }), zh.errLoginMethodDisabled)
+  assert.equal(failureText(z, { code: 'login_method_disabled' }), '这台中继关闭了这种登录方式，请换一种。')
+  assert.equal(en.errNoLoginMethod, 'No sign-in method is enabled on this relay.')
+  assert.equal(zh.errNoLoginMethod, '这台中继没有启用任何登录方式。')
+  for (const key of ['errLoginMethodDisabled', 'errNoLoginMethod']) {
+    assert.ok(en[key] && zh[key], `${key} in both languages`)
+    assert.doesNotMatch(en[key] + zh[key], /[!！—–]/, `${key} has no exclamation mark or dash`)
+  }
+})
+
 test('the host itself gone: fetch to loopback failed with no status and no code', () => {
   const t = translator(en)
   assert.equal(failureText(t, new TypeError('Failed to fetch')), en.errHostDown)

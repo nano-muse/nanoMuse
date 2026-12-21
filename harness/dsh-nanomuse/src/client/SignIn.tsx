@@ -8,6 +8,7 @@ import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createElement as h, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useCloudConfig } from './AccountPage.tsx'
 import { call, column, errorStyle, muted, row, type CloudStatus, type Translate, failureText } from './api.ts'
+import { hasLoginMethod, identifierSubmitView, loginMethods, resolveSignInView, type SignInView } from './login-methods.ts'
 
 export interface SignInProps {
   t: Translate
@@ -19,7 +20,7 @@ export interface SignInProps {
 }
 
 export function SignIn({ t, onSignedIn, footer, wide = false }: SignInProps): ReactNode {
-  const [step, setStep] = useState<'identifier' | 'code' | 'password'>('identifier')
+  const [step, setStep] = useState<SignInView>('identifier')
   const [identifier, setIdentifier] = useState('')
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
@@ -28,6 +29,7 @@ export function SignIn({ t, onSignedIn, footer, wide = false }: SignInProps): Re
   const [invite, setInvite] = useState('')
   const [inviteOpen, setInviteOpen] = useState(false)
   const config = useCloudConfig()
+  const methods = loginMethods(config)
   const [busy, setBusy] = useState(false)
   const [resent, setResent] = useState(false)
   const [cooldown, setCooldown] = useState(0)
@@ -53,6 +55,12 @@ export function SignIn({ t, onSignedIn, footer, wide = false }: SignInProps): Re
 
   const sendCode = (event?: FormEvent) => {
     event?.preventDefault()
+    const next = identifierSubmitView(methods)
+    if (next !== 'code') {
+      setError(undefined)
+      if (next) setStep(next)
+      return
+    }
     void run(async () => {
       await call('code', { identifier: identifier.trim() })
       setCode('')
@@ -95,8 +103,15 @@ export function SignIn({ t, onSignedIn, footer, wide = false }: SignInProps): Re
 
   const primary = { variant: 'primary' as const, size: 'md' as const, type: 'submit' as const, style: wide ? { width: '100%' } : undefined }
   const back = () => { setStep('identifier'); setError(undefined); setCode(''); setPassword(''); setCooldown(0) }
+  const view = resolveSignInView(step, methods)
 
-  if (step === 'code') {
+  if (!hasLoginMethod(methods)) {
+    return h('div', { style: column },
+      h('div', { style: errorStyle, role: 'alert' }, t('errNoLoginMethod')),
+      footer)
+  }
+
+  if (view === 'code') {
     return h('form', { style: column, onSubmit: signIn },
       h('div', { style: muted },
         t('codeSentTo', { identifier: identifier.trim() }), ' ',
@@ -111,28 +126,32 @@ export function SignIn({ t, onSignedIn, footer, wide = false }: SignInProps): Re
       error ? h('div', { style: errorStyle, role: 'alert' }, error) : null,
       h('div', { style: row },
         h(Button, { ...primary, disabled: busy || code.trim().length !== 6 }, busy ? t('signingIn') : t('signIn')),
-        h(Button, { variant: 'ghost', size: 'md', type: 'button', disabled: busy, onClick: () => { setStep('password'); setError(undefined) } }, t('obOtherWay')),
+        methods.password
+          ? h(Button, { variant: 'ghost', size: 'md', type: 'button', disabled: busy, onClick: () => { setStep('password'); setError(undefined) } }, t('obOtherWay'))
+          : null,
         h(Button, { variant: 'ghost', size: 'md', type: 'button', disabled: busy, onClick: back }, t('back'))),
       footer)
   }
 
-  if (step === 'password') {
+  if (view === 'password') {
     return h('form', { style: column, onSubmit: login },
       h('div', { style: muted }, identifier.trim()),
       h(Input, { value: password, type: 'password', onChange: (e: FormEvent<HTMLInputElement>) => setPassword(e.currentTarget.value), placeholder: t('obPassword'), autoComplete: 'current-password', autoFocus: true, 'aria-label': t('obPassword') }),
       error ? h('div', { style: errorStyle, role: 'alert' }, error) : null,
       h('div', { style: row },
         h(Button, { ...primary, disabled: busy || password.length === 0 }, busy ? t('signingIn') : t('signIn')),
-        h(Button, { variant: 'ghost', size: 'md', type: 'button', disabled: busy, onClick: () => { setStep('code'); setError(undefined) } }, t('obUseCode')),
+        methods.code
+          ? h(Button, { variant: 'ghost', size: 'md', type: 'button', disabled: busy, onClick: () => { setStep('code'); setError(undefined) } }, t('obUseCode'))
+          : null,
         h(Button, { variant: 'ghost', size: 'md', type: 'button', disabled: busy, onClick: back }, t('back'))),
       footer)
   }
 
   return h('form', { style: column, onSubmit: sendCode },
     h(Input, { value: identifier, onChange: (e: FormEvent<HTMLInputElement>) => setIdentifier(e.currentTarget.value), placeholder: t('identifier'), autoComplete: 'username', 'aria-label': t('identifier') }),
-    h('div', { style: muted }, t('identifierHint')),
+    methods.code ? h('div', { style: muted }, t('identifierHint')) : null,
     error ? h('div', { style: errorStyle, role: 'alert' }, error) : null,
     h('div', { style: row },
-      h(Button, { ...primary, disabled: busy || identifier.trim().length < 3 }, busy ? t('sending') : t('sendCode'))),
+      h(Button, { ...primary, disabled: busy || identifier.trim().length < 3 }, busy ? t('sending') : methods.code ? t('sendCode') : t('obContinue'))),
     footer)
 }

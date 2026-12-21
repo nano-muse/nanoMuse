@@ -23,6 +23,7 @@ import { createPortal } from 'react-dom'
 import { firstRunNeeded, stageOf, dotOf, type Stage } from '../firstrun.ts'
 import { call, type CloudStatus, type Translate, failureText } from './api.ts'
 import { useCloudConfig, type AccountSheet } from './AccountPage.tsx'
+import { hasLoginMethod, identifierSubmitView, loginMethods, resolveSignInView, type SignInView } from './login-methods.ts'
 import { Avatar } from './Avatar.tsx'
 import { BrandMark } from './BrandMark.tsx'
 import { gatedPermissions, openLink, type PermissionKind } from './bridge.ts'
@@ -55,9 +56,6 @@ export interface OnboardingActions {
   createWorkspace(path: string): Promise<{ workspaceId: string }>
   openWorkspace(workspaceId: string): Promise<void>
 }
-
-/** The sign-in's own screens, shown over the Welcome stage. */
-type SignInView = 'identifier' | 'code' | 'password'
 
 /** How long Start may take to open the main chat before we stop waiting. */
 const START_MS = 12_000
@@ -122,6 +120,7 @@ export function makeOnboarding(t: Translate, _actions: OnboardingActions) {
     const [invite, setInvite] = useState('')
     const [inviteOpen, setInviteOpen] = useState(false)
     const config = useCloudConfig()
+    const methods = loginMethods(config)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState<string | undefined>()
     const [resent, setResent] = useState(false)
@@ -227,6 +226,12 @@ export function makeOnboarding(t: Translate, _actions: OnboardingActions) {
     }
     const sendCode = (event?: FormEvent) => {
       event?.preventDefault()
+      const next = identifierSubmitView(methods)
+      if (next !== 'code') {
+        setError(undefined)
+        if (next) setSignIn(next)
+        return
+      }
       void run(async () => {
         await call('code', { identifier: identifier.trim() })
         setCode('')
@@ -307,22 +312,30 @@ export function makeOnboarding(t: Translate, _actions: OnboardingActions) {
       { id: 'twoapps', icon: '📱', title: t('frTask3Title'), desc: t('frTask3Desc'), prompt: t('frTask3Prompt'), reqHint: t('frTaskReqApps') },
       { id: 'memory', icon: '☕', title: t('frTask4Title'), desc: t('frTask4Desc'), prompt: t('frTask4Prompt'), reqHint: t('frTaskReqMemory') },
     ]
+    const noLoginMethod = !hasLoginMethod(methods)
+    // a method turned off while its screen was open falls back to one that is on
+    const signInView = resolveSignInView(signIn, methods)
     let body: ReactNode
     if (starting) {
       body = h('div', { className: 'nm-ob-center' }, h(Spinner))
-    } else if (signIn === 'identifier') {
+    } else if (noLoginMethod && signInView !== null) {
+      body = h('div', { className: 'nm-ob-center nm-ob-form' },
+        h(BrandMark, { size: 72, className: 'nm-fr-hero-mark' }),
+        h('p', { className: 'nm-ob-error', role: 'alert' }, t('errNoLoginMethod')),
+        h('button', { type: 'button', className: 'nm-ob-link', onClick: () => { setError(undefined); setSignIn(null) } }, t('obBack')))
+    } else if (signInView === 'identifier') {
       // the sign-in pages are the app's own, so the app's mark is their hero (the face comes later: the welcome and "Meet" pages)
       body = h('form', { className: 'nm-ob-center nm-ob-form', onSubmit: sendCode },
         h(BrandMark, { size: 72, className: 'nm-fr-hero-mark' }),
         h('h1', { className: 'nm-ob-title' }, t('obSignInTitle')),
         h('input', { className: 'nm-field', value: identifier, placeholder: t('obIdentifier'), autoComplete: 'username', autoFocus: true, 'aria-label': t('obIdentifier'), onChange: (e: FormEvent<HTMLInputElement>) => setIdentifier(e.currentTarget.value) }),
         // SMS codes reach mainland-China numbers only; everyone else gets an e-mail (the Settings sign-in says the same)
-        h('p', { className: 'nm-ob-fine' }, t('identifierHint')),
+        methods.code ? h('p', { className: 'nm-ob-fine' }, t('identifierHint')) : null,
         h('p', { className: 'nm-ob-fine' }, t('obTermsLead'), link(PRIVACY_URL, t('obPrivacy')), t('obTermsEnd')),
         error ? h('div', { className: 'nm-ob-error', role: 'alert' }, error) : null,
         h(Pill, { type: 'submit', disabled: busy || identifier.trim().length < 3, className: 'nm-ob-wide' }, busy ? t('sending') : t('obContinue')),
         h('button', { type: 'button', className: 'nm-ob-link', onClick: () => { setError(undefined); setSignIn(null) } }, t('obBack')))
-    } else if (signIn === 'code') {
+    } else if (signInView === 'code') {
       body = h('div', { className: 'nm-ob-center nm-ob-form' },
         h(BrandMark, { size: 72, className: 'nm-fr-hero-mark' }),
         h('h1', { className: 'nm-ob-title' }, t('obCodeTitle')),
@@ -338,10 +351,13 @@ export function makeOnboarding(t: Translate, _actions: OnboardingActions) {
         error ? h('div', { className: 'nm-ob-error', role: 'alert' }, error) : null,
         h(Pill, { disabled: busy || code.length !== 6, onClick: () => verify(code), className: 'nm-ob-wide' }, busy ? t('signingIn') : t('obNext')),
         h('div', { className: 'nm-ob-links' },
-          h('button', { type: 'button', className: 'nm-ob-link', onClick: () => { setError(undefined); setSignIn('password') } }, t('obOtherWay')),
-          h('span', { className: 'nm-ob-sep', 'aria-hidden': true }, '·'),
+          methods.password
+            ? h(Fragment, null,
+                h('button', { type: 'button', className: 'nm-ob-link', onClick: () => { setError(undefined); setSignIn('password') } }, t('obOtherWay')),
+                h('span', { className: 'nm-ob-sep', 'aria-hidden': true }, '·'))
+            : null,
           h('button', { type: 'button', className: 'nm-ob-link', onClick: () => { setError(undefined); setCode(''); setSignIn('identifier') } }, t('obChangeIdentifier'))))
-    } else if (signIn === 'password') {
+    } else if (signInView === 'password') {
       body = h('form', { className: 'nm-ob-center nm-ob-form', onSubmit: login },
         h(BrandMark, { size: 72, className: 'nm-fr-hero-mark' }),
         h('h1', { className: 'nm-ob-title' }, t('obPasswordTitle')),
@@ -350,8 +366,11 @@ export function makeOnboarding(t: Translate, _actions: OnboardingActions) {
         error ? h('div', { className: 'nm-ob-error', role: 'alert' }, error) : null,
         h(Pill, { type: 'submit', disabled: busy || password.length === 0, className: 'nm-ob-wide' }, busy ? t('signingIn') : t('obSignIn')),
         h('div', { className: 'nm-ob-links' },
-          h('button', { type: 'button', className: 'nm-ob-link', onClick: () => { setError(undefined); setSignIn('code') } }, t('obUseCode')),
-          h('span', { className: 'nm-ob-sep', 'aria-hidden': true }, '·'),
+          methods.code
+            ? h(Fragment, null,
+                h('button', { type: 'button', className: 'nm-ob-link', onClick: () => { setError(undefined); setSignIn('code') } }, t('obUseCode')),
+                h('span', { className: 'nm-ob-sep', 'aria-hidden': true }, '·'))
+            : null,
           h('button', { type: 'button', className: 'nm-ob-link', onClick: () => { setError(undefined); setPassword(''); setSignIn('identifier') } }, t('obChangeIdentifier'))))
     } else if (stage === 'welcome') {
       body = h(Page, {
