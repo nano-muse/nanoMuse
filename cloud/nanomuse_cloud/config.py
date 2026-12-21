@@ -1060,3 +1060,8 @@ class Settings:
         """32 bytes for AES-256-GCM over synced own-key API provider payloads,
         domain-separated from identifier_key."""
         return hashlib.sha256(b"nanomuse-cloud/provider-sync:" + self.hmac_key).digest()
+
+    @property
+    def login_provider_key(self) -> bytes:
+        """32 bytes for AES-256-GCM over third-party login provider configs (AppSecret)."""
+        return hashlib.sha256(b"nanomuse-cloud/login-provider:" + self.hmac_key).digest()

@@ -496,6 +496,52 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
     detail               TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS admin_audit_ts ON admin_audit_logs(ts);
+CREATE TABLE IF NOT EXISTS login_providers (
+    id            TEXT PRIMARY KEY,              -- wechat
+    enabled       INTEGER NOT NULL DEFAULT 0,    -- enabled on the admin page
+    config_enc    TEXT NOT NULL DEFAULT '',      -- AES-GCM encrypted JSON config (with app_secret)
+    config_meta   TEXT NOT NULL DEFAULT '{}',    -- non-secret summary: app_id, external_base_url, return_origins, app_secret_set
+    updated_at    INTEGER NOT NULL DEFAULT 0,
+    updated_by    TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state_hash    TEXT PRIMARY KEY,              -- SHA-256(state)
+    provider_id   TEXT NOT NULL,
+    return_to     TEXT NOT NULL DEFAULT '',      -- checked site-relative path or allowed origin URL
+    invite        TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    used          INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS oauth_tickets (
+    ticket_hash   TEXT PRIMARY KEY,              -- SHA-256(ticket)
+    provider_id   TEXT NOT NULL,
+    account_id    TEXT NOT NULL,                 -- existing account, or the new WeChat account awaiting binding
+    binding_required INTEGER NOT NULL DEFAULT 0, -- 1 = account still needs binding; exchange issues only a link_token
+    invite        TEXT NOT NULL DEFAULT '',      -- carried from state for the binding step
+    created_at    INTEGER NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    used          INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS oauth_links (
+    link_hash     TEXT PRIMARY KEY,              -- SHA-256(link_token)
+    provider_id   TEXT NOT NULL,
+    account_id    TEXT NOT NULL,                 -- WeChat account with pending_link=1
+    invite        TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    used          INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS account_identities (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    provider_id   TEXT NOT NULL,
+    subject_hash  TEXT NOT NULL,                 -- HMAC(hmac_key, "provider:subject")
+    display_name  TEXT NOT NULL DEFAULT '',
+    avatar_url    TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    PRIMARY KEY (provider_id, subject_hash)
+);
+CREATE INDEX IF NOT EXISTS account_identities_account ON account_identities(account_id);
 """
 
 # How long a deleted account's key hashes are remembered. Long enough for every device of the
@@ -758,6 +804,9 @@ class Database:
         ):
             add("turns", col, ddl)
         add("calls", "run", "TEXT NOT NULL DEFAULT ''")
+        # Third-party sign-in (login-methods): an account created by a provider waits for a
+        # phone number or e-mail to be bound before it may sign in.
+        add("accounts", "pending_link", "INTEGER NOT NULL DEFAULT 0")
         for col, ddl in (
             ("run", "TEXT NOT NULL DEFAULT ''"),
             ("source", "TEXT NOT NULL DEFAULT ''"),
@@ -830,6 +879,21 @@ class Database:
                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
                     (key, json.dumps(value), now()),
                 )
+
+    # -- third-party sign-in provider configs (login_providers) ---------------------------------
+
+    def login_provider_get(self, provider_id: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._conn.execute("SELECT * FROM login_providers WHERE id=?", (provider_id,)).fetchone()
+
+    def login_provider_put(self, provider_id: str, *, enabled: bool, config_enc: str, config_meta: str, actor: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO login_providers(id, enabled, config_enc, config_meta, updated_at, updated_by) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled, config_enc=excluded.config_enc, "
+                "config_meta=excluded.config_meta, updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+                (provider_id, 1 if enabled else 0, config_enc, config_meta, now(), actor[:80]),
+            )
 
     # -- 0.22: one number per UTC day, metric and key (stats.py, github_stats.py) ---------------
 
@@ -1400,6 +1464,10 @@ class Database:
             if row is None:
                 return
             c.execute("DELETE FROM codes WHERE id_hash=?", (row["id_hash"],))
+            # third-party identities and their OAuth rows go with the account
+            c.execute("DELETE FROM account_identities WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM oauth_tickets WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM oauth_links WHERE account_id=?", (account_id,))
             # one more account of its sign-up day is gone: the statistics' sign-ups per day
             # and the total at each day's end stay right (stats._accounts_daily); a count per
             # UTC day, nothing of the account

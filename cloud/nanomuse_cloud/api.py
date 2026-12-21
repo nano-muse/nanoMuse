@@ -3050,6 +3050,32 @@ def create_app(
         the environment (null). In force at once, kept across restarts."""
         return cloud.admin_update_settings(await _json(request), actor=_actor(request))
 
+    # -- login methods and third-party sign-in providers (login-methods) ------------------------
+
+    @app.get("/v1/admin/login-methods", dependencies=[Depends(admin_sys_read)])
+    async def admin_login_methods() -> dict:
+        """Base sign-in switches (value, environment default, overridden) and provider configs."""
+        return cloud.login_methods_view()
+
+    @app.put("/v1/admin/login-methods", dependencies=[Depends(admin_sys_write)])
+    async def admin_login_methods_set(request: Request) -> dict:
+        """{methods: {login_password?, login_phone_code?, login_email_code?}}: true/false sets an
+        override (set in force at once, kept across restarts), null clears it to the environment.
+        Refused with 400 no_login_method if no method would stay on."""
+        return cloud.admin_update_login_methods(await _json(request), actor=_actor(request))
+
+    @app.put("/v1/admin/login-providers/{provider_id}", dependencies=[Depends(admin_sys_write)])
+    async def admin_login_provider_set(provider_id: str, request: Request) -> dict:
+        """{enabled?, fields?: {app_id?, app_secret?, external_base_url?, return_origins?},
+        clear_secret?}: save one provider's config; secrets are encrypted at rest and never
+        returned. Enabling needs the required fields (400 provider_incomplete)."""
+        return cloud.admin_update_login_provider(provider_id, await _json(request), actor=_actor(request))
+
+    @app.post("/v1/admin/login-providers/{provider_id}/test", dependencies=[Depends(admin_sys_write)])
+    async def admin_login_provider_test(provider_id: str) -> dict:
+        """A sample authorize link built from the stored config; no network call to the provider."""
+        return cloud.admin_preview_provider(provider_id)
+
     # -- 0.22: the Controls page — switches, thresholds, the audit log -------------------------
 
     def _actor(request: Request) -> str:

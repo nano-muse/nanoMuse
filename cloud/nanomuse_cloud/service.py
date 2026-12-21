@@ -46,6 +46,7 @@ from .crypto import IdentifierCrypto
 from .db import SESSION_HUB_RESERVATION_PREFIX, Database, now
 from .geo import Place
 from .identifiers import BadIdentifier, Identifier, parse
+from .login_providers import PROVIDERS, Provider, callback_url, normalize_origins, validate_config
 from .nudges import BadNudges
 from .nudges import defaults as nudges_defaults
 from .nudges import merge as nudges_merge
@@ -461,6 +462,7 @@ class Cloud:
             raise RuntimeError("CLOUD_SECRET is not set; a relay that sends codes (CODE_SENDER != log) must have one")
         self.crypto = IdentifierCrypto(settings.identifier_key)
         self.provider_crypto = IdentifierCrypto(settings.provider_sync_key)
+        self.login_crypto = IdentifierCrypto(settings.login_provider_key)
         # 0.22: the operator's switches and thresholds (settings table, applied at once)
         self.controls = Controls(self.db, settings)
         # Automated black-market detection & runtime domain blocklist
@@ -719,8 +721,228 @@ class Cloud:
         return bool(getattr(self.s, key))
 
     def enabled_providers(self) -> list[dict]:
-        """Third-party sign-in providers a client may offer; filled in by the provider registry."""
-        return []
+        """Third-party sign-in providers a client may offer: enabled and fully configured."""
+        out: list[dict] = []
+        for p in PROVIDERS.values():
+            row = self.db.login_provider_get(p.id)
+            if row is None or not row["enabled"]:
+                continue
+            cfg = self.provider_config(p.id)
+            if not cfg or not self._provider_ready(p, cfg):
+                continue
+            out.append(
+                {
+                    "id": p.id,
+                    "name": p.name_zh,
+                    "authorize_url": self.s.public_base.rstrip("/") + f"/v1/auth/oauth/{p.id}/start",
+                }
+            )
+        return out
+
+    # -- third-party sign-in providers: stored encrypted, admin managed -----------------------
+
+    @staticmethod
+    def _provider_ready(provider: Provider, config: dict[str, Any]) -> bool:
+        try:
+            validate_config(provider, config, enabled=True)
+        except ValueError:
+            return False
+        return True
+
+    @staticmethod
+    def _provider_meta(row: sqlite3.Row | None) -> dict[str, Any]:
+        if row is None:
+            return {}
+        try:
+            meta = json.loads(row["config_meta"] or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return meta if isinstance(meta, dict) else {}
+
+    def provider_config(self, provider_id: str) -> dict[str, Any]:
+        """The decrypted provider config (with app_secret), internal; {} when none or unreadable."""
+        if provider_id not in PROVIDERS:
+            return {}
+        row = self.db.login_provider_get(provider_id)
+        if row is None:
+            return {}
+        plain = self.login_crypto.decrypt(provider_id, row["config_enc"] or "")
+        if not plain:
+            return {}
+        try:
+            cfg = json.loads(plain)
+        except ValueError:
+            return {}
+        return cfg if isinstance(cfg, dict) else {}
+
+    def provider_public_view(self, provider_id: str) -> dict[str, Any]:
+        """One provider as the admin page sees it; the AppSecret is only ever `secret_set`."""
+        p = PROVIDERS[provider_id]
+        row = self.db.login_provider_get(provider_id)
+        meta = self._provider_meta(row)
+        enabled = bool(row["enabled"]) if row is not None else False
+        cfg = self.provider_config(provider_id)
+        base = str(meta.get("external_base_url") or "")
+        return {
+            "id": p.id,
+            "name": p.name_zh,
+            "name_en": p.name_en,
+            "enabled": enabled,
+            "configured": enabled and bool(cfg) and self._provider_ready(p, cfg),
+            "callback_url": callback_url({"external_base_url": base}, p.id) if base else "",
+            "updated_at": int(row["updated_at"]) if row is not None else 0,
+            "updated_by": str(row["updated_by"]) if row is not None else "",
+            "fields": {
+                "app_id": str(meta.get("app_id") or ""),
+                "external_base_url": base,
+                "return_origins": normalize_origins(meta.get("return_origins")),
+                "secret_set": bool(meta.get("app_secret_set")),
+            },
+        }
+
+    def login_methods_view(self) -> dict[str, Any]:
+        stored = self.db.settings_all()
+        return {
+            "methods": {
+                "values": {k: self._login_enabled(k) for k in LOGIN_SETTINGS},
+                "env": {k: bool(getattr(self.env, k)) for k in LOGIN_SETTINGS},
+                "overridden": {k: k in stored for k in LOGIN_SETTINGS},
+            },
+            "providers": [self.provider_public_view(p.id) for p in PROVIDERS.values()],
+        }
+
+    def _ensure_login_available(self, candidate_s: Settings, providers: dict[str, tuple[bool, dict[str, Any]]] | None = None) -> None:
+        """At least one login method must stay on: a base switch, or an enabled, configured provider."""
+        if any(bool(getattr(candidate_s, k)) for k in LOGIN_SETTINGS):
+            return
+        for p in PROVIDERS.values():
+            if providers is not None and p.id in providers:
+                enabled, cfg = providers[p.id]
+            else:
+                row = self.db.login_provider_get(p.id)
+                enabled = bool(row["enabled"]) if row is not None else False
+                cfg = self.provider_config(p.id)
+            if enabled and cfg and self._provider_ready(p, cfg):
+                return
+        raise CloudError(400, "no_login_method", "Keep at least one sign-in method on")
+
+    def admin_update_login_methods(self, body: dict, actor: str = "console") -> dict:
+        """{methods: {login_password?, login_phone_code?, login_email_code?}}: true/false sets an
+        override, null clears it back to the environment. Refused if nothing would stay on."""
+        raw = body.get("methods")
+        if not isinstance(raw, dict) or not raw:
+            raise CloudError(400, "bad_request", "Give methods: {" + ", ".join(LOGIN_SETTINGS) + "}")
+        bool_table: dict[str, tuple[type, float, float]] = {k: (bool, 0.0, 1.0) for k in LOGIN_SETTINGS}
+        changes: dict[str, bool | None] = {}
+        for key, value in raw.items():
+            if key not in LOGIN_SETTINGS:
+                raise CloudError(400, "bad_request", f"Unknown login method: {key}")
+            if value is None:
+                changes[key] = None
+                continue
+            try:
+                changes[key] = self._coerce_setting(key, value, bool_table)
+            except ValueError as e:
+                raise CloudError(400, "bad_request", str(e)) from e
+        stored = self.db.settings_all()
+        candidate = {k: v for k, v in stored.items() if k not in changes}
+        for key, value in changes.items():
+            if value is not None:
+                candidate[key] = value
+        candidate_s = self._with_overrides(self.env, candidate)
+        self._ensure_login_available(candidate_s)
+        for key, value in changes.items():
+            self.db.settings_put(key, value)
+        self.s = self._with_overrides(self.env, self.db.settings_all())
+        said = ", ".join(f"{k}={'env' if v is None else v}" for k, v in changes.items())
+        log.warning("login methods changed from the page: %s", said)
+        self.db.audit_add(actor, "login.methods.changed", "", said)
+        return self.login_methods_view()
+
+    def admin_update_login_provider(self, provider_id: str, body: dict, actor: str = "console") -> dict:
+        """{enabled?, fields?: {...}, clear_secret?}: save one provider's configuration.
+        Secrets are encrypted at rest and only their presence is shown; enabling needs every
+        required field; the update is refused if it would leave no login method on."""
+        p = PROVIDERS.get(provider_id)
+        if p is None:
+            raise CloudError(404, "provider_unavailable", "That sign-in provider is not available")
+        unknown = set(body) - {"enabled", "fields", "clear_secret"}
+        if unknown:
+            raise CloudError(400, "bad_request", f"Unknown field: {sorted(unknown)[0]}")
+        if "enabled" in body and not isinstance(body["enabled"], bool):
+            raise CloudError(400, "bad_request", "enabled is true or false")
+        if "clear_secret" in body and not isinstance(body["clear_secret"], bool):
+            raise CloudError(400, "bad_request", "clear_secret is true or false")
+        row = self.db.login_provider_get(provider_id)
+        old_cfg = self.provider_config(provider_id)
+        cfg: dict[str, Any] = {
+            "app_id": str(old_cfg.get("app_id") or ""),
+            "external_base_url": str(old_cfg.get("external_base_url") or ""),
+            "return_origins": normalize_origins(old_cfg.get("return_origins")),
+        }
+        if isinstance(old_cfg.get("app_secret"), str) and old_cfg["app_secret"]:
+            cfg["app_secret"] = old_cfg["app_secret"]
+        enabled = bool(row["enabled"]) if row is not None else False
+        if "enabled" in body:
+            enabled = body["enabled"]
+        if body.get("clear_secret"):
+            cfg.pop("app_secret", None)
+            if "enabled" not in body:
+                enabled = False
+        fields = body.get("fields")
+        if fields is not None:
+            if not isinstance(fields, dict):
+                raise CloudError(400, "bad_request", "fields must be an object")
+            for key, value in fields.items():
+                field = p.field(key)
+                if field is None:
+                    raise CloudError(400, "bad_request", f"Unknown field: {key}")
+                if key == "return_origins":
+                    if not isinstance(value, (str, list, tuple)):
+                        raise CloudError(400, "bad_request", "return_origins must be text or a list")
+                    cfg["return_origins"] = normalize_origins(value)
+                    continue
+                if not isinstance(value, str):
+                    raise CloudError(400, "bad_request", f"{key} must be text")
+                if key == "app_secret":
+                    if value.strip():
+                        cfg["app_secret"] = value
+                    continue
+                cfg[key] = value.strip()
+        try:
+            validate_config(p, cfg, enabled=False)
+        except ValueError as e:
+            raise CloudError(400, "bad_request", str(e)) from e
+        if enabled and (not cfg.get("app_id") or not cfg.get("app_secret") or not cfg.get("external_base_url")):
+            raise CloudError(400, "provider_incomplete", "Fill in AppID, AppSecret and the public base URL first")
+        self._ensure_login_available(self.s, {provider_id: (enabled, cfg)})
+        meta = {
+            "app_id": cfg.get("app_id", ""),
+            "external_base_url": cfg.get("external_base_url", ""),
+            "return_origins": normalize_origins(cfg.get("return_origins")),
+            "app_secret_set": bool(cfg.get("app_secret")),
+        }
+        config_enc = self.login_crypto.encrypt(provider_id, json.dumps(cfg))
+        self.db.login_provider_put(provider_id, enabled=enabled, config_enc=config_enc, config_meta=json.dumps(meta), actor=actor)
+        changed = [k for k in ("app_id", "app_secret", "external_base_url", "return_origins") if cfg.get(k) != old_cfg.get(k)]
+        if enabled != (bool(row["enabled"]) if row is not None else False):
+            changed.insert(0, "enabled")
+        detail = f"provider_id={provider_id} enabled={'true' if enabled else 'false'} changed={','.join(changed) or 'none'}"
+        log.warning("login provider %s changed from the page: %s", provider_id, ", ".join(changed) or "nothing")
+        self.db.audit_add(actor, "login.provider.changed", provider_id, detail)
+        return self.login_methods_view()
+
+    def admin_preview_provider(self, provider_id: str) -> dict[str, Any]:
+        """Build a sample authorize link from the stored config, without calling the provider."""
+        p = PROVIDERS.get(provider_id)
+        if p is None:
+            raise CloudError(404, "provider_unavailable", "That sign-in provider is not available")
+        cfg = self.provider_config(provider_id)
+        if not cfg.get("app_id") or not cfg.get("app_secret") or not cfg.get("external_base_url"):
+            raise CloudError(400, "provider_incomplete", "Fill in AppID, AppSecret and the public base URL first")
+        callback = callback_url(cfg, p.id)
+        authorize = p.authorize_url(cfg, "preview-state", callback)
+        return {"ok": True, "authorize_url": authorize, "callback_url": callback}
 
     def public_config(self) -> dict:
         """What a client may know before anyone signs in — the figures the sign-in pages and
