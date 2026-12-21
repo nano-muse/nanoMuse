@@ -56,6 +56,40 @@ class SessionUsageTest {
         }
     }
 
+    @Test fun codexTotalInputIncludesTheCacheHitSubset() {
+        val received = JSONObject("""{"input_tokens":1000,"input_tokens_details":{"cached_tokens":800}}""")
+        val stored = usageRecord(responsesUsage(received))
+        val counts = SessionUsageRow(0, null, stored).report().getJSONObject("token_usage")
+        assertEquals(1000, counts.getInt("latestContextTokens"))
+        assertEquals(800, counts.getInt("cacheReadTokens"))
+        assertEquals(200, counts.getInt("inputTokens"))
+    }
+
+    @Test fun invalidDatesNeverExpandTheScopeOfAReport() {
+        for (args in listOf(
+            listOf("--start"),
+            listOf("--end", "2026-02-29"),
+            listOf("--start", "2026-01-01x"),
+            listOf("--end", "2026-01-01", "--end", "2026-01-02"),
+            listOf("--start", "2026-01-02", "--end", "2026-01-01"),
+        )) {
+            val result = query("--id", "session", *args.toTypedArray())
+            assertEquals(2, result.exitCode)
+            assertEquals("INVALID_ARGS", JSONObject(result.output).getJSONObject("data").getString("error"))
+        }
+        verifyNoInteractions(repository)
+    }
+
+    @Test fun dateBoundsCoverOneLocalDayInclusively(): Unit = runBlocking {
+        val day = java.time.LocalDate.of(2024, 2, 29)
+        val zone = java.time.ZoneId.systemDefault()
+        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        `when`(repository.sessionUsagePage("session", 0, 51, start, end)).thenReturn(emptyList())
+        assertEquals(0, query("--id", "session", "--start", "$day", "--end=$day").exitCode)
+        verify(repository).sessionUsagePage("session", 0, 51, start, end)
+    }
+
     @Test fun doesNotFallBackToTranscriptWhenUsageUnavailable() {
         assertEquals(2, query().exitCode)
         val denied = query("--id", "protected", "--full")

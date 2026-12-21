@@ -258,10 +258,12 @@ Reopening or refreshing a conversation replaces its restored model history inste
 
 In the Android terminal, `minis-sessions-cli usage --id <session_id>` lists saved assistant
 messages by time, with the model and token counts when available. It omits message text, tools
-and reasoning content. Use `--offset` and `--limit` to page through the results. Missing counts
-are unknown. Reasoning tokens are part of output. The message count cannot tell you how many
-requests or retries ran. Only your own visible, unprotected chats are available while the app
-is unlocked.
+and reasoning content. Use `--offset` and `--limit` to page through the results. `--start` and
+`--end` take inclusive local dates in `YYYY-MM-DD` format. Invalid dates stop the query.
+For Codex, `latestContextTokens` is the total input including cache hits, `inputTokens` is the
+uncached input and `cacheReadTokens` is the cached input. Missing counts are unknown.
+Reasoning tokens are part of output. The message count cannot tell you how many requests or
+retries ran. Only your own visible, unprotected chats are available while the app is unlocked.
 
 `PromptDiet` shortens the `browser_use` schema descriptions while keeping every action and
 parameter, and condenses the `minis-*` paragraphs in the Android tools section. Each CLI's

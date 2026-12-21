@@ -229,8 +229,23 @@ class SessionsOffloadHandler(
             ?: return fail(EXIT_INVALID_ARGS, "INVALID_ARGS", "--id <session_id> is required.")
         val limit = parseLimit(args)
         val offset = (args.getInt("offset") ?: 0).coerceAtLeast(0)
-        val start = parseDate(args.get("start"))
-        val end = parseEndDate(args.get("end"))
+        // nanoMuse: an invalid date must not turn a scoped usage query into an unbounded one.
+        fun date(name: String): java.time.LocalDate? {
+            val values = args.getAll(name)
+            require(!args.hasFlag(name) && values.size <= 1)
+            val raw = values.firstOrNull() ?: return null
+            require(raw.length == 10)
+            return java.time.LocalDate.parse(raw).also { require(it.year > 0) }
+        }
+        val (start, end) = runCatching {
+            val zone = java.time.ZoneId.systemDefault()
+            val first = date("start")?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()
+            val last = date("end")?.plusDays(1)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli()?.minus(1)
+            require(first == null || last == null || first <= last)
+            first to last
+        }.getOrElse {
+            return fail(EXIT_INVALID_ARGS, "INVALID_ARGS", "Use YYYY-MM-DD and put --start on or before --end.")
+        }
         val rows = runBlocking {
             repo.sessionUsagePage(id, offset, limit + 1, start, end)
         } ?: return fail(77, "UNAVAILABLE", "Usage is unavailable for this conversation.")
@@ -370,6 +385,7 @@ OUTPUT (messages):
 OUTPUT (usage):
   assistant_messages lists creation times and any saved model_id and token_usage.
   Missing counts are unknown. Reasoning tokens are included in output tokens.
+  For Codex, latestContextTokens includes cache hits; inputTokens excludes them.
   Offset and count refer to assistant messages, not API calls. Check has_more for more pages.
 
 WORKFLOW:

@@ -21,6 +21,8 @@ data class SessionUsageRow(val createdAt: Long, val modelId: String?, val tokenU
         fun count(name: String): Int? = (record.opt(name) as? Int)?.takeIf { it >= 0 }
         val usage = JSONObject()
         count("inputTokens")?.let { usage.put("inputTokens", it) }
+        // Codex records inputTokens net of cache hits. The context count includes those hits.
+        count("latestContextTokens")?.takeIf { it > 0 }?.let { usage.put("latestContextTokens", it) }
         count("outputTokens")?.let { output ->
             usage.put("outputTokens", output)
             count("reasoningTokens")?.takeIf { it <= output }?.let { usage.put("reasoningTokens", it) }
