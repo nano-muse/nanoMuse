@@ -1811,6 +1811,32 @@ async def test_fetch_models_keeps_the_key_on_its_host():
     assert (ids, err) == ([], "userinfo in URL")
 
 
+@pytest.mark.parametrize(
+    ("payload", "result"),
+    [
+        ({"models": [{"name": "models/b"}, {"id": "a"}, {"id": " a "}]}, (["a", "b"], "")),
+        ({"data": "bad"}, ([], "empty list")),
+        ({"data": ["a"], "error": {"type": "invalid_api_key"}}, ([], "invalid_api_key")),
+        ({"error": {"code": "private-detail", "message": "private"}}, ([], "upstream error")),
+        ({"error": {}, "data": [True, "m", {"id": 7}]}, (["m"], "")),
+    ],
+)
+async def test_gateway_model_lists(payload, result):
+    import httpx
+
+    from nanomuse.server.connections import fetch_models
+
+    paths: list[str] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json=payload)
+
+    transport = httpx.MockTransport(reply)
+    assert await fetch_models("https://gateway.example/v1/", transport=transport) == result
+    assert paths == ["/v1/models"]
+
+
 async def test_fetch_models_asks_a_local_endpoint_directly(dead_proxy: str):
     """Ollama, LM Studio and vLLM answer on this machine, and the environment's proxy was
     asked for their model list instead: the proxy's answer made a running endpoint look like

@@ -83,6 +83,30 @@ _RETRYABLE_TEXT_RE = re.compile(
 )
 
 
+def inline_error(value: Any) -> dict[str, Any]:
+    """An error inside a successful HTTP response. Ignore empty placeholders."""
+    if hasattr(value, "model_dump"):
+        value = value.model_dump(exclude_none=True)
+    if isinstance(value, str):
+        value = {"message": value.strip()}
+    if not isinstance(value, dict):
+        return {}
+    if not any(v.strip() if isinstance(v, str) else v for v in value.values()):
+        return {}
+    return value
+
+
+def inline_error_label(error: dict[str, Any]) -> str:
+    """Only display known codes. Gateways sometimes echo the request in an error."""
+    for field in ("code", "type", "message"):
+        code = error.get(field)
+        if isinstance(code, str):
+            code = code.strip().lower()
+            if code in _NON_RETRYABLE_CODES or code in _RETRYABLE_CODES:
+                return code
+    return "upstream error"
+
+
 def _extract_error_dict(exc: BaseException) -> dict[str, Any]:
     body = getattr(exc, "body", None)
     if isinstance(body, dict):

@@ -35,6 +35,7 @@ from nanomuse.config import (
 )
 from nanomuse.contacts import OWN
 from nanomuse.llm.chatgpt import DEFAULT_MODEL as CHATGPT_DEFAULT_MODEL
+from nanomuse.llm.retry import inline_error, inline_error_label
 from nanomuse.logger import logger
 from nanomuse.private import keep_private
 from nanomuse.schema import Message
@@ -329,6 +330,28 @@ async def _get_following(client: Any, url: str, headers: dict[str, str]) -> Any:
     return r
 
 
+def _model_ids(payload: Any) -> list[str]:
+    """Read a bare list, OpenAI's data[].id or a models[].name resource list."""
+    rows = payload
+    if isinstance(payload, dict):
+        rows = payload.get("data")
+        if not isinstance(rows, list):
+            rows = payload.get("models")
+    if not isinstance(rows, list):
+        return []
+    ids: set[str] = set()
+    for row in rows:
+        value = row
+        if isinstance(row, dict):
+            value = row.get("id")
+            if not isinstance(value, str) or not value.strip():
+                name = row.get("name")
+                value = name.strip().removeprefix("models/") if isinstance(name, str) else ""
+        if isinstance(value, str) and value.strip():
+            ids.add(value.strip())
+    return sorted(ids)
+
+
 async def fetch_models(
     base_url: str, key: str = "", *, transport: Any | None = None
 ) -> tuple[list[str], str]:
@@ -341,6 +364,9 @@ async def fetch_models(
     in the request, only to the same origin, so a gateway answering with a ``Location``
     elsewhere cannot have the key sent there. An address with ``user:pass@`` is refused
     before any request. ``transport`` is for tests."""
+    base_url = base_url.strip().rstrip("/")
+    if not base_url:
+        return [], "empty URL"
     if has_userinfo(base_url):
         return [], "userinfo in URL"
     headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -378,14 +404,9 @@ async def fetch_models(
                     error = f"HTTP {r.status_code}"
                     break
                 data = r.json()
-                rows = data.get("data") if isinstance(data, dict) else data
-                ids = sorted(
-                    {
-                        str(row.get("id") if isinstance(row, dict) else row)
-                        for row in (rows or [])
-                        if (row.get("id") if isinstance(row, dict) else row)
-                    }
-                )
+                if isinstance(data, dict) and (failure := inline_error(data.get("error"))):
+                    return [], inline_error_label(failure)
+                ids = _model_ids(data)
                 if ids:
                     return ids, ""
                 error = "empty list"

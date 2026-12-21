@@ -30,7 +30,12 @@ from nanomuse.llm.base import (
     says_no_tools,
     split_think,
 )
-from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
+from nanomuse.llm.retry import (
+    inline_error,
+    inline_error_label,
+    is_retryable_llm_error,
+    wait_with_retry_after,
+)
 from nanomuse.llm.session import cache_key, client_headers, new_fallback, session_id
 from nanomuse.llm.vision import (
     content_parts,
@@ -41,6 +46,19 @@ from nanomuse.llm.vision import (
 )
 from nanomuse.logger import logger
 from nanomuse.schema import Function, LLMResponse, Message, ToolCall, new_id
+
+try:
+    import httpx2 as _httpx  # openai 3.x
+except ImportError:
+    import httpx as _httpx  # type: ignore[no-redef]
+
+
+def _check_completion(payload: Any) -> None:
+    """Some compatible clients return the error as a field instead of raising it."""
+    if error := inline_error(getattr(payload, "error", None)):
+        # The SDK requires a request, but no real address or credentials belong in it.
+        request = _httpx.Request("POST", "https://api.openai.invalid/v1/chat/completions")
+        raise openai.APIError(inline_error_label(error), request, body=error)
 
 
 class EmptyCompletion(RuntimeError):
@@ -195,6 +213,7 @@ class OpenAIChatLLM(BaseLLM):
     # ------------------------------------------------------------------ internals
     async def _ask_once(self, params: dict[str, Any]) -> LLMResponse:
         completion = await self.client.chat.completions.create(**params, stream=False)
+        _check_completion(completion)
         if not completion.choices:
             # some gateways answer a content filter or an overload with a 200 and no choices
             raise EmptyCompletion("the endpoint answered with no choices")
@@ -240,6 +259,7 @@ class OpenAIChatLLM(BaseLLM):
         try:
             next_unindexed = 0
             async for chunk in stream:
+                _check_completion(chunk)
                 if chunk.usage:
                     usage = chunk.usage.model_dump(exclude_none=True)
                 model = model or getattr(chunk, "model", None)

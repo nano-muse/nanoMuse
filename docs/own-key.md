@@ -378,6 +378,10 @@ one of the providers in the table.
 
 ## Any other OpenAI-compatible endpoint
 
+The Python runtime reads model IDs from `data` or `models` lists. Some gateways
+return an error inside an HTTP 200 response. A quota refusal stops the request.
+If the provider is busy, nanoMuse can retry until it has shown part of the reply.
+
 Anything that speaks the OpenAI API works; choose *Custom*:
 
 | Field | Value |

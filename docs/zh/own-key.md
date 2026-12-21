@@ -184,6 +184,8 @@ nanomuse gemini login
 
 ## 其他兼容 OpenAI 的接口 {#any-other-openai-compatible-endpoint}
 
+Python 运行时能从 `data` 或 `models` 列表读取模型 ID。有些网关会在 HTTP 200 响应里返回错误。额度用尽时，请求会停止。服务商繁忙时，nanoMuse 可以重试；已经显示部分回答后，不会自动重发。
+
 其他支持 OpenAI API 的服务也可接入，选择「自定义」并填写：
 
 | 字段 | 填什么 |
