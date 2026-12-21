@@ -840,16 +840,159 @@ yourself ([android.md](android.md), [ios.md](ios.md)); the desktop reads it from
 the plugin's `config.baseURL` ([desktop.md](desktop.md)) and the web console is
 whatever relay serves it at `/app`.
 
+## Login methods and third-party sign-in {#login-methods}
+
+The relay's operator can turn the three base sign-in methods on or off and
+configure third-party sign-in from the admin console's *Login methods* page,
+or through the admin API (`GET` and `PUT /v1/admin/login-methods` and the
+provider routes below). Changes apply at once, are kept in the database and
+survive a restart.
+
+**Base switches.** Each method is on by default. The environment sets the
+starting value with `LOGIN_PASSWORD`, `LOGIN_PHONE_CODE` and
+`LOGIN_EMAIL_CODE` (on unless set to `0`, `false` or `no`), and the admin page shows that
+default next to an override the operator saves; clearing the override goes
+back to the environment default.
+
+| method | what it controls | when it is off |
+|---|---|---|
+| `login_password` | `POST /v1/auth/login` | `403 login_method_disabled` |
+| `login_phone_code` | `POST /v1/auth/code` and `POST /v1/auth/verify` for phone numbers | `403 login_method_disabled` |
+| `login_email_code` | `POST /v1/auth/code` and `POST /v1/auth/verify` for e-mail addresses | `403 login_method_disabled` |
+
+Closing a method closes only new sign-ins of that kind: keys and devices that
+are already signed in keep working, and an account signed in with a key can
+still set, change or remove its password. At least one sign-in method must
+stay on. An update that would leave all three base switches off with no
+enabled and fully configured third-party provider is refused with
+`400 no_login_method`, and nothing is saved; the same check refuses disabling
+or clearing the last available provider.
+
+Binding a phone number or an e-mail address to an account created by a
+third-party sign-in is a separate step and ignores the phone and e-mail
+switches. `POST /v1/auth/link/code` and `POST /v1/auth/link/verify` send and
+check a code through the relay's usual sender, with the same lifetime,
+attempt limit and rate limits, even while `login_phone_code` and
+`login_email_code` are off.
+
+`GET /v1/config` carries `login_methods: {password, phone_code, email_code}`
+and `providers: [{id, name, authorize_url}]`, listing only providers that are
+enabled and fully configured. A client that does not find these fields treats
+all three base methods as on and offers no third-party provider.
+
+**Configuring WeChat.** On the *Login methods* page (`system.read` permission
+to view, `system.write` permission to change), the WeChat card holds:
+
+- **AppID** and **AppSecret** from a website app on the WeChat Open Platform.
+  The platform requires developer verification for the app. The AppSecret is
+  stored encrypted with AES-256-GCM under a key derived from `CLOUD_SECRET`
+  and is never shown again: the admin API reports only `secret_set`, saving
+  the form with the secret field empty keeps the stored value, and clearing
+  the secret (`clear_secret: true`) removes it and turns the provider off
+  unless the update also sets `enabled`.
+- **Public base URL** (`external_base_url`): the relay's address that the
+  browser reaches, `http` or `https`, with no path, query, fragment or
+  trailing slash. The callback address is derived from it and shown read only
+  as `{external_base_url}/v1/auth/oauth/wechat/callback`. Put its domain in
+  the WeChat Open Platform's authorized callback domain (授权回调域).
+- **Allowed return origins** (`return_origins`): one origin per line, for
+  example `http://example.com:8088`; each is `http` or `https` with a host and
+  an optional port, and no path. A post-sign-in destination may be a
+  site-relative path (starting with `/`, not `//` or `/\`), an origin from
+  this list, or a loopback origin (`localhost`, `127.0.0.1`, `::1`, any port),
+  so localhost needs no entry. Any other address is ignored, and the sign-in
+  returns to the first allowed origin, or to the relay's `/app/` when the list
+  is empty.
+
+Enabling the provider needs AppID, AppSecret and the public base URL;
+otherwise the relay answers `400 provider_incomplete`.
+`POST /v1/admin/login-providers/wechat/test` builds a preview authorize link
+from the stored configuration and returns `{ok, authorize_url, callback_url}`
+without calling WeChat. Changes write `login.methods.changed` and
+`login.provider.changed` lines to the operator audit log, without secrets.
+
+**The sign-in flow.** A browser signs in with WeChat in these steps:
+
+1. `GET /v1/auth/oauth/wechat/start?return=&invite=`: the relay checks that
+   the provider is enabled and complete (`404 provider_unavailable`), limits
+   starts per network address per hour by the password-failure figure
+   (`LOGIN_FAIL_PER_IP_HOUR`, answering `429 rate_limited`), stores a one-time
+   state for 10 minutes (only its hash) with the validated return address and
+   the optional invite code, and redirects to WeChat's authorize page.
+   Scanning the QR code or the desktop WeChat quick login happens on WeChat's
+   page.
+2. `GET /v1/auth/oauth/wechat/callback?code=&state=`: the callback always
+   answers with a 302 redirect, never JSON. On success it goes to the return
+   address with a one-time `ticket` valid for 5 minutes. On failure it goes
+   back with `login_error`: `oauth_state` (the state is missing, unknown,
+   expired or already used; the landing address is the default one),
+   `oauth_cancelled` (no code), `oauth_failed` (the code exchange failed, or
+   the provider was turned off or cleared in the meantime), `account_disabled`,
+   `signup_closed`, or `rate_limited` (a new account refused by the sign-up
+   rules).
+3. `POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?}`:
+   the relay spends the ticket once. For an account that is already bound,
+   the answer has the same shape as `POST /v1/auth/verify`, with
+   `created: false` and a key issued `via: "wechat"`. For an account waiting
+   to bind a phone number or e-mail, the answer is `{binding_required: true,
+   link_token, provider_id, hint}` and no API key is issued; the link token is
+   one-time and valid for 15 minutes. An unknown, spent or expired ticket
+   answers `400 oauth_ticket`, and a disabled account answers
+   `403 account_disabled`.
+4. Binding: a first WeChat sign-in creates a standalone account waiting for a
+   binding (`channel: "wechat"`, `pending_link`). No API key is issued until
+   it binds a phone number or e-mail address through `POST /v1/auth/link/code`
+   (204, sends the code) and `POST /v1/auth/link/verify` (the verify shape
+   with `api_key` and `created`).
+
+The binding rules:
+
+- **A new identifier:** the account keeps its id, creation time and pool; its
+  channel, hint and identifier become the phone number or e-mail address, and
+  the pending mark is cleared. The answer has `created: true` and a key issued
+  `via: "wechat"`. An invite code carried by the start request is accepted
+  only on this path, and its bonus is settled on the account's first charged
+  request as any invite.
+- **An identifier with an existing account:** the WeChat identity moves into
+  that account in one database transaction, and the answer has `created: false`
+  with a key issued `via: "wechat"`. A disabled existing account is refused
+  with `403 account_disabled` and nothing is merged. The standalone WeChat
+  account is deleted only if it is still waiting for a binding and has no API
+  keys, no devices and no spend beyond its sign-up grant or credit; otherwise
+  the relay answers `409 link_conflict` and nothing changes. The existing
+  account keeps its own pool and inviter, nothing is moved from the standalone
+  account, and no invite reward is paid; an invite code on the standalone
+  account is discarded. The existing account's timeline records
+  `account.linked` and `sign_in.wechat_linked`.
+- **Later sign-ins:** once a WeChat identity is bound, each new WeChat sign-in
+  exchanges its ticket for a key for that account directly, with no binding
+  step.
+- **Expired or spent links:** `link/code` and `link/verify` answer
+  `400 oauth_link` for an unknown, spent or expired link token or an account
+  that is no longer waiting for a binding. `link/verify` also answers
+  `400 code_wrong` or `code_expired`, `403 account_disabled` for a disabled
+  existing account, and `403 not_invited` on a private relay when a new
+  identifier is not on the allowed list.
+- **Cleanup:** the relay's hourly sweep deletes accounts that have waited for
+  a binding for over 30 days and never received an API key, together with
+  their identity and OAuth rows. States, tickets and link tokens are stored as
+  hashes, are one-time, and expire as described above.
+
 ## Protocol
 
 The app's calls, all JSON:
 
 ```
 GET  /healthz                                                 → {ok, version, models[], paused[]}; no key
-GET  /v1/config                                               → {version, signup_open, paused[], allowance_cny, allowance_usd, invite_bonus_cny, invitee_bonus_cny, usd_cny, invite_url, own_key_docs, openrouter_url, privacy_url, repo_url, improve_default, code_ttl_s, password_min_len}; no key, a minute's cache
-POST /v1/auth/code          {identifier}                      → 204 (a disabled account gets the same 204 and nothing is sent); 400 phone_region, 403 not_invited | signup_closed, 429 code_too_often | domain_limited, 502 send_failed
-POST /v1/auth/verify        {identifier, code, device, invite?, device_id?, device_kind?} → {api_key, base_url, account, tokens, models, created, region}; the optional identity binds the key to that Hub device (hub.md); 400 code_wrong | code_expired | bad_device, 403 account_disabled
-POST /v1/auth/login         {identifier, password, device, device_id?, device_kind?} → the same; 401 bad_credentials, 429 locked, 400 bad_device
+GET  /v1/config                                               → {version, signup_open, paused[], login_methods{password, phone_code, email_code}, providers[{id, name, authorize_url}], allowance_cny, allowance_usd, invite_bonus_cny, invitee_bonus_cny, usd_cny, invite_url, own_key_docs, openrouter_url, privacy_url, repo_url, improve_default, code_ttl_s, password_min_len}; no key, a minute's cache
+POST /v1/auth/code          {identifier}                      → 204 (a disabled account gets the same 204 and nothing is sent); 400 phone_region, 403 login_method_disabled | not_invited | signup_closed, 429 code_too_often | domain_limited, 502 send_failed
+POST /v1/auth/verify        {identifier, code, device, invite?, device_id?, device_kind?} → {api_key, base_url, account, tokens, models, created, region}; the optional identity binds the key to that Hub device (hub.md); 400 code_wrong | code_expired | bad_device, 403 account_disabled | login_method_disabled
+POST /v1/auth/login         {identifier, password, device, device_id?, device_kind?} → the same; 401 bad_credentials, 429 locked, 400 bad_device, 403 login_method_disabled
+GET  /v1/auth/oauth/{provider}/start ?return=&invite=        → 302 to the provider's authorize page (one-time state, 10 min); 404 provider_unavailable, 429 rate_limited
+GET  /v1/auth/oauth/{provider}/callback ?code=&state=       → 302 back with a one-time ticket (5 min) or login_error (oauth_state | oauth_cancelled | oauth_failed | account_disabled | signup_closed | rate_limited)
+POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?} → {api_key, …, created: false} or {binding_required: true, link_token, provider_id, hint}; 400 oauth_ticket, 403 account_disabled
+POST /v1/auth/link/code     {link_token, identifier}          → 204 (a binding code; ignores the phone and e-mail sign-in switches); 400 oauth_link, 403 account_disabled | not_invited, 429 code_too_often, 502 send_failed
+POST /v1/auth/link/verify   {link_token, identifier, code, device, device_id?, device_kind?} → {api_key, …, created: true} for a new identifier, {api_key, …, created: false} when merged into the existing account; 400 oauth_link | code_wrong | code_expired, 403 account_disabled | not_invited, 409 link_conflict
 POST /v1/auth/password      Bearer  {password, current?}      → 204; "" with current removes it; 400 password_short | password_long | password_weak | password_wrong | password_required
 POST /v1/auth/session-key   Bearer  {device?, ttl_s?}         → {api_key, expires_at}; a key that lapses on its own (90 days at most), issued with a computer Hub reservation that its runtime may replace once with a free id; 403 session_from_session
 GET  /v1/me                 Bearer                            → {region: cn | intl | unknown, account{…, has_password, sessions, signed_in_via}, usage{today, total by kind / model}, tokens, spend{…, ways, guidance}, invite, contribute, models, defaults, base_url, clips, recent, nudges, paused[]}
@@ -926,6 +1069,13 @@ operator's [switches](#controls): `403 signup_closed`, `503 service_paused`,
 hub_paused`), and `allowance_exhausted` with `paused: true` when the free
 allowance is paused rather than spent; `/healthz`, `/v1/config` and `/v1/me`
 list the switches that are off under `paused`.
+
+The [login method switches and third-party sign-in](#login-methods) add
+`403 login_method_disabled`, `400 no_login_method`, `400 provider_incomplete`,
+`404 provider_unavailable`, `400 oauth_ticket` and `oauth_link`, and
+`409 link_conflict`. The OAuth callback does not answer JSON: its errors are
+the `login_error` values listed above. The full table of codes is in
+[`cloud/README.md`](../cloud/README.md).
 
 **Before the model says anything (relay 0.31).** A streamed chat turn may begin with
 chunks that have no `choices`: `{"object": "chat.completion.chunk", "model", "created",

@@ -87,6 +87,12 @@ Errors carry a stable `code` the app can turn into a sentence:
 | 401 | `account_deleted` | the key's account was deleted (0.1.40; remembered for 90 days) — the phone may delete the account's data |
 | 402 | `out_of_tokens` | grant used up — top up with the admin endpoint |
 | 403 | `account_disabled` | the operator switched the account off: its keys answer `401 bad_key`, `POST /v1/auth/verify` answers this, and `/v1/auth/login` answers it only to the right password (a wrong one is `401 bad_credentials` as for any account). `POST /v1/auth/code` answers the same `204` as for anyone, counts towards the same limits and sends nothing, so a request there learns neither that the number has an account nor that it is off |
+| 403 | `login_method_disabled` | the operator turned this sign-in method off: `POST /v1/auth/login` for password, or `POST /v1/auth/code` and `POST /v1/auth/verify` for that channel. Devices already signed in keep working |
+| 400 | `no_login_method` | the change would leave no sign-in method on: all three base switches off and no enabled, fully configured third-party provider. Nothing was saved |
+| 400 | `provider_incomplete` | enabling or previewing a third-party sign-in provider without its AppID, AppSecret and public base URL |
+| 404 | `provider_unavailable` | that third-party sign-in provider does not exist, or is not enabled and fully configured |
+| 400 | `oauth_ticket` / `oauth_link` | the one-time sign-in ticket or binding link is unknown, expired or already used; start the sign-in again |
+| 409 | `link_conflict` | a pending WeChat account could not merge into the existing account: the pending account already has keys, devices or spend, or the binding link was already spent; start the WeChat sign-in again |
 | 403 | `session_from_session` | `POST /v1/auth/session-key` was called with a session key; only a device's standing key may mint one, so a leaked short-lived key cannot renew itself |
 | 404 | `model_not_offered` | not on the chat menu |
 | 400 | `image_edit_unsupported` | the model accepts text-to-image requests; use a provider with reference-image editing for an edit |
@@ -219,6 +225,7 @@ for the full list. The ones that matter:
 | `PASSWORD_MAX_ATTEMPTS`, `LOCKOUT_S` | 5, 900 | wrong passwords before an account is locked for that long (a code still works) |
 | `PASSWORD_RESET_WINDOW_S` | 1800 | after a sign-in with a code, how long a new password may be set without the old one (the way back in when it is forgotten) |
 | `LOGIN_FAIL_PER_IP_HOUR` | 30 | wrong passwords from one network address per hour across accounts; concurrent password checks reserve a slot before hashing, successful checks release it; per relay process, 0 = off |
+| `LOGIN_PASSWORD`, `LOGIN_PHONE_CODE`, `LOGIN_EMAIL_CODE` | `1` | environment defaults for the three base sign-in switches (password, phone number code, e-mail code); `0` or `false` turns one off. The admin *Login methods* page can override each one, and at least one login method must stay on |
 | `CODE_TTL_S`, `CODE_MAX_ATTEMPTS` | 600, 5 | how long a sign-in code is good for, and how many wrong guesses it survives |
 | `CODE_PER_IDENTIFIER_10M`, `CODE_PER_IP_HOUR` | 3, 10 | codes one number or address may request per ten minutes, and one network address per hour; past either the request is answered `429 code_too_often` |
 | `CODE_SENDER` | `log` | `log`, `smtp`, `aliyun` or `both` (SMS for phones, mail for addresses) |
@@ -321,12 +328,50 @@ person sees the adjustment on their account page.
 
 `GET /v1/admin/settings` returns the values in force, the environment's,
 which are overridden, and the count below the allowance; `GET /v1/config`
-(no key) returns `version`, `signup_open`, `allowance_cny` / `allowance_usd`,
+(no key) returns `version`, `signup_open`, `login_methods` and `providers`
+(see the next section), `allowance_cny` / `allowance_usd`,
 `invite_bonus_cny`, `invitee_bonus_cny`, `usd_cny`, `invite_url`,
 `own_key_docs`, `privacy_url`, `repo_url`, `improve_default`, and the two figures the
 sign-in and password forms print, `code_ttl_s` and `password_min_len`, so the web
 console says how long a code is good for and how short a password may be in the
 relay's own numbers.
+
+### Login methods and third-party sign-in
+
+The operator's *Login methods* page (or `GET` and `PUT
+/v1/admin/login-methods`) switches password sign-in, phone number code
+sign-in and e-mail code sign-in on and off. Each starts from its `LOGIN_*`
+environment default; the page shows that default and lets the operator
+override it, and clearing an override returns it to the environment. Turning
+a method off closes only its sign-in routes with `403 login_method_disabled`;
+devices already signed in keep working. At least one login method must remain
+on: a change that would leave all three switches off with no enabled,
+configured third-party provider is refused with `400 no_login_method` and is
+not saved. Binding a phone number or e-mail to a third-party account uses
+`POST /v1/auth/link/code` and `POST /v1/auth/link/verify` and ignores the
+phone and e-mail sign-in switches.
+
+Third-party sign-in is configured on the same page for WeChat
+(`PUT /v1/admin/login-providers/wechat`): AppID, AppSecret, the relay's
+public base URL and allowed return origins. The AppSecret is stored encrypted
+with AES-256-GCM under a key derived from `CLOUD_SECRET` and is never
+returned again: the API reports only `secret_set`, saving with the field
+empty keeps the stored secret, and `clear_secret: true` removes it and turns
+the provider off unless the update also sets `enabled`. The public base URL (`external_base_url`, `http` or
+`https`, no path, query, fragment or trailing slash) derives the callback URL
+`{external_base_url}/v1/auth/oauth/wechat/callback`; put its domain in the
+WeChat Open Platform's authorized callback domain. `return_origins` (one
+origin per line, for example `http://example.com:8088`, no path) lists the
+extra origins a sign-in may return to; site-relative paths and loopback
+origins (`localhost`, `127.0.0.1`, `::1`, any port) need no entry, and any
+other address falls back to the first allowed origin, or the relay's `/app/`.
+`POST /v1/admin/login-providers/wechat/test` previews the authorize link from
+the stored configuration without calling WeChat. A first WeChat sign-in
+creates a standalone account that must bind a phone number or e-mail before
+any API key is issued; binding an identifier that already has an account
+merges the WeChat identity into that account, keeping its pool and inviter
+and paying no invite reward. The flow and merge rules are in
+[docs/cloud.md](../docs/cloud.md#login-methods).
 
 ### Controls (0.22)
 
@@ -828,6 +873,10 @@ GET    /v1/admin/analytics/quality ?days=30      → the kept turns' shape, acco
 GET    /v1/admin/analytics/abuse ?days=30        → client families that are not the apps, sign-ins by client, shared addresses
 GET    /v1/admin/settings                        → the runtime settings in force, the environment's, which are overridden
 POST   /v1/admin/settings        {allowance_cny?, invite_bonus_cny?, signup_open?}   → the same; null puts a value back on its default
+GET    /v1/admin/login-methods                   → base sign-in switches (value, environment default, overridden) and provider configs (secret only as secret_set)
+PUT    /v1/admin/login-methods   {methods: {login_password?, login_phone_code?, login_email_code?}}   → the same; true/false sets an override, null restores the environment default; 400 no_login_method when nothing would stay on
+PUT    /v1/admin/login-providers/{provider_id}  {enabled?, fields?: {app_id?, app_secret?, external_base_url?, return_origins?}, clear_secret?}   → the same; secrets are encrypted and never returned; 400 provider_incomplete, no_login_method; 404 provider_unavailable
+POST   /v1/admin/login-providers/{provider_id}/test → {ok, authorize_url, callback_url}; built from the stored configuration without calling the provider
 POST   /v1/admin/allowance/apply                 → {accounts, allowance_cny}; the raised allowance reaches the accounts below it
 POST   /v1/admin/grant           {account_id | identifier, tokens}                   → the account; the older token grant
 POST   /v1/admin/credit          {account_id | identifier, cny, note?}               → the account with its pool fields

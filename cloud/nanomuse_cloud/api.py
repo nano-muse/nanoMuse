@@ -1,10 +1,10 @@
 """HTTP: the sign-up endpoints the app calls, and the OpenAI-shaped proxy.
 
     GET  /healthz                                               → {ok, version, models, paused}
-    GET  /v1/config                                             → the public figures the apps print (allowance, bonus, links, code_ttl_s, password_min_len); a minute's cache
-    POST /v1/auth/code        {identifier}                      → 204 (400 phone_region: a number the SMS sender cannot reach; a disabled account gets the same 204 and no code is sent; 429 domain_limited: a new address of a domain at its day's sign-up limit)
-    POST /v1/auth/verify      {identifier, code, device, invite?, device_id?, device_kind?} → {api_key, base_url, account, tokens, models}
-    POST /v1/auth/login       {identifier, password, device, device_id?, device_kind?} → the same, for accounts that set a password
+    GET  /v1/config                                             → the public figures the apps print (allowance, bonus, links, code_ttl_s, password_min_len, login_methods, providers); a minute's cache
+    POST /v1/auth/code        {identifier}                      → 204 (400 phone_region: a number the SMS sender cannot reach; a disabled account gets the same 204 and no code is sent; 403 login_method_disabled; 429 domain_limited: a new address of a domain at its day's sign-up limit)
+    POST /v1/auth/verify      {identifier, code, device, invite?, device_id?, device_kind?} → {api_key, base_url, account, tokens, models} (403 login_method_disabled)
+    POST /v1/auth/login       {identifier, password, device, device_id?, device_kind?} → the same, for accounts that set a password (403 login_method_disabled)
     POST /v1/auth/password    {password, current?}              → 204 (set / change; "" + current removes)
     GET  /v1/auth/oauth/{provider_id}/start ?return=&invite=    → 302 to the provider's authorize page (one-time state, 10 min)
     GET  /v1/auth/oauth/{provider_id}/callback ?code=&state=    → 302 back with ticket (5 min, one-time) or login_error
@@ -101,6 +101,10 @@
     GET  /v1/admin/analytics/quality   X-Admin-Token ?days=30   → the kept turns' shape and quality: trivial and repeated shares, accounts scored and tiered (never a text)
     GET  /v1/admin/analytics/abuse     X-Admin-Token ?days=30   → clients that are not the apps: user-agent families, sign-ins by client, the heaviest such accounts, shared addresses
     GET  /v1/admin/settings   X-Admin-Token                     → the runtime settings in force (0.15);  POST …/settings {allowance_cny?, invite_bonus_cny?, signup_open?} sets them
+    GET  /v1/admin/login-methods X-Admin-Token                  → the base sign-in switches (value, environment default, overridden) and provider configs (secret only as secret_set)
+    PUT  /v1/admin/login-methods X-Admin-Token {methods: {login_password?, login_phone_code?, login_email_code?}} → the same; true/false sets, null restores the environment; 400 no_login_method when nothing would stay on
+    PUT  /v1/admin/login-providers/{id} X-Admin-Token {enabled?, fields?: {app_id?, app_secret?, external_base_url?, return_origins?}, clear_secret?} → the same; 400 provider_incomplete, no_login_method; 404 provider_unavailable
+    POST /v1/admin/login-providers/{id}/test X-Admin-Token      → {ok, authorize_url, callback_url} from the stored config, no provider call
     POST /v1/admin/allowance/apply X-Admin-Token                → the raised allowance reaches the accounts below it
     POST /v1/admin/credit-all X-Admin-Token  {cny, note?}       → the same credit into every limited pool
     GET  /v1/admin/controls … X-Admin-Token                     → the switches, the threshold rules and the audit log (0.22; the routes are listed above their handlers)
