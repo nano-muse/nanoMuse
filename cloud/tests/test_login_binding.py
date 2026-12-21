@@ -183,3 +183,19 @@ async def test_rules_tick_removes_stale_pending_accounts_and_keeps_live_ones():
     assert cloud.db.identity_get("wechat", old_subject) is None
     assert cloud.db.account(kept_id) is not None and cloud.db.identity_get("wechat", kept_subject) is not None
     assert cloud.db.account(young_id) is not None and cloud.db.identity_get("wechat", young_subject) is not None
+
+
+async def test_rules_tick_keeps_pending_account_with_ledger_spend():
+    app, client, sender, up, cloud, settings = await configured(oauth_transport=wechat_transport())
+    spend_id = cloud.db.new_account_id()
+    subject = cloud._oauth_subject_hash("wechat", "unionid-spend")
+    cloud.db.create_account(cloud._oauth_account_hash(subject), "wechat", "微信·用", 0, account_id=spend_id, grant_uy=settings.allowance_uy)
+    cloud.db.set_pending_link(spend_id, True)
+    cloud.db.identity_put("wechat", subject, spend_id, "用", "")
+    # a ledger row beyond the sign-up grant and credit means the shell is no longer empty
+    cloud.db._conn.execute("INSERT INTO ledger(account_id, ts, kind, charged) VALUES (?,?,?,?)", (spend_id, 1, "chat", 1))
+    cloud.db._conn.execute("UPDATE accounts SET created_at=created_at-31*86400 WHERE id=?", (spend_id,))
+    cloud.db._conn.commit()
+    cloud.rules_tick()
+    assert cloud.db.account(spend_id) is not None
+    assert cloud.db.identity_get("wechat", subject) is not None

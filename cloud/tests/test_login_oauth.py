@@ -266,3 +266,112 @@ async def test_concurrent_first_sign_in_existing_unbound_account_stays_pending_l
     assert acct["pending_link"] == 1
     identity = cloud.db.identity_get("wechat", subject_hash)
     assert identity["account_id"] == "seeded-oauth"
+
+
+async def test_return_allows_relay_own_origin_relative_paths_and_falls_back_on_hostile():
+    app, client, sender, up, cloud, settings = await configured(oauth_transport=wechat_transport())
+    # the relay's own origin (public_base) is accepted even when return_origins names another app
+    loc = (await client.get("/v1/auth/oauth/wechat/start", params={"return": "http://cloud.test/app/?tab=login#account"})).headers[
+        "location"
+    ]
+    state = httpx.URL(loc.split("#")[0]).params["state"]
+    r = await client.get("/v1/auth/oauth/wechat/callback", params={"code": "good-code", "state": state})
+    back = httpx.URL(r.headers["location"])
+    assert back.host == "cloud.test" and back.path == "/app/"
+    assert back.params["tab"] == "login" and back.fragment == "account" and back.params["ticket"]
+    # a site-relative path still works
+    loc = (await client.get("/v1/auth/oauth/wechat/start", params={"return": "/app/?tab=login#account"})).headers["location"]
+    state = httpx.URL(loc.split("#")[0]).params["state"]
+    r = await client.get("/v1/auth/oauth/wechat/callback", params={"code": "good-code", "state": state})
+    back = httpx.URL(r.headers["location"])
+    assert back.path == "/app/" and back.params["tab"] == "login" and back.params["ticket"]
+    # a hostile return falls back to the first return origin
+    loc = (await client.get("/v1/auth/oauth/wechat/start", params={"return": "https://evil.example/x"})).headers["location"]
+    state = httpx.URL(loc.split("#")[0]).params["state"]
+    r = await client.get("/v1/auth/oauth/wechat/callback", params={"code": "good-code", "state": state})
+    back = httpx.URL(r.headers["location"])
+    assert back.host == "relay.test" and back.port == 8088 and back.path == "/" and back.params["ticket"]
+    # with no return_origins the fallback is the relay's /app/
+    r = await client.put("/v1/admin/login-providers/wechat", headers=ADMIN, json={"enabled": True, "fields": {"return_origins": ""}})
+    assert r.status_code == 200, r.text
+    loc = (await client.get("/v1/auth/oauth/wechat/start", params={"return": "https://evil.example/x"})).headers["location"]
+    state = httpx.URL(loc.split("#")[0]).params["state"]
+    r = await client.get("/v1/auth/oauth/wechat/callback", params={"code": "good-code", "state": state})
+    back = httpx.URL(r.headers["location"])
+    assert back.host == "cloud.test" and back.path == "/app/" and back.params["ticket"]
+
+
+async def test_oauth_state_is_bound_to_the_starting_browser_by_cookie():
+    app, client, sender, up, cloud, settings = await configured(oauth_transport=wechat_transport())
+    r = await client.get("/v1/auth/oauth/wechat/start", params={"return": "/app/"})
+    assert r.status_code == 302
+    set_cookie = r.headers.get("set-cookie", "")
+    low = set_cookie.lower()
+    assert "nm_oauth_state=" in set_cookie
+    assert "httponly" in low and "samesite=lax" in low and "path=/v1/auth/oauth" in low
+    assert "secure" not in low
+    state = httpx.URL(r.headers["location"].split("#")[0]).params["state"]
+    start_cookie = client.cookies.get("nm_oauth_state")
+    assert start_cookie
+
+    # a callback from another browser (no cookie) is refused and creates no ticket or account
+    client.cookies.clear()
+    r = await client.get("/v1/auth/oauth/wechat/callback", params={"code": "good-code", "state": state})
+    assert r.status_code == 302
+    back = httpx.URL(r.headers["location"])
+    assert back.params["login_error"] == "oauth_state" and "ticket" not in back.params
+    assert back.host == "relay.test"
+    assert cloud.db._conn.execute("SELECT COUNT(*) FROM oauth_tickets").fetchone()[0] == 0
+    assert cloud.db._conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 0
+
+    # a callback with a different cookie is refused too
+    r = await client.get(
+        "/v1/auth/oauth/wechat/callback",
+        params={"code": "good-code", "state": state},
+        headers={"Cookie": "nm_oauth_state=not-the-one"},
+    )
+    assert r.status_code == 302 and httpx.URL(r.headers["location"]).params["login_error"] == "oauth_state"
+
+    # the cookie from /start completes the flow, and the callback clears it
+    r = await client.get(
+        "/v1/auth/oauth/wechat/callback",
+        params={"code": "good-code", "state": state},
+        headers={"Cookie": f"nm_oauth_state={start_cookie}"},
+    )
+    assert r.status_code == 302
+    back = httpx.URL(r.headers["location"])
+    assert back.params["ticket"]
+    cleared = r.headers.get("set-cookie", "").lower()
+    assert "nm_oauth_state=" in cleared and ("max-age=0" in cleared or "expires=" in cleared)
+    # replaying the consumed state fails even with the matching cookie
+    r = await client.get(
+        "/v1/auth/oauth/wechat/callback",
+        params={"code": "good-code", "state": state},
+        headers={"Cookie": f"nm_oauth_state={start_cookie}"},
+    )
+    assert r.status_code == 302 and httpx.URL(r.headers["location"]).params["login_error"] == "oauth_state"
+    cleared = r.headers.get("set-cookie", "").lower()
+    assert "nm_oauth_state=" in cleared and ("max-age=0" in cleared or "expires=" in cleared)
+
+
+async def test_concurrent_sign_in_does_not_re_mark_a_bound_account_pending():
+    app, client, sender, up, cloud, settings = await configured(oauth_transport=wechat_transport())
+    subject_hash = cloud._oauth_subject_hash("wechat", "unionid-1")
+    # a pre-existing account at the provider's derived id_hash that is already bound (for
+    # instance bound by another callback) must not be sent back through binding
+    cloud.db.create_account(
+        cloud._oauth_account_hash(subject_hash),
+        "phone",
+        "138****8000",
+        0,
+        account_id="already-bound",
+        grant_uy=settings.allowance_uy,
+    )
+    cloud.db.insert_key("hash-bound", "nm_bound", "already-bound", "pixel")
+    loc = (await client.get("/v1/auth/oauth/wechat/start", params={"return": "/app/"})).headers["location"]
+    state = httpx.URL(loc.split("#")[0]).params["state"]
+    r = await client.get("/v1/auth/oauth/wechat/callback", params={"code": "good-code", "state": state})
+    assert r.status_code == 302
+    acct = cloud.db.account("already-bound")
+    assert acct["pending_link"] == 0 and acct["channel"] == "phone"
+    assert cloud.db.identity_get("wechat", subject_hash) is None

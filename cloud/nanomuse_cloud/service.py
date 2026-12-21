@@ -73,6 +73,11 @@ HUB_DEVICE_ID = re.compile(r"^[A-Za-z0-9._:-]{4,80}$")
 # the settings-table key of the nudges policy (0.18, nudges.py)
 NUDGES_KEY = "nudges"
 
+# The OAuth state's browser binding: a short-lived HttpOnly, SameSite=Lax cookie holding an
+# HMAC of the one-time state, set on /start and required on /callback (login CSRF).
+OAUTH_STATE_COOKIE = "nm_oauth_state"
+OAUTH_STATE_MAX_AGE = 600
+
 # What one request kind is called in the apps' usage breakdown; the ledger
 # keeps the short names.
 USAGE_KINDS = ("chat", "image", "video", "realtime")
@@ -1022,8 +1027,14 @@ class Cloud:
             window.stamps.append(now())
             return True
 
-    def start_oauth(self, provider_id: str, return_to: str, invite: str = "", ip: str = "") -> str:
-        """Remember a one-time state and return the provider's authorize URL to redirect to."""
+    def _oauth_state_cookie(self, state: str) -> str:
+        """The browser-binding cookie value for an OAuth state: an HMAC of the state, so the
+        cookie is useless without the state and the state is useless without the cookie."""
+        return hmac.new(self.s.hmac_key, f"oauth-cookie:{state}".encode(), hashlib.sha256).hexdigest()
+
+    def start_oauth(self, provider_id: str, return_to: str, invite: str = "", ip: str = "") -> tuple[str, str]:
+        """Remember a one-time state and return the provider's authorize URL to redirect to
+        and the value of the browser-binding cookie to set."""
         p = PROVIDERS.get(provider_id)
         if p is None:
             raise CloudError(404, "provider_unavailable", "That sign-in provider is not available")
@@ -1036,16 +1047,28 @@ class Cloud:
         ret = validate_return(return_to, normalize_origins(cfg.get("return_origins")), self.s.public_base)
         state = secrets.token_urlsafe(32)
         self.db.oauth_state_create(_token_hash(state), provider_id, ret, self.normalize_invite(invite)[:32], 600)
-        return p.authorize_url(cfg, state, callback_url(cfg, p.id))
+        return p.authorize_url(cfg, state, callback_url(cfg, p.id)), self._oauth_state_cookie(state)
 
-    def oauth_callback(self, provider_id: str, code: str, state: str, transport: ExchangeClient = None) -> tuple[str, str]:
+    def oauth_callback(
+        self,
+        provider_id: str,
+        code: str,
+        state: str,
+        transport: ExchangeClient = None,
+        state_cookie: str = "",
+    ) -> tuple[str, str]:
         """Handle the provider's redirect back: always returns (redirect_url, error_code).
         `error_code` is "" on success (the URL carries a one-time ticket), else the
-        `login_error` code the URL carries."""
+        `login_error` code the URL carries. The state must also match the browser-binding
+        cookie set on /start, which stops a callback URL captured in another browser from
+        signing the victim into the attacker's account (login CSRF)."""
         p = PROVIDERS.get(provider_id)
         if p is None:
             return _with_query(self._oauth_default_landing(provider_id), "login_error", "oauth_state"), "oauth_state"
-        st = self.db.oauth_state_consume(_token_hash(state)) if state else None
+        expected_cookie = self._oauth_state_cookie(state) if state else ""
+        if not state or not state_cookie or not hmac.compare_digest(state_cookie.encode(), expected_cookie.encode()):
+            return _with_query(self._oauth_default_landing(provider_id), "login_error", "oauth_state"), "oauth_state"
+        st = self.db.oauth_state_consume(_token_hash(state))
         if st is None or st["provider_id"] != provider_id:
             return _with_query(self._oauth_default_landing(provider_id), "login_error", "oauth_state"), "oauth_state"
         ret = st["return_to"] or self._oauth_default_landing(provider_id)
@@ -1145,11 +1168,13 @@ class Cloud:
                 log.warning("anti_abuse: post-signup check failed: %s", e)
         else:
             # A concurrent first sign-in inserted the account first (or a process died between
-            # the insert and the mark). An account reached through this path was never bound,
-            # so the pending mark and the identity row must be there before any ticket exists.
-            self.db.set_pending_link(account_id, True)
-            if self.db.identity_get(provider.id, subject_hash) is None:
-                self.db.identity_put(provider.id, subject_hash, account_id, display, identity.avatar_url)
+            # the insert and the mark). Mark the pending flag and add the identity row only
+            # while the account is still an unbound provider shell: if another callback has
+            # already bound it (its channel is no longer the provider or it has an API key),
+            # re-marking it pending would send a bound account back through binding.
+            if self.db.mark_pending_shell(account_id, provider.id):
+                if self.db.identity_get(provider.id, subject_hash) is None:
+                    self.db.identity_put(provider.id, subject_hash, account_id, display, identity.avatar_url)
         fresh = self.db.account(account_id) or account
         if fresh["disabled"]:
             return "account_disabled"

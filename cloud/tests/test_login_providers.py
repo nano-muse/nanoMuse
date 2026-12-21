@@ -260,7 +260,16 @@ def test_registry_helpers_authorize_url_validation_and_return():
 
     # return whitelist: relative paths, allowed origins, loopback; anything else falls back
     origins = ["http://relay.test:8088"]
-    for ok in ("/app/", "/#account", "http://relay.test:8088/x", "http://localhost:9000/", "http://127.0.0.1:9000/", "http://[::1]:9000/"):
+    for ok in (
+        "/app/",
+        "/#account",
+        "http://relay.test:8088/x",
+        "http://cloud.test/app/",
+        "http://cloud.test:80/app/",
+        "http://localhost:9000/",
+        "http://127.0.0.1:9000/",
+        "http://[::1]:9000/",
+    ):
         assert lp.validate_return(ok, origins, "http://cloud.test") == ok
     for bad in ("//evil.test/x", "/\\evil.test", "https://evil.test/x", "javascript:alert(1)", "http://u@relay.test:8088/", ""):
         assert lp.validate_return(bad, origins, "http://cloud.test") == "http://relay.test:8088/"

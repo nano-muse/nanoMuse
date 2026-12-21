@@ -321,14 +321,14 @@ docker compose up -d    # Caddy fetches the TLS certificate
 
 - **AppID** 和 **AppSecret**：来自微信开放平台的网站应用。该应用需通过开发者资质认证。AppSecret 使用由 `CLOUD_SECRET` 派生的密钥以 AES-256-GCM 加密保存，保存后不再显示明文：管理接口只返回 `secret_set`；表单中密钥留空保存时保留原值；清除密钥（`clear_secret: true`）会移除密钥，如果同一次修改没有同时设置 `enabled`，该服务商会被关闭。
 - **外部访问地址**（`external_base_url`）：浏览器可访问的中继地址，使用 `http` 或 `https`，不带路径、查询、片段或末尾斜杠。授权回调地址由它推导，并以只读方式显示为 `{external_base_url}/v1/auth/oauth/wechat/callback`。请在微信开放平台的授权回调域中填写该地址的域名。
-- **允许返回的地址**（`return_origins`）：每行一个 origin，例如 `http://example.com:8088`；格式为 `http` 或 `https` 加主机名和可选端口，不带路径。登录后的跳转地址可以是站内相对路径（以 `/` 开头，且不以 `//` 或 `/\` 开头）、此列表中的 origin，或本机地址（`localhost`、`127.0.0.1`、`::1`，任意端口），因此本机地址无需填写。其他地址会被忽略，登录后跳回列表中的第一个 origin；列表为空时跳回中继的 `/app/`。
+- **允许返回的地址**（`return_origins`）：每行一个 origin，例如 `http://example.com:8088`；格式为 `http` 或 `https` 加主机名和可选端口，不带路径。登录后的跳转地址可以是站内相对路径（以 `/` 开头，且不以 `//` 或 `/\` 开头）、中继自身的 origin（即它的对外访问地址）、此列表中的 origin，或本机地址（`localhost`、`127.0.0.1`、`::1`，任意端口），因此本机地址无需填写。其他地址会被忽略，登录后跳回列表中的第一个 origin；列表为空时跳回中继的 `/app/`。
 
 启用服务商前必须先填写 AppID、AppSecret 和外部访问地址，否则返回 `400 provider_incomplete`。`POST /v1/admin/login-providers/wechat/test` 按已保存的配置生成示例授权链接，返回 `{ok, authorize_url, callback_url}`，不访问微信接口。修改会向运营审计日志写入 `login.methods.changed` 和 `login.provider.changed`，不记录密钥。
 
 **登录流程。** 浏览器通过以下步骤使用微信登录：
 
-1. `GET /v1/auth/oauth/wechat/start?return=&invite=`：中继检查服务商已启用且配置完整（否则返回 `404 provider_unavailable`），按每个网络地址每小时与密码失败次数相同的上限（`LOGIN_FAIL_PER_IP_HOUR`，超出返回 `429 rate_limited`）限制发起次数，保存有效期为 10 分钟的一次性 state（只存哈希），记录校验后的返回地址和可选邀请码，然后跳转到微信授权页。扫码或桌面微信「微信快捷登录」在微信页面完成。
-2. `GET /v1/auth/oauth/wechat/callback?code=&state=`：回调始终以 302 跳转，不返回 JSON。成功时带上一次性 `ticket`（有效期 5 分钟）跳回返回地址。失败时带上 `login_error` 跳回：`oauth_state`（state 缺失、未知、过期或已使用，跳转到默认地址）、`oauth_cancelled`（没有 code）、`oauth_failed`（用 code 换取身份失败，或服务商在此期间被关闭或清除）、`account_disabled`、`signup_closed`，或 `rate_limited`（新账号未通过注册规则）。
+1. `GET /v1/auth/oauth/wechat/start?return=&invite=`：中继检查服务商已启用且配置完整（否则返回 `404 provider_unavailable`），按每个网络地址每小时与密码失败次数相同的上限（`LOGIN_FAIL_PER_IP_HOUR`，超出返回 `429 rate_limited`）限制发起次数，保存有效期为 10 分钟的一次性 state（只存哈希），记录校验后的返回地址和可选邀请码，并设置一个短期的 `nm_oauth_state` cookie，把 state 绑定到发起登录的浏览器（`HttpOnly`、`SameSite=Lax`，对外访问地址为 `https` 时加 `Secure`），然后跳转到微信授权页。扫码或桌面微信「微信快捷登录」在微信页面完成。
+2. `GET /v1/auth/oauth/wechat/callback?code=&state=`：回调始终以 302 跳转，不返回 JSON。请求必须携带与 state 匹配的 `nm_oauth_state` cookie，回调响应会清除该 cookie；cookie 缺失或不匹配时按 state 缺失处理。成功时带上一次性 `ticket`（有效期 5 分钟）跳回返回地址。失败时带上 `login_error` 跳回：`oauth_state`（state 或 cookie 缺失、不匹配、未知、过期或已使用，跳转到默认地址）、`oauth_cancelled`（没有 code）、`oauth_failed`（用 code 换取身份失败，或服务商在此期间被关闭或清除）、`account_disabled`、`signup_closed`，或 `rate_limited`（新账号未通过注册规则）。
 3. `POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?}`：中继一次性使用 ticket。已绑定账号的响应与 `POST /v1/auth/verify` 相同，带 `created: false`，签发的 key 的 `via` 为 `"wechat"`。仍在等待绑定的账号返回 `{binding_required: true, link_token, provider_id, hint}`，不签发 API key；link_token 一次性使用，有效期 15 分钟。未知、已使用或过期的 ticket 返回 `400 oauth_ticket`，被停用的账号返回 `403 account_disabled`。
 4. 绑定：首次微信登录会创建一个等待绑定的独立账号（`channel: "wechat"`，`pending_link`）。在通过 `POST /v1/auth/link/code`（返回 204，发送验证码）和 `POST /v1/auth/link/verify`（返回与验证相同的结构，含 `api_key` 和 `created`）绑定手机号或邮箱之前，不签发任何 API key。
 
@@ -338,7 +338,7 @@ docker compose up -d    # Caddy fetches the TLS certificate
 - **已有账号的标识符**：在一个数据库事务中把微信身份移到该已有账号，响应中 `created: false`，签发的 key 的 `via` 为 `"wechat"`。目标账号被停用时返回 `403 account_disabled`，不做合并。仅当独立微信账号仍在等待绑定，且没有任何 API key、设备，也没有注册赠送或额度（`grant`、`credit`）之外的账本记录或消费时才会删除该独立账号；否则，或独立账号已不再持有对应的微信身份时，返回 `409 link_conflict`，不做任何改动。已有账号保留自己的额度池和邀请人，独立账号的余额不会转入，也不发放邀请奖励，独立账号上的邀请码作废。已有账号的时间线记录 `account.linked` 和 `sign_in.wechat_linked`。
 - **之后的登录**：微信身份绑定后，再次用微信登录时直接凭 ticket 换取该账号的 key，不再需要绑定。
 - **过期或已使用的链接**：link_token 未知、已使用、已过期，或账号已不再等待绑定，`link/code` 与 `link/verify` 返回 `400 oauth_link`；等待绑定的账号被停用时返回 `403 account_disabled`。`link/verify` 还会返回 `400 code_wrong` 或 `code_expired`；目标已有账号被停用时返回 `403 account_disabled`；私有中继上新的标识符不在允许列表时返回 `403 not_invited`。
-- **清理**：中继每小时清理等待绑定超过 30 天且从未获得 API key 的账号，并删除其身份与 OAuth 相关记录。state、ticket 和 link_token 只保存哈希，一次性使用，并按上述时限过期。
+- **清理**：中继每小时清理等待绑定超过 30 天、从未获得 API key，且除注册赠送或额度（`grant`、`credit`）外没有其他账本记录、也没有消费的账号，并删除其身份与 OAuth 相关记录。state、ticket 和 link_token 只保存哈希，一次性使用，并按上述时限过期。
 
 ## 通信协议 {#protocol}
 
@@ -350,8 +350,8 @@ GET  /v1/config                                               → {version, sign
 POST /v1/auth/code          {identifier}                      → 204（被停用的账号得到同样的 204，不发任何东西）; 400 phone_region, 403 login_method_disabled | not_invited | signup_closed, 429 code_too_often | domain_limited, 502 send_failed
 POST /v1/auth/verify        {identifier, code, device, invite?, device_id?, device_kind?} → {api_key, base_url, account, tokens, models, created, region}; 可选的身份把 key 绑到那台 Hub 设备（hub.md）；400 code_wrong | code_expired | bad_device, 403 account_disabled | login_method_disabled
 POST /v1/auth/login         {identifier, password, device, device_id?, device_kind?} → the same; 401 bad_credentials, 429 locked, 400 bad_device, 403 login_method_disabled
-GET  /v1/auth/oauth/{provider}/start ?return=&invite=        → 302 跳转到服务商授权页（一次性 state，10 分钟）；404 provider_unavailable, 429 rate_limited
-GET  /v1/auth/oauth/{provider}/callback ?code=&state=       → 302 跳回，带一次性 ticket（5 分钟）或 login_error（oauth_state | oauth_cancelled | oauth_failed | account_disabled | signup_closed | rate_limited）
+GET  /v1/auth/oauth/{provider}/start ?return=&invite=        → 302 跳转到服务商授权页（一次性 state，10 分钟；设置 nm_oauth_state 浏览器 cookie）；404 provider_unavailable, 429 rate_limited
+GET  /v1/auth/oauth/{provider}/callback ?code=&state=       → 302 跳回，带一次性 ticket（5 分钟）或 login_error（oauth_state | oauth_cancelled | oauth_failed | account_disabled | signup_closed | rate_limited）；要求携带 nm_oauth_state cookie 并在响应中清除
 POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?} → {api_key, …, created: false} 或 {binding_required: true, link_token, provider_id, hint}；400 oauth_ticket, 403 account_disabled
 POST /v1/auth/link/code     {link_token, identifier}          → 204（绑定验证码；不受手机号和邮箱登录开关影响）；400 oauth_link | phone_region | channel_unsupported, 403 account_disabled | not_invited, 429 code_too_often, 502 send_failed
 POST /v1/auth/link/verify   {link_token, identifier, code, device, device_id?, device_kind?} → 新标识符返回 {api_key, …, created: true}，合并到已有账号返回 {api_key, …, created: false}；400 oauth_link | code_wrong | code_expired, 403 account_disabled | not_invited, 409 link_conflict

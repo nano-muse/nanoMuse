@@ -271,7 +271,7 @@ export const zh = {
     client_gone: "客户端离开",
   } as Record<string, string>,
   phases: { waiting: "排队", upstream: "等首字", streaming: "输出中" } as Record<string, string>,
-  channels: { sms: "手机", phone: "手机", email: "邮箱" } as Record<string, string>,
+  channels: { sms: "手机", phone: "手机", email: "邮箱", wechat: "微信" } as Record<string, string>,
   events: {
     "sign_in.code": "验证码登录",
     "sign_in.password": "密码登录",
@@ -1564,7 +1564,7 @@ export const en: Strings = {
     client_gone: "Client left",
   },
   phases: { waiting: "Queued", upstream: "Awaiting first token", streaming: "Streaming" },
-  channels: { sms: "Phone", phone: "Phone", email: "E-mail" },
+  channels: { sms: "Phone", phone: "Phone", email: "E-mail", wechat: "WeChat" },
   events: {
     "sign_in.code": "Sign-in by code",
     "sign_in.password": "Sign-in by password",

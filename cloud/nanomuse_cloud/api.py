@@ -171,7 +171,18 @@ from .github_stats import GitHubCollector
 from .hub import Hub
 from .identifiers import BadIdentifier, normalize_code, parse
 from .record import StreamAssembler, is_sha256
-from .service import Caller, Cloud, CloudError, Usage, dumps, estimate_tokens, prompt_chars, usage_from_json
+from .service import (
+    OAUTH_STATE_COOKIE,
+    OAUTH_STATE_MAX_AGE,
+    Caller,
+    Cloud,
+    CloudError,
+    Usage,
+    dumps,
+    estimate_tokens,
+    prompt_chars,
+    usage_from_json,
+)
 from .stats import Stats, api_group
 from .sync import DEFAULT_PAGE, SyncStore
 
@@ -921,25 +932,55 @@ def create_app(
         me = cloud.me(caller, client_place(request))
         return {"api_key": key, "created": False, **me}
 
+    oauth_cookie_path = "/v1/auth/oauth"
+
+    def oauth_cookie_secure() -> bool:
+        return settings.public_base.lower().startswith("https://")
+
+    def set_oauth_state_cookie(response: Response, value: str) -> None:
+        response.set_cookie(
+            OAUTH_STATE_COOKIE,
+            value,
+            max_age=OAUTH_STATE_MAX_AGE if value else 0,
+            expires=None if value else 0,
+            path=oauth_cookie_path,
+            httponly=True,
+            samesite="lax",
+            secure=oauth_cookie_secure(),
+        )
+
     @app.get("/v1/auth/oauth/{provider_id}/start")
     async def oauth_start(provider_id: str, request: Request) -> Response:
-        """Remember a one-time state and 302 to the provider's authorize page."""
-        url = await asyncio.to_thread(
+        """Remember a one-time state, bind it to this browser with a short-lived HttpOnly
+        cookie and 302 to the provider's authorize page."""
+        url, state_cookie = await asyncio.to_thread(
             cloud.start_oauth,
             provider_id,
             request.query_params.get("return", ""),
             request.query_params.get("invite", ""),
             client_ip(request),
         )
-        return RedirectResponse(url, status_code=302)
+        response = RedirectResponse(url, status_code=302)
+        set_oauth_state_cookie(response, state_cookie)
+        return response
 
     @app.get("/v1/auth/oauth/{provider_id}/callback")
     async def oauth_callback(provider_id: str, request: Request) -> Response:
         """The provider's redirect back: always 302 to the return page with `ticket` or
-        `login_error`; never JSON."""
+        `login_error`; never JSON. The state must match the browser-binding cookie set on
+        /start; the cookie is cleared on the way out."""
         q = request.query_params
-        url, _ = await asyncio.to_thread(cloud.oauth_callback, provider_id, q.get("code", ""), q.get("state", ""), oauth_http)
-        return RedirectResponse(url, status_code=302)
+        url, _ = await asyncio.to_thread(
+            cloud.oauth_callback,
+            provider_id,
+            q.get("code", ""),
+            q.get("state", ""),
+            transport=oauth_http,
+            state_cookie=request.cookies.get(OAUTH_STATE_COOKIE, ""),
+        )
+        response = RedirectResponse(url, status_code=302)
+        set_oauth_state_cookie(response, "")
+        return response
 
     @app.post("/v1/auth/oauth/exchange")
     async def oauth_exchange(request: Request) -> dict:

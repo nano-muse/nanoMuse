@@ -1005,6 +1005,20 @@ class Database:
         with self.tx() as c:
             c.execute("UPDATE accounts SET pending_link=? WHERE id=?", (1 if pending else 0, account_id))
 
+    def mark_pending_shell(self, account_id: str, provider_id: str) -> bool:
+        """Mark an existing account pending_link=1 while it is still an unbound provider
+        shell (its channel is the provider and it has no API keys). Returns False when
+        another callback has already bound it; otherwise the pending flag is set."""
+        with self.tx() as c:
+            row = c.execute("SELECT channel, pending_link FROM accounts WHERE id=?", (account_id,)).fetchone()
+            if row is None or row["channel"] != provider_id:
+                return False
+            if c.execute("SELECT 1 FROM api_keys WHERE account_id=? LIMIT 1", (account_id,)).fetchone() is not None:
+                return False
+            if not row["pending_link"]:
+                c.execute("UPDATE accounts SET pending_link=1 WHERE id=? AND pending_link=0", (account_id,))
+            return True
+
     def complete_pending_account(
         self, account_id: str, id_hash: str, channel: str, hint: str, identifier_enc: str, link_hash: str = ""
     ) -> bool:
@@ -1138,11 +1152,16 @@ class Database:
         )
 
     def pending_link_accounts_before(self, ts: int) -> list[sqlite3.Row]:
-        """Unbound WeChat shell accounts older than `ts` that never got an API key."""
+        """Unbound WeChat shell accounts older than `ts` that never got an API key and
+        hold no ledger rows beyond the sign-up grant or credit and no spend, matching the
+        merge guard in merge_pending_identity."""
         with self._lock:
             return self._conn.execute(
                 "SELECT id FROM accounts WHERE pending_link=1 AND created_at<? "
-                "AND NOT EXISTS (SELECT 1 FROM api_keys WHERE account_id=accounts.id)",
+                "AND NOT EXISTS (SELECT 1 FROM api_keys WHERE account_id=accounts.id) "
+                "AND NOT EXISTS (SELECT 1 FROM ledger WHERE account_id=accounts.id AND kind NOT IN ('credit','grant')) "
+                "AND NOT EXISTS (SELECT 1 FROM ledger WHERE account_id=accounts.id "
+                "AND kind IN ('chat','image','video','realtime','adjust') AND charged != 0)",
                 (ts,),
             ).fetchall()
 

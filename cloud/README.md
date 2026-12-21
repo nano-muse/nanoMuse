@@ -362,15 +362,18 @@ the provider off unless the update also sets `enabled`. The public base URL (`ex
 `{external_base_url}/v1/auth/oauth/wechat/callback`; put its domain in the
 WeChat Open Platform's authorized callback domain. `return_origins` (one
 origin per line, for example `http://example.com:8088`, no path) lists the
-extra origins a sign-in may return to; site-relative paths and loopback
-origins (`localhost`, `127.0.0.1`, `::1`, any port) need no entry, and any
-other address falls back to the first allowed origin, or the relay's `/app/`.
+extra origins a sign-in may return to; site-relative paths, the relay's own
+origin (its public base URL) and loopback origins (`localhost`, `127.0.0.1`,
+`::1`, any port) need no entry, and any other address falls back to the first
+allowed origin, or the relay's `/app/`.
 `POST /v1/admin/login-providers/wechat/test` previews the authorize link from
 the stored configuration without calling WeChat. A first WeChat sign-in
 creates a standalone account that must bind a phone number or e-mail before
 any API key is issued; binding an identifier that already has an account
 merges the WeChat identity into that account, keeping its pool and inviter
-and paying no invite reward. The flow and merge rules are in
+and paying no invite reward. The OAuth state is bound to the starting browser
+by a short-lived `nm_oauth_state` cookie (`HttpOnly`, `SameSite=Lax`, `Secure`
+when the public base is `https`), which the callback requires and clears. The flow and merge rules are in
 [docs/cloud.md](../docs/cloud.md#login-methods).
 
 ### Controls (0.22)

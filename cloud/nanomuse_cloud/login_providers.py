@@ -256,9 +256,29 @@ def validate_config(provider: Provider, config: dict[str, Any], enabled: bool = 
             raise ValueError("external_base_url is required")
 
 
+def _origin_key(value: str) -> str:
+    """The origin of an http(s) address with the default port written out, or "" when the
+    value is not an origin."""
+    try:
+        u = urlsplit(value)
+        port = u.port
+    except ValueError:
+        return ""
+    if u.scheme not in ("http", "https") or not u.hostname or u.username is not None or u.password is not None:
+        return ""
+    if port is None:
+        port = 80 if u.scheme == "http" else 443
+    if not (1 <= port <= 65535):
+        return ""
+    host = u.hostname.lower()
+    host_part = f"[{host}]" if ":" in host else host
+    return f"{u.scheme}://{host_part}:{port}"
+
+
 def validate_return(url: str, allowed_origins: list[str], public_base: str) -> str:
-    """The post-login destination: a site-relative path, an allowed origin, or loopback.
-    Anything else falls back to the first allowed origin or the relay's /app/."""
+    """The post-login destination: a site-relative path, the relay's own origin, an allowed
+    origin, or loopback. Anything else falls back to the first allowed origin or the
+    relay's /app/."""
     if url and url.startswith("/") and not url.startswith("//") and not url.startswith("/\\"):
         return url
     try:
@@ -279,7 +299,8 @@ def validate_return(url: str, allowed_origins: list[str], public_base: str) -> s
         host = u.hostname
         host_part = f"[{host}]" if ":" in host else host
         origin = f"{u.scheme}://{host_part}" + (f":{port}" if port is not None else "")
-        if origin in allowed_origins or host in _LOOPBACK_HOSTS:
+        relay_origin = _origin_key(public_base)
+        if origin in allowed_origins or host in _LOOPBACK_HOSTS or (relay_origin and _origin_key(origin) == relay_origin):
             return url
     if allowed_origins:
         return allowed_origins[0].rstrip("/") + "/"

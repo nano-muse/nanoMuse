@@ -46,7 +46,7 @@
       bad_credentials: "邮箱或密码不对。", no_password: "这个账号还没设置密码，请用验证码登录。", locked: "密码试错太多次，请稍后再试或用验证码登录。", password_short: () => `密码至少 ${cfg.password_min_len} 位。`, password_long: "密码太长了。", password_weak: "密码太简单了。", password_wrong: "当前密码不对。", password_required: "请输入当前密码。", account_disabled: "这个账号已被停用。",
       bad_request: "请求有误，请刷新页面再试。", too_large: "内容太大，服务器不接收。", no_session: "这个登录已经不存在了。", device_online: "这台设备现在在线，先在它上面退出登录。", sync_off: "这个账号关闭了对话同步。", invite_code: "暂时生成不了邀请码，请稍后再试。", not_found: "没有这个东西。",
       login_method_disabled: "这种登录方式已关闭，请换一种登录方式。", provider_unavailable: "这个登录方式暂时不可用。", oauth_state: "登录请求已过期，请重新试一次。", oauth_failed: "第三方登录没有成功，请再试一次。", oauth_cancelled: "已取消第三方登录。", no_login_method: "这台中转暂时没有开放的登录方式，请联系维护者。", provider_incomplete: "第三方登录还没有配置完整，请联系维护者。", oauth_ticket: "这次登录已过期，请重新发起。", oauth_link: "绑定步骤已过期，请重新发起第三方登录。", link_conflict: "这个第三方登录已经完成过，请重新发起登录。" },
-    email: "邮箱", hubPaused: "设备互联已暂停",
+    email: "邮箱", wechat: "微信", hubPaused: "设备互联已暂停",
     wechatSignIn: "用微信登录", bindTitle: "绑定手机号或邮箱", bindWhy: "这个微信账号还没有绑定手机号或邮箱。绑定后即可完成登录。如果这个手机号或邮箱已经注册过，会登录到已有的账号。", bindSend: "发送验证码", bindVerify: "验证并登录", bindIdentifier: "手机号或邮箱", bindCode: "验证码", bindOther: "换一个登录方式", emailOnly: "请输入邮箱地址。", phoneOnly: "请输入中国大陆手机号。",
     loginError: { oauth_state: "登录请求已过期，请重新试一次。", oauth_failed: "第三方登录没有成功，请再试一次。", oauth_cancelled: "已取消第三方登录。", signup_closed: "这台中转暂停了新用户注册，已有账号不受影响。请过些时候再试。", rate_limited: "请求太频繁，稍等一下。", account_disabled: "这个账号已被停用。" },
   } : {
@@ -84,7 +84,7 @@
       bad_credentials: "That address or password is not right.", no_password: "This account has no password yet; sign in with a code.", locked: "Too many wrong passwords; try later or use a code.", password_short: () => `At least ${cfg.password_min_len} characters.`, password_long: "That password is too long.", password_weak: "That password is too easy.", password_wrong: "The current password is not right.", password_required: "Enter the current password.", account_disabled: "This account has been disabled.",
       bad_request: "The request was not understood; reload the page and try again.", too_large: "That is too large for the server to take.", no_session: "That sign-in no longer exists.", device_online: "That device is connected right now; sign out on it first.", sync_off: "Conversation sync is off for this account.", invite_code: "An invite code could not be made just now; try again shortly.", not_found: "There is no such thing.",
       login_method_disabled: "This sign-in method is turned off; use another one.", provider_unavailable: "That sign-in provider is not available right now.", oauth_state: "This sign-in request has expired; start again.", oauth_failed: "The provider sign-in did not go through; try again.", oauth_cancelled: "The sign-in was cancelled.", no_login_method: "This relay has no sign-in method open right now; ask the operator.", provider_incomplete: "The provider sign-in is not configured completely yet; ask the operator.", oauth_ticket: "This sign-in has expired; start it again.", oauth_link: "This binding step has expired; start the provider sign-in again.", link_conflict: "This provider sign-in was already completed; start it again." },
-    email: "e-mail", hubPaused: "device hub paused",
+    email: "e-mail", wechat: "WeChat", hubPaused: "device hub paused",
     wechatSignIn: "Sign in with WeChat", bindTitle: "Bind a phone number or e-mail", bindWhy: "This WeChat account is not bound to a phone number or e-mail yet. Binding finishes the sign-in. If that phone number or e-mail already has an account, you sign in to that existing account.", bindSend: "Send code", bindVerify: "Verify and sign in", bindIdentifier: "Phone number or e-mail", bindCode: "Verification code", bindOther: "Use another sign-in method", emailOnly: "Enter your e-mail address.", phoneOnly: "Enter a mainland phone number.",
     loginError: { oauth_state: "This sign-in request has expired; start again.", oauth_failed: "The provider sign-in did not go through; try again.", oauth_cancelled: "The sign-in was cancelled.", signup_closed: "New sign-ups are paused on this relay for now; existing accounts keep working. Try again later.", rate_limited: "Too many requests; slow down a little.", account_disabled: "This account has been disabled." },
   };
@@ -207,7 +207,7 @@
     if (inv) back.searchParams.set("invite", inv);
     const start = p.authorize_url || "/v1/auth/oauth/" + encodeURIComponent(p.id) + "/start";
     const url = new URL(start, location.origin);
-    url.searchParams.set("return", back.toString());
+    url.searchParams.set("return", back.pathname + back.search + back.hash);
     if (inv) url.searchParams.set("invite", inv);
     location.href = url.toString();
   }
@@ -683,7 +683,7 @@
     kids.push(h("div", { class: "card" },
       h("div", { class: "identity" }, h("div", { class: "disc" }, initial),
         h("div", { class: "who" }, h("div", { class: "n" }, a.hint || hint),
-          h("div", { class: "m" }, `${a.channel === "phone" ? T.phone : T.email} · ${T.since} ${dateOf(a.created_at)}`, a.member ? [" · ", h("span", { class: "pill ok" }, T.member)] : null))),
+          h("div", { class: "m" }, `${a.channel === "phone" ? T.phone : a.channel === "wechat" ? T.wechat : T.email} · ${T.since} ${dateOf(a.created_at)}`, a.member ? [" · ", h("span", { class: "pill ok" }, T.member)] : null))),
       h("button", { class: "row tap", onclick: () => passwordDialog(!!a.has_password, body) },
         h("span", { class: "tile violet", html: ICON.key }),
         h("div", { class: "txt" }, h("div", { class: "t" }, a.has_password ? T.changePassword : T.setPassword), h("div", { class: "s" }, a.has_password ? `${T.hasPassword}${a.password_set_at ? " · " + dateOf(a.password_set_at) : ""}` : T.noPassword)),

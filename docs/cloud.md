@@ -900,11 +900,11 @@ to view, `system.write` permission to change), the WeChat card holds:
 - **Allowed return origins** (`return_origins`): one origin per line, for
   example `http://example.com:8088`; each is `http` or `https` with a host and
   an optional port, and no path. A post-sign-in destination may be a
-  site-relative path (starting with `/`, not `//` or `/\`), an origin from
-  this list, or a loopback origin (`localhost`, `127.0.0.1`, `::1`, any port),
-  so localhost needs no entry. Any other address is ignored, and the sign-in
-  returns to the first allowed origin, or to the relay's `/app/` when the list
-  is empty.
+  site-relative path (starting with `/`, not `//` or `/\`), the relay's own
+  origin (its public base address), an origin from this list, or a loopback
+  origin (`localhost`, `127.0.0.1`, `::1`, any port), so localhost needs no
+  entry. Any other address is ignored, and the sign-in returns to the first
+  allowed origin, or to the relay's `/app/` when the list is empty.
 
 Enabling the provider needs AppID, AppSecret and the public base URL;
 otherwise the relay answers `400 provider_incomplete`.
@@ -920,18 +920,22 @@ without calling WeChat. Changes write `login.methods.changed` and
    starts per network address per hour by the password-failure figure
    (`LOGIN_FAIL_PER_IP_HOUR`, answering `429 rate_limited`), stores a one-time
    state for 10 minutes (only its hash) with the validated return address and
-   the optional invite code, and redirects to WeChat's authorize page.
-   Scanning the QR code or the desktop WeChat quick login happens on WeChat's
-   page.
+   the optional invite code, sets a short-lived `nm_oauth_state` cookie that
+   binds the state to the browser that started it (`HttpOnly`, `SameSite=Lax`,
+   and `Secure` when the public base is `https`), and redirects to WeChat's
+   authorize page. Scanning the QR code or the desktop WeChat quick login
+   happens on WeChat's page.
 2. `GET /v1/auth/oauth/wechat/callback?code=&state=`: the callback always
-   answers with a 302 redirect, never JSON. On success it goes to the return
-   address with a one-time `ticket` valid for 5 minutes. On failure it goes
-   back with `login_error`: `oauth_state` (the state is missing, unknown,
-   expired or already used; the landing address is the default one),
-   `oauth_cancelled` (no code), `oauth_failed` (the code exchange failed, or
-   the provider was turned off or cleared in the meantime), `account_disabled`,
-   `signup_closed`, or `rate_limited` (a new account refused by the sign-up
-   rules).
+   answers with a 302 redirect, never JSON. The request must carry the
+   `nm_oauth_state` cookie that matches the state, and the response clears it;
+   a missing or mismatched cookie is treated like a missing state. On success
+   it goes to the return address with a one-time `ticket` valid for 5 minutes.
+   On failure it goes back with `login_error`: `oauth_state` (the state or
+   cookie is missing, mismatched, unknown, expired or already used; the landing
+   address is the default one), `oauth_cancelled` (no code), `oauth_failed`
+   (the code exchange failed, or the provider was turned off or cleared in the
+   meantime), `account_disabled`, `signup_closed`, or `rate_limited` (a new
+   account refused by the sign-up rules).
 3. `POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?}`:
    the relay spends the ticket once. For an account that is already bound,
    the answer has the same shape as `POST /v1/auth/verify`, with
@@ -979,8 +983,9 @@ The binding rules:
   `403 not_invited` on a private relay when a new identifier is not on the
   allowed list.
 - **Cleanup:** the relay's hourly sweep deletes accounts that have waited for
-  a binding for over 30 days and never received an API key, together with
-  their identity and OAuth rows. States, tickets and link tokens are stored as
+  a binding for over 30 days, never received an API key, and have no ledger
+  rows other than their sign-up `grant` or `credit` and no spend, together
+  with their identity and OAuth rows. States, tickets and link tokens are stored as
   hashes, are one-time, and expire as described above.
 
 ## Protocol
@@ -993,8 +998,8 @@ GET  /v1/config                                               → {version, sign
 POST /v1/auth/code          {identifier}                      → 204 (a disabled account gets the same 204 and nothing is sent); 400 phone_region, 403 login_method_disabled | not_invited | signup_closed, 429 code_too_often | domain_limited, 502 send_failed
 POST /v1/auth/verify        {identifier, code, device, invite?, device_id?, device_kind?} → {api_key, base_url, account, tokens, models, created, region}; the optional identity binds the key to that Hub device (hub.md); 400 code_wrong | code_expired | bad_device, 403 account_disabled | login_method_disabled
 POST /v1/auth/login         {identifier, password, device, device_id?, device_kind?} → the same; 401 bad_credentials, 429 locked, 400 bad_device, 403 login_method_disabled
-GET  /v1/auth/oauth/{provider}/start ?return=&invite=        → 302 to the provider's authorize page (one-time state, 10 min); 404 provider_unavailable, 429 rate_limited
-GET  /v1/auth/oauth/{provider}/callback ?code=&state=       → 302 back with a one-time ticket (5 min) or login_error (oauth_state | oauth_cancelled | oauth_failed | account_disabled | signup_closed | rate_limited)
+GET  /v1/auth/oauth/{provider}/start ?return=&invite=        → 302 to the provider's authorize page (one-time state, 10 min; sets the nm_oauth_state browser cookie); 404 provider_unavailable, 429 rate_limited
+GET  /v1/auth/oauth/{provider}/callback ?code=&state=       → 302 back with a one-time ticket (5 min) or login_error (oauth_state | oauth_cancelled | oauth_failed | account_disabled | signup_closed | rate_limited); requires the nm_oauth_state cookie and clears it
 POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?} → {api_key, …, created: false} or {binding_required: true, link_token, provider_id, hint}; 400 oauth_ticket, 403 account_disabled
 POST /v1/auth/link/code     {link_token, identifier}          → 204 (a binding code; ignores the phone and e-mail sign-in switches); 400 oauth_link | phone_region | channel_unsupported, 403 account_disabled | not_invited, 429 code_too_often, 502 send_failed
 POST /v1/auth/link/verify   {link_token, identifier, code, device, device_id?, device_kind?} → {api_key, …, created: true} for a new identifier, {api_key, …, created: false} when merged into the existing account; 400 oauth_link | code_wrong | code_expired, 403 account_disabled | not_invited, 409 link_conflict
