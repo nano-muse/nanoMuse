@@ -23,6 +23,11 @@ class ProviderError(RuntimeError):
     """The provider refused the exchange or answered something unusable."""
 
 
+# A provider's exchange may be given a ready sync client (the relay shares one) or a
+# transport (the tests inject an httpx.MockTransport); None uses httpx's own network.
+ExchangeClient = httpx.Client | httpx.BaseTransport | None
+
+
 @dataclass(frozen=True)
 class ProviderField:
     id: str
@@ -47,7 +52,7 @@ class Provider:
     name_en: str
     fields: tuple[ProviderField, ...]
     authorize_url: Callable[[dict[str, Any], str, str], str]
-    exchange: Callable[[str, dict[str, Any], httpx.BaseTransport | None], ProviderIdentity]
+    exchange: Callable[[str, dict[str, Any], ExchangeClient], ProviderIdentity]
 
     def field(self, field_id: str) -> ProviderField | None:
         for f in self.fields:
@@ -69,9 +74,11 @@ def _wechat_authorize_url(config: dict[str, Any], state: str, redirect_uri: str)
     return f"https://open.weixin.qq.com/connect/qrconnect?{params}#wechat_redirect"
 
 
-def _wechat_exchange(code: str, config: dict[str, Any], transport: httpx.BaseTransport | None = None) -> ProviderIdentity:
+def _wechat_exchange(code: str, config: dict[str, Any], transport: ExchangeClient = None) -> ProviderIdentity:
     """Exchange an authorization code for the WeChat identity. Never logs the code or token."""
-    with httpx.Client(transport=transport, timeout=15.0) as client:
+    shared = isinstance(transport, httpx.Client)
+    client = transport if shared else httpx.Client(transport=transport, timeout=15.0)
+    try:
         r = client.get(
             "https://api.weixin.qq.com/sns/oauth2/access_token",
             params={
@@ -107,6 +114,9 @@ def _wechat_exchange(code: str, config: dict[str, Any], transport: httpx.BaseTra
             display_name=str(user.get("nickname") or "")[:30],
             avatar_url=str(user.get("headimgurl") or ""),
         )
+    finally:
+        if not shared:
+            client.close()
 
 
 WECHAT = Provider(

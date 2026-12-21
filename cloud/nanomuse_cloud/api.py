@@ -6,6 +6,9 @@
     POST /v1/auth/verify      {identifier, code, device, invite?, device_id?, device_kind?} → {api_key, base_url, account, tokens, models}
     POST /v1/auth/login       {identifier, password, device, device_id?, device_kind?} → the same, for accounts that set a password
     POST /v1/auth/password    {password, current?}              → 204 (set / change; "" + current removes)
+    GET  /v1/auth/oauth/{provider_id}/start ?return=&invite=    → 302 to the provider's authorize page (one-time state, 10 min)
+    GET  /v1/auth/oauth/{provider_id}/callback ?code=&state=    → 302 back with ticket (5 min, one-time) or login_error
+    POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?} → {api_key, ..., created: false} or {binding_required: true, link_token, provider_id, hint} (no key until bound)
     GET  /v1/me                                                 → account, tokens, spend (¥ spent / pool / left), invite, contribute, usage by kind, models, recent, nudges
     GET  /v1/nudges                                             → when the apps may ask for a star (0.18; public, cached an hour; the operator's policy over the defaults)
     GET  /v1/me/invite                                          → the invite code and link, who came with it, what they brought
@@ -134,7 +137,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, File, Form, Header, Request, Response, UploadFile, WebSocket
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -565,10 +568,13 @@ def create_app(
     cloud: Cloud | None = None,
     upstream_transport: httpx.AsyncBaseTransport | None = None,
     github_transport: httpx.AsyncBaseTransport | None = None,
+    oauth_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     cloud = cloud or Cloud(settings)
     announcements = Announcements(cloud.db)
+    # the sync client shared by third-party sign-in exchanges (one per app; tests inject a transport)
+    oauth_http = httpx.Client(transport=oauth_transport, timeout=15.0)
 
     timeout = httpx.Timeout(settings.upstream_timeout_s, connect=20.0)
     http = httpx.AsyncClient(
@@ -725,6 +731,7 @@ def create_app(
             # waited for, so no cancellation lands after the database is closed
             await asyncio.gather(rules_task, video_task, analytics_task, return_exceptions=True)
             await collector.stop()
+            oauth_http.close()
             if chat_http is not http:
                 await chat_http.aclose()
             await http.aclose()
@@ -907,6 +914,40 @@ def create_app(
         )
         me = cloud.me(caller, client_place(request))
         return {"api_key": key, "created": False, **me}
+
+    @app.get("/v1/auth/oauth/{provider_id}/start")
+    async def oauth_start(provider_id: str, request: Request) -> Response:
+        """Remember a one-time state and 302 to the provider's authorize page."""
+        url = await asyncio.to_thread(
+            cloud.start_oauth,
+            provider_id,
+            request.query_params.get("return", ""),
+            request.query_params.get("invite", ""),
+            client_ip(request),
+        )
+        return RedirectResponse(url, status_code=302)
+
+    @app.get("/v1/auth/oauth/{provider_id}/callback")
+    async def oauth_callback(provider_id: str, request: Request) -> Response:
+        """The provider's redirect back: always 302 to the return page with `ticket` or
+        `login_error`; never JSON."""
+        q = request.query_params
+        url, _ = await asyncio.to_thread(cloud.oauth_callback, provider_id, q.get("code", ""), q.get("state", ""), oauth_http)
+        return RedirectResponse(url, status_code=302)
+
+    @app.post("/v1/auth/oauth/exchange")
+    async def oauth_exchange(request: Request) -> dict:
+        """Spend the one-time ticket: an API key for a bound account, or a link token when
+        the account still needs a phone or e-mail bound."""
+        body = await _json(request)
+        payload, _ = await asyncio.to_thread(
+            cloud.exchange_ticket,
+            str(body.get("ticket", "")),
+            str(body.get("device", ""))[:80],
+            str(body.get("device_id") or ""),
+            str(body.get("device_kind") or ""),
+        )
+        return payload
 
     @app.post("/v1/auth/password", status_code=204)
     async def auth_password(request: Request, caller: Caller = Depends(caller_dep)) -> Response:

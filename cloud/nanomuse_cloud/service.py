@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from . import __version__, provenance, turnview
 from . import client as client_info
@@ -46,7 +46,16 @@ from .crypto import IdentifierCrypto
 from .db import SESSION_HUB_RESERVATION_PREFIX, Database, now
 from .geo import Place
 from .identifiers import BadIdentifier, Identifier, parse
-from .login_providers import PROVIDERS, Provider, callback_url, normalize_origins, validate_config
+from .login_providers import (
+    PROVIDERS,
+    ExchangeClient,
+    Provider,
+    ProviderIdentity,
+    callback_url,
+    normalize_origins,
+    validate_config,
+    validate_return,
+)
 from .nudges import BadNudges
 from .nudges import defaults as nudges_defaults
 from .nudges import merge as nudges_merge
@@ -309,6 +318,20 @@ def _sha256(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
+def _token_hash(token: str) -> str:
+    """The SHA-256 kept for a one-time OAuth state, ticket or link token (never the token)."""
+    return _sha256(token)
+
+
+def _with_query(url: str, key: str, value: str) -> str:
+    """Set one query parameter on a redirect URL, keeping other params and the fragment."""
+    base, hash_mark, fragment = url.partition("#")
+    path, question, query = base.partition("?")
+    pairs = [(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k != key] if question else []
+    pairs.append((key, value))
+    return f"{path}?{urlencode(pairs)}{hash_mark}{fragment}"
+
+
 def _code_hash(key: bytes, code: str) -> str:
     """A sign-in code is six digits, so hashing it plainly is a lookup table: whoever can read
     the database tries all 1,000,000 values in a moment and gets a live code back. Keying the
@@ -439,6 +462,13 @@ class _PasswordWindow:
     pending: int = 0
 
 
+@dataclass
+class _StartWindow:
+    """One network's OAuth start requests inside the rolling hour."""
+
+    stamps: list[int] = field(default_factory=list)
+
+
 class Cloud:
     # The clock a charge is priced by (a model with idle hours); the tests pin it to a known
     # hour, so a suite run at night costs the same as one by day.
@@ -469,6 +499,7 @@ class Cloud:
         self.abuse = AbuseDetector(self)
         self._on_disable: Callable[[str], None] | None = None
         self._last_abuse_sweep_at: float = 0.0
+        self._last_oauth_purge_at: float = 0.0
         # 0.29: the record's files — next to the database unless MEDIA_DIR says otherwise;
         # a relay on an in-memory database (the tests) writes them to a temporary directory
         media_dir = settings.media_dir
@@ -484,6 +515,7 @@ class Cloud:
         self.event_pace = Pace(self.EVENT_REQUESTS_PER_MINUTE, 60.0)
         self._login_windows: dict[str, _PasswordWindow] = {}
         self._login_lock = threading.Lock()
+        self._oauth_start_windows: dict[str, _StartWindow] = {}
         if settings.dev_mode:
             log.warning("CLOUD_SECRET is not set: development mode, identifiers hashed with a fixed key")
         if settings.unlimited:
@@ -944,6 +976,218 @@ class Cloud:
         authorize = p.authorize_url(cfg, "preview-state", callback)
         return {"ok": True, "authorize_url": authorize, "callback_url": callback}
 
+    # -- third-party sign-in: OAuth start, callback and ticket exchange -----------------------
+
+    def _oauth_subject_hash(self, provider_id: str, subject: str) -> str:
+        """The keyed hash of a provider's subject (unionid/openid) kept in account_identities."""
+        return hmac.new(self.s.hmac_key, f"oauth:{provider_id}:{subject}".encode(), hashlib.sha256).hexdigest()
+
+    def _oauth_account_hash(self, subject_hash: str) -> str:
+        """The accounts.id_hash of the standalone account a first provider sign-in creates."""
+        return hmac.new(self.s.hmac_key, f"oauth-account:{subject_hash}".encode(), hashlib.sha256).hexdigest()
+
+    def _oauth_default_landing(self, provider_id: str) -> str:
+        """Where a callback with no usable state returns: the first allowed origin, else /app/."""
+        origins = normalize_origins(self.provider_config(provider_id).get("return_origins"))
+        if origins:
+            return origins[0].rstrip("/") + "/"
+        return self.s.public_base.rstrip("/") + "/app/"
+
+    def _oauth_start_allowed(self, ip: str) -> bool:
+        """Record one OAuth start from `ip` and say whether it is inside the hour's cap (the
+        same per-network figure as password sign-in attempts). Empty IPs and a cap of 0
+        are not limited. Each start writes a database row, so an unauthenticated caller must
+        not be able to flood that table."""
+        limit = self.s.login_fail_per_ip_hour
+        if not ip or limit <= 0:
+            return True
+        with self._login_lock:
+            cutoff = now() - 3600
+            window = self._oauth_start_windows.get(ip)
+            if window is None:
+                if len(self._oauth_start_windows) >= self.LOGIN_IP_WINDOW_CAP:
+                    for key, existing in list(self._oauth_start_windows.items()):
+                        existing.stamps = [stamp for stamp in existing.stamps if stamp >= cutoff]
+                        if not existing.stamps:
+                            del self._oauth_start_windows[key]
+                    if len(self._oauth_start_windows) >= self.LOGIN_IP_WINDOW_CAP:
+                        # Do not evict a live window, which would let rotating IPs reset it.
+                        return False
+                window = _StartWindow()
+                self._oauth_start_windows[ip] = window
+            window.stamps = [stamp for stamp in window.stamps if stamp >= cutoff]
+            if len(window.stamps) >= limit:
+                return False
+            window.stamps.append(now())
+            return True
+
+    def start_oauth(self, provider_id: str, return_to: str, invite: str = "", ip: str = "") -> str:
+        """Remember a one-time state and return the provider's authorize URL to redirect to."""
+        p = PROVIDERS.get(provider_id)
+        if p is None:
+            raise CloudError(404, "provider_unavailable", "That sign-in provider is not available")
+        row = self.db.login_provider_get(provider_id)
+        cfg = self.provider_config(provider_id)
+        if row is None or not row["enabled"] or not cfg or not self._provider_ready(p, cfg):
+            raise CloudError(404, "provider_unavailable", "That sign-in provider is not available")
+        if not self._oauth_start_allowed(ip):
+            raise CloudError(429, "rate_limited", "Too many sign-in attempts from this network; wait a while and try again")
+        ret = validate_return(return_to, normalize_origins(cfg.get("return_origins")), self.s.public_base)
+        state = secrets.token_urlsafe(32)
+        self.db.oauth_state_create(_token_hash(state), provider_id, ret, self.normalize_invite(invite)[:32], 600)
+        return p.authorize_url(cfg, state, callback_url(cfg, p.id))
+
+    def oauth_callback(self, provider_id: str, code: str, state: str, transport: ExchangeClient = None) -> tuple[str, str]:
+        """Handle the provider's redirect back: always returns (redirect_url, error_code).
+        `error_code` is "" on success (the URL carries a one-time ticket), else the
+        `login_error` code the URL carries."""
+        p = PROVIDERS.get(provider_id)
+        if p is None:
+            return _with_query(self._oauth_default_landing(provider_id), "login_error", "oauth_state"), "oauth_state"
+        st = self.db.oauth_state_consume(_token_hash(state)) if state else None
+        if st is None or st["provider_id"] != provider_id:
+            return _with_query(self._oauth_default_landing(provider_id), "login_error", "oauth_state"), "oauth_state"
+        ret = st["return_to"] or self._oauth_default_landing(provider_id)
+        if not code:
+            return _with_query(ret, "login_error", "oauth_cancelled"), "oauth_cancelled"
+        row = self.db.login_provider_get(provider_id)
+        cfg = self.provider_config(provider_id)
+        if row is None or not row["enabled"] or not cfg or not self._provider_ready(p, cfg):
+            # the provider was switched off or cleared between start and callback
+            return _with_query(ret, "login_error", "oauth_failed"), "oauth_failed"
+        try:
+            identity = p.exchange(code, cfg, transport)
+        except Exception as e:  # noqa: BLE001 — any provider or network failure becomes a redirect
+            log.warning("oauth: %s exchange failed (%s)", provider_id, type(e).__name__)
+            return _with_query(ret, "login_error", "oauth_failed"), "oauth_failed"
+        subject_hash = self._oauth_subject_hash(provider_id, identity.subject)
+        ident_row = self.db.identity_get(provider_id, subject_hash)
+        account: sqlite3.Row | None = None
+        if ident_row is not None:
+            account = self.db.account(ident_row["account_id"])
+            if account is None:
+                # orphaned identity (its account is gone): start clean as a new sign-in
+                self.db.identity_delete(provider_id, subject_hash)
+            elif account["disabled"]:
+                return _with_query(ret, "login_error", "account_disabled"), "account_disabled"
+        binding_required = bool(account["pending_link"]) if account is not None else False
+        if account is None:
+            if not self.controls.on("signups") or not self.s.signup_open:
+                return _with_query(ret, "login_error", "signup_closed"), "signup_closed"
+            synthetic = Identifier(provider_id, identity.subject)
+            try:
+                self._refuse_if_signup_abusive(synthetic)
+            except CloudError as e:
+                # the spec's callback refusal for a limited or abusive new account is `rate_limited`
+                log.info("oauth: sign-up refused for %s (%s)", provider_id, e.code)
+                return _with_query(ret, "login_error", "rate_limited"), "rate_limited"
+            account = self._oauth_create_account(p, identity, subject_hash)
+            if isinstance(account, str):
+                return _with_query(ret, "login_error", account), account
+            binding_required = bool(account["pending_link"])
+        account_id = str(account["id"])
+        ticket = secrets.token_urlsafe(32)
+        invite = str(st["invite"] or "") if binding_required else ""
+        self.db.oauth_ticket_create(_token_hash(ticket), provider_id, account_id, binding_required, invite, 300)
+        return _with_query(ret, "ticket", ticket), ""
+
+    def _oauth_create_account(self, provider: Provider, identity: ProviderIdentity, subject_hash: str) -> sqlite3.Row | str:
+        """The standalone, pending_link=1 account of a first provider sign-in, or the
+        `login_error` code when the sign-up rules refuse it."""
+        account_id = self.db.new_account_id()
+        display = (identity.display_name or "").strip()[:30]
+        # 「微信·昵称」; with no nickname, just 「微信用户」
+        hint = f"{provider.name_zh}·{display}" if display else f"{provider.name_zh}用户"
+        who = client_info.current()
+        pub_ip = who.ip if is_public_ip(who.ip) else ""
+        ip_day_limit = (
+            ip_signup_cap(self.s.signup_per_ip_day, channel=provider.id, ua=who.ua, domain="", allow_set=self.s.signup_domain_allow_set)
+            if pub_ip
+            else 0
+        )
+        ip_7d_limit = (
+            ip_signup_cap(self.s.signup_per_ip_7d, channel=provider.id, ua=who.ua, domain="", allow_set=self.s.signup_domain_allow_set)
+            if pub_ip
+            else 0
+        )
+        t_now = now()
+        account, created, _refused = self.db.create_account_guarded(
+            self._oauth_account_hash(subject_hash),
+            provider.id,
+            hint,
+            self.s.signup_tokens,
+            "",
+            account_id,
+            self.s.allowance_uy,
+            ip=pub_ip,
+            ip_day_limit=ip_day_limit,
+            ip_day_since=t_now - 86400,
+            ip_7d_limit=ip_7d_limit,
+            ip_7d_since=t_now - 7 * 86400,
+        )
+        if account is None:
+            # only the per-IP cap can refuse a provider account: there is no e-mail domain
+            self.db.add_event("", "signup.ip_limited", f"{pub_ip}"[:200])
+            return "rate_limited"
+        account_id = str(account["id"])
+        if created:
+            self.db.set_pending_link(account_id, True)
+            self.db.identity_put(provider.id, subject_hash, account_id, display, identity.avatar_url)
+            self.db.add_event(account_id, "account.created", provider.id)
+            if self.s.improve_default:
+                self.db.set_contribute(account_id, True)
+                self.db.add_event(account_id, "contribute.default", "on")
+            self.evaluate_thresholds(defer_mail=True)
+            try:
+                self.abuse.evaluate_after_signup(ip=who.ip, domain="", invited_by="", ua=who.ua)
+            except Exception as e:  # noqa: BLE001 — detector error must never break a legitimate sign-in
+                log.warning("anti_abuse: post-signup check failed: %s", e)
+        else:
+            # A concurrent first sign-in inserted the account first (or a process died between
+            # the insert and the mark). An account reached through this path was never bound,
+            # so the pending mark and the identity row must be there before any ticket exists.
+            self.db.set_pending_link(account_id, True)
+            if self.db.identity_get(provider.id, subject_hash) is None:
+                self.db.identity_put(provider.id, subject_hash, account_id, display, identity.avatar_url)
+        fresh = self.db.account(account_id) or account
+        if fresh["disabled"]:
+            return "account_disabled"
+        return fresh
+
+    def exchange_ticket(self, ticket: str, device: str, hub_device_id: str = "", hub_device_kind: str = "") -> tuple[dict[str, Any], str]:
+        """Spend a one-time OAuth ticket: a bound account gets an API key; an account still
+        awaiting binding gets a link token and never a key."""
+        row = self.db.oauth_ticket_consume(_token_hash(ticket or ""))
+        if row is None:
+            raise CloudError(400, "oauth_ticket", "This sign-in has expired; start again")
+        acct = self.db.account(row["account_id"])
+        if acct is None:
+            raise CloudError(400, "oauth_ticket", "This sign-in has expired; start again")
+        if acct["disabled"]:
+            raise CloudError(403, "account_disabled", "This account is disabled")
+        if acct["pending_link"]:
+            link = secrets.token_urlsafe(32)
+            self.db.oauth_link_create(_token_hash(link), row["provider_id"], acct["id"], row["invite"] or "", 900)
+            return (
+                {
+                    "binding_required": True,
+                    "link_token": link,
+                    "provider_id": row["provider_id"],
+                    "hint": acct["hint"],
+                },
+                "binding_required",
+            )
+        key, caller = self._issue_key(
+            acct["id"],
+            device,
+            via=row["provider_id"],
+            hub_device_id=hub_device_id,
+            hub_device_kind=hub_device_kind,
+            replace_hub_identity=bool(hub_device_id),
+        )
+        self.db.add_event(acct["id"], f"sign_in.{row['provider_id']}", device)
+        return {"api_key": key, "created": False, **self.me(caller)}, "ok"
+
     def public_config(self) -> dict:
         """What a client may know before anyone signs in — the figures the sign-in pages and
         the account screens print, so a change on the operator's page shows everywhere at
@@ -1380,6 +1624,14 @@ class Cloud:
                     self.abuse.sweep(since_days=14, dry_run=False, actor="auto.abuse.sweep")
                 except Exception as e:  # noqa: BLE001
                     log.warning("anti_abuse: periodic sweep failed: %s", e)
+        # once an hour: one-time OAuth states, tickets and links past their time are deleted
+        mono = time.monotonic()
+        if self._last_oauth_purge_at == 0.0 or mono - self._last_oauth_purge_at >= 3600.0:
+            self._last_oauth_purge_at = mono
+            try:
+                self.db.oauth_purge_expired()
+            except Exception as e:  # noqa: BLE001
+                log.warning("oauth: could not purge expired rows: %s", e)
         return fired
 
     # -- invitations ------------------------------------------------------------------

@@ -895,6 +895,103 @@ class Database:
                 (provider_id, 1 if enabled else 0, config_enc, config_meta, now(), actor[:80]),
             )
 
+    # -- third-party sign-in: OAuth states, tickets, links and identities -----------------------
+
+    def oauth_state_create(self, state_hash: str, provider_id: str, return_to: str, invite: str, ttl_s: int) -> None:
+        t = now()
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO oauth_states(state_hash, provider_id, return_to, invite, created_at, expires_at, used) VALUES (?,?,?,?,?,?,0)",
+                (state_hash, provider_id, return_to, invite, t, t + max(1, int(ttl_s))),
+            )
+
+    def oauth_state_consume(self, state_hash: str) -> dict[str, Any] | None:
+        """Atomically mark an unused, unexpired state as used and return its row."""
+        t = now()
+        with self.tx() as c:
+            row = c.execute(
+                "SELECT * FROM oauth_states WHERE state_hash=? AND used=0 AND expires_at>=?",
+                (state_hash, t),
+            ).fetchone()
+            if row is None:
+                return None
+            c.execute("UPDATE oauth_states SET used=1 WHERE state_hash=?", (state_hash,))
+            return dict(row)
+
+    def oauth_ticket_create(
+        self, ticket_hash: str, provider_id: str, account_id: str, binding_required: bool, invite: str, ttl_s: int
+    ) -> None:
+        t = now()
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO oauth_tickets(ticket_hash, provider_id, account_id, binding_required, invite, created_at, expires_at, used) "
+                "VALUES (?,?,?,?,?,?,?,0)",
+                (ticket_hash, provider_id, account_id, 1 if binding_required else 0, invite, t, t + max(1, int(ttl_s))),
+            )
+
+    def oauth_ticket_consume(self, ticket_hash: str) -> dict[str, Any] | None:
+        """Atomically mark an unused, unexpired ticket as used and return its row."""
+        t = now()
+        with self.tx() as c:
+            row = c.execute(
+                "SELECT * FROM oauth_tickets WHERE ticket_hash=? AND used=0 AND expires_at>=?",
+                (ticket_hash, t),
+            ).fetchone()
+            if row is None:
+                return None
+            c.execute("UPDATE oauth_tickets SET used=1 WHERE ticket_hash=?", (ticket_hash,))
+            return dict(row)
+
+    def oauth_link_create(self, link_hash: str, provider_id: str, account_id: str, invite: str, ttl_s: int) -> None:
+        t = now()
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO oauth_links(link_hash, provider_id, account_id, invite, created_at, expires_at, used) VALUES (?,?,?,?,?,?,0)",
+                (link_hash, provider_id, account_id, invite, t, t + max(1, int(ttl_s))),
+            )
+
+    def identity_get(self, provider_id: str, subject_hash: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT * FROM account_identities WHERE provider_id=? AND subject_hash=?",
+                (provider_id, subject_hash),
+            ).fetchone()
+
+    def identity_put(self, provider_id: str, subject_hash: str, account_id: str, display_name: str, avatar_url: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO account_identities(account_id, provider_id, subject_hash, display_name, avatar_url, created_at) "
+                "VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(provider_id, subject_hash) DO UPDATE SET display_name=excluded.display_name, "
+                "avatar_url=excluded.avatar_url",
+                (account_id, provider_id, subject_hash, display_name[:80], avatar_url[:500], now()),
+            )
+
+    def identity_delete(self, provider_id: str, subject_hash: str) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM account_identities WHERE provider_id=? AND subject_hash=?", (provider_id, subject_hash))
+
+    def identity_for_account(self, account_id: str) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT * FROM account_identities WHERE account_id=? ORDER BY provider_id, created_at",
+                (account_id,),
+            ).fetchall()
+
+    def set_pending_link(self, account_id: str, pending: bool) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE accounts SET pending_link=? WHERE id=?", (1 if pending else 0, account_id))
+
+    def oauth_purge_expired(self) -> int:
+        """Delete one-time OAuth states, tickets and links past their time; returns rows removed."""
+        t = now()
+        with self.tx() as c:
+            removed = 0
+            for table in ("oauth_states", "oauth_tickets", "oauth_links"):
+                cur = c.execute(f"DELETE FROM {table} WHERE expires_at < ?", (t,))
+                removed += int(cur.rowcount or 0)
+            return removed
+
     # -- 0.22: one number per UTC day, metric and key (stats.py, github_stats.py) ---------------
 
     def daily_add(self, metric: str, key: str, n: int = 1, ts: int | None = None) -> None:
