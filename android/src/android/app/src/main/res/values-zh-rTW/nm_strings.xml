@@ -1521,4 +1521,6 @@
     <string name="nm_core_export_footer">無需設定遠端儲存，一鍵將 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日記憶、技能與非敏感設定匯出為本機 ZIP。API 金鑰與權杖不會匯出。</string>
     <string name="nm_core_export_done">已匯出 %1$d 個檔案（%2$s）。</string>
     <string name="nm_core_export_failed">匯出失敗：%1$s</string>
+    <string name="nm_gateway_chat_label">向此閘道傳送對話識別碼</string>
+    <string name="nm_gateway_chat_label_note">閘道可透過 X-Session-Id 依對話彙整請求。每個服務商使用不同的識別碼，重新啟動後仍會保留。</string>
 </resources>

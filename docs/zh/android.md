@@ -144,6 +144,8 @@ Shell 进度更新若把较长内容改为较短文字，会保留未被覆盖�
 
 ## 自己的 key {#your-own-key}
 
+**网关日志**。使用兼容 OpenAI 的自定义 API key 服务商时，先保存接口地址，再到「设置 → 管理服务商」打开该服务商，开启「向此网关发送对话标识」。此项默认关闭。开启后，已保存对话的 Chat Completions 和 Responses 请求会携带 `X-Session-Id`。标识仅用于本机的这段对话和这个服务商，重启后保持不变，不含对话标题或本地 ID。关闭开关或更换接口地址会清除设置。请求跳转到其他地址时不会转发标识。nanoMuse Cloud、OAuth 和 Azure 不提供此选项。
+
 服务商信息保存在 `assets/nanomuse/providers.json`，它由 `node scripts/providers-json.mjs` 从运行时的 `nanomuse/llm/providers.json` 生成，各客户端共用同一目录，见 [own-key.md](own-key.md)。每项包括端点、key 创建页、登录方式、可注册地区 `cn` / `global`，以及模型能力 `chat`、`vision`（看屏幕）、`image`（图片）、`video`（短视频）。
 
 **额度提示卡片**。 额度接近用尽或已用尽时，「使用自己的模型 key」按地区排列目录：中国大陆先列阿里云百炼，它只接受大陆身份注册，一个 key 支持四种任务；其他地区先列 OpenRouter 和 OpenAI。其余服务商在「更多服务商」后每次展开三家。各行说明「聊天 · 屏幕 · 图片 · 短视频」等能力；「添加」打开预填名称、端点和 `/v1` 设置的表单，路径为 `minis://settings/providers/add?preset=<id>`；「获取 key」打开厂商页面。卡片不单独背书某一家。

@@ -1563,4 +1563,6 @@
     <string name="nm_core_export_footer">Экспортирует SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, дневные заметки, навыки и несекретные настройки в локальный ZIP. Ключи API и токены исключены.</string>
     <string name="nm_core_export_done">Экспортировано файлов: %1$d (%2$s).</string>
     <string name="nm_core_export_failed">Ошибка экспорта: %1$s</string>
+    <string name="nm_gateway_chat_label">Отправлять идентификатор чата этому шлюзу</string>
+    <string name="nm_gateway_chat_label_note">С помощью X-Session-Id шлюз группирует запросы по чатам. У каждого провайдера свой идентификатор, который сохраняется после перезапуска.</string>
 </resources>

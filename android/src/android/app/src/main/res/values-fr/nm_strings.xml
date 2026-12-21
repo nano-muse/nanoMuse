@@ -1556,4 +1556,6 @@
     <string name="nm_core_export_footer">Exporte SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notes quotidiennes, compétences et réglages non sensibles dans un ZIP local. Clés API et jetons exclus.</string>
     <string name="nm_core_export_done">%1$d fichiers exportés (%2$s).</string>
     <string name="nm_core_export_failed">Échec de l\'export : %1$s</string>
+    <string name="nm_gateway_chat_label">Envoyer un identifiant de discussion à cette passerelle</string>
+    <string name="nm_gateway_chat_label_note">X-Session-Id permet à la passerelle de regrouper les requêtes par discussion. Cet identifiant est propre à ce fournisseur et reste le même après un redémarrage.</string>
 </resources>

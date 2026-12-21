@@ -1555,4 +1555,6 @@
     <string name="nm_core_export_footer">Inie-export ang SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, araw-araw na tala, skills, at di-lihim na setting sa lokal na ZIP. Hindi isinasama ang mga API key at token.</string>
     <string name="nm_core_export_done">Na-export ang %1$d file (%2$s).</string>
     <string name="nm_core_export_failed">Nabigo ang pag-export: %1$s</string>
+    <string name="nm_gateway_chat_label">Magpadala ng chat ID sa gateway na ito</string>
+    <string name="nm_gateway_chat_label_note">Gamit ang X-Session-Id, mapapangkat ng gateway ang mga kahilingan ayon sa chat. Para lang sa provider na ito ang ID at hindi ito magbabago kapag nag-restart.</string>
 </resources>

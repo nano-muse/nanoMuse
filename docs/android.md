@@ -351,6 +351,14 @@ Open the Feed settings to follow a public source on this phone. Android checks w
 
 ## Your own key
 
+**Gateway logs.** If you use a custom OpenAI-compatible API key provider, save the base URL
+first. In **Settings → Manage Providers**, open the provider and turn on **Send a chat ID to this
+gateway**. The default is off. Chat Completions and Responses requests for a saved chat then
+carry an opaque `X-Session-Id` for that provider on this phone. It stays the same across restarts
+and does not include the chat title or local ID. Turning the switch off or changing the endpoint
+clears the setting. The label does not follow redirects to a different URL. This option is not
+available for nanoMuse Cloud, OAuth or Azure.
+
 The vendors the app knows are one file, `assets/nanomuse/providers.json`, a copy of the
 runtime's `nanomuse/llm/providers.json` written by `node scripts/providers-json.mjs`, the same
 catalogue every client reads ([own-key.md](own-key.md)). Each entry says where the endpoint is,

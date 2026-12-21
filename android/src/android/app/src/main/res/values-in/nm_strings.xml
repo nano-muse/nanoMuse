@@ -1551,4 +1551,6 @@
     <string name="nm_core_export_footer">Mengekspor SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, catatan harian, skill, dan pengaturan non-rahasia ke ZIP lokal. Kunci API dan token tidak disertakan.</string>
     <string name="nm_core_export_done">Berhasil mengekspor %1$d file (%2$s).</string>
     <string name="nm_core_export_failed">Ekspor gagal: %1$s</string>
+    <string name="nm_gateway_chat_label">Kirim ID obrolan ke gateway ini</string>
+    <string name="nm_gateway_chat_label_note">Dengan X-Session-Id, gateway dapat mengelompokkan permintaan per obrolan. ID ini khusus untuk penyedia ini dan tetap sama setelah aplikasi dimulai ulang.</string>
 </resources>
