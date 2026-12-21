@@ -1527,4 +1527,6 @@
     <string name="nm_core_export_footer">无需配置远程网盘，一键导出 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日记忆、技能及非敏感配置到本地 ZIP。API 密钥与令牌不会导出。</string>
     <string name="nm_core_export_done">已导出 %1$d 个文件（%2$s）。</string>
     <string name="nm_core_export_failed">导出失败：%1$s</string>
+    <string name="nm_gateway_chat_label">向此网关发送对话标识</string>
+    <string name="nm_gateway_chat_label_note">网关可通过 X-Session-Id 按对话汇总请求。每个服务商使用不同的标识，重启后保持不变。</string>
 </resources>

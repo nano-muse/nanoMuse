@@ -1551,4 +1551,6 @@
     <string name="nm_core_export_footer">SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、日次メモリ、スキル、機密でない設定をローカルZIPに出力します。APIキーとトークンは含まれません。</string>
     <string name="nm_core_export_done">%1$d 件のファイルをエクスポートしました（%2$s）。</string>
     <string name="nm_core_export_failed">エクスポートに失敗しました: %1$s</string>
+    <string name="nm_gateway_chat_label">このゲートウェイにチャット ID を送信</string>
+    <string name="nm_gateway_chat_label_note">ゲートウェイは X-Session-Id を使ってチャットごとにリクエストをまとめられます。ID はプロバイダーごとに異なり、再起動後も変わりません。</string>
 </resources>

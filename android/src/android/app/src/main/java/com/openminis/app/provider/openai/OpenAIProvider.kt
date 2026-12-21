@@ -289,6 +289,9 @@ class OpenAIProvider private constructor(
      */
     var chatExtraHeaders: Map<String, String> = emptyMap()
 
+    // nanoMuse: only the provider factory can associate this client with a saved gateway.
+    internal var gatewaySessions: io.github.nanomuse.net.GatewaySessions? = null
+
     /**
      * Absolute-path endpoint override. When set (must start with "/"), it
      * replaces the ENTIRE URL path after scheme+host — unlike [imagePathOverride],
@@ -450,6 +453,7 @@ class OpenAIProvider private constructor(
         .connectionPool(com.openminis.app.network.NetworkMonitor.sharedLLMConnectionPool)
         .eventListenerFactory { OkHttpNetTraceListener() }
         .proxyAuthenticator(io.github.nanomuse.net.OwnProviderProxy.authenticator) // nanoMuse: Settings → Network, a proxy with a password
+        .addNetworkInterceptor(io.github.nanomuse.net.GatewaySessions) // nanoMuse: recheck the destination after redirects.
         .build()
 
     /** Detect OpenRouter base URL. */
@@ -2483,7 +2487,12 @@ class OpenAIProvider private constructor(
         // /responses (this builder serves both). Applied after extraHeaders
         // so the per-provider override wins. null/blank → default UA.
         builder.applyUserAgentOverride(customUserAgent)
-        return builder.build()
+        // nanoMuse: no labels on OAuth, Cloud, or custom CLI requests.
+        val request = builder.build()
+        if (isOAuth || extraHeaders.isNotEmpty() || chatExtraHeaders.isNotEmpty() ||
+            chatExtraBody.isNotEmpty() || absoluteEndpointOverride != null
+        ) return request
+        return gatewaySessions?.tag(request, kotlin.coroutines.coroutineContext) ?: request
     }
 
     private fun parseChatCompletionsUsage(usage: JSONObject): LLMUsage {

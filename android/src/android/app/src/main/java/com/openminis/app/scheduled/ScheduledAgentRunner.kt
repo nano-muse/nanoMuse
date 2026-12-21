@@ -36,9 +36,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *  - post a "completed" notification with a deep-link back to the session
  *  - hand the result preview back to [ScheduledTaskManager] for the row
  *
- * Concurrency: serialised per-session by [HeadlessChatRunner]'s VM cache —
- * two scheduled prompts hitting the same session id are queued via
- * ChatViewModel.enqueuePrompt.
+ * nanoMuse: a new scheduled prompt must own its turn immediately. A busy chat
+ * rejects it instead of queuing it behind an unrelated reply.
  */
 object ScheduledAgentRunner {
 
@@ -140,10 +139,15 @@ object ScheduledAgentRunner {
             currentCoroutineContext().ensureActive()
             if (!current()) return
             AppLogger.info(TAG, "dispatch task=${task.id} retry=$retryAttempt networkReady=$netReady")
-            val result = dispatch(app, task, sessionId, true, preparation, requireEnabledFeed || firedTriggerAtMs != null)
+            val result = dispatch(app, task, sessionId, preparation, requireEnabledFeed || firedTriggerAtMs != null) // nanoMuse: always await this particular run.
             currentCoroutineContext().ensureActive()
             if (!current() || preparation != null && !io.github.nanomuse.feed.FeedPreparationRunner.current(app, preparation)) return
-            val preview = (result.responseText ?: "").take(200).ifBlank { "(no response)" }
+            // nanoMuse: an interrupted turn may already have performed actions.
+            val preview = result.responseText?.take(200)?.takeIf { it.isNotBlank() } ?: when (result.status) {
+                "Blocked" -> app.getString(R.string.scheduled_task_run_now_failed)
+                "Failed", "Cancelled", "Timeout" -> app.getString(R.string.nm_device_chat_interrupted)
+                else -> "(no response)"
+            }
             val ok = result.status == "Completed" && !result.timedOut
             AppLogger.info(TAG, "finished task=${task.id} status=${result.status}")
             // Never replay a timed-out turn. The underlying chat may still be finishing an action.
@@ -216,7 +220,6 @@ object ScheduledAgentRunner {
         app: MinisApp,
         task: ScheduledTask,
         sessionId: String,
-        wait: Boolean,
         preparation: io.github.nanomuse.feed.FeedPreparationRunner.Run?, // nanoMuse: a tool-free Feed request
         automatic: Boolean,
     ): HeadlessChatRunner.PromptResult = runCatching {
@@ -227,35 +230,32 @@ object ScheduledAgentRunner {
                 context = app,
                 sessionId = sessionId,
                 messageId = mode.messageId,
-                wait = wait,
+                wait = true, // nanoMuse: execution already runs outside the alarm receiver.
                 timeoutMs = RUN_TIMEOUT_MS,
             )
         } else {
-            // nanoMuse: the row this sends is the routine's, not the person's: the chat draws it as
-            // a quiet line and the model is told so for this one turn (RoutineWakes).
-            io.github.nanomuse.chat.RoutineWakes.arm(app, sessionId, task.label)
+            // nanoMuse: only a saved turn may attach its label to a chat row.
             HeadlessChatRunner.prompt(
                 context = app,
                 sessionId = sessionId,
                 text = task.prompt,
                 attachments = emptyList(),
                 thinkingLevel = null,
-                wait = wait,
+                wait = true,
                 timeoutMs = RUN_TIMEOUT_MS,
+                routineLabel = task.label,
             )
         }
     }.getOrElse { t ->
-        // nanoMuse: a provider error can echo a source excerpt. Feed run records and
-        // notifications carry only a generic failure, including for an own-key model.
-        val error = if (preparation != null) app.getString(R.string.scheduled_task_run_now_failed)
-            else "Error: ${t.message}"
-        AppLogger.error(TAG, "task ${task.id} dispatch failed: $error")
+        // nanoMuse: an unexpected exception is not evidence that dispatch failed before any action.
+        if (t is CancellationException) throw t
+        AppLogger.error(TAG, "task ${task.id} dispatch failed: ${t.javaClass.simpleName}")
         HeadlessChatRunner.PromptResult(
-            status = "Error",
-            responseText = error,
+            status = if (preparation != null) "Error" else "Failed",
+            responseText = app.getString(R.string.scheduled_task_run_now_failed),
             timedOut = false,
         )
-    }.also { if (it.status == "Error") io.github.nanomuse.chat.RoutineWakes.disarm(sessionId) } // nanoMuse: a prompt that never went out leaves no mark
+    }
 
     private suspend fun resolveSessionId(app: MinisApp, task: ScheduledTask): String? {
         return when (val mode = task.targetMode) {

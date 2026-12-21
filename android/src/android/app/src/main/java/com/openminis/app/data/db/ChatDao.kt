@@ -206,6 +206,10 @@ interface ChatDao {
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC")
     suspend fun loadMessages(sessionId: String): List<MessageEntity>
 
+    // nanoMuse: confirm both rows still exist without loading the history or tool outputs.
+    @Query("SELECT * FROM messages WHERE session_id = :sessionId AND id IN (:userId, :replyId) ORDER BY sort_order ASC")
+    suspend fun headlessPair(sessionId: String, userId: String, replyId: String): List<MessageEntity>
+
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC")
     fun observeMessages(sessionId: String): Flow<List<MessageEntity>>
 
@@ -240,6 +244,22 @@ interface ChatDao {
 
     @Query("SELECT token_usage FROM messages WHERE session_id = :sessionId AND token_usage IS NOT NULL")
     suspend fun tokenUsages(sessionId: String): List<String>
+
+    // nanoMuse: report saved assistant usage without reading text, tools or reasoning.
+    @Query("""
+        SELECT created_at AS createdAt,
+               CASE WHEN length(model_id) <= 192 THEN model_id END AS modelId,
+               CASE WHEN length(token_usage) <= 1024 THEN token_usage END AS tokenUsage
+        FROM messages
+        WHERE session_id = :sessionId AND role = 'assistant'
+          AND (:startMs IS NULL OR created_at >= :startMs)
+          AND (:endMs IS NULL OR created_at <= :endMs)
+        ORDER BY sort_order ASC, created_at ASC, id ASC
+        LIMIT :limit OFFSET :offset
+    """)
+    suspend fun assistantUsagePage(
+        sessionId: String, offset: Int, limit: Int, startMs: Long?, endMs: Long?,
+    ): List<io.github.nanomuse.models.SessionUsageRow>
 
     /**
      * Fetch all token usage records joined with session model_id for aggregation.

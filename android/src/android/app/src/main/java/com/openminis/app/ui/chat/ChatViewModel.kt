@@ -6239,6 +6239,9 @@ class ChatViewModel(
     // nanoMuse: persistent remote turns must start now and own their saved user row.
     internal fun nmSendHeadless(text: String, receipt: io.github.nanomuse.hub.HeadlessTurn.Receipt) {
         if (!sessionLoaded.value || _isStreaming.value || _isCompacting.value || nmHeadlessReceipt?.pending == true || text.isBlank()) return
+        // nanoMuse: a routine must not send attachments or truncate an edit left in the composer.
+        if (receipt.routineLabel != null && (_editingMessageId.value != null || pendingSendText != null ||
+                _attachments.value.isNotEmpty() || _pastedTexts.value.isNotEmpty() || _inputText.value.isNotEmpty())) return
         if (checkContextBeforeSend() == PreSendContextAction.ASK_USER) return
         // Auto-compaction still runs in the normal outgoing-request guard. Do not
         // enqueue or leave a prompt for a later dialog after reporting refusal.
@@ -6836,7 +6839,13 @@ class ChatViewModel(
         AppLogger.info(TAG_STREAM, "send _isStreaming=true (sync, sid=$activeSessionId)")
         nmStartStreaming() // nanoMuse: a live turn supersedes a disk reload.
         nmHeadlessReceipt = headless // nanoMuse: a local turn replaces the previous receipt.
-        headless?.start() // nanoMuse: record acceptance before asynchronous setup can finish.
+        // nanoMuse: pin only an accepted turn, before asynchronous setup can finish.
+        headless?.let { receipt ->
+            receipt.start()
+            val kind = if (receipt.routineLabel == null) io.github.nanomuse.cloud.Provenance.RUN_HUB
+                else io.github.nanomuse.chat.RoutineWakes.runKind(context, activeSessionId)
+            io.github.nanomuse.cloud.Provenance.arm(activeSessionId, kind, receipt)
+        }
 
         // [T-android-thinking-indicator-linger] Invariant sweep: a fresh send
         // only reaches here when no turn is streaming (the _isStreaming guard
@@ -6899,7 +6908,10 @@ class ChatViewModel(
             io.github.nanomuse.feed.FeedChatEvidence.recorded(context, feedScope, persistedUser, _memoryEnabled.value) // nanoMuse: keeps only the row reference.
             headless?.saved(persistedUser.id) // nanoMuse: publish identity only after persistence.
             io.github.nanomuse.sync.ConversationSync.sent(activeSessionId) // nanoMuse: the person's line reaches the other devices at send (C8), then "working" (C9)
-            io.github.nanomuse.chat.RoutineWakes.claim(activeSessionId, persistedUser.id) // nanoMuse: a routine's prompt is marked as such on its row
+            // nanoMuse: bind a routine only after its own user row was committed.
+            val routineFraming = headless?.routineLabel?.let {
+                io.github.nanomuse.chat.RoutineWakes.record(context, persistedUser.id, it)
+            }
 
             val userMsg = ChatMessage(
                 id = persistedUser.id,
@@ -6998,6 +7010,9 @@ class ChatViewModel(
                 else "$prefix\n\n${baseSystemPrompt ?: ""}"
             } else baseSystemPrompt
 
+            // nanoMuse: the queue below keeps the ordinary prompt even if this routine fails.
+            val turnPrompt = if (routineFraming == null) systemPrompt
+                else listOfNotNull(systemPrompt, routineFraming).joinToString("\n\n")
             // Start agent loop with fallback. _isStreaming was set synchronously at top.
             streamLaunched = true
             streamJob = launch(Dispatchers.IO + io.github.nanomuse.guard.LocalApprovalScope(
@@ -7017,32 +7032,30 @@ class ChatViewModel(
                     )
                     // Acquire concurrency slot (suspends if at max)
                     SessionConcurrencyManager.acquireSlot(activeSessionId)
-                    AppLogger.debug(TAG_STREAM, "send streamJob slot acquired")
-                    SessionActivityTracker.setActive(activeSessionId, onStop = { cancelStream() })
-
-                    // Resolve the active group's fallback strategy
-                    val activeFallbackStrategy = run {
-                        val groupId = _selectedGroupId.value
-                        groupId?.let { providerRepository.config.value.modelGroups.find { g -> g.id == it }?.fallbackStrategy }
-                            ?: com.openminis.app.data.model.FallbackStrategy.default
-                    }
-
-                    // Build full fallback provider list upfront (mirrors iOS triedEntries approach)
-                    val fallbackProviders = buildFallbackProviders(provider)
-
-                    try {
+                    try { // nanoMuse: release the slot even if tracking or provider setup fails.
+                        AppLogger.debug(TAG_STREAM, "send streamJob slot acquired")
+                        SessionActivityTracker.setActive(activeSessionId, onStop = { cancelStream() })
+                        val activeFallbackStrategy = run {
+                            val groupId = _selectedGroupId.value
+                            groupId?.let { providerRepository.config.value.modelGroups.find { g -> g.id == it }?.fallbackStrategy }
+                                ?: com.openminis.app.data.model.FallbackStrategy.default
+                        }
+                        val fallbackProviders = buildFallbackProviders(provider)
                         AppLogger.info(TAG_STREAM, "send runAgentLoop CALL")
                         runAgentLoop(
                             provider = provider,
-                            systemPrompt = systemPrompt,
+                            systemPrompt = turnPrompt, // nanoMuse: only this prompt carries the routine label.
                             fallbackProviders = fallbackProviders,
                             fallbackStrategy = activeFallbackStrategy,
+                            oneTurnOnly = headless != null, // nanoMuse: queued messages start after the receipt.
+                            headless = headless, // nanoMuse: the last tool-free reply belongs to this invocation.
                         )
                         AppLogger.info(TAG_STREAM, "send runAgentLoop RETURN normal")
                         // nanoMuse: settle this turn before draining unrelated queued prompts.
                         if (headless != null) {
+                            io.github.nanomuse.cloud.Provenance.turnEnded(activeSessionId, headless)
                             if (_canResume.value || !_messages.value.lastOrNull { it.role == "assistant" }?.error.isNullOrBlank()) headless.fail()
-                            else headless.complete(chatRepository.dao.loadMessages(activeSessionId))
+                            else headless.finish { user, reply -> chatRepository.dao.headlessPair(activeSessionId, user, reply) }
                         }
                         nmAfterTurn() // nanoMuse: the first conversation steps forward when a turn completes
                         // Drain any prompts the user queued while this loop was running.
@@ -7070,22 +7083,24 @@ class ChatViewModel(
                         // we're in the finally block of the agent loop and
                         // the stream has already flushed its last delta.
 
-                        finishTrackedReply(activeSessionId)
-                        SessionConcurrencyManager.releaseSlot(activeSessionId)
+                        try { // nanoMuse: notification cleanup must not hold a slot.
+                            finishTrackedReply(activeSessionId)
+                        } finally {
+                            SessionConcurrencyManager.releaseSlot(activeSessionId)
+                        }
                         AppLogger.info(TAG_STREAM, "send streamJob FINALLY exit")
                     }
                 } catch (e: CancellationException) {
                     headless?.requestStop() // nanoMuse: cancellation while waiting never completes a turn.
                     AppLogger.info(TAG_STREAM, "send streamJob CANCELLED waiting for slot")
                     Log.d(TAG, "Cancelled while waiting for concurrency slot")
-                }
-                // [T-android-stale-streamjob-clears-isstreaming] guard — see
-                // `var streamJob` KDoc; identical pattern as runRerunStreamTail.
-                if (streamJob === coroutineContext[Job]) {
-                    AppLogger.info(TAG_STREAM, "send _isStreaming=false (about to set)")
-                    _isStreaming.value = false
-                } else {
-                    AppLogger.info(TAG_STREAM, "send _isStreaming SKIPPED (stale job)")
+                } finally { // nanoMuse: clear busy only for this stream, including cleanup failures.
+                    if (streamJob === coroutineContext[Job]) {
+                        AppLogger.info(TAG_STREAM, "send _isStreaming=false (about to set)")
+                        _isStreaming.value = false
+                    } else {
+                        AppLogger.info(TAG_STREAM, "send _isStreaming SKIPPED (stale job)")
+                    }
                 }
                 AppLogger.info(TAG_STREAM, "send streamJob EXIT")
             }
@@ -7101,7 +7116,7 @@ class ChatViewModel(
                 restoreUnsentDraft()
                 _error.value = context.getString(R.string.nm_chat_setup_failed)
             } finally {
-                if (!streamLaunched) {
+                if (!streamLaunched && streamJob === coroutineContext[Job]) { // nanoMuse: an old setup cannot clear a newer stream.
                     headless?.fail() // nanoMuse: setup ended without an executable turn.
                     AppLogger.info(TAG_STREAM, "send _isStreaming=false (setup aborted)")
                     _isStreaming.value = false
@@ -7110,7 +7125,10 @@ class ChatViewModel(
         }
         // nanoMuse: setup and its child stream must finish before Stop becomes a terminal result.
         headless?.let { receipt ->
-            headlessJob.invokeOnCompletion { cause -> receipt.jobEnded(cause is CancellationException) }
+            headlessJob.invokeOnCompletion { cause ->
+                io.github.nanomuse.cloud.Provenance.turnEnded(activeSessionId, receipt)
+                receipt.jobEnded(cause is CancellationException)
+            }
         }
     }
 
@@ -7611,6 +7629,7 @@ class ChatViewModel(
         fallbackProviders: List<FallbackCandidate> = emptyList(),
         fallbackStrategy: com.openminis.app.data.model.FallbackStrategy = com.openminis.app.data.model.FallbackStrategy.default,
         oneTurnOnly: Boolean = false, // nanoMuse: a temporary provider cannot take another turn.
+        headless: io.github.nanomuse.hub.HeadlessTurn.Receipt? = null, // nanoMuse: record the final row, not intermediate text.
     ) {
         AppLogger.info(TAG_STREAM, "runAgentLoop ENTER provider=${provider.javaClass.simpleName} historySize=${agentHistory.size}")
         // [T-android-mem-probe-trust] Send-path context shape. The existing
@@ -8899,7 +8918,7 @@ class ChatViewModel(
                 }
                 val turnParts = buildTurnParts(allToolBlocks, turnStartBlockIndex, toolInputMap)
                 val blockMeta = allToolBlocks.filter { it.kind == "tool_use" }.associateBy { it.id }
-                persistAssistantTurn(turnParts, lastUsage, turnReasoningContent, blockMeta)
+                val savedReply = persistAssistantTurn(turnParts, lastUsage, turnReasoningContent, blockMeta)
                 // [T-error-persist-android] Empty-response hint: the model ended a
                 // turn (finish=stop/end_turn) with no visible text anywhere in the
                 // reply and no tool blocks — the user just sees a blank bubble.
@@ -9008,6 +9027,8 @@ class ChatViewModel(
                     }
                     withContext(Dispatchers.Main) { setInlineError(hint) }
                 }
+                // nanoMuse: only a completed model reply may finish a headless turn.
+                if (turnText.isNotBlank()) headless?.finalReply(savedReply, turnFinishReason)
                 // Auto-title after first exchange
                 if (turn == 0) generateSessionTitleIfNeeded()
                 loopExitedNormally = true

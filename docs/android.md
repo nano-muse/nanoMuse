@@ -30,6 +30,11 @@ connectivity after the alarm receiver returns. Android still controls background
 execution and network access. If a run starts late, compare the alarm time with
 the dispatch time in the `ScheduledTaskRecv` and `ScheduledAgentRunner` logs.
 
+When a task sends a new message, it reports success only after its own final
+reply is saved. It skips a busy chat or one with an unsent draft. Messages you
+send during the run wait for a separate turn. If the task is interrupted,
+check the chat before trying again: a tool may already have run.
+
 Opening a new side chat with a default thinking level leaves it as a draft.
 The first message saves the chat and the chosen thinking level together.
 Mixed-language chat text follows the writing direction of each paragraph.
@@ -256,6 +261,15 @@ task budgets.
 
 Reopening or refreshing a conversation replaces its restored model history instead of appending another copy. Restoration converts raw database rows in bounded pages under one read transaction and keeps only small row headers for checkpoint recovery; tool output strings are shared with the parsed model history. Compaction validates persisted anchors with an ID-only query. The saved transcript remains intact. Automated chat actions wait for restored history within their existing five-second readiness budget and refuse before attaching files or dispatching if it is not ready. Home ideas and goals use the existing not-ready notice without starting their flow. The UI and unsummarized model history still grow with a conversation; loading older UI content directly from disk is separate work. These changes reduce duplicate memory use but do not establish the cause of a device freeze or reboot.
 
+In the Android terminal, `minis-sessions-cli usage --id <session_id>` lists saved assistant
+messages by time, with the model and token counts when available. It omits message text, tools
+and reasoning content. Use `--offset` and `--limit` to page through the results. `--start` and
+`--end` take inclusive local dates in `YYYY-MM-DD` format. Invalid dates stop the query.
+For Codex, `latestContextTokens` is the total input including cache hits, `inputTokens` is the
+uncached input and `cacheReadTokens` is the cached input. Missing counts are unknown.
+Reasoning tokens are part of output. The message count cannot tell you how many requests or
+retries ran. Only your own visible, unprotected chats are available while the app is unlocked.
+
 `PromptDiet` shortens the `browser_use` schema descriptions while keeping every action and
 parameter, and condenses the `minis-*` paragraphs in the Android tools section. Each CLI's
 `--help` provides its full usage instructions.
@@ -313,6 +327,8 @@ Library lists end above the pill as well, so their last row is never under it.
 
 Consecutive tool steps appear together when the assistant has only sent whitespace between them. Text before or after a step keeps its Markdown formatting, including when you reopen the chat.
 
+In replies, a line like `#123` or `#topic` stays plain text. Use a space after the `#` for a heading, as in `# Notes`.
+
 While a reply streams, scrolling towards older messages pauses automatic following immediately.
 New text, tool cards and keyboard layout changes do not resume it. Use the down-arrow
 button, scroll back to the latest message, or send a message to follow the conversation again.
@@ -341,6 +357,14 @@ The app checks the selected relay on launch and when returning to the foreground
 Open the Feed settings to follow a public source on this phone. Android checks when the app is open and when a scheduled job gets network access. A new issue, paper or feed entry can start a conversation, including when your computer is off. [Public sources and reminder settings](app.md#following-public-sources-over-time)
 
 ## Your own key
+
+**Gateway logs.** If you use a custom OpenAI-compatible API key provider, save the base URL
+first. In **Settings → Manage Providers**, open the provider and turn on **Send a chat ID to this
+gateway**. The default is off. Chat Completions and Responses requests for a saved chat then
+carry an opaque `X-Session-Id` for that provider on this phone. It stays the same across restarts
+and does not include the chat title or local ID. Turning the switch off or changing the endpoint
+clears the setting. The label does not follow redirects to a different URL. This option is not
+available for nanoMuse Cloud, OAuth or Azure.
 
 The vendors the app knows are one file, `assets/nanomuse/providers.json`, a copy of the
 runtime's `nanomuse/llm/providers.json` written by `node scripts/providers-json.mjs`, the same
@@ -730,7 +754,7 @@ like the Python package's version does.
 | `models/` | Settings → Models behind the screens: `ModelSlots` (the four slots, what each is set to and where that is kept, the groups a picker shows, `followPick` for the chat default, `applyProvider` for the *Use it for* card), `SlotOrder` (the resolution order and the catalogue default, pure Kotlin, unit-tested), `PickerList` (the picker's eight-row groups, their order and the search filter, pure Kotlin, unit-tested) |
 | `ui/models/` | The Models page, the picker behind each row, the *Use it for* card (`minis://settings/models`) |
 | `chat/CloudRetry.kt` | *Use nanoMuse Cloud this time*: whether the card offers it and the one-turn provider `ChatViewModel.retryLast` uses |
-| `chat/RoutineWakes.kt`, `ui/chat/NmRoutineWakeRow.kt` | A scheduled task's turn is the routine's, not the person's: `ScheduledAgentRunner` arms a wake before the prompt goes out, `ChatViewModel` binds it to the persisted row, and the chat draws that row as one quiet line, *Routine · 〈label〉 · 08:00*, instead of a bubble in the person's voice; the model gets a one-turn `SessionAddenda` saying so, so it opens with the result rather than thanking anyone for asking. Up to 1.0.4 the prompt stood in the chat as if the person had typed it |
+| `chat/RoutineWakes.kt`, `ui/chat/NmRoutineWakeRow.kt` | `ChatViewModel` marks the saved prompt of an accepted task with its routine name and time. The chat shows *Routine · 〈label〉 · 08:00*. Only this turn tells the model to open with the result of the routine. |
 | `feed/` | The Feed: `FeedFlow` keeps the daily scheduled task and the conversation it writes in, which is the agent's working room and stays out of the drawer, the chat list and the main-chat fallback (`FeedFlow.hidden`, read by `ChatRepository.observeSessions()`, `MainChat` and the move-to sheet); `FeedStore` holds the posts, newest day first and, inside a day, the newest batch first with each batch in the model's order (a batch shares its `created` time; `FeedStore.DAY_ORDER`, unit-tested). The agent reads the posts, with `liked: true` on the ones you tapped, at `/var/minis/feed/YYYY-MM-DD/NN.md`: a read-only copy (`FeedSandboxScope`, refreshed before each shell command and on every like) rather than the app's own directory, since PRoot cannot bind a folder read-only and a like is the person's, not the agent's to change; a post without `liked` is one not reacted to, which the prompt says is not a dislike. When the task has written posts while the app is in the background, one notification names them and opens the Feed tab (`minis://feed`), in place of the generic "task done" notice with the model's text that up to 1.0.4 opened the conversation |
 | `chat/TurnReply` | Which assistant message a finished turn produced: the last assistant row only when it follows the last user row and carries no error. The feed, the goals and the first conversation read the reply through it, so a turn that failed before its own reply existed hands them nothing rather than the previous reply (#637) |
 | `net/ModelBlip` | The retry around the sandbox's `model_use` call: a network error, a transient error or a 5xx is tried again after one and two seconds, as the chat and iOS's bridge do; anything else is thrown at once. Also names a gateway's `HTTP 0` (its upstream gave nothing) as transient (#640) |

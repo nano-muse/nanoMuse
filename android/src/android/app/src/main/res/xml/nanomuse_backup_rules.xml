@@ -15,6 +15,8 @@
     <!-- the proxy for own providers (Settings → Network); its password in the encrypted file beside it -->
     <exclude domain="sharedpref" path="nanomuse_proxy.xml" />
     <exclude domain="sharedpref" path="nanomuse_proxy_secrets.xml" />
+    <!-- Keep gateway consent and its random chat label seed on this phone. -->
+    <exclude domain="sharedpref" path="nanomuse_gateway_sessions.xml" />
     <!-- what the user allowed the agent to do once and for all belongs to this phone's screens -->
     <exclude domain="file" path="minis-global/nanomuse/grants.json" />
 </full-backup-content>

@@ -12,6 +12,8 @@
 
 锁屏时也能启动定时任务。闹钟触发后，nanoMuse 会请求前台服务，等闹钟接收器返回后仍可继续加载配置、等待联网。后台运行和网络访问仍受系统限制。任务延迟时，可以对照日志中 `ScheduledTaskRecv` 收到闹钟的时间和 `ScheduledAgentRunner` 开始执行的时间。
 
+定时任务发送新消息后，只有保存了该轮的最终回复才会显示成功。对话正在运行或有未发送的草稿时，会跳过这次发送。执行期间你发来的消息会排到下一轮。任务中断后，部分操作可能已完成，请先查看对话再决定是否重试。
+
 打开新旁聊时，模型组的默认思考强度会保留在草稿里。发送第一条消息时，对话和思考强度一起保存。聊天正文按段落判断书写方向，代码块仍从左到右显示。
 
 准备对话时，全局记忆最多取 6,000 个字符，每份日记最多取 4,000 个字符，日记合计最多取 8,000 个字符。原文件保持不变。
@@ -102,6 +104,10 @@ Shell 进度更新若把较长内容改为较短文字，会保留未被覆盖�
 
 重新打开或刷新对话时，恢复的模型历史会替换旧副本，不再重复追加。恢复过程在同一个数据库读取事务内分批转换原始记录，只保留检查点恢复所需的小型行头；工具输出字符串与已解析的模型历史共用。压缩校验持久化锚点时只查询消息 ID。保存的完整记录保持不变。自动发起的对话、重试和压缩操作会在现有的五秒就绪期限内等待历史恢复；尚未就绪时，在添加附件或发送前返回失败。主页的点子和目标操作会显示现有的未就绪提示，不提前启动流程。界面和未总结的模型历史仍会随对话增长，从磁盘按需加载较早界面内容需要另行实现。这些改动减少了重复内存占用，但不能据此认定设备卡死或重启的原因。
 
+在 Android 终端运行 `minis-sessions-cli usage --id <session_id>`，可以逐条查看助手消息的时间、已保存的模型和 token 用量，不含消息正文、工具内容或推理原文。用 `--offset` 和 `--limit` 翻页。`--start` 和 `--end` 采用本地日期，格式为 `YYYY-MM-DD`，包含起止两天。日期无效时会停止查询。
+
+对 Codex 而言，`latestContextTokens` 是包含缓存命中的总输入，`inputTokens` 是未命中缓存的输入，`cacheReadTokens` 是命中缓存的输入。缺失的计数表示未知，推理用量已计入输出。消息条数不能用来推算请求或重试次数。应用解锁后，只能查询当前账号下可见且未受保护的对话。
+
 `PromptDiet` 会精简 `browser_use` 的 schema（参数结构）描述，保留全部动作、参数，同时压缩 Android 工具部分的 `minis-*` 说明。完整用法仍可通过各 CLI 的 `--help` 查看。
 
 默认思考规则下，Qwen3.8-Max 摘要请求会显式发送 `enable_thinking: false`。如果省略该字段，即使 App 已请求关闭思考，服务商仍会采用自身默认值。详见[阿里云思考模式文档](https://help.aliyun.com/zh/model-studio/deep-thinking)。单凭超时无法判断延迟发生在网络还是服务商。
@@ -126,6 +132,8 @@ Shell 进度更新若把较长内容改为较短文字，会保留未被覆盖�
 
 如果两次工具操作之间只有空格或换行，聊天会连续显示这两个步骤。步骤前后有正文时会保留原有 Markdown 排版，重新打开聊天也是如此。
 
+回复中以 `#123` 或 `#标签` 开头的行按普通文本显示。写标题时，在 `#` 后加一个空格，例如 `# 笔记`。
+
 回复生成时，向旧消息方向滚动会立即暂停自动跟随。后续文字、工具卡片和键盘布局变化不会恢复自动跟随。点击向下箭头、滚回最新消息，或发送一条消息，即可重新跟随对话。
 
 同账号网页控制台位于中继的 `/app`，桌面版见 [desktop.md](desktop.md)。手机、桌面、网页采用 [brand.md](brand.md) 所述的统一设计规范。
@@ -139,6 +147,8 @@ Shell 进度更新若把较长内容改为较短文字，会保留未被覆盖�
 
 
 ## 自己的 key {#your-own-key}
+
+**网关日志**。使用兼容 OpenAI 的自定义 API key 服务商时，先保存接口地址，再到「设置 → 管理服务商」打开该服务商，开启「向此网关发送对话标识」。此项默认关闭。开启后，已保存对话的 Chat Completions 和 Responses 请求会携带 `X-Session-Id`。标识仅用于本机的这段对话和这个服务商，重启后保持不变，不含对话标题或本地 ID。关闭开关或更换接口地址会清除设置。请求跳转到其他地址时不会转发标识。nanoMuse Cloud、OAuth 和 Azure 不提供此选项。
 
 服务商信息保存在 `assets/nanomuse/providers.json`，它由 `node scripts/providers-json.mjs` 从运行时的 `nanomuse/llm/providers.json` 生成，各客户端共用同一目录，见 [own-key.md](own-key.md)。每项包括端点、key 创建页、登录方式、可注册地区 `cn` / `global`，以及模型能力 `chat`、`vision`（看屏幕）、`image`（图片）、`video`（短视频）。
 
@@ -320,7 +330,7 @@ Gradle 会在 Ubuntu 的 `$HOME/.android/debug.keystore` 创建 debug 签名密�
 | `models/` | 实现 设置 → 模型。`ModelSlots` 保存四种用途的配置及存储位置、选择器分组，用 `followPick` 更新对话默认模型，用 `applyProvider` 应用「用它来做什么」卡片。`SlotOrder` 定义解析顺序和目录默认值，`PickerList` 处理每组八行、排序和搜索；后二者为纯 Kotlin，均有单元测试。 |
 | `ui/models/` | 提供模型页、各用途选择器和「用它来做什么」卡片，入口 `minis://settings/models`。 |
 | `chat/CloudRetry.kt` | 判断何时显示「这次改用 nanoMuse Cloud」，并决定 `ChatViewModel.retryLast` 在该轮使用哪个服务商。 |
-| `chat/RoutineWakes.kt`、`ui/chat/NmRoutineWakeRow.kt` | 将定时任务轮次标为例程发起，而非用户发起。`ScheduledAgentRunner` 发出提示前登记唤醒，`ChatViewModel` 关联到持久消息，`NmRoutineWakeRow` 只显示「例程 · 〈名称〉 · 08:00」，不用用户消息气泡。仅该轮附加的 `SessionAddenda` 会让模型直接报告结果，而非感谢用户提问。1.0.4 及之前，提示显示得像用户亲自输入。 |
+| `chat/RoutineWakes.kt`、`ui/chat/NmRoutineWakeRow.kt` | 任务启动并保存提示后，`ChatViewModel` 给这条消息标上例程名称和时间，对话里显示「例程 · 〈名称〉 · 08:00」。只有本轮会提示模型直接报告例程的执行结果。 |
 | `feed/` | `FeedFlow` 维护每日定时任务及写作会话，后者仅供智能体工作，不进入抽屉、聊天列表、主要聊天候选；`FeedFlow.hidden` 由 `ChatRepository.observeSessions()`、`MainChat` 和移动面板使用。`FeedStore` 按最新日期、同日最新批次排序，批内保持模型顺序，以相同 `created` 标识同批次，`FeedStore.DAY_ORDER` 有测试。智能体在 `/var/minis/feed/YYYY-MM-DD/NN.md` 读取只读副本，已点赞内容含 `liked: true`。`FeedSandboxScope` 在 shell 命令前及点赞后刷新副本，避免 PRoot 不能只读挂载、智能体可能修改点赞的问题。没有 `liked` 表示未评价，提示词明确说明并非不喜欢。后台写出动态后，通知会列出标题并打开动态页 `minis://feed`，替代 1.0.4 及之前显示模型正文、打开工作会话的通用任务完成通知。 |
 | `chat/TurnReply` | 识别本轮有效回复：只接受最后用户消息之后、未附错误的最后一条助手消息。动态、目标、首次对话通过它读取，因此尚未产出回复就失败的轮次返回空，不会误取上一轮回答，见 #637。 |
 | `net/ModelBlip` | 为沙箱 `model_use` 加重试：网络错误、临时错误、5xx 分别等待一秒、两秒后再试，与聊天及 iOS 桥接一致；其他错误立即抛出。网关上游无响应的 `HTTP 0` 也视为临时错误，见 #640。 |

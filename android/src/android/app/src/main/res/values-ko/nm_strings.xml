@@ -1551,4 +1551,6 @@
     <string name="nm_core_export_footer">SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, 일일 메모, 스킬 및 비밀이 아닌 설정을 로컬 ZIP으로 내보냅니다. API 키와 토큰은 제외됩니다.</string>
     <string name="nm_core_export_done">%1$d개 파일을 내보냈습니다 (%2$s).</string>
     <string name="nm_core_export_failed">내보내기 실패: %1$s</string>
+    <string name="nm_gateway_chat_label">이 게이트웨이에 채팅 ID 보내기</string>
+    <string name="nm_gateway_chat_label_note">게이트웨이가 X-Session-Id로 요청을 채팅별로 묶을 수 있습니다. ID는 제공업체마다 다르며 다시 시작해도 유지됩니다.</string>
 </resources>

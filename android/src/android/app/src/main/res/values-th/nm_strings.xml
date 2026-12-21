@@ -1551,4 +1551,6 @@
     <string name="nm_core_export_footer">ส่งออก SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, บันทึกประจำวัน, สกิล และการตั้งค่าที่ไม่เป็นความลับเป็นไฟล์ ZIP ในเครื่อง โดยไม่รวมคีย์ API และโทเค็น</string>
     <string name="nm_core_export_done">ส่งออก %1$d ไฟล์แล้ว (%2$s)</string>
     <string name="nm_core_export_failed">ส่งออกไม่สำเร็จ: %1$s</string>
+    <string name="nm_gateway_chat_label">ส่งรหัสแชทไปยังเกตเวย์นี้</string>
+    <string name="nm_gateway_chat_label_note">เกตเวย์ใช้ X-Session-Id เพื่อจัดกลุ่มคำขอตามแชทได้ รหัสจะแตกต่างกันสำหรับแต่ละผู้ให้บริการและไม่เปลี่ยนเมื่อเริ่มใหม่</string>
 </resources>

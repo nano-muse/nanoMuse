@@ -1563,4 +1563,6 @@
     <string name="nm_core_export_footer">Eksportuje SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notatki dzienne, umiejętności i jawne ustawienia do lokalnego pliku ZIP. Klucze API i tokeny są pomijane.</string>
     <string name="nm_core_export_done">Wyeksportowano %1$d plików (%2$s).</string>
     <string name="nm_core_export_failed">Eksport nie powiódł się: %1$s</string>
+    <string name="nm_gateway_chat_label">Wysyłaj identyfikator czatu do tej bramy</string>
+    <string name="nm_gateway_chat_label_note">X-Session-Id pozwala bramie grupować żądania według czatu. Identyfikator jest inny dla każdego dostawcy i nie zmienia się po ponownym uruchomieniu.</string>
 </resources>

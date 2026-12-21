@@ -116,7 +116,10 @@ object ProviderFactory {
                         azureBase = instance.customBaseURL,
                         // nanoMuse: the Cloud's row names this device for the account's record (io.github.nanomuse.cloud.CloudHeaders)
                         extraHeaders = io.github.nanomuse.cloud.CloudHeaders.forInstance(context, instance),
-                    )
+                    ).also { provider ->
+                        // nanoMuse: custom gateways get a separate opt-in for opaque chat labels.
+                        provider.gatewaySessions = io.github.nanomuse.net.GatewaySessions.forProvider(context, instance)
+                    }
                 }
             }
             ProviderType.openRouter -> {

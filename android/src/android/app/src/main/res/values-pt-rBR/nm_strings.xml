@@ -1556,4 +1556,6 @@
     <string name="nm_core_export_footer">Exporta SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notas diárias, skills e ajustes não secretos para um ZIP local. Chaves de API e tokens são omitidos.</string>
     <string name="nm_core_export_done">%1$d arquivos exportados (%2$s).</string>
     <string name="nm_core_export_failed">Falha ao exportar: %1$s</string>
+    <string name="nm_gateway_chat_label">Enviar um ID de conversa a este gateway</string>
+    <string name="nm_gateway_chat_label_note">Com X-Session-Id, o gateway pode agrupar solicitações por conversa. O ID é exclusivo deste provedor e permanece o mesmo após reiniciar.</string>
 </resources>

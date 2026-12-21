@@ -1555,4 +1555,6 @@
     <string name="nm_core_export_footer">SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, günlük notlar, beceriler ve gizli olmayan ayarları yerel bir ZIP dosyasına aktarır. API anahtarları ve belirteçler hariç tutulur.</string>
     <string name="nm_core_export_done">%1$d dosya dışa aktarıldı (%2$s).</string>
     <string name="nm_core_export_failed">Dışa aktarma başarısız: %1$s</string>
+    <string name="nm_gateway_chat_label">Bu ağ geçidine sohbet kimliği gönder</string>
+    <string name="nm_gateway_chat_label_note">X-Session-Id, ağ geçidinin istekleri sohbete göre gruplamasını sağlar. Kimlik bu sağlayıcıya özeldir ve yeniden başlatıldığında değişmez.</string>
 </resources>

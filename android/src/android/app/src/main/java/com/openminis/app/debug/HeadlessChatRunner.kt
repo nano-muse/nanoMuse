@@ -153,6 +153,7 @@ internal object HeadlessChatRunner {
         wait: Boolean,
         timeoutMs: Long,
         persistentTurn: String? = null, // nanoMuse: persistent Hub results and stops name this turn.
+        routineLabel: String? = null, // nanoMuse: bind a scheduled prompt to its own receipt too.
     ): PromptResult = withContext(Dispatchers.Main) {
         val vm = viewModel(context, sessionId)
         // Apply per-call thinking override BEFORE sendMessage so streamMessage
@@ -210,11 +211,12 @@ internal object HeadlessChatRunner {
             )
         }
         for (att in attachments) vm.addAttachment(att)
-        // nanoMuse: bind persistent results to a saved user row, never the session's last reply.
-        if (persistentTurn != null) {
+        // nanoMuse: read only the saved rows of this Hub or scheduled turn.
+        if (persistentTurn != null || routineLabel != null) {
             require(wait) { "A verified turn must wait for its result" }
             val outcome = io.github.nanomuse.hub.HeadlessTurn.run(
-                turnId = persistentTurn,
+                turnId = persistentTurn ?: java.util.UUID.randomUUID().toString(),
+                routineLabel = routineLabel,
                 timeoutMs = timeoutMs,
                 send = { receipt -> vm.nmSendHeadless(text, receipt) },
                 stop = { receipt -> vm.nmCancelHeadless(receipt) },
@@ -224,7 +226,9 @@ internal object HeadlessChatRunner {
                 io.github.nanomuse.hub.HeadlessTurn.Outcome.NotStarted -> PromptResult("Blocked", null, false)
                 io.github.nanomuse.hub.HeadlessTurn.Outcome.TimedOut -> PromptResult("Timeout", null, true)
                 io.github.nanomuse.hub.HeadlessTurn.Outcome.Cancelled -> PromptResult("Cancelled", null, false)
-                io.github.nanomuse.hub.HeadlessTurn.Outcome.Failed -> PromptResult("Error", null, false)
+                // nanoMuse: the model may already have run tools. Do not signal a retryable setup error.
+                io.github.nanomuse.hub.HeadlessTurn.Outcome.Failed ->
+                    PromptResult(if (routineLabel != null) "Failed" else "Error", null, false)
                 is io.github.nanomuse.hub.HeadlessTurn.Outcome.Completed -> PromptResult("Completed", outcome.text, false)
             }
         }
