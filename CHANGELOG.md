@@ -15,6 +15,9 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Removed stored vectors when memories were forgotten and stopped pending searches from returning those memories.
+- Fixed case-insensitive memory deletion for text such as “München” and “Москве”.
+
 - Fixed phone trace listing and HTML export when a line contains valid JSON but is not a trace record.
 
 - Added WebRouter as an optional search provider. The settings list which services can receive a search, and results name the service that answered.

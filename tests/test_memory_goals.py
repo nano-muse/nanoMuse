@@ -83,6 +83,63 @@ def test_matching_lists_what_a_query_would_forget(tmp_path: Path):
     store.close()
 
 
+def test_forgetting_a_memory_drops_the_vectors_stored_for_it(tmp_path: Path):
+    store = MemoryStore(tmp_path / "m.db")
+    gone = store.add("Forget this")
+    kept = store.add("Keep this")
+    store.put_vectors("model", {gone.id: ("gone", [0.0, 1.0]), kept.id: ("kept", [1.0, 0.0])})
+    store.put_vectors("other", {gone.id: ("gone", [1.0])})
+
+    assert store.forget(gone.id)
+    assert set(store.vectors("model")) == {kept.id}
+    assert store.vectors("other") == {}
+    assert store.forget_matching("keep") == 1
+    assert store.vectors("model") == {}
+    store.close()
+
+
+def test_replace_restore_drop_and_clear_drop_vectors_of_removed_memories(tmp_path: Path):
+    store = MemoryStore(tmp_path / "m.db")
+    source = store.add("First fact")
+    store.put_vectors("model", {source.id: ("first", [1.0, 0.0])})
+
+    change = store.replace([source.id], "First fact, merged", reason="test")
+    assert change is not None and change.after is not None
+    assert store.vectors("model") == {}
+
+    store.put_vectors("model", {change.after.id: ("merged", [0.0, 1.0])})
+    store.restore(change.id)
+    assert store.vectors("model") == {}
+
+    store.put_vectors("model", {source.id: ("first", [1.0, 0.0])})
+    assert store.drop(source.id) is not None
+    assert store.vectors("model") == {}
+
+    store.add("Last fact")
+    # Simulate an orphan left by a version that allowed saving a vector after deletion.
+    store._conn.execute("INSERT INTO memory_vectors VALUES ('m_orphan', 'model', 'orphan', X'')")
+    assert "m_orphan" in store.vectors("model")
+    assert store.indexed_count("model") == 0
+    assert store.clear() == 1
+    assert store.vectors("model") == {}
+    store.close()
+
+
+def test_matching_is_case_insensitive_for_non_ascii_text(tmp_path: Path):
+    store = MemoryStore(tmp_path / "m.db")
+    store.add("Живу в Москве")
+    store.add("Wohnt in München")
+    store.add("Prefers window seats")
+
+    assert [m.content for m in store.matching("МОСКВЕ")] == ["Живу в Москве"]
+    assert [m.content for m in store.matching("MÜNCHEN")] == ["Wohnt in München"]
+    assert store.forget_matching("МОСКВЕ") == 1
+    assert store.count() == 2
+    assert store.restore(store.history(1)[0].id) is not None
+    assert store.count() == 3
+    store.close()
+
+
 def test_memory_relevant_prefers_matches(tmp_path: Path):
     store = MemoryStore(tmp_path / "m.db")
     for i in range(30):
