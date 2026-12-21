@@ -1,5 +1,5 @@
 """Web tools: search (DuckDuckGo by default, Brave / Tavily / SearXNG by settings) and fetch
-(read-only GET → markdown)."""
+(read-only GET → markdown, or DeepSeek's Fetch API when picked in settings)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ import httpx
 from pydantic import Field
 
 from nanomuse import __version__
-from nanomuse.config import SearchSettings
+from nanomuse.config import FetchSettings, SearchSettings
+from nanomuse.fetch import WebFetchProvider
 from nanomuse.schema import RiskLevel, ToolResult
 from nanomuse.search import WebSearchProvider
 from nanomuse.tools.base import BaseTool, CallAssessment, int_arg
@@ -154,12 +155,20 @@ class WebSearch(BaseTool):
     provider: WebSearchProvider = Field(default_factory=lambda: WebSearchProvider(SearchSettings()))
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
+        # With the fallback on, a failed search may also go to DuckDuckGo's own engine, so
+        # the approval card shows both destinations.
+        also = (
+            ["duckduckgo.com"]
+            if self.provider.name != "duckduckgo" and self.provider.settings.fallback
+            else []
+        )
         return CallAssessment(
             # the query goes to the search service: a public fetch, not a read
             risk=RiskLevel.MODERATE,
             egress=True,
             egress_target=self.provider.host,
             egress_configured=True,  # the owner picked the provider; the model cannot redirect it
+            egress_also=also,
             summary=f"web_search: {str(args.get('query', ''))[:120]}",
         )
 
@@ -184,9 +193,10 @@ class WebSearch(BaseTool):
 class WebFetch(BaseTool):
     name: str = "web_fetch"
     description: str = (
-        "Fetch a public web page or API (HTTP GET only) and return its readable content as "
-        "markdown/text (HTML is converted, JSON is pretty-printed). Use for reading articles, docs, "
-        "prices, schedules."
+        "Fetch a public web page or API and return its readable content as markdown/text. "
+        "By default it is a direct HTTP GET (HTML is converted, JSON is pretty-printed); "
+        "when DeepSeek's Fetch API is chosen in settings, the page comes back as Markdown. "
+        "Use for reading articles, docs, prices, schedules."
     )
     parameters: dict[str, Any] = {
         "type": "object",
@@ -199,13 +209,39 @@ class WebFetch(BaseTool):
     risk: RiskLevel = RiskLevel.MODERATE
     egress: bool = True
     timeout: float = 30.0
+    # Reads the settings live, so a provider picked in the app applies to the next fetch.
+    provider: WebFetchProvider = Field(default_factory=lambda: WebFetchProvider(FetchSettings()))
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         url = str(args.get("url", ""))
+        page_host = host_of(url)
+        # When DeepSeek is picked, has a key and does not fall back, the URL goes only to
+        # DeepSeek's Fetch API, a destination the owner picked. With the fallback on,
+        # DeepSeek first receives the URL and a failed fetch then reaches the page's own
+        # host, which the model chose: the approval shows both, and that page host stays
+        # the target and the checked, unconfigured destination.
+        if self.provider.name == "deepseek" and self.provider.configured:
+            if not self.provider.settings.fallback:
+                return CallAssessment(
+                    risk=RiskLevel.MODERATE,
+                    egress=True,
+                    egress_target=self.provider.host,
+                    egress_configured=True,
+                    summary=f"web_fetch: {url[:160]}",
+                )
+            return CallAssessment(
+                risk=RiskLevel.MODERATE,
+                egress=True,
+                egress_target=page_host,
+                egress_configured=False,
+                egress_also=[self.provider.host] if self.provider.host != page_host else [],
+                target=page_host,
+                summary=f"web_fetch: {url[:160]}",
+            )
         return CallAssessment(
             risk=RiskLevel.MODERATE,
             egress=True,
-            egress_target=host_of(url),
+            egress_target=page_host,
             summary=f"web_fetch: {url[:160]}",
         )
 
@@ -215,9 +251,37 @@ class WebFetch(BaseTool):
             return ToolResult.fail("empty url")
         if not url.lower().startswith(("http://", "https://")):
             url = "https://" + url
+        parsed = urlparse(url)
         if not host_of(url):
             return ToolResult.fail("invalid url")
         max_chars = int_arg(max_chars, 8_000, 500, 60_000)
+        note = ""
+        if self.provider.name == "deepseek":
+            if parsed.username or parsed.password:
+                return ToolResult.fail("an address with a username or password is not allowed")
+            if len(url) > 8192:
+                return ToolResult.fail("url is longer than 8192 characters")
+            if not self.provider.configured:
+                if not self.provider.settings.fallback:
+                    return ToolResult.fail(f"{self.provider.label}: no API key")
+                self.provider.log_fallback()
+                note = self.provider.fallback_note()
+            else:
+                try:
+                    found = await self.provider.fetch(url, timeout=self.timeout)
+                    text = found.content
+                    if len(text) > max_chars:
+                        text = text[:max_chars] + f"\n... [truncated, {len(text)} chars total]"
+                    head = f"URL: {url}"
+                    if found.title:
+                        head += f"\nTitle: {found.title}"
+                    return ToolResult(output=f"{head}\n\n{text}")
+                except Exception as exc:  # noqa: BLE001 — a failed provider may fall back
+                    reason = self.provider.explain(exc)
+                    if not self.provider.settings.fallback:
+                        return ToolResult.fail(f"{self.provider.label} failed ({reason})")
+                    self.provider.log_fallback(reason)
+                    note = self.provider.fallback_note(reason)
         try:
             resp = await fetch_public(
                 url,
@@ -233,10 +297,13 @@ class WebFetch(BaseTool):
         # keeps answering meanwhile
         text = await asyncio.to_thread(_to_text, resp, ctype)
         if resp.status_code >= 400:
-            return ToolResult(output=text[:max_chars], error=f"HTTP {resp.status_code}")
+            body = text[:max_chars]
+            out = f"({note})\n{body}" if note else body
+            return ToolResult(output=out, error=f"HTTP {resp.status_code}")
         if len(text) > max_chars:
             text = text[:max_chars] + f"\n... [truncated, {len(text)} chars total]"
-        return ToolResult(output=f"URL: {resp.url}\nContent-Type: {ctype}\n\n{text}")
+        prefix = f"({note})\n" if note else ""
+        return ToolResult(output=f"{prefix}URL: {resp.url}\nContent-Type: {ctype}\n\n{text}")
 
 
 def _to_text(resp: httpx.Response, ctype: str) -> str:

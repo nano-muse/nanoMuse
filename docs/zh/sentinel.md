@@ -26,7 +26,7 @@ agent ◄── redact(result)   ◄── taint bookkeeping ◄─────�
 - `web_fetch` 会直接拒绝私有地址和回环地址，每一次重定向都重新检查。
 - `phone_act` 会检查点击动作的 `label`，即操作器对点击目标的文字描述。包含「确认支付」「转账」「提交订单」「发送」「删除」或 `[gui] sensitive_words` 中其他词语时，会升为 `sensitive` 并附带警告。一次动作同时输入和提交时也如此。没有 `label` 的点击会另外警告，见 [gui.md](gui.md)。
 
-工具还会声明 `reads_private_data`，表示调用会读取私密数据并将对话标为已污染；`egress` 表示会向外发送数据；可选的 `egress_target` 给出发送目的地。网络调用的目的地通常是主机名，`shell` 和 `python_execute` 无法确定，手机操作则使用 App ID。这些信息用于污染追踪，也就是在接触私密数据后检查数据可能流向哪里。
+工具还会声明 `reads_private_data`，表示调用会读取私密数据并将对话标为已污染；`egress` 表示会向外发送数据；可选的 `egress_target` 给出发送目的地。网络调用的目的地通常是主机名，`shell` 和 `python_execute` 无法确定，手机操作则使用 App ID。这些信息用于污染追踪，也就是在接触私密数据后检查数据可能流向哪里。单次调用会访问多个主机时，`egress_also` 列出其余主机供审批卡片显示，`egress_target` 仍是接受检查的目标。
 
 `shell` 和 `python_execute` 启动子进程前，会移除可能含凭据的环境变量。包括名称匹配 `*KEY*`、`*TOKEN*`、`*SECRET*`、`*PASSW*`、`*CREDENTIAL*`、`*AUTH*`、`*COOKIE*`、`*SESSION*` 的变量；所有以 `NANOMUSE_`、`AWS_`、`AZURE_`、`GOOGLE_`、`GH_`、`GITHUB_`、`NPM_` 开头的变量；以及 `SSH_AUTH_SOCK`。因此，模型生成的代码无法从 `os.environ` 读取模型自己的 API key 或保险库密钥。API 是程序调用接口，key 是访问服务的密钥。这两个工具也不接受 `{{vault:NAME}}` 占位符，命令带占位符时会被拒绝并说明原因。保险库的真实值只交给已配置使用它们的连接器。编程 CLI，即 `coding_tool` 中的 Codex、Claude Code、Cursor，使用同样清理后的环境，但会补入各自账号变量：`OPENAI_*` / `CODEX_*`、`ANTHROPIC_*` / `CLAUDE_*`、`CURSOR_*`；当 `CLAUDE_CODE_USE_BEDROCK` / `_VERTEX` 指定使用云服务时，也会补入所需云凭据。其他运行时环境变量不会传入。
 
@@ -143,7 +143,7 @@ Python 运行时可以调用模型，观察工具权限决定。在网页版打�
 
 污染状态按对话分别保存。一个旁聊读取了邮件，不会让其他聊天也进入污染状态；清空或删除对话只清除它自身的标记。标记仅存在内存中，重启后不保留；数据如果通过记忆或工作区文件跨对话流动，标记也不会跟随。这项机制用于防范提示注入，即网页等外部内容诱导模型执行用户未要求的指令。例如网页试图让智能体外发你的收件箱时，系统会先要求你查看目的地并确认。
 
-在 `nanomuse chat` 中用 `/tainted` 查看状态；`/reset` 会同时清空当前对话和它的污染标记，不影响其他对话。默认允许列表包含搜索、维基百科、GitHub 和 PyPI，可以修改 `egress_allowlist` 以适应自己的连接器。你在设置中明确指定的目的地，例如 `[connectors.search]` 中的任意搜索服务商，也按允许列表处理，因为模型无法将它改指其他地方。因此读取私密信息后，搜索仍可像使用 DuckDuckGo 时一样执行。
+在 `nanomuse chat` 中用 `/tainted` 查看状态；`/reset` 会同时清空当前对话和它的污染标记，不影响其他对话。默认允许列表包含搜索、维基百科、GitHub 和 PyPI，可以修改 `egress_allowlist` 以适应自己的连接器。你在设置中明确指定的目的地，例如 `[connectors.search]` 中的任意搜索服务商，或关闭回退（`fallback = false`）时 `[connectors.fetch]` 中的抓取服务，也按允许列表处理，因为模型无法将它改指其他地方。因此读取私密信息后，搜索仍可像使用 DuckDuckGo 时一样执行。抓取服务开启回退时，页面自己的主机由模型选择，会像其他主机一样接受检查，审批时也会与抓取服务的主机一并显示。搜索回退到 DuckDuckGo 时同样会在所选服务商旁显示。
 
 ## 凭据保险库 {#credential-vault}
 
@@ -194,7 +194,7 @@ Meta Muse 将每位用户的智能体放在独立云端 VM 中，哨兵位于 VM
 ## 编写安全的工具 {#writing-a-safe-tool}
 
 - 如实设置 `risk`；无法确定时使用 `moderate`。
-- 输出可能含用户私密数据时，设置 `reads_private_data = True`。调用会向外发送数据时，设置 `egress = True`；已知目的地主机时，在 `assess()` 中提供 `egress_target`。
+- 输出可能含用户私密数据时，设置 `reads_private_data = True`。调用会向外发送数据时，设置 `egress = True`；已知目的地主机时，在 `assess()` 中提供 `egress_target`，同一调用还会访问其他主机时用 `egress_also` 列出。
 - 重写 `assess()`，遇到危险参数模式时提高风险级别，并生成简短易懂的 `summary`，供审批卡片显示。
 - 不要自行读取机密。确实需要时，明确设置 `accepts_secrets = True`，让哨兵解析 `{{vault:NAME}}`；内置工具均未启用这一能力。
 - 使用 `ToolResult(error=...)` 返回错误，不要直接抛出异常；未处理的异常由 `safe_execute` 捕获。

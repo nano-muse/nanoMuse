@@ -30,6 +30,7 @@ Windows 上保存的运行时配置、凭据和日历缓存等私有文件，会
 | `NANOMUSE_WORKSPACE` | `agent.workspace`。当前目录中有 `./workspace` 时默认使用它，否则使用 `<data_dir>/workspace` |
 | `NANOMUSE_SENTINEL_MODE` | `sentinel.mode` |
 | `NANOMUSE_SEARCH_PROVIDER`、`NANOMUSE_SEARCH_API_KEY`、`NANOMUSE_SEARCH_BASE_URL` | `[connectors.search]` |
+| `NANOMUSE_FETCH_PROVIDER`、`NANOMUSE_FETCH_API_KEY` | `[connectors.fetch]` |
 | `NANOMUSE_SERVER_HOST`、`NANOMUSE_SERVER_PORT`、`NANOMUSE_SERVER_TOKEN` | `[server]` |
 | `NANOMUSE_BROWSER_ENABLED=1` | 设置 `browser.enabled = true`，只能启用，不能关闭。浏览器 Docker 镜像会设置此项，手机通过 `NANOMUSE_DEVICE` 设置 |
 | `NANOMUSE_BROWSER_BACKEND` | `browser.backend`，可用值为 `auto`、`playwright`、`device` |
@@ -383,14 +384,14 @@ url  = "{{vault:CONTACTS_NEXTCLOUD}}"   # a link, kept in the vault: nanomuse va
 
 ### 网页搜索 {#web-search}
 
-此处设置 `web_search` 使用的服务商。默认 DuckDuckGo 无需配置，但通过抓取网页获取结果，可能限流或偶尔失效。需要 API 服务时，可选带 key 的 [Brave Search](https://brave.com/search/api/)、[Tavily](https://app.tavily.com/)、[Serply](https://serply.io/)（Google 结果）、[SpecStream](https://specstream.ai/docs/search-api)、[AI/ML API](https://docs.aimlapi.com/quickstart/toolbox)；也可选支持无 key 使用的 [You.com](https://you.com/platform/api-keys)、[Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp)、[Keenable](https://docs.keenable.ai/api-reference)，或自己部署 [SearXNG](https://docs.searxng.org/)，并在 `search.formats` 中启用 `json`。
+此处设置 `web_search` 使用的服务商。默认 DuckDuckGo 无需配置，但通过抓取网页获取结果，可能限流或偶尔失效。需要 API 服务时，可选带 key 的 [Brave Search](https://brave.com/search/api/)、[Tavily](https://app.tavily.com/)、[Serply](https://serply.io/)（Google 结果）、[SpecStream](https://specstream.ai/docs/search-api)、[AI/ML API](https://docs.aimlapi.com/quickstart/toolbox)、[DeepSeek](https://api-docs.deepseek.com/zh-cn/guides/search/)；也可选支持无 key 使用的 [You.com](https://you.com/platform/api-keys)、[Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp)、[Keenable](https://docs.keenable.ai/api-reference)，或自己部署 [SearXNG](https://docs.searxng.org/)，并在 `search.formats` 中启用 `json`。
 
 手机的连接 → 网页搜索提供相同选择，key 以 `SEARCH_API_KEY` 存入保险库，点击「测试」会实际搜索一次。
 
 ```toml
 [connectors.search]
-provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | searxng
-api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi，以及有 key 的 you、parallel 或 keenable：nanomuse vault set SEARCH_API_KEY
+provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | deepseek | searxng
+api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi / deepseek，以及有 key 的 you、parallel 或 keenable：nanomuse vault set SEARCH_API_KEY
 base_url = ""                    # searxng: your instance, e.g. "http://127.0.0.1:8080"
 fallback = true                  # false：搜索失败就失败，不再转去 DuckDuckGo
 ```
@@ -407,9 +408,24 @@ AI/ML API 通过 `POST tools.aimlapi.com/v1/tools/run` 运行其 [Toolbox](https
 
 AI/ML API 的成功响应必须明确表示运行已完成，并包含结果列表。空列表是有效结果；缺少状态或结果格式错误都按失败处理，连接测试也遵循这一规则。关闭回退后，会直接报告失败，不再查询 DuckDuckGo。服务返回明确的 `insufficient_funds` 错误码时，会提示余额不足，不会误报为 key 被拒绝。
 
-无论选择哪家，搜索因 key 过期、限流或服务不可用而失败时，默认会由 DuckDuckGo 再查一次，并在结果顶部注明，方便任务继续。这意味着查询会同时到达所选服务商和 DuckDuckGo；不希望这样时，在 `[connectors.search]` 中设置 `fallback = false`。`nanomuse doctor` 会指出服务商缺少的必要配置。
+DeepSeek 把查询发到 `api.deepseek.com/v1/tools/search`，即 [Search API](https://api-docs.deepseek.com/zh-cn/guides/search/)，使用 [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) 的 key（与它的模型共用）作为 Bearer token。只发送查询和结果数量（上限 50 条）；每次搜索计入该 DeepSeek 账户。结果摘要取较长的 `summary`（没有时用较短的 `snippet`），整理为一行并截断到 400 字符。`region` 参数不会发送，因为该 API 接受的是用于本地化的 IP 地址，不是地区代码。key 被拒绝、余额不足、达到限流或响应里没有结果列表时，会说明原因并由 DuckDuckGo 补查一次。key 只发往 `api.deepseek.com`：遇到重定向视为失败，不会跟随。
 
-工具的 `region` 参数，例如 `cn-zh`、`us-en`，会转换为各家支持的格式，Tavily、Parallel、Keenable 不接受地区参数。搜索服务地址是你主动选定的，因此读取私密数据后，搜索不必像访问未知主机那样再次审批，见[污染追踪](sentinel.md#taint-tracking)。但用 `web_fetch` 访问搜索结果页面时，仍需检查。
+无论选择哪家，搜索因 key 过期、限流或服务不可用而失败时，默认会由 DuckDuckGo 再查一次，并在结果顶部注明，方便任务继续。这意味着查询会同时到达所选服务商和 DuckDuckGo；回退只查询 DuckDuckGo 自己的引擎，审批卡片也会显示这两个目的地。不希望这样时，在 `[connectors.search]` 中设置 `fallback = false`。`nanomuse doctor` 会指出服务商缺少的必要配置。
+
+工具的 `region` 参数，例如 `cn-zh`、`us-en`，会转换为各家支持的格式，Tavily、Parallel、Keenable、DeepSeek 不接受地区参数。搜索服务地址是你主动选定的，因此读取私密数据后，搜索不必像访问未知主机那样再次审批，见[污染追踪](sentinel.md#taint-tracking)。但用 `web_fetch` 访问搜索结果页面时，仍需检查。
+
+### 网页抓取 {#web-fetch}
+
+此处设置 `web_fetch` 使用的服务。默认的直接抓取无需配置：从这台机器发出 GET，HTML 转为 Markdown，JSON 格式化输出。遇到难以直接读取的页面时，[DeepSeek 的 Fetch API](https://api-docs.deepseek.com/zh-cn/guides/search/) 由 DeepSeek 的服务器抓取网页，返回 Markdown 正文和标题，使用 [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) 的 key（与它的模型、搜索服务共用）。每次成功抓取计入该 DeepSeek 账户。抓取失败、页面被拒或没有 key 时，会说明原因并由直接抓取补做一次，在结果顶部注明；设置 `fallback = false` 则直接报告失败。key 只发往 `api.deepseek.com`：遇到重定向视为失败，不会跟随。
+
+```toml
+[connectors.fetch]
+provider = "http"                      # http | deepseek
+api_key  = "{{vault:FETCH_API_KEY}}"   # deepseek：nanomuse vault set FETCH_API_KEY
+fallback = true                        # false：DeepSeek 抓取失败就直接失败，不再直接抓取
+```
+
+应用的「连接 → 网页抓取」提供相同选择，key 以 `FETCH_API_KEY` 存入保险库，点击「测试」会抓取一次 `https://example.com/`。选择 DeepSeek、配置 key 并设置 `fallback = false` 时，哨兵显示的目的地是 `api.deepseek.com`，属于你主动选定的主机，因此读取私密数据后抓取不必再次审批。默认开启回退时，DeepSeek 的主机会先收到 URL，抓取失败后还可能访问页面自己的主机，那是模型选择的主机；审批卡片会同时显示这两个目的地，而页面主机仍是哨兵检查的对象，与直接抓取时相同。`nanomuse doctor` 会指出缺少 key 的抓取服务。
 
 ## `[triggers]` {#triggers}
 

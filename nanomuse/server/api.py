@@ -347,10 +347,16 @@ class EmbeddingsBody(BaseModel):
 
 class SearchBody(BaseModel):
     # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi
-    # | searxng
+    # | deepseek | searxng
     provider: str | None = None
     api_key: str | None = None  # into the vault; "" removes it; None keeps it
     base_url: str | None = None  # SearXNG instance
+
+
+class FetchBody(BaseModel):
+    # http | deepseek
+    provider: str | None = None
+    api_key: str | None = None  # into the vault; "" removes it; None keeps it
 
 
 class ConnectReviewChoice(BaseModel):
@@ -1193,6 +1199,17 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
     @app.post("/api/connections/search/test", dependencies=dep)
     async def test_search() -> dict[str, Any]:
         return await conn.test_search()
+
+    @app.put("/api/connections/fetch", dependencies=dep)
+    async def put_fetch(body: FetchBody) -> dict[str, Any]:
+        try:
+            return conn.set_fetch(body.model_dump(exclude_none=True))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/connections/fetch/test", dependencies=dep)
+    async def test_fetch() -> dict[str, Any]:
+        return await conn.test_fetch()
 
     def check_connect_review(choice: ConnectReviewChoice | None) -> None:
         if choice is not None:

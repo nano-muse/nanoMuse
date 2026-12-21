@@ -79,6 +79,8 @@ export interface ApprovalEvent extends BaseEvent {
   reasons: string[];
   warnings: string[];
   egress_target?: string | null;
+  /** Other hosts this call may also reach (provider first, search fallback), shown beside the target. */
+  egress_also?: string[];
   /** What the user asked for — why this action is happening. */
   purpose?: string;
   /** What a standing permission would be bound to (host, recipient, program). */
@@ -1146,6 +1148,7 @@ export interface ConnectionsData {
       | "keenable"
       | "specstream"
       | "aimlapi"
+      | "deepseek"
       | "searxng";
     /** SearXNG instance */
     base_url: string;
@@ -1159,6 +1162,19 @@ export interface ConnectionsData {
       needs_key: boolean;
       /** works without a key; one raises the limit (You.com, Parallel, Keenable) */
       optional_key?: boolean;
+      keys_url: string;
+    }>;
+  };
+  fetch: {
+    provider: "http" | "deepseek";
+    key_source: "none" | "vault" | "config" | "missing";
+    /** what the provider needs is there (a key) */
+    configured: boolean;
+    from_app: boolean;
+    providers: Array<{
+      id: string;
+      label: string;
+      needs_key: boolean;
       keys_url: string;
     }>;
   };
@@ -1346,6 +1362,9 @@ export interface TestResult {
   provider?: string;
   results?: number;
   first?: string;
+  /** fetch test */
+  title?: string;
+  chars?: number;
 }
 
 export interface StateSnapshot {

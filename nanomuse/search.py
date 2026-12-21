@@ -2,8 +2,8 @@
 
 DuckDuckGo needs no key and is the default, but it is scraped, not served: it rate-limits
 and breaks now and then. When that matters, pick a provider with an API — Brave, Tavily or
-Serply, SpecStream or AI/ML API with a key, You.com with or without one (keyless, 100 searches a day), Keenable
-with or without one (keyless, 1,000 searches an hour), Parallel's
+Serply, SpecStream, AI/ML API or DeepSeek with a key, You.com with or without one (keyless,
+100 searches a day), Keenable with or without one (keyless, 1,000 searches an hour), Parallel's
 Search MCP with or without one, or a SearXNG instance you run yourself — in ``[connectors.search]`` or from *Connections →
 Web search*. Whatever is picked, a failed search falls back to DuckDuckGo once, with a
 note in the result, so a lapsed key does not stop a task.
@@ -88,6 +88,15 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "host": "tools.aimlapi.com",
         "keys_url": "https://aimlapi.com/app/keys",
     },
+    # DeepSeek: the Search API at api.deepseek.com/v1/tools/search with a DeepSeek API key
+    # (the same key as its models), billed per search to that account. The same key also
+    # works for DeepSeek's Fetch API (nanomuse/fetch.py).
+    "deepseek": {
+        "label": "DeepSeek",
+        "needs_key": True,
+        "host": "api.deepseek.com",
+        "keys_url": "https://platform.deepseek.com/api_keys",
+    },
     "searxng": {"label": "SearXNG", "needs_key": False, "host": ""},
 }
 TIMEOUT = 20.0
@@ -100,6 +109,7 @@ MCP_PROTOCOL_VERSION = "2025-06-18"
 AIMLAPI_RUN_URL = "https://tools.aimlapi.com/v1/tools/run"
 # The most one search may cost; `web/search` quotes less than this for up to 20 results.
 AIMLAPI_MAX_COST_USD = 0.05
+DEEPSEEK_SEARCH_URL = "https://api.deepseek.com/v1/tools/search"
 
 
 def _client() -> httpx.AsyncClient:
@@ -262,6 +272,8 @@ class WebSearchProvider:
             return await self._specstream(query, max_results, region)
         if self.name == "aimlapi":
             return await self._aimlapi(query, max_results)
+        if self.name == "deepseek":
+            return await self._deepseek(query, max_results)
         if self.name == "searxng":
             return await self._searxng(query, max_results, region)
         return await self._ddg(query, max_results, region)
@@ -272,7 +284,14 @@ class WebSearchProvider:
             from ddgs import DDGS
 
             with DDGS() as ddgs:
-                return list(ddgs.text(query, region=region or "wt-wt", max_results=max_results))
+                return list(
+                    ddgs.text(
+                        query,
+                        region=region or "wt-wt",
+                        max_results=max_results,
+                        backend="duckduckgo",
+                    )
+                )
 
         rows = await asyncio.to_thread(_search)
         return [
@@ -590,6 +609,48 @@ class WebSearchProvider:
                     title=r.get("title") or "",
                     url=r.get("url") or "",
                     snippet=" ".join((r.get("snippet") or "").split())[:400],
+                )
+            )
+            if len(results) >= max_results:
+                break
+        return results
+
+    async def _deepseek(self, query: str, max_results: int) -> list[SearchResult]:
+        """DeepSeek: ``POST /v1/tools/search`` at ``api.deepseek.com`` with a Bearer key.
+        Each result's snippet is its longer ``summary`` (the short ``snippet`` when there is
+        none), joined onto one line and cut at 400 characters. ``region`` is not sent: the
+        API takes an IP address for localization, not a region code. Redirects are not
+        followed: the key goes to this one host only."""
+        async with _client() as client:
+            resp = await client.post(
+                DEEPSEEK_SEARCH_URL,
+                json={"query": query, "count": max(1, min(max_results, 50))},
+                headers={
+                    "Accept": "application/json",
+                    "Authorization": f"Bearer {self.api_key()}",
+                    "Content-Type": "application/json",
+                },
+                follow_redirects=False,
+            )
+        if resp.status_code == 402:
+            raise SearchError("not enough balance (HTTP 402)")
+        if 300 <= resp.status_code < 400:
+            raise SearchError(f"unexpected redirect (HTTP {resp.status_code})")
+        _raise_for(resp)
+        data = resp.json()
+        rows = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise SearchError("the reply carried no results")
+        results = []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            text = r.get("summary") or r.get("snippet") or ""
+            results.append(
+                SearchResult(
+                    title=r.get("title") or "",
+                    url=r.get("url") or "",
+                    snippet=" ".join(str(text).split())[:400],
                 )
             )
             if len(results) >= max_results:

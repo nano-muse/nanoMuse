@@ -26,6 +26,7 @@ from nanomuse.config import (
     Settings,
 )
 from nanomuse.contacts import ContactBook
+from nanomuse.fetch import WebFetchProvider
 from nanomuse.goals import Goal, GoalStore
 from nanomuse.goals.contracts import collect_workspace_evidence
 from nanomuse.goals.evaluation import Contract, Evidence
@@ -447,7 +448,7 @@ class NanoMuseApp:
             Shell(workspace=ws, sandbox=self.sandbox),
             PythonExecute(workspace=ws, sandbox=self.sandbox),
             WebSearch(provider=WebSearchProvider(s.connectors.search, vault=self.vault)),
-            WebFetch(),
+            WebFetch(provider=WebFetchProvider(s.connectors.fetch, vault=self.vault)),
             Goals(store=self.goals),
             Reminders(store=self.reminders),
             Triggers(store=self.triggers, available=self.trigger_kinds),

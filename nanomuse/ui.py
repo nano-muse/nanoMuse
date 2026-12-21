@@ -28,6 +28,8 @@ class ApprovalRequest(BaseModel):
     reasons: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     egress_target: str | None = None
+    # Other hosts the same call may reach besides egress_target, shown on the approval card.
+    egress_also: list[str] = Field(default_factory=list)
     # What the user asked for, so the card can say why this action is happening.
     purpose: str = ""
     # What a standing permission would be bound to (host, recipient, program); None = the tool.

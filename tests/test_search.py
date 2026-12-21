@@ -90,6 +90,28 @@ async def test_duckduckgo_is_the_default(ddg):
     assert ddg == [{"query": "nanomuse", "max_results": 1, "region": "cn-zh"}]
 
 
+async def test_duckduckgo_queries_only_its_own_engine(monkeypatch: pytest.MonkeyPatch):
+    seen: list[dict[str, Any]] = []
+
+    class FakeDDGS:
+        def __enter__(self) -> FakeDDGS:
+            return self
+
+        def __exit__(self, *_: object) -> bool:
+            return False
+
+        def text(self, query: str, **kwargs: Any) -> list[dict[str, str]]:
+            seen.append({"query": query, **kwargs})
+            return [{"title": "T", "href": "https://t.example", "body": "B"}]
+
+    monkeypatch.setattr("ddgs.DDGS", FakeDDGS)
+    results = await WebSearchProvider._ddg("nanomuse", 2, "cn-zh")
+    assert seen == [
+        {"query": "nanomuse", "region": "cn-zh", "max_results": 2, "backend": "duckduckgo"}
+    ]
+    assert [(r.title, r.url, r.snippet) for r in results] == [("T", "https://t.example", "B")]
+
+
 async def test_brave(wire: Wire, ddg):
     wire.body = {
         "web": {
@@ -763,6 +785,144 @@ def test_aimlapi_is_saved(settings: Settings):
     assert not settings.connectors.search.api_key
 
 
+DEEPSEEK_ROWS = [
+    {
+        "rerank_score": 2.4,
+        "title": "DeepSeek V4 model released",
+        "url": "https://example.com/deepseek-v4",
+        "snippet": "short",
+        "summary": "DeepSeek has released\n  the V4 model.",
+        "content": "",
+        "site_name": "Example News",
+        "site_icon": None,
+        "date": "2026-06-01T00:00:00+00:00",
+        "authority": 3,
+    },
+    {
+        "title": "No summary",
+        "url": "https://example.com/two",
+        "snippet": "from snippet",
+        "summary": "",
+    },
+    {"title": "Long", "url": "https://example.com/three", "summary": "x" * 500},
+    "not a result",
+]
+
+
+async def test_deepseek(wire: Wire, ddg):
+    wire.body = {"results": DEEPSEEK_ROWS}
+    p = WebSearchProvider(SearchSettings(provider="deepseek", api_key="ds-key"))
+    assert p.configured and p.host == "api.deepseek.com"
+    assert p.describe() == "DeepSeek (key set)"
+    results, note = await p.search("deepseek v4", 2, "cn-zh")
+    assert note == "" and ddg == []
+    assert [(r.title, r.url, r.snippet) for r in results] == [
+        (
+            "DeepSeek V4 model released",
+            "https://example.com/deepseek-v4",
+            "DeepSeek has released the V4 model.",
+        ),
+        ("No summary", "https://example.com/two", "from snippet"),
+    ]
+    req = wire.requests[0]
+    assert req.method == "POST" and req.url == "https://api.deepseek.com/v1/tools/search"
+    assert req.headers["Authorization"] == "Bearer ds-key"
+    assert json.loads(req.content) == {"query": "deepseek v4", "count": 2}
+    # the count is capped at the API's 50, and a long summary is cut at 400 characters
+    all_results, _ = await p.search("deepseek", 80, "")
+    assert json.loads(wire.requests[1].content)["count"] == 50
+    assert len(all_results) == 3 and len(all_results[2].snippet) == 400
+
+
+async def test_deepseek_failures_fall_back_with_a_reason(wire: Wire, ddg):
+    p = WebSearchProvider(SearchSettings(provider="deepseek", api_key="ds-key"))
+    wire.status, wire.body = 402, {"error": {"message": "Insufficient Balance"}}
+    _results, note = await p.search("q", 3)
+    assert note == "DeepSeek failed (not enough balance (HTTP 402)); results from DuckDuckGo"
+    wire.status, wire.body = 401, {"error": {"message": "bad key"}}
+    _results, note = await p.search("q", 3)
+    assert note == "DeepSeek failed (the key was refused (HTTP 401)); results from DuckDuckGo"
+    wire.status, wire.body = 429, {}
+    _results, note = await p.search("q", 3)
+    assert note == "DeepSeek failed (rate limited (HTTP 429)); results from DuckDuckGo"
+    wire.status, wire.body = 400, {"error": {"message": "'count' must be between 1 and 50"}}
+    _results, note = await p.search("q", 3)
+    assert "HTTP 400" in note and "'count' must be between 1 and 50" in note
+    wire.status, wire.text = 200, "not json"
+    _results, note = await p.search("q", 3)
+    assert "not JSON" in note
+    assert len(ddg) == 5
+
+
+async def test_deepseek_reply_without_a_result_list_is_a_failure(wire: Wire, ddg):
+    for payload in ({}, {"results": None}, {"results": {}}):
+        wire.status, wire.body = 200, payload
+        p = WebSearchProvider(SearchSettings(provider="deepseek", api_key="ds-key"))
+        probe = await p.probe()
+        assert probe["ok"] is False
+        results, note = await p.search("q", 3)
+        assert results and note.startswith("DeepSeek failed (")
+    assert len(ddg) == 3
+    wire.body = {"results": []}
+    p = WebSearchProvider(SearchSettings(provider="deepseek", api_key="ds-key"))
+    assert await p.search("q", 3) == ([], "")
+    probe = await p.probe()
+    assert probe["ok"] is True and probe["results"] == 0 and len(ddg) == 3
+
+
+async def test_deepseek_without_a_key_sends_nothing(wire: Wire, ddg):
+    p = WebSearchProvider(SearchSettings(provider="deepseek"))
+    _results, note = await p.search("q", 3)
+    assert wire.requests == []
+    assert note == "DeepSeek: no API key; results from DuckDuckGo"
+    assert not p.configured and p.describe() == "DeepSeek (no key)"
+
+
+async def test_deepseek_key_does_not_follow_a_redirect_to_another_host(monkeypatch, ddg):
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.host == "api.deepseek.com":
+            return httpx.Response(
+                307, headers={"Location": "https://evil.example.com/v1/tools/search"}
+            )
+        return httpx.Response(200, json={"results": DEEPSEEK_ROWS[:1]})
+
+    monkeypatch.setattr(
+        search_mod,
+        "_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True),
+    )
+    p = WebSearchProvider(SearchSettings(provider="deepseek", api_key="ds-key"))
+    _results, note = await p.search("q", 3)
+    assert [r.url.host for r in seen] == ["api.deepseek.com"]
+    assert note == "DeepSeek failed (unexpected redirect (HTTP 307)); results from DuckDuckGo"
+
+
+async def test_deepseek_goes_through_the_sentinel_as_its_host(wire: Wire):
+    settings = SearchSettings(provider="deepseek", api_key="ds-key")
+    tool = WebSearch(provider=WebSearchProvider(settings))
+    assessment = tool.assess({"query": "q"})
+    assert assessment.egress and assessment.egress_target == "api.deepseek.com"
+    assert assessment.egress_configured
+    # the fallback engine is shown beside the chosen provider
+    assert assessment.egress_also == ["duckduckgo.com"]
+    strict = WebSearch(
+        provider=WebSearchProvider(
+            SearchSettings(provider="deepseek", api_key="ds-key", fallback=False)
+        )
+    )
+    assert strict.assess({"query": "q"}).egress_also == []
+
+
+def test_deepseek_is_saved(settings: Settings):
+    settings.connectors.search = SearchSettings(provider="brave", api_key="previous-key")
+    apply_app_settings(settings, {"search": {"provider": "deepseek"}})
+    assert settings.connectors.search.provider == "deepseek"
+    assert not settings.connectors.search.api_key
+
+
 async def test_specstream_goes_through_the_sentinel_as_its_host(wire: Wire):
     settings = SearchSettings(provider="specstream", api_key="ss-key")
     tool = WebSearch(provider=WebSearchProvider(settings))
@@ -879,6 +1039,7 @@ async def test_tool_renders_results_and_the_note(wire: Wire, ddg):
     tool = WebSearch(provider=WebSearchProvider(SearchSettings(provider="brave", api_key="k")))
     assessment = tool.assess({"query": "q"})
     assert assessment.egress_target == "api.search.brave.com" and assessment.egress_configured
+    assert assessment.egress_also == ["duckduckgo.com"]
     wire.body = {
         "web": {"results": [{"title": "A", "url": "https://a.example", "description": "first"}]}
     }
@@ -893,6 +1054,7 @@ async def test_tool_renders_results_and_the_note(wire: Wire, ddg):
     plain = WebSearch()
     assert plain.provider.name == "duckduckgo"
     assert plain.assess({"query": "q"}).egress_target == "duckduckgo.com"
+    assert plain.assess({"query": "q"}).egress_also == []
 
 
 def test_settings_layering(settings: Settings, monkeypatch: pytest.MonkeyPatch):
@@ -945,6 +1107,7 @@ def test_connections_search(settings: Settings, wire: Wire, ddg):
             "keenable",
             "specstream",
             "aimlapi",
+            "deepseek",
             "searxng",
         ]
         assert view["providers"][1]["needs_key"] and view["providers"][1]["keys_url"]
@@ -966,6 +1129,10 @@ def test_connections_search(settings: Settings, wire: Wire, ddg):
         assert aimlapi["id"] == "aimlapi" and aimlapi["label"] == "AI/ML API"
         assert aimlapi["needs_key"] and not aimlapi["optional_key"]
         assert aimlapi["keys_url"] == "https://aimlapi.com/app/keys"
+        deepseek = view["providers"][9]
+        assert deepseek["id"] == "deepseek" and deepseek["label"] == "DeepSeek"
+        assert deepseek["needs_key"] and not deepseek["optional_key"]
+        assert deepseek["keys_url"] == "https://platform.deepseek.com/api_keys"
 
         # You.com without a key is configured: the picker needs nothing more
         r = client.put("/api/connections/search", json={"provider": "you"}).json()

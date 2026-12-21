@@ -275,6 +275,7 @@ def test_approval_card_flow(server, settings: Settings):
     assert client.get("/api/state").json()["pending_approvals"][0]["id"] == card["id"]
 
     assert card["purpose"] == "run echo"
+    assert card["egress_also"] == []
     assert card["grant_key"] == "shell:echo" or card["grant_key"] == "shell"
     assert "session" in card["grant_options"]
 
