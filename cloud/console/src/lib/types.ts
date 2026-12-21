@@ -1056,3 +1056,23 @@ export interface AdminAuditRow {
   target: string;
   detail: string;
 }
+
+export interface LoginMethodsView {
+  methods: {
+    values: { login_password: boolean; login_phone_code: boolean; login_email_code: boolean };
+    env: { login_password: boolean; login_phone_code: boolean; login_email_code: boolean };
+    overridden: { login_password: boolean; login_phone_code: boolean; login_email_code: boolean };
+  };
+  providers: LoginProviderView[];
+}
+export interface LoginProviderView {
+  id: string;
+  name: string;
+  name_en: string;
+  enabled: boolean;
+  configured: boolean;
+  callback_url: string;
+  updated_at: number;
+  updated_by: string;
+  fields: { app_id: string; external_base_url: string; return_origins: string[]; secret_set: boolean };
+}
