@@ -21,6 +21,83 @@ class HeadlessTurnTest {
     private val history = listOf(row("old-user", "user"), row("old-answer", "assistant", "same answer"))
     private val reply = history + listOf(row("new-user", "user"), row("new-answer", "assistant", "same answer"))
 
+    @Test fun aRoutineReadsOnlyItsOwnFinalStepAcrossToolsAndOtherTurns() = runBlocking {
+        val rows = history + listOf(
+            row("new-user", "user"), row("progress", "assistant", "looking it up"),
+            row("tool", "user", "tool result"), row("new-answer", "assistant", "final"),
+            row("later", "user"), row("other", "assistant", "different task"),
+        )
+        val outcome = HeadlessTurn.run(
+            turnId = "scheduled", routineLabel = "Brief", timeoutMs = 1000,
+            send = { receipt ->
+                assertEquals("Brief", receipt.routineLabel)
+                receipt.start()
+                receipt.saved("new-user")
+                receipt.finalReply("new-answer", "stop")
+                launch {
+                    receipt.finish { user, answer ->
+                        assertEquals("new-user", user)
+                        assertEquals("new-answer", answer)
+                        rows.filter { it.id == user || it.id == answer }
+                    }
+                }
+            },
+            stop = { error("the final reply is ready") }, text = { it },
+        )
+        assertEquals(HeadlessTurn.Outcome.Completed("final"), outcome)
+    }
+
+    @Test fun toolsAloneCannotSupplyAFinalReply() = runBlocking {
+        val receipt = HeadlessTurn.Receipt("scheduled", "Brief")
+        receipt.start()
+        receipt.saved("new-user")
+        receipt.finish { _, _ -> error("no terminal reply to read") }
+        assertEquals(HeadlessTurn.End.Failed, receipt.awaitEnd())
+    }
+
+    @Test fun partialTextAndUnfinishedStreamsNeverCountAsCompleted() = runBlocking {
+        for (reason in listOf(null, "length", "max_tokens", "content_filter")) {
+            val receipt = HeadlessTurn.Receipt("scheduled", "Brief")
+            receipt.start(); receipt.saved("new-user"); receipt.finalReply("new-answer", reason)
+            receipt.finish { _, _ -> reply.takeLast(2) }
+            assertEquals(HeadlessTurn.End.Failed, receipt.awaitEnd())
+        }
+    }
+
+    @Test fun aReadRacingStopOrDeletionNeverAnnouncesSuccess() = runBlocking {
+        val pair = reply.takeLast(2)
+        for (rows in listOf(pair.drop(1), pair.dropLast(1), pair.reversed(),
+            listOf(pair.first(), pair.last().copy(sessionId = "another")))) {
+            val receipt = HeadlessTurn.Receipt("scheduled", "Brief")
+            receipt.start(); receipt.saved("new-user"); receipt.finalReply("new-answer", "stop")
+            receipt.finish { _, _ -> rows }
+            assertEquals(HeadlessTurn.End.Failed, receipt.awaitEnd())
+        }
+        val receipt = HeadlessTurn.Receipt("scheduled", "Brief")
+        receipt.start(); receipt.saved("new-user"); receipt.finalReply("new-answer", "stop")
+        receipt.finish { _, _ -> receipt.requestStop(); pair }
+        assertTrue(receipt.pending)
+        receipt.jobEnded(true)
+        assertEquals(HeadlessTurn.End.Cancelled, receipt.awaitEnd())
+    }
+
+    @Test fun cancellingTheWaitStopsOnlyTheAcceptedRoutine() = runBlocking {
+        val started = CompletableDeferred<HeadlessTurn.Receipt>()
+        var stopped: HeadlessTurn.Receipt? = null
+        val waiting = launch {
+            HeadlessTurn.run(
+                turnId = "scheduled", routineLabel = "Brief", timeoutMs = 5000,
+                send = { it.start(); started.complete(it) },
+                stop = { stopped = it; it.requestStop() }, text = { it },
+            )
+        }
+        val receipt = started.await()
+        waiting.cancel()
+        waiting.join()
+        assertTrue(waiting.isCancelled)
+        assertSame(receipt, stopped)
+    }
+
     @Test fun anUnstartedOrCompactingCallNeverReadsThePreviousAnswer() = runBlocking {
         val result = HeadlessTurn.run(
             turnId = "turn-a", timeoutMs = 1000,
@@ -76,7 +153,7 @@ class HeadlessTurnTest {
     @Test fun completionPinsTheResultBeforeARetryOrQueuedTurn() = runBlocking {
         val rows = reply.toMutableList()
         val result = execute {
-            it.start(); it.saved("new-user"); it.complete(rows)
+            it.start(); it.saved("new-user"); it.finalReply("new-answer", "stop"); it.complete(rows.takeLast(2))
             rows[rows.lastIndex] = row("replacement-answer", "assistant", "retry output")
             assertFalse(it.requestStop())
         }
@@ -163,7 +240,7 @@ class HeadlessTurnTest {
 
     @Test fun aLateRemoteStopDoesNotCancelOrMarkAFinishedRun() {
         val receipt = HeadlessTurn.Receipt("turn-a")
-        receipt.start(); receipt.saved("new-user"); receipt.complete(reply)
+        receipt.start(); receipt.saved("new-user"); receipt.finalReply("new-answer", "stop"); receipt.complete(reply.takeLast(2))
         val running = HubTasks()
         running.started("socket-a", "caller", "conversation", "session")
         var cancelled = 0
@@ -195,6 +272,7 @@ class HeadlessTurnTest {
 
     private suspend fun result(rows: List<MessageEntity>) = execute {
         // A turn that finishes before the caller starts waiting retains its own receipt.
-        it.start(); it.saved("new-user"); it.complete(rows)
+        it.start(); it.saved("new-user"); it.finalReply("new-answer", "stop")
+        it.complete(rows.filter { row -> row.id == "new-user" || row.id == "new-answer" })
     }
 }

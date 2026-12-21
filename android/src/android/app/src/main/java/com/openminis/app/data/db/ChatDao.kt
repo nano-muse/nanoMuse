@@ -206,6 +206,10 @@ interface ChatDao {
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC")
     suspend fun loadMessages(sessionId: String): List<MessageEntity>
 
+    // nanoMuse: confirm both rows still exist without loading the history or tool outputs.
+    @Query("SELECT * FROM messages WHERE session_id = :sessionId AND id IN (:userId, :replyId) ORDER BY sort_order ASC")
+    suspend fun headlessPair(sessionId: String, userId: String, replyId: String): List<MessageEntity>
+
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC")
     fun observeMessages(sessionId: String): Flow<List<MessageEntity>>
 

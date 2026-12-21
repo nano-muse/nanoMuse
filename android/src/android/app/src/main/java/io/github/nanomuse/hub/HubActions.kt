@@ -329,7 +329,8 @@ object HubActions {
         )
         val relay = relayApprovals(context, call, sessionId, emit)
         running.started(call.id, senderId, conversation, sessionId)
-        Provenance.arm(sessionId, Provenance.RUN_HUB) // the turn is another device's, for the record
+        // A persistent turn marks its source only when the chat accepts it.
+        if (!call.args.has("turn_id")) Provenance.arm(sessionId, Provenance.RUN_HUB)
         val stopped: Boolean
         val result = try {
             runBlocking {

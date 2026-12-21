@@ -12,6 +12,8 @@
 
 锁屏时也能启动定时任务。闹钟触发后，nanoMuse 会请求前台服务，等闹钟接收器返回后仍可继续加载配置、等待联网。后台运行和网络访问仍受系统限制。任务延迟时，可以对照日志中 `ScheduledTaskRecv` 收到闹钟的时间和 `ScheduledAgentRunner` 开始执行的时间。
 
+定时任务发送新消息后，只有保存了该轮的最终回复才会显示成功。对话正在运行或有未发送的草稿时，会跳过这次发送。执行期间你发来的消息会排到下一轮。任务中断后，部分操作可能已完成，请先查看对话再决定是否重试。
+
 打开新旁聊时，模型组的默认思考强度会保留在草稿里。发送第一条消息时，对话和思考强度一起保存。聊天正文按段落判断书写方向，代码块仍从左到右显示。
 
 准备对话时，全局记忆最多取 6,000 个字符，每份日记最多取 4,000 个字符，日记合计最多取 8,000 个字符。原文件保持不变。
@@ -328,7 +330,7 @@ Gradle 会在 Ubuntu 的 `$HOME/.android/debug.keystore` 创建 debug 签名密�
 | `models/` | 实现 设置 → 模型。`ModelSlots` 保存四种用途的配置及存储位置、选择器分组，用 `followPick` 更新对话默认模型，用 `applyProvider` 应用「用它来做什么」卡片。`SlotOrder` 定义解析顺序和目录默认值，`PickerList` 处理每组八行、排序和搜索；后二者为纯 Kotlin，均有单元测试。 |
 | `ui/models/` | 提供模型页、各用途选择器和「用它来做什么」卡片，入口 `minis://settings/models`。 |
 | `chat/CloudRetry.kt` | 判断何时显示「这次改用 nanoMuse Cloud」，并决定 `ChatViewModel.retryLast` 在该轮使用哪个服务商。 |
-| `chat/RoutineWakes.kt`、`ui/chat/NmRoutineWakeRow.kt` | 将定时任务轮次标为例程发起，而非用户发起。`ScheduledAgentRunner` 发出提示前登记唤醒，`ChatViewModel` 关联到持久消息，`NmRoutineWakeRow` 只显示「例程 · 〈名称〉 · 08:00」，不用用户消息气泡。仅该轮附加的 `SessionAddenda` 会让模型直接报告结果，而非感谢用户提问。1.0.4 及之前，提示显示得像用户亲自输入。 |
+| `chat/RoutineWakes.kt`、`ui/chat/NmRoutineWakeRow.kt` | 任务启动并保存提示后，`ChatViewModel` 给这条消息标上例程名称和时间，对话里显示「例程 · 〈名称〉 · 08:00」。只有本轮会提示模型直接报告例程的执行结果。 |
 | `feed/` | `FeedFlow` 维护每日定时任务及写作会话，后者仅供智能体工作，不进入抽屉、聊天列表、主要聊天候选；`FeedFlow.hidden` 由 `ChatRepository.observeSessions()`、`MainChat` 和移动面板使用。`FeedStore` 按最新日期、同日最新批次排序，批内保持模型顺序，以相同 `created` 标识同批次，`FeedStore.DAY_ORDER` 有测试。智能体在 `/var/minis/feed/YYYY-MM-DD/NN.md` 读取只读副本，已点赞内容含 `liked: true`。`FeedSandboxScope` 在 shell 命令前及点赞后刷新副本，避免 PRoot 不能只读挂载、智能体可能修改点赞的问题。没有 `liked` 表示未评价，提示词明确说明并非不喜欢。后台写出动态后，通知会列出标题并打开动态页 `minis://feed`，替代 1.0.4 及之前显示模型正文、打开工作会话的通用任务完成通知。 |
 | `chat/TurnReply` | 识别本轮有效回复：只接受最后用户消息之后、未附错误的最后一条助手消息。动态、目标、首次对话通过它读取，因此尚未产出回复就失败的轮次返回空，不会误取上一轮回答，见 #637。 |
 | `net/ModelBlip` | 为沙箱 `model_use` 加重试：网络错误、临时错误、5xx 分别等待一秒、两秒后再试，与聊天及 iOS 桥接一致；其他错误立即抛出。网关上游无响应的 `HTTP 0` 也视为临时错误，见 #640。 |
