@@ -258,16 +258,16 @@ class MemoryStore:
         """Memories whose text contains ``query`` (literally, case-insensitive).
 
         What ``forget_matching`` would forget, listed first so a caller can show
-        the lines before they go. An empty query matches nothing.
+        the lines before they go. An empty query matches nothing. Matching uses
+        Unicode case folding: SQLite's LIKE folds ASCII only, so a query for
+        ``МОСКВЕ`` missed a memory saying ``Москве``.
         """
         query = query.strip()
         if not query:
             return []
-        pattern = "%" + re.sub(r"([\\%_])", r"\\\1", query) + "%"
-        rows = self._conn.execute(
-            "SELECT * FROM memories WHERE content LIKE ? ESCAPE '\\'", (pattern,)
-        ).fetchall()
-        return [self._row(r) for r in rows]
+        needle = query.casefold()
+        rows = self._conn.execute("SELECT * FROM memories")
+        return [self._row(row) for row in rows if needle in row["content"].casefold()]
 
     def forget_matching(self, query: str) -> int:
         """Forget every memory whose text contains ``query`` (literally, case-insensitive).

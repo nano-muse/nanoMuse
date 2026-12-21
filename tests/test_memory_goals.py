@@ -125,6 +125,21 @@ def test_replace_restore_drop_and_clear_drop_vectors_of_removed_memories(tmp_pat
     store.close()
 
 
+def test_matching_is_case_insensitive_for_non_ascii_text(tmp_path: Path):
+    store = MemoryStore(tmp_path / "m.db")
+    store.add("Живу в Москве")
+    store.add("Wohnt in München")
+    store.add("Prefers window seats")
+
+    assert [m.content for m in store.matching("МОСКВЕ")] == ["Живу в Москве"]
+    assert [m.content for m in store.matching("MÜNCHEN")] == ["Wohnt in München"]
+    assert store.forget_matching("МОСКВЕ") == 1
+    assert store.count() == 2
+    assert store.restore(store.history(1)[0].id) is not None
+    assert store.count() == 3
+    store.close()
+
+
 def test_memory_relevant_prefers_matches(tmp_path: Path):
     store = MemoryStore(tmp_path / "m.db")
     for i in range(30):
