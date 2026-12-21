@@ -44,8 +44,11 @@
     invite: "邀请朋友", inviteWhy: (b) => `朋友用你的邀请码注册并第一次使用后，你和对方的额度各 +¥${b}，不过期。`, inviteCode: "邀请码", inviteLink: "邀请链接", copy: "复制", copied: "已复制", invited: (n) => `已邀请 ${n} 人`, earned: (c) => `邀请带来 ¥${c}`,
     errors: { bad_identifier: "请输入中国大陆手机号或邮箱。", phone_region: "短信验证码目前只支持中国大陆手机号，海外用户请用邮箱登录。", channel_unsupported: "这台中转不发短信验证码，请用邮箱登录。", code_wrong: "验证码不对。", code_expired: "验证码已过期，请重新发送。", code_too_often: "发送太频繁，稍等几分钟。", not_invited: "这是一台私人中转，这个邮箱不在名单上。", signup_closed: "这台中转暂停了新用户注册，已有账号不受影响。请过些时候再试。", domain_limited: "这个邮箱域名今天在这台中转上的注册数已达上限，明天再试，或换一个邮箱。", ip_limited: "当前网络近期注册的新账号数已达上限，请稍后再试，或登录已有账号。", daily_media_cap: "今日图片与视频生成额度已达上限，明天重置；对话功能仍可正常使用。", allowance_exhausted: (e) => e.paused ? `共享模型的免费额度暂时停用，这段时间它们不回答。可以换成自己的 key${e.region === "cn" ? "（阿里云百炼一把 key 覆盖对话、手、画图和视频）" : "（海外先看 OpenRouter 或 OpenAI；百炼只给中国大陆身份注册）"}，或者用已经在付费的订阅登录（ChatGPT、Claude、Kimi，看客户端支持哪个）；登录、设备和剩余额度都保持不变。` : `免费额度已用完。邀请一位新用户（你和对方各 +¥${e.invite_bonus_cny ?? 5}），换成自己的 key${e.region === "cn" ? "（阿里云百炼一把 key 覆盖对话、手、画图和视频）" : "（海外先看 OpenRouter 或 OpenAI；百炼只给中国大陆身份注册）"}，或者用已经在付费的订阅登录（ChatGPT、Claude、Kimi，看客户端支持哪个）；登录和多设备功能不受影响。`, daily_cap: "今天的 token 配额用完了，明天恢复。", too_many_in_flight: "这个账号同时进行的请求太多了，等上一个结束再试。", rate_limited: "请求太频繁，稍等一下。", service_paused: "nanoMuse Cloud 被维护者暂停了，登录和数据都还在。请过些时候再试。", sync_paused: "对话同步暂停了，已保存的内容还在，各台设备各自照常使用。", hub_paused: "设备互联暂停了，每台设备各自照常使用。", account_deleted: "这个账号已被删除。重新登录会创建一个新账号。", send_failed: "验证码发送失败，请稍后再试。", bad_key: "登录已失效，请重新登录。", offline: "连不上服务器。",
       bad_credentials: "邮箱或密码不对。", no_password: "这个账号还没设置密码，请用验证码登录。", locked: "密码试错太多次，请稍后再试或用验证码登录。", password_short: () => `密码至少 ${cfg.password_min_len} 位。`, password_long: "密码太长了。", password_weak: "密码太简单了。", password_wrong: "当前密码不对。", password_required: "请输入当前密码。", account_disabled: "这个账号已被停用。",
-      bad_request: "请求有误，请刷新页面再试。", too_large: "内容太大，服务器不接收。", no_session: "这个登录已经不存在了。", device_online: "这台设备现在在线，先在它上面退出登录。", sync_off: "这个账号关闭了对话同步。", invite_code: "暂时生成不了邀请码，请稍后再试。", not_found: "没有这个东西。" },
+      bad_request: "请求有误，请刷新页面再试。", too_large: "内容太大，服务器不接收。", no_session: "这个登录已经不存在了。", device_online: "这台设备现在在线，先在它上面退出登录。", sync_off: "这个账号关闭了对话同步。", invite_code: "暂时生成不了邀请码，请稍后再试。", not_found: "没有这个东西。",
+      login_method_disabled: "这种登录方式已关闭，请换一种登录方式。", provider_unavailable: "这个登录方式暂时不可用。", oauth_state: "登录请求已过期，请重新试一次。", oauth_failed: "第三方登录没有成功，请再试一次。", oauth_cancelled: "已取消第三方登录。", no_login_method: "这台中转暂时没有开放的登录方式，请联系维护者。", provider_incomplete: "第三方登录还没有配置完整，请联系维护者。", oauth_ticket: "这次登录已过期，请重新发起。", oauth_link: "绑定步骤已过期，请重新发起第三方登录。", link_conflict: "这个第三方登录已经完成过，请重新发起登录。" },
     email: "邮箱", hubPaused: "设备互联已暂停",
+    wechatSignIn: "用微信登录", bindTitle: "绑定手机号或邮箱", bindWhy: "这个微信账号还没有绑定手机号或邮箱。绑定后即可完成登录。如果这个手机号或邮箱已经注册过，会登录到已有的账号。", bindSend: "发送验证码", bindVerify: "验证并登录", bindIdentifier: "手机号或邮箱", bindCode: "验证码", bindOther: "换一个登录方式", emailOnly: "请输入邮箱地址。", phoneOnly: "请输入中国大陆手机号。",
+    loginError: { oauth_state: "登录请求已过期，请重新试一次。", oauth_failed: "第三方登录没有成功，请再试一次。", oauth_cancelled: "已取消第三方登录。", signup_closed: "这台中转暂停了新用户注册，已有账号不受影响。请过些时候再试。", rate_limited: "请求太频繁，稍等一下。", account_disabled: "这个账号已被停用。" },
   } : {
     tagline: "Every device you own, a Muse of yours.",
     identifier: "Mainland China phone number or e-mail", smsRegion: "Text-message codes reach mainland-China numbers only. Use an e-mail address instead.", code: "Verification code", password: "Password", sendCode: "Send code", signIn: "Sign in", another: "Use another account",
@@ -79,8 +82,11 @@
     invite: "Invite a friend", inviteWhy: (b) => `When a friend signs up with your code and makes a first request, each of you gets ¥${b} added to your allowance. It never expires.`, inviteCode: "Invite code", inviteLink: "Invite link", copy: "Copy", copied: "Copied", invited: (n) => `${n} invited`, earned: (c) => `¥${c} from invites`,
     errors: { bad_identifier: "Enter a mainland phone number or an e-mail address.", phone_region: "Codes reach mainland China numbers only for now; elsewhere, sign in with an e-mail address.", channel_unsupported: "This relay does not send text-message codes; sign in with an e-mail address.", code_wrong: "That code is not right.", code_expired: "That code has expired; send a new one.", code_too_often: "Too many codes; wait a few minutes.", not_invited: "This relay is private; that address is not on its list.", signup_closed: "New sign-ups are paused on this relay for now; existing accounts keep working. Try again later.", domain_limited: "This address's domain has reached today's sign-up limit on this relay; try again tomorrow or use another address.", ip_limited: "Too many new accounts were created from this network recently; try again later or sign in to an existing account.", daily_media_cap: "Today's image and video generation limit has been reached; it resets at midnight. Chat remains available.", allowance_exhausted: (e) => e.paused ? `The free allowance is paused for now, so the shared models are not answering. Bring your own key${e.region === "cn" ? " (Alibaba Cloud Bailian covers chat, hands, pictures and clips with one key)" : " (OpenRouter or OpenAI first outside mainland China; Alibaba Cloud Bailian only signs up accounts from the mainland)"}, or sign in with a plan you already pay for (ChatGPT, Claude or Kimi, where the app has the sign-in); your sign-in, your devices and what you have left stay as they are.` : `Your free allowance is used up. Invite a friend (+¥${e.invite_bonus_cny ?? 5} for each of you), bring your own key${e.region === "cn" ? " (Alibaba Cloud Bailian covers chat, hands, pictures and clips with one key)" : " (OpenRouter or OpenAI first outside mainland China; Alibaba Cloud Bailian only signs up accounts from the mainland)"}, or sign in with a plan you already pay for (ChatGPT, Claude or Kimi, where the app has the sign-in); sign-in and your devices keep working.`, daily_cap: "Today's token quota is used up; it comes back tomorrow.", too_many_in_flight: "Too many requests under way on this account; wait for the last one to finish.", rate_limited: "Too many requests; slow down a little.", service_paused: "nanoMuse Cloud is paused by its operator for now; your sign-in and your data are kept. Try again later.", sync_paused: "Conversation sync is paused for now; what is stored is kept and each device keeps working on its own.", hub_paused: "The device hub is paused for now; each device keeps working on its own.", account_deleted: "This account was deleted. Signing in again starts a new one.", send_failed: "The code could not be sent; try again shortly.", bad_key: "Your sign-in has expired; sign in again.", offline: "Cannot reach the server.",
       bad_credentials: "That address or password is not right.", no_password: "This account has no password yet; sign in with a code.", locked: "Too many wrong passwords; try later or use a code.", password_short: () => `At least ${cfg.password_min_len} characters.`, password_long: "That password is too long.", password_weak: "That password is too easy.", password_wrong: "The current password is not right.", password_required: "Enter the current password.", account_disabled: "This account has been disabled.",
-      bad_request: "The request was not understood; reload the page and try again.", too_large: "That is too large for the server to take.", no_session: "That sign-in no longer exists.", device_online: "That device is connected right now; sign out on it first.", sync_off: "Conversation sync is off for this account.", invite_code: "An invite code could not be made just now; try again shortly.", not_found: "There is no such thing." },
+      bad_request: "The request was not understood; reload the page and try again.", too_large: "That is too large for the server to take.", no_session: "That sign-in no longer exists.", device_online: "That device is connected right now; sign out on it first.", sync_off: "Conversation sync is off for this account.", invite_code: "An invite code could not be made just now; try again shortly.", not_found: "There is no such thing.",
+      login_method_disabled: "This sign-in method is turned off; use another one.", provider_unavailable: "That sign-in provider is not available right now.", oauth_state: "This sign-in request has expired; start again.", oauth_failed: "The provider sign-in did not go through; try again.", oauth_cancelled: "The sign-in was cancelled.", no_login_method: "This relay has no sign-in method open right now; ask the operator.", provider_incomplete: "The provider sign-in is not configured completely yet; ask the operator.", oauth_ticket: "This sign-in has expired; start it again.", oauth_link: "This binding step has expired; start the provider sign-in again.", link_conflict: "This provider sign-in was already completed; start it again." },
     email: "e-mail", hubPaused: "device hub paused",
+    wechatSignIn: "Sign in with WeChat", bindTitle: "Bind a phone number or e-mail", bindWhy: "This WeChat account is not bound to a phone number or e-mail yet. Binding finishes the sign-in. If that phone number or e-mail already has an account, you sign in to that existing account.", bindSend: "Send code", bindVerify: "Verify and sign in", bindIdentifier: "Phone number or e-mail", bindCode: "Verification code", bindOther: "Use another sign-in method", emailOnly: "Enter your e-mail address.", phoneOnly: "Enter a mainland phone number.",
+    loginError: { oauth_state: "This sign-in request has expired; start again.", oauth_failed: "The provider sign-in did not go through; try again.", oauth_cancelled: "The sign-in was cancelled.", signup_closed: "New sign-ups are paused on this relay for now; existing accounts keep working. Try again later.", rate_limited: "Too many requests; slow down a little.", account_disabled: "This account has been disabled." },
   };
 
   // ── state ───────────────────────────────────────────────────────
@@ -89,11 +95,15 @@
   // the relay's figures the forms print (/v1/config, public, a minute's cache): how long a
   // code is good for and the shortest password it takes; these are the defaults an older
   // relay leaves us with until the answer lands
-  const cfg = { code_ttl_s: 600, password_min_len: 8 };
+  const cfg = { code_ttl_s: 600, password_min_len: 8, login_methods: { password: true, phone_code: true, email_code: true }, providers: [] };
   const codeMinutes = () => Math.max(1, Math.round((Number(cfg.code_ttl_s) || 600) / 60));
+  let authView = "signin", redrawSignIn = null, redrawBind = null, pendingBind = null, signInNotice = null;
   fetch(base + "/v1/config").then((r) => (r.ok ? r.json() : {})).then((c) => {
     if (c && Number(c.code_ttl_s) > 0) cfg.code_ttl_s = Number(c.code_ttl_s);
     if (c && Number(c.password_min_len) > 0) cfg.password_min_len = Number(c.password_min_len);
+    if (c && c.login_methods) cfg.login_methods = c.login_methods;
+    if (c && Array.isArray(c.providers)) cfg.providers = c.providers;
+    if (!key && authView === "signin" && redrawSignIn) redrawSignIn();
   }).catch(() => { /* the defaults stand */ });
   const params = new URLSearchParams(location.search);
   let key = LS.getItem("nm.key") || "";
@@ -178,39 +188,98 @@
   }
   const errText = (e) => { const t = T.errors[e.code]; return (typeof t === "function" ? t(e) : t) || e.message || e.code || String(e); };
   const deviceName = () => `${zh ? "网页" : "Web console"} · ${navigator.platform || "browser"}`;
+  function adoptAccount(r, fallbackHint) {
+    key = r.api_key; hint = (r.account && r.account.hint) || r.hint || fallbackHint || "";
+    LS.setItem("nm.key", key); LS.setItem("nm.hint", hint);
+    pendingBind = null; signInNotice = null;
+    renderMain(); connect();
+  }
+  function toast(text) {
+    const el = h("div", { class: "banner", role: "status", style: "position:fixed;top:0;left:0;right:0;z-index:50;text-align:center" }, text);
+    document.body.append(el);
+    setTimeout(() => el.remove(), 6000);
+  }
+  function startProvider(p) {
+    const inv = LS.getItem("nm.invite") || "";
+    const back = new URL(location.href);
+    back.searchParams.delete("ticket");
+    back.searchParams.delete("login_error");
+    if (inv) back.searchParams.set("invite", inv);
+    const start = p.authorize_url || "/v1/auth/oauth/" + encodeURIComponent(p.id) + "/start";
+    const url = new URL(start, location.origin);
+    url.searchParams.set("return", back.toString());
+    if (inv) url.searchParams.set("invite", inv);
+    location.href = url.toString();
+  }
+  function dropParam(name) {
+    const u = new URL(location.href);
+    if (!u.searchParams.has(name)) return;
+    u.searchParams.delete(name);
+    history.replaceState(null, "", u.pathname + u.search + u.hash);
+  }
+  async function exchangeTicket(ticket) {
+    try {
+      const r = await api("POST", "/v1/auth/oauth/exchange", { ticket, device: deviceName() });
+      if (r && r.api_key) { adoptAccount(r); return; }
+      if (r && r.binding_required) { pendingBind = { link_token: r.link_token, hint: r.hint || "", provider_id: r.provider_id || "" }; renderBind(); return; }
+      throw { code: "oauth_ticket" };
+    } catch (e) {
+      if (key) { toast(errText(e)); return; }
+      signInNotice = { msg: errText(e), bad: true };
+      renderSignIn();
+    }
+  }
 
   // ── sign in view ─────────────────────────────────────────────────
   { const inv = new URLSearchParams(location.search).get("invite"); if (inv) LS.setItem("nm.invite", inv); }
   function renderSignIn() {
-    let identifier = LS.getItem("nm.identifier") || "", mode = LS.getItem("nm.mode") || "code", sent = false, busy = false, msg = "", bad = false, showPw = false;
+    authView = "signin"; redrawBind = null;
+    let identifier = LS.getItem("nm.identifier") || "", mode = LS.getItem("nm.mode") || "code", sent = false, busy = false, msg = signInNotice ? signInNotice.msg : "", bad = signInNotice ? !!signInNotice.bad : false, showPw = false;
+    signInNotice = null;
     const draw = () => {
-      const byPw = mode === "password";
+      const lm = cfg.login_methods || {};
+      const canPw = lm.password !== false, canPhone = lm.phone_code !== false, canEmail = lm.email_code !== false;
+      const canCode = canPhone || canEmail;
+      if (mode === "password" && !canPw && canCode) mode = "code";
+      else if (mode === "code" && !canCode && canPw) mode = "password";
+      const byPw = mode === "password" && canPw;
+      const showSeg = canPw && canCode;
+      const canLocal = canPw || canCode;
+      const providers = Array.isArray(cfg.providers) ? cfg.providers : [];
+      const codeHint = canPhone && canEmail ? T.smsRegion : canEmail ? T.emailOnly : canPhone ? T.phoneOnly : "";
+      redrawSignIn = draw;
       app.replaceChildren(h("div", { class: "signin" }, h("div", { class: "card rise" },
         h("div", { class: "disc" }, h("img", { src: "mark.svg", alt: "" })),
         h("h1", {}, "nanoMuse"),
         h("p", { class: "sub" }, T.tagline),
-        h("div", { class: "seg" },
-          h("button", { class: byPw ? "" : "on", onclick: () => { mode = "code"; LS.setItem("nm.mode", mode); msg = ""; draw(); } }, T.byCode),
-          h("button", { class: byPw ? "on" : "", onclick: () => { mode = "password"; LS.setItem("nm.mode", mode); sent = false; msg = ""; draw(); } }, T.byPassword)),
-        h("div", { class: "field" }, h("label", {}, T.identifier),
-          h("div", { class: "in" }, h("input", { id: "ident", type: "text", autocomplete: "username", inputmode: /^\s*[+\d]/.test(identifier) ? "tel" : "email", value: identifier, disabled: sent ? "" : null, oninput: (e) => { identifier = e.target.value; e.target.inputMode = /^\s*[+\d]/.test(identifier) ? "tel" : "email"; }, onkeydown: (e) => { if (e.key === "Enter") go(); } })),
+        showSeg ? h("div", { class: "seg" },
+          h("button", { class: byPw ? "" : "on", onclick: () => { mode = "code"; LS.setItem("nm.mode", mode); msg = ""; bad = false; draw(); } }, T.byCode),
+          h("button", { class: byPw ? "on" : "", onclick: () => { mode = "password"; LS.setItem("nm.mode", mode); sent = false; msg = ""; bad = false; draw(); } }, T.byPassword)) : null,
+        canLocal ? h("div", { class: "field" }, h("label", {}, T.identifier),
+          h("div", { class: "in" }, h("input", { id: "ident", type: "text", autocomplete: "username", inputmode: /^\s*[+\d]/.test(identifier) ? "tel" : "email", value: identifier, disabled: !byPw && sent ? "" : null, oninput: (e) => { identifier = e.target.value; e.target.inputMode = /^\s*[+\d]/.test(identifier) ? "tel" : "email"; }, onkeydown: (e) => { if (e.key === "Enter") go(); } })),
           // said up front, not only after a code never came: SMS reaches mainland numbers only (0.20)
-          !byPw && !sent ? h("p", { class: "fine", style: "margin:6px 0 0" }, T.smsRegion) : null),
-        byPw ? h("div", { class: "field" }, h("label", {}, T.password),
+          !byPw && !sent && codeHint ? h("p", { class: "fine", style: "margin:6px 0 0" }, codeHint) : null)
+          : h("p", { class: "hint bad" }, T.errors.no_login_method),
+        canLocal && byPw ? h("div", { class: "field" }, h("label", {}, T.password),
           h("div", { class: "in" }, h("input", { id: "pw", type: showPw ? "text" : "password", autocomplete: "current-password", onkeydown: (e) => { if (e.key === "Enter") go(); } }),
             h("button", { type: "button", onclick: () => { showPw = !showPw; const i = document.getElementById("pw"); if (i) i.type = showPw ? "text" : "password"; } }, showPw ? T.hide : T.show))) : null,
-        !byPw && sent ? h("div", { class: "field" }, h("label", {}, T.code),
+        canLocal && !byPw && sent ? h("div", { class: "field" }, h("label", {}, T.code),
           h("div", { class: "in" }, h("input", { id: "code", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", onkeydown: (e) => { if (e.key === "Enter") go(); } }))) : null,
-        h("button", { class: "btn", disabled: busy ? "" : null, onclick: go }, byPw || sent ? T.signIn : T.sendCode),
-        !byPw && sent ? h("button", { class: "btn ghost", onclick: () => { sent = false; msg = ""; draw(); } }, T.another) : null,
-        byPw ? h("button", { class: "btn ghost", onclick: () => { mode = "code"; LS.setItem("nm.mode", mode); msg = ""; draw(); } }, T.forgot) : null,
+        canLocal ? h("button", { class: "btn", disabled: busy ? "" : null, onclick: go }, byPw || sent ? T.signIn : T.sendCode) : null,
+        canLocal && !byPw && sent ? h("button", { class: "btn ghost", onclick: () => { sent = false; msg = ""; bad = false; draw(); } }, T.another) : null,
+        byPw && canCode ? h("button", { class: "btn ghost", onclick: () => { mode = "code"; LS.setItem("nm.mode", mode); msg = ""; bad = false; draw(); } }, T.forgot) : null,
+        providers.length ? h("div", { style: "margin-top:12px;display:grid;gap:8px" }, providers.map((p) => h("button", { class: "btn", disabled: busy ? "" : null, onclick: () => startProvider(p) }, p.id === "wechat" ? T.wechatSignIn : p.name))) : null,
         h("div", { class: "hint" + (bad ? " bad" : msg ? " ok" : "") }, msg),
         h("p", { class: "fine" }, T.fine, h("br"), h("b", {}, `${T.relay}: `), base),
       )));
       const focus = document.getElementById(byPw ? (identifier ? "pw" : "ident") : sent ? "code" : "ident");
       if (focus) focus.focus();
     };
-    const go = () => { if (mode === "password") login(); else if (sent) verify(); else send(); };
+    const go = () => {
+      const lm = cfg.login_methods || {};
+      const canPw = lm.password !== false, canCode = lm.phone_code !== false || lm.email_code !== false;
+      if (mode === "password" && canPw) login(); else if (!canCode) return; else if (sent) verify(); else send();
+    };
     async function send() {
       identifier = identifier.trim(); if (!identifier) return;
       busy = true; msg = ""; bad = false; draw();
@@ -218,18 +287,13 @@
       catch (e) { msg = errText(e); bad = true; }
       busy = false; draw();
     }
-    function adopt(r) {
-      key = r.api_key; hint = (r.account && r.account.hint) || identifier;
-      LS.setItem("nm.key", key); LS.setItem("nm.hint", hint);
-      renderMain(); connect();
-    }
     async function verify() {
       const code = (document.getElementById("code") || {}).value || "";
       if (code.replace(/\D/g, "").length !== 6) return;
       busy = true; draw();
       // a friend's code from the link (?invite=…) travels with the first sign-in; it counts for a new account only
       const invite = new URLSearchParams(location.search).get("invite") || LS.getItem("nm.invite") || "";
-      try { adopt(await api("POST", "/v1/auth/verify", { identifier, code: code.replace(/\D/g, ""), device: deviceName(), invite })); LS.removeItem("nm.invite"); return; }
+      try { adoptAccount(await api("POST", "/v1/auth/verify", { identifier, code: code.replace(/\D/g, ""), device: deviceName(), invite }), identifier); LS.removeItem("nm.invite"); return; }
       catch (e) { msg = errText(e); bad = true; }
       busy = false; draw();
     }
@@ -238,8 +302,63 @@
       const pw = (document.getElementById("pw") || {}).value || "";
       if (!identifier || !pw) return;
       busy = true; msg = ""; bad = false; draw();
-      try { LS.setItem("nm.identifier", identifier); adopt(await api("POST", "/v1/auth/login", { identifier, password: pw, device: deviceName() })); return; }
+      try { LS.setItem("nm.identifier", identifier); adoptAccount(await api("POST", "/v1/auth/login", { identifier, password: pw, device: deviceName() }), identifier); return; }
       catch (e) { msg = errText(e); bad = true; }
+      busy = false; draw();
+    }
+    draw();
+  }
+
+  // ── binding view: finish a provider sign-in with a phone or e-mail ─
+  function renderBind() {
+    if (!pendingBind) { renderSignIn(); return; }
+    authView = "bind"; redrawSignIn = null;
+    let identifier = "", sent = false, busy = false, msg = "", bad = false;
+    const draw = () => {
+      const link = pendingBind; if (!link) { renderSignIn(); return; }
+      redrawBind = draw;
+      app.replaceChildren(h("div", { class: "signin" }, h("div", { class: "card rise" },
+        h("div", { class: "disc" }, h("img", { src: "mark.svg", alt: "" })),
+        h("h1", {}, T.bindTitle),
+        link.hint ? h("p", { class: "sub" }, link.hint) : null,
+        h("p", { class: "fine", style: "margin:0 0 18px;text-align:left" }, T.bindWhy),
+        h("div", { class: "field" }, h("label", {}, T.bindIdentifier),
+          h("div", { class: "in" }, h("input", { id: "bind-ident", type: "text", autocomplete: "username", inputmode: /^\s*[+\d]/.test(identifier) ? "tel" : "email", value: identifier, disabled: sent ? "" : null, oninput: (e) => { identifier = e.target.value; e.target.inputMode = /^\s*[+\d]/.test(identifier) ? "tel" : "email"; }, onkeydown: (e) => { if (e.key === "Enter") go(); } })),
+          !sent ? h("p", { class: "fine", style: "margin:6px 0 0" }, T.smsRegion) : null),
+        sent ? h("div", { class: "field" }, h("label", {}, T.bindCode),
+          h("div", { class: "in" }, h("input", { id: "bind-code", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", onkeydown: (e) => { if (e.key === "Enter") go(); } }))) : null,
+        h("button", { class: "btn", disabled: busy ? "" : null, onclick: go }, sent ? T.bindVerify : T.bindSend),
+        sent ? h("button", { class: "btn ghost", onclick: () => { sent = false; msg = ""; bad = false; draw(); } }, T.another) : null,
+        h("button", { class: "btn ghost", onclick: () => { pendingBind = null; renderSignIn(); } }, T.bindOther),
+        h("div", { class: "hint" + (bad ? " bad" : msg ? " ok" : "") }, msg),
+        h("p", { class: "fine" }, h("b", {}, `${T.relay}: `), base),
+      )));
+      const focus = document.getElementById(sent ? "bind-code" : "bind-ident");
+      if (focus) focus.focus();
+    };
+    const go = () => { if (sent) verify(); else send(); };
+    async function send() {
+      identifier = identifier.trim(); if (!identifier) return;
+      const linkToken = pendingBind && pendingBind.link_token; if (!linkToken) return;
+      busy = true; msg = ""; bad = false; draw();
+      try { await api("POST", "/v1/auth/link/code", { link_token: linkToken, identifier }); LS.setItem("nm.identifier", identifier); sent = true; msg = T.codeSent(codeMinutes()); }
+      catch (e) {
+        if (e.code === "oauth_link") { pendingBind = null; busy = false; signInNotice = { msg: errText(e), bad: true }; renderSignIn(); return; }
+        msg = errText(e); bad = true;
+      }
+      busy = false; draw();
+    }
+    async function verify() {
+      const code = (document.getElementById("bind-code") || {}).value || "";
+      if (code.replace(/\D/g, "").length !== 6) return;
+      const linkToken = pendingBind && pendingBind.link_token; if (!linkToken) return;
+      identifier = identifier.trim();
+      busy = true; draw();
+      try { adoptAccount(await api("POST", "/v1/auth/link/verify", { link_token: linkToken, identifier, code: code.replace(/\D/g, ""), device: deviceName() }), identifier); LS.removeItem("nm.invite"); return; }
+      catch (e) {
+        if (e.code === "oauth_link" || e.code === "link_conflict") { pendingBind = null; busy = false; signInNotice = { msg: errText(e), bad: true }; renderSignIn(); return; }
+        msg = errText(e); bad = true;
+      }
       busy = false; draw();
     }
     draw();
@@ -295,7 +414,7 @@
     // account that just left: nothing of them stays for the next person at this browser
     chats.clear();
     for (const k of Object.keys(LS)) if (k.startsWith("nm.")) LS.removeItem(k);
-    selected = "";
+    selected = ""; pendingBind = null;
     if (ws) { try { ws.onclose = null; ws.close(); } catch (_) { /* ignore */ } ws = null; }
     closeSheet();
     renderSignIn();
@@ -382,6 +501,7 @@
     window.openMuseVideo({ h, api, token, session: mediaSession, current: () => key === token, openSheet, closeSheet, errText, zh });
   }
   function renderMain() {
+    authView = "main"; redrawSignIn = null; redrawBind = null; pendingBind = null;
     els = {};
     els.side = h("aside", { class: "side" });
     els.chat = h("section", { class: "chat" });
@@ -710,5 +830,16 @@
   }
 
   // ── boot ─────────────────────────────────────────────────────────
-  if (key) { renderMain(); connect(); } else renderSignIn();
+  const ticket = params.get("ticket"), loginErr = params.get("login_error");
+  if (loginErr) {
+    dropParam("login_error");
+    const message = (T.loginError && T.loginError[loginErr]) || errText({ code: loginErr });
+    if (key) toast(message);
+    else signInNotice = { msg: message, bad: true };
+  }
+  if (ticket) {
+    dropParam("ticket");
+    if (key) { renderMain(); connect(); } else renderSignIn();
+    exchangeTicket(ticket);
+  } else if (key) { renderMain(); connect(); } else renderSignIn();
 })();
