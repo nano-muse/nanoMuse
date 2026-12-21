@@ -29,6 +29,29 @@ CODES_0_22 = [
     "rate_limited",
 ]
 
+# sign-in switches and third-party sign-in (login-methods)
+CODES_LOGIN_METHODS = [
+    "login_method_disabled",
+    "provider_unavailable",
+    "oauth_state",
+    "oauth_failed",
+    "oauth_cancelled",
+    "no_login_method",
+    "provider_incomplete",
+    "oauth_ticket",
+    "oauth_link",
+    "link_conflict",
+]
+
+LOGIN_ERROR_CODES = [
+    "oauth_state",
+    "oauth_failed",
+    "oauth_cancelled",
+    "signup_closed",
+    "rate_limited",
+    "account_disabled",
+]
+
 
 async def test_console_files_are_revalidated_on_every_load():
     app, client, *_ = make()
@@ -51,27 +74,67 @@ def test_web_console_translates_every_refusal_in_both_languages():
     zh, en = tables
     # account_disabled is the code the relay sends (service.sign_in); the table once said
     # "disabled", which nothing sends, so a disabled person read the server's English
-    for code in CODES_0_22 + [
-        "allowance_exhausted",
-        "bad_key",
-        "phone_region",
-        "account_disabled",
-        "bad_request",
-        "too_large",
-        "no_session",
-        "device_online",
-        "sync_off",
-        "invite_code",
-    ]:
+    for code in (
+        CODES_0_22
+        + CODES_LOGIN_METHODS
+        + [
+            "allowance_exhausted",
+            "bad_key",
+            "phone_region",
+            "account_disabled",
+            "bad_request",
+            "too_large",
+            "no_session",
+            "device_online",
+            "sync_off",
+            "invite_code",
+        ]
+    ):
         assert f"{code}:" in zh, f"{code} has no Chinese sentence"
         assert f"{code}:" in en, f"{code} has no English sentence"
-    assert "disabled:" not in zh.replace("account_disabled:", "") and "disabled:" not in en.replace("account_disabled:", "")
+    # the old wrong code `disabled` is gone; `account_disabled` and `login_method_disabled` are real codes
+    zh_rest = zh.replace("account_disabled:", "").replace("login_method_disabled:", "")
+    en_rest = en.replace("account_disabled:", "").replace("login_method_disabled:", "")
+    assert "disabled:" not in zh_rest and "disabled:" not in en_rest
     # the step marker for a failed step is a word in each language, not a punctuation mark
     assert len(re.findall(r"\bfailed: \"", source)) == 2 and 'k: "!"' not in source
     # a paused allowance (429 with paused: true) is said as paused, not as spent
     assert zh.count("e.paused") == 1 and en.count("e.paused") == 1
     # no exclamation marks in what a person reads
     assert "!" not in re.sub(r"[!=]==?|!\w", "", zh + en) and "！" not in zh
+
+
+def test_web_console_respects_login_methods_and_handles_oauth_tickets():
+    """The sign-in page follows the relay's login switches and configured providers from
+    /v1/config, sends the visitor to a provider's start URL, exchanges the callback ticket,
+    and finishes binding with a phone or e-mail code."""
+    source = (CONSOLE / "app.js").read_text(encoding="utf-8")
+    assert "c.login_methods" in source and "cfg.login_methods" in source
+    assert "Array.isArray(c.providers)" in source and "cfg.providers" in source
+    assert '"/v1/auth/oauth/"' in source and '"/v1/auth/oauth/exchange"' in source
+    assert '"/v1/auth/link/code"' in source and '"/v1/auth/link/verify"' in source
+    assert "authorize_url" in source and 'LS.getItem("nm.invite")' in source
+    # the callback's ticket and login_error are read from location.search and then dropped
+    assert "new URLSearchParams(location.search)" in source
+    assert 'params.get("ticket")' in source and 'params.get("login_error")' in source
+    assert "history.replaceState" in source
+    assert "Object.hasOwn(T.loginError, loginErr)" in source
+    # the provider start URL's return drops ticket and login_error; binding never adopts a key before verify
+    assert 'back.searchParams.delete("ticket")' in source and 'back.searchParams.delete("login_error")' in source
+    exchange = source[source.index("async function exchangeTicket") : source.index("function renderSignIn()")]
+    binding = exchange[exchange.index("r.binding_required") : exchange.index('throw { code: "oauth_ticket" }')]
+    assert "renderBind()" in binding and "adoptAccount" not in binding
+    # the callback's failure codes have their own sentences in both languages
+    login_errors = re.findall(r"loginError: \{(.*?)\}", source, flags=re.S)
+    assert len(login_errors) == 2, "one loginError map for 简体中文, one for English"
+    for table in login_errors:
+        for code in LOGIN_ERROR_CODES:
+            assert f"{code}:" in table, f"loginError is missing {code}"
+    # both translation tables name the WeChat button and the binding view
+    tables = re.search(r"const T = zh \? \{(.*?)\n  \};", source, flags=re.S)
+    assert tables, "app.js: the T tables were not found"
+    for key in ("wechatSignIn:", "bindTitle:", "bindWhy:", "bindSend:", "bindVerify:", "bindIdentifier:", "bindCode:", "bindOther:"):
+        assert tables.group(1).count(key) == 2, f"{key} is not in both T tables"
 
 
 def test_web_console_is_one_hub_device_per_tab():

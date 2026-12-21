@@ -403,10 +403,26 @@ export interface UsageRow {
   cost_cny: number;
 }
 
+/** Which sign-in methods this relay allows (relay 0.33); absent fields mean allowed. */
+export interface CloudLoginMethods {
+  password?: boolean;
+  phone_code?: boolean;
+  email_code?: boolean;
+}
+
+/** A third-party sign-in provider the relay offers (WeChat). */
+export interface CloudProvider {
+  id: string;
+  name: string;
+  authorize_url: string;
+}
+
 /** GET /v1/config on the relay (0.15): what a client prints before anyone signs in. */
 export interface CloudConfig {
   version?: string;
   signup_open?: boolean;
+  login_methods?: CloudLoginMethods;
+  providers?: CloudProvider[];
   allowance_cny?: number;
   allowance_usd?: number;
   invite_bonus_cny?: number;

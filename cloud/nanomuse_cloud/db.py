@@ -496,6 +496,52 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
     detail               TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS admin_audit_ts ON admin_audit_logs(ts);
+CREATE TABLE IF NOT EXISTS login_providers (
+    id            TEXT PRIMARY KEY,              -- wechat
+    enabled       INTEGER NOT NULL DEFAULT 0,    -- enabled on the admin page
+    config_enc    TEXT NOT NULL DEFAULT '',      -- AES-GCM encrypted JSON config (with app_secret)
+    config_meta   TEXT NOT NULL DEFAULT '{}',    -- non-secret summary: app_id, external_base_url, return_origins, app_secret_set
+    updated_at    INTEGER NOT NULL DEFAULT 0,
+    updated_by    TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state_hash    TEXT PRIMARY KEY,              -- SHA-256(state)
+    provider_id   TEXT NOT NULL,
+    return_to     TEXT NOT NULL DEFAULT '',      -- checked site-relative path or allowed origin URL
+    invite        TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    used          INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS oauth_tickets (
+    ticket_hash   TEXT PRIMARY KEY,              -- SHA-256(ticket)
+    provider_id   TEXT NOT NULL,
+    account_id    TEXT NOT NULL,                 -- existing account, or the new WeChat account awaiting binding
+    binding_required INTEGER NOT NULL DEFAULT 0, -- 1 = account still needs binding; exchange issues only a link_token
+    invite        TEXT NOT NULL DEFAULT '',      -- carried from state for the binding step
+    created_at    INTEGER NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    used          INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS oauth_links (
+    link_hash     TEXT PRIMARY KEY,              -- SHA-256(link_token)
+    provider_id   TEXT NOT NULL,
+    account_id    TEXT NOT NULL,                 -- WeChat account with pending_link=1
+    invite        TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    used          INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS account_identities (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    provider_id   TEXT NOT NULL,
+    subject_hash  TEXT NOT NULL,                 -- HMAC(hmac_key, "provider:subject")
+    display_name  TEXT NOT NULL DEFAULT '',
+    avatar_url    TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    PRIMARY KEY (provider_id, subject_hash)
+);
+CREATE INDEX IF NOT EXISTS account_identities_account ON account_identities(account_id);
 """
 
 # How long a deleted account's key hashes are remembered. Long enough for every device of the
@@ -505,6 +551,11 @@ DELETED_KEYS_TTL_S = 90 * 24 * 3600
 # What `invited_by` says once the inviter's account is deleted and the bonus was still unpaid:
 # the invitee was invited (its own half is still due) but by nobody that can be named.
 INVITER_GONE = "deleted"
+
+
+class _TxAbort(Exception):
+    """Raised inside `tx()` to roll back a transaction whose guarded update matched nothing."""
+
 
 # How long a write waits for another process's lock on the file before it fails (sqlite3's
 # `timeout` and PRAGMA busy_timeout). Five seconds covers a backup's read transaction or a
@@ -758,6 +809,9 @@ class Database:
         ):
             add("turns", col, ddl)
         add("calls", "run", "TEXT NOT NULL DEFAULT ''")
+        # Third-party sign-in (login-methods): an account created by a provider waits for a
+        # phone number or e-mail to be bound before it may sign in.
+        add("accounts", "pending_link", "INTEGER NOT NULL DEFAULT 0")
         for col, ddl in (
             ("run", "TEXT NOT NULL DEFAULT ''"),
             ("source", "TEXT NOT NULL DEFAULT ''"),
@@ -830,6 +884,296 @@ class Database:
                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
                     (key, json.dumps(value), now()),
                 )
+
+    # -- third-party sign-in provider configs (login_providers) ---------------------------------
+
+    def login_provider_get(self, provider_id: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._conn.execute("SELECT * FROM login_providers WHERE id=?", (provider_id,)).fetchone()
+
+    def login_provider_put(self, provider_id: str, *, enabled: bool, config_enc: str, config_meta: str, actor: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO login_providers(id, enabled, config_enc, config_meta, updated_at, updated_by) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled, config_enc=excluded.config_enc, "
+                "config_meta=excluded.config_meta, updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+                (provider_id, 1 if enabled else 0, config_enc, config_meta, now(), actor[:80]),
+            )
+
+    # -- third-party sign-in: OAuth states, tickets, links and identities -----------------------
+
+    def oauth_state_create(self, state_hash: str, provider_id: str, return_to: str, invite: str, ttl_s: int) -> None:
+        t = now()
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO oauth_states(state_hash, provider_id, return_to, invite, created_at, expires_at, used) VALUES (?,?,?,?,?,?,0)",
+                (state_hash, provider_id, return_to, invite, t, t + max(1, int(ttl_s))),
+            )
+
+    def oauth_state_consume(self, state_hash: str) -> dict[str, Any] | None:
+        """Atomically mark an unused, unexpired state as used and return its row."""
+        t = now()
+        with self.tx() as c:
+            row = c.execute(
+                "SELECT * FROM oauth_states WHERE state_hash=? AND used=0 AND expires_at>=?",
+                (state_hash, t),
+            ).fetchone()
+            if row is None:
+                return None
+            c.execute("UPDATE oauth_states SET used=1 WHERE state_hash=?", (state_hash,))
+            return dict(row)
+
+    def oauth_ticket_create(
+        self, ticket_hash: str, provider_id: str, account_id: str, binding_required: bool, invite: str, ttl_s: int
+    ) -> None:
+        t = now()
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO oauth_tickets(ticket_hash, provider_id, account_id, binding_required, invite, created_at, expires_at, used) "
+                "VALUES (?,?,?,?,?,?,?,0)",
+                (ticket_hash, provider_id, account_id, 1 if binding_required else 0, invite, t, t + max(1, int(ttl_s))),
+            )
+
+    def oauth_ticket_consume(self, ticket_hash: str) -> dict[str, Any] | None:
+        """Atomically mark an unused, unexpired ticket as used and return its row."""
+        t = now()
+        with self.tx() as c:
+            row = c.execute(
+                "SELECT * FROM oauth_tickets WHERE ticket_hash=? AND used=0 AND expires_at>=?",
+                (ticket_hash, t),
+            ).fetchone()
+            if row is None:
+                return None
+            c.execute("UPDATE oauth_tickets SET used=1 WHERE ticket_hash=?", (ticket_hash,))
+            return dict(row)
+
+    def oauth_link_create(self, link_hash: str, provider_id: str, account_id: str, invite: str, ttl_s: int) -> None:
+        t = now()
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO oauth_links(link_hash, provider_id, account_id, invite, created_at, expires_at, used) VALUES (?,?,?,?,?,?,0)",
+                (link_hash, provider_id, account_id, invite, t, t + max(1, int(ttl_s))),
+            )
+
+    def oauth_link_get(self, link_hash: str) -> dict[str, Any] | None:
+        """An unused, unexpired binding link row (read-only; consume marks it used)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM oauth_links WHERE link_hash=? AND used=0 AND expires_at>=?",
+                (link_hash, now()),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def oauth_link_consume(self, link_hash: str) -> bool:
+        """Atomically mark an unused, unexpired binding link as used."""
+        with self.tx() as c:
+            cur = c.execute(
+                "UPDATE oauth_links SET used=1 WHERE link_hash=? AND used=0 AND expires_at>=?",
+                (link_hash, now()),
+            )
+            return int(cur.rowcount or 0) > 0
+
+    def identity_get(self, provider_id: str, subject_hash: str) -> sqlite3.Row | None:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT * FROM account_identities WHERE provider_id=? AND subject_hash=?",
+                (provider_id, subject_hash),
+            ).fetchone()
+
+    def identity_put(self, provider_id: str, subject_hash: str, account_id: str, display_name: str, avatar_url: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO account_identities(account_id, provider_id, subject_hash, display_name, avatar_url, created_at) "
+                "VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(provider_id, subject_hash) DO UPDATE SET display_name=excluded.display_name, "
+                "avatar_url=excluded.avatar_url",
+                (account_id, provider_id, subject_hash, display_name[:80], avatar_url[:500], now()),
+            )
+
+    def identity_delete(self, provider_id: str, subject_hash: str) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM account_identities WHERE provider_id=? AND subject_hash=?", (provider_id, subject_hash))
+
+    def identity_for_account(self, account_id: str) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT * FROM account_identities WHERE account_id=? ORDER BY provider_id, created_at",
+                (account_id,),
+            ).fetchall()
+
+    def set_pending_link(self, account_id: str, pending: bool) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE accounts SET pending_link=? WHERE id=?", (1 if pending else 0, account_id))
+
+    def mark_pending_shell(self, account_id: str, provider_id: str) -> bool:
+        """Mark an existing account pending_link=1 while it is still an unbound provider
+        shell (its channel is the provider and it has no API keys). Returns False when
+        another callback has already bound it; otherwise the pending flag is set."""
+        with self.tx() as c:
+            row = c.execute("SELECT channel, pending_link FROM accounts WHERE id=?", (account_id,)).fetchone()
+            if row is None or row["channel"] != provider_id:
+                return False
+            if c.execute("SELECT 1 FROM api_keys WHERE account_id=? LIMIT 1", (account_id,)).fetchone() is not None:
+                return False
+            if not row["pending_link"]:
+                c.execute("UPDATE accounts SET pending_link=1 WHERE id=? AND pending_link=0", (account_id,))
+            return True
+
+    def complete_pending_account(
+        self, account_id: str, id_hash: str, channel: str, hint: str, identifier_enc: str, link_hash: str = ""
+    ) -> bool:
+        """Bind the pending WeChat shell account to a verified identifier: clear
+        pending_link and replace the account's id_hash, channel, hint and encrypted
+        identifier, keeping its id, creation time and pool. False when the account is
+        not pending any more or the identifier hash is already taken. When `link_hash`
+        is given, the binding link must still be unused and unexpired and is spent in
+        the same transaction; otherwise nothing changes and False is returned."""
+        t = now()
+        try:
+            with self.tx() as c:
+                if link_hash and not self._link_live(c, link_hash, t):
+                    return False
+                cur = c.execute(
+                    "UPDATE accounts SET pending_link=0, id_hash=?, channel=?, hint=?, identifier_enc=? WHERE id=? AND pending_link=1",
+                    (id_hash, channel, hint, identifier_enc, account_id),
+                )
+                if int(cur.rowcount or 0) != 1:
+                    return False
+                if link_hash:
+                    claimed = c.execute(
+                        "UPDATE oauth_links SET used=1 WHERE link_hash=? AND used=0 AND expires_at>=?",
+                        (link_hash, t),
+                    )
+                    if int(claimed.rowcount or 0) != 1:
+                        raise _TxAbort
+                return True
+        except (sqlite3.IntegrityError, _TxAbort):
+            return False
+
+    def merge_pending_identity(
+        self, old_account_id: str, target_account_id: str, provider_id: str, subject_hash: str, link_hash: str = ""
+    ) -> bool:
+        """Move a provider identity from its pending WeChat shell account onto an existing
+        account and delete the shell, all in one transaction. The shell must still be
+        pending_link=1 with no keys, devices or ledger spend beyond the sign-up grant and
+        credit; otherwise nothing changes and False is returned. The target keeps its
+        own pool and invited_by; nothing is transferred. When `link_hash` is given, the
+        binding link must still be unused and unexpired and is spent in the same
+        transaction."""
+        t = now()
+        try:
+            with self.tx() as c:
+                if link_hash and not self._link_live(c, link_hash, t):
+                    return False
+                identity = c.execute(
+                    "SELECT * FROM account_identities WHERE provider_id=? AND subject_hash=?",
+                    (provider_id, subject_hash),
+                ).fetchone()
+                if identity is None or identity["account_id"] != old_account_id:
+                    return False
+                old = c.execute("SELECT id_hash, created_at, pending_link FROM accounts WHERE id=?", (old_account_id,)).fetchone()
+                if old is None or not old["pending_link"] or old_account_id == target_account_id:
+                    return False
+                if c.execute("SELECT 1 FROM api_keys WHERE account_id=? LIMIT 1", (old_account_id,)).fetchone() is not None:
+                    return False
+                if c.execute("SELECT 1 FROM devices WHERE account_id=? LIMIT 1", (old_account_id,)).fetchone() is not None:
+                    return False
+                other_ledger = c.execute(
+                    "SELECT COUNT(*) FROM ledger WHERE account_id=? AND kind NOT IN ('credit','grant')", (old_account_id,)
+                ).fetchone()
+                if int(other_ledger[0]) != 0:
+                    return False
+                charged = c.execute(
+                    "SELECT COALESCE(SUM(charged),0) FROM ledger WHERE account_id=? AND kind IN ('chat','image','video','realtime','adjust')",
+                    (old_account_id,),
+                ).fetchone()
+                if int(charged[0] or 0) != 0:
+                    return False
+                moved = c.execute(
+                    "UPDATE account_identities SET account_id=? WHERE provider_id=? AND subject_hash=? AND account_id=?",
+                    (target_account_id, provider_id, subject_hash, old_account_id),
+                )
+                if int(moved.rowcount or 0) != 1:
+                    return False
+                if link_hash:
+                    claimed = c.execute(
+                        "UPDATE oauth_links SET used=1 WHERE link_hash=? AND used=0 AND expires_at>=?",
+                        (link_hash, t),
+                    )
+                    if int(claimed.rowcount or 0) != 1:
+                        raise _TxAbort
+                # any other identity the shell still had goes with it; the moved one now
+                # points at the target and is not touched
+                c.execute("DELETE FROM account_identities WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM codes WHERE id_hash=?", (old["id_hash"],))
+                c.execute("DELETE FROM oauth_tickets WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM oauth_links WHERE account_id=? AND link_hash<>?", (old_account_id, link_hash))
+                c.execute(
+                    "INSERT INTO daily(day, metric, key, value, updated_at) VALUES (?,?,?,?,?) "
+                    "ON CONFLICT(day, metric, key) DO UPDATE SET value=value+excluded.value, updated_at=excluded.updated_at",
+                    (utc_day(int(old["created_at"] or t)), "accounts", "gone", 1, t),
+                )
+                c.execute("DELETE FROM samples WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM sample_stats WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM turns WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM own_figures WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM blob_refs WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM client_events WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM calls WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM events WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM video_tasks WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM devices WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM profiles WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM account_docs WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM account_providers WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM sync_messages WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM sync_conversations WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM sync_cursors WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM ledger WHERE account_id=?", (old_account_id,))
+                c.execute("DELETE FROM daily WHERE metric='active' AND key=?", (old_account_id,))
+                c.execute(
+                    "UPDATE accounts SET invited_by='' WHERE invited_by=? AND invite_settled_at IS NOT NULL",
+                    (old_account_id,),
+                )
+                c.execute("UPDATE accounts SET invited_by=? WHERE invited_by=?", (INVITER_GONE, old_account_id))
+                c.execute("DELETE FROM accounts WHERE id=?", (old_account_id,))
+                return True
+        except _TxAbort:
+            return False
+
+    @staticmethod
+    def _link_live(c: sqlite3.Connection, link_hash: str, t: int) -> bool:
+        return (
+            c.execute(
+                "SELECT 1 FROM oauth_links WHERE link_hash=? AND used=0 AND expires_at>=?",
+                (link_hash, t),
+            ).fetchone()
+            is not None
+        )
+
+    def pending_link_accounts_before(self, ts: int) -> list[sqlite3.Row]:
+        """Unbound WeChat shell accounts older than `ts` that never got an API key and
+        hold no ledger rows beyond the sign-up grant or credit and no spend, matching the
+        merge guard in merge_pending_identity."""
+        with self._lock:
+            return self._conn.execute(
+                "SELECT id FROM accounts WHERE pending_link=1 AND created_at<? "
+                "AND NOT EXISTS (SELECT 1 FROM api_keys WHERE account_id=accounts.id) "
+                "AND NOT EXISTS (SELECT 1 FROM ledger WHERE account_id=accounts.id AND kind NOT IN ('credit','grant')) "
+                "AND NOT EXISTS (SELECT 1 FROM ledger WHERE account_id=accounts.id "
+                "AND kind IN ('chat','image','video','realtime','adjust') AND charged != 0)",
+                (ts,),
+            ).fetchall()
+
+    def oauth_purge_expired(self) -> int:
+        """Delete one-time OAuth states, tickets and links past their time; returns rows removed."""
+        t = now()
+        with self.tx() as c:
+            removed = 0
+            for table in ("oauth_states", "oauth_tickets", "oauth_links"):
+                cur = c.execute(f"DELETE FROM {table} WHERE expires_at < ?", (t,))
+                removed += int(cur.rowcount or 0)
+            return removed
 
     # -- 0.22: one number per UTC day, metric and key (stats.py, github_stats.py) ---------------
 
@@ -1400,6 +1744,10 @@ class Database:
             if row is None:
                 return
             c.execute("DELETE FROM codes WHERE id_hash=?", (row["id_hash"],))
+            # third-party identities and their OAuth rows go with the account
+            c.execute("DELETE FROM account_identities WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM oauth_tickets WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM oauth_links WHERE account_id=?", (account_id,))
             # one more account of its sign-up day is gone: the statistics' sign-ups per day
             # and the total at each day's end stay right (stats._accounts_daily); a count per
             # UTC day, nothing of the account

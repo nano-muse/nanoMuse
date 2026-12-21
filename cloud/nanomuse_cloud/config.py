@@ -767,6 +767,9 @@ class Settings:
     # private and only members may sign in at all (the pre-release behaviour).
     allowed_identifiers: str = field(default_factory=lambda: _env("ALLOWED_IDENTIFIERS"))
     signup_open: bool = field(default_factory=lambda: _env("SIGNUP_OPEN", "1") not in ("0", "false", "no"))
+    login_password: bool = field(default_factory=lambda: _env("LOGIN_PASSWORD", "1") not in ("0", "false", "no"))
+    login_phone_code: bool = field(default_factory=lambda: _env("LOGIN_PHONE_CODE", "1") not in ("0", "false", "no"))
+    login_email_code: bool = field(default_factory=lambda: _env("LOGIN_EMAIL_CODE", "1") not in ("0", "false", "no"))
     # A sign-in for an app store's reviewer, who cannot receive our codes: for the
     # e-mail addresses in REVIEW_ADDRESSES (comma-separated) a code request sends nothing and
     # answers as if it had, and /v1/auth/verify accepts exactly REVIEW_CODE (six digits) —
@@ -1057,3 +1060,8 @@ class Settings:
         """32 bytes for AES-256-GCM over synced own-key API provider payloads,
         domain-separated from identifier_key."""
         return hashlib.sha256(b"nanomuse-cloud/provider-sync:" + self.hmac_key).digest()
+
+    @property
+    def login_provider_key(self) -> bytes:
+        """32 bytes for AES-256-GCM over third-party login provider configs (AppSecret)."""
+        return hashlib.sha256(b"nanomuse-cloud/login-provider:" + self.hmac_key).digest()

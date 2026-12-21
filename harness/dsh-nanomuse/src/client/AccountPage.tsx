@@ -31,7 +31,7 @@ interface Session { prefix: string; device: string; via: string; created_at: num
 interface AccountEvent { ts: number; kind: string; detail: string }
 
 /** `GET /v1/config` on the relay (0.15): the amounts a client prints before anyone signs in. */
-export interface CloudConfig { version?: string; signup_open?: boolean; allowance_cny?: number; invite_bonus_cny?: number; invitee_bonus_cny?: number; star_url?: string }
+export interface CloudConfig { version?: string; signup_open?: boolean; allowance_cny?: number; invite_bonus_cny?: number; invitee_bonus_cny?: number; star_url?: string; login_methods?: { password?: boolean; phone_code?: boolean; email_code?: boolean } }
 let configCache: CloudConfig | undefined
 let configPending: Promise<CloudConfig> | undefined
 /** The relay's public config, fetched once per window; `{}` until it arrives or when the relay is older. */

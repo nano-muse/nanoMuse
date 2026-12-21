@@ -62,14 +62,20 @@ export function useFirstSignIn(): boolean {
 
 export function FirstSignInSteps() {
   const t = useT();
-  const minimum = passwordMinLength(useCloudConfig());
+  const cfg = useCloudConfig();
+  const minimum = passwordMinLength(cfg);
+  // a relay with the password method switched off has no password step to show
+  const passwordOff = cfg.login_methods?.password === false;
   const { toast, refreshHub, setTab, state } = useStore();
   const way = ownKeyWay(state.hub?.account);
-  const [step, setStep] = useState<"password" | "source">("password");
+  const [step, setStep] = useState<"password" | "source">(() => (passwordOff ? "source" : "password"));
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (passwordOff) setStep("source");
+  }, [passwordOff]);
 
   const done = async () => {
     clearFirstSignIn();
@@ -106,11 +112,11 @@ export function FirstSignInSteps() {
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px] sm:items-center" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <div ref={panel} className="safe-bottom w-full max-w-[520px] rounded-t-[28px] bg-bg p-6 shadow-2xl sm:rounded-[28px]">
         <div className="mb-4 flex gap-1">
-          <span className={cx("h-1.5 w-5 rounded-full bg-accent")} />
-          <span className={cx("h-1.5 rounded-full transition-all", step === "source" ? "w-5 bg-accent" : "w-1.5 bg-border")} />
+          {!passwordOff && <span className={cx("h-1.5 w-5 rounded-full bg-accent")} />}
+          <span className={cx("h-1.5 rounded-full transition-all", step === "source" || passwordOff ? "w-5 bg-accent" : "w-1.5 bg-border")} />
         </div>
 
-        {step === "password" ? (
+        {step === "password" && !passwordOff ? (
           <form
             className="space-y-4"
             onSubmit={(e) => {

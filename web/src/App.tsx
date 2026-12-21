@@ -1,17 +1,19 @@
 import { LayoutGrid, Lightbulb, Loader2, MessageCircle, Newspaper, SquareCheckBig, WifiOff } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, setToken } from "./api";
 import { BrandMark } from "./components/BrandMark";
 import { DesktopRemoteHint } from "./components/DesktopRemoteHint";
 import { ChatsDrawer } from "./components/ChatsDrawer";
 import { FileViewer } from "./components/FileViewer";
-import { FirstSignInSteps, useFirstSignIn } from "./components/FirstSignInSteps";
+import { FirstSignInSteps, markFirstSignIn, useFirstSignIn } from "./components/FirstSignInSteps";
+import { OAuthLink } from "./components/OAuthLink";
 import { desktopBridge } from "./desktop";
 import { Sidebar } from "./components/Sidebar";
 import { ChatScreen } from "./screens/ChatScreen";
 import { FeedScreen } from "./screens/FeedScreen";
 import { SignInGate } from "./screens/SignInGate";
 import { signInDoorNeeded } from "./gate";
+import { oauthErrorMessage, oauthParams, withoutOAuthParams } from "./oauth";
 import { useStore, type Tab } from "./store";
 import { useT } from "./i18n";
 import { cx } from "./util";
@@ -52,13 +54,52 @@ const TABS: Array<{ id: Tab; label: string; icon: (active: boolean) => ReactNode
 ];
 
 export default function App() {
-  const { state, setTab, openFile } = useStore();
+  const { state, setTab, openFile, toast, refreshSettings, refreshHub } = useStore();
   const account = state.hub?.account;
   const draftScope = JSON.stringify([state.authError, account?.base_url, account?.signed_in, account?.signed_in_at, account?.hint]);
   // Keep unsent text while moving between rooms, within this account and browser tab.
   const composerDrafts = useMemo(() => ({ scope: draftScope, texts: new Map<string, string>() }), [draftScope]);
   const firstSignIn = useFirstSignIn();
+  const [oauthLink, setOauthLink] = useState<{ linkToken: string; hint?: string } | null>(null);
+  const oauthTicketHandled = useRef(false);
+  const oauthErrorHandled = useRef(false);
   const t = useT();
+
+  // Back from WeChat: spend the one-time ticket, whatever screen would show next. A guarded
+  // ref keeps React's strict-mode double effect from spending it twice.
+  useEffect(() => {
+    if (oauthTicketHandled.current) return;
+    const { ticket } = oauthParams(window.location.search);
+    if (!ticket) return;
+    oauthTicketHandled.current = true;
+    window.history.replaceState(null, "", withoutOAuthParams(window.location.href));
+    void api
+      .oauthExchange(ticket)
+      .then(async (r) => {
+        if (r.binding_required) {
+          if (r.link_token) setOauthLink({ linkToken: r.link_token, hint: r.hint });
+          else toast(t(oauthErrorMessage("oauth_failed")));
+          return;
+        }
+        if (r.created) markFirstSignIn();
+        await Promise.all([refreshSettings(), refreshHub()]);
+        toast(t("Signed in to nanoMuse Cloud."));
+      })
+      .catch((e) => {
+        toast(t((e as Error).message));
+      });
+  }, [refreshHub, refreshSettings, toast, t]);
+
+  // A WeChat error came back in the address. Once the snapshot has loaded, let a sign-in
+  // form on screen take it first; otherwise say it in a toast.
+  useEffect(() => {
+    if (!state.loaded || oauthErrorHandled.current) return;
+    const { error } = oauthParams(window.location.search);
+    if (!error) return;
+    oauthErrorHandled.current = true;
+    window.history.replaceState(null, "", withoutOAuthParams(window.location.href));
+    toast(t(oauthErrorMessage(error)));
+  }, [state.loaded, toast, t]);
 
   // The document title follows the agent's name.
   useEffect(() => {
@@ -93,6 +134,20 @@ export default function App() {
   // answers); they float over whatever comes next — setup or the chat.
   const firstSteps = firstSignIn && state.hub?.account.signed_in ? <FirstSignInSteps /> : null;
 
+  // A WeChat account with no phone or e-mail yet waits for one to be bound, over any screen.
+  const oauthModal = oauthLink ? (
+    <OAuthLink
+      linkToken={oauthLink.linkToken}
+      hint={oauthLink.hint}
+      onDone={async () => {
+        setOauthLink(null);
+        await Promise.all([refreshSettings(), refreshHub()]);
+        toast(t("Signed in to nanoMuse Cloud."));
+      }}
+      onCancel={() => setOauthLink(null)}
+    />
+  ) : null;
+
   // Lite (inside the showcase's phone): the runtime there is set up by its host, so the
   // first-run setup has nothing to ask; mark it done and go straight to the chat.
   const liteSetup = state.lite && state.settings !== null && !state.settings.onboarded;
@@ -100,14 +155,31 @@ export default function App() {
     if (liteSetup) void api.onboarded(true).catch(() => undefined);
   }, [liteSetup]);
 
-  if (state.authError) return <TokenGate />;
+  if (state.authError)
+    return (
+      <>
+        <TokenGate />
+        {oauthModal}
+      </>
+    );
   // Nothing has arrived from the runtime yet: say so, instead of an empty chat.
-  if (!state.loaded) return <Connecting error={state.error} />;
+  if (!state.loaded)
+    return (
+      <>
+        <Connecting error={state.error} />
+        {oauthModal}
+      </>
+    );
   // The account comes first when nothing else could answer: this runtime asks for one
   // (cloud.required), none is signed in, no model of one's own is ready, and the person has not
   // stepped past the door for a key of their own. The sign-in stays an invitation under Connections.
   if (signInDoorNeeded(state.hub, state.settings, state.signInSkipped)) {
-    return <SignInGate />;
+    return (
+      <>
+        <SignInGate />
+        {oauthModal}
+      </>
+    );
   }
   // First run: the server has not seen setup finish and nothing has been said yet.
   if (!state.lite && state.settings && !state.settings.onboarded && !state.onboardingDismissed && !state.threads.some((t) => t.events > 0)) {
@@ -115,6 +187,7 @@ export default function App() {
       <Suspense fallback={<Loading />}>
         <Onboarding />
         {firstSteps}
+        {oauthModal}
       </Suspense>
     );
   }
@@ -207,6 +280,7 @@ export default function App() {
       <ChatsDrawer />
       <FileViewer path={state.viewer} onClose={() => openFile(null)} />
       {firstSteps}
+      {oauthModal}
       {state.toast && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-[70] flex justify-center px-4">
           <div role="status" className="rise rounded-2xl bg-fg text-bg px-4 py-2 text-[13.5px] shadow-lg max-w-sm text-center">{state.toast}</div>

@@ -38,10 +38,11 @@ def make(**overrides):
         lockout_s=600,
     )
     kw.update(overrides)
+    oauth_transport = kw.pop("oauth_transport", None)
     settings = Settings(**kw)
     sender = LogSender()
     cloud = Cloud(settings, Database(":memory:"), sender)
-    app = create_app(settings, cloud, upstream_transport=httpx.ASGITransport(app=up))
+    app = create_app(settings, cloud, upstream_transport=httpx.ASGITransport(app=up), oauth_transport=oauth_transport)
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://cloud.test", headers=APP_UA)
     return app, client, sender, up, cloud, settings
 

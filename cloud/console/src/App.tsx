@@ -24,6 +24,7 @@ import { Hands } from "./pages/Hands";
 import { HealthPage } from "./pages/Health";
 import { Invites } from "./pages/Invites";
 import { LivePage } from "./pages/Live";
+import { LoginMethodsPage } from "./pages/LoginMethods";
 import { Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
 import { People } from "./pages/People";
@@ -69,6 +70,7 @@ const PAGE_VIEWS: Record<Page, (p: PageProps) => ReactNode> = {
   stats: (p) => <StatsPage {...p} />,
   controls: () => <Controls />,
   settings: () => <SettingsPage />,
+  login: () => <LoginMethodsPage />,
   admins: () => <AdminsPage />,
 };
 
@@ -95,6 +97,7 @@ const ICONS: Record<string, string> = {
   stats: "M4 19h16M6 16V9m4 7V5m4 11v-4m4 4V8",
   controls: "M4 7h10m4 0h2M4 17h4m4 0h8M14 5v4M8 15v4",
   settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1l2-1.5-2-3.5-2.4 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.3 2.6a7 7 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.5a7 7 0 0 0 0 2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 1.7 1l.3 2.6h5l.3-2.6a7 7 0 0 0 1.7-1l2.4 1 2-3.5-2-1.5c.1-.3.1-.7.1-1z",
+  login: "M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3",
   admins: "M12 3l7 4v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V7l7-4zM9.5 12.2l1.8 1.8 3.5-3.8",
 };
 

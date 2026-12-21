@@ -102,7 +102,7 @@ export function People() {
     return list.filter(
       (a) =>
         (!ts.length || matches(haystack(a), ts)) &&
-        (!f.channel || (f.channel === "phone" ? a.channel !== "email" : a.channel === "email")) &&
+        (!f.channel || a.channel === f.channel) &&
         statusOk(a, f.status) &&
         (!f.activity || activityOf(a) === f.activity) &&
         (!f.spend || spendBucket(a) === f.spend) &&
@@ -280,7 +280,7 @@ export function People() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
               <Select label={T.pe.fRegion} value={f.country} options={countries.map(([k, n]) => [k, k === "本地网络" ? T.g.local : k || T.g.unknown, n])} onChange={(v) => set({ country: v, province: null })} />
               {f.country && provinces.length > 0 && <Select label={T.pe.fProvince} value={f.province} options={provinces.map(([k, n]) => [k, k, n])} onChange={(v) => set({ province: v })} />}
-              <Select label={T.pe.fChannel} value={f.channel} options={[["phone", T.channels.phone], ["email", T.channels.email]]} onChange={(v) => set({ channel: v })} />
+              <Select label={T.pe.fChannel} value={f.channel} options={[["phone", T.channels.phone], ["email", T.channels.email], ["wechat", T.channels.wechat]]} onChange={(v) => set({ channel: v })} />
               <Select label={T.pe.fStatus} value={f.status} options={Object.entries(T.pe.status)} onChange={(v) => set({ status: v })} />
               <Select label={T.pe.fJoined} value={f.joined} options={Object.entries(T.pe.joined)} onChange={(v) => set({ joined: v })} />
               <Select label={T.pe.fActivity} value={f.activity} options={Object.entries(T.pe.activity)} onChange={(v) => set({ activity: v })} />

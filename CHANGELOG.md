@@ -6,6 +6,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Added operator-configurable sign-in methods and WeChat third-party sign-in to the relay: the admin console can turn password sign-in, phone number code sign-in and e-mail code sign-in on or off and configure WeChat with an encrypted AppSecret, public base URL and allowed return origins; a first WeChat sign-in creates an account that must bind a phone number or e-mail, and binding an identifier that already has an account merges the WeChat identity into it without an invite reward.
+
 ### Runtime
 
 ### Web

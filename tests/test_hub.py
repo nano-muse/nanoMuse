@@ -1854,6 +1854,133 @@ def test_password_sign_in_and_account_management(
     assert client.get("/api/cloud/sessions").status_code == 401
 
 
+def test_oauth_exchange_and_binding_through_the_runtime(
+    hub_server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, service, _llm, relay = hub_server
+    calls: list[tuple[str, Any]] = []
+
+    async def fake_exchange(self: CloudClient, ticket: str, device: str) -> dict[str, Any]:
+        calls.append(("exchange", (ticket, device)))
+        if ticket == "bind-me":
+            return {
+                "binding_required": True,
+                "link_token": "link-abc",
+                "provider_id": "wechat",
+                "hint": "微信·小明",
+            }
+        self.api_key = "test-key"
+        return {
+            "api_key": "test-key",
+            "created": False,
+            "account": {"id": "acc_wechat", "hint": "小明", "channel": "wechat"},
+        }
+
+    async def fake_link_code(self: CloudClient, link_token: str, identifier: str) -> None:
+        calls.append(("link_code", (link_token, identifier)))
+
+    async def fake_link_verify(
+        self: CloudClient, link_token: str, identifier: str, code: str, device: str
+    ) -> dict[str, Any]:
+        calls.append(("link_verify", (link_token, identifier, code, device)))
+        from nanomuse.cloud import CloudError
+
+        if code != "123456":
+            raise CloudError(400, "code_wrong", "wrong")
+        self.api_key = "bound-key"
+        return {
+            "api_key": "bound-key",
+            "created": True,
+            "account": {"id": "acc_bound", "hint": "138****8000", "channel": "phone"},
+        }
+
+    monkeypatch.setattr(CloudClient, "oauth_exchange", fake_exchange)
+    monkeypatch.setattr(CloudClient, "oauth_link_code", fake_link_code)
+    monkeypatch.setattr(CloudClient, "oauth_link_verify", fake_link_verify)
+
+    r = client.post("/api/cloud/oauth/exchange", json={"ticket": "bind-me"})
+    assert r.status_code == 200 and r.json() == {
+        "binding_required": True,
+        "link_token": "link-abc",
+        "provider_id": "wechat",
+        "hint": "微信·小明",
+    }
+    assert client.get("/api/cloud").json()["signed_in"] is False
+
+    r = client.post(
+        "/api/cloud/oauth/link/code", json={"link_token": "link-abc", "identifier": "13800138000"}
+    )
+    assert r.status_code == 200
+    bad = client.post(
+        "/api/cloud/oauth/link/verify",
+        json={"link_token": "link-abc", "identifier": "13800138000", "code": "000000"},
+    )
+    assert bad.status_code == 400 and bad.headers.get("x-nanomuse-code") == "code_wrong"
+    ok = client.post(
+        "/api/cloud/oauth/link/verify",
+        json={"link_token": "link-abc", "identifier": "13800138000", "code": "123456"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["signed_in"] is True and ok.json()["account_id"] == "acc_bound"
+    assert service.app.vault.get("NANOMUSE_CLOUD_KEY") == "bound-key"
+    assert calls[0][1][1] == "Desk"  # device name travels with exchange
+
+    r = client.post("/api/cloud/oauth/exchange", json={"ticket": "direct-login"})
+    assert r.status_code == 200 and r.json()["account_id"] == "acc_wechat"
+    assert service.app.vault.get("NANOMUSE_CLOUD_KEY") == "test-key"
+
+
+def test_cloud_client_oauth_methods_shape() -> None:
+    import asyncio
+
+    import httpx
+
+    seen: list[tuple[str, str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json as _json
+
+        seen.append((request.method, request.url.path, _json.loads(request.content or b"{}")))
+        if request.url.path.endswith("/exchange"):
+            return httpx.Response(
+                200,
+                json={
+                    "binding_required": True,
+                    "link_token": "l",
+                    "api_key": "should-not-store",
+                },
+            )
+        if request.url.path.endswith("/link/code"):
+            return httpx.Response(204)
+        return httpx.Response(200, json={"api_key": "nm_x", "account": {"id": "a"}})
+
+    async def run() -> dict[str, Any]:
+        c = CloudClient("http://relay.test")
+        await c._client.aclose()
+        c._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            r = await c.oauth_exchange("t1", "Desk")
+            assert c.api_key == ""  # no key is stored while binding is required
+            await c.oauth_link_code("l1", "13800138000")
+            v = await c.oauth_link_verify("l1", "13800138000", "123456", "Desk")
+            assert c.api_key == "nm_x"
+            return {"exchange": r, "verify": v}
+        finally:
+            await c._client.aclose()
+
+    out = asyncio.run(run())
+    assert out["exchange"]["binding_required"] is True
+    assert seen == [
+        ("POST", "/v1/auth/oauth/exchange", {"ticket": "t1", "device": "Desk"}),
+        ("POST", "/v1/auth/link/code", {"link_token": "l1", "identifier": "13800138000"}),
+        (
+            "POST",
+            "/v1/auth/link/verify",
+            {"link_token": "l1", "identifier": "13800138000", "code": "123456", "device": "Desk"},
+        ),
+    ]
+
+
 # ----------------------------------------------------------------------------- the shared look
 WEBP_IDLE = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x01" * 40
 WEBP_HAPPY = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x02" * 40

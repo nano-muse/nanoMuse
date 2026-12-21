@@ -1,11 +1,16 @@
 """HTTP: the sign-up endpoints the app calls, and the OpenAI-shaped proxy.
 
     GET  /healthz                                               → {ok, version, models, paused}
-    GET  /v1/config                                             → the public figures the apps print (allowance, bonus, links, code_ttl_s, password_min_len); a minute's cache
-    POST /v1/auth/code        {identifier}                      → 204 (400 phone_region: a number the SMS sender cannot reach; a disabled account gets the same 204 and no code is sent; 429 domain_limited: a new address of a domain at its day's sign-up limit)
-    POST /v1/auth/verify      {identifier, code, device, invite?, device_id?, device_kind?} → {api_key, base_url, account, tokens, models}
-    POST /v1/auth/login       {identifier, password, device, device_id?, device_kind?} → the same, for accounts that set a password
+    GET  /v1/config                                             → the public figures the apps print (allowance, bonus, links, code_ttl_s, password_min_len, login_methods, providers); a minute's cache
+    POST /v1/auth/code        {identifier}                      → 204 (400 phone_region: a number the SMS sender cannot reach; a disabled account gets the same 204 and no code is sent; 403 login_method_disabled; 429 domain_limited: a new address of a domain at its day's sign-up limit)
+    POST /v1/auth/verify      {identifier, code, device, invite?, device_id?, device_kind?} → {api_key, base_url, account, tokens, models} (403 login_method_disabled)
+    POST /v1/auth/login       {identifier, password, device, device_id?, device_kind?} → the same, for accounts that set a password (403 login_method_disabled)
     POST /v1/auth/password    {password, current?}              → 204 (set / change; "" + current removes)
+    GET  /v1/auth/oauth/{provider_id}/start ?return=&invite=    → 302 to the provider's authorize page (one-time state, 10 min)
+    GET  /v1/auth/oauth/{provider_id}/callback ?code=&state=    → 302 back with ticket (5 min, one-time) or login_error
+    POST /v1/auth/oauth/exchange {ticket, device, device_id?, device_kind?} → {api_key, ..., created: false} or {binding_required: true, link_token, provider_id, hint} (no key until bound)
+    POST /v1/auth/link/code   {link_token, identifier}           → 204 (binding code for a pending WeChat account; ignores the phone/e-mail sign-in switches)
+    POST /v1/auth/link/verify {link_token, identifier, code, device, device_id?, device_kind?} → {api_key, ..., created: true} for a new identifier, or {api_key, ..., created: false} when merged into the existing account (403 account_disabled, 409 link_conflict)
     GET  /v1/me                                                 → account, tokens, spend (¥ spent / pool / left), invite, contribute, usage by kind, models, recent, nudges
     GET  /v1/nudges                                             → when the apps may ask for a star (0.18; public, cached an hour; the operator's policy over the defaults)
     GET  /v1/me/invite                                          → the invite code and link, who came with it, what they brought
@@ -96,6 +101,10 @@
     GET  /v1/admin/analytics/quality   X-Admin-Token ?days=30   → the kept turns' shape and quality: trivial and repeated shares, accounts scored and tiered (never a text)
     GET  /v1/admin/analytics/abuse     X-Admin-Token ?days=30   → clients that are not the apps: user-agent families, sign-ins by client, the heaviest such accounts, shared addresses
     GET  /v1/admin/settings   X-Admin-Token                     → the runtime settings in force (0.15);  POST …/settings {allowance_cny?, invite_bonus_cny?, signup_open?} sets them
+    GET  /v1/admin/login-methods X-Admin-Token                  → the base sign-in switches (value, environment default, overridden) and provider configs (secret only as secret_set)
+    PUT  /v1/admin/login-methods X-Admin-Token {methods: {login_password?, login_phone_code?, login_email_code?}} → the same; true/false sets, null restores the environment; 400 no_login_method when nothing would stay on
+    PUT  /v1/admin/login-providers/{id} X-Admin-Token {enabled?, fields?: {app_id?, app_secret?, external_base_url?, return_origins?}, clear_secret?} → the same; 400 provider_incomplete, no_login_method; 404 provider_unavailable
+    POST /v1/admin/login-providers/{id}/test X-Admin-Token      → {ok, authorize_url, callback_url} from the stored config, no provider call
     POST /v1/admin/allowance/apply X-Admin-Token                → the raised allowance reaches the accounts below it
     POST /v1/admin/credit-all X-Admin-Token  {cny, note?}       → the same credit into every limited pool
     GET  /v1/admin/controls … X-Admin-Token                     → the switches, the threshold rules and the audit log (0.22; the routes are listed above their handlers)
@@ -134,7 +143,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import Depends, FastAPI, File, Form, Header, Request, Response, UploadFile, WebSocket
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -162,7 +171,18 @@ from .github_stats import GitHubCollector
 from .hub import Hub
 from .identifiers import BadIdentifier, normalize_code, parse
 from .record import StreamAssembler, is_sha256
-from .service import Caller, Cloud, CloudError, Usage, dumps, estimate_tokens, prompt_chars, usage_from_json
+from .service import (
+    OAUTH_STATE_COOKIE,
+    OAUTH_STATE_MAX_AGE,
+    Caller,
+    Cloud,
+    CloudError,
+    Usage,
+    dumps,
+    estimate_tokens,
+    prompt_chars,
+    usage_from_json,
+)
 from .stats import Stats, api_group
 from .sync import DEFAULT_PAGE, SyncStore
 
@@ -565,10 +585,13 @@ def create_app(
     cloud: Cloud | None = None,
     upstream_transport: httpx.AsyncBaseTransport | None = None,
     github_transport: httpx.AsyncBaseTransport | None = None,
+    oauth_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     cloud = cloud or Cloud(settings)
     announcements = Announcements(cloud.db)
+    # the sync client shared by third-party sign-in exchanges (one per app; tests inject a transport)
+    oauth_http = httpx.Client(transport=oauth_transport, timeout=15.0)
 
     timeout = httpx.Timeout(settings.upstream_timeout_s, connect=20.0)
     http = httpx.AsyncClient(
@@ -725,6 +748,7 @@ def create_app(
             # waited for, so no cancellation lands after the database is closed
             await asyncio.gather(rules_task, video_task, analytics_task, return_exceptions=True)
             await collector.stop()
+            oauth_http.close()
             if chat_http is not http:
                 await chat_http.aclose()
             await http.aclose()
@@ -907,6 +931,105 @@ def create_app(
         )
         me = cloud.me(caller, client_place(request))
         return {"api_key": key, "created": False, **me}
+
+    oauth_cookie_path = "/v1/auth/oauth"
+
+    def oauth_cookie_secure() -> bool:
+        return settings.public_base.lower().startswith("https://")
+
+    def set_oauth_state_cookie(response: Response, value: str) -> None:
+        response.set_cookie(
+            OAUTH_STATE_COOKIE,
+            value,
+            max_age=OAUTH_STATE_MAX_AGE if value else 0,
+            expires=None if value else 0,
+            path=oauth_cookie_path,
+            httponly=True,
+            samesite="lax",
+            secure=oauth_cookie_secure(),
+        )
+
+    @app.get("/v1/auth/oauth/{provider_id}/start")
+    async def oauth_start(provider_id: str, request: Request) -> Response:
+        """Remember a one-time state, bind it to this browser with a short-lived HttpOnly
+        cookie and 302 to the provider's authorize page."""
+        url, state_cookie = await asyncio.to_thread(
+            cloud.start_oauth,
+            provider_id,
+            request.query_params.get("return", ""),
+            request.query_params.get("invite", ""),
+            client_ip(request),
+        )
+        response = RedirectResponse(url, status_code=302)
+        set_oauth_state_cookie(response, state_cookie)
+        return response
+
+    @app.get("/v1/auth/oauth/{provider_id}/callback")
+    async def oauth_callback(provider_id: str, request: Request) -> Response:
+        """The provider's redirect back: always 302 to the return page with `ticket` or
+        `login_error`; never JSON. The state must match the browser-binding cookie set on
+        /start; the cookie is cleared on the way out."""
+        q = request.query_params
+        url, _ = await asyncio.to_thread(
+            cloud.oauth_callback,
+            provider_id,
+            q.get("code", ""),
+            q.get("state", ""),
+            transport=oauth_http,
+            state_cookie=request.cookies.get(OAUTH_STATE_COOKIE, ""),
+        )
+        response = RedirectResponse(url, status_code=302)
+        set_oauth_state_cookie(response, "")
+        return response
+
+    @app.post("/v1/auth/oauth/exchange")
+    async def oauth_exchange(request: Request) -> dict:
+        """Spend the one-time ticket: an API key for a bound account, or a link token when
+        the account still needs a phone or e-mail bound."""
+        body = await _json(request)
+        payload, _ = await asyncio.to_thread(
+            cloud.exchange_ticket,
+            str(body.get("ticket", "")),
+            str(body.get("device", ""))[:80],
+            str(body.get("device_id") or ""),
+            str(body.get("device_kind") or ""),
+        )
+        return payload
+
+    @app.post("/v1/auth/link/code", status_code=204)
+    async def auth_link_code(request: Request) -> Response:
+        """Send a binding code for a pending WeChat account; not governed by the
+        phone/e-mail sign-in switches."""
+        body = await _json(request)
+        try:
+            ident = parse(str(body.get("identifier", "")))
+        except BadIdentifier as e:
+            raise CloudError(400, "bad_identifier", "Enter a mainland phone number or an e-mail address") from e
+        await asyncio.to_thread(cloud.oauth_link_code, str(body.get("link_token", "")), ident, client_ip(request))
+        return Response(status_code=204)
+
+    @app.post("/v1/auth/link/verify")
+    async def auth_link_verify(request: Request) -> dict:
+        """Finish binding: a new identifier completes the WeChat account, an existing one
+        takes over the WeChat identity and the shell account is deleted."""
+        body = await _json(request)
+        try:
+            ident = parse(str(body.get("identifier", "")))
+        except BadIdentifier as e:
+            raise CloudError(400, "bad_identifier", "Enter a mainland phone number or an e-mail address") from e
+        code = normalize_code(str(body.get("code", "")))
+        if not code.isascii() or not code.isdigit() or len(code) != 6:
+            raise CloudError(400, "code_wrong", "The code is six digits")
+        payload, _ = await asyncio.to_thread(
+            cloud.oauth_link_verify,
+            str(body.get("link_token", "")),
+            ident,
+            code,
+            str(body.get("device", ""))[:80],
+            str(body.get("device_id") or ""),
+            str(body.get("device_kind") or ""),
+        )
+        return payload
 
     @app.post("/v1/auth/password", status_code=204)
     async def auth_password(request: Request, caller: Caller = Depends(caller_dep)) -> Response:
@@ -3049,6 +3172,32 @@ def create_app(
         """{allowance_cny?, invite_bonus_cny?, signup_open?}: set (a value) or clear back to
         the environment (null). In force at once, kept across restarts."""
         return cloud.admin_update_settings(await _json(request), actor=_actor(request))
+
+    # -- login methods and third-party sign-in providers (login-methods) ------------------------
+
+    @app.get("/v1/admin/login-methods", dependencies=[Depends(admin_sys_read)])
+    async def admin_login_methods() -> dict:
+        """Base sign-in switches (value, environment default, overridden) and provider configs."""
+        return cloud.login_methods_view()
+
+    @app.put("/v1/admin/login-methods", dependencies=[Depends(admin_sys_write)])
+    async def admin_login_methods_set(request: Request) -> dict:
+        """{methods: {login_password?, login_phone_code?, login_email_code?}}: true/false sets an
+        override (set in force at once, kept across restarts), null clears it to the environment.
+        Refused with 400 no_login_method if no method would stay on."""
+        return cloud.admin_update_login_methods(await _json(request), actor=_actor(request))
+
+    @app.put("/v1/admin/login-providers/{provider_id}", dependencies=[Depends(admin_sys_write)])
+    async def admin_login_provider_set(provider_id: str, request: Request) -> dict:
+        """{enabled?, fields?: {app_id?, app_secret?, external_base_url?, return_origins?},
+        clear_secret?}: save one provider's config; secrets are encrypted at rest and never
+        returned. Enabling needs the required fields (400 provider_incomplete)."""
+        return cloud.admin_update_login_provider(provider_id, await _json(request), actor=_actor(request))
+
+    @app.post("/v1/admin/login-providers/{provider_id}/test", dependencies=[Depends(admin_sys_write)])
+    async def admin_login_provider_test(provider_id: str) -> dict:
+        """A sample authorize link built from the stored config; no network call to the provider."""
+        return cloud.admin_preview_provider(provider_id)
 
     # -- 0.22: the Controls page — switches, thresholds, the audit log -------------------------
 

@@ -39,6 +39,7 @@ export const PAGE_PERMISSIONS: Record<Page, AdminPerm[]> = {
   stats: ["analytics.read"],
   controls: ["system.read"],
   settings: ["system.read"],
+  login: ["system.read"],
   admins: ["admins.manage"],
 };
 

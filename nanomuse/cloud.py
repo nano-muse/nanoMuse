@@ -52,6 +52,17 @@ MESSAGES = {
     "password_wrong": "That is not the current password.",
     "password_required": "Enter the current password.",
     "no_session": "That sign-in is already gone.",
+    "login_method_disabled": "That sign-in method is turned off on this relay.",
+    "provider_unavailable": "That sign-in method is not available on this relay.",
+    "oauth_state": "This sign-in has expired; start again.",
+    "oauth_failed": "WeChat sign-in did not finish. Try again.",
+    "oauth_cancelled": "Sign-in was cancelled.",
+    "no_login_method": "No sign-in method is enabled on this relay.",
+    "provider_incomplete": "The sign-in provider is not configured.",
+    "oauth_ticket": "This sign-in has expired; start again.",
+    "oauth_link": "This sign-in has expired; start again.",
+    "link_conflict": "Could not link this account; try again.",
+    "binding_required": "Bind a phone number or an e-mail address first.",
 }
 
 
@@ -168,6 +179,45 @@ class CloudClient:
             "POST",
             "/v1/auth/login",
             {"identifier": identifier, "password": password, "device": device},
+            token="",
+        )
+        key = str(data.get("api_key") or "")
+        if key:
+            self.api_key = key
+        return data
+
+    async def oauth_exchange(self, ticket: str, device: str) -> dict[str, Any]:
+        """Sign in through a one-time OAuth ticket (relay 0.33): either the same reply as
+        ``verify``, whose key is kept on this client, or
+        ``{binding_required, link_token, provider_id, hint}`` when a WeChat account has no
+        phone number or e-mail bound yet, with no key stored until binding finishes."""
+        data = await self._request(
+            "POST", "/v1/auth/oauth/exchange", {"ticket": ticket, "device": device}, token=""
+        )
+        if not data.get("binding_required"):
+            key = str(data.get("api_key") or "")
+            if key:
+                self.api_key = key
+        return data
+
+    async def oauth_link_code(self, link_token: str, identifier: str) -> None:
+        """Send the code that binds a phone number or an e-mail address to the pending
+        WeChat sign-in (``link_token`` from ``oauth_exchange``)."""
+        await self._request(
+            "POST",
+            "/v1/auth/link/code",
+            {"link_token": link_token, "identifier": identifier},
+            token="",
+        )
+
+    async def oauth_link_verify(
+        self, link_token: str, identifier: str, code: str, device: str
+    ) -> dict[str, Any]:
+        """Finish binding the sign-in with the code; same reply as ``verify``."""
+        data = await self._request(
+            "POST",
+            "/v1/auth/link/verify",
+            {"link_token": link_token, "identifier": identifier, "code": code, "device": device},
             token="",
         )
         key = str(data.get("api_key") or "")

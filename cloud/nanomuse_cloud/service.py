@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from . import __version__, provenance, turnview
 from . import client as client_info
@@ -46,6 +46,16 @@ from .crypto import IdentifierCrypto
 from .db import SESSION_HUB_RESERVATION_PREFIX, Database, now
 from .geo import Place
 from .identifiers import BadIdentifier, Identifier, parse
+from .login_providers import (
+    PROVIDERS,
+    ExchangeClient,
+    Provider,
+    ProviderIdentity,
+    callback_url,
+    normalize_origins,
+    validate_config,
+    validate_return,
+)
 from .nudges import BadNudges
 from .nudges import defaults as nudges_defaults
 from .nudges import merge as nudges_merge
@@ -62,6 +72,11 @@ HUB_KINDS = ("phone", "computer", "web")
 HUB_DEVICE_ID = re.compile(r"^[A-Za-z0-9._:-]{4,80}$")
 # the settings-table key of the nudges policy (0.18, nudges.py)
 NUDGES_KEY = "nudges"
+
+# The OAuth state's browser binding: a short-lived HttpOnly, SameSite=Lax cookie holding an
+# HMAC of the one-time state, set on /start and required on /callback (login CSRF).
+OAUTH_STATE_COOKIE = "nm_oauth_state"
+OAUTH_STATE_MAX_AGE = 600
 
 # What one request kind is called in the apps' usage breakdown; the ledger
 # keeps the short names.
@@ -308,6 +323,20 @@ def _sha256(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
 
+def _token_hash(token: str) -> str:
+    """The SHA-256 kept for a one-time OAuth state, ticket or link token (never the token)."""
+    return _sha256(token)
+
+
+def _with_query(url: str, key: str, value: str) -> str:
+    """Set one query parameter on a redirect URL, keeping other params and the fragment."""
+    base, hash_mark, fragment = url.partition("#")
+    path, question, query = base.partition("?")
+    pairs = [(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k != key] if question else []
+    pairs.append((key, value))
+    return f"{path}?{urlencode(pairs)}{hash_mark}{fragment}"
+
+
 def _code_hash(key: bytes, code: str) -> str:
     """A sign-in code is six digits, so hashing it plainly is a lookup table: whoever can read
     the database tries all 1,000,000 values in a moment and gets a live code back. Keying the
@@ -422,6 +451,10 @@ RUNTIME_SETTINGS: dict[str, tuple[type, float, float]] = {
     "signup_open": (bool, 0.0, 1.0),
 }
 
+# Base sign-in switches (stored in the settings table like the runtime ones, but managed
+# separately so /v1/admin/settings keeps its shape).
+LOGIN_SETTINGS = ("login_password", "login_phone_code", "login_email_code")
+
 
 @dataclass
 class _PasswordAttempt:
@@ -432,6 +465,13 @@ class _PasswordAttempt:
 class _PasswordWindow:
     failures: list[int] = field(default_factory=list)
     pending: int = 0
+
+
+@dataclass
+class _StartWindow:
+    """One network's OAuth start requests inside the rolling hour."""
+
+    stamps: list[int] = field(default_factory=list)
 
 
 class Cloud:
@@ -457,12 +497,15 @@ class Cloud:
             raise RuntimeError("CLOUD_SECRET is not set; a relay that sends codes (CODE_SENDER != log) must have one")
         self.crypto = IdentifierCrypto(settings.identifier_key)
         self.provider_crypto = IdentifierCrypto(settings.provider_sync_key)
+        self.login_crypto = IdentifierCrypto(settings.login_provider_key)
         # 0.22: the operator's switches and thresholds (settings table, applied at once)
         self.controls = Controls(self.db, settings)
         # Automated black-market detection & runtime domain blocklist
         self.abuse = AbuseDetector(self)
         self._on_disable: Callable[[str], None] | None = None
         self._last_abuse_sweep_at: float = 0.0
+        self._last_oauth_purge_at: float = 0.0
+        self._last_pending_sweep_at: float = 0.0
         # 0.29: the record's files — next to the database unless MEDIA_DIR says otherwise;
         # a relay on an in-memory database (the tests) writes them to a temporary directory
         media_dir = settings.media_dir
@@ -478,6 +521,7 @@ class Cloud:
         self.event_pace = Pace(self.EVENT_REQUESTS_PER_MINUTE, 60.0)
         self._login_windows: dict[str, _PasswordWindow] = {}
         self._login_lock = threading.Lock()
+        self._oauth_start_windows: dict[str, _StartWindow] = {}
         if settings.dev_mode:
             log.warning("CLOUD_SECRET is not set: development mode, identifiers hashed with a fixed key")
         if settings.unlimited:
@@ -532,9 +576,9 @@ class Cloud:
     # -- settings the operator changes while the relay runs (0.15) ------------------------------
 
     @staticmethod
-    def _coerce_setting(key: str, value: Any) -> Any:
+    def _coerce_setting(key: str, value: Any, table: dict[str, tuple[type, float, float]] | None = None) -> Any:
         """One override, checked: the right type, within bounds. ValueError says what is wrong."""
-        kind, lo, hi = RUNTIME_SETTINGS[key]
+        kind, lo, hi = (RUNTIME_SETTINGS if table is None else table)[key]
         if kind is bool:
             if isinstance(value, bool):
                 return value
@@ -555,12 +599,13 @@ class Cloud:
     def _with_overrides(cls, settings: Settings, overrides: dict[str, Any]) -> Settings:
         """The environment's settings with the page's values on top — only the known keys,
         only values that still make sense (a bad row is ignored, not fatal)."""
+        all_settings: dict[str, tuple[type, float, float]] = {**RUNTIME_SETTINGS, **{k: (bool, 0.0, 1.0) for k in LOGIN_SETTINGS}}
         good: dict[str, Any] = {}
         for key, value in overrides.items():
-            if key not in RUNTIME_SETTINGS:
+            if key not in all_settings:
                 continue
             try:
-                good[key] = cls._coerce_setting(key, value)
+                good[key] = cls._coerce_setting(key, value, all_settings)
             except ValueError as e:
                 log.warning("settings: ignoring the stored %s: %s", key, e)
         return replace(settings, **good) if good else settings
@@ -710,6 +755,594 @@ class Cloud:
         self.db.audit_add(actor, "pool.set.many", "", f"{words} to {n} account(s){' · ' + note if note else ''}")
         return {"accounts": n, mode: value}
 
+    def _login_enabled(self, key: str) -> bool:
+        return bool(getattr(self.s, key))
+
+    def enabled_providers(self) -> list[dict]:
+        """Third-party sign-in providers a client may offer: enabled and fully configured."""
+        out: list[dict] = []
+        for p in PROVIDERS.values():
+            row = self.db.login_provider_get(p.id)
+            if row is None or not row["enabled"]:
+                continue
+            cfg = self.provider_config(p.id)
+            if not cfg or not self._provider_ready(p, cfg):
+                continue
+            out.append(
+                {
+                    "id": p.id,
+                    "name": p.name_zh,
+                    "authorize_url": self.s.public_base.rstrip("/") + f"/v1/auth/oauth/{p.id}/start",
+                }
+            )
+        return out
+
+    # -- third-party sign-in providers: stored encrypted, admin managed -----------------------
+
+    @staticmethod
+    def _provider_ready(provider: Provider, config: dict[str, Any]) -> bool:
+        try:
+            validate_config(provider, config, enabled=True)
+        except ValueError:
+            return False
+        return True
+
+    @staticmethod
+    def _provider_meta(row: sqlite3.Row | None) -> dict[str, Any]:
+        if row is None:
+            return {}
+        try:
+            meta = json.loads(row["config_meta"] or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return meta if isinstance(meta, dict) else {}
+
+    def provider_config(self, provider_id: str) -> dict[str, Any]:
+        """The decrypted provider config (with app_secret), internal; {} when none or unreadable."""
+        if provider_id not in PROVIDERS:
+            return {}
+        row = self.db.login_provider_get(provider_id)
+        if row is None:
+            return {}
+        plain = self.login_crypto.decrypt(provider_id, row["config_enc"] or "")
+        if not plain:
+            return {}
+        try:
+            cfg = json.loads(plain)
+        except ValueError:
+            return {}
+        return cfg if isinstance(cfg, dict) else {}
+
+    def provider_public_view(self, provider_id: str) -> dict[str, Any]:
+        """One provider as the admin page sees it; the AppSecret is only ever `secret_set`."""
+        p = PROVIDERS[provider_id]
+        row = self.db.login_provider_get(provider_id)
+        meta = self._provider_meta(row)
+        enabled = bool(row["enabled"]) if row is not None else False
+        cfg = self.provider_config(provider_id)
+        base = str(meta.get("external_base_url") or "")
+        return {
+            "id": p.id,
+            "name": p.name_zh,
+            "name_en": p.name_en,
+            "enabled": enabled,
+            "configured": enabled and bool(cfg) and self._provider_ready(p, cfg),
+            "callback_url": callback_url({"external_base_url": base}, p.id) if base else "",
+            "updated_at": int(row["updated_at"]) if row is not None else 0,
+            "updated_by": str(row["updated_by"]) if row is not None else "",
+            "fields": {
+                "app_id": str(meta.get("app_id") or ""),
+                "external_base_url": base,
+                "return_origins": normalize_origins(meta.get("return_origins")),
+                "secret_set": bool(meta.get("app_secret_set")),
+            },
+        }
+
+    def login_methods_view(self) -> dict[str, Any]:
+        stored = self.db.settings_all()
+        return {
+            "methods": {
+                "values": {k: self._login_enabled(k) for k in LOGIN_SETTINGS},
+                "env": {k: bool(getattr(self.env, k)) for k in LOGIN_SETTINGS},
+                "overridden": {k: k in stored for k in LOGIN_SETTINGS},
+            },
+            "providers": [self.provider_public_view(p.id) for p in PROVIDERS.values()],
+        }
+
+    def _ensure_login_available(self, candidate_s: Settings, providers: dict[str, tuple[bool, dict[str, Any]]] | None = None) -> None:
+        """At least one login method must stay on: a base switch, or an enabled, configured provider."""
+        if any(bool(getattr(candidate_s, k)) for k in LOGIN_SETTINGS):
+            return
+        for p in PROVIDERS.values():
+            if providers is not None and p.id in providers:
+                enabled, cfg = providers[p.id]
+            else:
+                row = self.db.login_provider_get(p.id)
+                enabled = bool(row["enabled"]) if row is not None else False
+                cfg = self.provider_config(p.id)
+            if enabled and cfg and self._provider_ready(p, cfg):
+                return
+        raise CloudError(400, "no_login_method", "Keep at least one sign-in method on")
+
+    def admin_update_login_methods(self, body: dict, actor: str = "console") -> dict:
+        """{methods: {login_password?, login_phone_code?, login_email_code?}}: true/false sets an
+        override, null clears it back to the environment. Refused if nothing would stay on."""
+        raw = body.get("methods")
+        if not isinstance(raw, dict) or not raw:
+            raise CloudError(400, "bad_request", "Give methods: {" + ", ".join(LOGIN_SETTINGS) + "}")
+        bool_table: dict[str, tuple[type, float, float]] = {k: (bool, 0.0, 1.0) for k in LOGIN_SETTINGS}
+        changes: dict[str, bool | None] = {}
+        for key, value in raw.items():
+            if key not in LOGIN_SETTINGS:
+                raise CloudError(400, "bad_request", f"Unknown login method: {key}")
+            if value is None:
+                changes[key] = None
+                continue
+            try:
+                changes[key] = self._coerce_setting(key, value, bool_table)
+            except ValueError as e:
+                raise CloudError(400, "bad_request", str(e)) from e
+        stored = self.db.settings_all()
+        candidate = {k: v for k, v in stored.items() if k not in changes}
+        for key, value in changes.items():
+            if value is not None:
+                candidate[key] = value
+        candidate_s = self._with_overrides(self.env, candidate)
+        self._ensure_login_available(candidate_s)
+        for key, value in changes.items():
+            self.db.settings_put(key, value)
+        self.s = self._with_overrides(self.env, self.db.settings_all())
+        said = ", ".join(f"{k}={'env' if v is None else v}" for k, v in changes.items())
+        log.warning("login methods changed from the page: %s", said)
+        self.db.audit_add(actor, "login.methods.changed", "", said)
+        return self.login_methods_view()
+
+    def admin_update_login_provider(self, provider_id: str, body: dict, actor: str = "console") -> dict:
+        """{enabled?, fields?: {...}, clear_secret?}: save one provider's configuration.
+        Secrets are encrypted at rest and only their presence is shown; enabling needs every
+        required field; the update is refused if it would leave no login method on."""
+        p = PROVIDERS.get(provider_id)
+        if p is None:
+            raise CloudError(404, "provider_unavailable", "That sign-in provider is not available")
+        unknown = set(body) - {"enabled", "fields", "clear_secret"}
+        if unknown:
+            raise CloudError(400, "bad_request", f"Unknown field: {sorted(unknown)[0]}")
+        if "enabled" in body and not isinstance(body["enabled"], bool):
+            raise CloudError(400, "bad_request", "enabled is true or false")
+        if "clear_secret" in body and not isinstance(body["clear_secret"], bool):
+            raise CloudError(400, "bad_request", "clear_secret is true or false")
+        row = self.db.login_provider_get(provider_id)
+        old_cfg = self.provider_config(provider_id)
+        cfg: dict[str, Any] = {
+            "app_id": str(old_cfg.get("app_id") or ""),
+            "external_base_url": str(old_cfg.get("external_base_url") or ""),
+            "return_origins": normalize_origins(old_cfg.get("return_origins")),
+        }
+        if isinstance(old_cfg.get("app_secret"), str) and old_cfg["app_secret"]:
+            cfg["app_secret"] = old_cfg["app_secret"]
+        enabled = bool(row["enabled"]) if row is not None else False
+        if "enabled" in body:
+            enabled = body["enabled"]
+        if body.get("clear_secret"):
+            cfg.pop("app_secret", None)
+            if "enabled" not in body:
+                enabled = False
+        fields = body.get("fields")
+        if fields is not None:
+            if not isinstance(fields, dict):
+                raise CloudError(400, "bad_request", "fields must be an object")
+            for key, value in fields.items():
+                field = p.field(key)
+                if field is None:
+                    raise CloudError(400, "bad_request", f"Unknown field: {key}")
+                if key == "return_origins":
+                    if not isinstance(value, (str, list, tuple)):
+                        raise CloudError(400, "bad_request", "return_origins must be text or a list")
+                    cfg["return_origins"] = normalize_origins(value)
+                    continue
+                if not isinstance(value, str):
+                    raise CloudError(400, "bad_request", f"{key} must be text")
+                if key == "app_secret":
+                    if value.strip():
+                        cfg["app_secret"] = value
+                    continue
+                cfg[key] = value.strip()
+        try:
+            validate_config(p, cfg, enabled=False)
+        except ValueError as e:
+            raise CloudError(400, "bad_request", str(e)) from e
+        if enabled and (not cfg.get("app_id") or not cfg.get("app_secret") or not cfg.get("external_base_url")):
+            raise CloudError(400, "provider_incomplete", "Fill in AppID, AppSecret and the public base URL first")
+        self._ensure_login_available(self.s, {provider_id: (enabled, cfg)})
+        meta = {
+            "app_id": cfg.get("app_id", ""),
+            "external_base_url": cfg.get("external_base_url", ""),
+            "return_origins": normalize_origins(cfg.get("return_origins")),
+            "app_secret_set": bool(cfg.get("app_secret")),
+        }
+        config_enc = self.login_crypto.encrypt(provider_id, json.dumps(cfg))
+        self.db.login_provider_put(provider_id, enabled=enabled, config_enc=config_enc, config_meta=json.dumps(meta), actor=actor)
+        changed = [k for k in ("app_id", "app_secret", "external_base_url", "return_origins") if cfg.get(k) != old_cfg.get(k)]
+        if enabled != (bool(row["enabled"]) if row is not None else False):
+            changed.insert(0, "enabled")
+        detail = f"provider_id={provider_id} enabled={'true' if enabled else 'false'} changed={','.join(changed) or 'none'}"
+        log.warning("login provider %s changed from the page: %s", provider_id, ", ".join(changed) or "nothing")
+        self.db.audit_add(actor, "login.provider.changed", provider_id, detail)
+        return self.login_methods_view()
+
+    def admin_preview_provider(self, provider_id: str) -> dict[str, Any]:
+        """Build a sample authorize link from the stored config, without calling the provider."""
+        p = PROVIDERS.get(provider_id)
+        if p is None:
+            raise CloudError(404, "provider_unavailable", "That sign-in provider is not available")
+        cfg = self.provider_config(provider_id)
+        if not cfg.get("app_id") or not cfg.get("app_secret") or not cfg.get("external_base_url"):
+            raise CloudError(400, "provider_incomplete", "Fill in AppID, AppSecret and the public base URL first")
+        callback = callback_url(cfg, p.id)
+        authorize = p.authorize_url(cfg, "preview-state", callback)
+        return {"ok": True, "authorize_url": authorize, "callback_url": callback}
+
+    # -- third-party sign-in: OAuth start, callback and ticket exchange -----------------------
+
+    def _oauth_subject_hash(self, provider_id: str, subject: str) -> str:
+        """The keyed hash of a provider's subject (unionid/openid) kept in account_identities."""
+        return hmac.new(self.s.hmac_key, f"oauth:{provider_id}:{subject}".encode(), hashlib.sha256).hexdigest()
+
+    def _oauth_account_hash(self, subject_hash: str) -> str:
+        """The accounts.id_hash of the standalone account a first provider sign-in creates."""
+        return hmac.new(self.s.hmac_key, f"oauth-account:{subject_hash}".encode(), hashlib.sha256).hexdigest()
+
+    def _oauth_default_landing(self, provider_id: str) -> str:
+        """Where a callback with no usable state returns: the first allowed origin, else /app/."""
+        origins = normalize_origins(self.provider_config(provider_id).get("return_origins"))
+        if origins:
+            return origins[0].rstrip("/") + "/"
+        return self.s.public_base.rstrip("/") + "/app/"
+
+    def _oauth_start_allowed(self, ip: str) -> bool:
+        """Record one OAuth start from `ip` and say whether it is inside the hour's cap (the
+        same per-network figure as password sign-in attempts). Empty IPs and a cap of 0
+        are not limited. Each start writes a database row, so an unauthenticated caller must
+        not be able to flood that table."""
+        limit = self.s.login_fail_per_ip_hour
+        if not ip or limit <= 0:
+            return True
+        with self._login_lock:
+            cutoff = now() - 3600
+            window = self._oauth_start_windows.get(ip)
+            if window is None:
+                if len(self._oauth_start_windows) >= self.LOGIN_IP_WINDOW_CAP:
+                    for key, existing in list(self._oauth_start_windows.items()):
+                        existing.stamps = [stamp for stamp in existing.stamps if stamp >= cutoff]
+                        if not existing.stamps:
+                            del self._oauth_start_windows[key]
+                    if len(self._oauth_start_windows) >= self.LOGIN_IP_WINDOW_CAP:
+                        # Do not evict a live window, which would let rotating IPs reset it.
+                        return False
+                window = _StartWindow()
+                self._oauth_start_windows[ip] = window
+            window.stamps = [stamp for stamp in window.stamps if stamp >= cutoff]
+            if len(window.stamps) >= limit:
+                return False
+            window.stamps.append(now())
+            return True
+
+    def _oauth_state_cookie(self, state: str) -> str:
+        """The browser-binding cookie value for an OAuth state: an HMAC of the state, so the
+        cookie is useless without the state and the state is useless without the cookie."""
+        return hmac.new(self.s.hmac_key, f"oauth-cookie:{state}".encode(), hashlib.sha256).hexdigest()
+
+    def start_oauth(self, provider_id: str, return_to: str, invite: str = "", ip: str = "") -> tuple[str, str]:
+        """Remember a one-time state and return the provider's authorize URL to redirect to
+        and the value of the browser-binding cookie to set."""
+        p = PROVIDERS.get(provider_id)
+        if p is None:
+            raise CloudError(404, "provider_unavailable", "That sign-in provider is not available")
+        row = self.db.login_provider_get(provider_id)
+        cfg = self.provider_config(provider_id)
+        if row is None or not row["enabled"] or not cfg or not self._provider_ready(p, cfg):
+            raise CloudError(404, "provider_unavailable", "That sign-in provider is not available")
+        if not self._oauth_start_allowed(ip):
+            raise CloudError(429, "rate_limited", "Too many sign-in attempts from this network; wait a while and try again")
+        ret = validate_return(return_to, normalize_origins(cfg.get("return_origins")), self.s.public_base)
+        state = secrets.token_urlsafe(32)
+        self.db.oauth_state_create(_token_hash(state), provider_id, ret, self.normalize_invite(invite)[:32], 600)
+        return p.authorize_url(cfg, state, callback_url(cfg, p.id)), self._oauth_state_cookie(state)
+
+    def oauth_callback(
+        self,
+        provider_id: str,
+        code: str,
+        state: str,
+        transport: ExchangeClient = None,
+        state_cookie: str = "",
+    ) -> tuple[str, str]:
+        """Handle the provider's redirect back: always returns (redirect_url, error_code).
+        `error_code` is "" on success (the URL carries a one-time ticket), else the
+        `login_error` code the URL carries. The state must also match the browser-binding
+        cookie set on /start, which stops a callback URL captured in another browser from
+        signing the victim into the attacker's account (login CSRF)."""
+        p = PROVIDERS.get(provider_id)
+        if p is None:
+            return _with_query(self._oauth_default_landing(provider_id), "login_error", "oauth_state"), "oauth_state"
+        expected_cookie = self._oauth_state_cookie(state) if state else ""
+        if not state or not state_cookie or not hmac.compare_digest(state_cookie.encode(), expected_cookie.encode()):
+            return _with_query(self._oauth_default_landing(provider_id), "login_error", "oauth_state"), "oauth_state"
+        st = self.db.oauth_state_consume(_token_hash(state))
+        if st is None or st["provider_id"] != provider_id:
+            return _with_query(self._oauth_default_landing(provider_id), "login_error", "oauth_state"), "oauth_state"
+        ret = st["return_to"] or self._oauth_default_landing(provider_id)
+        if not code:
+            return _with_query(ret, "login_error", "oauth_cancelled"), "oauth_cancelled"
+        row = self.db.login_provider_get(provider_id)
+        cfg = self.provider_config(provider_id)
+        if row is None or not row["enabled"] or not cfg or not self._provider_ready(p, cfg):
+            # the provider was switched off or cleared between start and callback
+            return _with_query(ret, "login_error", "oauth_failed"), "oauth_failed"
+        try:
+            identity = p.exchange(code, cfg, transport)
+        except Exception as e:  # noqa: BLE001 — any provider or network failure becomes a redirect
+            log.warning("oauth: %s exchange failed (%s)", provider_id, type(e).__name__)
+            return _with_query(ret, "login_error", "oauth_failed"), "oauth_failed"
+        subject_hash = self._oauth_subject_hash(provider_id, identity.subject)
+        ident_row = self.db.identity_get(provider_id, subject_hash)
+        account: sqlite3.Row | None = None
+        if ident_row is not None:
+            account = self.db.account(ident_row["account_id"])
+            if account is None:
+                # orphaned identity (its account is gone): start clean as a new sign-in
+                self.db.identity_delete(provider_id, subject_hash)
+            elif account["disabled"]:
+                return _with_query(ret, "login_error", "account_disabled"), "account_disabled"
+        binding_required = bool(account["pending_link"]) if account is not None else False
+        if account is None:
+            if not self.controls.on("signups") or not self.s.signup_open:
+                return _with_query(ret, "login_error", "signup_closed"), "signup_closed"
+            synthetic = Identifier(provider_id, identity.subject)
+            try:
+                self._refuse_if_signup_abusive(synthetic)
+            except CloudError as e:
+                # the spec's callback refusal for a limited or abusive new account is `rate_limited`
+                log.info("oauth: sign-up refused for %s (%s)", provider_id, e.code)
+                return _with_query(ret, "login_error", "rate_limited"), "rate_limited"
+            account = self._oauth_create_account(p, identity, subject_hash)
+            if isinstance(account, str):
+                return _with_query(ret, "login_error", account), account
+            binding_required = bool(account["pending_link"])
+        account_id = str(account["id"])
+        ticket = secrets.token_urlsafe(32)
+        invite = str(st["invite"] or "") if binding_required else ""
+        self.db.oauth_ticket_create(_token_hash(ticket), provider_id, account_id, binding_required, invite, 300)
+        return _with_query(ret, "ticket", ticket), ""
+
+    def _oauth_create_account(self, provider: Provider, identity: ProviderIdentity, subject_hash: str) -> sqlite3.Row | str:
+        """The standalone, pending_link=1 account of a first provider sign-in, or the
+        `login_error` code when the sign-up rules refuse it."""
+        account_id = self.db.new_account_id()
+        display = (identity.display_name or "").strip()[:30]
+        # 「微信·昵称」; with no nickname, just 「微信用户」
+        hint = f"{provider.name_zh}·{display}" if display else f"{provider.name_zh}用户"
+        who = client_info.current()
+        pub_ip = who.ip if is_public_ip(who.ip) else ""
+        ip_day_limit = (
+            ip_signup_cap(self.s.signup_per_ip_day, channel=provider.id, ua=who.ua, domain="", allow_set=self.s.signup_domain_allow_set)
+            if pub_ip
+            else 0
+        )
+        ip_7d_limit = (
+            ip_signup_cap(self.s.signup_per_ip_7d, channel=provider.id, ua=who.ua, domain="", allow_set=self.s.signup_domain_allow_set)
+            if pub_ip
+            else 0
+        )
+        t_now = now()
+        account, created, _refused = self.db.create_account_guarded(
+            self._oauth_account_hash(subject_hash),
+            provider.id,
+            hint,
+            self.s.signup_tokens,
+            "",
+            account_id,
+            self.s.allowance_uy,
+            ip=pub_ip,
+            ip_day_limit=ip_day_limit,
+            ip_day_since=t_now - 86400,
+            ip_7d_limit=ip_7d_limit,
+            ip_7d_since=t_now - 7 * 86400,
+        )
+        if account is None:
+            # only the per-IP cap can refuse a provider account: there is no e-mail domain
+            self.db.add_event("", "signup.ip_limited", f"{pub_ip}"[:200])
+            return "rate_limited"
+        account_id = str(account["id"])
+        if created:
+            self.db.set_pending_link(account_id, True)
+            self.db.identity_put(provider.id, subject_hash, account_id, display, identity.avatar_url)
+            self.db.add_event(account_id, "account.created", provider.id)
+            if self.s.improve_default:
+                self.db.set_contribute(account_id, True)
+                self.db.add_event(account_id, "contribute.default", "on")
+            self.evaluate_thresholds(defer_mail=True)
+            try:
+                self.abuse.evaluate_after_signup(ip=who.ip, domain="", invited_by="", ua=who.ua)
+            except Exception as e:  # noqa: BLE001 — detector error must never break a legitimate sign-in
+                log.warning("anti_abuse: post-signup check failed: %s", e)
+        else:
+            # A concurrent first sign-in inserted the account first (or a process died between
+            # the insert and the mark). Mark the pending flag and add the identity row only
+            # while the account is still an unbound provider shell: if another callback has
+            # already bound it (its channel is no longer the provider or it has an API key),
+            # re-marking it pending would send a bound account back through binding.
+            if self.db.mark_pending_shell(account_id, provider.id):
+                if self.db.identity_get(provider.id, subject_hash) is None:
+                    self.db.identity_put(provider.id, subject_hash, account_id, display, identity.avatar_url)
+        fresh = self.db.account(account_id) or account
+        if fresh["disabled"]:
+            return "account_disabled"
+        return fresh
+
+    def exchange_ticket(self, ticket: str, device: str, hub_device_id: str = "", hub_device_kind: str = "") -> tuple[dict[str, Any], str]:
+        """Spend a one-time OAuth ticket: a bound account gets an API key; an account still
+        awaiting binding gets a link token and never a key."""
+        row = self.db.oauth_ticket_consume(_token_hash(ticket or ""))
+        if row is None:
+            raise CloudError(400, "oauth_ticket", "This sign-in has expired; start again")
+        acct = self.db.account(row["account_id"])
+        if acct is None:
+            raise CloudError(400, "oauth_ticket", "This sign-in has expired; start again")
+        if acct["disabled"]:
+            raise CloudError(403, "account_disabled", "This account is disabled")
+        if acct["pending_link"]:
+            link = secrets.token_urlsafe(32)
+            self.db.oauth_link_create(_token_hash(link), row["provider_id"], acct["id"], row["invite"] or "", 900)
+            return (
+                {
+                    "binding_required": True,
+                    "link_token": link,
+                    "provider_id": row["provider_id"],
+                    "hint": acct["hint"],
+                },
+                "binding_required",
+            )
+        key, caller = self._issue_key(
+            acct["id"],
+            device,
+            via=row["provider_id"],
+            hub_device_id=hub_device_id,
+            hub_device_kind=hub_device_kind,
+            replace_hub_identity=bool(hub_device_id),
+        )
+        self.db.add_event(acct["id"], f"sign_in.{row['provider_id']}", device)
+        return {"api_key": key, "created": False, **self.me(caller)}, "ok"
+
+    def _link_account(self, link_token: str) -> tuple[dict[str, Any], sqlite3.Row]:
+        """The unused, unexpired binding link and its pending WeChat account; the same
+        `oauth_link` error for an unknown, spent or expired link and for an account that
+        is no longer waiting to be bound."""
+        row = self.db.oauth_link_get(_token_hash(link_token or ""))
+        if row is None:
+            raise CloudError(400, "oauth_link", "This sign-in has expired; start again")
+        acct = self.db.account(row["account_id"])
+        if acct is None or not acct["pending_link"]:
+            raise CloudError(400, "oauth_link", "This sign-in has expired; start again")
+        if acct["disabled"]:
+            raise CloudError(403, "account_disabled", "This account is disabled")
+        return row, acct
+
+    def oauth_link_code(self, link_token: str, ident: Identifier, ip: str) -> None:
+        """Send a binding code to a phone or e-mail the pending WeChat account will bind
+        to. The phone/e-mail sign-in switches do not apply: binding is the step a WeChat
+        account must finish. An identifier with an account gets its code too (the merge
+        path); a disabled target is refused at verify with `account_disabled`."""
+        self._link_account(link_token)
+        if ident.channel == "phone" and not ident.value.startswith("+86"):
+            raise CloudError(
+                400,
+                "phone_region",
+                "Codes reach mainland China numbers only for now; elsewhere, sign in with an e-mail address",
+            )
+        if not self.sender.accepts(ident):
+            raise CloudError(
+                400,
+                "channel_unsupported",
+                f"This relay does not send codes by {'SMS' if ident.channel == 'phone' else 'e-mail'}",
+            )
+        target = self._account_for(ident)
+        if target is None and not self.allowed(ident):
+            raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        limited, code_id, superseded_ids = self.db.insert_code_limited(
+            ident.hash(self.s.hmac_key),
+            _code_hash(self.s.hmac_key, code),
+            ip,
+            self.s.code_ttl_s,
+            self.s.code_per_identifier_10m,
+            self.s.code_per_ip_hour,
+        )
+        if limited == "identifier":
+            raise CloudError(429, "code_too_often", "Too many codes for this address; wait a few minutes")
+        if limited == "ip":
+            raise CloudError(429, "code_too_often", "Too many codes from this network; wait an hour")
+        try:
+            self.sender.send(ident, code)
+        except SendError as e:
+            self.db.rollback_failed_code(code_id, superseded_ids)
+            if e.reason == "too_often":
+                raise CloudError(429, "code_too_often", "Too many codes for this number; wait a few minutes") from e
+            raise CloudError(502, "send_failed", f"Could not send the code ({e})") from e
+
+    def oauth_link_verify(
+        self,
+        link_token: str,
+        ident: Identifier,
+        code: str,
+        device: str,
+        hub_device_id: str = "",
+        hub_device_kind: str = "",
+    ) -> tuple[dict[str, Any], str]:
+        """Finish binding a pending WeChat account to a verified phone or e-mail: a new
+        identifier completes the account (`created: true`, invite applied); an existing
+        account takes over the WeChat identity and the empty shell is deleted (`created:
+        false`, no invite reward, no balance moved)."""
+        row, acct = self._link_account(link_token)
+        link_hash = _token_hash(link_token or "")
+        provider_id = str(row["provider_id"])
+        result = self.db.check_code(ident.hash(self.s.hmac_key), _code_hash(self.s.hmac_key, code.strip()), self.s.code_max_attempts)
+        if result == "expired":
+            raise CloudError(400, "code_expired", "The code has expired; ask for a new one")
+        if result == "wrong":
+            raise CloudError(400, "code_wrong", "That code is not right")
+        target = self._account_for(ident)
+        if target is not None:
+            if target["disabled"]:
+                raise CloudError(403, "account_disabled", "This account is disabled")
+        elif not self.allowed(ident):
+            raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
+        if target is None:
+            done = self.db.complete_pending_account(
+                acct["id"],
+                ident.hash(self.s.hmac_key),
+                ident.channel,
+                ident.hint,
+                self.crypto.encrypt(acct["id"], ident.value),
+                link_hash,
+            )
+            if not done:
+                if self.db.oauth_link_get(link_hash) is None:
+                    raise CloudError(400, "oauth_link", "This sign-in has expired; start again")
+                raise CloudError(409, "link_conflict", "This sign-in was already completed; sign in again with WeChat")
+            self.db.add_event(acct["id"], "account.linked_identifier", ident.channel)
+            if row["invite"]:
+                self._accept_invite(acct["id"], row["invite"])
+            key, caller = self._issue_key(
+                acct["id"],
+                device,
+                via=provider_id,
+                hub_device_id=hub_device_id,
+                hub_device_kind=hub_device_kind,
+                replace_hub_identity=bool(hub_device_id),
+            )
+            self.db.add_event(acct["id"], f"sign_in.{provider_id}", device)
+            return {"api_key": key, "created": True, **self.me(caller)}, "ok"
+        identities = [r for r in self.db.identity_for_account(acct["id"]) if r["provider_id"] == provider_id]
+        if not identities:
+            raise CloudError(409, "link_conflict", "This sign-in was already completed; sign in again with WeChat")
+        merged = self.db.merge_pending_identity(acct["id"], target["id"], provider_id, identities[0]["subject_hash"], link_hash)
+        if not merged:
+            if self.db.oauth_link_get(link_hash) is None:
+                raise CloudError(400, "oauth_link", "This sign-in has expired; start again")
+            raise CloudError(409, "link_conflict", "This WeChat account could not be linked to the existing account")
+        self.db.add_event(target["id"], "account.linked", provider_id)
+        key, caller = self._issue_key(
+            target["id"],
+            device,
+            via=provider_id,
+            hub_device_id=hub_device_id,
+            hub_device_kind=hub_device_kind,
+            replace_hub_identity=bool(hub_device_id),
+        )
+        self.db.add_event(target["id"], f"sign_in.{provider_id}_linked", device)
+        return {"api_key": key, "created": False, **self.me(caller)}, "ok"
+
     def public_config(self) -> dict:
         """What a client may know before anyone signs in — the figures the sign-in pages and
         the account screens print, so a change on the operator's page shows everywhere at
@@ -719,6 +1352,12 @@ class Cloud:
             "signup_open": self.s.signup_open and self.controls.on("signups"),
             # 0.22: which of the operator's switches are off, so a sign-in page can say so
             "paused": [k for k, v in self.controls.paused().items() if v],
+            "login_methods": {
+                "password": self._login_enabled("login_password"),
+                "phone_code": self._login_enabled("login_phone_code"),
+                "email_code": self._login_enabled("login_email_code"),
+            },
+            "providers": self.enabled_providers(),
             "allowance_cny": self.s.allowance_cny,
             "allowance_usd": self.s.cny_to_usd(self.s.allowance_cny),
             "invite_bonus_cny": self.s.invite_bonus_cny,
@@ -911,6 +1550,9 @@ class Cloud:
 
     def request_code(self, ident: Identifier, ip: str) -> None:
         review = self.is_review(ident)
+        channel_key = "login_phone_code" if ident.channel == "phone" else "login_email_code"
+        if not self._login_enabled(channel_key):
+            raise CloudError(403, "login_method_disabled", "This sign-in method is turned off on this relay")
         if not review and not self.sender.accepts(ident):
             # the honest answer up front: a Hong Kong or overseas number gets no SMS from
             # 号码认证, so the person should not wait for one; e-mail works everywhere
@@ -980,6 +1622,9 @@ class Cloud:
     ) -> tuple[str, Caller, bool]:
         """Returns (api_key, caller, created). The key is shown once. `invite` is
         a friend's code; it counts only when this sign-in creates the account."""
+        channel_key = "login_phone_code" if ident.channel == "phone" else "login_email_code"
+        if not self._login_enabled(channel_key):
+            raise CloudError(403, "login_method_disabled", "This sign-in method is turned off on this relay")
         if not self.allowed(ident):
             raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
         id_hash = ident.hash(self.s.hmac_key)
@@ -1134,6 +1779,25 @@ class Cloud:
                     self.abuse.sweep(since_days=14, dry_run=False, actor="auto.abuse.sweep")
                 except Exception as e:  # noqa: BLE001
                     log.warning("anti_abuse: periodic sweep failed: %s", e)
+        # once an hour: one-time OAuth states, tickets and links past their time are deleted
+        mono = time.monotonic()
+        if self._last_oauth_purge_at == 0.0 or mono - self._last_oauth_purge_at >= 3600.0:
+            self._last_oauth_purge_at = mono
+            try:
+                self.db.oauth_purge_expired()
+            except Exception as e:  # noqa: BLE001
+                log.warning("oauth: could not purge expired rows: %s", e)
+        # once an hour: WeChat shell accounts never bound within 30 days are deleted
+        if self._last_pending_sweep_at == 0.0 or mono - self._last_pending_sweep_at >= 3600.0:
+            self._last_pending_sweep_at = mono
+            try:
+                stale = self.db.pending_link_accounts_before(now() - 30 * 86400)
+                for row in stale:
+                    self.db.delete_account(row["id"])
+                if stale:
+                    log.info("oauth: swept %d stale pending account(s)", len(stale))
+            except Exception as e:  # noqa: BLE001
+                log.warning("oauth: could not sweep stale pending accounts: %s", e)
         return fired
 
     # -- invitations ------------------------------------------------------------------
@@ -1374,6 +2038,8 @@ class Cloud:
         hub_device_kind: str = "",
     ) -> tuple[str, Caller]:
         """Sign in on a new device with the password instead of waiting for a code."""
+        if not self._login_enabled("login_password"):
+            raise CloudError(403, "login_method_disabled", "This sign-in method is turned off on this relay")
         with self._password_login_attempt(ip) as attempt:
             if not self.allowed(ident):
                 raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
