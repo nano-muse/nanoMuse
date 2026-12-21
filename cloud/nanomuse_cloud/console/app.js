@@ -259,7 +259,7 @@
           h("div", { class: "in" }, h("input", { id: "ident", type: "text", autocomplete: "username", inputmode: /^\s*[+\d]/.test(identifier) ? "tel" : "email", value: identifier, disabled: !byPw && sent ? "" : null, oninput: (e) => { identifier = e.target.value; e.target.inputMode = /^\s*[+\d]/.test(identifier) ? "tel" : "email"; }, onkeydown: (e) => { if (e.key === "Enter") go(); } })),
           // said up front, not only after a code never came: SMS reaches mainland numbers only (0.20)
           !byPw && !sent && codeHint ? h("p", { class: "fine", style: "margin:6px 0 0" }, codeHint) : null)
-          : h("p", { class: "hint bad" }, T.errors.no_login_method),
+          : providers.length ? null : h("p", { class: "hint bad" }, T.errors.no_login_method),
         canLocal && byPw ? h("div", { class: "field" }, h("label", {}, T.password),
           h("div", { class: "in" }, h("input", { id: "pw", type: showPw ? "text" : "password", autocomplete: "current-password", onkeydown: (e) => { if (e.key === "Enter") go(); } }),
             h("button", { type: "button", onclick: () => { showPw = !showPw; const i = document.getElementById("pw"); if (i) i.type = showPw ? "text" : "password"; } }, showPw ? T.hide : T.show))) : null,
@@ -833,7 +833,7 @@
   const ticket = params.get("ticket"), loginErr = params.get("login_error");
   if (loginErr) {
     dropParam("login_error");
-    const message = (T.loginError && T.loginError[loginErr]) || errText({ code: loginErr });
+    const message = loginErr && Object.hasOwn(T.loginError, loginErr) ? T.loginError[loginErr] : T.loginError.oauth_failed;
     if (key) toast(message);
     else signInNotice = { msg: message, bad: true };
   }

@@ -118,6 +118,12 @@ def test_web_console_respects_login_methods_and_handles_oauth_tickets():
     assert "new URLSearchParams(location.search)" in source
     assert 'params.get("ticket")' in source and 'params.get("login_error")' in source
     assert "history.replaceState" in source
+    assert "Object.hasOwn(T.loginError, loginErr)" in source
+    # the provider start URL's return drops ticket and login_error; binding never adopts a key before verify
+    assert 'back.searchParams.delete("ticket")' in source and 'back.searchParams.delete("login_error")' in source
+    exchange = source[source.index("async function exchangeTicket") : source.index("function renderSignIn()")]
+    binding = exchange[exchange.index("r.binding_required") : exchange.index('throw { code: "oauth_ticket" }')]
+    assert "renderBind()" in binding and "adoptAccount" not in binding
     # the callback's failure codes have their own sentences in both languages
     login_errors = re.findall(r"loginError: \{(.*?)\}", source, flags=re.S)
     assert len(login_errors) == 2, "one loginError map for 简体中文, one for English"
