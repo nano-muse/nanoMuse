@@ -81,17 +81,19 @@ class Timeline:
             ensure_ascii=False,
         )
 
-    def _write(self, payload: str, version: int) -> None:
+    def _write(self, payload: str, version: int) -> bool:
         try:
             with self._write_lock:
                 if version < self._version:
-                    return
+                    return False
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.path.with_suffix(".tmp")
                 tmp.write_text(payload, "utf-8")
                 tmp.replace(self.path)
+                return True
         except OSError as exc:  # pragma: no cover
             logger.warning("could not save timeline {}: {}", self.path, exc)
+            return False
 
     def save(self) -> None:
         """Persist soon (on a loop) or now (off one)."""
@@ -125,6 +127,17 @@ class Timeline:
         if self._dirty or self._writing is None:
             self._dirty = False
             self._write(self._payload(), self._version)
+
+    def flush_sync(self) -> bool:
+        """Write the current timeline synchronously and return True only if persisted."""
+        if self._flush_handle is not None:
+            self._flush_handle.cancel()
+            self._flush_handle = None
+        self._dirty = False
+        ok = self._write(self._payload(), self._version)
+        if not ok:
+            self._dirty = True
+        return ok
 
     def add(self, event: dict[str, Any]) -> dict[str, Any]:
         event.setdefault("id", new_id())

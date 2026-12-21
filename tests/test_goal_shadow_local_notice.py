@@ -393,17 +393,26 @@ def test_once_per_run_dedupe_and_conflict_isolation(settings: Settings) -> None:
     assert len(notices) == 1
     run_id = notices[0]["shadow_run_id"]
     rec = _ledger_run(settings, goal.id)
-    thread = service.threads[MAIN_THREAD]
+    # Re-open a fresh service after TestClient closed the first service's outbox DB.
+    restarted, _ = _make_service(settings)
+    thread = restarted.threads[MAIN_THREAD]
     contract = _contract(goal.id)
     # Same run_id with a simulated attempt=2 must not add a second notice.
-    service._emit_shadow_goal_notice(thread, goal, contract, run_id, 2, "active", "done", rec)
-    assert len(_notices(service)) == 1
-    # A conflicting record emits nothing, even for a new run_id.
-    conflict_rec = SimpleNamespace(**{**vars(rec), "conflict": True})
-    service._emit_shadow_goal_notice(
-        thread, goal, contract, "service:conflict-run", 1, "active", "done", conflict_rec
+    staged = restarted._build_shadow_goal_notice(
+        thread, goal, contract, run_id, 2, "active", "done", rec
     )
-    assert len(_notices(service)) == 1
+    assert staged is not None
+    assert restarted._flush_shadow_notice(*staged) is True
+    assert len(_notices(restarted)) == 1
+    # A conflicting record builds nothing, even for a new run_id.
+    conflict_rec = SimpleNamespace(**{**vars(rec), "conflict": True})
+    assert (
+        restarted._build_shadow_goal_notice(
+            thread, goal, contract, "service:conflict-run", 1, "active", "done", conflict_rec
+        )
+        is None
+    )
+    assert len(_notices(restarted)) == 1
     # A partial verdict with a criterion in conflict (and record.conflict False) reports mismatch.
     criterion_conflict_rec = SimpleNamespace(
         **{
@@ -413,7 +422,7 @@ def test_once_per_run_dedupe_and_conflict_isolation(settings: Settings) -> None:
             "snapshot": {"criteria": {"report_valid": "met", "extra_valid": "conflict"}},
         }
     )
-    service._emit_shadow_goal_notice(
+    conflict_staged = restarted._build_shadow_goal_notice(
         thread,
         goal,
         contract,
@@ -423,11 +432,27 @@ def test_once_per_run_dedupe_and_conflict_isolation(settings: Settings) -> None:
         "done",
         criterion_conflict_rec,
     )
-    notices = _notices(service)
+    assert conflict_staged is not None
+    # Stage in pending_shadow_notices to match production flow before flushing.
+    restarted.deliveries._conn.execute(
+        "INSERT INTO pending_shadow_notices (run_id, thread, payload_json, created_at) "
+        "VALUES (?,?,?,?)",
+        (
+            conflict_staged[0],
+            conflict_staged[1],
+            json.dumps(conflict_staged[2], ensure_ascii=False),
+            "2026-12-21T00:00:00+00:00",
+        ),
+    )
+    restarted.deliveries._conn.commit()
+    assert restarted._flush_shadow_notice(*conflict_staged) is True
+    notices = _notices(restarted)
     assert len(notices) == 2
     assert notices[-1]["shadow_run_id"] == "service:criterion-conflict-run"
     assert notices[-1]["text"] == GOAL_SHADOW_MISMATCH_NOTICE
     assert notices[-1]["shadow_verdict"] == "partial"
+    restarted.deliveries.close()
+    restarted.app.shadow_goals.close()
 
 
 def test_external_done_during_collection_is_silent(settings: Settings) -> None:
@@ -474,7 +499,7 @@ def test_delivery_settlement_failure_suppresses_notice(settings: Settings) -> No
     _set_evidence(service, goal, value=False)
     complete_called = False
 
-    def failing_complete(_delivery_id: str) -> None:
+    def failing_complete(_delivery_id: str, **_kwargs: Any) -> None:
         nonlocal complete_called
         complete_called = True
         raise RuntimeError("outbox failure")
@@ -488,7 +513,216 @@ def test_delivery_settlement_failure_suppresses_notice(settings: Settings) -> No
         if client.portal is not None:
             client.portal.call(asyncio.sleep, 0)
         assert service.deliveries.pending() != []
+        assert service.deliveries.pending_shadow_notices() == []
         assert _notices(service) == []
+
+
+def test_crash_after_delivery_commit_recovers_notice_once(settings: Settings) -> None:
+    service, goal = _make_service(settings)
+    _set_evidence(service, goal, value=False)
+    # Simulate a crash right after outbox commit, before the call_soon emitter runs.
+    service._flush_shadow_notice = lambda *_args, **_kwargs: False  # type: ignore[method-assign]
+    _run_advance(settings, service, goal, check=_assert_no_pending)
+
+    assert _notices(service) == []
+    restarted, _ = _make_service(settings)
+    pending_before = restarted.deliveries.pending_shadow_notices()
+    assert len(pending_before) == 1
+    run_id = pending_before[0][0]
+    restarted._recover_deliveries()
+    restarted._recover_deliveries()
+    notices = _notices(restarted)
+    assert len(notices) == 1
+    assert notices[0]["shadow_run_id"] == run_id
+    assert notices[0]["text"] == GOAL_SHADOW_MISMATCH_NOTICE
+    assert restarted.deliveries.pending_shadow_notices() == []
+    reloaded = Timeline(MAIN_THREAD, restarted.ui.get_timeline(MAIN_THREAD).path)
+    assert sum(1 for ev in reloaded.events if ev.get("shadow_run_id") == run_id) == 1
+    restarted.deliveries.close()
+    restarted.app.shadow_goals.close()
+
+
+def test_crash_after_timeline_flush_before_clear_does_not_duplicate(settings: Settings) -> None:
+    service, goal = _make_service(settings)
+    _set_evidence(service, goal, value=False)
+
+    def failing_clear(_run_id: str, **_kwargs: Any) -> None:
+        raise RuntimeError("crash before clear")
+
+    service.deliveries.clear_shadow_notice = failing_clear  # type: ignore[method-assign]
+    _run_advance(settings, service, goal, check=_assert_no_pending)
+
+    assert len(_notices(service)) == 1
+    restarted, _ = _make_service(settings)
+    assert len(restarted.deliveries.pending_shadow_notices()) == 1
+    restarted._recover_deliveries()
+    assert len(_notices(restarted)) == 1
+    assert restarted.deliveries.pending_shadow_notices() == []
+    restarted.deliveries.close()
+    restarted.app.shadow_goals.close()
+
+
+def test_timeline_write_failure_keeps_pending_notice_for_recovery(settings: Settings) -> None:
+    service, goal = _make_service(settings)
+    _set_evidence(service, goal, value=False)
+    timeline = service.ui.get_timeline(MAIN_THREAD)
+    original_write = timeline._write
+
+    def failing_write(_payload: str, _version: int) -> bool:
+        return False
+
+    timeline._write = failing_write  # type: ignore[method-assign]
+    _run_advance(settings, service, goal, check=_assert_no_pending)
+
+    restarted, _ = _make_service(settings)
+    assert len(restarted.deliveries.pending_shadow_notices()) == 1
+    timeline._write = original_write  # type: ignore[method-assign]
+    restarted._recover_deliveries()
+    assert len(_notices(restarted)) == 1
+    assert restarted.deliveries.pending_shadow_notices() == []
+    restarted.deliveries.close()
+    restarted.app.shadow_goals.close()
+
+
+def test_one_shot_notice_insert_failure_retries_with_staged_notice(settings: Settings) -> None:
+    service, goal = _make_service(settings)
+    _set_evidence(service, goal, value=False)
+    original_complete = service.deliveries.complete
+    failed_once = False
+
+    def fail_first_insert(
+        delivery_id: str, *, shadow_notice: tuple[str, str, dict[str, Any]] | None = None
+    ) -> Any:
+        nonlocal failed_once
+        if shadow_notice is not None and not failed_once:
+            failed_once = True
+            # Simulate a one-shot DB failure while inserting the shadow notice (rolls back).
+            raise RuntimeError("transient insert error")
+        return original_complete(delivery_id, shadow_notice=shadow_notice)
+
+    service.deliveries.complete = fail_first_insert  # type: ignore[method-assign]
+    _run_advance(settings, service, goal, check=_assert_no_pending)
+
+    assert failed_once is True
+    notices = _notices(service)
+    assert len(notices) == 1
+    assert notices[0]["text"] == GOAL_SHADOW_MISMATCH_NOTICE
+
+
+def test_concurrent_recovery_emits_notice_only_once(settings: Settings) -> None:
+    service, goal = _make_service(settings)
+    _set_evidence(service, goal, value=False)
+    service._flush_shadow_notice = lambda *_args, **_kwargs: False  # type: ignore[method-assign]
+    _run_advance(settings, service, goal, check=_assert_no_pending)
+
+    svc_a, _ = _make_service(settings)
+    svc_b, _ = _make_service(settings)
+    # Preload B's timeline before A writes a newer chat event and the notice.
+    tl_b = svc_b.ui.get_timeline(MAIN_THREAD)
+    assert len(svc_a.deliveries.pending_shadow_notices()) == 1
+    assert _notices(svc_b) == []
+    svc_a.ui.emit(
+        {"type": "assistant", "text": "A chat reply.", "thread": MAIN_THREAD}, persist=True
+    )
+    assert svc_a.ui.get_timeline(MAIN_THREAD).flush_sync() is True
+
+    # Fail A right after Timeline flush (before clearing pending row).
+    def failing_clear(_run_id: str, **_kwargs: Any) -> None:
+        raise RuntimeError("crash before clear")
+
+    svc_a.deliveries.clear_shadow_notice = failing_clear  # type: ignore[method-assign]
+    svc_a._recover_deliveries()
+    assert len(_notices(svc_a)) == 1
+    assert len(svc_b.deliveries.pending_shadow_notices()) == 1
+
+    # B recovers with a stale cache: it must preserve both A's chat event and the notice
+    # even after B flushes its timeline.
+    svc_b._recover_deliveries()
+    assert len(_notices(svc_b)) == 1
+    assert svc_b.deliveries.pending_shadow_notices() == []
+    assert tl_b.flush_sync() is True
+    reloaded = Timeline(MAIN_THREAD, tl_b.path)
+    assert sum(1 for ev in reloaded.events if ev.get("code") == "goal_shadow_notice") == 1
+    assert any(ev.get("text") == "A chat reply." for ev in reloaded.events)
+    svc_a.deliveries.close()
+    svc_b.deliveries.close()
+    svc_a.app.shadow_goals.close()
+    svc_b.app.shadow_goals.close()
+
+
+def test_feed_ignores_goal_shadow_notice_before_background_event(settings: Settings) -> None:
+    service, goal = _make_service(settings)
+    _set_evidence(service, goal, value=False)
+    _run_advance(settings, service, goal)
+
+    assert len(_notices(service)) == 1
+    thread = service.threads[MAIN_THREAD]
+    service.ui.emit(
+        {
+            "type": "assistant",
+            "source": "background",
+            "about": "Reminder: check mail",
+            "text": "You have 2 unread emails.",
+            "thread": MAIN_THREAD,
+        },
+        persist=True,
+    )
+    feed = service._feed_of(thread)
+    assert len(feed) == 1
+    assert feed[0]["title"] == "Working on your goal: Monthly report"
+    assert feed[0]["text"] == "You have 2 unread emails."
+    assert all("{goal}" not in str(entry.get("title", "")) for entry in feed)
+    assert all(GOAL_SHADOW_MISMATCH_NOTICE not in str(entry.get("title", "")) for entry in feed)
+    # Also verify a shadow notice after a user turn does not start a fake background run.
+    service.ui.emit({"type": "user", "text": "thanks", "thread": MAIN_THREAD}, persist=True)
+    service.ui.emit(
+        {
+            "type": "notice",
+            "level": "warn",
+            "text": GOAL_SHADOW_MISMATCH_NOTICE,
+            "vars": {"goal": "Monthly report"},
+            "code": "goal_shadow_notice",
+            "source": "goal_shadow",
+            "shadow_run_id": "service:after-user",
+            "thread": MAIN_THREAD,
+        },
+        persist=True,
+    )
+    service.ui.emit(
+        {
+            "type": "assistant",
+            "source": "background",
+            "about": "Reminder: check mail",
+            "text": "Second background note.",
+            "thread": MAIN_THREAD,
+        },
+        persist=True,
+    )
+    feed_after = service._feed_of(thread)
+    assert len(feed_after) == 2
+    assert feed_after[1]["title"] == "Reminder: check mail"
+    assert feed_after[1]["text"] == "Second background note."
+    assert all("{goal}" not in str(entry.get("title", "")) for entry in feed_after)
+
+
+def test_external_done_during_agent_run_triggers_snapshot_notice(settings: Settings) -> None:
+    """Documented M4-1 limitation: without GoalStore run attribution, an external done
+    written while agent.run is still executing is captured by the pre/post status snapshot."""
+    service, goal = _make_service(settings)
+    _set_evidence(service, goal, value=False, mark_done=False)
+    original_run = service.threads[MAIN_THREAD].agent.run
+
+    async def run_with_external_done(*args: Any, **kwargs: Any) -> str:
+        # Simulate another actor marking the goal done while this run is in flight.
+        service.app.goals.set_status(goal.id, "done")
+        return await original_run(*args, **kwargs)
+
+    service.threads[MAIN_THREAD].agent.run = run_with_external_done  # type: ignore[method-assign]
+    _run_advance(settings, service, goal)
+
+    notices = _notices(service)
+    assert len(notices) == 1
+    assert notices[0]["text"] == GOAL_SHADOW_MISMATCH_NOTICE
 
 
 def test_goal_shadow_eval_disabled_is_silent(settings: Settings) -> None:
@@ -569,6 +803,14 @@ def test_ui_emit_failure_is_isolated_from_delivery(settings: Settings) -> None:
         )
 
     assert _notices(service) == []
+    restarted, _ = _make_service(settings)
+    assert len(restarted.deliveries.pending_shadow_notices()) == 1
+    # Once emit recovers, startup replay flushes the durable pending notice once.
+    restarted._recover_deliveries()
+    assert len(_notices(restarted)) == 1
+    assert restarted.deliveries.pending_shadow_notices() == []
+    restarted.deliveries.close()
+    restarted.app.shadow_goals.close()
     assert _ledger_run(settings, goal.id).verdict == "contradicted"
 
 

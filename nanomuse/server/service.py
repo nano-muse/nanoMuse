@@ -1461,7 +1461,7 @@ class MuseService:
             goal_store_status=store_status,
         )
 
-    def _emit_shadow_goal_notice(
+    def _build_shadow_goal_notice(
         self,
         thread: Thread,
         goal: Goal,
@@ -1471,35 +1471,27 @@ class MuseService:
         started_status: str,
         post_run_status: str,
         record: Any,
-    ) -> None:
-        """Local-only warn notice when a goal is marked done without a verified contract."""
+    ) -> tuple[str, str, dict[str, Any]] | None:
+        """Build a local-only warn notice payload when a goal becomes done unverified."""
         try:
             if not self.app.shadow_goals.enabled:
-                return
+                return None
             if contract is None:
-                return
+                return None
             if record is not None:
                 if not getattr(record, "contract_hash", ""):
-                    return
+                    return None
                 if getattr(record, "conflict", False):
-                    return
+                    return None
                 if getattr(record, "state", "") == "interrupted":
-                    return
+                    return None
                 verdict = str(getattr(record, "verdict", "") or "")
             else:
                 verdict = "unknown"
             if started_status == "done" or post_run_status != "done":
-                return
+                return None
             if verdict == "verified":
-                return
-            timeline = self.ui.get_timeline(thread.id)
-            if any(
-                e.get("type") == "notice"
-                and e.get("code") == "goal_shadow_notice"
-                and e.get("shadow_run_id") == run_id
-                for e in timeline.events
-            ):
-                return
+                return None
             criteria_states = (
                 (getattr(record, "snapshot", None) or {}).get("criteria")
                 if record is not None
@@ -1513,23 +1505,74 @@ class MuseService:
             goal_label = (getattr(goal, "title", "") or getattr(goal, "id", "")).strip() or str(
                 getattr(goal, "id", "")
             )
-            self.ui.emit(
-                {
-                    "type": "notice",
-                    "level": "warn",
-                    "text": text,
-                    "vars": {"goal": goal_label},
-                    "code": "goal_shadow_notice",
-                    "source": "goal_shadow",
-                    "shadow_run_id": run_id,
-                    "shadow_attempt": attempt,
-                    "shadow_verdict": verdict or "unknown",
-                    "thread": thread.id,
-                },
-                persist=True,
-            )
+            payload = {
+                "type": "notice",
+                "level": "warn",
+                "text": text,
+                "vars": {"goal": goal_label},
+                "code": "goal_shadow_notice",
+                "source": "goal_shadow",
+                "shadow_run_id": run_id,
+                "shadow_attempt": attempt,
+                "shadow_verdict": verdict or "unknown",
+                "thread": thread.id,
+            }
+            return (run_id, thread.id, payload)
+        except Exception as exc:  # noqa: BLE001 - notice failure must not affect delivery
+            logger.warning("goal shadow notice build failed: {}", exc)
+            return None
+
+    def _flush_shadow_notice(self, run_id: str, thread_id: str, payload: dict[str, Any]) -> bool:
+        """Emit one persisted shadow notice idempotently, verify disk write, then clear outbox."""
+        try:
+            target_thread = thread_id if thread_id in self.threads else MAIN_THREAD
+            with self.deliveries.shadow_notice_tx(run_id) as is_pending:
+                if not is_pending:
+                    return True
+                timeline = self.ui.get_timeline(target_thread)
+
+                def _find_notice(events: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+                    return next(
+                        (
+                            e
+                            for e in events
+                            if e.get("type") == "notice"
+                            and e.get("code") == "goal_shadow_notice"
+                            and e.get("shadow_run_id") == run_id
+                        ),
+                        None,
+                    )
+
+                persisted = (
+                    Timeline(target_thread, timeline.path) if timeline.path.is_file() else None
+                )
+                in_memory_event = _find_notice(timeline.events)
+                on_disk_event = _find_notice(persisted.events) if persisted is not None else None
+                if on_disk_event is not None:
+                    # Preserve the newer disk timeline (including any chat events written
+                    # alongside the notice) and keep any local events not yet on disk.
+                    if in_memory_event is None and persisted is not None:
+                        disk_ids = {e.get("id") for e in persisted.events}
+                        merged = list(persisted.events)
+                        for local_ev in timeline.events:
+                            if local_ev.get("id") not in disk_ids:
+                                merged.append(local_ev)
+                        timeline.events = merged[-timeline.max_events :]
+                        timeline._index = {e["id"]: e for e in timeline.events}
+                    self.deliveries.clear_shadow_notice(run_id, commit=False)
+                    return True
+                if in_memory_event is None:
+                    event = dict(payload)
+                    event["thread"] = target_thread
+                    self.ui.emit(event, persist=True)
+                if not timeline.flush_sync():
+                    logger.warning("goal shadow notice timeline flush failed for {}", run_id)
+                    return False
+                self.deliveries.clear_shadow_notice(run_id, commit=False)
+                return True
         except Exception as exc:  # noqa: BLE001 - notice failure must not affect delivery
             logger.warning("goal shadow notice failed: {}", exc)
+            return False
 
     async def _finish_shadow_goal_async(
         self,
@@ -1581,9 +1624,8 @@ class MuseService:
                 # itself ("On it: <the request>") in its language.
                 self.ui.set_status("working", "", thread.id)
                 shadow_ctx: tuple[Goal, Any, str, int, str] | None = None
-                pending_shadow_notice: tuple[Thread, Goal, Any, str, int, str, str, Any] | None = (
-                    None
-                )
+                staged_shadow_notice: tuple[str, str, dict[str, Any]] | None = None
+                pending_shadow_notice: tuple[str, str, dict[str, Any]] | None = None
                 delivery_settled = False
                 try:
                     self.hub.turns.worker_started(thread)
@@ -1629,16 +1671,19 @@ class MuseService:
                     )
                     notice_ctx = shadow_ctx
                     shadow_ctx = None
-                    if incoming.delivery:
-                        self._complete_delivery(incoming.delivery)
-                    delivery_settled = True
-                    if not cancelled_during_collect and notice_ctx is not None:
-                        pending_shadow_notice = (
-                            thread,
-                            *notice_ctx,
-                            post_run_status,
-                            shadow_rec,
+                    staged_shadow_notice = (
+                        self._build_shadow_goal_notice(
+                            thread, *notice_ctx, post_run_status, shadow_rec
                         )
+                        if not cancelled_during_collect and notice_ctx is not None
+                        else None
+                    )
+                    if incoming.delivery:
+                        self._complete_delivery(
+                            incoming.delivery, shadow_notice=staged_shadow_notice
+                        )
+                    delivery_settled = True
+                    pending_shadow_notice = staged_shadow_notice
                     if cancelled_during_collect:
                         was_user_stop = thread.stopping
                         thread.stopping = False
@@ -1687,16 +1732,20 @@ class MuseService:
                     # routine or the trigger moves on to its next time rather than standing
                     # due until a restart. Only a run the process never finished (a crash,
                     # a shutdown) is replayed at the next start.
-                    if incoming.delivery:
-                        self._complete_delivery(incoming.delivery)
-                    delivery_settled = True
-                    if not cancelled_during_collect and notice_ctx is not None:
-                        pending_shadow_notice = (
-                            thread,
-                            *notice_ctx,
-                            post_run_status,
-                            shadow_rec,
+                    if (
+                        staged_shadow_notice is None
+                        and not cancelled_during_collect
+                        and notice_ctx is not None
+                    ):
+                        staged_shadow_notice = self._build_shadow_goal_notice(
+                            thread, *notice_ctx, post_run_status, shadow_rec
                         )
+                    if incoming.delivery:
+                        self._complete_delivery(
+                            incoming.delivery, shadow_notice=staged_shadow_notice
+                        )
+                    delivery_settled = True
+                    pending_shadow_notice = staged_shadow_notice
                     if cancelled_during_collect:
                         if not was_user_stop:
                             raise asyncio.CancelledError from None
@@ -1716,7 +1765,7 @@ class MuseService:
                     self.bus.publish({"kind": "thread", "thread": thread.meta()})
                     if delivery_settled and pending_shadow_notice is not None:
                         asyncio.get_running_loop().call_soon(
-                            self._emit_shadow_goal_notice, *pending_shadow_notice
+                            self._flush_shadow_notice, *pending_shadow_notice
                         )
         finally:
             current_thread.reset(token)
@@ -1989,9 +2038,12 @@ class MuseService:
         )
 
     def _recover_deliveries(self) -> None:
-        """Finish source acknowledgements, then replay work claimed before a crash."""
+        """Finish source acknowledgements, replay pending shadow notices, then replay work."""
         for delivery in self.deliveries.unfinalized():
             self._finalize_delivery(delivery)
+        if self.app.shadow_goals.enabled:
+            for run_id, thread_id, payload in self.deliveries.pending_shadow_notices():
+                self._flush_shadow_notice(run_id, thread_id, payload)
         for delivery in self.deliveries.pending():
             holder = _ACTIVE_DELIVERY_HOSTS.get(delivery.id)
             if delivery.id in self._active_deliveries or (
@@ -2000,8 +2052,13 @@ class MuseService:
                 continue
             self._queue_delivery(delivery)
 
-    def _complete_delivery(self, delivery_id: str) -> None:
-        delivery = self.deliveries.complete(delivery_id)
+    def _complete_delivery(
+        self,
+        delivery_id: str,
+        *,
+        shadow_notice: tuple[str, str, dict[str, Any]] | None = None,
+    ) -> None:
+        delivery = self.deliveries.complete(delivery_id, shadow_notice=shadow_notice)
         if delivery is not None:
             self._finalize_delivery(delivery)
 
@@ -3325,6 +3382,8 @@ class MuseService:
                             ev.get("text", ""),
                         )
                     )
+                continue
+            if kind == "notice" and src == "goal_shadow":
                 continue
             if kind == "notice" and src not in (None, "background"):
                 flush()

@@ -8,7 +8,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- Added a local-only warning notice for #979 when shadow evaluation is on, a confirmed contract is attached, and a goal is marked done without a verified verdict, distinguishing contract mismatches from missing evidence once per run without changing goal state or entering model history and sync.
+- Added a local-only warning notice for #979 when shadow evaluation is on, a confirmed contract is attached, and a goal is marked done without a verified verdict, distinguishing contract mismatches from missing evidence once per run, persisting pending notices across restarts with delivery completion, skipping Feed background-run grouping, and leaving goal state, model history, and sync unchanged.
 
 ### Web
 

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 
 def _now() -> str:
@@ -33,7 +37,7 @@ class DeliveryOutbox:
     """
 
     def __init__(self, path: Path | str):
-        self._conn = sqlite3.connect(str(path), check_same_thread=False)
+        self._conn = sqlite3.connect(str(path), timeout=5.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute(
             """
@@ -50,6 +54,16 @@ class DeliveryOutbox:
                 finalized INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 completed_at TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pending_shadow_notices (
+                run_id TEXT PRIMARY KEY,
+                thread TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
             )
             """
         )
@@ -101,14 +115,67 @@ class DeliveryOutbox:
         ).fetchall()
         return [self._delivery(row) for row in rows]
 
-    def complete(self, delivery_id: str) -> Delivery | None:
-        self._conn.execute(
-            "UPDATE scheduled_deliveries SET status='done', completed_at=? "
-            "WHERE id=? AND status='pending'",
-            (_now(), delivery_id),
-        )
-        self._conn.commit()
+    def complete(
+        self,
+        delivery_id: str,
+        *,
+        shadow_notice: tuple[str, str, dict[str, Any]] | None = None,
+    ) -> Delivery | None:
+        try:
+            cur = self._conn.execute(
+                "UPDATE scheduled_deliveries SET status='done', completed_at=? "
+                "WHERE id=? AND status='pending'",
+                (_now(), delivery_id),
+            )
+            if cur.rowcount == 1 and shadow_notice is not None:
+                run_id, thread_id, payload = shadow_notice
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO pending_shadow_notices "
+                    "(run_id, thread, payload_json, created_at) VALUES (?,?,?,?)",
+                    (run_id, thread_id, json.dumps(payload, ensure_ascii=False), _now()),
+                )
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
         return self.get(delivery_id)
+
+    def pending_shadow_notices(self) -> list[tuple[str, str, dict[str, Any]]]:
+        rows = self._conn.execute(
+            "SELECT run_id, thread, payload_json FROM pending_shadow_notices ORDER BY created_at"
+        ).fetchall()
+        out: list[tuple[str, str, dict[str, Any]]] = []
+        for row in rows:
+            try:
+                payload = json.loads(row["payload_json"])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(payload, dict):
+                out.append((row["run_id"], row["thread"], payload))
+        return out
+
+    @contextmanager
+    def shadow_notice_tx(self, run_id: str) -> Iterator[bool]:
+        """Serialize shadow notice flush across instances sharing this outbox DB."""
+        if self._conn.in_transaction:
+            self._conn.commit()
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = self._conn.execute(
+                "SELECT 1 FROM pending_shadow_notices WHERE run_id=?", (run_id,)
+            ).fetchone()
+            yield row is not None
+            if self._conn.in_transaction:
+                self._conn.execute("COMMIT")
+        except BaseException:
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
+            raise
+
+    def clear_shadow_notice(self, run_id: str, *, commit: bool = True) -> None:
+        self._conn.execute("DELETE FROM pending_shadow_notices WHERE run_id=?", (run_id,))
+        if commit:
+            self._conn.commit()
 
     def unfinalized(self) -> list[Delivery]:
         rows = self._conn.execute(
