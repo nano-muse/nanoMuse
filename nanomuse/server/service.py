@@ -63,6 +63,8 @@ from nanomuse.server import firstrun, preparations
 from nanomuse.server.connections import Connections, check_base_url
 from nanomuse.server.context_watch import ContextWatch
 from nanomuse.server.events import (
+    GOAL_SHADOW_MISMATCH_NOTICE,
+    GOAL_SHADOW_UNKNOWN_NOTICE,
     MAIN_THREAD,
     STOPPED_NOTICE,
     EventBus,
@@ -1400,7 +1402,7 @@ class MuseService:
         if thread.worker is None or thread.worker.done():
             thread.worker = asyncio.create_task(self._worker(thread), name=f"thread-{thread.id}")
 
-    def _begin_shadow_goal(self, delivery_id: str) -> tuple[Goal, Any, str, int] | None:
+    def _begin_shadow_goal(self, delivery_id: str) -> tuple[Goal, Any, str, int, str] | None:
         if not self.app.shadow_goals.enabled or not delivery_id:
             return None
         try:
@@ -1412,6 +1414,7 @@ class MuseService:
                 return None
             shadow_run_id = f"service:{delivery.id}"
             shadow_contract = self.app.resolve_goal_contract(goal_obj)
+            started_status = str(goal_obj.status)
             _register_live_host(self._shadow_host_id)
             rec = self.app.shadow_goals.begin_run(
                 shadow_run_id,
@@ -1425,30 +1428,30 @@ class MuseService:
             )
             if rec is None or not rec.created or rec.host_id != self._shadow_host_id:
                 return None
-            return (goal_obj, shadow_contract, shadow_run_id, rec.attempt)
+            return (goal_obj, shadow_contract, shadow_run_id, rec.attempt, started_status)
         except Exception as exc:  # noqa: BLE001 - shadow init failure must stay isolated
             self.app.shadow_goals.note_external_loss(exc)
             return None
 
     def _finish_shadow_goal(
         self,
-        shadow_ctx: tuple[Goal, Any, str, int] | None,
+        shadow_ctx: tuple[Goal, Any, str, int, str] | None,
         thread: Thread,
         *,
         state: str,
         stop_reason: str,
         evidence: Sequence[Any] = (),
-    ) -> None:
+    ) -> Any | None:
         if shadow_ctx is None or not self.app.shadow_goals.enabled:
-            return
-        goal, _contract, run_id, attempt = shadow_ctx
+            return None
+        goal, _contract, run_id, attempt, _started_status = shadow_ctx
         try:
             latest_goal = self.app.goals.get(goal.id)
             store_status = latest_goal.status if latest_goal is not None else goal.status
         except Exception as exc:  # noqa: BLE001
             self.app.shadow_goals.note_external_loss(exc)
             store_status = ""
-        self.app.shadow_goals.finish_run(
+        return self.app.shadow_goals.finish_run(
             run_id,
             attempt,
             state=state,
@@ -1458,18 +1461,96 @@ class MuseService:
             goal_store_status=store_status,
         )
 
+    def _emit_shadow_goal_notice(
+        self,
+        thread: Thread,
+        goal: Goal,
+        contract: Any,
+        run_id: str,
+        attempt: int,
+        started_status: str,
+        post_run_status: str,
+        record: Any,
+    ) -> None:
+        """Local-only warn notice when a goal is marked done without a verified contract."""
+        try:
+            if not self.app.shadow_goals.enabled:
+                return
+            if contract is None:
+                return
+            if record is not None:
+                if not getattr(record, "contract_hash", ""):
+                    return
+                if getattr(record, "conflict", False):
+                    return
+                if getattr(record, "state", "") == "interrupted":
+                    return
+                verdict = str(getattr(record, "verdict", "") or "")
+            else:
+                verdict = "unknown"
+            if started_status == "done" or post_run_status != "done":
+                return
+            if verdict == "verified":
+                return
+            timeline = self.ui.get_timeline(thread.id)
+            if any(
+                e.get("type") == "notice"
+                and e.get("code") == "goal_shadow_notice"
+                and e.get("shadow_run_id") == run_id
+                for e in timeline.events
+            ):
+                return
+            criteria_states = (
+                (getattr(record, "snapshot", None) or {}).get("criteria")
+                if record is not None
+                else None
+            )
+            has_mismatch = verdict == "contradicted" or (
+                isinstance(criteria_states, dict)
+                and any(v in ("not_met", "conflict") for v in criteria_states.values())
+            )
+            text = GOAL_SHADOW_MISMATCH_NOTICE if has_mismatch else GOAL_SHADOW_UNKNOWN_NOTICE
+            goal_label = (getattr(goal, "title", "") or getattr(goal, "id", "")).strip() or str(
+                getattr(goal, "id", "")
+            )
+            self.ui.emit(
+                {
+                    "type": "notice",
+                    "level": "warn",
+                    "text": text,
+                    "vars": {"goal": goal_label},
+                    "code": "goal_shadow_notice",
+                    "source": "goal_shadow",
+                    "shadow_run_id": run_id,
+                    "shadow_attempt": attempt,
+                    "shadow_verdict": verdict or "unknown",
+                    "thread": thread.id,
+                },
+                persist=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - notice failure must not affect delivery
+            logger.warning("goal shadow notice failed: {}", exc)
+
     async def _finish_shadow_goal_async(
         self,
-        shadow_ctx: tuple[Goal, Any, str, int] | None,
+        shadow_ctx: tuple[Goal, Any, str, int, str] | None,
         thread: Thread,
         *,
         state: str,
         stop_reason: str,
-    ) -> bool:
-        """Collect post-run evidence off-thread; return True if cancelled during collection."""
+    ) -> tuple[Any | None, str, bool]:
+        """Collect post-run evidence off-thread; return ``(record, post_run_status, cancelled)``."""
         if shadow_ctx is None or not self.app.shadow_goals.enabled:
-            return False
-        goal, contract, run_id, attempt = shadow_ctx
+            return None, "", False
+        goal, contract, run_id, attempt, _started_status = shadow_ctx
+        # Snapshot status before awaiting evidence so an external done update
+        # during collection is not attributed to this run's notice.
+        try:
+            pre_collect_goal = self.app.goals.get(goal.id)
+            post_run_status = str(pre_collect_goal.status) if pre_collect_goal is not None else ""
+        except Exception as exc:  # noqa: BLE001
+            self.app.shadow_goals.note_external_loss(exc)
+            post_run_status = ""
         cancelled = False
         evidence: list[Any] = []
         try:
@@ -1477,10 +1558,10 @@ class MuseService:
         except asyncio.CancelledError:
             cancelled = True
             evidence = []
-        self._finish_shadow_goal(
+        rec = self._finish_shadow_goal(
             shadow_ctx, thread, state=state, stop_reason=stop_reason, evidence=evidence
         )
-        return cancelled
+        return rec, post_run_status, cancelled
 
     async def _worker(self, thread: Thread) -> None:
         token = current_thread.set(thread.id)
@@ -1499,7 +1580,11 @@ class MuseService:
                 # No sentence of its own: each client words the pause between steps
                 # itself ("On it: <the request>") in its language.
                 self.ui.set_status("working", "", thread.id)
-                shadow_ctx: tuple[Goal, Any, str, int] | None = None
+                shadow_ctx: tuple[Goal, Any, str, int, str] | None = None
+                pending_shadow_notice: tuple[Thread, Goal, Any, str, int, str, str, Any] | None = (
+                    None
+                )
+                delivery_settled = False
                 try:
                     self.hub.turns.worker_started(thread)
                     purpose = thread.purposes.pop(text, None)
@@ -1532,15 +1617,28 @@ class MuseService:
                     else:
                         s_state = "completed"
                         s_reason = thread.agent.last_stop_reason or "normal"
-                    cancelled_during_collect = await self._finish_shadow_goal_async(
+                    (
+                        shadow_rec,
+                        post_run_status,
+                        cancelled_during_collect,
+                    ) = await self._finish_shadow_goal_async(
                         shadow_ctx,
                         thread,
                         state=s_state,
                         stop_reason=s_reason,
                     )
+                    notice_ctx = shadow_ctx
                     shadow_ctx = None
                     if incoming.delivery:
                         self._complete_delivery(incoming.delivery)
+                    delivery_settled = True
+                    if not cancelled_during_collect and notice_ctx is not None:
+                        pending_shadow_notice = (
+                            thread,
+                            *notice_ctx,
+                            post_run_status,
+                            shadow_rec,
+                        )
                     if cancelled_during_collect:
                         was_user_stop = thread.stopping
                         thread.stopping = False
@@ -1565,12 +1663,17 @@ class MuseService:
                     raise
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("thread {} failed", thread.id)
-                    cancelled_during_collect = await self._finish_shadow_goal_async(
+                    (
+                        shadow_rec,
+                        post_run_status,
+                        cancelled_during_collect,
+                    ) = await self._finish_shadow_goal_async(
                         shadow_ctx,
                         thread,
                         state="failed",
                         stop_reason=type(exc).__name__,
                     )
+                    notice_ctx = shadow_ctx
                     shadow_ctx = None
                     was_user_stop = thread.stopping
                     thread.stopping = False
@@ -1586,6 +1689,14 @@ class MuseService:
                     # a shutdown) is replayed at the next start.
                     if incoming.delivery:
                         self._complete_delivery(incoming.delivery)
+                    delivery_settled = True
+                    if not cancelled_during_collect and notice_ctx is not None:
+                        pending_shadow_notice = (
+                            thread,
+                            *notice_ctx,
+                            post_run_status,
+                            shadow_rec,
+                        )
                     if cancelled_during_collect:
                         if not was_user_stop:
                             raise asyncio.CancelledError from None
@@ -1603,6 +1714,10 @@ class MuseService:
                     thread.updated_at = now_iso()
                     self.ui.set_status("idle", "", thread.id)
                     self.bus.publish({"kind": "thread", "thread": thread.meta()})
+                    if delivery_settled and pending_shadow_notice is not None:
+                        asyncio.get_running_loop().call_soon(
+                            self._emit_shadow_goal_notice, *pending_shadow_notice
+                        )
         finally:
             current_thread.reset(token)
 

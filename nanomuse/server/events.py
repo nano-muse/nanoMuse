@@ -22,6 +22,11 @@ from nanomuse.logger import logger
 MAIN_THREAD = "main"
 # the notice a stopped run ends on; the web dictionary translates the sentence
 STOPPED_NOTICE = "Stopped."
+# local-only shadow goal notices; the web dictionary translates these sentences
+GOAL_SHADOW_MISMATCH_NOTICE = "Marked done, but {goal} does not match its confirmed contract."
+GOAL_SHADOW_UNKNOWN_NOTICE = (
+    "Marked done, but {goal} could not be verified against its confirmed contract."
+)
 
 
 def now_iso() -> str:
@@ -197,4 +202,13 @@ class EventBus:
                 self._subscribers.discard(q)
 
 
-__all__ = ["MAIN_THREAD", "STOPPED_NOTICE", "EventBus", "Timeline", "new_id", "now_iso"]
+__all__ = [
+    "GOAL_SHADOW_MISMATCH_NOTICE",
+    "GOAL_SHADOW_UNKNOWN_NOTICE",
+    "MAIN_THREAD",
+    "STOPPED_NOTICE",
+    "EventBus",
+    "Timeline",
+    "new_id",
+    "now_iso",
+]

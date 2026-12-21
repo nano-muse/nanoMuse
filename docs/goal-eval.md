@@ -83,6 +83,8 @@ contract but no evidence collector record `unknown` and `collect_evidence`. On t
 consecutive `unknown` run, the ledger records an `escalate` decision with reason
 `verification_budget_exhausted`; it does not initiate an approval or change goal state.
 
+When `agent.goal_shadow_eval` is on and a service run attaches a confirmed contract, a goal that transitions to `done` without a `verified` verdict schedules one local `warn` notice per run in the thread timeline after delivery settles. The wording reports a mismatch only when the verdict is `contradicted` or a criterion is `not_met` or `conflict`; otherwise it reports missing evidence (including `unknown`, `partial` results whose remaining criteria are only `unknown`, and runs where shadow finalization returned no record). The notice is persisted locally, stays out of model history and cross-device sync, and leaves goal state unchanged. Because `GoalStore` does not yet track which run wrote a `done` transition, the notice compares pre-run and post-run status snapshots taken around the agent run rather than before and after post-run evidence collection.
+
 `nanomuse goals shadow` reads the ledger without creating or changing it. It reports run and
 verdict counts, done runs whose decision was `replan` (excluding `unknown` verdicts) as false
 completions, unknown verdicts, `file.sha256.v1` and `file.bytes.v1` evidence counts, conflicts,
