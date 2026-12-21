@@ -235,6 +235,7 @@ const zhCN: Record<string, string> = {
   Allow: "允许",
   "{name} wants to": "{name} 想要",
   "at {host}": "站点：{host}",
+  "also at {host}": "也会发往：{host}",
   "to {recipient}": "收件人：{recipient}",
   "Allow {subject} for longer…": "更长时间允许 {subject}…",
   "For this conversation": "本次对话",

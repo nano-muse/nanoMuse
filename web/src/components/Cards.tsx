@@ -256,6 +256,7 @@ export function ApprovalCard({
   const standing = (event.grant_options ?? ["once"]).filter((s) => s !== "once");
   // "at example.com" for the web, "to alice@…" for mail; a program name (shell) is in the summary already
   const host = event.egress_target || (["web_fetch", "browser", "web_search"].includes(event.tool) ? event.target : null);
+  const alsoHosts = event.egress_also ?? [];
   const recipient = event.tool === "send_email" ? event.target : null;
   const hasArgs = Object.values(event.args ?? {}).some((v) => v !== undefined && v !== null && v !== "");
   // The preview shows the first lines, as on the phone; the rest unfolds on request.
@@ -294,6 +295,11 @@ export function ApprovalCard({
                 <Mail size={12} /> <span className="truncate">{t("to {recipient}", { recipient })}</span>
               </div>
             ) : null}
+            {alsoHosts.map((also) => (
+              <div key={also} className="mt-1 flex items-center gap-1 text-[13px] text-muted">
+                <Globe size={12} /> <span className="truncate">{t("also at {host}", { host: also })}</span>
+              </div>
+            ))}
             {event.purpose && <div className="mt-1.5 break-words text-[13px] leading-snug text-muted line-clamp-2">{event.purpose}</div>}
             {sensitive && (
               <div className="mt-1.5">

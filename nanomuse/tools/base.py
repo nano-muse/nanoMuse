@@ -38,6 +38,10 @@ class CallAssessment(BaseModel):
     # The destination was set by the owner in the settings (the search provider, the
     # mail server), not chosen by the model: taint tracking treats it like the allowlist.
     egress_configured: bool = False
+    # Other hosts this call may also reach (a fetch provider's API before the page's host,
+    # a search provider's fallback engine). Shown beside ``egress_target`` on the approval
+    # card; the target and the taint check stay on ``egress_target``.
+    egress_also: list[str] = Field(default_factory=list)
     # What a standing approval for this call should be bound to: a host, a recipient, a
     # program name. Defaults to ``egress_target``; ``None`` means "the whole tool".
     target: str | None = None

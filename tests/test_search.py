@@ -90,6 +90,28 @@ async def test_duckduckgo_is_the_default(ddg):
     assert ddg == [{"query": "nanomuse", "max_results": 1, "region": "cn-zh"}]
 
 
+async def test_duckduckgo_queries_only_its_own_engine(monkeypatch: pytest.MonkeyPatch):
+    seen: list[dict[str, Any]] = []
+
+    class FakeDDGS:
+        def __enter__(self) -> FakeDDGS:
+            return self
+
+        def __exit__(self, *_: object) -> bool:
+            return False
+
+        def text(self, query: str, **kwargs: Any) -> list[dict[str, str]]:
+            seen.append({"query": query, **kwargs})
+            return [{"title": "T", "href": "https://t.example", "body": "B"}]
+
+    monkeypatch.setattr("ddgs.DDGS", FakeDDGS)
+    results = await WebSearchProvider._ddg("nanomuse", 2, "cn-zh")
+    assert seen == [
+        {"query": "nanomuse", "region": "cn-zh", "max_results": 2, "backend": "duckduckgo"}
+    ]
+    assert [(r.title, r.url, r.snippet) for r in results] == [("T", "https://t.example", "B")]
+
+
 async def test_brave(wire: Wire, ddg):
     wire.body = {
         "web": {
@@ -884,6 +906,14 @@ async def test_deepseek_goes_through_the_sentinel_as_its_host(wire: Wire):
     assessment = tool.assess({"query": "q"})
     assert assessment.egress and assessment.egress_target == "api.deepseek.com"
     assert assessment.egress_configured
+    # the fallback engine is shown beside the chosen provider
+    assert assessment.egress_also == ["duckduckgo.com"]
+    strict = WebSearch(
+        provider=WebSearchProvider(
+            SearchSettings(provider="deepseek", api_key="ds-key", fallback=False)
+        )
+    )
+    assert strict.assess({"query": "q"}).egress_also == []
 
 
 def test_deepseek_is_saved(settings: Settings):
@@ -1009,6 +1039,7 @@ async def test_tool_renders_results_and_the_note(wire: Wire, ddg):
     tool = WebSearch(provider=WebSearchProvider(SearchSettings(provider="brave", api_key="k")))
     assessment = tool.assess({"query": "q"})
     assert assessment.egress_target == "api.search.brave.com" and assessment.egress_configured
+    assert assessment.egress_also == ["duckduckgo.com"]
     wire.body = {
         "web": {"results": [{"title": "A", "url": "https://a.example", "description": "first"}]}
     }
@@ -1023,6 +1054,7 @@ async def test_tool_renders_results_and_the_note(wire: Wire, ddg):
     plain = WebSearch()
     assert plain.provider.name == "duckduckgo"
     assert plain.assess({"query": "q"}).egress_target == "duckduckgo.com"
+    assert plain.assess({"query": "q"}).egress_also == []
 
 
 def test_settings_layering(settings: Settings, monkeypatch: pytest.MonkeyPatch):

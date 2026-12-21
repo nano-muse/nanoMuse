@@ -259,16 +259,20 @@ def test_deepseek_fetch_goes_through_the_sentinel_as_its_host():
     )
     assessment = strict.assess({"url": "https://example.com/article"})
     assert assessment.egress and assessment.egress_target == "api.deepseek.com"
-    assert assessment.egress_configured
-    # With the fallback on, a failed fetch also reaches the page's own host, chosen by the
-    # model, so the Sentinel sees that host and does not count it as configured.
+    assert assessment.egress_configured and assessment.egress_also == []
+    # With the fallback on, DeepSeek receives the URL first and a failed fetch also reaches
+    # the page's own host, chosen by the model: both are shown, and that host stays the
+    # Sentinel's target, never counted as configured.
     tool = WebFetch(provider=WebFetchProvider(FetchSettings(provider="deepseek", api_key="ds-key")))
     assessment = tool.assess({"url": "https://example.com/article"})
     assert assessment.egress_target == "example.com" and not assessment.egress_configured
-    # without a key the direct GET runs, and the Sentinel sees the target host
+    assert assessment.target == "example.com"
+    assert assessment.egress_also == ["api.deepseek.com"]
+    # without a key the direct GET runs, and the Sentinel sees the target host alone
     plain = WebFetch(provider=WebFetchProvider(FetchSettings(provider="deepseek")))
     assessment = plain.assess({"url": "https://example.com/article"})
     assert assessment.egress_target == "example.com" and not assessment.egress_configured
+    assert assessment.egress_also == []
 
 
 async def test_deepseek_fetch_key_from_the_vault(tmp_path, fwire: FetchWire):

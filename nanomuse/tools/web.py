@@ -155,12 +155,20 @@ class WebSearch(BaseTool):
     provider: WebSearchProvider = Field(default_factory=lambda: WebSearchProvider(SearchSettings()))
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
+        # With the fallback on, a failed search may also go to DuckDuckGo's own engine, so
+        # the approval card shows both destinations.
+        also = (
+            ["duckduckgo.com"]
+            if self.provider.name != "duckduckgo" and self.provider.settings.fallback
+            else []
+        )
         return CallAssessment(
             # the query goes to the search service: a public fetch, not a read
             risk=RiskLevel.MODERATE,
             egress=True,
             egress_target=self.provider.host,
             egress_configured=True,  # the owner picked the provider; the model cannot redirect it
+            egress_also=also,
             summary=f"web_search: {str(args.get('query', ''))[:120]}",
         )
 
@@ -206,26 +214,34 @@ class WebFetch(BaseTool):
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         url = str(args.get("url", ""))
+        page_host = host_of(url)
         # When DeepSeek is picked, has a key and does not fall back, the URL goes only to
-        # DeepSeek's Fetch API, a destination the owner picked. With the fallback on, a
-        # failed fetch also reaches the page's own host, which the model chose: that host is
-        # the Sentinel's target, never counted as configured.
-        if (
-            self.provider.name == "deepseek"
-            and self.provider.configured
-            and not self.provider.settings.fallback
-        ):
+        # DeepSeek's Fetch API, a destination the owner picked. With the fallback on,
+        # DeepSeek first receives the URL and a failed fetch then reaches the page's own
+        # host, which the model chose: the approval shows both, and that page host stays
+        # the target and the checked, unconfigured destination.
+        if self.provider.name == "deepseek" and self.provider.configured:
+            if not self.provider.settings.fallback:
+                return CallAssessment(
+                    risk=RiskLevel.MODERATE,
+                    egress=True,
+                    egress_target=self.provider.host,
+                    egress_configured=True,
+                    summary=f"web_fetch: {url[:160]}",
+                )
             return CallAssessment(
                 risk=RiskLevel.MODERATE,
                 egress=True,
-                egress_target=self.provider.host,
-                egress_configured=True,
+                egress_target=page_host,
+                egress_configured=False,
+                egress_also=[self.provider.host] if self.provider.host != page_host else [],
+                target=page_host,
                 summary=f"web_fetch: {url[:160]}",
             )
         return CallAssessment(
             risk=RiskLevel.MODERATE,
             egress=True,
-            egress_target=host_of(url),
+            egress_target=page_host,
             summary=f"web_fetch: {url[:160]}",
         )
 

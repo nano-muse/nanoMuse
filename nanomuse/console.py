@@ -134,6 +134,8 @@ class ConsoleUI:
         body.append(f"risk: {request.risk.value}", style=RISK_STYLE.get(request.risk.value, ""))
         if request.egress_target:
             body.append(f"   → {request.egress_target}")
+        for host in request.egress_also:
+            body.append(f"   → {host}")
         body.append("\n")
         for r in request.reasons:
             body.append(f"· {r}\n", style="yellow")

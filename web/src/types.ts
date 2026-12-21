@@ -79,6 +79,8 @@ export interface ApprovalEvent extends BaseEvent {
   reasons: string[];
   warnings: string[];
   egress_target?: string | null;
+  /** Other hosts this call may also reach (provider first, search fallback), shown beside the target. */
+  egress_also?: string[];
   /** What the user asked for — why this action is happening. */
   purpose?: string;
   /** What a standing permission would be bound to (host, recipient, program). */

@@ -284,7 +284,14 @@ class WebSearchProvider:
             from ddgs import DDGS
 
             with DDGS() as ddgs:
-                return list(ddgs.text(query, region=region or "wt-wt", max_results=max_results))
+                return list(
+                    ddgs.text(
+                        query,
+                        region=region or "wt-wt",
+                        max_results=max_results,
+                        backend="duckduckgo",
+                    )
+                )
 
         rows = await asyncio.to_thread(_search)
         return [

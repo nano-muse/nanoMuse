@@ -559,6 +559,7 @@ class WebUI:
                 "reasons": request.reasons,
                 "warnings": request.warnings,
                 "egress_target": request.egress_target,
+                "egress_also": request.egress_also,
                 "purpose": request.purpose,
                 "target": request.target,
                 "grant_key": request.grant_key,

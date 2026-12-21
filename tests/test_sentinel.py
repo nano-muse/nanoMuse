@@ -44,6 +44,27 @@ class Sender(BaseTool):
         return ToolResult(output=f"sent to {host} with {token}")
 
 
+class TwoHosts(BaseTool):
+    name: str = "two_hosts"
+    description: str = "reaches two hosts"
+    parameters: dict[str, Any] = {"type": "object", "properties": {}}
+    risk: RiskLevel = RiskLevel.MODERATE
+    egress: bool = True
+
+    def assess(self, args: dict[str, Any]) -> CallAssessment:
+        return CallAssessment(
+            risk=self.risk,
+            egress=True,
+            egress_target="page.example",
+            egress_also=["api.deepseek.com"],
+            target="page.example",
+            summary="two hosts",
+        )
+
+    async def execute(self, **_: Any) -> ToolResult:
+        return ToolResult(output="ok")
+
+
 class Reader(BaseTool):
     name: str = "reader"
     description: str = "reads private data"
@@ -259,6 +280,17 @@ async def test_gate_grant_is_bound_to_target(tmp_path: Path):
         persistent_approvals_file=tmp_path / "approvals.json",
     )
     assert {g.key for g in again.active_grants()} == {"sender:a.example", "sender:b.example"}
+
+
+async def test_gate_shows_other_destinations_on_the_approval_card(tmp_path: Path):
+    ui = ScopedUI()
+    gate = Sentinel(SentinelSettings(mode="strict"), AuditLog(tmp_path / "a.jsonl"), ui)
+    await gate.guard(call("two_hosts"), TwoHosts())
+    request = ui.requests[-1]
+    assert request.egress_target == "page.example"
+    assert request.egress_also == ["api.deepseek.com"]
+    # the standing permission and the taint check stay bound to the page host
+    assert request.target == "page.example" and request.grant_key == "two_hosts:page.example"
 
 
 async def test_gate_conversation_grant_lasts_the_conversation(tmp_path: Path):

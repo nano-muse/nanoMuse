@@ -497,6 +497,7 @@ class Sentinel:
                         reasons=reasons,
                         warnings=assessment.warnings,
                         egress_target=assessment.egress_target,
+                        egress_also=assessment.egress_also,
                         purpose=task.purpose if task else "",
                         target=target,
                         grant_key=key,
