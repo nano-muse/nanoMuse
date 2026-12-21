@@ -422,6 +422,10 @@ RUNTIME_SETTINGS: dict[str, tuple[type, float, float]] = {
     "signup_open": (bool, 0.0, 1.0),
 }
 
+# Base sign-in switches (stored in the settings table like the runtime ones, but managed
+# separately so /v1/admin/settings keeps its shape).
+LOGIN_SETTINGS = ("login_password", "login_phone_code", "login_email_code")
+
 
 @dataclass
 class _PasswordAttempt:
@@ -532,9 +536,9 @@ class Cloud:
     # -- settings the operator changes while the relay runs (0.15) ------------------------------
 
     @staticmethod
-    def _coerce_setting(key: str, value: Any) -> Any:
+    def _coerce_setting(key: str, value: Any, table: dict[str, tuple[type, float, float]] | None = None) -> Any:
         """One override, checked: the right type, within bounds. ValueError says what is wrong."""
-        kind, lo, hi = RUNTIME_SETTINGS[key]
+        kind, lo, hi = (RUNTIME_SETTINGS if table is None else table)[key]
         if kind is bool:
             if isinstance(value, bool):
                 return value
@@ -555,12 +559,13 @@ class Cloud:
     def _with_overrides(cls, settings: Settings, overrides: dict[str, Any]) -> Settings:
         """The environment's settings with the page's values on top — only the known keys,
         only values that still make sense (a bad row is ignored, not fatal)."""
+        all_settings: dict[str, tuple[type, float, float]] = {**RUNTIME_SETTINGS, **{k: (bool, 0.0, 1.0) for k in LOGIN_SETTINGS}}
         good: dict[str, Any] = {}
         for key, value in overrides.items():
-            if key not in RUNTIME_SETTINGS:
+            if key not in all_settings:
                 continue
             try:
-                good[key] = cls._coerce_setting(key, value)
+                good[key] = cls._coerce_setting(key, value, all_settings)
             except ValueError as e:
                 log.warning("settings: ignoring the stored %s: %s", key, e)
         return replace(settings, **good) if good else settings
@@ -710,6 +715,13 @@ class Cloud:
         self.db.audit_add(actor, "pool.set.many", "", f"{words} to {n} account(s){' · ' + note if note else ''}")
         return {"accounts": n, mode: value}
 
+    def _login_enabled(self, key: str) -> bool:
+        return bool(getattr(self.s, key))
+
+    def enabled_providers(self) -> list[dict]:
+        """Third-party sign-in providers a client may offer; filled in by the provider registry."""
+        return []
+
     def public_config(self) -> dict:
         """What a client may know before anyone signs in — the figures the sign-in pages and
         the account screens print, so a change on the operator's page shows everywhere at
@@ -719,6 +731,12 @@ class Cloud:
             "signup_open": self.s.signup_open and self.controls.on("signups"),
             # 0.22: which of the operator's switches are off, so a sign-in page can say so
             "paused": [k for k, v in self.controls.paused().items() if v],
+            "login_methods": {
+                "password": self._login_enabled("login_password"),
+                "phone_code": self._login_enabled("login_phone_code"),
+                "email_code": self._login_enabled("login_email_code"),
+            },
+            "providers": self.enabled_providers(),
             "allowance_cny": self.s.allowance_cny,
             "allowance_usd": self.s.cny_to_usd(self.s.allowance_cny),
             "invite_bonus_cny": self.s.invite_bonus_cny,
@@ -911,6 +929,9 @@ class Cloud:
 
     def request_code(self, ident: Identifier, ip: str) -> None:
         review = self.is_review(ident)
+        channel_key = "login_phone_code" if ident.channel == "phone" else "login_email_code"
+        if not self._login_enabled(channel_key):
+            raise CloudError(403, "login_method_disabled", "This sign-in method is turned off on this relay")
         if not review and not self.sender.accepts(ident):
             # the honest answer up front: a Hong Kong or overseas number gets no SMS from
             # 号码认证, so the person should not wait for one; e-mail works everywhere
@@ -980,6 +1001,9 @@ class Cloud:
     ) -> tuple[str, Caller, bool]:
         """Returns (api_key, caller, created). The key is shown once. `invite` is
         a friend's code; it counts only when this sign-in creates the account."""
+        channel_key = "login_phone_code" if ident.channel == "phone" else "login_email_code"
+        if not self._login_enabled(channel_key):
+            raise CloudError(403, "login_method_disabled", "This sign-in method is turned off on this relay")
         if not self.allowed(ident):
             raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
         id_hash = ident.hash(self.s.hmac_key)
@@ -1374,6 +1398,8 @@ class Cloud:
         hub_device_kind: str = "",
     ) -> tuple[str, Caller]:
         """Sign in on a new device with the password instead of waiting for a code."""
+        if not self._login_enabled("login_password"):
+            raise CloudError(403, "login_method_disabled", "This sign-in method is turned off on this relay")
         with self._password_login_attempt(ip) as attempt:
             if not self.allowed(ident):
                 raise CloudError(403, "not_invited", "This relay is private; that address is not on its list")
