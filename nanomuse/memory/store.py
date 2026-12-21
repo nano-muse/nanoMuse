@@ -265,9 +265,8 @@ class MemoryStore:
         if not query:
             return []
         needle = query.casefold()
-        rows = self._conn.execute("SELECT * FROM memories").fetchall()
-        items = [self._row(row) for row in rows]
-        return [item for item in items if needle in item.content.casefold()]
+        rows = self._conn.execute("SELECT * FROM memories")
+        return [self._row(row) for row in rows if needle in row["content"].casefold()]
 
     def forget_matching(self, query: str) -> int:
         """Forget every memory whose text contains ``query`` (literally, case-insensitive).
