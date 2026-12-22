@@ -42,6 +42,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Restored delivery of new desktop messages after another device cleared synced chats, without resending previously synced messages.
 - Fixed the order of punctuation in mixed Persian, Arabic and English chat paragraphs, including replies synced from a phone.
 
 - Fixed a desktop error that stopped conversation sync when the app read a successful relay response.

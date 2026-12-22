@@ -300,9 +300,11 @@ async function fail(res: Response): Promise<never> {
 
 function toState(value: unknown): SyncRelayState {
   const b = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  // A status refresh can resume uploads. An incomplete response is not an opt-in.
+  if (typeof b.enabled !== 'boolean') throw new RelayError(502, 'invalid_sync_state', 'Missing conversation sync setting')
   const counts = (b.counts && typeof b.counts === 'object' ? b.counts : {}) as Record<string, unknown>
   return {
-    enabled: b.enabled !== false,
+    enabled: b.enabled,
     media_enabled: b.media_enabled !== false,
     cursor: Number(b.cursor ?? 0),
     counts: { conversations: Number(counts.conversations ?? 0), messages: Number(counts.messages ?? 0) },
@@ -1044,8 +1046,34 @@ export class SyncEngine {
 
   // ---- the switch ---------------------------------------------------------------------------
 
+  private applySwitch(enabled: boolean): AccountScope {
+    // Turning sync off empties the relay. A delayed push from before the wipe
+    // must not restore its acknowledgements after a reconnect.
+    if (enabled !== this.state.enabled) this.invalidateAccountWork()
+    this.state.enabled = enabled
+    if (enabled) this.paused = false
+    return this.accountScope()
+  }
+
+  /** Only an explicit opt-in on this computer backfills previous local history. */
+  private async resetUploads(scope: AccountScope): Promise<void> {
+    const keep = new Set<string>()
+    for (const sid of this.foreign()) {
+      const lines = await this.options.sessions.lines(sid).catch(() => [] as SessionLine[])
+      if (!this.currentAccount(scope)) return
+      for (const line of lines) {
+        keep.add(line.id) // Preserve mappings written by earlier versions.
+        keep.add(lineKey(sid, line.id))
+      }
+    }
+    const hidden = new Set(this.state.hidden)
+    this.state.titles = Object.fromEntries(Object.entries(this.state.titles).filter(([sid]) => !this.owns(sid)))
+    this.state.mids = Object.fromEntries(Object.entries(this.state.mids).filter(([id, mid]) =>
+      keep.has(id) || mid.startsWith('refused:') || hidden.has(mid)))
+  }
+
   async setEnabled(enabled: boolean): Promise<SyncView> {
-    const scope = this.accountScope()
+    let scope = this.accountScope()
     const token = await this.options.token()
     if (!this.currentAccount(scope)) return this.view()
     if (token && !this.explicitlySignedOut) {
@@ -1053,28 +1081,17 @@ export class SyncEngine {
         const state = await this.options.relay.setEnabled(token, enabled)
         if (!this.currentAccount(scope)) return this.view()
         this.relayState = state
+        this.state.mediaEnabled = state.media_enabled
       } catch (error: unknown) {
         if (!this.currentAccount(scope)) return this.view()
         this.noteError(error)
         throw error
       }
     }
-    this.state.enabled = enabled
+    scope = this.applySwitch(enabled)
     if (enabled) {
-      this.paused = false
-      // on again: this device's conversations go up in full — the signed-in account's and the
-      // ownerless; another account's lines keep their ids (its relay store was not emptied, C10)
-      const keep = new Set<string>()
-      for (const sid of this.foreign()) {
-        const lines = await this.options.sessions.lines(sid).catch(() => [] as SessionLine[])
-        if (!this.currentAccount(scope)) return this.view()
-        for (const line of lines) {
-          keep.add(line.id) // Preserve mappings written by earlier versions.
-          keep.add(lineKey(sid, line.id))
-        }
-      }
-      this.state.titles = Object.fromEntries(Object.entries(this.state.titles).filter(([sid]) => !this.owns(sid)))
-      this.state.mids = Object.fromEntries(Object.entries(this.state.mids).filter(([id]) => keep.has(id)))
+      await this.resetUploads(scope)
+      if (!this.currentAccount(scope)) return this.view()
     }
     await this.save()
     if (!this.currentAccount(scope)) return this.view()
@@ -1131,7 +1148,7 @@ export class SyncEngine {
   }
 
   async relayStatus(): Promise<SyncRelayState | null> {
-    const scope = this.accountScope()
+    let scope = this.accountScope()
     const token = await this.options.token()
     if (!this.currentAccount(scope)) return this.relayState
     if (!token || this.explicitlySignedOut) return (this.relayState = null)
@@ -1143,8 +1160,7 @@ export class SyncEngine {
       let reenabled = false
       if (typeof state.enabled === 'boolean' && this.state.enabled !== state.enabled) {
         reenabled = !this.state.enabled && state.enabled
-        this.state.enabled = state.enabled
-        if (reenabled) this.paused = false
+        scope = this.applySwitch(state.enabled)
         dirty = true
       }
       if (this.state.mediaEnabled !== state.media_enabled) {
@@ -1156,6 +1172,8 @@ export class SyncEngine {
         if (!this.currentAccount(scope)) return this.relayState
         this.changed()
         if (reenabled) {
+          // Another device's switch resumes pending lines. Keep receipts for
+          // earlier messages, including those removed by the remote wipe.
           void this.pullQuietly().then(() => { if (this.currentAccount(scope)) this.pushAllSoon() })
         }
       }
@@ -1300,8 +1318,8 @@ export class SyncEngine {
     this.state.conversations = {}
     delete this.state.sideCursor
     delete this.state.sideBackfill
-    this.state.mids = {}
-    this.state.titles = {}
+    // Keep previous receipts. Clearing the synced copy alone is not consent to
+    // backfill old messages on the next startup. A new line can restore its header.
     await this.save()
     if (!this.currentAccount(scope)) return this.view()
     this.changed()
@@ -1447,6 +1465,10 @@ export class SyncEngine {
 
   /** Reconnects and periodic polls retry interrupted sends, even if nobody types again. */
   private catchUp(): void {
+    if (!this.enabled) {
+      if (!this.paused && !this.explicitlySignedOut) void this.relayStatus()
+      return
+    }
     const scope = this.accountScope()
     void this.pullQuietly().then(() => {
       if (!this.currentAccount(scope) || this.explicitlySignedOut || this.paused || !this.enabled || this.pushTimer) return
@@ -1547,7 +1569,7 @@ export class SyncEngine {
     for (let round = 0; round < 50 && ids.length > 0; round++) {
       const conversations: Record<string, unknown>[] = []
       const messages: Record<string, unknown>[] = []
-      const pending: Array<{ sessionId: string; line: SessionLine; mid: string }> = []
+      const pending: Array<{ sessionId: string; cid: string; line: SessionLine; mid: string }> = []
       const touched: string[] = []
       // sessions with more than 200 new lines and those the round did not reach go again
       const again = new Set(ids)
@@ -1583,7 +1605,7 @@ export class SyncEngine {
           const wire: Record<string, unknown> = { mid, cid, role: line.role, text: line.text, created_at: Math.floor(line.at / 1000) }
           if (attachments.length > 0) wire.attachments = attachments
           messages.push(wire)
-          pending.push({ sessionId, line, mid })
+          pending.push({ sessionId, cid, line, mid })
         }
         touched.push(sessionId)
         if (messages.length >= batch || conversations.length >= MAX_POST_MESSAGES) break
@@ -1635,7 +1657,9 @@ export class SyncEngine {
       for (const r of out.rejected) if (r.reason === 'main_exists' && r.cid && r.cid_main) redirect.set(r.cid, r.cid_main)
       if (redirect.size > 0) {
         // the account's main chat has an id already: ours takes it; its lines go again next round
-        for (const [sid, cid] of Object.entries(this.state.cids)) {
+        for (const sid of touched) {
+          const cid = this.state.cids[sid]
+          if (!cid || !this.syncs(sid)) continue
           const to = redirect.get(cid)
           if (to) {
             this.state.cids[sid] = to
@@ -1647,14 +1671,27 @@ export class SyncEngine {
       }
       const refused = new Map(out.rejected.filter((r) => r.mid && r.reason !== 'main_exists').map((r) => [r.mid!, r.reason]))
       const redirected = new Set(out.rejected.filter((r) => r.mid && r.reason === 'main_exists').map((r) => r.mid!))
+      const headers = new Set(conversations.map(c => c.cid))
       for (const p of pending) {
         if (redirected.has(p.mid)) continue
+        // A remote wipe or a complete off/on cycle while offline removes even
+        // unchanged conversation headers. Retry just the unsent lines with a
+        // header, once. A rejected header (e.g. conversation_limit) is final.
+        if (refused.get(p.mid) === 'unknown_cid' && !headers.has(p.cid)) {
+          if (this.syncs(p.sessionId) && this.state.cids[p.sessionId] === p.cid) {
+            delete this.state.titles[p.sessionId]
+            again.add(p.sessionId)
+          }
+          continue
+        }
         // a refused row stays refused: it is not sent again and again
         this.state.mids[lineKey(p.sessionId, p.line.id)] = refused.has(p.mid) ? `refused:${refused.get(p.mid)}` : p.mid
       }
       for (const c of conversations) {
         if (out.rejected.some((r) => r.cid === c.cid)) continue
-        for (const [sid, cid] of Object.entries(this.state.cids)) if (cid === c.cid) this.state.titles[sid] = String(c.title)
+        const sid = touched.find(id => this.state.cids[id] === c.cid && this.syncs(id))
+        if (!sid) continue
+        this.state.titles[sid] = String(c.title)
         const known = this.state.conversations[String(c.cid)]
         this.state.conversations[String(c.cid)] = {
           kind: c.kind === 'main' ? 'main' : 'side',
@@ -1925,9 +1962,9 @@ export class SyncEngine {
   private async applyMessage(m: WireMessage, notes: Map<string, RemoteLine[]>, keptPage: Map<string, string>, scope: AccountScope): Promise<void> {
     if (m.deleted) {
       const kept = this.state.pulled[m.mid]
-      if (kept) {
+      if (kept || m.device === this.options.deviceId()) {
         if (!this.state.hidden.includes(m.mid)) this.state.hidden.push(m.mid)
-        await this.options.sessions.forget(kept, m.mid)
+        if (kept) await this.options.sessions.forget(kept, m.mid)
       }
       return
     }
@@ -1974,7 +2011,7 @@ export class SyncEngine {
   private noteError(error: unknown): void {
     if (error instanceof RelayError) {
       if (error.code === 'sync_off') {
-        this.state.enabled = false
+        this.applySwitch(false)
         void this.save()
         this.log('info', 'nanomuse sync: turned off on another device; off here too')
         this.changed()

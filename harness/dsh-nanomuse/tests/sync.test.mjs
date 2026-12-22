@@ -117,6 +117,7 @@ function fakeRelay() {
         if (redirected.has(m.cid)) { rejected.push({ mid: m.mid, reason: 'main_exists', cid_main: redirected.get(m.cid) }); continue }
         if (r.msgs.has(m.mid)) continue
         if (!r.convs.has(m.cid)) { rejected.push({ mid: m.mid, reason: 'unknown_cid' }); continue }
+        if (r.convs.get(m.cid).deleted) { rejected.push({ mid: m.mid, reason: 'conversation_deleted' }); continue }
         r.msgs.set(m.mid, { mid: m.mid, cid: m.cid, seq: next(), device: body.device, device_name: 'Desk', role: m.role, text: m.text, truncated: false, attachments: [], created_at: m.created_at ?? 0, deleted: false })
         accepted++
       }
@@ -1738,6 +1739,146 @@ test('failed outbound turns are retried on a hub reconnect without another local
   assert.equal(relay.msgs.size, 1)
   assert.deepEqual(relay.pushes[1].messages, relay.pushes[0].messages)
 })
+
+test('a status response without an explicit sync switch cannot resume uploads', async (t) => {
+  const sessions = fakeSessions()
+  sessions.add('main', 'Main', [{ id: 'one', role: 'user', text: 'local only', at: 1000 }])
+  const relay = { fetch: async () => Response.json({}) }
+  const { engine: e } = engine(relay, sessions, { state: { ...emptyState(), enabled: false, mainSession: 'main' } })
+  t.after(() => e.stop())
+  await e.relayStatus()
+  assert.equal(e.enabled, false)
+  assert.equal(e.error, 'invalid_sync_state')
+})
+
+for (const local of [false, true]) test(`restoring sync ${local ? 'locally' : 'remotely'} respects account, history and deletion choices`, async (t) => {
+  const relay = fakeRelay()
+  const phone = new SyncRelay('https://relay.test', relay.fetch)
+  const sessions = fakeSessions()
+  const state = { ...emptyState(), accountId: 'account', mainSession: 'main' }
+  for (const sid of ['main', 'side', 'removed', 'other', 'task-job', 'batch-day']) {
+    sessions.add(sid, sid, [{ id: 'one', role: 'user', text: sid, at: 1000 }])
+  }
+  state.owners.other = 'elsewhere'
+  state.mids[lineKey('other', 'one')] = 'already-synced'
+  const { engine: e } = engine(relay, sessions, { state })
+  t.after(() => e.stop())
+  e.start()
+  await until(() => relay.msgs.size === 3)
+  await e.pull()
+  const cid = e.cidOf('side')
+  relay.tombstone(e.cidOf('removed'))
+  await e.pull()
+  assert.ok(e.isCleared('removed'))
+  sessions.lines.get('side').push({ id: 'rejected', role: 'user', text: 'rejected', at: 2000 })
+  e.state.mids[lineKey('side', 'rejected')] = 'refused:too_large'
+  await phone.setEnabled('phone', false)
+  await assert.rejects(e.pull(), { code: 'sync_off' })
+  sessions.lines.get('side').push({ id: 'pending', role: 'user', text: 'pending', at: 2500 })
+  const before = relay.pushes.length
+  if (local) await e.setEnabled(true)
+  else {
+    await phone.setEnabled('phone', true)
+    await Promise.all([e.relayStatus(), e.relayStatus()])
+  }
+  await until(() => relay.msgs.size === (local ? 3 : 1))
+  const attempts = relay.pushes.slice(before).flatMap(p => p.messages.map(m => m.text))
+  assert.deepEqual(attempts.sort(), local ? ['main', 'pending', 'side'] : ['pending', 'pending'])
+  assert.equal(relay.convs.size, local ? 2 : 1)
+  assert.equal(e.state.mids[lineKey('other', 'one')], 'already-synced')
+  sessions.lines.get('side').push({ id: 'new', role: 'user', text: 'continued', at: 3000 })
+  e.messageSent('side')
+  await e.push()
+  assert.deepEqual([...relay.msgs.values()].filter(m => m.cid === cid).map(m => m.text), local ? ['side', 'pending', 'continued'] : ['pending', 'continued'])
+})
+
+for (const local of [false, true]) test(`after a ${local ? 'local' : 'remote'} wipe, restore the chat header only for new messages`, async (t) => {
+  const relay = fakeRelay()
+  const sessions = fakeSessions()
+  sessions.add('side', 'Chat', [{ id: 'first', role: 'user', text: 'old', at: 1000 }])
+  const { engine: e } = engine(relay, sessions)
+  t.after(() => e.stop())
+  e.messageSent('side')
+  await e.push()
+  const cid = e.cidOf('side')
+  if (local) await e.deleteRemote()
+  else await new SyncRelay('https://relay.test', relay.fetch).wipe('phone')
+  sessions.lines.get('side').push({ id: 'next', role: 'user', text: 'fresh', at: 2000 })
+  e.messageSent('side')
+  await Promise.all([e.push(), e.push()])
+  assert.deepEqual([...relay.msgs.values()].map(m => m.text), ['fresh'])
+  assert.equal(relay.pushes.length, 3)
+  assert.equal(relay.pushes[2].conversations[0].cid, cid)
+  assert.deepEqual(relay.pushes[2].messages, relay.pushes[1].messages)
+})
+
+test('a push from before sync was switched off cannot acknowledge a chat that the phone just wiped', async (t) => {
+  const relay = fakeRelay()
+  const phone = new SyncRelay('https://relay.test', relay.fetch)
+  const sessions = fakeSessions()
+  for (const id of ['main', 'private']) sessions.add(id, id, [{ id: 'user', role: 'user', text: id, at: 1000 }])
+  const sent = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const fetch = relay.fetch
+  relay.fetch = async (url, init) => {
+    const response = await fetch(url, init)
+    if (init.method === 'POST' && new URL(url).pathname === '/v1/sync/changes' && relay.pushes.length === 1) {
+      sent.resolve()
+      await release.promise
+    }
+    return response
+  }
+  const { engine: e } = engine(relay, sessions, { state: { ...emptyState(), sideChats: false, mainSession: 'main' } })
+  t.after(() => e.stop())
+  e.messageSent('main')
+  const old = e.push()
+  await sent.promise
+  await phone.setEnabled('phone', false)
+  await e.relayStatus()
+  await phone.setEnabled('phone', true)
+  await e.relayStatus()
+  release.resolve()
+  await old
+  await until(() => relay.msgs.size === 1)
+  assert.deepEqual([...relay.msgs.values()].map(m => m.text), ['main'])
+  assert.equal(relay.pushes.length, 2)
+})
+
+for (const outcome of ['conversation_limit', 'conversation_deleted', 'opt-out']) {
+  test(`an absent chat header must not override ${outcome}`, async (t) => {
+    const relay = fakeRelay()
+    const sessions = fakeSessions()
+    sessions.add('side', 'Chat', [{ id: 'one', role: 'user', text: 'new', at: 1000 }])
+    const state = { ...emptyState(), cids: { side: 'cid' }, titles: { side: 'Chat' } }
+    const sent = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    const received = []
+    relay.fetch = async (_, init) => {
+      if (init.method !== 'POST') return Response.json({ cursor: 0, conversations: [], messages: [] })
+      const body = JSON.parse(init.body)
+      if (!body.messages?.length) return Response.json({})
+      received.push(body)
+      sent.resolve()
+      await release.promise
+      const reason = outcome === 'conversation_deleted' ? outcome : 'unknown_cid'
+      const rejected = [{ mid: body.messages[0].mid, reason }]
+      if (body.conversations.length) rejected.push({ cid: 'cid', reason: 'conversation_limit' })
+      return Response.json({ rejected })
+    }
+    const { engine: e } = engine(relay, sessions, { state })
+    t.after(() => e.stop())
+    e.messageSent('side')
+    const pending = e.push()
+    await sent.promise
+    if (outcome === 'opt-out') await e.setSideChats(false)
+    release.resolve()
+    await pending
+    e.turnEnded('side')
+    await e.push()
+    assert.equal(received.length, outcome === 'conversation_limit' ? 2 : 1)
+    if (outcome === 'opt-out') assert.equal(e.state.mids[lineKey('side', 'one')], undefined)
+  })
+}
 
 test('backfill limits chat headers independently of the message count', async (t) => {
   const relay = fakeRelay()
