@@ -46,7 +46,7 @@ import { makeLibraryPanel } from './LibraryPanel.tsx'
 import { IconPanelLeft, IconPlus } from './icons.tsx'
 import { makeInviteButton } from './Invite.tsx'
 import { useLive } from './live.ts'
-import { en, zh } from './locales.ts'
+import { en, zh, ja } from './locales.ts'
 import { mainChatId, type ChatActions, type ChatListState, type UseSessionList } from './MuseChats.tsx'
 import { chatNavigation, chatWorkspace, type ChatWorkspaces } from './new-chat.ts'
 import { MuseHeader, type UseSessionStatus } from './MuseHeader.tsx'
@@ -171,7 +171,7 @@ export function apply(ctx: ClientContext): void {
   const getService = (name: string): unknown => (ctx as unknown as { get(name: string): unknown }).get(name)
   const shell = createShellStore()
 
-  ctx.effect(() => locale.register('nanomuse', { en, zh }), 'nanomuse: dictionaries')
+  ctx.effect(() => locale.register('nanomuse', { en, zh, ja }), 'nanomuse: dictionaries')
   const t = locale.bind('nanomuse') as Translate
   ctx.effect(() => ensureStyles(), 'nanomuse: stylesheet')
   // The Muse composer and column unless the Developer switch asks for the harness's own.

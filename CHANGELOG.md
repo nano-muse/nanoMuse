@@ -14,6 +14,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Added a Japanese (日本語) app language to the desktop plugin: every string in the client dictionary now has a Japanese rendering next to English and 简体中文, and the plugin registers it with the harness locale table.
+
 ### Android
 
 ### iOS
