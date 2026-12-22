@@ -42,7 +42,7 @@ agent ◄── redact(result)   ◄── taint bookkeeping ◄─────�
 沙箱是限制程序可访问的文件、网络和系统资源的隔离环境。Meta Muse 为每个用户的智能体提供独立 VM（虚拟机）。nanoMuse 运行在你的机器上，在 Linux 上通过 [bubblewrap](https://github.com/containers/bubblewrap) 为每次 `shell` 和 `python_execute` 调用创建独立命名空间。命名空间是 Linux 隔离进程资源视图的机制。bubblewrap 也是 Flatpak 使用的隔离工具，无需特权，可通过 `apt install bubblewrap` 或 `dnf install bubblewrap` 安装。沙箱中的规则如下：
 
 - 只有工作区及 `agent.extra_roots` 可写。`/usr`、`/etc`、`/opt`、`/var` 为只读；`/tmp` 仅属于当前调用；`/proc` 和 `/dev` 单独创建。
-- 默认看不到你的主目录，因此也看不到保险库、数据目录、SSH 密钥、云凭据和浏览器配置。例外包括：以只读方式提供的当前 Python 所在目录，因为 venv 或 `uv` 管理的解释器常位于主目录中，这样 `python_execute` 可以使用与 nanoMuse 相同的解释器和包；以只读方式提供的内置及用户技能目录，供脚本和参考资料使用；以及你明确共享的目录。`[sandbox] share_read_only` 用于程序，例如装有 Node 和飞书 CLI 的 `~/.nvm`；`share` 用于工具需要写入的状态，例如登录目录 `~/.lark-cli`、`~/.local/share/lark-cli`。主目录下的共享目录会映射到沙箱自身 `$HOME` 下的相同位置，方便工具查找，其余主目录内容仍不可见。若数据目录位于工作区内，也会被遮蔽。
+- 默认看不到你的主目录，因此也看不到保险库、数据目录、SSH 密钥、云凭据和浏览器配置。例外包括：以只读方式提供的当前 Python 所在目录，因为 venv 或 `uv` 管理的解释器常位于主目录中，即使用 `../venv/bin/python` 启动 nanoMuse，`python_execute` 也能使用同一虚拟环境中的解释器和包；以只读方式提供的内置及用户技能目录，供脚本和参考资料使用；以及你明确共享的目录。`[sandbox] share_read_only` 用于程序，例如装有 Node 和飞书 CLI 的 `~/.nvm`；`share` 用于工具需要写入的状态，例如登录目录 `~/.lark-cli`、`~/.local/share/lark-cli`。主目录下的共享目录会映射到沙箱自身 `$HOME` 下的相同位置，方便工具查找，其余主目录内容仍不可见。若数据目录位于工作区内，也会被遮蔽。
 - 默认没有外网连接，只有被评估为需要网络的调用才开放。`shell` 运行 `curl`、`wget`、`pip`、`git`、`ssh`、`npm`、`docker` 等网络程序，命令含 URL 或主机名，或明确指定 `network=true` 时，会被视为需要网络。`python_execute` 导入 `requests`、`httpx`、`socket`、`urllib` 等网络模块，或启动其他程序时也如此。其余调用仅有回环接口。因缺少网络而失败时，结果会附带说明；模型可以加 `network=true` 重试，但这会被视为向外发送数据的调用，重新接受检查。
 - 进程树、IPC、UTS 和 cgroup 使用独立命名空间。它们分别涉及进程可见范围、进程间通信、主机名称和资源分组。`HOME`、`TMPDIR` 指向私有 `/tmp`，并设置 `NANOMUSE_SANDBOX=bwrap`，供脚本判断运行环境。
 

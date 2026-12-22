@@ -15,6 +15,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed Python scripts failing to start in the Linux sandbox when nanoMuse was launched through a relative path such as `../venv/bin/python`.
 - Recovered new messages in existing chats when another device cleared the synced copy while the runtime was offline.
 
 - Added a local notice when a goal is marked done but verification finds a mismatch or lacks evidence. It appears only when goal evaluation is enabled and never changes the goal.

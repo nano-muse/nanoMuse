@@ -584,8 +584,13 @@ class PythonExecute(BaseTool):
         reach = code_reach(code, self.workspace)
         env, grant = bridge_env(self.bridge, self.name, timeout)
         try:
+            python = Path(sys.executable)
+            if self.sandbox is not None and self.sandbox.active and ".." in python.parts:
+                # ../venv/bin/python may cross a directory hidden inside the box. Keep
+                # the final symlink so Python still finds the venv and its packages.
+                python = python.parent.resolve() / python.name
             return await _run(
-                [sys.executable, str(script)],
+                [str(python), str(script)],
                 self.workspace,
                 timeout,
                 shell=False,
