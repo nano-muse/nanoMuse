@@ -101,6 +101,7 @@ Anchor keeps drafts on a disconnected computer, catches up on missed messages af
 
 ### iOS
 
+- Kept cleared messages and titles from returning to the cloud when iPhone reconnected, including after another device started a new main chat.
 - Kept replies sent in the same second and retried messages that could not be saved while a chat was busy.
 - Kept verified WeChat navigation quiet in Unattended mode, stopped protected actions without prompting and limited hand-over to sign-in or verification. Avoided repeating a phone action after a lost response.
 - Cleared device presence and remote approvals on disconnect. Stopped delayed replies from crossing accounts.
