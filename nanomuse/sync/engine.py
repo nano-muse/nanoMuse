@@ -434,9 +434,8 @@ class ConversationSync:
         self._paused = False
 
     def _clear_marks(self) -> None:
-        """Every synced event is unsynced again: the next push sends it all (a new account, the
-        switch turned back on, the main chat re-homed). Another account's rows are left as
-        they are (C10): they are not going anywhere from here."""
+        """Explicitly turning sync back on requests a backfill of our local messages.
+        Another account's rows are left alone (C10)."""
         for thread in self.svc.threads.values():
             if self._mine(thread):
                 self._clear_thread_marks(thread)
@@ -1197,10 +1196,9 @@ class ConversationSync:
             if thread is None:
                 return
             if thread.id == MAIN_THREAD:
-                # the main chat is never deleted here; it starts over on the relay with a new id
+                # Keep the local history and its acknowledgements when a main is removed.
                 self.state["cids"].pop(thread.id, None)
                 self.state["titles"].pop(thread.id, None)
-                self._clear_thread_marks(thread)
                 self._save()
                 return
             self.svc.delete_thread(thread.id)
@@ -1211,14 +1209,13 @@ class ConversationSync:
             if main is None:
                 return
             if thread is None or thread.id != MAIN_THREAD:
-                # the account's main chat: this device's main adopts its id and sends its
-                # own messages into it (rule 4)
+                # Only unsent messages follow the new id. Another device can create a
+                # replacement main after clearing the synced copy while we were offline.
                 if thread is not None:
                     # a side chat of ours carried that cid: it is the main chat elsewhere
                     self.state["cids"].pop(thread.id, None)
                 self.state["cids"][MAIN_THREAD] = cid
                 self.state["titles"][MAIN_THREAD] = main.title
-                self._clear_thread_marks(main)
                 self._save()
                 self._adopt(MAIN_THREAD)
             return

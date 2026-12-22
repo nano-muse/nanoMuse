@@ -1326,6 +1326,47 @@ async def test_next_message_after_a_remote_wipe_sends_only_the_new_turn(
         await engine.stop()
 
 
+@pytest.mark.parametrize("tombstone", [False, True])
+@pytest.mark.parametrize("pending", [False, True])
+async def test_replacement_main_chat_never_backfills_cleared_history(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tombstone: bool, pending: bool
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    main = service.threads[MAIN_THREAD]
+    try:
+        main.timeline.add({"type": "user", "text": "cleared locally authored message"})
+        await engine.push()
+        await engine.pull()
+        previous = engine.cid_of(MAIN_THREAD)
+        assert previous is not None
+        if tombstone:
+            relay.tombstone_conversation(previous)
+        else:
+            await relay.wipe()
+        if pending:
+            main.timeline.add({"type": "user", "text": "typed offline"})
+        relay.add_conversation("replacement", "main")
+        relay.add_message("replacement", "user", "from the new device")
+        relay.pushes.clear()
+        await engine.pull()
+        await engine.push()
+        await engine.pull()
+        await engine.push()
+        assert engine.cid_of(MAIN_THREAD) == "replacement"
+        assert any(
+            e.get("text") == "cleared locally authored message" for e in main.timeline.events
+        )
+        sent = [m for call in relay.pushes for m in call["messages"]]
+        assert [(m["cid"], m["text"]) for m in sent] == (
+            [("replacement", "typed offline")] if pending else []
+        )
+    finally:
+        await engine.stop()
+
+
 async def test_missing_conversation_retry_is_bounded_and_keeps_the_message_id(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
