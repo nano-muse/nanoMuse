@@ -32,7 +32,7 @@ import { WaitLine } from './WaitLine.tsx'
 import { StopAsk, makeThumbs } from './Feedback.tsx'
 import { interceptComposer, makeAvatarChat } from './AvatarChat.tsx'
 import { makeCapsule } from './Capsule.tsx'
-import { prefillComposer } from './composer.ts'
+import { composerEditable, prefillEmptyComposer } from './composer.ts'
 import { makeMicButton, makeQuoteAction } from './ComposerExtras.tsx'
 import { makeDocEditor } from './DocEditor.tsx'
 import { renderTrajectory } from './Trajectory.tsx'
@@ -47,7 +47,8 @@ import { IconPanelLeft, IconPlus } from './icons.tsx'
 import { makeInviteButton } from './Invite.tsx'
 import { useLive } from './live.ts'
 import { en, zh } from './locales.ts'
-import type { ChatActions, UseSessionList } from './MuseChats.tsx'
+import { mainChatId, type ChatActions, type ChatListState, type UseSessionList } from './MuseChats.tsx'
+import { chatNavigation, chatWorkspace, type ChatWorkspaces } from './new-chat.ts'
 import { MuseHeader, type UseSessionStatus } from './MuseHeader.tsx'
 import { CONNECTORS_SECTION, makeConnectorsSection } from './Connectors.tsx'
 import { SKILLS_SECTION, makeSkillsSection } from './Skills.tsx'
@@ -65,7 +66,7 @@ import { makeChannelsSection, makeComputerSection, makeHelpSection, makeLegalSec
 import { makeMediaSection } from './MediaSection.tsx'
 import { makeModelsSection, MODELS_SECTION } from './ModelsSection.tsx'
 import { ensureStyles, setAccent, setMuseMode } from './styles.ts'
-import { useWin, win } from './win.ts'
+import { peekWin, useWin, win } from './win.ts'
 
 export const name = 'nanomuse-client'
 /** Required services: slots, the locale table, the frame, the workspace UI's session actions, shortcuts. */
@@ -86,11 +87,11 @@ interface LocaleTable {
   getSnapshot(): { revision: number }
 }
 interface LayoutService {
+  beginNavigation(): AbortSignal
   toggleSidebar(): void
   selectPanel(id: string | null): void
 }
 interface WorkspaceNavigation {
-  startSession(workspaceId?: string): void
   openSession(target: string): void
   openWorkspace(workspaceId: string): Promise<void>
   archiveSession(sessionId: string, options?: { stopActivity?: boolean }): Promise<void>
@@ -100,6 +101,7 @@ interface WorkspaceNavigation {
   pickDirectory(): Promise<string | null>
 }
 interface WorkspacesService {
+  list: { getSnapshot(): ChatWorkspaces }
   create(input: { path: string }): Promise<{ workspaceId: string }>
 }
 interface ShortcutsService {
@@ -114,6 +116,8 @@ interface SessionFace {
   prompt(blocks: { type: 'text'; text: string }[], mode: 'queue' | 'steer'): Promise<{ ok: boolean; error?: { message: string } } | undefined>
 }
 interface SessionsService {
+  list: { getSnapshot(): ChatListState }
+  create(input: { workspaceId: string }): Promise<string>
   using<T>(target: string, options: { source: string }, operation: (reference: { ready: Promise<unknown>; binding: { session: SessionFace } }) => Promise<T>): Promise<T>
 }
 
@@ -277,13 +281,22 @@ export function apply(ctx: ClientContext): void {
     })
     if (!result.ok) throw new Error(result.error?.message ?? 'rename failed')
   }
-  const openChat = (id: string): void => {
-    void call('sync/access', { sessionId: id }).then(() => workspaces.openSession(id))
-      .catch((error: unknown) => { window.alert(failureText(t, error)) })
-  }
+  const { start: newChat, open: openChat } = chatNavigation({
+    begin: () => layout.beginNavigation(),
+    create: () => {
+      const sessions = getService('sessions') as SessionsService
+      const folders = getService('workspaces') as WorkspacesService
+      const workspaceId = chatWorkspace(folders.list.getSnapshot(), sessions.list.getSnapshot(), mainChatId())
+      if (!workspaceId) throw new Error(t('chNotReady'))
+      return sessions.create({ workspaceId })
+    },
+    access: (id) => call('sync/access', { sessionId: id }),
+    open: (id) => workspaces.openSession(id),
+    error: (error) => window.alert(failureText(t, error)),
+  })
   const chatActions: ChatActions = {
     openSession: openChat,
-    startSession: () => { workspaces.startSession() },
+    startSession: newChat,
     archiveSession: (id) => workspaces.archiveSession(id, { stopActivity: true }),
     pinSession: (id) => workspaces.pinSession(id),
     unpinSession: (id) => workspaces.unpinSession(id),
@@ -333,11 +346,14 @@ export function apply(ctx: ClientContext): void {
   // The rooms behind the rail's icons — Feed, Ideas, Goals, Library — and the
   // Devices page. The rooms send the person to chats through `nav`.
   let activePanel: string | null = null
-  roomsNav.openSession = openChat
+  roomsNav.openSession = (target, draft) => {
+    void openChat(target).then((id) => {
+      if (id && draft) prefillEmptyComposer(draft, (editor) => editor === id && peekWin().current === id)
+    })
+  }
   roomsNav.showChats = () => { selectPanel(null) }
-  roomsNav.startSession = () => { workspaces.startSession() }
+  roomsNav.startSession = newChat
   roomsNav.activePanel = () => activePanel
-  roomsNav.prefill = prefillComposer
   // The split: the chat takes the main area, the room docks at the right.
   roomsNav.split = (panel) => {
     if (panel) {
@@ -439,7 +455,7 @@ export function apply(ctx: ClientContext): void {
       if (result && result.ok === false) throw new Error(result.error?.message ?? 'prompt refused')
     })
   }
-  const TurnError = makeTurnError(t, { retry: resend, newChat: () => { workspaces.startSession() } })
+  const TurnError = makeTurnError(t, { retry: resend, newChat })
   slots.inject('conversation.chat.node', () =>
     slots.register({ name: 'conversation.chat.node', key: 'turn-error', priority: -1, locale: 'nanomuse' }, TurnError))
   // The 80 % heads-up above the composer, once per pool size (the phones' one-line heads-up in the chat).
@@ -663,9 +679,12 @@ export function apply(ctx: ClientContext): void {
     slots.register({ name: 'shell.overlay', id: 'nanomuse.capsule' }, Capsule))
   // The quick-chat key (the shell's ⌥ Space): a fresh chat with the composer focused.
   const quickChatOff = bridge()?.onQuickChat?.(() => {
-    layout.selectPanel(null)
-    workspaces.startSession()
-    window.setTimeout(() => (document.querySelector('[contenteditable="true"]') as HTMLElement | null)?.focus(), 200)
+    void newChat().then((id) => {
+      if (id) window.setTimeout(() => {
+        const editor = composerEditable()
+        if (peekWin().current === id && editor?.closest<HTMLElement>('[data-conversation-content]')?.dataset.conversationSession === id) editor.focus()
+      }, 200)
+    })
   })
   if (quickChatOff) ctx.effect(() => quickChatOff, 'nanomuse: quick chat')
   // The shell's overlays while the hands work: the glow and the capsule outside this window.

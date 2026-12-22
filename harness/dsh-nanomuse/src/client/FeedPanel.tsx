@@ -55,7 +55,7 @@ export function makeFeedPanel(t: Translate) {
     const discuss = (post: FeedPost) => {
       setError(undefined)
       // the chat opens beside the feed, the post's words already in it (Muse's 讨论)
-      roomsCall<{ sessionId: string }>('feed/discuss', { id: post.id }).then(({ sessionId }) => { nav.openSession(sessionId); nav.split(FEED_PANEL) }).catch(fail)
+      roomsCall<{ sessionId: string }>('feed/discuss', { id: post.id }).then(({ sessionId }) => { nav.split(FEED_PANEL); nav.openSession(sessionId) }).catch(fail)
     }
 
     return h('div', { className: 'nm-room' },

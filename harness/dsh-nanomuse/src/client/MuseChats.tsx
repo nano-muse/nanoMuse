@@ -22,6 +22,7 @@ import { IconMore, IconPlus, IconSearch } from './icons.tsx'
 import { composing } from './keys.ts'
 import { useLive } from './live.ts'
 import { useRooms } from './rooms.ts'
+import { hasChatDraft } from './new-chat.ts'
 
 const MAIN_KEY = 'nanomuse.mainChat'
 
@@ -58,6 +59,7 @@ export function useSyncList(): SyncList {
 
 export interface ChatSummary {
   id: string
+  cwd?: string | undefined
   displayTitle: string
   parentId?: string | undefined
   origin?: 'subagent' | undefined
@@ -315,7 +317,7 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
   const q = query.trim().toLowerCase()
   // a synced chat is listed from the moment it exists here, though no turn ran here yet
   const side = visible
-    .filter((s) => s.id !== mainId && (!s.blank || s.id === current || sync.sessions.has(s.id)))
+    .filter((s) => s.id !== mainId && (!s.blank || s.id === current || sync.sessions.has(s.id) || hasChatDraft(s.id)))
     .filter((s) => q === '' || s.displayTitle.toLowerCase().includes(q))
     .sort((a, b) => {
       const pa = pinnedSet.has(a.id) ? 1 : 0

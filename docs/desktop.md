@@ -15,6 +15,10 @@ If this computer loses its connection to the relay, device chats keep drafts and
 pause sending. The other device's status stays unknown until this computer
 reconnects. A failed usage refresh does not stop the device list from loading.
 
+Click **+** beside **Side chats** to start a separate conversation, even if you
+have only received messages on this computer. A side chat with a text draft
+stays in the list when you switch chats.
+
 Device authorization cards follow the selected light or dark appearance. In the
 chat, each user message keeps its timestamp and Copy button below its text and
 attachments, aligned to the right. Hover over the message or focus its controls

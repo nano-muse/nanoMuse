@@ -93,7 +93,7 @@ export function makeLibraryPanel(t: Translate) {
       setError(undefined)
       const words = t(current.prefill)
       roomsCall<{ sessionId: string }>('library/begin', { kind: current.id === 'all' ? 'document' : current.id })
-        .then(({ sessionId }) => { nav.openSession(sessionId); nav.split(LIBRARY_PANEL); nav.prefill(words) })
+        .then(({ sessionId }) => { nav.split(LIBRARY_PANEL); nav.openSession(sessionId, words) })
         .catch(fail)
         .finally(() => setCreating(false))
     }
@@ -278,7 +278,7 @@ function Viewer({ t, item, lang, onBack, onOpen, onReveal, onRemove, onFail }: {
       h(MoreButton, { label: t('more'), size: 30, items: [
         { id: 'reveal', label: t('libReveal'), icon: h(IconFolder, { size: 15 }), onSelect: onReveal },
         // a file the person made or brought in themselves came from no chat
-        ...(item.sessionId ? [{ id: 'chat', label: t('libOpenChat'), onSelect: () => { nav.openSession(item.sessionId); nav.split(LIBRARY_PANEL) } }] : []),
+        ...(item.sessionId ? [{ id: 'chat', label: t('libOpenChat'), onSelect: () => { nav.split(LIBRARY_PANEL); nav.openSession(item.sessionId) } }] : []),
         'sep',
         { id: 'remove', label: t('libRemove'), icon: h(IconTrash, { size: 15 }), danger: true, onSelect: onRemove },
       ] })),

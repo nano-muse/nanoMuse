@@ -373,13 +373,11 @@ export function fileUrl(id: string, raw = true): string {
 
 /** Where the rooms send the person next: set by the plugin entry, read by the panels. */
 export const nav: {
-  openSession(id: string): void
+  openSession(id: string, draft?: string): void
   showChats(): void
   startSession(): void
   /** Show a room beside the chat (Muse's split: chat on the left, the room on the right), or close the split. */
   split(panel: string | null): void
-  /** Put words in the composer for the person to finish (Muse's "I want to create an image of …"). */
-  prefill(text: string): void
   /** Which panel the frame shows now (null = the chats). */
   activePanel(): string | null
   /** The frame's left column, from a room's top-left button. */
@@ -389,7 +387,6 @@ export const nav: {
   showChats: () => undefined,
   startSession: () => undefined,
   split: () => undefined,
-  prefill: () => undefined,
   activePanel: () => null,
   toggleSidebar: () => undefined,
 }
