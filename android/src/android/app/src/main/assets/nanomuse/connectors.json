@@ -841,6 +841,24 @@
       }
     },
     {
+      "id": "magic-hour",
+      "name": "Magic Hour",
+      "category": "design",
+      "url": "https://mcp.magichour.ai/?profile=core",
+      "auth": {
+        "kind": "key",
+        "header": "Authorization",
+        "prefix": "Bearer ",
+        "where": "magichour.ai/developer → API keys"
+      },
+      "docs": "https://docs.magichour.ai/integration/model-context-protocol",
+      "color": "#5200FF",
+      "about": {
+        "en": "Create videos, images and voiceovers; each one uses credits from your Magic Hour account.",
+        "zh": "生成视频、图片和配音；每次生成会消耗你 Magic Hour 账户的积分。"
+      }
+    },
+    {
       "id": "webflow",
       "name": "Webflow",
       "category": "design",
