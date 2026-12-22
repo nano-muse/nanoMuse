@@ -761,6 +761,8 @@ export class SyncEngine {
   private frameTimer: ReturnType<typeof setTimeout> | undefined
   private workingTimer: ReturnType<typeof setTimeout> | undefined
   private readonly dirty = new Set<string>()
+  /** The host emits a title event while creating a local session for a pull. */
+  private readonly creating = new Set<string>()
   /** Sessions whose turn started (true) or ended (false) here, told to the relay after the push (C9). */
   private readonly presence = new Map<string, boolean>()
   /** cid → the other device working on it (C9). */
@@ -829,7 +831,13 @@ export class SyncEngine {
     // that first side effect so another account cannot adopt or upload it in the gap.
     await this.options.save(this.state)
     if (!this.currentAccount(scope)) return undefined
-    const sessionId = await this.options.sessions.create(title, reservedId)
+    this.creating.add(reservedId)
+    let sessionId: string
+    try {
+      sessionId = await this.options.sessions.create(title, reservedId)
+    } finally {
+      this.creating.delete(reservedId)
+    }
     if (scope.accountId) this.state.owners[sessionId] = scope.accountId
     else if (!this.currentAccount(scope)) this.state.cleared[sessionId] = ''
     if (this.currentAccount(scope)) return sessionId
@@ -1054,10 +1062,7 @@ export class SyncEngine {
     }
     this.state.cids[sessionId] = cid
     this.adopt(sessionId)
-    if (!previous || this.state.titles[sessionId] === undefined) {
-      if (title) this.state.titles[sessionId] = title
-      else delete this.state.titles[sessionId]
-    }
+    if (title && this.state.titles[sessionId] === undefined) this.state.titles[sessionId] = title
   }
 
   // ---- the switch ---------------------------------------------------------------------------
@@ -1436,7 +1441,7 @@ export class SyncEngine {
   }
 
   sessionRenamed(sessionId: string): void {
-    if (!this.syncs(sessionId)) return
+    if (this.creating.has(sessionId) || !this.syncs(sessionId)) return
     this.dirty.add(sessionId)
     this.pushSoon(200)
   }
@@ -1594,17 +1599,17 @@ export class SyncEngine {
         again.delete(sessionId)
         const info = sessions.get(sessionId)
         if (!info || !this.syncs(sessionId)) continue
-        const cid = this.cidFor(sessionId)
-        const title = info.title || 'New chat'
-        if (restoreHeaders.has(cid) || this.state.titles[sessionId] !== title) {
-          conversations.push({ cid, kind: sessionId === this.state.mainSession ? 'main' : 'side', title, created_at: Math.floor(info.createdAt / 1000), updated_at: Math.floor(info.updatedAt / 1000) })
-        }
         const lines = await this.options.sessions.lines(sessionId)
         if (!this.currentAccount(scope) || !this.enabled) return
-        if (!this.syncs(sessionId)) {
-          const index = conversations.findIndex((c) => c.cid === cid)
-          if (index >= 0) conversations.splice(index, 1)
-          continue
+        if (!this.syncs(sessionId)) continue
+        // The local placeholder after a deletion must not recreate an empty main.
+        const firstMain = sessionId === this.state.mainSession && !this.state.cids[sessionId]
+        if (firstMain && lines.length === 0) continue
+        const cid = this.cidFor(sessionId)
+        const title = info.title || 'New chat'
+        const restoring = restoreHeaders.has(cid)
+        if (firstMain || restoring || this.state.titles[sessionId] !== title) {
+          conversations.push({ cid, kind: sessionId === this.state.mainSession ? 'main' : 'side', title: restoring ? '' : title, created_at: Math.floor(info.createdAt / 1000), updated_at: Math.floor(info.updatedAt / 1000) })
         }
         for (const line of lines) {
           if (line.authorized && !line.authorized()) continue
@@ -1706,11 +1711,12 @@ export class SyncEngine {
         this.state.mids[lineKey(p.sessionId, p.line.id)] = refused.has(p.mid) ? `refused:${refused.get(p.mid)}` : p.mid
       }
       for (const c of conversations) {
-        restoreHeaders.delete(String(c.cid))
+        const restored = restoreHeaders.delete(String(c.cid))
         if (out.rejected.some((r) => r.cid === c.cid)) continue
         const sid = touched.find(id => this.state.cids[id] === c.cid && this.syncs(id))
         if (!sid) continue
-        this.state.titles[sid] = String(c.title)
+        // Keep the local title receipt. Otherwise the next scan would undo the wipe.
+        if (!restored) this.state.titles[sid] = String(c.title)
         const known = this.state.conversations[String(c.cid)]
         this.state.conversations[String(c.cid)] = {
           kind: c.kind === 'main' ? 'main' : 'side',
@@ -1923,9 +1929,11 @@ export class SyncEngine {
       if (!this.currentAccount(scope)) return
       if (failure) throw failure
       if (replaceMain) {
-        const replacement = await this.createForAccount('Main chat', scope)
+        const title = 'Main chat'
+        const replacement = await this.createForAccount(title, scope)
         if (!replacement || !this.currentAccount(scope)) return
         this.state.mainSession = replacement
+        this.state.titles[replacement] = title
         this.adopt(replacement)
         await this.options.save(this.state)
       }

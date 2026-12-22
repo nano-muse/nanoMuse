@@ -1319,6 +1319,58 @@ test('clearing the main chat replaces it and leaves independent conversations in
   e.stop()
 })
 
+test('a deleted main stays empty on the relay until a new local message, even with host title events', async (t) => {
+  const relay = fakeRelay()
+  relay.add('old-main', 'main', 'Private subject')
+  relay.say('old-main', 'user', 'old question')
+  const sessions = fakeSessions()
+  const { engine: e } = engine(relay, sessions)
+  t.after(() => e.stop())
+  await e.pull()
+  const old = e.state.mainSession
+  const create = sessions.api.create
+  sessions.api.create = async (...args) => {
+    const id = await create(...args)
+    // The host names the reserved local session before create returns.
+    e.sessionRenamed(id)
+    await e.push()
+    return id
+  }
+  relay.tombstone('old-main')
+  await e.pull()
+  const home = e.state.mainSession
+  assert.notEqual(home, old)
+  e.sessionRenamed(old)
+  e.sessionRenamed(home)
+  await e.push()
+  assert.deepEqual(relay.pushes, [])
+  assert.equal(e.cidOf(home), undefined)
+  sessions.lines.get(home).push({ id: 'next', role: 'user', text: 'a fresh start', at: 2000 })
+  e.messageSent(home)
+  await e.push()
+  assert.deepEqual([...relay.msgs.values()].map(m => m.text), ['a fresh start'])
+  assert.equal(relay.convs.get(e.cidOf(home)).kind, 'main')
+  assert.ok(!JSON.stringify(relay.pushes).includes('Private subject'))
+})
+
+test('a local main placeholder cannot rename a replacement already created by another device', async (t) => {
+  const relay = fakeRelay()
+  relay.add('old-main', 'main', 'Old title')
+  relay.say('old-main', 'user', 'old words')
+  const sessions = fakeSessions()
+  const { engine: e } = engine(relay, sessions)
+  t.after(() => e.stop())
+  await e.pull()
+  relay.tombstone('old-main')
+  relay.add('new-main', 'main', 'New title')
+  relay.say('new-main', 'user', 'new words')
+  await e.pull()
+  await e.push()
+  assert.equal(e.cidOf(e.state.mainSession), 'new-main')
+  assert.deepEqual(sessions.remote(e.state.mainSession).map(m => m.text), ['new words'])
+  assert.deepEqual(relay.pushes, [])
+})
+
 test('a failed tombstone write blocks access without acknowledging the relay cursor, then retries', async () => {
   const relay = fakeRelay(); relay.add('old', 'side', 'Old chat'); relay.say('old', 'user', 'words')
   const sessions = fakeSessions(); let fail = false; let durable; let cleaned = 0
@@ -1792,24 +1844,38 @@ for (const local of [false, true]) test(`restoring sync ${local ? 'locally' : 'r
   assert.deepEqual([...relay.msgs.values()].filter(m => m.cid === cid).map(m => m.text), local ? ['side', 'pending', 'continued'] : ['pending', 'continued'])
 })
 
-for (const local of [false, true]) test(`after a ${local ? 'local' : 'remote'} wipe, restore the chat header only for new messages`, async (t) => {
+for (const local of [false, true]) for (const kind of ['main', 'side']) test(`after a ${local ? 'local' : 'remote'} wipe, restore only a title-free ${kind} header for new messages`, async (t) => {
   const relay = fakeRelay()
   const sessions = fakeSessions()
-  sessions.add('side', 'Chat', [{ id: 'first', role: 'user', text: 'old', at: 1000 }])
-  const { engine: e } = engine(relay, sessions)
+  sessions.add('local', 'Private title', [{ id: 'first', role: 'user', text: 'old', at: 1000 }])
+  const { engine: e, saved } = engine(relay, sessions, { state: { ...emptyState(), mainSession: kind === 'main' ? 'local' : '' } })
   t.after(() => e.stop())
-  e.messageSent('side')
+  e.messageSent('local')
   await e.push()
-  const cid = e.cidOf('side')
+  const cid = e.cidOf('local')
   if (local) await e.deleteRemote()
   else await new SyncRelay('https://relay.test', relay.fetch).wipe('phone')
-  sessions.lines.get('side').push({ id: 'next', role: 'user', text: 'fresh', at: 2000 })
-  e.messageSent('side')
+  sessions.lines.get('local').push({ id: 'next', role: 'user', text: 'fresh', at: 2000 })
+  e.messageSent('local')
   await Promise.all([e.push(), e.push()])
+  await e.pull()
   assert.deepEqual([...relay.msgs.values()].map(m => m.text), ['fresh'])
   assert.equal(relay.pushes.length, 3)
   assert.equal(relay.pushes[2].conversations[0].cid, cid)
+  assert.equal(relay.convs.get(cid).kind, kind)
+  assert.equal(relay.convs.get(cid).title, '')
   assert.deepEqual(relay.pushes[2].messages, relay.pushes[1].messages)
+  e.stop()
+  const { engine: resumed } = engine(relay, sessions, { state: saved() })
+  t.after(() => resumed.stop())
+  resumed.turnEnded('local')
+  await resumed.push()
+  assert.equal(relay.pushes.length, 3)
+  sessions.rows.get('local').title = 'New name'
+  resumed.sessionRenamed('local')
+  await resumed.push()
+  assert.equal(relay.convs.get(cid).title, 'New name')
+  assert.ok(!JSON.stringify(relay.pushes.slice(1)).includes('Private title'))
 })
 
 for (const mode of ['idle', 'pending', 'push first']) test(`a new main after a remote wipe keeps its own title and receives only new lines (${mode})`, async (t) => {
@@ -1846,6 +1912,7 @@ for (const mode of ['idle', 'pending', 'push first']) test(`a new main after a r
   assert.deepEqual([...relay.msgs.values()].map(m => m.text), ['fresh question', 'fresh answer', ...(mode === 'idle' ? [] : ['pending'])])
   const posts = relay.pushes.slice(before)
   assert.ok(posts.every(body => body.messages.every(m => m.text === 'pending')))
+  assert.ok(!JSON.stringify(posts).includes('Old private subject'))
   assert.ok(posts.every(body => body.conversations.every(c => c.cid !== 'replacement')))
   assert.equal(relay.convs.get('replacement').title, 'Fresh subject')
   assert.equal(e.state.conversations[old], undefined)
