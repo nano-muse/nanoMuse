@@ -299,6 +299,9 @@ class FakeSyncRelay:
             if m["cid"] not in self.convs:
                 rejected.append({"mid": m["mid"], "reason": "unknown_cid"})
                 continue
+            if self.convs[m["cid"]]["deleted"]:
+                rejected.append({"mid": m["mid"], "reason": "conversation_deleted"})
+                continue
             self.msgs[m["mid"]] = {
                 "mid": m["mid"],
                 "cid": m["cid"],
@@ -1313,15 +1316,130 @@ async def test_next_message_after_a_remote_wipe_sends_only_the_new_turn(
     engine.client = relay  # type: ignore[assignment]
     chat = service.threads[MAIN_THREAD] if main else service.create_thread("Existing side chat")
     try:
-        chat.timeline.add({"type": "user", "text": "previously synced"})
+        service.rename_thread(chat.id, "Old subject")
+        chat.timeline.add(
+            {"type": "user", "text": "previously synced", "files": [{"name": "old.pdf"}]}
+        )
         await engine.push()
-        assert len(relay.msgs) == 1
+        assert any(c["title"] == "Old subject" for c in relay.convs.values())
+        assert next(iter(relay.msgs.values()))["attachments"][0]["name"] == "old.pdf"
         await relay.wipe()
+        relay.pushes.clear()
         chat.timeline.add({"type": "user", "text": "after the wipe"})
         assert (await engine.push())["pushed"] == 1
         assert [m["text"] for m in relay.msgs.values()] == ["after the wipe"]
         assert set(relay.convs) == {engine.cid_of(chat.id)}
+        await engine.pull()
         assert (await engine.push())["pushed"] == 0
+        assert chat.title == "Old subject"
+        assert [c["title"] for p in relay.pushes for c in p["conversations"]] == [""]
+        assert all(
+            m["text"] == "after the wipe" and not m.get("attachments")
+            for p in relay.pushes
+            for m in p["messages"]
+        )
+        # Only explicitly turning sync back on requests a full backfill.
+        await engine.set_enabled(False)
+        await engine.set_enabled(True)
+        await engine.push()
+        assert any(c["title"] == "Old subject" for c in relay.convs.values())
+        assert {m["text"] for m in relay.msgs.values()} == {"previously synced", "after the wipe"}
+    finally:
+        await engine.stop()
+
+
+@pytest.mark.parametrize("wiped", [False, True])
+async def test_push_before_pull_adopts_existing_main_without_renaming_it(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, wiped: bool
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    main = service.threads[MAIN_THREAD]
+    try:
+        service.rename_thread(MAIN_THREAD, "Local subject")
+        if wiped:
+            main.timeline.add({"type": "user", "text": "old"})
+            await engine.push()
+            await relay.wipe()
+            relay.pushes.clear()
+        relay.add_conversation("replacement", "main", "New subject")
+        main.timeline.add({"type": "user", "text": "pending"})
+        assert (await engine.push())["pushed"] == 1
+        await engine.pull()
+        await engine.push()
+        assert engine.cid_of(MAIN_THREAD) == "replacement"
+        assert relay.convs["replacement"]["title"] == "New subject"
+        headers = [c for p in relay.pushes for c in p["conversations"]]
+        assert all(c["cid"] != "replacement" for c in headers)
+        if wiped:
+            assert all(not c["title"] for c in headers)
+        assert [m["text"] for m in relay.msgs.values()] == ["pending"]
+        service.rename_thread(MAIN_THREAD, "Renamed later")
+        await engine.push()
+        assert relay.convs["replacement"]["title"] == "Renamed later"
+    finally:
+        await engine.stop()
+
+
+async def test_deleted_main_stays_absent_until_a_new_message_even_after_restart(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    main = service.threads[MAIN_THREAD]
+    try:
+        service.rename_thread(MAIN_THREAD, "Old subject")
+        main.timeline.add({"type": "user", "text": "old"})
+        await engine.push()
+        await engine.pull()
+        previous = relay_main(relay)
+        relay.tombstone_conversation(previous)
+        relay.pushes.clear()
+        await engine.pull()
+        await engine.stop()
+        engine = service.sync = engine_mod.ConversationSync(service)
+        engine.client = relay  # type: ignore[assignment]
+        main.timeline.add({"type": "assistant", "text": "draft", "final": False})
+        await engine.push()
+        assert not relay.pushes and engine.cid_of(MAIN_THREAD) is None
+        main.timeline.add({"type": "user", "text": "new"})
+        await engine.push()
+        await engine.pull()
+        await engine.push()
+        assert relay.convs[previous]["deleted"]
+        assert engine.cid_of(MAIN_THREAD) not in (None, previous)
+        assert [c["title"] for p in relay.pushes for c in p["conversations"]] == [""]
+        assert [m["text"] for m in relay.msgs.values()] == ["new"]
+    finally:
+        await engine.stop()
+
+
+async def test_explicitly_deleted_side_is_not_recreated_on_stale_push(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    side = service.create_thread("Old side chat")
+    try:
+        await engine.push()
+        await engine.pull()
+        cid = engine.cid_of(side.id)
+        assert cid is not None
+        relay.tombstone_conversation(cid)
+        relay.pushes.clear()
+        side.timeline.add({"type": "user", "text": "while away"})
+        assert (await engine.push())["pushed"] == 0
+        await engine.pull()
+        await engine.push()
+        assert side.id not in service.threads
+        assert len(relay.pushes) == 1 and not relay.pushes[0]["conversations"]
+        assert relay.convs[cid]["deleted"] and not relay.msgs
     finally:
         await engine.stop()
 

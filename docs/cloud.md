@@ -639,7 +639,8 @@ so it can skip its own echo).
 
 If another device clears the synced copy while the Python runtime is offline,
 the relay may answer `unknown_cid` for a new message in an existing chat.
-The runtime retries once with the chat header and the same message ID. It
+The runtime retries once with the chat ID and the same message ID, without
+restoring the cleared title. It
 does not resend earlier messages or recreate a chat marked `conversation_deleted`.
 If another device has already started a new main chat, only pending and new
 messages go into it. Previously synced messages stay on this device.

@@ -36,7 +36,7 @@ Anchor keeps drafts on a disconnected computer, catches up on missed messages af
 ### Runtime
 
 - Fixed Python scripts failing to start in the Linux sandbox when nanoMuse was launched through a relative path such as `../venv/bin/python`.
-- Recovered new messages when another device cleared the synced copy while the runtime was offline. Previously synced messages stayed local even if a third device started a new main chat.
+- Recovered new messages when another device cleared the synced copy while the runtime was offline. Previously synced messages and titles stayed local even if a third device started a new main chat.
 - Added a local notice when a goal is marked done but verification finds a mismatch or lacks evidence. It appears only when goal evaluation is enabled and never changes the goal.
 - Removed old vectors when memories were edited or forgotten and stopped pending searches from returning outdated text.
 - Fixed case-insensitive memory deletion for text such as “München” and “Москве”.

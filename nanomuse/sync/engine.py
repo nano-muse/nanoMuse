@@ -121,7 +121,7 @@ class ConversationSync:
             # C9: this device's side chats too (and the other devices'); off = main only
             "side_chats": bool(svc.settings.sync.side_chats),
             "cids": {},  # thread id → cid
-            "titles": {},  # thread id → the title last pushed
+            "titles": {},  # last local title accounted for, not necessarily the relay's title
             # C10: thread id → the account (`account.id`) it was synced with; absent = none
             "owners": {},
             # C10: account id → the thread that holds that account's main chat while another
@@ -283,15 +283,6 @@ class ConversationSync:
         if not self._mine(thread):
             return False
         return self.side_chats or thread.id == MAIN_THREAD
-
-    def _cid_for(self, thread: Thread) -> str:
-        cid = self.cid_of(thread.id)
-        if cid is None:
-            cid = new_cid()
-            self.state["cids"][thread.id] = cid
-            self._save()
-        self._adopt(thread.id)
-        return cid
 
     def view(self) -> dict[str, Any]:
         """What the Data controls page shows: the switch, whether it can be used, the cursor."""
@@ -962,33 +953,49 @@ class ConversationSync:
         if deferred:
             self._retry_push = True
         refused_cids: set[str] = set()
-        retried_parents: set[str] = set()
+        restore_headers: set[str] = set()
         for _round in range(MAX_ROUNDS):
             conversations: list[dict[str, Any]] = []
+            local_titles: dict[str, tuple[str, str]] = {}
             messages: list[dict[str, Any]] = []
             pending: list[tuple[Thread, dict[str, Any]]] = []
             for thread in list(self.svc.threads.values()):
+                if len(messages) >= BATCH:
+                    break
                 if not self._eligible(thread) or thread.id in deferred:
                     continue
-                cid = self._cid_for(thread)
+                previous = self.cid_of(thread.id)
+                cid = previous or new_cid()
                 if cid in refused_cids:
                     continue
-                if self.state["titles"].get(thread.id) != thread.title:
+                rows = self._unsynced(thread, cid)
+                known_title = self.state["titles"].get(thread.id)
+                # A main with a title receipt but no id was explicitly deleted. Keep
+                # it local until the next send, even after a restart or a rename.
+                restore = cid in restore_headers or (
+                    thread.id == MAIN_THREAD and previous is None and known_title is not None
+                )
+                if restore and not rows:
+                    continue
+                if restore or known_title != thread.title:
                     if len(conversations) >= BATCH:
                         # Never send a message ahead of the row that creates its chat.
                         break
+                    local_titles[cid] = (thread.id, thread.title)
                     conversations.append(
                         {
                             "cid": cid,
                             "kind": "main" if thread.id == MAIN_THREAD else "side",
-                            "title": thread.title,
+                            "title": "" if restore else thread.title,
                             "created_at": _unix(thread.created_at),
                             "updated_at": _unix(thread.updated_at),
                         }
                     )
-                if len(messages) >= BATCH:
-                    break
-                for ev, wire in self._unsynced(thread, cid):
+                if previous is None:
+                    self.state["cids"][thread.id] = cid
+                    self._save()
+                self._adopt(thread.id)
+                for ev, wire in rows:
                     if len(messages) >= BATCH:
                         break
                     messages.append(wire)
@@ -1012,21 +1019,21 @@ class ConversationSync:
                     redirect[str(r["cid"])] = str(r["cid_main"])
                 elif r.get("cid"):
                     refused_cids.add(str(r["cid"]))
-            if redirect:
-                # the account's main chat already has an id: ours takes it, and its messages go
-                # again under it on the next round
-                for tid, cid in list(self.state["cids"].items()):
-                    if cid in redirect:
-                        self.state["cids"][tid] = redirect[cid]
-                        self.state["titles"].pop(tid, None)
-                        logger.info("sync: the main chat adopts the account's conversation id")
+            for cid, (tid, title) in local_titles.items():
+                if cid in refused_cids or self.cid_of(tid) != cid:
+                    continue
+                if cid in redirect:
+                    self.state["cids"][tid] = redirect[cid]
+                    logger.info("sync: the main chat adopts the account's conversation id")
+                # Neither recovering a missing header nor adopting another device's
+                # main is a rename. Only send a title if it changes after this request.
+                self.state["titles"][tid] = title
             refused_mids = {
                 str(r.get("mid")): str(r.get("reason") or "")
                 for r in rejected
                 if r.get("mid") and r.get("reason") != "main_exists"
             }
-            sent_parents = {c["cid"] for c in conversations}
-            missing_parents: set[str] = set()
+            restore_headers.difference_update(local_titles)
             for thread, ev in pending:
                 mid = str(ev.get("mid") or "")
                 parent = self.cid_of(thread.id)
@@ -1035,11 +1042,10 @@ class ConversationSync:
                 if refused_mids.get(mid) == "unknown_cid":
                     # Another device may have cleared the relay while we were offline.
                     # Retry pending messages once with their parent, never the old history.
-                    self.state["titles"].pop(thread.id, None)
-                    if parent in sent_parents or parent in retried_parents:
+                    if parent in local_titles:
                         refused_cids.add(parent)
                     else:
-                        missing_parents.add(parent)
+                        restore_headers.add(parent)
                     continue
                 if mid in refused_mids:
                     # a bad row stays bad: do not send it again and again
@@ -1051,18 +1057,12 @@ class ConversationSync:
                     ev["synced"] = True
                     pushed += 1
                 thread.timeline.save()
-            for c in conversations:
-                if c["cid"] not in refused_cids and c["cid"] not in redirect:
-                    for tid, cid in self.state["cids"].items():
-                        if cid == c["cid"]:
-                            self.state["titles"][tid] = c["title"]
             self._save()
-            retried_parents.update(missing_parents)
             if (
                 len(conversations) < BATCH
                 and len(messages) < BATCH
                 and not redirect
-                and not missing_parents
+                and not restore_headers
             ):
                 break
         else:
@@ -1198,7 +1198,7 @@ class ConversationSync:
             if thread.id == MAIN_THREAD:
                 # Keep the local history and its acknowledgements when a main is removed.
                 self.state["cids"].pop(thread.id, None)
-                self.state["titles"].pop(thread.id, None)
+                self.state["titles"][thread.id] = thread.title
                 self._save()
                 return
             self.svc.delete_thread(thread.id)
