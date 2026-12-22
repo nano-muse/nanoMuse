@@ -1812,6 +1812,49 @@ for (const local of [false, true]) test(`after a ${local ? 'local' : 'remote'} w
   assert.deepEqual(relay.pushes[2].messages, relay.pushes[1].messages)
 })
 
+for (const mode of ['idle', 'pending', 'push first']) test(`a new main after a remote wipe keeps its own title and receives only new lines (${mode})`, async (t) => {
+  const relay = fakeRelay()
+  const sessions = fakeSessions()
+  const lines = [
+    { id: 'question', role: 'user', text: 'old question', at: 1738000000000 },
+    { id: 'answer', role: 'assistant', text: 'old answer', at: 1738000001000 },
+  ]
+  sessions.add('home', 'Old private subject', lines, 1738000050000)
+  const first = engine(relay, sessions, { state: { ...emptyState(), accountId: 'a', mainSession: 'home' } })
+  first.engine.messageSent('home')
+  await first.engine.push()
+  await first.engine.pull()
+  first.engine.stop()
+  const old = first.saved().cids.home
+  const before = relay.pushes.length
+  await new SyncRelay('https://relay.test', relay.fetch).wipe('phone')
+  relay.add('replacement', 'main', 'Fresh subject', 'third')
+  relay.say('replacement', 'user', 'fresh question', 'third')
+  relay.say('replacement', 'assistant', 'fresh answer', 'third')
+  if (mode !== 'idle') lines.push({ id: 'pending', role: 'user', text: 'pending', at: 1738000060000 })
+  const { engine: e } = engine(relay, sessions, { state: first.saved() })
+  t.after(() => e.stop())
+  if (mode === 'push first') {
+    e.messageSent('home')
+    await e.push()
+  }
+  await e.pull()
+  await e.push()
+  await e.pull()
+  assert.equal(e.cidOf('home'), 'replacement')
+  assert.deepEqual(sessions.remote('home').map(m => m.text), ['fresh question', 'fresh answer'])
+  assert.deepEqual([...relay.msgs.values()].map(m => m.text), ['fresh question', 'fresh answer', ...(mode === 'idle' ? [] : ['pending'])])
+  const posts = relay.pushes.slice(before)
+  assert.ok(posts.every(body => body.messages.every(m => m.text === 'pending')))
+  assert.ok(posts.every(body => body.conversations.every(c => c.cid !== 'replacement')))
+  assert.equal(relay.convs.get('replacement').title, 'Fresh subject')
+  assert.equal(e.state.conversations[old], undefined)
+  sessions.rows.get('home').title = 'Renamed later'
+  e.sessionRenamed('home')
+  await e.push()
+  assert.equal(relay.convs.get('replacement').title, 'Renamed later')
+})
+
 test('a push from before sync was switched off cannot acknowledge a chat that the phone just wiped', async (t) => {
   const relay = fakeRelay()
   const phone = new SyncRelay('https://relay.test', relay.fetch)

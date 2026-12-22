@@ -1044,6 +1044,22 @@ export class SyncEngine {
     return undefined
   }
 
+  /** A different device can start a new main after the synced copy was erased.
+   * Keep the local receipts, including the title: only a later edit is a rename. */
+  private adoptMain(sessionId: string, cid: string, title?: string): void {
+    const previous = this.state.cids[sessionId]
+    if (previous && previous !== cid) {
+      delete this.state.conversations[previous]
+      this.working.delete(previous)
+    }
+    this.state.cids[sessionId] = cid
+    this.adopt(sessionId)
+    if (!previous || this.state.titles[sessionId] === undefined) {
+      if (title) this.state.titles[sessionId] = title
+      else delete this.state.titles[sessionId]
+    }
+  }
+
   // ---- the switch ---------------------------------------------------------------------------
 
   private applySwitch(enabled: boolean): AccountScope {
@@ -1566,6 +1582,7 @@ export class SyncEngine {
     // a round the relay refused as too large (413) is tried again with half the messages; a single
     // message it refuses is marked refused and not sent again
     let batch = MAX_POST_MESSAGES
+    const restoreHeaders = new Set<string>()
     for (let round = 0; round < 50 && ids.length > 0; round++) {
       const conversations: Record<string, unknown>[] = []
       const messages: Record<string, unknown>[] = []
@@ -1579,7 +1596,7 @@ export class SyncEngine {
         if (!info || !this.syncs(sessionId)) continue
         const cid = this.cidFor(sessionId)
         const title = info.title || 'New chat'
-        if (this.state.titles[sessionId] !== title) {
+        if (restoreHeaders.has(cid) || this.state.titles[sessionId] !== title) {
           conversations.push({ cid, kind: sessionId === this.state.mainSession ? 'main' : 'side', title, created_at: Math.floor(info.createdAt / 1000), updated_at: Math.floor(info.updatedAt / 1000) })
         }
         const lines = await this.options.sessions.lines(sessionId)
@@ -1662,8 +1679,7 @@ export class SyncEngine {
           if (!cid || !this.syncs(sid)) continue
           const to = redirect.get(cid)
           if (to) {
-            this.state.cids[sid] = to
-            delete this.state.titles[sid]
+            this.adoptMain(sid, to)
             again.add(sid)
             this.log('info', 'nanomuse sync: the main chat adopts the account’s conversation id')
           }
@@ -1679,7 +1695,9 @@ export class SyncEngine {
         // header, once. A rejected header (e.g. conversation_limit) is final.
         if (refused.get(p.mid) === 'unknown_cid' && !headers.has(p.cid)) {
           if (this.syncs(p.sessionId) && this.state.cids[p.sessionId] === p.cid) {
-            delete this.state.titles[p.sessionId]
+            // Retry this ID only. Losing the receipt here would turn a subsequent
+            // main_exists redirect into a rename of the other device's new main.
+            restoreHeaders.add(p.cid)
             again.add(p.sessionId)
           }
           continue
@@ -1688,6 +1706,7 @@ export class SyncEngine {
         this.state.mids[lineKey(p.sessionId, p.line.id)] = refused.has(p.mid) ? `refused:${refused.get(p.mid)}` : p.mid
       }
       for (const c of conversations) {
+        restoreHeaders.delete(String(c.cid))
         if (out.rejected.some((r) => r.cid === c.cid)) continue
         const sid = touched.find(id => this.state.cids[id] === c.cid && this.syncs(id))
         if (!sid) continue
@@ -1929,14 +1948,8 @@ export class SyncEngine {
     }
     if (!sessionId) {
       if (c.kind === 'main' && this.state.mainSession && this.canBeMain(this.state.mainSession)) {
-        // Identifiers: the account's main conversation already exists — our main chat adopts its id
-        // (ours was never accepted as main, or the relay would have refused theirs: its lines are
-        // still unpushed and go up under the adopted id)
         sessionId = this.state.mainSession
-        this.state.cids[sessionId] = c.cid
-        this.adopt(sessionId)
-        if (c.title) this.state.titles[sessionId] = c.title
-        else delete this.state.titles[sessionId]
+        this.adoptMain(sessionId, c.cid, c.title)
         this.dirty.add(sessionId)
         this.pushSoon(500)
         this.log('info', 'nanomuse sync: the main chat adopts the account’s conversation id')

@@ -59,7 +59,7 @@ Anchor keeps drafts on a disconnected computer, catches up on missed messages af
 
 ### Desktop
 
-- Restored delivery of new desktop messages after another device cleared synced chats, without resending previously synced messages.
+- Restored delivery of new desktop messages after another device cleared synced chats, without resending previous messages or overwriting the new main chat’s title.
 - Fixed the order of punctuation in mixed Persian, Arabic and English chat paragraphs, including replies synced from a phone.
 - Fixed a desktop error that stopped conversation sync when the app read a successful relay response.
 - Restored recent main chat messages when side chats filled the first page and caught up on deletions after side chat sync resumed.
