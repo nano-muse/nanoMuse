@@ -377,6 +377,14 @@ class ChatRepository(
         io.github.nanomuse.sync.ConversationSync.changed() // nanoMuse: an edit or regenerate — the cut rows become tombstones
     }
 
+    // nanoMuse: recheck the exact saved user row in the same transaction as the cut.
+    suspend fun rewindForRoutine(sessionId: String, userId: String): Boolean {
+        if (!dao.rewindForRoutine(sessionId, userId)) return false
+        io.github.nanomuse.hands.HandsRunMemory.shared.clear(sessionId)
+        io.github.nanomuse.sync.ConversationSync.changed()
+        return true
+    }
+
     /**
      * Rewrite a single message row's parts_json in place. Used by
      * [com.openminis.app.ui.chat.ChatViewModel.rerunFromToolBlock]'s block-

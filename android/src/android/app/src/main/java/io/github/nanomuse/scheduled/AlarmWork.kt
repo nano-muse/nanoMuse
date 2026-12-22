@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONException
 import java.util.concurrent.ConcurrentHashMap
 
 /** An alarm owns a service lease even before a chat exists or a stream has a slot. */
@@ -44,6 +46,18 @@ internal class AlarmWork {
     fun cancelAll() { for (job in jobs) job.cancel() }
 
     companion object {
+        /** Only tool outputs from the previous run may follow a scheduled retry target. */
+        fun onlyToolResults(parts: String): Boolean = try {
+            val records = JSONArray(parts)
+            records.length() > 0 && (0 until records.length()).all { i ->
+                val item = records.getJSONObject(i)
+                item.optString("type") == "toolResult" &&
+                    !(item.getJSONObject("value").opt("toolUseId") as? String).isNullOrBlank()
+            }
+        } catch (_: JSONException) {
+            false
+        }
+
         fun canReceive(task: ScheduledTask, retryAttempt: Int): Boolean =
             if (retryAttempt > 0 && task.repeatMode == ScheduledRepeatMode.ONCE) !task.enabled else task.enabled
 

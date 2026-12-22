@@ -5245,6 +5245,41 @@ class ChatViewModel(
         return true
     }
 
+    // nanoMuse: preserve the normal edit/retry cleanup when an alarm reruns this row.
+    private fun trimRetryUi(messages: List<ChatMessage>, index: Int) {
+        val messageId = messages[index].id
+        // T149: snapshot messages about to be truncated so we can revoke any
+        // memory_write tool blocks they contain. Without this, a retry leaves
+        // the on-disk daily log with entries the user has just rewound past.
+        val deletedMessages = messages.subList(index + 1, messages.size).toList()
+
+        // Truncate UI messages: keep up to and including this user message.
+        // T189: if the retried bubble was still in the queued state (manual
+        // retry of a queued message before resumeQueueAfterCancel's grace
+        // window — or fallback when auto-resume is disabled), flip it out of
+        // queued visuals and drop its queue entry so the upcoming send
+        // doesn't double up against a later auto-drain.
+        val retainedHead = messages.subList(0, index + 1).map { m ->
+            if (m.id == messageId && m.isQueued) {
+                m.queuedPromptId?.let { pid ->
+                    _promptQueue.value = _promptQueue.value.filterNot { it.id == pid }
+                }
+                m.copy(isQueued = false, queuedPromptId = null)
+            } else m
+        }
+        // nanoMuse: the user may have queued a prompt while a scheduled rewind checked its target.
+        _messages.value = retainedHead + _messages.value.drop(messages.size).filter { it.isQueued }
+        // T-streaming-side-channel: scrub stream deltas pointing at
+        // messages we just truncated so they can't resurface later.
+        val keptIds = retainedHead.mapTo(mutableSetOf()) { it.id }
+        retainStreamFlushStates(keptIds)
+        if (_streamingById.value.isNotEmpty()) {
+            _streamingById.value = _streamingById.value.filterKeys { it in keptIds }
+        }
+
+        revokeMemoryWritesInDeletedMessages(deletedMessages)
+    }
+
     /**
      * Retry from a specific user message: truncate all messages after it
      * (including the assistant response), rebuild agent history, and resend.
@@ -5271,35 +5306,7 @@ class ChatViewModel(
         val provider: LLMProvider = initialProvider
         _error.value = null
 
-        // T149: snapshot messages about to be truncated so we can revoke any
-        // memory_write tool blocks they contain. Without this, a retry leaves
-        // the on-disk daily log with entries the user has just rewound past.
-        val deletedMessages = messages.subList(index + 1, messages.size).toList()
-
-        // Truncate UI messages: keep up to and including this user message.
-        // T189: if the retried bubble was still in the queued state (manual
-        // retry of a queued message before resumeQueueAfterCancel's grace
-        // window — or fallback when auto-resume is disabled), flip it out of
-        // queued visuals and drop its queue entry so the upcoming send
-        // doesn't double up against a later auto-drain.
-        val retainedHead = messages.subList(0, index + 1).map { m ->
-            if (m.id == messageId && m.isQueued) {
-                m.queuedPromptId?.let { pid ->
-                    _promptQueue.value = _promptQueue.value.filterNot { it.id == pid }
-                }
-                m.copy(isQueued = false, queuedPromptId = null)
-            } else m
-        }
-        _messages.value = retainedHead
-        // T-streaming-side-channel: scrub stream deltas pointing at
-        // messages we just truncated so they can't resurface later.
-        val keptIds = retainedHead.mapTo(mutableSetOf()) { it.id }
-        retainStreamFlushStates(keptIds)
-        if (_streamingById.value.isNotEmpty()) {
-            _streamingById.value = _streamingById.value.filterKeys { it in keptIds }
-        }
-
-        revokeMemoryWritesInDeletedMessages(deletedMessages)
+        trimRetryUi(messages, index) // nanoMuse: shared with verified reruns after their database cut.
 
         // T145: claim the streaming flag SYNCHRONOUSLY so a rapid second tap
         // (or any concurrent send/retry attempt) is rejected by the entry
@@ -5533,6 +5540,8 @@ class ChatViewModel(
     private suspend fun runRerunStreamTail(
         initialProvider: LLMProvider,
         label: String,
+        scope: kotlinx.coroutines.CoroutineScope = viewModelScope, // nanoMuse: a scheduled stream belongs to its setup job.
+        headless: io.github.nanomuse.hub.HeadlessTurn.Receipt? = null,
     ): Boolean {
         var provider = initialProvider
         // Refresh OAuth token if needed
@@ -5569,31 +5578,41 @@ class ChatViewModel(
 
         // _isStreaming was already set synchronously by the caller.
         val launchedProvider = provider
-        streamJob = viewModelScope.launch(Dispatchers.IO) {
+        // nanoMuse: a stopped setup must not launch a late rerun.
+        scope.coroutineContext.ensureActive()
+        streamJob = scope.launch(Dispatchers.IO) {
             AppLogger.info(TAG_STREAM, "$label streamJob ENTER sid=$activeSessionId")
             try {
                 SessionConcurrencyManager.acquireSlot(activeSessionId)
-                AppLogger.debug(TAG_STREAM, "$label streamJob slot acquired")
-                SessionActivityTracker.setActive(activeSessionId, onStop = { cancelStream() })
-                val activeFallbackStrategy = run {
-                    val groupId = _selectedGroupId.value
-                    groupId?.let { providerRepository.config.value.modelGroups.find { g -> g.id == it }?.fallbackStrategy }
-                        ?: com.openminis.app.data.model.FallbackStrategy.default
-                }
-                val fallbackProviders = buildFallbackProviders(launchedProvider)
-                try {
+                try { // nanoMuse: a setup failure must also release the acquired slot.
+                    AppLogger.debug(TAG_STREAM, "$label streamJob slot acquired")
+                    SessionActivityTracker.setActive(activeSessionId, onStop = { cancelStream() })
+                    val activeFallbackStrategy = run {
+                        val groupId = _selectedGroupId.value
+                        groupId?.let { providerRepository.config.value.modelGroups.find { g -> g.id == it }?.fallbackStrategy }
+                            ?: com.openminis.app.data.model.FallbackStrategy.default
+                    }
+                    val fallbackProviders = buildFallbackProviders(launchedProvider)
                     AppLogger.info(TAG_STREAM, "$label runAgentLoop CALL")
                     runAgentLoop(
                         provider = launchedProvider,
                         systemPrompt = systemPrompt,
                         fallbackProviders = fallbackProviders,
                         fallbackStrategy = activeFallbackStrategy,
+                        oneTurnOnly = headless != null, // nanoMuse: queued messages cannot supply a routine's answer.
+                        headless = headless,
                     )
                     AppLogger.info(TAG_STREAM, "$label runAgentLoop RETURN normal")
+                    if (headless != null) {
+                        nmFinishHeadless(activeSessionId, headless)
+                        drainQueuedPrompts(launchedProvider, systemPrompt, fallbackProviders, activeFallbackStrategy)
+                    }
                 } catch (e: CancellationException) {
+                    headless?.requestStop() // nanoMuse: cancellation is not a successful rerun.
                     AppLogger.info(TAG_STREAM, "$label runAgentLoop CANCELLED")
                     Log.d(TAG, "Agent loop cancelled")
                 } catch (e: Exception) {
+                    headless?.fail() // nanoMuse: never return a partial answer.
                     AppLogger.error(TAG_STREAM, "$label runAgentLoop EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
                     Log.e(TAG, "Agent loop error ($label)", e)
                     setInlineError(e.message ?: "Unknown error")
@@ -5611,11 +5630,15 @@ class ChatViewModel(
                     // we're in the finally block of the agent loop and
                     // the stream has already flushed its last delta.
 
-                    finishTrackedReply(activeSessionId)
-                    SessionConcurrencyManager.releaseSlot(activeSessionId)
+                    try { // nanoMuse: notification cleanup must not hold a slot.
+                        finishTrackedReply(activeSessionId)
+                    } finally {
+                        SessionConcurrencyManager.releaseSlot(activeSessionId)
+                    }
                     AppLogger.info(TAG_STREAM, "$label streamJob FINALLY exit")
                 }
             } catch (e: CancellationException) {
+                headless?.requestStop() // nanoMuse: cancelled while waiting for a slot.
                 AppLogger.info(TAG_STREAM, "$label streamJob CANCELLED waiting for slot")
                 Log.d(TAG, "Cancelled while waiting for concurrency slot")
             }
@@ -6238,14 +6261,70 @@ class ChatViewModel(
 
     // nanoMuse: persistent remote turns must start now and own their saved user row.
     internal fun nmSendHeadless(text: String, receipt: io.github.nanomuse.hub.HeadlessTurn.Receipt) {
-        if (!sessionLoaded.value || _isStreaming.value || _isCompacting.value || nmHeadlessReceipt?.pending == true || text.isBlank()) return
+        if (!sessionLoaded.value || _isStreaming.value || _isCompacting.value || nmHeadlessReceipt?.pending == true) return
         // nanoMuse: a routine must not send attachments or truncate an edit left in the composer.
         if (receipt.routineLabel != null && (_editingMessageId.value != null || pendingSendText != null ||
                 _attachments.value.isNotEmpty() || _pastedTexts.value.isNotEmpty() || _inputText.value.isNotEmpty())) return
+        // nanoMuse: a rerun targets an existing message, with no new text to send.
+        receipt.rerunMessageId?.let { return nmRerunHeadless(it, receipt) }
+        if (text.isBlank()) return
         if (checkContextBeforeSend() == PreSendContextAction.ASK_USER) return
         // Auto-compaction still runs in the normal outgoing-request guard. Do not
         // enqueue or leave a prompt for a later dialog after reporting refusal.
         sendMessage(text, skipContextCheck = true, headless = receipt)
+    }
+
+    // nanoMuse: reserve this chat synchronously, then rewind by saved ID, never by a visible row number.
+    private fun nmRerunHeadless(messageId: String, receipt: io.github.nanomuse.hub.HeadlessTurn.Receipt) {
+        val sid = activeSessionId
+        val provider = currentProvider ?: return
+        if (_promptQueue.value.isNotEmpty() || SessionActivityTracker.isActive(sid)) return
+        val messages = _messages.value
+        val index = messages.indexOfFirst { it.id == messageId && it.role == "user" && !it.isQueued && it.content.isNotBlank() }
+        if (index < 0 || messages.subList(index + 1, messages.size).any { it.role == "user" }) return
+        nmStartStreaming()
+        nmHeadlessReceipt = receipt
+        receipt.start()
+        io.github.nanomuse.cloud.Provenance.arm(sid, io.github.nanomuse.chat.RoutineWakes.runKind(context, sid), receipt)
+        val setup = viewModelScope.launch {
+            streamJob = coroutineContext[Job]
+            try {
+                if (!chatRepository.rewindForRoutine(sid, messageId)) return@launch
+                coroutineContext.ensureActive()
+                receipt.saved(messageId)
+                _canResume.value = false
+                _nmContinueAsk.value = null
+                _error.value = null
+                trimRetryUi(messages, index)
+                val remaining = chatRepository.loadMessages(sid)
+                if (remaining.lastOrNull()?.id != messageId) return@launch
+                agentHistory.clear()
+                toolLoopDetector.reset()
+                for (entity in remaining) agentHistory.add(entity.toLLMMessage())
+                runRerunStreamTail(provider, "scheduledRetry", this, receipt)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.error(TAG_STREAM, "scheduled retry setup failed: ${e.javaClass.simpleName}")
+            } finally {
+                if (streamJob === coroutineContext[Job]) {
+                    _isStreaming.value = false
+                    // nanoMuse: a refused rewind may have received a local send while Room was busy.
+                    if (isActive && _promptQueue.value.isNotEmpty()) resumeQueueAfterCancel()
+                }
+            }
+        }
+        setup.invokeOnCompletion { cause ->
+            io.github.nanomuse.cloud.Provenance.turnEnded(sid, receipt)
+            receipt.jobEnded(cause is CancellationException)
+        }
+    }
+
+    // nanoMuse: both new messages and reruns require their own saved, complete answer.
+    private suspend fun nmFinishHeadless(sid: String, receipt: io.github.nanomuse.hub.HeadlessTurn.Receipt) {
+        io.github.nanomuse.cloud.Provenance.turnEnded(sid, receipt)
+        if (_canResume.value || !_messages.value.lastOrNull { it.role == "assistant" }?.error.isNullOrBlank()) receipt.fail()
+        else receipt.finish { user, reply -> chatRepository.dao.headlessPair(sid, user, reply) }
     }
 
     // nanoMuse: an expired wait cannot cancel a later local or remote turn.
@@ -7052,11 +7131,7 @@ class ChatViewModel(
                         )
                         AppLogger.info(TAG_STREAM, "send runAgentLoop RETURN normal")
                         // nanoMuse: settle this turn before draining unrelated queued prompts.
-                        if (headless != null) {
-                            io.github.nanomuse.cloud.Provenance.turnEnded(activeSessionId, headless)
-                            if (_canResume.value || !_messages.value.lastOrNull { it.role == "assistant" }?.error.isNullOrBlank()) headless.fail()
-                            else headless.finish { user, reply -> chatRepository.dao.headlessPair(activeSessionId, user, reply) }
-                        }
+                        if (headless != null) nmFinishHeadless(activeSessionId, headless)
                         nmAfterTurn() // nanoMuse: the first conversation steps forward when a turn completes
                         // Drain any prompts the user queued while this loop was running.
                         // Skipped on cancel: cancelled job won't reach here.

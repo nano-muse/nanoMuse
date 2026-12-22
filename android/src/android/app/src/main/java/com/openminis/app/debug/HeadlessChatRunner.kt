@@ -154,7 +154,9 @@ internal object HeadlessChatRunner {
         timeoutMs: Long,
         persistentTurn: String? = null, // nanoMuse: persistent Hub results and stops name this turn.
         routineLabel: String? = null, // nanoMuse: bind a scheduled prompt to its own receipt too.
+        rerunMessageId: String? = null, // nanoMuse: replay a saved routine target instead of appending a prompt.
     ): PromptResult = withContext(Dispatchers.Main) {
+        require(rerunMessageId == null || routineLabel != null) // nanoMuse: a rerun needs a verified routine.
         val vm = viewModel(context, sessionId)
         // Apply per-call thinking override BEFORE sendMessage so streamMessage
         // picks up the new level. Caller passes null to keep the VM's existing
@@ -217,6 +219,7 @@ internal object HeadlessChatRunner {
             val outcome = io.github.nanomuse.hub.HeadlessTurn.run(
                 turnId = persistentTurn ?: java.util.UUID.randomUUID().toString(),
                 routineLabel = routineLabel,
+                rerunMessageId = rerunMessageId, // nanoMuse: require this exact user row.
                 timeoutMs = timeoutMs,
                 send = { receipt -> vm.nmSendHeadless(text, receipt) },
                 stop = { receipt -> vm.nmCancelHeadless(receipt) },

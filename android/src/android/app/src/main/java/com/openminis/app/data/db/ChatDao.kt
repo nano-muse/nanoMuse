@@ -210,6 +210,30 @@ interface ChatDao {
     @Query("SELECT * FROM messages WHERE session_id = :sessionId AND id IN (:userId, :replyId) ORDER BY sort_order ASC")
     suspend fun headlessPair(sessionId: String, userId: String, replyId: String): List<MessageEntity>
 
+    // nanoMuse: a scheduled rewind must not fall back to the position of a vanished row.
+    @Query("SELECT sort_order FROM messages WHERE session_id = :sessionId AND id = :userId AND role = 'user'")
+    suspend fun userOrder(sessionId: String, userId: String): Int?
+
+    // nanoMuse: a sync pull may have appended a new user row after the UI loaded.
+    @Query("SELECT parts_json FROM messages WHERE session_id = :sessionId AND role = 'user' " +
+        "AND sort_order >= :position AND id != :userId ORDER BY sort_order DESC, id DESC LIMIT 8 OFFSET :offset")
+    suspend fun laterUserParts(sessionId: String, userId: String, position: Int, offset: Int): List<String>
+
+    @Transaction
+    suspend fun rewindForRoutine(sessionId: String, userId: String): Boolean {
+        val position = userOrder(sessionId, userId) ?: return false
+        if (position !in 0 until Int.MAX_VALUE) return false
+        var offset = 0
+        while (true) {
+            val parts = laterUserParts(sessionId, userId, position, offset)
+            if (parts.isEmpty()) break
+            if (parts.any { !io.github.nanomuse.scheduled.AlarmWork.onlyToolResults(it) }) return false
+            offset += parts.size
+        }
+        deleteMessagesAfter(sessionId, position + 1)
+        return true
+    }
+
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC")
     fun observeMessages(sessionId: String): Flow<List<MessageEntity>>
 

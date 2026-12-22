@@ -21,7 +21,11 @@ internal object HeadlessTurn {
         data object Cancelled : End
     }
 
-    class Receipt(val turnId: String, val routineLabel: String? = null) {
+    class Receipt(
+        val turnId: String,
+        val routineLabel: String? = null,
+        val rerunMessageId: String? = null,
+    ) {
         var started = false
             private set
         var userId: String? = null
@@ -51,7 +55,8 @@ internal object HeadlessTurn {
             if (end.isCompleted || stopRequested) return
             if (rows.size != 2) return fail()
             val (user, reply) = rows
-            if (user.id != userId || user.role != "user" || reply.id != finalId ||
+            if (user.id != userId || (rerunMessageId != null && user.id != rerunMessageId) ||
+                user.role != "user" || reply.id != finalId ||
                 reply.role != "assistant" || user.sessionId != reply.sessionId ||
                 !reply.errorInfo.isNullOrBlank()) return fail()
             end.complete(End.Completed(reply.partsJson))
@@ -83,8 +88,10 @@ internal object HeadlessTurn {
         stop: (Receipt) -> Unit,
         text: (String) -> String?,
         routineLabel: String? = null,
+        rerunMessageId: String? = null,
     ): Outcome {
-        val receipt = Receipt(turnId, routineLabel)
+        if (rerunMessageId != null && (routineLabel == null || rerunMessageId.isBlank())) return Outcome.NotStarted
+        val receipt = Receipt(turnId, routineLabel, rerunMessageId)
         send(receipt)
         if (!receipt.started) return Outcome.NotStarted
         val terminal = try {

@@ -212,7 +212,7 @@ object ScheduledAgentRunner {
      *   NewSession / AppendToSession → HeadlessChatRunner.prompt (the prompt is
      *     sent as a fresh user turn; for append it lands in the existing
      *     session, for new it's the first turn of the freshly-created one).
-     *   RerunMessage → HeadlessChatRunner.retry from the chosen message id (the
+     *   RerunMessage → nanoMuse: use the same receipt for the chosen message id (the
      *     message is replayed; task.prompt is ignored, matching iOS
      *     RetryRunIntent which has no prompt param).
      */
@@ -224,28 +224,17 @@ object ScheduledAgentRunner {
         automatic: Boolean,
     ): HeadlessChatRunner.PromptResult = runCatching {
         if (preparation != null) return@runCatching io.github.nanomuse.feed.FeedPreparationRunner.prepare(app, preparation, task, automatic)
-        val mode = task.targetMode
-        if (mode is ScheduledTargetMode.RerunMessage) {
-            HeadlessChatRunner.retry(
-                context = app,
-                sessionId = sessionId,
-                messageId = mode.messageId,
-                wait = true, // nanoMuse: execution already runs outside the alarm receiver.
-                timeoutMs = RUN_TIMEOUT_MS,
-            )
-        } else {
-            // nanoMuse: only a saved turn may attach its label to a chat row.
-            HeadlessChatRunner.prompt(
-                context = app,
-                sessionId = sessionId,
-                text = task.prompt,
-                attachments = emptyList(),
-                thinkingLevel = null,
-                wait = true,
-                timeoutMs = RUN_TIMEOUT_MS,
-                routineLabel = task.label,
-            )
-        }
+        // nanoMuse: a rerun must own a new answer too. Never read the last reply on idle.
+        val rerun = task.targetMode as? ScheduledTargetMode.RerunMessage
+        HeadlessChatRunner.prompt(
+            context = app,
+            sessionId = sessionId,
+            text = if (rerun == null) task.prompt else "",
+            wait = true,
+            timeoutMs = RUN_TIMEOUT_MS,
+            routineLabel = task.label,
+            rerunMessageId = rerun?.messageId,
+        )
     }.getOrElse { t ->
         // nanoMuse: an unexpected exception is not evidence that dispatch failed before any action.
         if (t is CancellationException) throw t

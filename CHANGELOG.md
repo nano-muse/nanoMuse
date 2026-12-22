@@ -52,6 +52,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Stopped scheduled reruns from reporting an older reply or removing later messages, including those synced from another device.
 - Added `minis-sessions-cli usage` to check saved models and token counts by date without returning chat text. Codex reports distinguish total input from uncached input.
 - Fixed a freeze when opening or streaming a reply with a line starting with a hashtag or issue number.
 - Added an optional chat ID for custom OpenAI-compatible gateways so their logs can group requests by conversation.

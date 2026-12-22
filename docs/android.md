@@ -30,9 +30,11 @@ connectivity after the alarm receiver returns. Android still controls background
 execution and network access. If a run starts late, compare the alarm time with
 the dispatch time in the `ScheduledTaskRecv` and `ScheduledAgentRunner` logs.
 
-When a task sends a new message, it reports success only after its own final
-reply is saved. It skips a busy chat or one with an unsent draft. Messages you
-send during the run wait for a separate turn. If the task is interrupted,
+When a task sends a new message or reruns a saved one, it reports success only
+after its own final reply is saved. It skips busy chats and unsent drafts.
+If you deleted the selected message or sent another one after it, the rerun
+skips that chat to preserve your history. Messages you send during the run
+wait for a separate turn. If the task is interrupted,
 check the chat before trying again: a tool may already have run.
 
 Opening a new side chat with a default thinking level leaves it as a draft.
