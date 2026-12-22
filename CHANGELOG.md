@@ -61,6 +61,7 @@ Anchor keeps drafts on a disconnected computer, catches up on missed messages af
 ### Desktop
 
 - Fixed an offline start that left the local chat list waiting and hid the first setup screen.
+- Restored the greeting and selected example in a new main chat. Setup left existing drafts and other chats alone.
 - Restored delivery of new desktop messages after another device cleared synced chats, without resending old messages or titles. Deleting the main chat no longer created an empty side chat.
 - Fixed the order of punctuation in mixed Persian, Arabic and English chat paragraphs, including replies synced from a phone.
 - Fixed a desktop error that stopped conversation sync when the app read a successful relay response.

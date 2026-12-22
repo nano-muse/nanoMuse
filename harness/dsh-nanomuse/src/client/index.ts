@@ -14,7 +14,7 @@ import { ANNOUNCEMENTS_SECTION, AnnouncementBanner, AnnouncementRuntime, Announc
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
 import { closeTopModal } from '@deepseek-ai/dsh-client-ui-primitives'
-import { createElement as h, useEffect, useRef, type ReactNode } from 'react'
+import { createElement as h, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Translate } from './api.ts'
 import { Avatar, BrandName, type Mood } from './Avatar.tsx'
 import { makeAvatarStudio } from './AvatarStudio.tsx'
@@ -47,7 +47,7 @@ import { IconPanelLeft, IconPlus } from './icons.tsx'
 import { makeInviteButton } from './Invite.tsx'
 import { useLive } from './live.ts'
 import { en, zh } from './locales.ts'
-import type { ChatActions } from './MuseChats.tsx'
+import type { ChatActions, UseSessionList } from './MuseChats.tsx'
 import { MuseHeader, type UseSessionStatus } from './MuseHeader.tsx'
 import { CONNECTORS_SECTION, makeConnectorsSection } from './Connectors.tsx'
 import { SKILLS_SECTION, makeSkillsSection } from './Skills.tsx'
@@ -386,8 +386,16 @@ export function apply(ctx: ClientContext): void {
     })
   }
   slots.inject('conversation.header.leading', () =>
-    slots.register({ name: 'conversation.header.leading', locale: 'nanomuse' }, ({ useSessionStatus }: { useSessionStatus?: UseSessionStatus }) =>
-      h(MuseHeader, { t, stop, openProfile: () => { profileBus.toggle() }, useSessionStatus })))
+    slots.register({ name: 'conversation.header.leading', locale: 'nanomuse' }, ({ useSessionStatus, useSessions }: { useSessionStatus?: UseSessionStatus; useSessions: UseSessionList }) => {
+      // The header utilities are hidden in blank chats, including the first
+      // one. Track the visible session from the persistent header instead.
+      const current = useSessions((s) => Object.values(s.byId).find((row) => (row.retainedBy.mainView ?? 0) > 0)?.id ?? null)
+      useLayoutEffect(() => {
+        win.current(current)
+        return () => win.current(null)
+      }, [current])
+      return h(MuseHeader, { t, stop, openProfile: () => { profileBus.toggle() }, useSessionStatus })
+    }))
 
   // Invite, at the top right of a chat; the profile drawer over the frame.
   const InviteButton = makeInviteButton(t)

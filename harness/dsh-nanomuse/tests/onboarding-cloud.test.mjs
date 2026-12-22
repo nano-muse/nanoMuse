@@ -54,11 +54,16 @@ test('OpenAI API keys remain available alongside subscription sign-in and in the
 })
 
 test('first-run prefill waits for its chat and preserves drafts', (t) => {
-  let target = false
+  let current = 'side'
+  let composer = 'side'
+  const target = (id) => id === 'main' && current === id
   let text = 'old chat draft'
   let inserted = null
   const pending = []
-  const editable = { get textContent() { return text }, focus() {} }
+  const editable = {
+    get textContent() { return text }, focus() {},
+    closest() { return { dataset: { conversationSession: composer } } },
+  }
   t.mock.method(globalThis, 'setTimeout', (fn) => { pending.push(fn); return 1 })
   const previousWindow = globalThis.window
   const previousDocument = globalThis.document
@@ -68,18 +73,24 @@ test('first-run prefill waits for its chat and preserves drafts', (t) => {
     execCommand: (_command, _ui, value) => { inserted = value; return true },
   }
   t.after(() => { globalThis.window = previousWindow; globalThis.document = previousDocument })
-  bundle.prefillEmptyComposer('selected task', () => target)
+  bundle.prefillEmptyComposer('selected task', target)
   assert.equal(inserted, null)
   assert.equal(pending.length, 1)
-  target = true
+  current = 'main'
   text = ''
+  // Navigation can report the new session before its editor replaces the old one.
+  pending.shift()()
+  assert.equal(inserted, null)
+  composer = 'main'
   pending.shift()()
   assert.equal(inserted, 'selected task')
   inserted = null
   text = 'saved main chat draft'
-  bundle.prefillEmptyComposer('another task', () => target)
+  bundle.prefillEmptyComposer('another task', target)
   assert.equal(inserted, null)
-  target = false
-  bundle.prefillEmptyComposer('never navigated', () => target, 0)
+  current = 'side'
+  text = ''
+  bundle.prefillEmptyComposer('never navigated', target, 0)
+  assert.equal(inserted, null)
   assert.equal(pending.length, 0)
 })

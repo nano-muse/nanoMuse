@@ -189,7 +189,7 @@ right-click an editable field to cut, copy, paste or select all. The Edit menu a
 usual keyboard shortcuts also work. Page scripts cannot read the clipboard; pasting
 through the native menu or a keyboard shortcut is your explicit editing action.
 
-On first start, choose an example task, connect a model or skip that step, and start the conversation. The selected task is placed in the main chat composer when it is empty; an existing draft is kept. You can sign in to nanoMuse Cloud, sign in with ChatGPT, or add a provider key on the model page. A new Cloud account is offered a password, and macOS asks for the permissions the hands need.
+On first start, choose an example task, connect a model or skip that step, and start the conversation. The example appears as a draft in the main chat. You can edit it before sending. If the main chat already has a draft, nanoMuse keeps it. Other chats are unaffected. You can sign in to nanoMuse Cloud, sign in with ChatGPT, or add a provider key on the model page. A new Cloud account is offered a password, and macOS asks for the permissions the hands need.
 
 On Windows, ChatGPT sign-in and its status check can start a runtime through a recognized Node `.cmd` launcher, including the supported npm form. Other batch programs are refused; use the runtime executable or a supported Node launcher.
 

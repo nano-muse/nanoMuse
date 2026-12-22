@@ -207,7 +207,7 @@ export function makeOnboarding(t: Translate, _actions: OnboardingActions) {
           setMainChatId(result.sessionId)
           nav.openSession(result.sessionId)
           if (chosenPrompt) {
-            prefillEmptyComposer(chosenPrompt, () => peekWin().current === result.sessionId)
+            prefillEmptyComposer(chosenPrompt, (id) => id === result.sessionId && peekWin().current === id)
           }
         })
         .catch(() => roomsCall('firstrun/finish', {}).catch(() => undefined))
