@@ -282,6 +282,44 @@ def test_persistent_approval_snapshot_still_requires_the_original_device(persist
     assert tool_cards and all(e["status"] == "blocked" for e in tool_cards)
 
 
+@pytest.mark.parametrize("action", ["task", "coding.send"])
+def test_relay_cancellation_survives_a_simultaneous_bus_message(
+    persistent_server, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    client, service, _llm, _wire = persistent_server
+
+    async def exercise() -> None:
+        class SignOutQueue(asyncio.Queue[dict[str, Any]]):
+            async def get(self) -> dict[str, Any]:
+                msg = await super().get()
+                # Schedule sign-out cancellation on the same tick as the read completes.
+                asyncio.get_running_loop().call_soon(forward.cancel)
+                return msg
+
+        async def send(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            return {"id": "coding-run", "status": "running"}
+
+        call = IncomingCall("running", PHONE, action, turn_args(), service.hub.client)
+        queue = SignOutQueue()
+        if action == "coding.send":
+            monkeypatch.setattr(service.coding, "send", send)
+            monkeypatch.setattr(service.bus, "subscribe", lambda: queue)
+            forward = asyncio.create_task(service.hub._coding_call(call))
+        else:
+            thread = service.create_thread("Remote task")
+            forward = asyncio.create_task(service.hub._relay_run(thread, call, queue))
+        try:
+            queue.put_nowait({"kind": "status"})
+            done, _ = await asyncio.wait({forward}, timeout=1)
+            assert forward in done and forward.cancelled()
+        finally:
+            if not forward.done():
+                forward.cancel()
+                await asyncio.wait({forward}, timeout=1)
+
+    client.portal.call(exercise)
+
+
 @pytest.mark.parametrize("cause", ["stop", "timeout", "signout"])
 def test_worker_is_settled_before_ownership_is_released(
     persistent_server, monkeypatch: pytest.MonkeyPatch, cause: str
@@ -292,10 +330,12 @@ def test_worker_is_settled_before_ownership_is_released(
     async def wait_for_cancel(*_args: Any, **_kwargs: Any) -> LLMResponse:
         entered.set()
         try:
-            await asyncio.Event().wait()
-        finally:
+            # Bound the worker even if sign-out gets stuck waiting for its event relay.
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
             cancelled.set()
-        raise AssertionError("unreachable")
+            raise
+        raise AssertionError("worker was not cancelled")
 
     monkeypatch.setattr(llm, "ask", wait_for_cancel)
     if cause == "timeout":

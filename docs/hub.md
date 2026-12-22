@@ -8,6 +8,8 @@ with an empty `session_id` and the returned continuation as `text`.
 
 ## Persistent device conversations
 
+Signing out of `nanomuse serve` cancels an active device turn even if a progress update arrives at the same time. A network disconnect alone does not cancel the turn. After reconnecting, check its status before starting another one.
+
 Android, desktop and iPhone can open independent conversations from **New chat**. The device list also offers this entry under **Devices** on Android and desktop, and under **Computers** in the iPhone chat drawer. Choose a destination by its stable device ID; its availability is shown separately. You can create a conversation while the device is offline or does not support persistent tasks, keep a draft there, and send only when it reconnects with `task.status`. It never falls back to local execution or automatically resends. Each entry remembers the device ID and its own conversation UUID. The destination uses its own model and tools. The initiator keeps the transcript locally, independently of side-chat sync.
 
 On desktop, each device conversation keeps its own draft while you switch chats. Text edited while a send is waiting stays in the composer when the send returns. Drafts are saved in input order, and a send response clears only the draft that was sent. Android and iPhone also preserve a newer saved draft when an earlier send finishes.

@@ -879,7 +879,8 @@ class HubService:
                         await call.result(started)
                         return
                     while True:
-                        msg = await asyncio.wait_for(queue.get(), timeout=1800)
+                        async with asyncio.timeout(1800):
+                            msg = await queue.get()
                         if msg.get("kind") != "coding":
                             continue
                         run = msg.get("run") or {}
@@ -1083,7 +1084,10 @@ class HubService:
         final = ""
         while True:
             try:
-                msg = await asyncio.wait_for(queue.get(), timeout=2.0)
+                # On Python 3.11 wait_for can lose sign-out cancellation if the
+                # read finishes on the same tick. Keep the read in this task.
+                async with asyncio.timeout(2.0):
+                    msg = await queue.get()
             except TimeoutError:
                 if not self.svc.bus.subscribed(queue):
                     raise HubError(
