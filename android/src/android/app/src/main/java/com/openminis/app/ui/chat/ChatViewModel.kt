@@ -3828,6 +3828,7 @@ class ChatViewModel(
             // prompt addenda (goal creation etc.) follow the id too.
             io.github.nanomuse.home.MainChat.onPromoted(context, sessionId, session.id)
             io.github.nanomuse.chat.SessionAddenda.rebind(sessionId, session.id)
+            io.github.nanomuse.cloud.Provenance.rebind(viewModelScope.coroutineContext, sessionId, session.id) // nanoMuse: keep Provenance.Session and X-Session-Id on the persisted id
             // Bring every disk/shell resource that was opened with the draft
             // id over to the real id *before* agent tools start running against
             // the persisted session — otherwise the first tool call (e.g.

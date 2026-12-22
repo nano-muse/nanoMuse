@@ -1532,4 +1532,7 @@
     <string name="nm_wait_relay_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d sn)…</string>
     <string name="nm_wait_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model meşgul, %3$d sn sonra yeniden deneniyor (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Oturum üst bilgisi</string>
+    <string name="nm_provider_session_header_switch">X-Session-Id üst bilgisini gönder</string>
+    <string name="nm_provider_session_header_footer">Varsayılan olarak kapalıdır. Yalnızca bu sağlayıcı için sohbet başına rastgele bir kimlik gönderir; böylece bir ağ geçidi veya aktarıcı, sohbetleri sağlayıcılar arasında ilişkilendirmeden istekleri konuşmaya göre gruplayabilir. Yalnızca bu telefonda saklanır.</string>
 </resources>

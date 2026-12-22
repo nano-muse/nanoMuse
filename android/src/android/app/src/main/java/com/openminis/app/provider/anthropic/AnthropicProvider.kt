@@ -50,6 +50,8 @@ class AnthropicProvider(
 ) : LLMProvider {
     override val name = "Anthropic"
     override val defaultMaxOutputTokens: Int get() = 64_000
+    // nanoMuse: owning instance id for opt-in X-Session-Id header (io.github.nanomuse.net.ProviderSessionHeader)
+    var sessionHeaderInstanceId: String? = null
 
     /**
      * [T-android-enhanced-cache] Enhanced Cache toggle — when true, every
@@ -900,7 +902,7 @@ class AnthropicProvider(
      * inspects fields like `thinking`. See OpenAIProvider.buildRequest
      * for the same pattern.
      */
-    private fun buildRequest(bodyStr: String, body: JSONObject): Request {
+    private suspend fun buildRequest(bodyStr: String, body: JSONObject): Request { // nanoMuse: suspend for ProviderSessionHeader
         // T192: `basePath` may already end in `/v1` because
         // `ProviderInstance.effectiveBaseURL` appends `/v1` when
         // `appendV1Suffix=true` and the user-entered base doesn't end in `/v1`.
@@ -1002,6 +1004,10 @@ class AnthropicProvider(
             builder.header("x-api-key", apiKey)
         }
 
+        // nanoMuse: opt-in per-(chat, provider) X-Session-Id header for gateway logs (io.github.nanomuse.net.ProviderSessionHeader)
+        if (!isOAuth || isCustomEndpoint) {
+            io.github.nanomuse.net.ProviderSessionHeader.apply(builder, sessionHeaderInstanceId, kotlin.coroutines.coroutineContext)
+        }
         // [T-provider-custom-user-agent] Applied last so a non-blank override
         // wins over the OAuth claude-cli UA above. null/blank → fall back to
         // the branded Minis UA on the regular apiKey path, but on the OAuth

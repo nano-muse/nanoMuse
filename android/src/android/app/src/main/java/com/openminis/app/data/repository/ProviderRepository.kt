@@ -850,6 +850,7 @@ class ProviderRepository(private val context: Context) {
             ThinkingRuleResolver.setCustomRules(instanceId, emptyList())
         }
         io.github.nanomuse.sync.ProviderSync.removed(instanceId, removedInstance) // nanoMuse: tombstone synced API provider
+        io.github.nanomuse.net.ProviderSessionHeader.clearProvider(instanceId) // nanoMuse: drop opt-in toggle and persisted X-Session-Id tokens for removed provider
     }
 
     /**

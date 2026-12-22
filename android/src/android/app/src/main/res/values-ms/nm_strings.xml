@@ -1528,4 +1528,7 @@
     <string name="nm_wait_relay_retrying">Model sibuk, cuba semula secara automatik (%1$d s)…</string>
     <string name="nm_wait_retrying">Model sibuk, cuba semula secara automatik (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model sibuk, cuba semula dalam %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Pengepala sesi</string>
+    <string name="nm_provider_session_header_switch">Hantar pengepala X-Session-Id</string>
+    <string name="nm_provider_session_header_footer">Dimatikan secara lalai. Menghantar ID rawak bagi setiap sembang khusus untuk penyedia ini, supaya get laluan atau geganti dapat mengumpulkan permintaan mengikut perbualan tanpa memautkan sembang merentas penyedia. Disimpan pada telefon ini sahaja.</string>
 </resources>

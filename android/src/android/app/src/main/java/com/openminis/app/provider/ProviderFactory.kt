@@ -222,6 +222,8 @@ object ProviderFactory {
         // custom-rule path (Gemini/Anthropic use their own emitters), so this is the
         // only type that needs it.
         (provider as? OpenAIProvider)?.thinkingRuleInstanceId = instance.id
+        // nanoMuse: opt-in per-(chat, provider) X-Session-Id header (io.github.nanomuse.net.ProviderSessionHeader)
+        io.github.nanomuse.net.ProviderSessionHeader.bind(context, instance, provider)
         // nanoMuse: a turn on a key of the person's own joins the account's record afterwards (io.github.nanomuse.cloud.OwnTurns)
         return if (record) io.github.nanomuse.cloud.OwnTurns.wrap(context, instance, provider) else provider
     }

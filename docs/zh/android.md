@@ -142,6 +142,8 @@ Claude 登录要求每次请求开头包含 Anthropic 规定的标识，该值�
 
 **设置 → 网络**。 `net/OwnProviderProxy.kt`、`ui/net/NetworkScreen.kt`、`minis://settings/network` 提供自有服务商 HTTP 代理，可填主机、端口及可选用户名、密码，默认关闭，仅保存在此手机。普通设置存在 `SharedPreferences`，密码单独加密存入 `nanomuse_proxy_secrets` 的 `EncryptedSharedPreferences`，与服务商 key 的方式相同。1.0.3 保存在普通文件的密码会在首次读取时迁移。`MinisApp.onCreate` 将它设为进程默认 `ProxySelector`，每个 OkHttp 客户端每次请求都查询：目录主机、`chatgpt.com`、`auth.openai.com`、已配置服务商自定义 Base URL 使用代理；中继和局域网地址不使用，其他主机沿用系统设置。因此 hub、中继、沙箱镜像不受影响。服务商客户端使用 `OwnProviderProxy.authenticator` 处理代理密码。「测试」通过当前代理请求 `https://chatgpt.com/`，报告状态及毫秒耗时，测试为 `ProviderReachTest`、`OwnProviderProxyTest`。
 
+**按服务商发送 `X-Session-Id` 请求头**。 `net/ProviderSessionHeader.kt` 与 `ui/net/ProviderSessionHeaderSection.kt` 在服务商详情页的「会话请求头」下提供「发送 X-Session-Id 请求头」开关，默认关闭。开启后，发往该服务商的聊天请求（OpenAI 兼容 Chat Completions 与 Responses、Anthropic、Gemini）会携带 `X-Session-Id` 请求头，值为按 `(chat, provider)` 独立生成的随机 UUIDv4，本地持久化保存在 `nanomuse_provider_session_header`，跨重启保持不变。不同聊天使用不同 ID，同一聊天在不同服务商下也使用不同 ID，便于网关按对话分组记录日志且不会跨服务商关联对话。删除聊天或移除服务商时会一并清理已保存的 ID。nanoMuse Cloud、未配置自定义 Base URL 的官方 OAuth 服务商以及不带聊天会话的非聊天请求不会附加此请求头；`minis-model-use` 显式传入的 `extra_headers` 优先级更高。测试为 `ProviderSessionHeaderTest`、`ProviderSessionHeaderWireTest`。
+
 退出登录页面或网络设置页面后，会取消该页未完成的请求，即使服务器已经开始返回、但响应尚未传输完毕。
 
 如果流在结束原因到达前断开，即使已经收到部分文字，也会作为临时故障处理。聊天会在现有次数限制内重试当前模型请求，清除未完成的工具参数，等模型响应完整结束后才执行工具。这是重新生成当前响应，不是按 SSE 字节位置续传。所有尝试都失败时，聊天保留已收到的回复，显示错误和恢复入口；停止本轮也会取消重试。当前 OpenAI 兼容接口的套接字读取超时为 600 秒，代理或旧安装包仍可能采用更短的限制。
@@ -300,6 +302,7 @@ Gradle 会在 Ubuntu 的 `$HOME/.android/debug.keystore` 创建 debug 签名密�
 | `feed/` | `FeedFlow` 维护每日定时任务及写作会话，后者仅供智能体工作，不进入抽屉、聊天列表、主要聊天候选；`FeedFlow.hidden` 由 `ChatRepository.observeSessions()`、`MainChat` 和移动面板使用。`FeedStore` 按最新日期、同日最新批次排序，批内保持模型顺序，以相同 `created` 标识同批次，`FeedStore.DAY_ORDER` 有测试。智能体在 `/var/minis/feed/YYYY-MM-DD/NN.md` 读取只读副本，已点赞内容含 `liked: true`。`FeedSandboxScope` 在 shell 命令前及点赞后刷新副本，避免 PRoot 不能只读挂载、智能体可能修改点赞的问题。没有 `liked` 表示未评价，提示词明确说明并非不喜欢。后台写出动态后，通知会列出标题并打开动态页 `minis://feed`，替代 1.0.4 及之前显示模型正文、打开工作会话的通用任务完成通知。 |
 | `chat/TurnReply` | 识别本轮有效回复：只接受最后用户消息之后、未附错误的最后一条助手消息。动态、目标、首次对话通过它读取，因此尚未产出回复就失败的轮次返回空，不会误取上一轮回答，见 #637。 |
 | `net/ModelBlip` | 为沙箱 `model_use` 加重试：网络错误、临时错误、5xx 分别等待一秒、两秒后再试，与聊天及 iOS 桥接一致；其他错误立即抛出。网关上游无响应的 `HTTP 0` 也视为临时错误，见 #640。 |
+| `net/ProviderSessionHeader.kt`、`ui/net/ProviderSessionHeaderSection.kt` | 提供按服务商可选开启的 `X-Session-Id` 请求头（默认关闭，仅保存在本机），为每个 `(chat, provider)` 持久化随机 UUIDv4 供网关按对话分组记录日志，并在删除聊天或服务商时清理，见 #1066。 |
 | `hands/` | 包含无障碍执行服务、屏幕提示层、浮动胶囊和屏幕读取器。`Hands.screenModel` 按顺序选择：显式选择；具备视觉能力的自有对话服务商默认模型；Cloud 的 `gui` 推荐；自有 key 备用；能看图的聊天模型；Vision Group。 |
 | `ui/coding/` | 提供电脑编程助手的手机界面。 |
 | `backup/` | 在上游 设置 → 备份与恢复（`minis://settings/backup`）扩展备份。「对话里的文件」默认开启，关闭后只导出消息，文件以墓碑记录即仅有条目、无实际内容的方式列入，各其他类别不变，可将 1.5 GB 包缩成几 MB，适配限制上传大小的服务器，见 [#561](https://github.com/nano-muse/nanoMuse/issues/561)。`BackupHints` 将目标 `413` 解释为服务器上传上限。沙箱 `nanomuse-backup run` 使用页面保存的选项和全部启用目标执行一次备份，`BackupRun` 写入历史，`status`、`history`、`choices` 可读取，便于定时任务备份。加密开启时拒绝命令行备份，因为口令只在页面输入、不进入 shell；未启用目标时也拒绝，见 [#560](https://github.com/nano-muse/nanoMuse/issues/560)。 |

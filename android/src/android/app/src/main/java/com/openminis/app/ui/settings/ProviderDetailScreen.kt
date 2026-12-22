@@ -486,6 +486,9 @@ fun ProviderDetailScreen(
             }
         }
 
+        // nanoMuse: opt-in per-(chat, provider) X-Session-Id header for gateway logs (io.github.nanomuse.net.ProviderSessionHeader)
+        io.github.nanomuse.ui.net.ProviderSessionHeaderSection(instance = instance)
+
         // ─── Status ─────────────────────────────────────────────────
         SettingsSection(header = stringResource(R.string.provider_detail_status)) {
             // nanoMuse: the Cloud instance off is the same switch as Settings › Models (refused, with the

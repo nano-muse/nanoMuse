@@ -1528,4 +1528,7 @@
     <string name="nm_wait_relay_retrying">Model sibuk, mencoba ulang otomatis (%1$d dtk)…</string>
     <string name="nm_wait_retrying">Model sibuk, mencoba ulang otomatis (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model sibuk, mencoba ulang dalam %3$d dtk (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Header sesi</string>
+    <string name="nm_provider_session_header_switch">Kirim header X-Session-Id</string>
+    <string name="nm_provider_session_header_footer">Nonaktif secara default. Mengirim ID acak per chat khusus untuk penyedia ini, agar gateway atau relai dapat mengelompokkan permintaan menurut percakapan tanpa menautkan chat antar penyedia. Disimpan di ponsel ini saja.</string>
 </resources>

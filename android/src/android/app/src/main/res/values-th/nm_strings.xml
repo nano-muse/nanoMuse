@@ -1528,4 +1528,7 @@
     <string name="nm_wait_relay_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d วินาที)…</string>
     <string name="nm_wait_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">โมเดลไม่ว่าง จะลองใหม่อัตโนมัติใน %3$d วินาที (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">ส่วนหัวเซสชัน</string>
+    <string name="nm_provider_session_header_switch">ส่งส่วนหัว X-Session-Id</string>
+    <string name="nm_provider_session_header_footer">ปิดไว้เป็นค่าเริ่มต้น ส่งรหัสสุ่มแยกตามแต่ละแชทเฉพาะผู้ให้บริการนี้ เพื่อให้เกตเวย์หรือรีเลย์จัดกลุ่มคำขอตามการสนทนาได้โดยไม่เชื่อมโยงแชทข้ามผู้ให้บริการ เก็บไว้ในโทรศัพท์เครื่องนี้เท่านั้น</string>
 </resources>
