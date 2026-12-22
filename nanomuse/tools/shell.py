@@ -99,6 +99,10 @@ _DANGEROUS = [
     (re.compile(r"\bchmod\s+-R\s+777\b"), "world-writable permissions"),
     (re.compile(r">\s*/dev/sd|\bshutdown\b|\breboot\b"), "system-level command"),
     (re.compile(r"\bgit\s+push\b.*--force"), "force push"),
+    (
+        re.compile(r"\bnanomuse\b[^|;&\n]*\speers(\s|$)"),
+        "changes what another person's agent may do",
+    ),
 ]
 
 
@@ -115,6 +119,7 @@ _SKIP_PROGRAMS = {"cd", "export", "set", "true", "time", "env", "nohup", "exec"}
 # What a Python script can reach beyond plain computation and the workspace. Each hit
 # makes the call sensitive and puts its reason on the approval card.
 _REACH: list[tuple[str, re.Pattern[str]]] = [
+    ("peers", re.compile(r"\bnanomuse\.peers\b|\bfrom\s+nanomuse\s+import\b.*\bpeers\b")),
     (
         "network",
         re.compile(
@@ -156,6 +161,7 @@ _REACH: list[tuple[str, re.Pattern[str]]] = [
     ),
 ]
 _REACH_LABELS = {
+    "peers": "reaches another person's agent",
     "network": "reaches the network",
     "processes": "starts other programs",
     "environment": "reads environment variables",

@@ -66,6 +66,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import mimetypes
 import os
 import secrets
@@ -88,6 +89,8 @@ from nanomuse.fences import MAX_NAME
 from nanomuse.hub.client import HubError
 from nanomuse.llm.chatgpt import ChatGPTError
 from nanomuse.logger import logger
+from nanomuse.peers.service import RateLimited
+from nanomuse.peers.wire import MAX_BYTES
 from nanomuse.server import data_export, tickets
 from nanomuse.server.channels_api import install_channels
 from nanomuse.server.events import MAIN_THREAD
@@ -977,6 +980,27 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         except RuntimeError as exc:
             raise HTTPException(429, str(exc)) from exc
         return {"ok": True, "trigger": item.id, "fired": item.fired}
+
+    @app.post("/api/peers/inbox")
+    async def peer_inbox(request: Request) -> dict[str, Any]:
+        """A message from another person's agent (docs/peers.md). No app token: the
+        envelope's signature is the credential, and everything we do not accept is the
+        same 404, so a stranger learns nothing from the answer."""
+        peers = svc.app.peers
+        if peers is None:
+            raise HTTPException(404, "not found")
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > MAX_BYTES:
+                raise HTTPException(413, "body too large (64 KB max)")
+        try:
+            return await peers.receive(json.loads(raw))
+        except RateLimited as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except ValueError as exc:
+            logger.info("peers: refused a message: {}", exc)
+            raise HTTPException(404, "not found") from exc
 
     # ------------------------------------------------------------------ memory
     @app.get("/api/memory", dependencies=dep)

@@ -241,6 +241,17 @@ name = ""            # 空：用主机名
 
 `[hub]` 将本机作为账号设备加入设备互联，见 [hub.md](hub.md)。`enabled` 开启后，账号一登录就连接 hub；`remote_control = false` 时，对其他设备只应答 `info`，不允许其他动作；`name` 是其他设备看到的名称，留空使用主机名。`device_id` 每次安装各自生成，由应用写入。
 
+## `[peers]` {#peers}
+
+```toml
+[peers]
+enabled = false
+name = ""        # 对方看到的名字；空："nanoMuse"
+url = ""         # 对方的 nanoMuse 访问本机的地址；空：仅限本机
+```
+
+其他人的智能体：比对空闲时间，传递经批准的留言。默认关闭；规则和限制见[联系人的智能体](peers.md)。
+
 ## `[sentinel]` {#sentinel}
 
 哨兵（Sentinel）在操作执行前检查风险，按配置决定允许、询问审批或拒绝。
