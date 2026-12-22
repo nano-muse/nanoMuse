@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { dictionaryKeys, getLocale, setLocaleSetting, t } from "./index";
+import ja from "./ja";
 import zhCN from "./zh-CN";
 
 // The app's source, as text, so the dictionary can be checked against what is actually rendered.
@@ -24,6 +25,14 @@ describe("t", () => {
     expect(t("Feed")).toBe("动态");
     expect(t("Hi, I'm {name}.", { name: "Muse" })).toBe("你好，我是 Muse。");
     expect(t("{n} frames", { n: 3 })).toBe("3 帧");
+  });
+
+  it("translates into Japanese and keeps placeholders", () => {
+    setLocaleSetting("ja");
+    expect(getLocale()).toBe("ja");
+    expect(t("Feed")).toBe("フィード");
+    expect(t("Hi, I'm {name}.", { name: "Muse" })).toBe("こんにちは、Muse です。");
+    expect(t("{n} frames", { n: 3 })).toBe("3 フレーム");
   });
 
   it("leaves unknown placeholders alone rather than printing undefined", () => {
@@ -63,6 +72,23 @@ describe("zh-CN dictionary", () => {
   });
 });
 
+describe("ja dictionary", () => {
+  it("covers every literal string the app translates", () => {
+    const missing = [...sourceKeys()].filter((k) => !(k in ja)).sort();
+    expect(missing, `strings without a 日本語 translation:\n${missing.join("\n")}`).toEqual([]);
+  });
+
+  it("keeps the same placeholders as the English text", () => {
+    const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    const broken = dictionaryKeys("ja").filter((k) => JSON.stringify(vars(k)) !== JSON.stringify(vars(ja[k])));
+    expect(broken, `placeholders differ:\n${broken.join("\n")}`).toEqual([]);
+  });
+
+  it("has no empty translations", () => {
+    expect(dictionaryKeys("ja").filter((k) => !ja[k].trim())).toEqual([]);
+  });
+});
+
 describe("localLabel", () => {
   it("translates the fixed part of a server label and keeps the user's words", async () => {
     const { localLabel } = await import("./index");
@@ -71,6 +97,9 @@ describe("localLabel", () => {
     expect(localLabel("Reminder: call mum")).toBe("提醒：call mum");
     expect(localLabel("Tidied memory")).toBe("整理了记忆");
     expect(localLabel("Something else")).toBe("Something else");
+    setLocaleSetting("ja");
+    expect(localLabel("Working on your goal: Run a 10k")).toBe("目標に取り組み中: Run a 10k");
+    expect(localLabel("Tidied memory")).toBe("記憶を整理しました");
     setLocaleSetting("en");
     expect(localLabel("Check-in: Japanese")).toBe("Check-in: Japanese");
   });
@@ -100,6 +129,9 @@ describe("localDetail", () => {
     setLocaleSetting("zh-CN");
     expect(localDetail("the file is larger than 25 MB")).toBe("文件超过了 25 MB。");
     expect(localDetail("empty file")).toBe("文件是空的");
+    setLocaleSetting("ja");
+    expect(localDetail("the file is larger than 25 MB")).toBe("ファイルが 25 MB より大きいです。");
+    expect(localDetail("empty file")).toBe("空のファイル");
     setLocaleSetting("en");
     expect(localDetail("the file is larger than 25 MB")).toBe("The file is larger than 25 MB.");
   });
