@@ -113,19 +113,23 @@ class SyncEngineTest {
     @Test fun `two devices race for main - the loser re-posts under cid_main`() = runTest {
         val relay = FakeRelay()
         val a = phone(relay, "phone-a")
-        a.chats.addSession("main"); a.chats.main = "main"
+        a.chats.addSession("main", "Shared"); a.chats.main = "main"
         a.chats.user("main", "a says")
         a.engine.push()
         val cidA = a.store.convs.getValue("main").cid
 
         // b pulled while the relay was still empty, then a pushed; b now pushes its own main
         val b = phone(relay, "phone-b")
-        b.chats.addSession("main"); b.chats.main = "main"
+        b.chats.addSession("main", "Local"); b.chats.main = "main"
         b.store.meta[SyncStore.ACCOUNT] = "acct-1"
         b.store.meta[SyncStore.CURSOR] = "0"
+        b.store.meta[SyncStore.CURSOR_SCOPE] = SyncApi.SCOPE_ALL
         b.chats.user("main", "b says")
+        val posts = relay.pushes
         b.engine.push()
 
+        assertEquals(posts + 2, relay.pushes)
+        assertEquals("Shared", relay.convs.getValue(cidA).title)
         assertEquals(cidA, b.store.convs.getValue("main").cid)
         assertEquals(1, relay.convs.values.count { it.kind == "main" })
         assertEquals(setOf("a says", "b says"), relay.msgs.values.filter { it.cid == cidA }.map { it.text }.toSet())
@@ -437,6 +441,145 @@ class SyncEngineTest {
         assertTrue(relay.msgs.isEmpty())
         assertEquals(1, p.chats.messages("main").size)
         assertFalse(p.store.convs.isEmpty())
+    }
+
+    private suspend fun offlinePhoneWithReplacedMain(relay: FakeRelay): Phone {
+        val a = phone(relay, "phone-a")
+        a.chats.addSession("home", "Old title"); a.chats.main = "home"
+        a.chats.userWithPicture("home", "old question", "old.png")
+        a.chats.assistant("home", "old reply")
+        a.chats.addSession("side")
+        a.chats.user("side", "old side message")
+        a.engine.push()
+        a.engine.pull()
+
+        val b = phone(relay, "phone-b")
+        b.engine.pull()
+        b.engine.wipe()
+        assertTrue(relay.msgs.isEmpty())
+        val c = phone(relay, "phone-c")
+        c.chats.addSession("new", "Current title"); c.chats.main = "new"
+        c.chats.user("new", "new question", at = c.clock + 20_000)
+        c.chats.assistant("new", "new reply", at = c.clock + 21_000)
+        c.engine.push()
+        assertFalse(a.store.convs.getValue("home").cid == relay.convs.keys.single())
+        return a
+    }
+
+    @Test fun `reconnecting to a replacement main keeps acknowledged history local without posting`() = runTest {
+        val relay = FakeRelay()
+        val a = offlinePhoneWithReplacedMain(relay)
+        val oldRows = a.store.msgs.toMap()
+        val posts = relay.pushes
+        a.engine.pull()
+        a.engine.push()
+        assertEquals(posts, relay.pushes)
+        assertEquals(relay.convs.keys.single(), a.store.convs.getValue("home").cid)
+        assertEquals(listOf("new question", "new reply"), relay.msgs.values.map { it.text })
+        assertEquals(4, a.chats.messages("home").size)
+        assertEquals(1, a.chats.messages("side").size)
+        for ((id, row) in oldRows) assertEquals(row, a.store.msgs[id])
+    }
+
+    @Test fun `only unacknowledged messages follow a new main on pull or unknown_cid`() = runTest {
+        for (pullFirst in listOf(true, false)) {
+            val relay = FakeRelay()
+            val a = offlinePhoneWithReplacedMain(relay)
+            val local = a.chats.user("home", "offline", at = a.clock + 30_000)
+            relay.failWith = SyncException(0, "unreachable", "offline")
+            assertTrue(runCatching { a.engine.push() }.exceptionOrNull() is SyncException)
+            relay.failWith = null
+            val pending = a.store.msgs.getValue(local)
+            assertFalse(pending.pushed)
+            val posts = relay.pushes
+            if (pullFirst) a.engine.pull()
+            a.engine.push()
+            a.engine.pull()
+            a.engine.push()
+            assertEquals(posts + (if (pullFirst) 1 else 2), relay.pushes)
+            assertEquals(listOf("new question", "new reply", "offline"), relay.msgs.values.map { it.text })
+            assertEquals("Current title", relay.convs.values.single().title)
+            assertTrue(relay.msgs.values.all { it.attachments.isEmpty() })
+            assertEquals(relay.convs.keys.single(), relay.msgs.getValue(pending.mid).cid)
+            assertEquals(pending.copy(pushed = true), a.store.msgs[local])
+        }
+    }
+
+    @Test fun `after a wipe only pending main and side rows restore their missing parents`() = runTest {
+        val relay = FakeRelay()
+        val a = phone(relay, "phone-a")
+        a.chats.main = "home"
+        for (id in listOf("home", "side")) {
+            a.chats.addSession(id, "Old $id title")
+            a.chats.userWithPicture(id, "old $id", "$id.png")
+        }
+        a.engine.push()
+        a.engine.pull()
+        assertTrue(relay.msgs.values.all { it.attachments.isNotEmpty() })
+        phone(relay, "phone-b").engine.wipe()
+        val posts = relay.pushes
+        a.chats.user("home", "new main")
+        a.chats.user("side", "new side")
+        a.engine.push()
+        a.engine.pull()
+        a.engine.push()
+        assertEquals(posts + 2, relay.pushes)
+        assertEquals(setOf("new main", "new side"), relay.msgs.values.map { it.text }.toSet())
+        assertEquals(setOf("main", "side"), relay.convs.values.map { it.kind }.toSet())
+        assertTrue(relay.msgs.values.all { it.attachments.isEmpty() })
+        assertTrue(relay.convs.values.all { it.title == null })
+        for (id in listOf("home", "side")) {
+            assertEquals("Old $id title", a.chats.sessions.getValue(id).title)
+            assertEquals("Old $id title", a.store.convs.getValue(id).pushedTitle)
+        }
+        a.chats.renameSession("side", "New name", a.chats.next())
+        a.engine.push()
+        assertEquals("New name", relay.convs.values.single { it.kind == "side" }.title)
+        assertNull(relay.convs.values.single { it.kind == "main" }.title)
+    }
+
+    @Test fun `a deleted main stays empty without reposting the old name or scripted opening`() = runTest {
+        val relay = FakeRelay()
+        val a = phone(relay, "phone-a")
+        a.chats.main = "home"
+        a.chats.addSession("home", "Old name")
+        a.chats.preludes["home"] = listOf(TranscriptItem("intro", "assistant", "Welcome", emptyList(), a.clock))
+        a.chats.user("home", "hello")
+        a.engine.push()
+        a.engine.pull()
+        relay.deleteConversation(a.store.convs.getValue("home").cid)
+        a.engine.pull()
+        val posts = relay.pushes
+        a.engine.push()
+        assertEquals(posts, relay.pushes)
+        assertTrue(a.chats.messages("home").isEmpty())
+        assertTrue(relay.convs.values.all { it.deleted })
+        assertTrue(relay.msgs.values.all { it.deleted })
+    }
+
+    @Test fun `a second unknown_cid stays pending with the same id instead of looping or losing it`() = runTest {
+        val relay = FakeRelay()
+        val a = phone(relay, "phone-a")
+        a.chats.addSession("home"); a.chats.main = "home"
+        a.chats.user("home", "old")
+        a.engine.push()
+        relay.wipe()
+        val row = a.chats.user("home", "pending")
+        val attempts = mutableListOf<String>()
+        val blocked = object : SyncApi by relay {
+            override fun push(device: String, conversations: List<OutConversation>, messages: List<OutMessage>): PushResult {
+                val message = messages.single()
+                attempts += message.mid
+                return PushResult(relay.seq, 0, listOf(Rejection(message.mid, null, "unknown_cid", null)))
+            }
+        }
+        SyncEngine(a.store, a.chats, blocked, a.device, "acct-1").push()
+        val unsent = a.store.msgs.getValue(row)
+        assertFalse(unsent.pushed)
+        assertEquals(listOf(unsent.mid, unsent.mid), attempts)
+        a.engine.push()
+        assertEquals(unsent.mid, relay.msgs.keys.single())
+        assertTrue(a.store.msgs.getValue(row).pushed)
     }
 
     // ── contract C8 ───────────────────────────────────────────────────────

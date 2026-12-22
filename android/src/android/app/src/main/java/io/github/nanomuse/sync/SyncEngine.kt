@@ -28,8 +28,8 @@ data class PullResult(
  *   chats whose title changed. A chat deleted here goes as a tombstone plus `DELETE`.
  * - A pull applies changes in `seq` order: new chats are created, known ones merge by `mid`,
  *   tombstones delete. The first remote `main` is adopted as this phone's main chat.
- * - `main_exists` in a push's answer re-homes the local main chat under the relay's cid and
- *   posts its messages again.
+ * - `main_exists` moves the local main chat under the relay's cid and retries only its
+ *   pending messages. A new main cid never reopens previously acknowledged history.
  *
  * Contract C8 (0.1.37) on top: a push is the whole eligible history, oldest first (the first
  * conversation's scripted opening included, see [LocalChats.prelude]); the person's row goes
@@ -110,10 +110,10 @@ class SyncEngine(
         ensureAccount()
         // adoption first: a phone that never pulled must not seed a second main chat
         if (cursor() == null || (sideChats() && store.meta(SyncStore.CURSOR_SCOPE) != SyncApi.SCOPE_ALL)) pull()
-        return pushOnce(retryMain = true)
+        return pushOnce(retry = true)
     }
 
-    private suspend fun pushOnce(retryMain: Boolean): Int {
+    private suspend fun pushOnce(retry: Boolean, missingParents: Set<String> = emptySet()): Int {
         val mainId = mainSessionId()
         val convs = mutableListOf<OutConversation>()
         val msgs = mutableListOf<OutMessage>()
@@ -151,6 +151,9 @@ class SyncEngine(
             val knownList = store.messages(s.id)
             val known = knownList.associateBy { it.messageId }
             val rows = chats.messages(s.id)
+            // A deleted home stays on the phone as an empty chat. Its virtual opening
+            // and old title alone must not recreate it on the relay.
+            if (map.kind == "main" && map.pushed && rows.isEmpty() && knownList.isEmpty()) continue
             // rows written on another device sit among ours (C8's merged main chat); they are not
             // this phone's turns — kept out of the transcript rule, never replaced from here
             val pulledIds = knownList.filter { it.device.isNotBlank() }.map { it.messageId }.toSet()
@@ -184,9 +187,14 @@ class SyncEngine(
             }
             // the main chat has no title of its own on this phone: it is named once, never renamed from here
             val titleChanged = map.kind != "main" && map.pushedTitle != s.title
-            val touched = msgs.any { it.cid == map.cid }
-            if (!map.pushed || titleChanged || touched) {
-                convs += OutConversation(map.cid, map.kind, s.title, s.createdAt / 1000, s.updatedAt / 1000)
+            // An ordinary append needs no title update. In particular, never replace a new
+            // main's title with the old phone's, even when its pending message is newer.
+            val restore = map.cid in missingParents && msgs.any { it.cid == map.cid && !it.deleted }
+            if (!map.pushed || titleChanged || restore) {
+                val title = if (restore && !titleChanged) null else s.title
+                convs += OutConversation(map.cid, map.kind, title, s.createdAt / 1000, s.updatedAt / 1000)
+                // Remember the local name even when recovery intentionally sent a blank
+                // header. Only a later user rename should publish a title again.
                 titles[map.cid] = map to s.title
             }
         }
@@ -231,11 +239,21 @@ class SyncEngine(
         batches.forEachIndexed { i, batch ->
             send(if (i == 0) parents.lastOrNull().orEmpty() else emptyList(), batch)
         }
-        val rejectedMids = rejected.mapNotNull { it.mid }.toSet()
-        val rejectedCids = rejected.mapNotNull { it.cid }.toSet()
+        val rejectedCids = rejected.filter { it.mid == null }.mapNotNull { it.cid }.toSet()
+        val unknown = rejected.filter { it.reason == "unknown_cid" }.mapNotNull { it.mid }.toSet()
+        val missing = msgs.filter { !it.deleted && it.mid in unknown && it.cid !in rejectedCids }.map { it.cid }.toSet()
+        // A replacement main may have been created after another device cleared the cloud.
+        // Only the pending rows of the rejected parent need retrying. Later batches can
+        // report unknown_cid for its children instead of repeating main_exists.
+        val redirect = rejected.firstOrNull { it.reason == "main_exists" && !it.cidMain.isNullOrBlank() }?.let { clash ->
+            val cid = clash.cidMain ?: return@let null
+            val local = if (clash.cid == null) store.conversation(mainId.orEmpty()) else store.conversationByCid(clash.cid)
+            if (local == null || local.kind != "main" || !local.mine() || local.cid == cid) return@let null
+            local to cid
+        }
 
         // what the relay took is pushed; what it refused for good is dropped rather than retried forever
-        store.putMessages(pending.map { it.copy(pushed = true) })
+        store.putMessages(pending.map { it.copy(pushed = it.sessionId != redirect?.first?.sessionId && it.mid !in unknown) })
         store.removeMessages(gone.map { it.messageId })
         for ((cid, pair) in titles) {
             if (cid in rejectedCids) continue
@@ -248,20 +266,12 @@ class SyncEngine(
             store.removeMessagesOf(map.sessionId)
             store.removeConversation(map.sessionId)
         }
-        if (rejectedMids.isNotEmpty()) {
-            // a message the relay will never take (bad role, unknown cid): not sent again
-            val drop = pending.filter { it.mid in rejectedMids }
-            store.putMessages(drop.map { it.copy(pushed = true) })
-        }
-
-        // two devices seeded a main chat each: the relay kept the older one, ours moves under it
-        val mainClash = rejected.firstOrNull { it.reason == "main_exists" && it.cidMain != null }
-        if (mainClash != null && retryMain) {
-            val local = store.conversationByCid(mainClash.cid.orEmpty()) ?: store.conversation(mainId.orEmpty())
-            if (local != null && local.cid != mainClash.cidMain) {
-                rehome(local, mainClash.cidMain!!, "", "")
-                return accepted + pushOnce(retryMain = false)
-            }
+        if (redirect != null) rehome(redirect.first, redirect.second, "", "")
+        if (retry && (redirect != null || missing.isNotEmpty())) {
+            // Another phone could already have started a new main. Adopt it first, then
+            // restore only parents still missing. A second refusal stays pending.
+            if (missing.isNotEmpty()) pull()
+            return accepted + pushOnce(retry = false, missingParents = missing)
         }
         return accepted
     }
@@ -291,10 +301,9 @@ class SyncEngine(
     private fun sha256Hex(bytes: ByteArray): String =
         java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    /** The local chat [local] is from now on the relay's conversation [cid]; its rows go out again. */
-    private suspend fun rehome(local: SyncConversation, cid: String, device: String, deviceName: String) {
-        store.putConversation(local.copy(cid = cid, kind = "main", device = device, deviceName = deviceName, pushed = true, pushedTitle = null))
-        store.putMessages(store.messages(local.sessionId).map { it.copy(pushed = false) })
+    /** Change the conversation mapping only. The message IDs and acknowledgements belong to the local chat. */
+    private suspend fun rehome(local: SyncConversation, cid: String, device: String, deviceName: String, title: String? = null) {
+        store.putConversation(local.copy(cid = cid, kind = "main", device = device, deviceName = deviceName, pushed = true, pushedTitle = title))
     }
 
     // The local session vanished but the permanent home still exists on the relay. Its
@@ -420,7 +429,7 @@ class SyncEngine(
                 // the home conversation stays; what was said in it goes
                 chats.clearMessages(known.sessionId)
                 store.removeMessagesOf(known.sessionId)
-                store.putConversation(known.copy(pushedTitle = null))
+                store.putConversation(known.copy(pushed = true, pushedTitle = chats.session(known.sessionId)?.title))
             } else {
                 chats.deleteSession(known.sessionId)
                 store.removeMessagesOf(known.sessionId)
@@ -431,6 +440,9 @@ class SyncEngine(
         }
         if (known != null) {
             val s = chats.session(known.sessionId) ?: return false // gone here; the next push says so
+            // The echo of our own untitled recovery header must not erase the name
+            // on this phone or make the next push treat it as an edit.
+            if (c.device == deviceId && c.title.isNullOrBlank() && known.pushedTitle != null) return false
             var renamed = false
             if (c.title != known.pushedTitle && c.title != s.title) {
                 // another device renamed it
@@ -451,9 +463,7 @@ class SyncEngine(
                     // first sight of the account's main chat: ours is it from now on
                     store.putConversation(SyncConversation(mainId, c.cid, "main", c.device, c.deviceName, pushedTitle = c.title, pushed = true, owner = account))
                 } else if (mine.cid != c.cid) {
-                    // the relay's main is not the one we minted: move under it, post ours again
-                    rehome(mine, c.cid, c.device, c.deviceName)
-                    store.putConversation(store.conversation(mainId)!!.copy(pushedTitle = c.title))
+                    rehome(mine, c.cid, c.device, c.deviceName, c.title)
                 }
                 touched += mainId
                 return true

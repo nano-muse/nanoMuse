@@ -546,6 +546,13 @@ frame back.
 
 ## Privacy and permissions
 
+If you delete synced conversations on another device and start a new main chat,
+Android keeps previously synced messages on the phone without uploading them again
+when it reconnects. Only pending messages from the old main chat go to the new one.
+If the main or a side chat is still missing, Android retries pending messages once
+without restoring its old title or earlier attachments online. The name stays on
+your phone. Renaming a side chat still syncs the new name.
+
 The relay keeps an account id, a masked identifier, usage counts and the agent's name and
 look (so your devices match); of your chats, the record (every turn with the relay's models
 in full, and from 1.0.7 the turns on your own key too, readable by your devices and by
