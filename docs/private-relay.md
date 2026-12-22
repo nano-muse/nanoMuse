@@ -115,4 +115,3 @@ deployment. Two things matter for the hub when a proxy terminates TLS:
 
 A relay reached only over a tailnet needs neither of these: the proxy exists to make one address
 reachable, and a tailnet address already is one.
-

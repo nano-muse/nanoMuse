@@ -4,51 +4,73 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
-- Fixed manual Feed writing on phones, desktop and web. It now saves the topic you just entered and can write a post even when you have no recent notes or goals.
+### Cloud
 
+### Runtime
+
+### Web
+
+### Desktop
+
+### Android
+
+### iOS
+
+### Project
+
+## [1.0.12] - Release candidate · Anchor
+
+Anchor keeps drafts on a disconnected computer, catches up on missed messages after reconnecting and lets Android resume long conversations after a model switch. The relay is 0.35.0.
+
+- Fixed manual Feed writing on phones, desktop and web. It now saves the topic you just entered and can write a post even when you have no recent notes or goals.
 - Enabled side chat sync by default on devices without a saved preference. Kept saved off settings and recovered recent side chats after upgrades.
 
 ### Cloud
 
 - Reduced pauses during long chats by trimming oversized samples without repeatedly encoding the full history.
 - Reduced delays during sign-in and account refresh by looking up only that account’s calls and files.
+- Queued the Hub welcome before forwarding calls to a reconnecting device.
+- Added checks for missing and mixed record databases. The deployment backup now captures and verifies both files of a split database together.
+- Excluded opted-out conversations from research data available to administrators.
 
 ### Runtime
 
 - Fixed Python scripts failing to start in the Linux sandbox when nanoMuse was launched through a relative path such as `../venv/bin/python`.
 - Recovered new messages in existing chats when another device cleared the synced copy while the runtime was offline.
-
 - Added a local notice when a goal is marked done but verification finds a mismatch or lacks evidence. It appears only when goal evaluation is enabled and never changes the goal.
-
 - Removed old vectors when memories were edited or forgotten and stopped pending searches from returning outdated text.
 - Fixed case-insensitive memory deletion for text such as “München” and “Москве”.
-
 - Fixed phone trace listing and HTML export when a line contains valid JSON but is not a trace record.
-
 - Added WebRouter as an optional search provider. The settings list which services can receive a search, and results name the service that answered.
-
 - Kept DuckDuckGo searches on DuckDuckGo and showed all possible search destinations, including fallback, on the approval card.
-
 - Stopped retrying quota refusals returned inside successful HTTP responses and fixed model lists from gateways that use `models` instead of `data`.
-
 - Fixed a Python 3.15 error that interrupted goal verification when a file address was invalid.
-
 - Kept a stable cache key for each ChatGPT conversation and preserved the reported cache and reasoning counts in the Python runtime.
-
 - Fixed follow-up messages getting stuck when sent while a stopped task was still finishing.
-
 - Recovered missed chat and document updates after reconnecting and kept unsaved messages eligible for retry.
+- Fixed a startup error when importing conversation sync before the server.
+- Separated WeCom group and direct conversations. Earlier conversations without a recorded chat type stayed local. Withheld replies when WeCom supplied an ambiguous destination.
+- Limited Unattended hand-overs to local sign-in and verification. Steps requiring new permission stopped without a question or approval card.
+- Stopping a task in Unattended mode no longer opens a survey. Manual feedback remains available.
 
 ### Web
+
+- Closed pending questions when switching to Unattended and suppressed approval and question cards for both new and earlier Unattended settings.
 
 ### Desktop
 
 - Restored delivery of new desktop messages after another device cleared synced chats, without resending previously synced messages.
 - Fixed the order of punctuation in mixed Persian, Arabic and English chat paragraphs, including replies synced from a phone.
-
 - Fixed a desktop error that stopped conversation sync when the app read a successful relay response.
 - Restored recent main chat messages when side chats filled the first page and caught up on deletions after side chat sync resumed.
 - Fixed macOS permission requests interrupted by helper restarts and distinguished blocked input from failed screen capture.
+- Kept drafts in device chats and paused sending while the computer was disconnected. Delayed calls waited for the right connection.
+- Fixed stalled device connections and stale online indicators after a disconnect. The signed-in device list now loads independently of account usage and activity, with a retry option if the list is unavailable.
+- Fixed a completed screen hand-over returning an invalid tool result. Cancelling a hand-over now removes the card. Decline feedback also applies to tool calls logged as JSON strings.
+- Suppressed permission and question cards in Unattended chats. Routine input can proceed in a verified app window. Protected actions stop without requesting confirmation or replaying the action.
+- Fixed intermittent macOS Computer Use failures after updates. The desktop waits for the helper before reporting readiness, checks screenshot and input access separately, and lets you repair one refused permission at a time. Chats with the screen tool receive the current readiness state when capture is available.
+- Kept the helper signature stable across equivalent local builds. Slow screenshots no longer cause background permission checks to disconnect the helper.
+- Fixed coordinates after a display change and dragging to the top or left edge. After you take over the mouse, the agent must check the screen again before sending a pending foreground action. Cancelled and disconnected requests drop queued input.
 
 ### Android
 
@@ -61,7 +83,6 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Kept the read-aloud button clear of the chat header and bottom controls, including after restoring a saved position.
 - Added optional message times under sent messages and finished replies. Tapping a time shows the date and time zone.
 - Kept the ChatGPT cache key stable across compaction, distinguished cache misses from missing data and showed reported reasoning tokens within the output total.
-
 - Limited memory file reads when preparing chat context so long diary entries no longer load in full.
 - Kept a model group's thinking level on new drafts and prevented concurrent first writes from creating duplicate side chats.
 - Kept older screenshots silent and showed a notice for each newly omitted photo you attached.
@@ -69,47 +90,6 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Checked that ordinary input fields retained typed text and corrected how the built-in browser updates and clears forms.
 - Set chat text direction per paragraph and kept code blocks left to right.
 - Retried missed conversations after reconnecting and split large chat lists into batches the relay accepts.
-
-### iOS
-
-- Kept replies sent in the same second and retried messages that could not be saved while a chat was busy.
-
-### Project
-
-- Clarified which data the private relay can still store when full turn recording is off.
-
-## [1.0.12] - 2026-12-15 · Anchor
-
-### Cloud
-
-- Queued the Hub welcome before forwarding calls to a reconnecting device.
-- Added checks for missing and mixed record databases. The deployment backup now captures and verifies both files of a split database together.
-- Excluded opted-out conversations from research data available to administrators.
-
-### Runtime
-
-- Fixed a startup error when importing conversation sync before the server.
-- Separated WeCom group and direct conversations. Earlier conversations without a recorded chat type stayed local. Withheld replies when WeCom supplied an ambiguous destination.
-
-- Limited Unattended hand-overs to local sign-in and verification. Steps requiring new permission stopped without a question or approval card.
-- Stopping a task in Unattended mode no longer opens a survey. Manual feedback remains available.
-
-### Web
-
-- Closed pending questions when switching to Unattended and suppressed approval and question cards for both new and earlier Unattended settings.
-
-### Desktop
-
-- Kept drafts in device chats and paused sending while the computer was disconnected. Delayed calls waited for the right connection.
-- Fixed stalled device connections and stale online indicators after a disconnect. The signed-in device list now loads independently of account usage and activity, with a retry option if the list is unavailable.
-- Fixed a completed screen hand-over returning an invalid tool result. Cancelling a hand-over now removes the card. Decline feedback also applies to tool calls logged as JSON strings.
-- Suppressed permission and question cards in Unattended chats. Routine input can proceed in a verified app window. Protected actions stop without requesting confirmation or replaying the action.
-- Fixed intermittent macOS Computer Use failures after updates. The desktop waits for the helper before reporting readiness, checks screenshot and input access separately, and lets you repair one refused permission at a time. Chats with the screen tool receive the current readiness state when capture is available.
-- Kept the helper signature stable across equivalent local builds. Slow screenshots no longer cause background permission checks to disconnect the helper.
-- Fixed coordinates after a display change and dragging to the top or left edge. After you take over the mouse, the agent must check the screen again before sending a pending foreground action. Cancelled and disconnected requests drop queued input.
-
-### Android
-
 - Checked the published checksum, package, version and signer before installation, including after a permission prompt. Added copyable build and signing details in About.
 - Used the temporary Cloud model for long-chat summaries on a one-turn retry. Checked the background window for payment steps.
 - Held early device calls until the current connection confirmed the device identity.
@@ -121,12 +101,14 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### iOS
 
+- Kept replies sent in the same second and retried messages that could not be saved while a chat was busy.
 - Kept verified WeChat navigation quiet in Unattended mode, stopped protected actions without prompting and limited hand-over to sign-in or verification. Avoided repeating a phone action after a lost response.
 - Cleared device presence and remote approvals on disconnect. Stopped delayed replies from crossing accounts.
 - Added optional iPhone Hands for devices with a local automation setup. It is off by default.
 
 ### Project
 
+- Clarified which data the private relay can still store when full turn recording is off.
 - Updated the installation and self-hosting guides for signature checks, device reconnection and paired restores.
 
 ## [1.0.11] - 2026-12-10 · Lantern
