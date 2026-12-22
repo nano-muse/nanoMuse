@@ -18,6 +18,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Fixed the last untranslated string in the Android app's Japanese resources: the hands overlay's Enter key label now reads エンター, and the Japanese file matches the English key set, format specifiers and plurals.
+
 ### iOS
 
 ### Project
