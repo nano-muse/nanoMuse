@@ -141,6 +141,19 @@ test('AI/ML API is offered for own-key chat without unverified media capabilitie
   }
 })
 
+test('Fluence Inference is offered for own-key chat without unverified media capabilities', () => {
+  const provider = catalogue.find((p) => p.id === 'fluence')
+  assert.ok(provider)
+  assert.equal(provider.name, 'Fluence Inference')
+  assert.equal(baseUrlFor(provider, 'global'), 'x/v1')
+  assert.equal(provider.defaults.chat, 'deepseek/deepseek-v4.1-flash')
+  assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
+  assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'fluence'))
+  for (const capability of ['vision', 'image', 'video']) {
+    assert.ok(!providersWith(catalogue, capability, 'global').some((p) => p.id === 'fluence'))
+  }
+})
+
 test('loadCatalogue reads the asset next to lib/ and gives an empty list for a missing file', async () => {
   assert.ok((await loadCatalogue()).length >= 15)
   assert.deepEqual(await loadCatalogue('/nonexistent/providers.json'), [])
