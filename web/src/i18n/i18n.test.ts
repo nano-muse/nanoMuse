@@ -30,7 +30,7 @@ describe("t", () => {
   it("translates to Japanese and keeps placeholders", () => {
     setLocaleSetting("ja");
     expect(getLocale()).toBe("ja");
-    expect(t("Feed")).toBe("フィードバック");
+    expect(t("Feed")).toBe("フィード");
     expect(t("Hi, I'm {name}.", { name: "Muse" })).toBe("こんにちは、私は Muse です。");
     expect(t("{n} frames", { n: 3 })).toBe("3 フレーム");
   });
