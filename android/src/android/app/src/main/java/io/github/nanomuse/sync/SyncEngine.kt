@@ -151,15 +151,16 @@ class SyncEngine(
             val knownList = store.messages(s.id)
             val known = knownList.associateBy { it.messageId }
             val rows = chats.messages(s.id)
-            // A deleted home stays on the phone as an empty chat. Its virtual opening
-            // and old title alone must not recreate it on the relay.
-            if (map.kind == "main" && map.pushed && rows.isEmpty() && knownList.isEmpty()) continue
             // rows written on another device sit among ours (C8's merged main chat); they are not
             // this phone's turns — kept out of the transcript rule, never replaced from here
             val pulledIds = knownList.filter { it.device.isNotBlank() }.map { it.messageId }.toSet()
             val presentIds = rows.map { it.id }.toSet()
+            val local = Transcript.items(rows.filter { it.id !in pulledIds })
+            // An explicitly deleted home stays dormant until the person speaks again.
+            val replacingHome = map.kind == "main" && map.deleted
+            if (replacingHome && local.none { it.role == "user" }) continue
             // the first conversation's scripted opening rides ahead of the rows (C8: the whole history)
-            val items = chats.prelude(s.id) + Transcript.items(rows.filter { it.id !in pulledIds })
+            val items = chats.prelude(s.id) + local
             val itemIds = items.map { it.messageId }.toSet()
             val fresh = mutableListOf<SyncMessage>()
             for (item in items) {
@@ -191,7 +192,7 @@ class SyncEngine(
             // main's title with the old phone's, even when its pending message is newer.
             val restore = map.cid in missingParents && msgs.any { it.cid == map.cid && !it.deleted }
             if (!map.pushed || titleChanged || restore) {
-                val title = if (restore && !titleChanged) null else s.title
+                val title = if (replacingHome || (restore && !titleChanged)) null else s.title
                 convs += OutConversation(map.cid, map.kind, title, s.createdAt / 1000, s.updatedAt / 1000)
                 // Remember the local name even when recovery intentionally sent a blank
                 // header. Only a later user rename should publish a title again.
@@ -258,7 +259,7 @@ class SyncEngine(
         for ((cid, pair) in titles) {
             if (cid in rejectedCids) continue
             val (map, title) = pair
-            store.putConversation(map.copy(pushed = true, pushedTitle = title))
+            store.putConversation(map.copy(pushed = true, pushedTitle = title, deleted = false))
         }
         for (map in deletedMaps) {
             if (!map.pushed) continue
@@ -303,7 +304,7 @@ class SyncEngine(
 
     /** Change the conversation mapping only. The message IDs and acknowledgements belong to the local chat. */
     private suspend fun rehome(local: SyncConversation, cid: String, device: String, deviceName: String, title: String? = null) {
-        store.putConversation(local.copy(cid = cid, kind = "main", device = device, deviceName = deviceName, pushed = true, pushedTitle = title))
+        store.putConversation(local.copy(cid = cid, kind = "main", device = device, deviceName = deviceName, pushed = true, pushedTitle = title, deleted = false))
     }
 
     // The local session vanished but the permanent home still exists on the relay. Its
@@ -426,10 +427,17 @@ class SyncEngine(
             if (known == null) return false
             val mainId = mainSessionId()
             if (known.sessionId == mainId) {
-                // the home conversation stays; what was said in it goes
+                // The home stays, but the relay permanently refuses rows under the old cid.
+                // Reserve its replacement locally. A replayed deletion must not clear the
+                // next message, and the virtual welcome is not a new message.
+                val introIds = chats.prelude(known.sessionId).map { it.messageId }.toSet()
+                val remove = store.messages(known.sessionId).filterNot { it.messageId in introIds }
                 chats.clearMessages(known.sessionId)
-                store.removeMessagesOf(known.sessionId)
-                store.putConversation(known.copy(pushed = true, pushedTitle = chats.session(known.sessionId)?.title))
+                store.removeMessages(remove.map { it.messageId })
+                store.putConversation(known.copy(
+                    cid = newId(), device = deviceId, deviceName = "", pushed = false,
+                    pushedTitle = chats.session(known.sessionId)?.title, deleted = true,
+                ))
             } else {
                 chats.deleteSession(known.sessionId)
                 store.removeMessagesOf(known.sessionId)

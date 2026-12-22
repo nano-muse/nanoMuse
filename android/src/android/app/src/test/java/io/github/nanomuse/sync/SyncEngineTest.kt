@@ -538,7 +538,7 @@ class SyncEngineTest {
         assertNull(relay.convs.values.single { it.kind == "main" }.title)
     }
 
-    @Test fun `a deleted main stays empty without reposting the old name or scripted opening`() = runTest {
+    @Test fun `a deleted main waits for a local message then uses a fresh id without the old name or opening`() = runTest {
         val relay = FakeRelay()
         val a = phone(relay, "phone-a")
         a.chats.main = "home"
@@ -547,7 +547,8 @@ class SyncEngineTest {
         a.chats.user("home", "hello")
         a.engine.push()
         a.engine.pull()
-        relay.deleteConversation(a.store.convs.getValue("home").cid)
+        val old = a.store.convs.getValue("home").cid
+        relay.deleteConversation(old)
         a.engine.pull()
         val posts = relay.pushes
         a.engine.push()
@@ -555,6 +556,21 @@ class SyncEngineTest {
         assertTrue(a.chats.messages("home").isEmpty())
         assertTrue(relay.convs.values.all { it.deleted })
         assertTrue(relay.msgs.values.all { it.deleted })
+        val restarted = SyncEngine(a.store, a.chats, relay, a.device, "acct-1")
+        restarted.push()
+        assertEquals(posts, relay.pushes)
+        a.chats.user("home", "after deletion")
+        restarted.push()
+        restarted.pull()
+        restarted.push()
+        assertEquals(posts + 1, relay.pushes)
+        val home = relay.convs.values.single { !it.deleted }
+        assertFalse(old == home.cid)
+        assertNull(home.title)
+        assertEquals(home.cid, a.store.convs.getValue("home").cid)
+        val new = relay.msgs.values.single { !it.deleted }
+        assertEquals("after deletion", new.text)
+        assertEquals(home.cid, new.cid)
     }
 
     @Test fun `a second unknown_cid stays pending with the same id instead of looping or losing it`() = runTest {

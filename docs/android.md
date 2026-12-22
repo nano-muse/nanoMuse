@@ -553,6 +553,10 @@ If the main or a side chat is still missing, Android retries pending messages on
 without restoring its old title or earlier attachments online. The name stays on
 your phone. Renaming a side chat still syncs the new name.
 
+Deleting the main chat itself clears its messages on this phone. The empty chat
+stays local until you send a new message. It then starts a new synced chat
+without copying the previous name or welcome message.
+
 The relay keeps an account id, a masked identifier, usage counts and the agent's name and
 look (so your devices match); of your chats, the record (every turn with the relay's models
 in full, and from 1.0.7 the turns on your own key too, readable by your devices and by

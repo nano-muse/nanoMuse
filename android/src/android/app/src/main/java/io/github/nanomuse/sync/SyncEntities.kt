@@ -35,7 +35,7 @@ data class SyncConversation(
     val pushedTitle: String?,
     /** The relay knows this conversation. */
     val pushed: Boolean,
-    /** Deleted here; the tombstone still has to go out. */
+    /** A side deletion waiting to go out, or a deleted main waiting for a new local message. */
     val deleted: Boolean = false,
     /**
      * The account (`/v1/me` → `account.id`) this conversation was first pushed to or pulled
