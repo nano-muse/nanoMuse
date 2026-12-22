@@ -1532,4 +1532,7 @@
     <string name="nm_wait_relay_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d s)…</string>
     <string name="nm_wait_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Abala ang modelo, susubok muli sa %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Header ng session</string>
+    <string name="nm_provider_session_header_switch">Magpadala ng header na X-Session-Id</string>
+    <string name="nm_provider_session_header_footer">Naka-off bilang default. Nagpapadala ng random na ID para sa bawat chat para sa provider na ito lamang, upang mapangkat ng gateway o relay ang mga kahilingan ayon sa usapan nang hindi pinag-uugnay ang mga chat sa iba\'t ibang provider. Nakatago lang sa teleponong ito.</string>
 </resources>

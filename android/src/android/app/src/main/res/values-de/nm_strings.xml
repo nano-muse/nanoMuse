@@ -1532,4 +1532,7 @@
     <string name="nm_wait_relay_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d s)…</string>
     <string name="nm_wait_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modell ausgelastet, Neuversuch in %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Sitzungs-Header</string>
+    <string name="nm_provider_session_header_switch">X-Session-Id-Header senden</string>
+    <string name="nm_provider_session_header_footer">Standardmäßig aus. Sendet pro Chat eine zufällige ID nur für diesen Anbieter, damit ein Gateway oder Relay Anfragen nach Unterhaltung gruppieren kann, ohne Chats zwischen Anbietern zu verknüpfen. Wird nur auf diesem Telefon gespeichert.</string>
 </resources>

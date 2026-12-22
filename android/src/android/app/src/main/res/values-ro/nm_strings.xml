@@ -1536,4 +1536,7 @@
     <string name="nm_wait_relay_retrying">Model ocupat, se reîncearcă automat (%1$d s)…</string>
     <string name="nm_wait_retrying">Model ocupat, se reîncearcă automat (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model ocupat, se reîncearcă în %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Antet de sesiune</string>
+    <string name="nm_provider_session_header_switch">Trimite antetul X-Session-Id</string>
+    <string name="nm_provider_session_header_footer">Dezactivat implicit. Trimite un ID aleatoriu pentru fiecare conversație numai pentru acest furnizor, astfel încât un gateway sau un releu să poată grupa cererile pe conversație fără a lega conversațiile între furnizori. Păstrat doar pe acest telefon.</string>
 </resources>

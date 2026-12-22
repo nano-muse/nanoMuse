@@ -1533,4 +1533,7 @@
     <string name="nm_wait_relay_retrying">Modelo ocupado, tentando novamente (%1$d s)…</string>
     <string name="nm_wait_retrying">Modelo ocupado, tentando novamente (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modelo ocupado, tentando novamente em %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Cabeçalho de sessão</string>
+    <string name="nm_provider_session_header_switch">Enviar cabeçalho X-Session-Id</string>
+    <string name="nm_provider_session_header_footer">Desativado por padrão. Envia um ID aleatório por conversa apenas para este provedor, permitindo que um gateway ou relay agrupe pedidos por conversa sem vincular conversas entre provedores. Fica só neste telefone.</string>
 </resources>

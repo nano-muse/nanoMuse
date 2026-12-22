@@ -1540,4 +1540,7 @@
     <string name="nm_wait_relay_retrying">Model zajęty, automatyczna ponowna próba (%1$d s)…</string>
     <string name="nm_wait_retrying">Model zajęty, automatyczna ponowna próba (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model zajęty, ponowna próba za %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Nagłówek sesji</string>
+    <string name="nm_provider_session_header_switch">Wysyłaj nagłówek X-Session-Id</string>
+    <string name="nm_provider_session_header_footer">Domyślnie wyłączone. Wysyła losowy identyfikator na czat tylko dla tego dostawcy, dzięki czemu brama lub przekaźnik może grupować żądania według rozmowy bez łączenia czatów między dostawcami. Zapisane tylko na tym telefonie.</string>
 </resources>

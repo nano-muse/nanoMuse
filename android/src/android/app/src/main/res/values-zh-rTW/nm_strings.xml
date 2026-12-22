@@ -1498,4 +1498,7 @@
     <string name="nm_wait_relay_retrying">模型繁忙，正在自動重試（%1$d 秒）…</string>
     <string name="nm_wait_retrying">模型繁忙，正在自動重試（%1$d/%2$d）…</string>
     <string name="nm_wait_retrying_countdown">模型繁忙，%3$d 秒後自動重試（%1$d/%2$d）…</string>
+    <string name="nm_provider_session_header_section">工作階段標頭</string>
+    <string name="nm_provider_session_header_switch">傳送 X-Session-Id 標頭</string>
+    <string name="nm_provider_session_header_footer">預設關閉。僅為目前服務商的每個聊天產生一個隨機 ID 並隨請求傳送，方便閘道或中繼按對話分組記錄日誌，且不會在不同服務商之間關聯對話。只保存在這支手機上。</string>
 </resources>

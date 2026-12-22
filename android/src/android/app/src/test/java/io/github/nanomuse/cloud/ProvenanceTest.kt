@@ -143,4 +143,16 @@ class ProvenanceTest {
         assertNull(Provenance.conversationOf("s1"))
         assertTrue(Provenance.conversationOf("s${Provenance.SESSIONS_KEPT + 5}") != null)
     }
+
+    @Test fun `rebind points a promoted draft session and its armed run at the persisted id`() {
+        val session = Provenance.Session("__new__draft")
+        Provenance.arm("__new__draft", Provenance.RUN_HUB)
+        Provenance.rebind(session, "__new__draft", "persisted-1")
+        assertEquals("persisted-1", Provenance.sessionIn(session))
+        assertEquals(Provenance.RUN_HUB, Provenance.runOf("persisted-1"))
+        assertEquals(Provenance.RUN_PERSON, Provenance.runOf("__new__draft"))
+        val f = Provenance.fields(session, "minis-rebind", listOf(user("hello")))
+        assertEquals(Provenance.RUN_HUB, f.run)
+        assertEquals("persisted-1", Provenance.sessionOf("minis-rebind"))
+    }
 }

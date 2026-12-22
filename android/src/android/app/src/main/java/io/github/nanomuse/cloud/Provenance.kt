@@ -62,9 +62,10 @@ object Provenance {
      * goes out — the chat installs it once it has its messages, and without it the turn is
      * counted from the request itself.
      */
-    class Session(val sessionId: String) : AbstractCoroutineContextElement(Session) {
+    class Session(sessionId: String) : AbstractCoroutineContextElement(Session) {
         companion object Key : CoroutineContext.Key<Session>
 
+        @Volatile var sessionId: String = sessionId
         @Volatile var turns: (() -> Int)? = null
     }
 
@@ -145,6 +146,25 @@ object Provenance {
             val row = row(sessionId)
             row.run = word
             row.pinned = true
+        }
+    }
+
+    /** A draft became a persisted chat: point the scope's [Session] and any armed row at [toSessionId]. */
+    fun rebind(context: CoroutineContext, fromSessionId: String, toSessionId: String) {
+        if (toSessionId.isBlank() || fromSessionId == toSessionId) return
+        context[Session]?.let { s ->
+            if (s.sessionId == fromSessionId) s.sessionId = toSessionId
+        }
+        synchronized(lock) {
+            val prev = rows.remove(fromSessionId) ?: return
+            val existing = rows[toSessionId]
+            if (existing == null) {
+                prev.touched = ++tick
+                rows[toSessionId] = prev
+            } else if (prev.pinned && !existing.pinned) {
+                existing.run = prev.run
+                existing.pinned = true
+            }
         }
     }
 

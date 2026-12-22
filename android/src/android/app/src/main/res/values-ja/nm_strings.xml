@@ -1528,4 +1528,7 @@
     <string name="nm_wait_relay_retrying">モデルが混雑しています。自動で再試行中（%1$d 秒）…</string>
     <string name="nm_wait_retrying">モデルが混雑しています。自動で再試行中（%1$d/%2$d）…</string>
     <string name="nm_wait_retrying_countdown">モデルが混雑しています。%3$d 秒後に自動再試行（%1$d/%2$d）…</string>
+    <string name="nm_provider_session_header_section">セッションヘッダー</string>
+    <string name="nm_provider_session_header_switch">X-Session-Id ヘッダーを送信</string>
+    <string name="nm_provider_session_header_footer">既定ではオフです。このプロバイダー専用にチャットごとのランダムな ID を送信します。ゲートウェイやリレーが会話ごとにリクエストをまとめられ、異なるプロバイダー間でチャットが紐づくことはありません。この電話にだけ保存されます。</string>
 </resources>

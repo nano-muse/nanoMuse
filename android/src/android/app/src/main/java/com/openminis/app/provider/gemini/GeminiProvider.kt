@@ -44,6 +44,8 @@ class GeminiProvider(
     private val gcpProjectId: String? = null,
 ) : LLMProvider {
     override val name = "Google"
+    // nanoMuse: owning instance id for opt-in X-Session-Id header (io.github.nanomuse.net.ProviderSessionHeader)
+    var sessionHeaderInstanceId: String? = null
     private val cloudCodeBase = "https://cloudcode-pa.googleapis.com/v1internal"
     private val sessionId = java.util.UUID.randomUUID().toString()
     private val useCloudCode: Boolean
@@ -72,6 +74,10 @@ class GeminiProvider(
             val sep = if (method.contains("?")) "&" else "?"
             builder.url("$basePath/models/${model.id}:${method}${sep}key=$apiKey")
             wireBody = body
+        }
+        // nanoMuse: opt-in per-(chat, provider) X-Session-Id header for gateway logs (io.github.nanomuse.net.ProviderSessionHeader)
+        if (!useCloudCode) {
+            io.github.nanomuse.net.ProviderSessionHeader.apply(builder, sessionHeaderInstanceId, kotlin.coroutines.coroutineContext)
         }
         return builder
             .post(wireBody.toString().toRequestBody("application/json".toMediaType()))

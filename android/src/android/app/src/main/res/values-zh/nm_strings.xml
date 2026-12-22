@@ -1504,4 +1504,7 @@
     <string name="nm_psync_delete_sub">从 nanoMuse Cloud 删除已加密的 API 服务商副本，每台设备本地配置保留，同步开关保持开启。</string>
     <string name="nm_psync_delete_confirm">已同步的 API 服务商与加密密钥将从 nanoMuse Cloud 删除，你设备上的本地配置保持不变。</string>
     <string name="nm_psync_deleted">已删除已同步的 API 服务商。</string>
+    <string name="nm_provider_session_header_section">会话请求头</string>
+    <string name="nm_provider_session_header_switch">发送 X-Session-Id 请求头</string>
+    <string name="nm_provider_session_header_footer">默认关闭。仅为当前服务商的每个聊天生成一个随机 ID 并随请求发送，方便网关或中继按对话分组记录日志，且不会在不同服务商之间关联对话。只保存在这台手机上。</string>
 </resources>

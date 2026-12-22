@@ -1532,4 +1532,7 @@
     <string name="nm_wait_relay_retrying">Modelo ocupado, reintentando automáticamente (%1$d s)…</string>
     <string name="nm_wait_retrying">Modelo ocupado, reintentando automáticamente (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modelo ocupado, reintentando en %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Encabezado de sesión</string>
+    <string name="nm_provider_session_header_switch">Enviar encabezado X-Session-Id</string>
+    <string name="nm_provider_session_header_footer">Desactivado por defecto. Envía un ID aleatorio por chat solo para este proveedor, para que una pasarela o relé pueda agrupar las solicitudes por conversación sin vincular chats entre proveedores. Se guarda solo en este teléfono.</string>
 </resources>

@@ -1540,4 +1540,7 @@
     <string name="nm_wait_relay_retrying">Модель занята, автоматический повтор (%1$d с)…</string>
     <string name="nm_wait_retrying">Модель занята, автоматический повтор (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Модель занята, повтор через %3$d с (%1$d/%2$d)…</string>
+    <string name="nm_provider_session_header_section">Заголовок сессии</string>
+    <string name="nm_provider_session_header_switch">Отправлять заголовок X-Session-Id</string>
+    <string name="nm_provider_session_header_footer">По умолчанию выключено. Отправляет случайный идентификатор для каждого чата только этому провайдеру, чтобы шлюз или релей мог группировать запросы по разговорам без связывания чатов между провайдерами. Хранится только на этом телефоне.</string>
 </resources>

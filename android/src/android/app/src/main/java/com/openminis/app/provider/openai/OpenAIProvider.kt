@@ -105,6 +105,8 @@ class OpenAIProvider private constructor(
      * cache. Null → no custom rules (identical to Phase-1 built-in-only behaviour).
      */
     var thinkingRuleInstanceId: String? = null
+    // nanoMuse: owning instance id for opt-in X-Session-Id header (io.github.nanomuse.net.ProviderSessionHeader)
+    var sessionHeaderInstanceId: String? = null
 
     /**
      * [T-android-xai-priority] Whether this provider speaks xAI's Priority
@@ -2469,6 +2471,10 @@ class OpenAIProvider private constructor(
         conversationKey?.let {
             if (io.github.nanomuse.net.OpenCodeSession.wants(basePath)) builder.header(io.github.nanomuse.net.OpenCodeSession.HEADER, it)
             if (io.github.nanomuse.cloud.CloudHeaders.isCloud(extraHeaders)) io.github.nanomuse.cloud.CloudHeaders.forCall(it, messages).forEach { (k, v) -> builder.header(k, v) }
+        }
+        // nanoMuse: opt-in per-(chat, provider) X-Session-Id header for gateway logs (io.github.nanomuse.net.ProviderSessionHeader)
+        if (!io.github.nanomuse.cloud.CloudHeaders.isCloud(extraHeaders)) {
+            io.github.nanomuse.net.ProviderSessionHeader.apply(builder, sessionHeaderInstanceId, kotlin.coroutines.coroutineContext)
         }
         // [T-android-model-use-passthrough-mode] Per-call chat header overrides,
         // applied AFTER the ctor extraHeaders → same-name REPLACE over any

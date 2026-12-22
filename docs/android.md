@@ -415,6 +415,19 @@ Provider clients carry `OwnProviderProxy.authenticator` for a proxy that asks fo
 *Test* fetches `https://chatgpt.com/` through the proxy as entered and reports the status and the
 milliseconds. Unit tests: `ProviderReachTest`, `OwnProviderProxyTest`.
 
+**Per-provider `X-Session-Id` header** (`net/ProviderSessionHeader.kt`,
+`ui/net/ProviderSessionHeaderSection.kt`). In a provider's detail page under *Session header*,
+*Send X-Session-Id header* is off by default. When turned on for a provider, chat requests sent to
+that provider (OpenAI-compatible Chat Completions and Responses, Anthropic, and Gemini) attach an
+`X-Session-Id` header containing a random UUIDv4 scoped to that `(chat, provider)` pair and
+persisted locally across app restarts in `nanomuse_provider_session_header`. Different chats get
+different IDs, and the same chat gets a different ID on each provider so gateways can group
+requests by conversation without correlating chats across providers. Deleting a chat or removing a
+provider deletes its saved IDs. nanoMuse Cloud, official vendor OAuth endpoints without a custom
+base URL, and non-chat requests without a chat session never receive this header; explicit
+`extra_headers` from `minis-model-use` take precedence. Unit tests: `ProviderSessionHeaderTest`,
+`ProviderSessionHeaderWireTest`.
+
 Leaving sign-in or the Network page ends its pending request, even if the server has
 started to answer but has not finished sending the response.
 
@@ -684,6 +697,7 @@ like the Python package's version does.
 | `feed/` | The Feed: `FeedFlow` keeps the daily scheduled task and the conversation it writes in, which is the agent's working room and stays out of the drawer, the chat list and the main-chat fallback (`FeedFlow.hidden`, read by `ChatRepository.observeSessions()`, `MainChat` and the move-to sheet); `FeedStore` holds the posts, newest day first and, inside a day, the newest batch first with each batch in the model's order (a batch shares its `created` time; `FeedStore.DAY_ORDER`, unit-tested). The agent reads the posts, with `liked: true` on the ones you tapped, at `/var/minis/feed/YYYY-MM-DD/NN.md`: a read-only copy (`FeedSandboxScope`, refreshed before each shell command and on every like) rather than the app's own directory, since PRoot cannot bind a folder read-only and a like is the person's, not the agent's to change; a post without `liked` is one not reacted to, which the prompt says is not a dislike. When the task has written posts while the app is in the background, one notification names them and opens the Feed tab (`minis://feed`), in place of the generic "task done" notice with the model's text that up to 1.0.4 opened the conversation |
 | `chat/TurnReply` | Which assistant message a finished turn produced: the last assistant row only when it follows the last user row and carries no error. The feed, the goals and the first conversation read the reply through it, so a turn that failed before its own reply existed hands them nothing rather than the previous reply (#637) |
 | `net/ModelBlip` | The retry around the sandbox's `model_use` call: a network error, a transient error or a 5xx is tried again after one and two seconds, as the chat and iOS's bridge do; anything else is thrown at once. Also names a gateway's `HTTP 0` (its upstream gave nothing) as transient (#640) |
+| `net/ProviderSessionHeader.kt`, `ui/net/ProviderSessionHeaderSection.kt` | Opt-in per-provider `X-Session-Id` toggle (off by default, local-only) and persisted random UUIDv4 tokens scoped per `(chat, provider)` for gateway request logging; cleaned up when a chat or provider is deleted (#1066) |
 | `hands/` | The accessibility service as the hand, the stage and the capsule, the screen reader; `Hands.screenModel` picks the screen's model (chosen → the chat provider's own default when it sees → the model Cloud recommends for `gui` → the own-key fallback → a chat model that sees → the Vision Group) |
 | `ui/coding/` | The coding agents of your computers |
 | `backup/` | What nanoMuse adds to the upstream backup (*Settings → Backup and restore*, `minis://settings/backup`): under *Chats*, *Files in the chats* (on by default) can be turned off so the chats travel as messages only, each session's files listed in the package as tombstones and the other categories unchanged, which keeps a 1.5 GB package down to a few MB for a server that refuses large uploads ([#561](https://github.com/nano-muse/nanoMuse/issues/561)); a `413` from a destination names the server's upload limit (`BackupHints`); and `nanomuse-backup run` in the sandbox makes one backup with the page's saved choices and every enabled destination, recorded in the page's history (`BackupRun`; `status`, `history`, `choices` read it), so a scheduled task can keep the phone backed up. It refuses when encryption is on, since the passphrase is typed on the page and never reaches the shell, and when no destination is enabled ([#560](https://github.com/nano-muse/nanoMuse/issues/560)) |

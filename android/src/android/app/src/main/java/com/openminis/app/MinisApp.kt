@@ -240,6 +240,8 @@ class MinisApp : Application(), ImageLoaderFactory {
         super.onCreate()
         // nanoMuse: session protection is device-local and ready before navigation.
         io.github.nanomuse.guard.SessionAccess.initialize(this)
+        // nanoMuse: opt-in per-provider X-Session-Id header is device-local and ready before the first request.
+        io.github.nanomuse.net.ProviderSessionHeader.initialize(this)
         // nanoMuse: initialize access policy before the first Activity or incoming share.
         io.github.nanomuse.guard.AppAccess.initialize(this)
 

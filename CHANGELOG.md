@@ -14,6 +14,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Added an opt-in per-provider setting (`Send X-Session-Id header`, off by default) that attaches a persisted random UUIDv4 scoped to each chat and provider so gateways can group conversation logs without cross-provider correlation. For #1066.
+
 ### iOS
 
 ### Project
