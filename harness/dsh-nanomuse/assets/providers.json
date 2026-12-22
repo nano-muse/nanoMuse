@@ -631,8 +631,8 @@
       "defaults": {
         "chat": "DeepSeek-V4.1-Flash"
       },
-      "note": "A local-first, OpenAI-compatible AI API: the Atlara desktop app runs open models on your own computer, and the same API serves them in the cloud, with one prepaid key for open models (DeepSeek, GLM, Qwen) plus Claude, GPT and Gemini. Model ids are case-sensitive, as atlara.ai/models lists them. Chat only here, on the OpenAI shape: the default model is DeepSeek-V4.1-Flash, and any id from that list can be set instead.",
-      "note_zh": "本地优先的 OpenAI 兼容 AI API：Atlara 桌面应用在你自己的电脑上运行开放模型，同一个 API 也在云端提供这些模型；一把预付费 key 可用开放模型（DeepSeek、GLM、Qwen）以及 Claude、GPT、Gemini。模型 id 区分大小写，以 atlara.ai/models 列表为准。这里只有对话，走 OpenAI 格式：默认模型是 DeepSeek-V4.1-Flash，也可以改填这个列表里的任意模型 id。",
+      "note": "An OpenAI-compatible AI API, with one prepaid key for open models (DeepSeek, GLM, Qwen) plus Claude, GPT and Gemini. Requests run off this device, by default on Atlara's cloud providers or another Atlara user's computer; the shared network can be turned off at cloud.atlara.ai. Model ids are case-sensitive, as atlara.ai/models lists them. Chat only here, on the OpenAI shape: the default model is DeepSeek-V4.1-Flash, and any id from that list can be set instead.",
+      "note_zh": "OpenAI 兼容的 AI API，一把预付费 key 可用开放模型（DeepSeek、GLM、Qwen）以及 Claude、GPT、Gemini。请求不在本机运行，默认由 Atlara 的云端服务商或其他 Atlara 用户的电脑处理；共享网络可在 cloud.atlara.ai 关闭。模型 id 区分大小写，以 atlara.ai/models 列表为准。这里只有对话，走 OpenAI 格式：默认模型是 DeepSeek-V4.1-Flash，也可以改填这个列表里的任意模型 id。",
       "verified": "2026-12"
     },
     {
