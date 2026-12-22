@@ -212,6 +212,8 @@ DELETE /v1/sync/conversations/{cid}     → {cursor, deleted: true}      a tombs
 
 每页按 `seq` 列出对话和消息，也会附上页内每条消息所属的对话，即使该对话因改名导致自己的 `seq` 在后面。客户端应先应用对话，再应用消息，避免消息找不到归属。拒绝结果会指出具体行和原因：第二个 `main` 返回 `main_exists` 与 `cid_main`，设备应改用正确 ID 重发；还有 `conversation_limit`、`unknown_cid`、`conversation_deleted`、`bad_cid`、`bad_mid`、`bad_kind`、`bad_role`。墓碑记录保留 30 天后清理。中继接受推送或删除后，通过 hub `sync` 通知其他设备；控制台发出的 `DELETE` 请求以 `X-Nanomuse-Device` 指明本机，便于忽略自己的通知。
 
+如果其他设备在 Python 运行时离线期间清空了同步副本，回到原对话发送新消息时，中继可能返回 `unknown_cid`。运行时会带上对话信息和原消息 ID 重试一次，不会重发之前已同步的消息，也不会恢复标记为 `conversation_deleted` 的对话。
+
 ## 额度 {#allowance}
 
 管理控制台的用量日期、日期选择器和「用户」注册图表，都按中继 `DAY_OFFSET_H` 划分。浏览器时区不同，不会导致日期标签或注册数移到相邻日期。

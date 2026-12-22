@@ -963,6 +963,7 @@ class ConversationSync:
         if deferred:
             self._retry_push = True
         refused_cids: set[str] = set()
+        retried_parents: set[str] = set()
         for _round in range(MAX_ROUNDS):
             conversations: list[dict[str, Any]] = []
             messages: list[dict[str, Any]] = []
@@ -1025,9 +1026,21 @@ class ConversationSync:
                 for r in rejected
                 if r.get("mid") and r.get("reason") != "main_exists"
             }
+            sent_parents = {c["cid"] for c in conversations}
+            missing_parents: set[str] = set()
             for thread, ev in pending:
                 mid = str(ev.get("mid") or "")
-                if self.cid_of(thread.id) in refused_cids:
+                parent = self.cid_of(thread.id)
+                if not parent or parent in refused_cids:
+                    continue
+                if refused_mids.get(mid) == "unknown_cid":
+                    # Another device may have cleared the relay while we were offline.
+                    # Retry pending messages once with their parent, never the old history.
+                    self.state["titles"].pop(thread.id, None)
+                    if parent in sent_parents or parent in retried_parents:
+                        refused_cids.add(parent)
+                    else:
+                        missing_parents.add(parent)
                     continue
                 if mid in refused_mids:
                     # a bad row stays bad: do not send it again and again
@@ -1040,12 +1053,18 @@ class ConversationSync:
                     pushed += 1
                 thread.timeline.save()
             for c in conversations:
-                if not any(r.get("cid") == c["cid"] for r in rejected):
+                if c["cid"] not in refused_cids and c["cid"] not in redirect:
                     for tid, cid in self.state["cids"].items():
                         if cid == c["cid"]:
                             self.state["titles"][tid] = c["title"]
             self._save()
-            if len(conversations) < BATCH and len(messages) < BATCH and not redirect:
+            retried_parents.update(missing_parents)
+            if (
+                len(conversations) < BATCH
+                and len(messages) < BATCH
+                and not redirect
+                and not missing_parents
+            ):
                 break
         else:
             self._retry_push = True

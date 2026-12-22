@@ -637,6 +637,11 @@ or a deletion the hub tells the account's other devices with a `sync` frame
 (`DELETE` from the console carries the deleting device in `X-Nanomuse-Device`
 so it can skip its own echo).
 
+If another device clears the synced copy while the Python runtime is offline,
+the relay may answer `unknown_cid` for a new message in an existing chat.
+The runtime retries once with the chat header and the same message ID. It
+does not resend earlier messages or recreate a chat marked `conversation_deleted`.
+
 ## Allowance
 
 The admin console's Usage dates, day picker and People sign-up chart follow the

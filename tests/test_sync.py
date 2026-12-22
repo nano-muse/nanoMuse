@@ -1303,6 +1303,60 @@ def test_the_first_sign_in_keeps_the_main_chat_and_a_new_account_relogs_the_hub(
     assert "before sign-in" not in [e["text"] for e in _events(client, MAIN_THREAD)]
 
 
+@pytest.mark.parametrize("main", [True, False])
+async def test_next_message_after_a_remote_wipe_sends_only_the_new_turn(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, main: bool
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    chat = service.threads[MAIN_THREAD] if main else service.create_thread("Existing side chat")
+    try:
+        chat.timeline.add({"type": "user", "text": "previously synced"})
+        await engine.push()
+        assert len(relay.msgs) == 1
+        await relay.wipe()
+        chat.timeline.add({"type": "user", "text": "after the wipe"})
+        assert (await engine.push())["pushed"] == 1
+        assert [m["text"] for m in relay.msgs.values()] == ["after the wipe"]
+        assert set(relay.convs) == {engine.cid_of(chat.id)}
+        assert (await engine.push())["pushed"] == 0
+    finally:
+        await engine.stop()
+
+
+async def test_missing_conversation_retry_is_bounded_and_keeps_the_message_id(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    try:
+        await engine.push()
+        await relay.wipe()
+        row = service.threads[MAIN_THREAD].timeline.add({"type": "user", "text": "still pending"})
+        send = relay.push
+
+        async def lose_parent(
+            device: str, conversations: list[dict[str, Any]], messages: list[dict[str, Any]]
+        ) -> dict[str, Any]:
+            return await send(device, [], messages)
+
+        before = len(relay.pushes)
+        monkeypatch.setattr(relay, "push", lose_parent)
+        assert (await engine.push())["pushed"] == 0
+        assert len(relay.pushes) - before == 2
+        mid = relay.pushes[before]["messages"][0]["mid"]
+        assert not row.get("synced")
+        monkeypatch.setattr(relay, "push", send)
+        assert (await engine.push())["pushed"] == 1
+        assert set(relay.msgs) == {mid}
+    finally:
+        await engine.stop()
+
+
 async def test_sync_limits_conversations_independently_of_messages(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
