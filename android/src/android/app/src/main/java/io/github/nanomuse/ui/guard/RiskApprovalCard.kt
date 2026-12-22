@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -101,7 +102,7 @@ fun RiskScrim(sessionId: String) {
     val pending by RiskGate.pending.collectAsState()
     val visible = pending?.sessionId == sessionId
     AnimatedVisibility(visible = visible, enter = fadeIn(tween(220)), exit = fadeOut(tween(160))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)).clickable(enabled = false) {})
+        Box(Modifier.fillMaxSize().zIndex(2f).background(Color.Black.copy(alpha = 0.28f)).clickable(enabled = false) {})
     }
 }
 
