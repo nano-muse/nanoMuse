@@ -619,6 +619,23 @@
       "verified": "2026-12"
     },
     {
+      "id": "fluence",
+      "name": "Fluence Inference",
+      "name_zh": "Fluence Inference",
+      "protocol": "openai",
+      "base_url": "https://api.fluence.cloud/v1",
+      "key_url": "https://inference.fluence.cloud/app/keys",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "deepseek/deepseek-v4.1-flash"
+      },
+      "note": "A prepaid OpenAI-compatible API with one key for Claude, GPT, Gemini, DeepSeek, Qwen, GLM and other models. Model ids carry the vendor's name, as its public /v1/models list names them. Chat only here, on the OpenAI shape: the default model is deepseek/deepseek-v4.1-flash, and any chat id from that list can be set instead.",
+      "note_zh": "预付费的 OpenAI 兼容 API，一把 key 用 Claude、GPT、Gemini、DeepSeek、Qwen、GLM 等模型。模型 id 带厂商名，以它公开的 /v1/models 列表为准。这里只有对话，走 OpenAI 格式：默认模型是 deepseek/deepseek-v4.1-flash，也可以改填这个列表里的任意对话模型 id。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",
