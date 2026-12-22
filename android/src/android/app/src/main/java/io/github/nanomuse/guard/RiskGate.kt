@@ -82,6 +82,19 @@ object RiskGate {
     private val _queued = MutableStateFlow(0)
     val queued: StateFlow<Int> = _queued.asStateFlow()
 
+    /** Sessions with an approval card currently shown or waiting in the queue. */
+    private val _waitingSessions = MutableStateFlow<Set<String>>(emptySet())
+    val waitingSessions: StateFlow<Set<String>> = _waitingSessions.asStateFlow()
+
+    private fun syncWaitingSessions() {
+        _waitingSessions.value = buildSet {
+            _pending.value?.sessionId?.takeIf { it.isNotBlank() }?.let(::add)
+            for ((req, _) in queue) {
+                req.sessionId.takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }
+    }
+
     private val queue = ArrayDeque<Pair<RiskRequest, Continuation<RiskDecision>>>()
     private val awaiters = HashMap<String, Continuation<RiskDecision>>()
     private val timeouts = HashMap<String, Job>()
@@ -130,10 +143,12 @@ object RiskGate {
                 }
                 if (_pending.value == null) {
                     _pending.value = request
+                    syncWaitingSessions()
                     notifyIfBackgrounded(request)
                 } else {
                     queue.addLast(request to cont)
                     _queued.value = queue.size
+                    syncWaitingSessions()
                 }
             }
         }
@@ -169,10 +184,16 @@ object RiskGate {
                 _pending.value = next?.first
                 advancedTo = next?.first
                 _queued.value = queue.size
+                syncWaitingSessions()
             } else {
                 // Still queued: drop it from the line.
                 val idx = queue.indexOfFirst { it.first.id == id }
-                if (idx >= 0) { resolved = queue[idx].first; queue.removeAt(idx); _queued.value = queue.size }
+                if (idx >= 0) {
+                    resolved = queue[idx].first
+                    queue.removeAt(idx)
+                    _queued.value = queue.size
+                    syncWaitingSessions()
+                }
             }
         }
         val c = cont ?: return

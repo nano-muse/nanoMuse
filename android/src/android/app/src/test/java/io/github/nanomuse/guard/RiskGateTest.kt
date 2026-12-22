@@ -162,4 +162,36 @@ class RiskGateTest {
             Grants.clearSession("chat-one")
         }
     }
+
+    @Test fun `waitingSessions tracks both visible and queued sessions and clears on resolution`() = runTest(dispatcher) {
+        val first = request("rm first").copy(sessionId = "chat-a")
+        val second = request("rm second").copy(sessionId = "chat-b")
+        val third = request("rm third").copy(sessionId = "chat-c")
+
+        val a1 = async { RiskGate.ask(first) }
+        runCurrent()
+        assertEquals(setOf("chat-a"), RiskGate.waitingSessions.value)
+
+        val j2 = launch { RiskGate.ask(second) }
+        val a3 = async { RiskGate.ask(third) }
+        runCurrent()
+        assertEquals(setOf("chat-a", "chat-b", "chat-c"), RiskGate.waitingSessions.value)
+
+        // Cancelling a queued request removes only its session.
+        j2.cancel()
+        runCurrent()
+        assertEquals(setOf("chat-a", "chat-c"), RiskGate.waitingSessions.value)
+
+        // Resolving the front request promotes the queued one and clears the first session.
+        RiskGate.decide(first.id, RiskDecision.ALLOW_ONCE)
+        runCurrent()
+        assertEquals(RiskDecision.ALLOW_ONCE, a1.await())
+        assertEquals(setOf("chat-c"), RiskGate.waitingSessions.value)
+
+        // Withdrawing the last request empties waitingSessions.
+        RiskGate.withdraw(third.id)
+        runCurrent()
+        assertEquals(RiskDecision.DENY, a3.await())
+        assertTrue(RiskGate.waitingSessions.value.isEmpty())
+    }
 }
