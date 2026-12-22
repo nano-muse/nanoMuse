@@ -131,6 +131,8 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Ask questions about any public GitHub repository.', zh: '就任何公开的 GitHub 仓库提问。' } },
   { id: 'context7', name: 'Context7', category: 'dev', url: 'https://mcp.context7.com/mcp', auth: { kind: 'auto' }, docs: 'https://context7.com/docs', color: '#111827',
     about: { en: 'Up-to-date documentation for libraries and frameworks.', zh: '各种库与框架的最新文档。' } },
+  { id: 'claude-mem', name: 'Claude-Mem', category: 'dev', url: 'https://cmem.ai/api/mcp', auth: { kind: 'oauth' }, docs: 'https://cmem.ai/docs/claude', color: '#D86441',
+    about: { en: 'Search and save your project notes and coding memory.', zh: '搜索和保存你的项目笔记与编程记忆。' } },
 
   // ---- data: databases and platforms
   { id: 'supabase', name: 'Supabase', category: 'data', url: 'https://mcp.supabase.com/mcp', auth: { kind: 'oauth' }, docs: 'https://supabase.com/docs/guides/getting-started/mcp', icon: 'supabase', color: '#3FCF8E',

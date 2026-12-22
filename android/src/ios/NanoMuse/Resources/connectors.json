@@ -686,6 +686,21 @@
       }
     },
     {
+      "id": "claude-mem",
+      "name": "Claude-Mem",
+      "category": "dev",
+      "url": "https://cmem.ai/api/mcp",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs": "https://cmem.ai/docs/claude",
+      "color": "#D86441",
+      "about": {
+        "en": "Search and save your project notes and coding memory.",
+        "zh": "搜索和保存你的项目笔记与编程记忆。"
+      }
+    },
+    {
       "id": "supabase",
       "name": "Supabase",
       "category": "data",
