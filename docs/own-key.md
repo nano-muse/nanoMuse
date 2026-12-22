@@ -74,6 +74,7 @@ short videos.
 | LLMTR | ● | | | | outside mainland China | [llmtr.com](https://llmtr.com/dashboard/keys) |
 | WorldRouter | ● | | | | outside mainland China | [worldrouter.ai](https://www.worldrouter.ai/dashboard/api-keys) |
 | AI/ML API | ● | | | | outside mainland China | [aimlapi.com](https://aimlapi.com/app/keys) |
+| Atlara | ● | | | | outside mainland China | [cloud.atlara.ai](https://cloud.atlara.ai) |
 | Ollama / LM Studio / vLLM (on your machine) | ● | | | | both | no key |
 
 Only Bailian has a dot under *Clips* because nanoMuse's clip generation speaks
@@ -119,6 +120,7 @@ or paste it into a chat.**
 - **LLMTR.** A key from [llmtr.com/dashboard/keys](https://llmtr.com/dashboard/keys); prepaid, and one key reaches models from several labs. Base URL `https://llmtr.com/v1`. Model ids carry the vendor's name, as `https://llmtr.com/v1/models` lists them (public, no key needed); the default model is `qwen/qwen3.8-flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape.
 - **WorldRouter.** A key from [worldrouter.ai/dashboard/api-keys](https://www.worldrouter.ai/dashboard/api-keys); prepaid, and one key reaches GPT, Claude, Gemini, DeepSeek, GLM and other models ([docs](https://www.worldrouter.ai/docs)). Base URL `https://inference-api.worldrouter.ai/v1`. Model ids are listed at [worldrouter.ai/models](https://www.worldrouter.ai/models); the default model is `deepseek-v4-flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape.
 - **AI/ML API.** A key from [aimlapi.com/app/keys](https://aimlapi.com/app/keys); pay as you go, and one key reaches GPT, Claude, Gemini, DeepSeek, Qwen, GLM and other models ([docs](https://docs.aimlapi.com)). Base URL `https://api.aimlapi.com/v1`. Model ids carry the vendor's name, as `https://api.aimlapi.com/v1/models` lists them (public, no key needed; the chat models are the rows with `type` `openai/chat-completions`); the default model is `deepseek/deepseek-v4-flash`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape.
+- **Atlara.** A key from [cloud.atlara.ai](https://cloud.atlara.ai); prepaid credits, and one key reaches open models (DeepSeek, GLM, Qwen) plus Claude, GPT and Gemini ([docs](https://cloud.atlara.ai/docs)). Base URL `https://api.atlara.ai/v1`. Requests leave your device: nanoMuse sends them to that hosted address, and by default Atlara may serve them with its cloud model providers or with another Atlara user's computer on its shared network. Turn the shared network off for the workspace at cloud.atlara.ai under *Inference → Routing → Advanced settings → Other people's machines*, or block *Shared agent network* in one key's settings ([terms](https://atlara.ai/terms), [privacy](https://atlara.ai/privacy)). Model ids are case-sensitive and are listed at [atlara.ai/models](https://atlara.ai/models); the default model is `DeepSeek-V4.1-Flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape.
 
 **Paste it into nanoMuse.**
 
