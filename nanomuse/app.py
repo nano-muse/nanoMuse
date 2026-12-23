@@ -446,7 +446,13 @@ class NanoMuseApp:
             Files(workspace=ws, extra_roots=list(s.agent.extra_roots)),
             Shell(workspace=ws, sandbox=self.sandbox),
             PythonExecute(workspace=ws, sandbox=self.sandbox),
-            WebSearch(provider=WebSearchProvider(s.connectors.search, vault=self.vault)),
+            WebSearch(
+                provider=WebSearchProvider(
+                    s.connectors.search,
+                    vault=self.vault,
+                    client_model=lambda: str(getattr(self.llm, "model", "") or ""),
+                )
+            ),
             WebFetch(),
             Goals(store=self.goals),
             Reminders(store=self.reminders),
