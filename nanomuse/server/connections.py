@@ -655,6 +655,11 @@ class Connections:
                         {"name": k, "vault": self.vault.has_placeholders(v)}
                         for k, v in m.env.items()
                     ],
+                    # the same for a `url` server's request headers: names only
+                    "headers": [
+                        {"name": k, "vault": self.vault.has_placeholders(v)}
+                        for k, v in m.headers.items()
+                    ],
                 }
                 for m in s.mcp.servers
             ]
@@ -1441,6 +1446,7 @@ class Connections:
                 "from_app": False,
                 "builtin": True,
                 "env": [],
+                "headers": [],
             }
         ]
 
@@ -1810,16 +1816,27 @@ class Connections:
         return [row for group in groups for row in group]
 
     async def add_mcp(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Connect a server and keep it. The values of its ``env`` go into the vault
-        (``MCP_<SERVER>_<KEY>``) and ``app-settings.json`` keeps ``{{vault:NAME}}``
-        references, as it does for every other secret; a value typed as a reference
-        already is kept as written."""
+        """Connect a server and keep it. The values of its ``env`` and ``headers`` go
+        into the vault (``MCP_<SERVER>_<KEY>``, headers under
+        ``MCP_<SERVER>_HEADER_<KEY>``) and ``app-settings.json`` keeps
+        ``{{vault:NAME}}`` references, as it does for every other secret; a value
+        typed as a reference already is kept as written."""
         cfg = MCPServerSettings.model_validate(
             {
                 k: v
                 for k, v in body.items()
                 if k
-                in ("name", "command", "args", "env", "url", "risk", "egress", "reads_private_data")
+                in (
+                    "name",
+                    "command",
+                    "args",
+                    "env",
+                    "url",
+                    "headers",
+                    "risk",
+                    "egress",
+                    "reads_private_data",
+                )
             }
         )
         if not cfg.name.strip():
@@ -1837,16 +1854,26 @@ class Connections:
                 self.vault.set(secret, value)
                 value = "{{vault:" + secret + "}}"
             env[key] = value
-        cfg = cfg.model_copy(update={"env": env})
+        headers: dict[str, str] = {}
+        for key, value in cfg.headers.items():
+            if not key.strip():
+                raise ValueError("a header needs a name")
+            if value and not self.vault.has_placeholders(value):
+                secret = mcp_env_vault_name(cfg.name, f"HEADER_{key}")
+                self.vault.set(secret, value)
+                value = "{{vault:" + secret + "}}"
+            headers[key] = value
+        cfg = cfg.model_copy(update={"env": env, "headers": headers})
         await self.remove_mcp(cfg.name, save=False)
         stored = (self.data.get("mcp") or {}).get("servers") or []
         servers = [m for m in stored if m.get("name") != cfg.name]
         # a server replaced under the same name: the vault entries its old `env` made
         # and the new one does not name go with it
-        keep = set(self._mcp_env_secrets(cfg.name, env))
+        keep = set(self._mcp_env_secrets(cfg.name, {**env, **headers}))
         for old in stored:
             if old.get("name") == cfg.name:
-                for secret in self._mcp_env_secrets(cfg.name, old.get("env") or {}):
+                old_values = {**(old.get("env") or {}), **(old.get("headers") or {})}
+                for secret in self._mcp_env_secrets(cfg.name, old_values):
                     if secret not in keep:
                         self.vault.delete(secret)
         servers.append(cfg.model_dump(mode="json"))
@@ -1902,11 +1929,12 @@ class Connections:
             await manager.close()
         self.settings.mcp.servers = [m for m in self.settings.mcp.servers if m.name != name]
         if save:
-            # the vault entries `add_mcp` made for this server's env go with it; one the
-            # person set themselves (any other name) stays
+            # the vault entries `add_mcp` made for this server's env and headers go
+            # with it; one the person set themselves (any other name) stays
             for m in servers:
                 if m.get("name") == name:
-                    for secret in self._mcp_env_secrets(name, m.get("env") or {}):
+                    values = {**(m.get("env") or {}), **(m.get("headers") or {})}
+                    for secret in self._mcp_env_secrets(name, values):
                         self.vault.delete(secret)
             self.data["mcp"] = {"servers": [m for m in servers if m.get("name") != name]}
             self._save()

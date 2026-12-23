@@ -11,6 +11,7 @@ Configure in ``config.toml``::
     [[mcp.servers]]
     name = "remote"
     url = "http://localhost:8000/mcp"   # streamable HTTP (or SSE)
+    headers = { Authorization = "Bearer {{vault:REMOTE_KEY}}" }
     [mcp.servers.tools.delete_file]     # one tool stricter than its server
     risk = "sensitive"
 
@@ -130,9 +131,9 @@ class MCPTool(BaseTool):
 class MCPManager:
     """Connects to configured MCP servers and keeps the sessions alive.
 
-    ``resolve`` fills ``{{vault:NAME}}`` placeholders in a server's ``url``, ``args`` and
-    ``env`` right before connecting, so a key (``?key={{vault:AMAP_KEY}}``) can stay in
-    the vault instead of the config file.
+    ``resolve`` fills ``{{vault:NAME}}`` placeholders in a server's ``url``, ``args``,
+    ``env`` and ``headers`` right before connecting, so a key (``?key={{vault:AMAP_KEY}}``,
+    or an ``Authorization`` header) can stay in the vault instead of the config file.
     """
 
     def __init__(
@@ -156,6 +157,7 @@ class MCPManager:
                 "url": self._resolve(cfg.url) if cfg.url else cfg.url,
                 "args": [str(a) for a in self._resolve(list(cfg.args))],
                 "env": {k: str(v) for k, v in self._resolve(dict(cfg.env)).items()},
+                "headers": {k: str(v) for k, v in self._resolve(dict(cfg.headers)).items()},
             }
         )
 
@@ -285,19 +287,34 @@ class MCPManager:
         self, cfg: MCPServerSettings, transport: str, stack: AsyncExitStack
     ) -> tuple[Any, Any]:
         if transport == "streamable":
-            try:  # mcp >= 2
-                from mcp.client.streamable_http import streamable_http_client as http_client
-            except ImportError:  # mcp 1.x
-                from mcp.client.streamable_http import (  # type: ignore[attr-defined,no-redef]
-                    streamablehttp_client as http_client,
+            try:  # mcp >= 2: headers ride on a client built for the transport
+                from mcp.client.streamable_http import streamable_http_client
+                from mcp.shared._httpx_utils import create_mcp_http_client
+
+                client = (
+                    await stack.enter_async_context(create_mcp_http_client(headers=cfg.headers))
+                    if cfg.headers
+                    else None
                 )
-            streams = await stack.enter_async_context(http_client(cfg.url or ""))
+                streams = await stack.enter_async_context(
+                    streamable_http_client(cfg.url or "", http_client=client)
+                )
+            except ImportError:  # mcp 1.x takes the headers itself
+                from mcp.client.streamable_http import (  # type: ignore[attr-defined]
+                    streamablehttp_client,
+                )
+
+                streams = await stack.enter_async_context(
+                    streamablehttp_client(cfg.url or "", headers=cfg.headers or None)
+                )
             return streams[0], streams[1]
         if transport == "sse":
             # an older server speaks SSE only
             from mcp.client.sse import sse_client
 
-            streams = await stack.enter_async_context(sse_client(cfg.url or ""))
+            streams = await stack.enter_async_context(
+                sse_client(cfg.url or "", headers=cfg.headers or None)
+            )
             return streams[0], streams[1]
         if not cfg.command:
             raise ValueError(f"MCP server '{cfg.name}' needs either `command` or `url`")

@@ -916,6 +916,7 @@ const zhCN: Record<string, string> = {
   "One KEY=value per line for the command. Each value goes into the vault; the settings file keeps a reference, not the value.":
     "供命令使用，每行一个 KEY=value。每个值都存入保险库，设置文件里只保留引用，不保留值。",
   "Environment: {names}": "环境变量：{names}",
+  "Headers: {names}": "请求头：{names}",
   "{names} is written as plain text in config.toml; keep it in the vault and write {{vault:NAME}} instead":
     "{names} 在 config.toml 中以明文写入；请存入保险库并改写为 {{vault:NAME}}",
   "or URL": "或 URL",

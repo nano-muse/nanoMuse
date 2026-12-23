@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added `headers` to a `url` MCP server in the Python runtime, sent on both HTTP transports, so a remote server that signs in with a fixed header (a personal key as `Authorization: Bearer …`) can be configured; values resolve from the vault like `env`, and the Connections page shows header names only.
+
 ### Web
 
 ### Desktop

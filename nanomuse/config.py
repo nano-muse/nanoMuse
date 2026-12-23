@@ -609,6 +609,10 @@ class MCPServerSettings(BaseModel):
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
     url: str | None = None  # Streamable-HTTP / SSE endpoint
+    # request headers for a `url` server, sent on both HTTP transports; a value may be a
+    # vault placeholder (``Authorization = "Bearer {{vault:BOX_KEY}}"``), resolved when
+    # the server is connected, like ``env``
+    headers: dict[str, str] = Field(default_factory=dict)
     risk: RiskLevel = RiskLevel.MODERATE
     # Whether a call sends data off this machine. Unset, it is read from the address: a
     # `url` on another host does (every argument travels there), a command or a loopback
@@ -1219,7 +1223,7 @@ def unknown_keys(
 
     Pydantic drops unknown keys without a word, so a misspelt ``[llm] modle`` or a key from
     another version is read as "not set" and the default applies. Free-form tables
-    (``llm.extra_headers``, an MCP server's ``env``) take any key, and so do the top-level
+    (``llm.extra_headers``, an MCP server's ``env`` and ``headers``) take any key, and so do the top-level
     tables other modules read from the same file (``[channels.<name>]``).
     """
     fields = model.model_fields

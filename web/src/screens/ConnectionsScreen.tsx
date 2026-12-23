@@ -3536,10 +3536,15 @@ function MCPCard({
                     {t("Environment: {names}", { names: (m.env ?? []).map((e) => e.name).join(", ") })}
                   </div>
                 )}
-                {(m.env ?? []).some((e) => !e.vault) && (
+                {(m.headers?.length ?? 0) > 0 && (
+                  <div className="text-[11.5px] text-muted truncate">
+                    {t("Headers: {names}", { names: (m.headers ?? []).map((e) => e.name).join(", ") })}
+                  </div>
+                )}
+                {[...(m.env ?? []), ...(m.headers ?? [])].some((e) => !e.vault) && (
                   <div className="text-[11.5px] text-amber-700 dark:text-amber-300">
                     {t("{names} is written as plain text in config.toml; keep it in the vault and write {{vault:NAME}} instead", {
-                      names: (m.env ?? []).filter((e) => !e.vault).map((e) => e.name).join(", "),
+                      names: [...(m.env ?? []), ...(m.headers ?? [])].filter((e) => !e.vault).map((e) => e.name).join(", "),
                     })}
                   </div>
                 )}

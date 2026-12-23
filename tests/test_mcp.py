@@ -127,6 +127,13 @@ async def test_vault_placeholders_are_resolved_before_connecting():
     assert cfg.args[1] == "{{vault:ECHO_MODE}}" and cfg.env["ECHO_KEY"] == "{{vault:AMAP_KEY}}"
     url = MCPServerSettings(name="amap", url="https://mcp.amap.com/mcp?key={{vault:AMAP_KEY}}")
     assert manager._resolved(url).url == "https://mcp.amap.com/mcp?key=k-123"
+    headed = MCPServerSettings(
+        name="box",
+        url="https://mcp.example.net/mcp",
+        headers={"Authorization": "Bearer {{vault:AMAP_KEY}}"},
+    )
+    assert manager._resolved(headed).headers == {"Authorization": "Bearer k-123"}
+    assert headed.headers["Authorization"] == "Bearer {{vault:AMAP_KEY}}"
     try:
         tools = await manager.connect()  # the echo server ignores its extra argument
         assert sorted(t.name for t in tools) == ["echo__add", "echo__echo", "echo__today"]
@@ -261,3 +268,55 @@ async def test_a_handshake_that_stalls_skips_the_server(monkeypatch):
         assert await manager.connect() == []
     finally:
         await manager.close()
+
+
+async def test_url_server_headers_reach_both_http_transports(monkeypatch):
+    """A `url` server that signs in with a fixed header (a personal key sent as
+    ``Authorization: Bearer …``) gets its configured headers on the streamable-HTTP
+    transport and on the SSE fallback alike; a server without headers passes none."""
+    from contextlib import asynccontextmanager
+
+    seen: dict[str, dict | None] = {}
+
+    def fake_client(kind):
+        @asynccontextmanager
+        async def client(url, headers=None, http_client=None, **kw):
+            if http_client is not None:  # mcp >= 2: the headers ride on the client
+                headers = {"Authorization": http_client.headers["authorization"]}
+            seen[kind] = headers
+            yield (object(), object(), lambda: None)
+
+        return client
+
+    monkeypatch.setattr(
+        "mcp.client.streamable_http.streamable_http_client",
+        fake_client("streamable"),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "mcp.client.streamable_http.streamablehttp_client",
+        fake_client("streamable"),
+        raising=False,
+    )
+    monkeypatch.setattr("mcp.client.sse.sse_client", fake_client("sse"), raising=False)
+
+    from contextlib import AsyncExitStack
+
+    cfg = MCPServerSettings(
+        name="box",
+        url="https://mcp.example.net/mcp",
+        headers={"Authorization": "Bearer k-123"},
+    )
+    manager = MCPManager([cfg])
+    for transport in ("streamable", "sse"):
+        async with AsyncExitStack() as stack:
+            await manager._open_transport(cfg, transport, stack)
+    assert seen == {
+        "streamable": {"Authorization": "Bearer k-123"},
+        "sse": {"Authorization": "Bearer k-123"},
+    }
+
+    plain = MCPServerSettings(name="plain", url="https://mcp.example.net/mcp")
+    async with AsyncExitStack() as stack:
+        await manager._open_transport(plain, "streamable", stack)
+    assert seen["streamable"] is None
