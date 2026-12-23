@@ -201,7 +201,8 @@ html[data-nm-platform='win32']:not([data-nm-fullscreen]) [data-sidebar-right-pan
 .nm-col { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--nm-divider); opacity: 1; transition: opacity 150ms; }
 .nm-col.nm-fading { opacity: 0; }
 .nm-col-top { height: 10px; flex: none; }
-html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-col-top { height: 10px; }
+html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-col-top { height: 42px; }
+html[data-nm-platform='win32']:not([data-nm-fullscreen]) .nm-col-top { height: 24px; }
 .nm-col-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 4px 16px; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
 .nm-col-head-actions { display: flex; gap: 2px; }
 .nm-col-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -388,6 +389,19 @@ html[data-nm-muse] [data-chat-flow-kind="turn-tail"] [class*="_timeEnd"] { font-
 /* The user's words: the ink pill on the right (black with white text in the light, white with black
    in the dark). The agent's: a quiet grey one a step off the canvas. A link inside your pill keeps the
    pill's text colour, underlined, and a selection on it is a translucent wash of that colour. */
+/* Resolve each chat paragraph from its own text, including replies synced from a phone. */
+html[data-nanomuse] [data-chat-flow-kind="user"] [class*="_bubble"],
+html[data-nanomuse] [data-chat-flow-kind="assistant-step"] [class*="_markdown"],
+html[data-nanomuse] [data-chat-flow-kind] :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, th, td),
+.nm-remote-text, .nm-device-prompt, .nm-md :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, th, td) {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+html[data-nanomuse] [data-chat-flow-kind] pre, .nm-md pre {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
 html[data-nm-muse] [data-chat-flow-kind="user"] [class*="_bubble"] { background: var(--nm-user-bubble) !important; color: var(--nm-user-bubble-fg); border-radius: 18px !important; padding: 9px 14px !important; }
 html[data-nm-muse] [data-chat-flow-kind="user"] [class*="_bubble"] a { color: inherit; text-decoration: underline; }
 html[data-nm-muse] [data-chat-flow-kind="user"] [class*="_bubble"] ::selection { background: var(--nm-user-bubble-selection); color: var(--nm-user-bubble-fg); }
@@ -415,10 +429,13 @@ html[data-nm-muse] [data-chat-flow-kind="turn-tail"] [class*="_actions"][data-cl
 /* The session header keeps only what Muse shows up there: Invite and the corner;
    a side chat shows its title at the left (a new one reads "New side chat"). */
 html[data-nm-muse] [data-slot="conversation.session.header"] [class*="_titleCluster"] { display: none; }
-html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_titleCluster"] { display: flex; }
-html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_crumb"] { font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); border-radius: 999px; padding: 4px 12px; }
+html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_titleCluster"] { display: flex; padding-left: 36px; min-width: 0; }
+html[data-nm-muse][data-nm-side][data-nm-split] [data-slot="conversation.session.header"] [class*="_titleCluster"] { display: none; }
+html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_crumb"] { font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); border-radius: 999px; padding: 4px 12px; max-width: min(260px, 30vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-nm-muse] [data-slot="conversation.session.header"] [class*="_headerActions"] { display: none; }
-html[data-nm-muse] [data-slot="conversation.session.header"] [class*="_titleRow"] { justify-content: flex-end; }
+html[data-nm-muse] [data-slot="conversation.session.header"] [class*="_titleRow"] { justify-content: flex-end; align-self: start; margin-top: 4px; }
+html[data-nm-muse][data-nm-platform='darwin']:not([data-nm-fullscreen]) [data-slot="conversation.session.header"] [class*="_titleRow"] { margin-top: 32px; }
+html[data-nm-muse][data-nm-platform='win32']:not([data-nm-fullscreen]) [data-slot="conversation.session.header"] [class*="_titleRow"] { margin-top: 18px; }
 html[data-nm-muse][data-nm-side] [data-slot="conversation.session.header"] [class*="_titleRow"] { justify-content: space-between; }
 html[data-nm-muse] [data-slot="conversation.session.header"] [data-conversation-tabs] { display: none; }
 /* …except while another view (the trajectory a tool row's "Inspect" opens) is up: then the
@@ -484,6 +501,7 @@ html[data-nm-room] [class*="_frame"] > [class*="_handle"] { display: none; }
 .nm-doc { position: fixed; inset: 0; z-index: 75; display: flex; flex-direction: column; background: var(--nm-base); color: var(--dsw-alias-label-primary); animation: nm-fade-in 140ms ease-out; }
 .nm-doc-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px 8px; border-bottom: 1px solid var(--nm-divider); }
 html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-doc-bar { padding-top: 30px; }
+html[data-nm-platform='win32']:not([data-nm-fullscreen]) .nm-doc-bar { padding-top: 22px; }
 .nm-doc-name { font-size: 14px; font-weight: 600; margin: 0 6px 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nm-doc-tools { display: flex; align-items: center; gap: 2px; padding: 0 4px; border-left: 1px solid var(--nm-divider); margin-left: 4px; }
 .nm-doc-tool { min-width: 28px; height: 28px; padding: 0 7px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
@@ -912,6 +930,7 @@ html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-ob-pager { top: 14
 .nm-room { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--dsw-alias-label-primary); background: var(--nm-base); }
 .nm-room-top { flex: none; height: 8px; }
 html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-room-top { height: 30px; }
+html[data-nm-platform='win32']:not([data-nm-fullscreen]) .nm-room-top { height: 30px; }
 .nm-room-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 40px 6px; max-width: 920px; width: 100%; box-sizing: border-box; margin: 0 auto; }
 .nm-room-title { font-size: 26px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
 .nm-room-actions { display: flex; align-items: center; gap: 8px; }
@@ -1082,6 +1101,7 @@ html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-room-top { height:
 .nm-lib-col { flex: none; width: 212px; display: flex; flex-direction: column; gap: 2px; padding: 0 10px 12px; box-sizing: border-box; border-right: 1px solid var(--nm-divider); }
 .nm-lib-col-top { height: 10px; flex: none; }
 html[data-nm-platform='darwin']:not([data-nm-fullscreen]) .nm-lib-col-top { height: 30px; }
+html[data-nm-platform='win32']:not([data-nm-fullscreen]) .nm-lib-col-top { height: 30px; }
 .nm-lib-search { display: flex; align-items: center; gap: 8px; height: 34px; margin: 0 2px 10px; padding: 0 10px; border-radius: 10px; background: var(--nm-field); border: 1px solid var(--nm-field-border); color: var(--dsw-alias-label-tertiary); }
 .nm-lib-search:focus-within { border-color: var(--nm-blue); }
 .nm-lib-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13.5px; outline: none; }

@@ -237,7 +237,13 @@ const INITIAL: Rooms = {
   firstRun: FIRST_RUN_INITIAL,
   nudges: NUDGES_INITIAL,
   streaming: false,
-  feedSeenAt: Number(globalThis.localStorage?.getItem(SEEN_KEY) ?? 0) || 0,
+  feedSeenAt: (() => {
+    try {
+      return Number(globalThis.localStorage?.getItem(SEEN_KEY) ?? 0) || 0
+    } catch {
+      return 0
+    }
+  })(),
 }
 
 const API = 'nanomuse/rooms'
@@ -245,6 +251,8 @@ export const EVENTS_URL = `${API}/events`
 
 let snapshot: Rooms = INITIAL
 let source: EventSource | undefined
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+let retryDelay = 1000
 let langSent = false
 const listeners = new Set<() => void>()
 
@@ -253,11 +261,25 @@ function publish(next: Rooms): void {
   for (const listener of listeners) listener()
 }
 
+function clearRetry(): void {
+  if (retryTimer !== undefined) {
+    clearTimeout(retryTimer)
+    retryTimer = undefined
+  }
+}
+
 function open(): void {
   if (source || typeof EventSource === 'undefined') return
+  clearRetry()
   const es = new EventSource(EVENTS_URL)
   source = es
+  es.onopen = () => {
+    if (source !== es) return
+    retryDelay = 1000
+  }
   es.onmessage = (event: MessageEvent<string>) => {
+    if (source !== es) return
+    retryDelay = 1000
     try {
       const data = JSON.parse(event.data) as Omit<Rooms, 'streaming'>
       // an older host sends no first run, nudges, routine or batches: the defaults stand in
@@ -274,13 +296,19 @@ function open(): void {
     }
   }
   es.onerror = () => {
+    if (source !== es) return
     if (snapshot.streaming) publish({ ...snapshot, streaming: false })
     if (es.readyState === 2) {
       source = undefined
-      // only while someone still listens: the last unsubscribe may land inside these 3 s
-      setTimeout(() => {
-        if (listeners.size > 0) open()
-      }, 3000)
+      if (listeners.size > 0) {
+        const wait = Math.round(retryDelay * (0.75 + Math.random() * 0.5))
+        retryDelay = Math.min(retryDelay * 2, 30_000)
+        clearRetry()
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined
+          if (listeners.size > 0) open()
+        }, wait)
+      }
     }
   }
 }
@@ -290,9 +318,12 @@ export function subscribeRooms(listener: () => void): () => void {
   open()
   return () => {
     listeners.delete(listener)
-    if (listeners.size === 0 && source) {
-      source.close()
-      source = undefined
+    if (listeners.size === 0) {
+      clearRetry()
+      if (source) {
+        source.close()
+        source = undefined
+      }
     }
   }
 }
@@ -342,13 +373,11 @@ export function fileUrl(id: string, raw = true): string {
 
 /** Where the rooms send the person next: set by the plugin entry, read by the panels. */
 export const nav: {
-  openSession(id: string): void
+  openSession(id: string, draft?: string): void
   showChats(): void
   startSession(): void
   /** Show a room beside the chat (Muse's split: chat on the left, the room on the right), or close the split. */
   split(panel: string | null): void
-  /** Put words in the composer for the person to finish (Muse's "I want to create an image of …"). */
-  prefill(text: string): void
   /** Which panel the frame shows now (null = the chats). */
   activePanel(): string | null
   /** The frame's left column, from a room's top-left button. */
@@ -358,7 +387,6 @@ export const nav: {
   showChats: () => undefined,
   startSession: () => undefined,
   split: () => undefined,
-  prefill: () => undefined,
   activePanel: () => null,
   toggleSidebar: () => undefined,
 }

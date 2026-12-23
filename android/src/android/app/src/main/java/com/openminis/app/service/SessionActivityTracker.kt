@@ -212,8 +212,16 @@ object SessionActivityTracker {
      * are independently mutated, so we always recompute from the live
      * state flows rather than tracking a derived flag.
      */
-    private fun shouldRunService(): Boolean =
-        _activeSessions.value.isNotEmpty() || _presentSessions.value.isNotEmpty() || feedPreparationStop != null // nanoMuse
+    private fun shouldRunService(): Boolean = hasOngoingWork() || _presentSessions.value.isNotEmpty()
+
+    // nanoMuse: an alarm can be waiting for the model catalogue or connectivity before setActive.
+    internal val alarmWork = io.github.nanomuse.scheduled.AlarmWork()
+    internal fun hasOngoingWork(): Boolean =
+        _activeSessions.value.isNotEmpty() || feedPreparationStop != null || alarmWork.count > 0
+
+    internal fun refreshAlarmService() {
+        if (shouldRunService()) updateService() else stopService()
+    }
 
     /**
      * T50: per-session stream-cancel callbacks. Each ChatViewModel
@@ -510,6 +518,7 @@ object SessionActivityTracker {
      * so iterating the live map would ConcurrentModificationException.
      */
     fun cancelAllActiveStreams() {
+        alarmWork.cancelAll() // nanoMuse: Stop also cancels cold starts before they send a prompt.
         val snapshot = synchronized(streamCancellers) { streamCancellers.values.toList() } + listOfNotNull(feedPreparationStop) // nanoMuse
         Log.d(TAG, "cancelAllActiveStreams: dispatching to ${snapshot.size} session(s)")
         for (cancel in snapshot) {
@@ -631,25 +640,15 @@ object SessionActivityTracker {
         }
     }
 
-    private fun startServiceIfNeeded() {
-        val context = appContext ?: run {
-            Log.w(TAG, "Context not initialized, cannot start service")
-            return
-        }
-        AgentForegroundService.startService(
-            context,
-            sessionCountForNotification(),
-            statusForNotification(),
-        )
-    }
+    // nanoMuse: a rejected notification update must not abort an agent between acquiring
+    // its concurrency slot and entering the loop's finally block.
+    private fun startServiceIfNeeded() = updateService()
 
     private fun updateService() {
         val context = appContext ?: return
-        AgentForegroundService.startService(
-            context,
-            sessionCountForNotification(),
-            statusForNotification(),
-        )
+        io.github.nanomuse.scheduled.AlarmWork.requestService({
+            AgentForegroundService.startService(context, sessionCountForNotification(), statusForNotification())
+        }) { e -> Log.w(TAG, "Foreground service unavailable: ${e.javaClass.simpleName}") }
     }
 
     /**
@@ -661,7 +660,7 @@ object SessionActivityTracker {
      */
     private fun sessionCountForNotification(): Int =
         if (_activeSessions.value.isNotEmpty()) _activeSessions.value.size
-        else maxOf(_presentSessions.value.size, if (feedPreparationStop != null) 1 else 0) // nanoMuse
+        else maxOf(_presentSessions.value.size, alarmWork.count, if (feedPreparationStop != null) 1 else 0) // nanoMuse
 
     /**
      * Tool status fallback: when nothing is streaming, expose "In session"
@@ -678,7 +677,8 @@ object SessionActivityTracker {
      */
     private fun statusForNotification(): String {
         val ctx = appContext
-        val activeCount = _activeSessions.value.size
+        // nanoMuse: an alarm may already own an active session, so avoid double counting.
+        val activeCount = maxOf(_activeSessions.value.size, alarmWork.count)
         return when {
             activeCount > 0 -> {
                 val tool = _currentToolStatus.value

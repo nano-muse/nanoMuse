@@ -339,3 +339,90 @@ describe('ProviderSync', () => {
     assert.equal(refreshed.enabled, true)
   })
 })
+
+it('own provider writes cannot advance the pull cursor over an earlier remote update; failed applies are retried', async () => {
+  const local = makeLocal()
+  const since = []
+  let rev = 1
+  const updated = { id: 'remote', rev: 2, updatedAt: 2, baseUrl: 'https://relay.example.com', label: 'Remote' }
+  const relay = {
+    async providers(_token, from) {
+      since.push(from)
+      return { rev, enabled: true, count: 1, providers: rev >= 2 && from < 2 ? [updated] : [] }
+    },
+    async deleteProviderSync() { return { rev: ++rev, changed: true } },
+  }
+  const sync = new ProviderSync(relay, local, () => 'desktop', async () => 'token')
+  await sync.pull()
+  rev = 2
+  await sync.pushDeleted('other')
+  const apply = local.applyRemote
+  local.applyRemote = async () => { throw new Error('disk full') }
+  await assert.rejects(sync.pull(), /disk full/)
+  local.applyRemote = apply
+  await sync.pull()
+  assert.deepEqual(since, [0, 1, 1])
+  assert.deepEqual(local.applied.map(row => row.id), ['remote'])
+  assert.equal(sync.view().rev, 3)
+})
+
+it('a delayed provider pull cannot apply after account reset or a later disable frame', async () => {
+  for (const reset of [true, false]) {
+    const local = makeLocal()
+    const waiting = Promise.withResolvers()
+    const reply = Promise.withResolvers()
+    const relay = { providers: async () => { waiting.resolve(); return reply.promise } }
+    const sync = new ProviderSync(relay, local, () => 'desktop', async () => 'token')
+    const pull = sync.pull()
+    await waiting.promise
+    if (reset) sync.reset()
+    else sync.onHubFrame(8, [], 'phone', false)
+    reply.resolve({ enabled: true, rev: 7, count: 1, providers: [{ id: 'remote', rev: 7, updatedAt: 2, baseUrl: 'https://relay.example.com' }] })
+    await pull
+    assert.deepEqual(local.applied, [])
+    assert.equal(sync.view().enabled, reset)
+    assert.equal(sync.view().rev, reset ? 0 : 8)
+  }
+})
+
+it('provider recovery handles a revision restart after missing one or both switch frames', async () => {
+  for (const [notifyOff, nextRev] of [[true, 1], [false, 1], [false, 6]]) {
+    const local = makeLocal()
+    let rev = 6
+    let label = 'before'
+    const relay = {
+      async providers(_token, since) {
+        const entry = { id: 'remote', rev, label, updatedAt: 2, baseUrl: 'https://relay.example.com' }
+        return { enabled: true, count: 1, rev, providers: rev > since ? [entry] : [] }
+      },
+    }
+    const sync = new ProviderSync(relay, local, () => 'desktop', async () => 'token')
+    await sync.pull()
+    if (notifyOff) sync.onHubFrame(6, [], 'phone', false)
+    rev = nextRev
+    label = 'after'
+    await sync.pull(!notifyOff)
+    assert.deepEqual(local.applied.map(row => row.label), ['before', 'after'])
+    assert.equal(sync.view().rev, nextRev)
+    assert.equal(sync.view().enabled, true)
+  }
+})
+
+it('an empty reconnect snapshot forgets old row revisions before the next incremental pull', async () => {
+  const local = makeLocal()
+  let rev = 8
+  const relay = {
+    async providers(_token, from) {
+      const entry = { id: 'remote', rev, label: 'version ' + rev, updatedAt: 3, baseUrl: 'https://relay.example.com' }
+      return { enabled: true, count: rev ? 1 : 0, rev, providers: rev > from ? [entry] : [] }
+    },
+  }
+  const sync = new ProviderSync(relay, local, () => 'desktop', async () => 'token')
+  await sync.pull()
+  rev = 0
+  await sync.pull(true)
+  assert.equal(sync.view().rev, 0)
+  rev = 1
+  await sync.pull()
+  assert.deepEqual(local.applied.map(row => row.label), ['version 8', 'version 1'])
+})

@@ -3,7 +3,7 @@
  *  drawers over any page. `days` (the period every period page reads) is kept in
  *  localStorage, not the hash, so it follows you from page to page. */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 export const PAGES = [
   "overview",
@@ -61,13 +61,32 @@ export function hashOf(page: Page, params?: URLSearchParams | Record<string, str
   return `#${page}${q ? "?" + q : ""}`;
 }
 
+const routeListeners = new Set<() => void>();
+let routeSubscribed = false;
+
+function emitRoute(): void {
+  for (const fn of routeListeners) fn();
+}
+
+function subscribeRoute(fn: () => void): () => void {
+  routeListeners.add(fn);
+  if (!routeSubscribed) {
+    routeSubscribed = true;
+    window.addEventListener("hashchange", emitRoute);
+    window.addEventListener("popstate", emitRoute);
+  }
+  return () => {
+    routeListeners.delete(fn);
+    if (routeListeners.size === 0 && routeSubscribed) {
+      routeSubscribed = false;
+      window.removeEventListener("hashchange", emitRoute);
+      window.removeEventListener("popstate", emitRoute);
+    }
+  };
+}
+
 export function useRoute() {
-  const [hash, setHash] = useState(() => location.hash);
-  useEffect(() => {
-    const on = () => setHash(location.hash);
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
-  }, []);
+  const hash = useSyncExternalStore(subscribeRoute, () => location.hash);
   const route = useMemo(() => parseHash(hash), [hash]);
   /** Change some params of the current page (null removes); `replace` keeps history clean while typing. */
   const set = useCallback(
@@ -82,7 +101,7 @@ export function useRoute() {
       if (next === location.hash) return;
       if (replace) history.replaceState(null, "", next);
       else history.pushState(null, "", next);
-      setHash(next);
+      emitRoute();
     },
     [],
   );
@@ -90,6 +109,7 @@ export function useRoute() {
     const next = hashOf(page, params);
     if (next === location.hash) return;
     location.hash = next;
+    emitRoute();
   }, []);
   return { ...route, set, go };
 }

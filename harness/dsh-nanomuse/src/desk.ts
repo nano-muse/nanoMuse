@@ -55,8 +55,9 @@ export interface Grant {
 
 /**
  * The names one app goes by in the hands' head line: `微信 (WeChat)` on the whole screen,
- * `微信 (com.tencent.xinWeChat)` in window mode, `WeChat` when the system gives no display
- * name (the runtime writes `name (id)`, nanomuse/phone/screen.py). A grant matches on any.
+ * `微信 (com.tencent.xinWeChat)` in window mode, `Google Chrome (chrome.exe)` on Windows,
+ * `WeChat` when the system gives no display name (the runtime writes `name (id)`,
+ * nanomuse/phone/screen.py).
  */
 export function appNames(app: string): string[] {
   const m = /^(.+?)\s*\(([^()]+)\)$/.exec(app.trim())
@@ -64,16 +65,45 @@ export function appNames(app: string): string[] {
 }
 
 /**
+ * Canonical OS identifier inside `Display Name (id)` when present: a macOS/Linux reverse-DNS
+ * bundle/app id (e.g. `com.apple.Safari`, `org.mozilla.firefox`) or a Windows executable
+ * (`chrome.exe`). Empty string when only a display name is known.
+ */
+export function canonicalAppId(app: string): string {
+  const m = /^.+?\s*\(([^()]+)\)$/.exec(app.trim())
+  const candidate = (m ? m[1]! : app).trim()
+  if (!candidate) return ''
+  if (/\.exe$/i.test(candidate)) return candidate.toLowerCase()
+  if (/^[a-z0-9_-]+(?:\.[a-z0-9_-]+){1,}$/i.test(candidate)) return candidate
+  return ''
+}
+
+/**
  * nanoMuse's own window (the installed app, or Electron when run from source): in front when
  * the person answers a card, and never an app the hands are granted.
  */
 export function isOwnApp(app: string): boolean {
-  return appNames(app).some((n) => /^(nanoMuse|Electron|io\.github\.nanomuse\.desktop|com\.github\.Electron)$/i.test(n))
+  return appNames(app).some((n) => /^(nanoMuse|nanoMuse\.exe|Electron|electron\.exe|io\.github\.nanomuse\.desktop|io\.github\.nanomuse\.desktop\.computer-use|com\.github\.Electron)$/i.test(n))
 }
 
 /** The name an app is shown under: its display name, without the id. */
 export function appLabel(app: string): string {
   return appNames(app)[0] ?? app
+}
+
+function sameAppIdentity(grantApp: string, activeApp: string): boolean {
+  const gId = canonicalAppId(grantApp)
+  const aId = canonicalAppId(activeApp)
+  // When both sides carry a real OS app identifier (bundle ID or .exe), require them to match
+  // so two distinct apps sharing a localized display name cannot spoof each other's grant.
+  if (gId && aId) {
+    if (gId.endsWith('.exe') || aId.endsWith('.exe')) return gId.toLowerCase() === aId.toLowerCase()
+    return gId === aId
+  }
+  const norm = (n: string) => n.replace(/\.exe$/i, '').toLowerCase()
+  const activeNames = new Set(appNames(activeApp))
+  const activeLower = new Set([...activeNames].map(norm))
+  return appNames(grantApp).some((n) => activeNames.has(n) || (/\.exe$/i.test(n) && activeLower.has(norm(n))) || (aId.endsWith('.exe') && norm(n) === norm(aId)))
 }
 
 /**
@@ -82,9 +112,9 @@ export function appLabel(app: string): string {
  * holds only when every task of the run has one: a run of two tasks is not covered by one.
  */
 export function grantCovers(grants: readonly Grant[], app: string, sessionId: string, scheduleIds: readonly string[] = []): boolean {
-  const names = new Set(appNames(app))
-  if (names.size === 0) return false
-  const mine = grants.filter((g) => g.target.startsWith('computer_app:') && appNames(g.target.slice('computer_app:'.length)).some((n) => names.has(n)) && (!g.sessionId || g.sessionId === sessionId))
+  const names = appNames(app)
+  if (names.length === 0) return false
+  const mine = grants.filter((g) => g.target.startsWith('computer_app:') && sameAppIdentity(g.target.slice('computer_app:'.length), app) && (!g.sessionId || g.sessionId === sessionId))
   if (mine.some((g) => !g.scheduleId)) return true
   return scheduleIds.length > 0 && scheduleIds.every((id) => mine.some((g) => g.scheduleId === id))
 }
@@ -122,9 +152,20 @@ export function withGrant(grants: readonly Grant[], grant: Grant): Grant[] {
   return next.slice(-64)
 }
 
-/** The app of a window title as the hands report it (`Safari — Apple` → `Safari`). */
+/**
+ * The app of a window title as the hands report it: preserves structured `Name (bundle.id)`
+ * or `Name (app.exe)` intact (even if the display name contains a dash) and falls back to
+ * legacy title splitting (`Safari — Apple` → `Safari`).
+ */
 export function appOf(title: string): string {
-  return title.split(/\s+[—–·|-]\s+/)[0]?.trim().slice(0, 60) ?? ''
+  const trimmed = title.trim()
+  const structured = /^(.+?)\s*\(([^()]+)\)$/.exec(trimmed)
+  if (structured) {
+    const label = structured[1]!.trim().slice(0, 40)
+    const id = structured[2]!.trim().slice(0, 60)
+    if (label && id) return `${label} (${id})`
+  }
+  return trimmed.split(/\s+[—–·|-]\s+/)[0]?.trim().slice(0, 60) ?? ''
 }
 
 // ---- standing grants, by risk tier (the Permissions page) ----------------------------
@@ -412,6 +453,7 @@ export class HoldDesk {
    * person says Done, when `maxMs` pass, or when the call is aborted.
    */
   wait(thread: string, signal?: AbortSignal, maxMs = HOLD_MAX_MS): Promise<'clear' | 'done' | 'timeout' | 'aborted'> {
+    if (signal?.aborted) return Promise.resolve('aborted')
     if (!this.on(thread)) return Promise.resolve('clear')
     return new Promise((resolve) => {
       let timer: NodeJS.Timeout | undefined
@@ -642,13 +684,12 @@ export async function checkForUpdate(current: string, fetchImpl: Fetch = fetch a
     const rel = (index.releases ?? []).find((r) => r.tag)
     const latest = String(rel?.tag ?? '').replace(/^v/, '')
     if (!rel || !latest) throw new Error('no release')
-    const repo = index.repo || 'nano-muse/nanoMuse'
     return {
       ...base,
       latest,
       newer: compareVersions(latest, current) > 0,
-      page: `https://github.com/${repo}/releases/tag/${rel.tag}`,
-      assets: (rel.assets ?? []).flatMap((a) => (a.name ? [{ name: a.name, url: `https://github.com/${repo}/releases/download/${rel.tag}/${a.name}`, size: Number(a.size ?? 0) || 0 }] : [])),
+      page: `https://nanomuse.cn/dl/${rel.tag}/`,
+      assets: (rel.assets ?? []).flatMap((a) => (a.name ? [{ name: a.name, url: `https://nanomuse.cn/dl/${rel.tag}/${a.name}`, size: Number(a.size ?? 0) || 0 }] : [])),
       source: 'nanomuse.cn',
     }
   } catch (error: unknown) {

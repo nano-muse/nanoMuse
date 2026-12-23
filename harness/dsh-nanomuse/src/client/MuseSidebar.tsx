@@ -326,7 +326,7 @@ export function MuseSidebar(props: MuseSidebarProps): ReactNode {
         h('div', { className: 'nm-col-top', 'data-window-drag': true }),
         browser
           ? h('div', { className: 'nm-col-body' },
-              h('div', { className: 'nm-col-head' },
+              h('div', { className: 'nm-col-head', 'data-window-drag': true },
                 h('span', null, t('railChats')),
                 h('div', { className: 'nm-col-head-actions' },
                   h('button', { type: 'button', className: 'nm-icon-btn', title: t('railNew'), 'aria-label': t('railNew'), onClick: beginChat }, h(IconPlus, { size: 18 })))),

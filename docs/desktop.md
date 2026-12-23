@@ -8,6 +8,17 @@ plugins ([harness.md](harness.md)). Windows 10+, macOS 12+, and Linux (x64 and a
 installer each, nothing to install first: the harness, the nanoMuse bundle and the
 runtime for the hands are inside.
 
+Chat paragraphs follow the first letter with a clear writing direction. Persian and Arabic paragraphs can sit alongside English ones. Code blocks stay left to right.
+
+You can open the first setup screen and load the local chat list while offline.
+If this computer loses its connection to the relay, device chats keep drafts and
+pause sending. The other device's status stays unknown until this computer
+reconnects. A failed usage refresh does not stop the device list from loading.
+
+Click **+** beside **Side chats** to start a separate conversation, even if you
+have only received messages on this computer. A side chat with a text draft
+stays in the list when you switch chats.
+
 Device authorization cards follow the selected light or dark appearance. In the
 chat, each user message keeps its timestamp and Copy button below its text and
 attachments, aligned to the right. Hover over the message or focus its controls
@@ -26,11 +37,14 @@ ordinary screen input in a verified application window. The harness, system
 and remote device permission rules still apply. With the standard Linux and
 Windows screen backends, it can open an app and inspect the screen. Input stops
 when the runtime cannot verify the window. If you enabled Unattended in an
-earlier build, enable first-use actions under Safety level. Essential hand-overs
-in a local chat (such as screen or browser sign-in) and questions for missing
-information still reach you; if you already provided non-payment login credentials
-upfront in that chat, the agent can proceed without interrupting. You can leave a
-reason when you decline a chat approval.
+earlier build, enable first-use actions under Safety level.
+
+In Unattended mode, approval and question cards stay off. Only a missing
+login or verification code can prompt you to take over in a local chat.
+The agent can use non-payment login details already provided for this task.
+If a step needs new permission or the target cannot be verified, the agent skips
+it, continues authorized work and reports the limitation. See
+[Unattended screen input](gui.md#unattended-screen-input).
 
 | | |
 | --- | --- |
@@ -109,6 +123,17 @@ in-app updater must first be upgraded with the downloaded installer. Development
 builds do not run an installer. This uses the existing installation behaviour;
 mixed copies or stale installation registration need to be sorted out separately.
 
+## Checking whether a device is online
+
+**Settings → Account** lists signed-in devices. **Devices** shows which ones can
+receive tasks right now. To check conversation sync, open **Settings → Data controls**.
+Version 1.0.12 fixes an error that could stop the desktop app from reading
+a successful sync response even when the device appeared online.
+If this computer loses its connection to the relay, the other devices’ status
+is unavailable until it reconnects. If only a phone is offline, open nanoMuse
+on that phone and check the first switch under **Devices**. Remote control can
+stay off.
+
 ## Using your own relay on Windows
 
 If you run a relay, Desktop can use its address. Follow [Running your own](cloud.md#running-your-own)
@@ -168,7 +193,7 @@ right-click an editable field to cut, copy, paste or select all. The Edit menu a
 usual keyboard shortcuts also work. Page scripts cannot read the clipboard; pasting
 through the native menu or a keyboard shortcut is your explicit editing action.
 
-On first start, choose an example task, connect a model or skip that step, and start the conversation. The selected task is placed in the main chat composer when it is empty; an existing draft is kept. You can sign in to nanoMuse Cloud, sign in with ChatGPT, or add a provider key on the model page. A new Cloud account is offered a password, and macOS asks for the permissions the hands need.
+On first start, choose an example task, connect a model or skip that step, and start the conversation. The example appears as a draft in the main chat. You can edit it before sending. If the main chat already has a draft, nanoMuse keeps it. Other chats are unaffected. You can sign in to nanoMuse Cloud, sign in with ChatGPT, or add a provider key on the model page. A new Cloud account is offered a password, and macOS asks for the permissions the hands need.
 
 On Windows, ChatGPT sign-in and its status check can start a runtime through a recognized Node `.cmd` launcher, including the supported npm form. Other batch programs are refused; use the runtime executable or a supported Node launcher.
 
@@ -411,6 +436,10 @@ process before removing the check's data directories.
 
 When you open a chat synced from your phone or another device, assistant replies display Markdown headings, lists, tables and code blocks. Completed replies in device-bound chats use the same formatting. Your own messages appear as typed. Replies already on this computer show the formatting when you reopen the chat, without syncing again.
 
+If you clear the synced copy or restart conversation sync on another device, the computer sends pending and new messages without restoring previous messages or titles. You can still rename a chat. If another device starts a new main chat, reconnecting the computer keeps that chat's title. After a main chat is deleted, its empty replacement stays on the computer until you send a message.
+
+Turning sync back on from this computer also uploads eligible local history for the current account. The computer's side chat setting applies in both cases.
+
 Conversation sync pauses before sign-in or sign-out changes the account credentials. Responses from the previous account cannot update the new account's conversations, main chat or sync position, or add context to its model. A local chat created by an earlier sync request remains assigned to that request's account, even if creation finishes during an account switch. Requests already sent to the relay may still finish there.
 
 If sign-in or sign-out stops partway through, sync stays paused after a restart. Sign in again successfully to resume it.
@@ -630,10 +659,12 @@ Edits to an own-key provider in Advanced model settings survive app restarts. Re
 
 The hands need two things from macOS: *Screen Recording* for the screenshots and
 *Accessibility* for the mouse and the keyboard. Since 0.1.38 both belong to a small app of
-their own, **nanoMuse Computer Use** (`nanoMuse.app/Contents/Helpers/nanoMuse Computer
-Use.app`, bundle id `io.github.nanomuse.desktop.computer-use`): that is the row you switch
-on in System Settings → Privacy & Security → Screen Recording and → Accessibility. nanoMuse
-Desktop itself holds neither.
+their own, **nanoMuse Computer Use** (bundle id `io.github.nanomuse.desktop.computer-use`).
+The desktop copies the bundled helper from `Contents/Helpers` to
+`~/.nanomuse/computer-use/nanoMuse Computer Use.app` and launches that copy independently.
+Enable **nanoMuse Computer Use** in System Settings → Privacy & Security under both Screen
+Recording and Accessibility. If you need to locate the running copy, use the Finder button
+in Settings → Computer use.
 
 Why a second app. macOS attributes a permission request to the *responsible process*, the
 one LaunchServices started, together with everything it spawned. A child process of the
@@ -673,15 +704,34 @@ Apple silicon):
    of nanoMuse itself restarts; the conversation goes on.
 3. **Accessibility.** The system's dialog again, then the switch next to **nanoMuse Computer
    Use** in the Accessibility pane; macOS asks for your password or Touch ID to flip it. It
-   takes effect at once.
+   may take a few seconds for the helper to restart and pick up the change.
 
-The Permissions page shows both rows live, names the helper as the thing to switch on, and
-its *Try it* buttons take a test screenshot and move the mouse through the real chain (the
-app → the runtime → the helper), so what passes there passes in a chat. Switch a grant off in
-the pane and the hands say so on their next step: *macOS: switch on nanoMuse Computer Use
-under System Settings → Privacy & Security → Screen Recording. The helper restarts by itself;
-the app does not need to.* (`403` from the operator; the runtime never falls back to `mss` or
-`screencapture`).
+The first status check waits for the helper to start. A failed launch leaves its permissions
+undetermined. Restart the helper from Settings → Computer use and check the displayed error
+if it still fails. Screen Recording alone allows a screenshot. Mouse and keyboard actions
+also require Accessibility. The two *Try* buttons test each through the bundled runtime.
+
+After a new grant the app can restart the helper once for that permission. If the
+Accessibility switch is on but mouse and keyboard input still fails, request Accessibility
+again in *Settings → Computer use*. If capture fails, check the **nanoMuse Computer Use**
+entry under Screen Recording and restart the helper. You can fix either permission
+without resetting the other one.
+
+A Mac chat that has the screen tool checks the local operator when assembling its context.
+When capture is ready, the chat receives a short readiness note that supersedes permission
+errors in older turns. This check requests no picture and includes no application names,
+window titles or credentials. It neither resumes old tasks nor approves new actions.
+
+If a switch is already on and the running helper still reports access denied, use the reset
+button for that permission in Settings → Computer use. Enable **nanoMuse Computer Use**
+again in the macOS prompt. The desktop checks the live grant before clearing the selected
+record and keeps working permissions. A temporary screen check failure can clear on retry.
+
+When you take over the pointer, the operator drops the old foreground action. The agent
+must take a fresh screenshot before acting again. A change of primary display or resolution
+also requires a new screenshot so the coordinates match. Stopping a task or disconnecting
+its request cancels queued input. An event already sent to the operating system cannot be
+recalled.
 
 **How the Screen Recording check works.** The helper's `/status` says `granted`, `denied` or
 `unknown`. `CGPreflightScreenCaptureAccess` is asked first (TCC's own answer, no prompt),
@@ -722,7 +772,7 @@ The pre-0.1.38 `desktopCapturer` path remains only for a build without the helpe
   picture failed, the line says why, and the chat got the same words. There is no `using the
   Electron path` any more.
 
-Then Settings → Computer use → *Try it*: the test screenshot is the helper's picture, or the
+Then choose *Try* next to *Take a test screenshot* in Settings → Computer use. The test screenshot is the helper's picture, or the
 error above.
 
 **The quarantine flag.** The disk image you download carries macOS's quarantine flag, and so
@@ -782,15 +832,14 @@ lines say why) is not that case: the hands refuse with the reason until it start
 than moving to the app's own grants that nobody switched on. The Permissions page names
 whichever is in use.
 
-The honest caveat: macOS keys a grant to the app's code signature. With a Developer ID
-signature the helper's *designated requirement* (identifier + team) is the same from build
-to build, so the grant survives updates. The project's certificate is still pending with
-the Account Holder, so today's builds are ad-hoc signed: an ad-hoc signature is keyed to the
-binary's hash, and every new build of the helper starts the two grants over (as it did for
-the app itself). Until the certificate is there, expect to switch the helper on again after
-each update and, when developing, after each `build.sh`: a helper you rebuilt is a new
-app to tccd, so `npm start` asks for both grants again each time the Swift changed (the
-TypeScript can change freely).
+macOS checks a grant against the helper’s code signature. For distribution, use a stable
+Developer ID and bundle identifier. For local ad-hoc builds, the code hash matters.
+The helper has its own version (`COMPUTER_USE_VERSION`) and a checked-in icon. Generating
+an icon for every package can change embedded timestamps and invalidate an otherwise
+unchanged grant. Run `bash harness/desktop/mac/computer-use/Tests/BuildIdentity.sh` on a
+Mac to compare two builds from the same checkout across desktop version changes.
+Changing Swift code, source paths, architecture, toolchain, icon or the helper version can
+still require fresh consent.
 
 ## macOS signing
 

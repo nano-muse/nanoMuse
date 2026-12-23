@@ -69,8 +69,8 @@ device (section 1 and 2 above). Nobody there, and the caller hears that it was n
 
 ## 6. What follows you
 
-Signed in, the main conversation follows you to your other devices, and the side chats too
-once *Also sync side chats* is on; *Data controls* on each device holds both switches
+When signed in with sync enabled, your main and side chats sync by default.
+Manage both switches in *Data controls* on each device
 ([sync.md](sync.md)). The agent's name and face
 are the account's. A connector signed in on one device shows on the others as *Connected
 on 〈device〉*, one tap to sign in there too ([hub.md](hub.md)). Models are chosen per device:

@@ -39,7 +39,7 @@ from typing import Any
 
 from nanomuse import prompts
 from nanomuse.agent.holds import HAND_OVER_TIMEOUT_S, Holds, took_over_note
-from nanomuse.config import GUISettings
+from nanomuse.config import UNATTENDED_MODES, GUISettings
 from nanomuse.llm import budget as task_budget
 from nanomuse.llm import session as llm_session
 from nanomuse.llm.base import BaseLLM
@@ -868,7 +868,10 @@ class PhoneOperator:
     async def _task_over(self, outcome: Outcome) -> None:
         """``notice`` when the user has to come to the chat; ``end`` for everything else.
         Shielded, so that a cancelled chat run still gets the word out (3 s at most)."""
-        if outcome.status in ("ask", "blocked"):
+        if (
+            outcome.status in ("ask", "blocked")
+            and self.sentinel.settings.mode not in UNATTENDED_MODES
+        ):
             # the user is looking at the operated app, not at the chat: say so there
             event, text = "notice", outcome.message or outcome.status
         else:
@@ -971,8 +974,12 @@ class PhoneOperator:
                 reason = str(step.arguments.get("text") or "").strip() or step.thought
                 trace.step(step_no, screen, step=step, raw=raw, latency_ms=latency_ms)
                 outcome.actions.append(f"hand over: {reason[:80]}")
+                if not self.sentinel.allows_handoff_reason(step.arguments.get("text")):
+                    outcome.status = "failed"
+                    outcome.message = "Unattended mode skipped a step that requires manual input."
+                    break
                 if self.holds is None:
-                    # no app to show the card: the main agent puts it to the user
+                    # No interactive surface is available.
                     outcome.status, outcome.message = "ask", reason
                     break
                 finished = await self.holds.hand_over(
@@ -992,7 +999,11 @@ class PhoneOperator:
             if kind in ("answer", "terminate", "ask_user"):
                 text = str(step.arguments.get("text") or "").strip()
                 if kind == "ask_user":
-                    outcome.status, outcome.message = "ask", text or step.thought
+                    if self.sentinel.settings.mode in UNATTENDED_MODES:
+                        outcome.status = "failed"
+                        outcome.message = "Unattended mode skipped a question for the user."
+                    else:
+                        outcome.status, outcome.message = "ask", text or step.thought
                 elif kind == "answer":
                     outcome.status, outcome.message = "done", text or step.thought
                 else:

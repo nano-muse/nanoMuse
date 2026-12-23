@@ -239,11 +239,25 @@ class RelaySyncApi(
             .build()
         http.newCall(get).execute().use { r ->
             if (!r.isSuccessful) return@runCatching null
-            val bytes = r.body?.bytes() ?: return@runCatching null
-            if (bytes.isEmpty() || bytes.size > MAX_BLOB_BYTES) return@runCatching null
+            val declaredLen = r.header("Content-Length")?.toLongOrNull()
+            if (declaredLen != null && (declaredLen <= 0L || declaredLen > MAX_BLOB_BYTES)) return@runCatching null
+            val stream = r.body?.byteStream() ?: return@runCatching null
+            val out = java.io.ByteArrayOutputStream(
+                declaredLen?.coerceIn(4096L, 256 * 1024L)?.toInt() ?: 8192,
+            )
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = stream.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > MAX_BLOB_BYTES) return@runCatching null
+                out.write(buf, 0, n)
+            }
+            if (total == 0) return@runCatching null
             val mime = r.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
                 ?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
-            bytes to mime
+            out.toByteArray() to mime
         }
     }.getOrNull()
 

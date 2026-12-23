@@ -35,8 +35,12 @@ final class NanoMuseOwnClip: ObservableObject {
     /// description: H.264 in both of its sample entries (Android takes the one MIME type
     /// `video/avc`, the desktop `avc1` and `avc3`) and HEVC.
     nonisolated static let codecs: Set<String> = ["avc1", "avc3", "hvc1", "hev1"]
-    /// The containers taken: MP4 and QuickTime (MOV), as uniform type identifiers.
-    nonisolated static let containers: Set<String> = [UTType.mpeg4Movie.identifier, UTType.quickTimeMovie.identifier]
+    /// The containers taken: MP4, QuickTime (MOV), and M4V, as uniform type identifiers.
+    nonisolated static let containers: Set<String> = {
+        var set: Set<String> = [UTType.mpeg4Movie.identifier, UTType.quickTimeMovie.identifier, "public.mpeg-4"]
+        if let m4v = UTType(filenameExtension: "m4v")?.identifier { set.insert(m4v) }
+        return set
+    }()
 
     enum Refusal: Equatable {
         case format, tooLong, tooLarge
@@ -57,6 +61,7 @@ final class NanoMuseOwnClip: ObservableObject {
         let poster: UIImage?
         let durationMs: Int64
         let bytes: Int64
+        var mood: NanoMuseMood? = nil
     }
 
     enum Outcome {
@@ -87,6 +92,9 @@ final class NanoMuseOwnClip: ObservableObject {
     @Published private(set) var moodPosters: [NanoMuseMood: UIImage] = [:]
     /// Bumped whenever the clip is written or removed, so a player on the same path is rebuilt.
     @Published private(set) var version = 0
+
+    /// True if either the default clip or any per-mood clip is installed.
+    var hasAnyClip: Bool { clip != nil || !moods.isEmpty }
 
     private init() {
         // a copy that was never used or cancelled (the app died in between) is of no use now
@@ -173,6 +181,15 @@ final class NanoMuseOwnClip: ObservableObject {
     /// "Cancel" in the preview: the copy goes.
     nonisolated func discard(_ pending: Pending) {
         try? FileManager.default.removeItem(at: pending.url)
+    }
+
+    /// Remove only the default clip while keeping any per-mood clips intact.
+    func clearDefaultOnly() {
+        let fm = FileManager.default
+        try? fm.removeItem(at: Self.clipFile)
+        try? fm.removeItem(at: Self.posterFile)
+        version += 1
+        rescan()
     }
 
     /// "Default face": back to the drawn face, or the dragon.
@@ -288,6 +305,7 @@ struct NanoMuseOwnClipFile: Transferable {
 @MainActor
 final class NanoMuseOwnClipPicker: ObservableObject {
     @Published var presented = false
+    @Published var filesPresented = false
     @Published var item: PhotosPickerItem?
     @Published var pending: NanoMuseOwnClip.Pending?
     var mood: NanoMuseMood?
@@ -296,7 +314,7 @@ final class NanoMuseOwnClipPicker: ObservableObject {
     private var readyForPreview: NanoMuseOwnClip.Pending?
     private var previewTask: Task<Void, Never>?
 
-    /// Open the picker.
+    /// Open the photo library video picker.
     func choose(mood: NanoMuseMood? = nil) {
         previewTask?.cancel()
         if let previous = readyForPreview { NanoMuseOwnClip.shared.discard(previous) }
@@ -305,9 +323,18 @@ final class NanoMuseOwnClipPicker: ObservableObject {
         presented = true
     }
 
+    /// Open the Files app document picker for MP4 / MOV clips.
+    func chooseFromFiles(mood: NanoMuseMood? = nil) {
+        previewTask?.cancel()
+        if let previous = readyForPreview { NanoMuseOwnClip.shared.discard(previous) }
+        readyForPreview = nil
+        self.mood = mood
+        filesPresented = true
+    }
+
     /// Wait for PhotosPicker's dismissal animation before opening another sheet.
     func presentPreviewWhenPickerCloses() {
-        guard !presented, readyForPreview != nil else { return }
+        guard !presented, !filesPresented, readyForPreview != nil else { return }
         previewTask?.cancel()
         previewTask = Task { @MainActor [weak self] in
             do {
@@ -315,17 +342,18 @@ final class NanoMuseOwnClipPicker: ObservableObject {
             } catch {
                 return
             }
-            guard let self, !self.presented, let next = self.readyForPreview else { return }
+            guard let self, !self.presented, !self.filesPresented, let next = self.readyForPreview else { return }
             self.readyForPreview = nil
             self.pending = next
         }
     }
 
-    /// The picker returned: look at the file, refuse or preview.
+    /// The photo picker returned: look at the file, refuse or preview.
     func handle(_ picked: PhotosPickerItem?) {
         guard let picked else { return }
         item = nil
         busy = true
+        let targetMood = mood
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.busy = false }
@@ -333,15 +361,51 @@ final class NanoMuseOwnClipPicker: ObservableObject {
                 self.message = AppLocalized("The clip could not be read. Try another one.")
                 return
             }
-            switch await NanoMuseOwnClip.importClip(from: file.url) {
-            case .ready(let next):
-                self.readyForPreview = next
-                self.presentPreviewWhenPickerCloses()
-            case .refused(let why, let probe):
-                self.message = Self.refusalText(why, probe)
-            case .failed:
+            await self.finishImport(from: file.url, mood: targetMood)
+        }
+    }
+
+    /// The Files app picker returned a URL: copy to a temporary file, check, and preview.
+    func handleFileImport(_ result: Result<URL, Error>) {
+        guard case .success(let sourceURL) = result else { return }
+        busy = true
+        let targetMood = mood
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.busy = false }
+            let copied: URL? = await Task.detached(priority: .userInitiated) {
+                let accessed = sourceURL.startAccessingSecurityScopedResource()
+                defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }
+                let ext = sourceURL.pathExtension
+                let name = "own-clip-\(UUID().uuidString.prefix(8))"
+                let tmp = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(ext.isEmpty ? name : "\(name).\(ext)")
+                try? FileManager.default.removeItem(at: tmp)
+                do {
+                    try FileManager.default.copyItem(at: sourceURL, to: tmp)
+                    return tmp
+                } catch {
+                    return nil
+                }
+            }.value
+            guard let tmpURL = copied else {
                 self.message = AppLocalized("The clip could not be read. Try another one.")
+                return
             }
+            await self.finishImport(from: tmpURL, mood: targetMood)
+        }
+    }
+
+    private func finishImport(from url: URL, mood targetMood: NanoMuseMood?) async {
+        switch await NanoMuseOwnClip.importClip(from: url) {
+        case .ready(var next):
+            next.mood = targetMood
+            self.readyForPreview = next
+            self.presentPreviewWhenPickerCloses()
+        case .refused(let why, let probe):
+            self.message = Self.refusalText(why, probe)
+        case .failed:
+            self.message = AppLocalized("The clip could not be read. Try another one.")
         }
     }
 
@@ -366,15 +430,24 @@ struct NanoMuseOwnClipHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .photosPicker(isPresented: $picker.presented, selection: $picker.item, matching: .videos)
+            .fileImporter(
+                isPresented: $picker.filesPresented,
+                allowedContentTypes: [.mpeg4Movie, .quickTimeMovie, .movie]
+            ) { result in
+                picker.handleFileImport(result)
+            }
             .nmOnChange(of: picker.item) { picked in picker.handle(picked) }
             .nmOnChange(of: picker.presented) { shown in
+                if !shown { picker.presentPreviewWhenPickerCloses() }
+            }
+            .nmOnChange(of: picker.filesPresented) { shown in
                 if !shown { picker.presentPreviewWhenPickerCloses() }
             }
             .sheet(item: $picker.pending) { pending in
                 NanoMuseOwnClipPreview(
                     pending: pending,
                     onUse: {
-                        NanoMuseOwnClip.shared.adopt(pending, mood: picker.mood)
+                        NanoMuseOwnClip.shared.adopt(pending, mood: pending.mood)
                         picker.pending = nil
                     },
                     onCancel: {

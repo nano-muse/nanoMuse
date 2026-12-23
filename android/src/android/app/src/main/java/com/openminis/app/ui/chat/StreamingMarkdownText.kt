@@ -52,6 +52,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle // nanoMuse: use the paragraph's writing direction.
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -385,6 +386,7 @@ private fun MdText(
     } else Modifier
     Text(
         text = effectiveText,
+        style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), // nanoMuse: mixed scripts.
         fontSize = fontSize,
         lineHeight = lineHeight,
         fontWeight = fontWeight,
@@ -917,6 +919,7 @@ private fun MarkdownBlockBody(
                 // one cheap Text layout, no markdown/regex/AnnotatedString.
                 Text(
                     text = rawText.take(COLD_PARSE_PREVIEW_CHARS),
+                    style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), // nanoMuse: mixed scripts.
                     fontSize = BaseFontSize,
                     lineHeight = BaseLineHeight,
                     color = currentMdColors().text,
@@ -942,6 +945,7 @@ private fun MarkdownBlockBody(
             )
             Text(
                 text = "…" + rawText.takeLast(LIVE_FRAGMENT_TAIL_CHARS),
+                style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), // nanoMuse: mixed scripts.
                 fontSize = BaseFontSize,
                 lineHeight = BaseLineHeight,
                 color = currentMdColors().text,
@@ -1088,7 +1092,8 @@ private fun parseMarkdownBlocksBlocking(content: String): List<MdBlock> =
 
 // ─── Block model ────────────────────────────────────────────────────────────
 
-private sealed class MdBlock(val raw: String) {
+// nanoMuse: exercise the production streaming parser, including nested blocks, in JVM tests.
+internal sealed class MdBlock(val raw: String) {
     class Paragraph(raw: String) : MdBlock(raw)
     class Heading(raw: String, val level: Int, val text: String) : MdBlock(raw)
     class CodeBlock(raw: String, val language: String, val code: String) : MdBlock(raw)
@@ -1296,8 +1301,9 @@ private fun splitParagraphOnWideMath(text: String): List<MdBlock> {
     return result
 }
 
-private data class ListItem(val text: String, val children: List<MdBlock> = emptyList())
-private data class TaskItem(val checked: Boolean, val text: String)
+// nanoMuse: part of the internal parser result.
+internal data class ListItem(val text: String, val children: List<MdBlock> = emptyList())
+internal data class TaskItem(val checked: Boolean, val text: String)
 
 // ─── Block parser ───────────────────────────────────────────────────────────
 
@@ -1350,7 +1356,11 @@ private fun findDisplayMathClose(lines: List<String>, from: Int): Int? {
     return null
 }
 
-private suspend fun parseMarkdownBlocks(content: String): List<MdBlock> {
+// nanoMuse: heading recognition and paragraph lookahead must agree on lines such as "#123".
+private fun isHeadingLine(text: String): Boolean =
+    text.startsWith('#') && (text.length == 1 || text.getOrNull(text.indexOfFirst { it != '#' }) == ' ')
+
+internal suspend fun parseMarkdownBlocks(content: String): List<MdBlock> {
     val blocks = mutableListOf<MdBlock>()
     val lines = content.lines()
     var i = 0
@@ -1463,7 +1473,7 @@ private suspend fun parseMarkdownBlocks(content: String): List<MdBlock> {
             }
 
             // Heading
-            trimmed.startsWith("#") && (trimmed.length == 1 || trimmed[trimmed.indexOfFirst { it != '#' }.coerceAtLeast(0)] == ' ') -> {
+            isHeadingLine(trimmed) -> { // nanoMuse: use the same rule as paragraph lookahead.
                 val level = trimmed.takeWhile { it == '#' }.length.coerceAtMost(6)
                 val text = trimmed.drop(level).trimStart()
                 blocks.add(MdBlock.Heading(line, level, text))
@@ -1592,11 +1602,14 @@ private suspend fun parseMarkdownBlocks(content: String): List<MdBlock> {
 
             // Paragraph
             else -> {
-                val paraLines = mutableListOf<String>()
+                // nanoMuse: always consume the line already classified as prose. Otherwise a
+                // mismatched lookahead can repeatedly allocate regex matchers on the same line.
+                val paraLines = mutableListOf(line)
+                i++
                 while (i < lines.size) {
                     val l = lines[i]
                     val t = l.trimStart()
-                    if (t.isEmpty() || t.startsWith("#") || t.startsWith("```") ||
+                    if (t.isEmpty() || isHeadingLine(t) || t.startsWith("```") ||
                         isBlockquoteLine(t) || t.matches(thematicBreakRegex) ||
                         t.matches(bulletListItemRegex) || t.matches(numberedListItemRegex) ||
                         t.matches(standaloneImageLineRegex) ||
@@ -1768,6 +1781,7 @@ private fun RenderBlock(block: MdBlock) {
                     ) {
                         Text(
                             text = block.code,
+                            style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), // nanoMuse: mixed scripts.
                             fontSize = BaseFontSize * 0.85f,
                             fontFamily = FontFamily.Monospace,
                             color = colors.codeText,

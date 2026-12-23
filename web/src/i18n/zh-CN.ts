@@ -107,9 +107,9 @@ const zhCN: Record<string, string> = {
   "One extra model review per day at most, when a goal or upcoming event has new context. Quiet hours apply.": "目标或即将开始的日程有了新线索时，每天最多额外调用一次模型，并遵守免打扰时段。",
   "Goal": "目标",
   "Prepare now": "现在准备一份",
-  "Nothing new to prepare from your saved information.": "根据已有信息，暂时没有新的事情要准备。",
-  "Your agent can turn related goals, calendar entries and things you have told it into a draft or a brief. Each preparation shows the records it used.": "智能体会从有关联的目标、日程和你提过的事情中准备草稿或提纲，每份材料都可以查看依据。",
-  "Open Feed settings to choose what to prepare and when to check.": "在动态设置中可以选择希望准备什么，以及什么时候检查。",
+  "No new material in your records. Enter a topic in Feed settings to write a post.": "近期记录里暂无新内容。可以在动态设置里填个主题，再点「现在准备一份」。",
+  "Enter a topic to write your first post. Daily preparations can draw on related goals, calendar events and recent conversations.": "填一个主题就能写第一条动态。每日例程还可以根据有关联的目标、日程和近期对话准备材料。",
+  "Open Feed settings, enter a topic and select Prepare now.": "点右上角的滑杆，填好主题，再点「现在准备一份」。",
   Chat: "聊天",
   Feed: "动态",
   Ideas: "点子",
@@ -319,6 +319,7 @@ const zhCN: Record<string, string> = {
 
   // ── Feed ──────────────────────────────────────────────────────────────────────────
   "Writing…": "正在写…",
+  "A post is already being prepared. Try again in a moment.": "正在准备另一条动态，请稍后再试。",
   "While you were away": "你离开期间",
   "Could not write posts: {error}": "无法生成动态：{error}",
   "Nothing yet. Once {name} works on a goal in the background or needs your approval, it shows up here.":
@@ -706,8 +707,8 @@ const zhCN: Record<string, string> = {
   "Add a reason for declining": "补充拒绝原因",
   "Reason for declining (optional)": "拒绝原因（选填）",
   "Approval notes": "审批备注",
-  "Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Essential hand-overs such as browser sign-in and missing details still ask you. Protected steps stop and explain why.":
-    "你在这里发起的任务会直接执行工具和操作屏幕，首次使用也不弹常规审批。遇到账号登录接管、缺少必要信息等必须由你配合的步骤仍会提示你；受保护的操作会停下并说明原因。",
+  "No permission cards or questions. Only sign-in or verification on this device can prompt you to take over. Steps that lack permission are skipped and explained.":
+    "不弹权限审批卡，也不提问。只有本机任务需要你登录或输入验证码时，才会提示接管。缺少权限的步骤会跳过并说明原因。",
   "Select Unattended again to allow first-use actions.": "请重新选择「免打扰」，以允许首次操作直接执行。",
   "Current setting: Hands-off (from the runtime configuration).": "当前使用运行时配置中的「放手」模式。",
   "Approve everything automatically except explicit deny rules. For trusted, unattended runs only.":
@@ -1000,6 +1001,9 @@ const zhCN: Record<string, string> = {
   "{provider} needs {what}; searches use DuckDuckGo until then": "{provider}还需要{what}，在此之前搜索走 DuckDuckGo",
   "a key": "一个密钥",
   "an instance URL": "实例地址",
+  "its extra installed ({command})": "装好可选依赖（{command}）",
+  "WebRouter can send the same query to Nimble, Tavily, You.com, Exa, Parallel and Keenable in turn. If none answers and fallback is on, it also goes to DuckDuckGo.":
+    "WebRouter 可能把同一条搜索词依次发给 Nimble、Tavily、You.com、Exa、Parallel 和 Keenable。若都没有结果且已开启回退，还会发给 DuckDuckGo。",
   "DuckDuckGo needs nothing, but it is scraped and rate-limits now and then. For searches that always work, use a provider with an API; You.com answers 100 a day without a key. Whichever you pick, a failed search falls back to DuckDuckGo with a note.":
     "DuckDuckGo 无需任何配置，但它是抓取来的结果，偶尔会被限流。想让搜索始终可用，选一个带 API 的服务；You.com 不用密钥每天也能答 100 次。无论选哪个，搜索失败时都会退回 DuckDuckGo 并附上说明。",
   "Stored encrypted in the vault as SEARCH_API_KEY.": "加密存入保险库，名为 SEARCH_API_KEY。",
@@ -1795,9 +1799,9 @@ const zhCN: Record<string, string> = {
   // the Feed the way the Android app draws it
   "Feed settings": "动态设置",
   "About the feed": "动态版块说明",
-  "Your feed is driven by the instruction below. Any edit you make here applies to every post from now on.": "动态由下面这句话来定。在这里改动它，今后的每一条帖子都会照着来。",
+  "Prepare now saves your topic and writes one post from it. Leave this blank to use your existing records.": "「现在准备一份」会保存主题，只根据这个主题写一条动态。留空则根据已有记录准备。",
   "Feed instructions": "动态指令",
-  "Build me a feed about what I care about. Keep it short and direct, easy to skim, no clickbait.": "给我做一个关于我关心的事的动态。短一点、直接一点，扫一眼就能看完，别搞标题党。",
+  "For example, what should I check before a bike ride?": "比如，周末骑行前要检查什么？",
   "Got it": "知道了",
   "Write it now": "现在写一版",
   "Nothing in the feed yet": "动态里还没有内容",
@@ -1901,8 +1905,8 @@ const zhCN: Record<string, string> = {
   "Synced conversations deleted.": "已删除已同步的对话。",
   // Main first (contract C9): side chats per device, the working line
   "Also sync side chats": "同时同步旁聊",
-  "Off: side chats stay on this device. On: this device's side chats go to the account and the other devices' side chats come here.":
-    "关：旁聊只留在本机。开：本机的旁聊上传到账号，其他设备的旁聊也会同步过来。",
+  "Side chats sync through your account between devices with this setting on. Turning it off keeps existing copies.":
+    "旁聊会通过你的账号在开启此项的设备间同步。关闭后，已同步的记录会保留。",
   "On. This device's side chats go to the account; the other devices' are on their way.": "已打开。本机的旁聊会上传到账号，其他设备的旁聊正在同步过来。",
   "Off. Side chats stay on this device from now on.": "已关闭。从现在起，旁聊只留在本机。",
   "{device} is working…": "{device} 正在处理…",
@@ -2033,6 +2037,8 @@ const zhCN: Record<string, string> = {
   "the address must start with http:// or https://": "地址必须以 http:// 或 https:// 开头",
   "that is nanoMuse Cloud; it is the account, not an endpoint": "那是 nanoMuse Cloud；它是账号，不是接口",
   "a key has no spaces in it": "密钥里不会有空格",
+  "Marked done, but {goal} does not match its confirmed contract.": "已标记为完成，但「{goal}」与已确认的合约不符。",
+  "Marked done, but {goal} could not be verified against its confirmed contract.": "已标记为完成，但未能核验「{goal}」是否符合已确认的合约。",
 };
 
 export default zhCN;

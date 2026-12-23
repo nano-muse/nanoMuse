@@ -339,7 +339,9 @@ enum ShortcutRunTracker {
         }
 
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        if NanoMuseSafetyLevel.current != .unattended { // nanoMuse: no background permission prompts.
+            center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        }
 
         let action = UNNotificationCategory(
             identifier: notificationCategoryId,

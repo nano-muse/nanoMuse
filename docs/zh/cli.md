@@ -166,6 +166,8 @@ nanomuse memory changes                # the log, newest first
 nanomuse memory restore c_1a2b3c4d     # undo one change
 ```
 
+`memory forget "MÜNCHEN"` 会删除所有包含「München」的记忆，匹配时不区分大小写。`%` 和 `_` 按原字符匹配。需要撤销时，用 `memory changes` 查看记录，再用 `memory restore` 恢复。
+
 `memory recall` 会显示智能体面对指定消息时检索到的记忆及其排序。系统先匹配关键词；如果配置了嵌入端点，还会结合语义检索，即把文本转换为向量后比较含义，见[配置 → 记忆](configuration.md#memory)。每条结果附有余弦相似度，用于表示向量接近程度。可以用「写邮件给房东」检查能否找到「房东是 Bob Li」，再判断检索效果是否满足需求。`doctor` 会显示语义检索是否启用、所用模型和已建立索引的记忆条数。
 
 ## 保险库 {#vault}

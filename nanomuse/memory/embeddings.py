@@ -214,25 +214,30 @@ class MemoryIndex:
         self.store = store
         self.embedder = embedder
         self._vectors: dict[str, tuple[str, list[float]]] | None = None
+        self._stamp: tuple[int, int] | None = None
         self._lock = asyncio.Lock()
 
     def _load(self) -> dict[str, tuple[str, list[float]]]:
-        if self._vectors is None:
+        stamp = self.store.change_stamp()
+        if self._vectors is None or self._stamp != stamp:
             self._vectors = self.store.vectors(self.embedder.model)
+            self._stamp = stamp
         return self._vectors
 
     async def ensure(self, items: list[MemoryItem]) -> bool:
         """Every item embedded with the current model. False when that cannot be done now."""
         if not self.embedder.usable:
             return False
+        stamp = self.store.change_stamp()
         async with self._lock:
+            if stamp != self.store.change_stamp():
+                # Another search held the lock. Do not send text forgotten in the meantime.
+                requested = {it.id for it in items}
+                items = [it for it in self.store.all(limit=None) if it.id in requested]
             vectors = self._load()
             wanted = {it.id: content_hash(it.content) for it in items}
-            stale = [mid for mid in vectors if mid not in wanted]
-            if stale:
-                self.store.drop_vectors(stale, self.embedder.model)
-                for mid in stale:
-                    vectors.pop(mid, None)
+            if any(mid not in wanted for mid in vectors):
+                self.store.prune_vectors(self.embedder.model)
             missing = [it for it in items if vectors.get(it.id, ("",))[0] != wanted[it.id]]
             if missing:
                 embedded = await self.embedder.embed([it.content for it in missing])
@@ -241,42 +246,51 @@ class MemoryIndex:
                 fresh = {
                     it.id: (wanted[it.id], vec) for it, vec in zip(missing, embedded, strict=True)
                 }
-                self.store.put_vectors(self.embedder.model, fresh)
-                vectors.update(fresh)
+                self.store.put_vectors(
+                    self.embedder.model, fresh, contents={it.id: it.content for it in missing}
+                )
             return self.embedder.usable
+
+    async def _score(self, query: str) -> list[tuple[float, MemoryItem]]:
+        if not self.embedder.usable or not query.strip():
+            return []
+        stamp = self.store.change_stamp()
+        items = self.store.all(limit=None)
+        if not items or not await self.ensure(items):
+            return []
+        vec = await self.embedder.embed([query])
+        if not vec:
+            return []
+        # Both requests yield to other writers. Rank only current text and its own vector.
+        if stamp != self.store.change_stamp():
+            items = self.store.all(limit=None)
+        vectors = self._load()
+        return [
+            (cosine(vec[0], vectors[it.id][1]), it)
+            for it in items
+            if it.id in vectors and vectors[it.id][0] == content_hash(it.content)
+        ]
 
     async def search(self, query: str, limit: int = 10) -> list[MemoryItem]:
         """Keyword hits and meaning hits, fused; the keyword ranking alone when the
         endpoint is not available."""
-        items = self.store.all(limit=None)
+        scored = await self._score(query)
         by_keyword = self.store.search(query, limit=max(limit, 2 * limit))
-        if not items or not query.strip() or not await self.ensure(items):
+        if not scored:
             return by_keyword[:limit]
-        query_vec = await self.embedder.embed([query])
-        if not query_vec:
-            return by_keyword[:limit]
-        vectors = self._load()
-        scored = [(cosine(query_vec[0], vectors[it.id][1]), it) for it in items if it.id in vectors]
         by_meaning = standouts(scored, limit=2 * limit)
         return fuse(by_keyword, by_meaning, limit=limit)
 
     async def closest(self, text: str, limit: int = 5) -> list[tuple[float, MemoryItem]]:
         """Memories closest in meaning to ``text`` with their cosines — for the CLI and
         the connections test, not the agent."""
-        items = self.store.all(limit=None)
-        if not items or not await self.ensure(items):
-            return []
-        vec = await self.embedder.embed([text])
-        if not vec:
-            return []
-        vectors = self._load()
-        scored = [(cosine(vec[0], vectors[it.id][1]), it) for it in items if it.id in vectors]
+        scored = await self._score(text)
         scored.sort(key=lambda p: -p[0])
         return scored[:limit]
 
     def status(self) -> dict[str, Any]:
         e = self.embedder
-        indexed = len(self._load()) if e.enabled else 0
+        indexed = self.store.indexed_count(e.model) if e.enabled else 0
         return {
             "mode": e.mode,
             "model": e.model,
@@ -285,7 +299,7 @@ class MemoryIndex:
             "reason": e.reason,
             "dims": e.dims,
             "indexed": indexed,
-            "total": self.store.count(),
+            "total": self.store.count(include_approval_feedback=False),
             "status": e.status,
         }
 

@@ -62,8 +62,8 @@ export function makeIdeasPanel(t: Translate) {
       roomsCall<{ sessionId: string; scheduleId?: string }>('ideas/start', { id: idea.id })
         .then(({ sessionId, scheduleId }) => {
           setOpen(undefined)
-          nav.openSession(sessionId)
           nav.split(IDEAS_PANEL)
+          nav.openSession(sessionId)
           if (scheduleId) say(t('ideaRoutineCreated'))
         })
         .catch(fail)
@@ -74,7 +74,7 @@ export function makeIdeasPanel(t: Translate) {
 
     return h('div', { className: 'nm-room' },
       h('div', { className: 'nm-room-top', 'data-window-drag': true }),
-      h('div', { className: 'nm-room-head' },
+      h('div', { className: 'nm-room-head', 'data-window-drag': true },
         h(RoomToggle, { t, panel: IDEAS_PANEL }),
         h('h1', { className: 'nm-room-title' }, t('railIdeas'))),
       h('div', { className: 'nm-room-body' },
@@ -122,7 +122,7 @@ function IdeaCard({ t, idea, starting, onClose, onChat, onStart }: { t: Translat
       kind !== 'chat' ? h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', onClick: onChat }, t('ideaSendToChat')) : null,
       h('span', { style: { flex: 1 } }),
       started && kind !== 'chat'
-        ? h('button', { type: 'button', className: 'nm-pill nm-pill-sm', onClick: () => { nav.openSession(idea.started!); nav.split(IDEAS_PANEL); onClose() } }, t('ideaOpenChat'))
+        ? h('button', { type: 'button', className: 'nm-pill nm-pill-sm', onClick: () => { nav.split(IDEAS_PANEL); nav.openSession(idea.started!); onClose() } }, t('ideaOpenChat'))
         : h('button', { type: 'button', className: 'nm-pill nm-pill-sm', disabled: starting, onClick: kind === 'chat' ? onChat : onStart }, starting ? t('ideaStarting') : primary)) },
     h('div', { className: 'nm-idea-card' },
       h('div', { className: 'nm-idea-hero' }, h('span', { className: 'nm-idea-hero-mark', 'aria-hidden': true }, idea.emoji || '💡')),

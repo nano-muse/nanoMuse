@@ -109,8 +109,9 @@ class FakeMac:
 
 
 # ------------------------------------------------------------------ pure logic
-def test_the_module_imports_without_pyobjc_and_says_so() -> None:
+def test_the_module_imports_without_pyobjc_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
     # On Linux and Windows the reason is the platform; on a Mac without pyobjc it is the package.
+    monkeypatch.setattr(mw.sys, "platform", "linux")
     ok, why = mw.available()
     assert ok is False and ("macOS" in why or "pyobjc" in why)
     with pytest.raises(mw.WindowUnavailable):
@@ -406,7 +407,7 @@ async def test_auto_mode_keeps_the_screen_read_only_when_the_window_layer_breaks
 
 
 async def test_open_app_sets_the_target_and_computer_target_reports(
-    settings: Settings, fake_screen
+    settings: Settings, fake_screen, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("PIL")
     mac = FakeMac()
@@ -433,6 +434,7 @@ async def test_open_app_sets_the_target_and_computer_target_reports(
     look = await ComputerScreen(link=link).execute(app="Safari")
     assert look.ok and "window of Safari" in look.output
     # without window mode (Linux, no adapter) computer_target keeps the hands on the screen
+    monkeypatch.setattr(mw.sys, "platform", "linux")
     plain = ComputerLink(HandsSettings(enabled=True, settle_s=0.0), backend=FakeHands())
     r = await ComputerAct(link=plain, gui=GUISettings()).execute(
         action="computer_target", app="Notes"
@@ -683,3 +685,75 @@ def _crc_png(width: int, height: int) -> bytes:  # a second PNG writer keeps the
 def test_png_size() -> None:
     assert mw.png_size(_crc_png(7, 3)) == (7, 3)
     assert mw.png_size(b"nope") == (0, 0)
+
+
+async def test_upgraded_helper_runs_window_mode_without_pyobjc_and_scales_ax_nodes(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the upgraded nanoMuse Computer Use helper (`supports_window_input: true`),
+    window mode needs ZERO pyobjc, executes all input atomically inside the helper via
+    POST /window/execute, and scales returned AX nodes into picture pixels."""
+    pytest.importorskip("PIL")
+    fake = FakeOperator(
+        width=1440,
+        height=900,
+        helper={
+            "present": True,
+            "running": True,
+            "pid": 4242,
+            "capture": "ScreenCaptureKit",
+            "supports_window_input": True,
+            "supports_skylight_routing": True,
+        },
+        windows=HELPER_WINDOWS,
+    )
+    fake.window_nodes = [
+        {
+            "id": "ax-1",
+            "class": "AXButton",
+            "text": "Refresh",
+            "cx": 800,
+            "cy": 600,
+            "box": [720, 560, 880, 640],
+            "clickable": True,
+        }
+    ]
+    try:
+        monkeypatch.setenv(op.URL_ENV, fake.url)
+        monkeypatch.setenv(op.TOKEN_ENV, TOKEN)
+        monkeypatch.setattr(op, "_platform", lambda: "darwin")
+        monkeypatch.setattr(mw, "available", lambda: (False, "pyobjc is not installed"))
+
+        def _forbid_quartz() -> Any:
+            raise AssertionError(
+                "QuartzAdapter must never be instantiated when helper handles window input"
+            )
+
+        monkeypatch.setattr(mw, "QuartzAdapter", _forbid_quartz)
+        link = ComputerLink(
+            HandsSettings(enabled=True, settle_s=0.0, max_image_width=400),  # type: ignore[arg-type]
+            shots_dir=settings.agent.workspace / "screenshots",
+        )
+        assert link.window_available() == (True, "")
+        link.set_target("Safari")
+        assert link.in_window_mode() is True
+        screen = await link.screen()
+        assert screen.app == "com.apple.Safari" and (screen.width, screen.height) == (400, 300)
+        # AX node coordinates scaled down from 1600×1200 Retina capture to 400×300 picture (÷4)
+        assert len(screen.nodes) == 1
+        assert (screen.nodes[0]["cx"], screen.nodes[0]["cy"]) == (200, 150)
+        assert screen.nodes[0]["box"] == [180, 140, 220, 160]
+        # ComputerAct.assess verifies the real AX element under (200, 150) instead of failing open
+        act = ComputerAct(link=link, gui=GUISettings())
+        assessment = act.assess({"action": "click", "x": 200, "y": 150, "label": "Refresh"})
+        assert assessment.risk.value == "moderate"
+        # Click goes atomically to /window/execute in window-local points (400, 300) with expected_bounds
+        await link.act({"action": "click", "x": 200, "y": 150, "label": "Refresh"})
+        assert len(fake.window_executed) == 1
+        sent = fake.window_executed[0]
+        assert sent["id"] == 41 and sent["pid"] == 500 and sent["action"] == "click"
+        assert (sent["x"], sent["y"]) == (400.0, 300.0)
+        assert sent["expected_bounds"] == [100.0, 50.0, 800.0, 600.0]
+        assert fake.executed == []
+    finally:
+        fake.close()

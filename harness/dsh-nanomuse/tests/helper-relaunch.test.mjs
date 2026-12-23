@@ -18,6 +18,8 @@ before(async () => {
         import { createElement as h } from 'react'
         import { renderToStaticMarkup } from 'react-dom/server'
         import { RelaunchButton, relaunchHands } from './src/client/RelaunchButton.tsx'
+        import { HelperRecoveryNotice } from './src/client/HandsCheck.tsx'
+        export function recovery(t, perms) { return renderToStaticMarkup(h(HelperRecoveryNotice, { t, perms })) }
         export { relaunchHands }
         export { en, zh } from './src/client/locales.ts'
         export function render(t, label) { return renderToStaticMarkup(h(RelaunchButton, { t, label, relaunch: relaunchHands })) }
@@ -81,5 +83,27 @@ test('restart controls have English and Chinese labels with failure feedback str
     assert.ok(words.pmRelaunchRunning)
     assert.ok(words.pmRelaunchFailed)
     assert.ok(words.pmRelaunchFailedReason.includes('{error}'))
+  }
+})
+
+test('an enabled grant that is still refused has its own guidance and never hides the other repair', () => {
+  desktop(async () => true)
+  globalThis.nanomuseHarness.resetPermissions = async () => {}
+  for (const words of [bundle.en, bundle.zh]) {
+    const render = (pendingGrants, restartingHelper = false) => bundle.recovery((key) => words[key], {
+      helper: true, granted: () => false, states: { screen: 'denied', accessibility: 'denied' },
+      mainAppGrantedOnly: {}, pendingGrants, restartingHelper,
+    })
+    const input = render({ accessibility: true, screen: false })
+    assert.ok(input.includes(words.pmInputPending))
+    assert.ok(input.includes(words.pmResetScreen))
+    assert.ok(!input.includes(words.pmResetAccessibility))
+    const screen = render({ accessibility: false, screen: true })
+    assert.ok(screen.includes(words.pmCapturePending))
+    assert.ok(screen.includes(words.pmResetAccessibility))
+    assert.ok(!screen.includes(words.pmResetScreen))
+    const busy = render({ accessibility: true, screen: false }, true)
+    assert.ok(!busy.includes(words.pmResetScreen))
+    assert.ok(!busy.includes(words.pmInputPending))
   }
 })

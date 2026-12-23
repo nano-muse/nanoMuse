@@ -33,7 +33,9 @@ import java.time.ZoneId
 
 /** One fresh, tool-free completion on selected records. No previous chat transcript is sent. */
 internal object FeedPreparationRunner {
-    class Run internal constructor(val owner: String, val taskId: String, val session: String, val epoch: Long)
+    class Run internal constructor(
+        val owner: String, val taskId: String, val session: String, val epoch: Long, val manual: FeedWriteRequest?,
+    )
     private var epoch = 0L
     private var switching = false
     private val writing = Mutex()
@@ -44,9 +46,20 @@ internal object FeedPreparationRunner {
     const val WRITTEN = "[prepared]"
     @Synchronized fun accountChange(leaving: Boolean) { switching = leaving; epoch++ }
 
-    @Synchronized fun identify(context: Context, task: ScheduledTask): Run? =
-        if (task.id == FeedFlow.taskId(context))
-            Run(AccountData.key(context), task.id, FeedFlow.sessionId(context).orEmpty(), epoch)
+    @Synchronized fun manualRequest(context: Context): FeedWriteRequest {
+        val preferences = FeedStore.preferences.value
+        return FeedWriteRequest(
+            AccountData.key(context), epoch, preferences, FeedTopic.select(preferences, FeedStore.defaultPreferences()),
+        )
+    }
+
+    @Synchronized fun current(context: Context, request: FeedWriteRequest): Boolean =
+        !switching && request.epoch == epoch && request.owner == AccountData.key(context) &&
+            FeedStore.preferences.value == request.preferences
+
+    @Synchronized fun identify(context: Context, task: ScheduledTask, request: FeedWriteRequest? = null): Run? =
+        if (task.id == FeedFlow.taskId(context) && (request == null || current(context, request)))
+            Run(AccountData.key(context), task.id, FeedFlow.sessionId(context).orEmpty(), epoch, request)
         else null
 
     @Synchronized fun current(context: Context, run: Run): Boolean = !switching && epoch == run.epoch &&
@@ -55,9 +68,15 @@ internal object FeedPreparationRunner {
 
     suspend fun prepare(app: MinisApp, run: Run, task: ScheduledTask, automatic: Boolean): PromptResult =
         withContext(Dispatchers.IO) {
-            if (!writing.tryLock()) return@withContext quiet
+            val manual = run.manual
+            val topic = manual?.topic
+            if (!writing.tryLock()) {
+                manual?.notice = R.string.nm_feed_generating
+                return@withContext quiet
+            }
             try {
-                fun permitted() = current(app, run) && !AppAccess.locked.value &&
+                fun permitted() = current(app, run) && (manual == null || current(app, manual)) &&
+                    !AppAccess.locked.value &&
                     !SessionAccess.isProtected(run.session) && FeedFlow.task(app)?.let { live ->
                         // A fired one-shot alarm disarms itself before handing the work off.
                         val armedOnce = task.enabled && task.repeatMode == ScheduledRepeatMode.ONCE && live.repeatMode == task.repeatMode
@@ -67,8 +86,15 @@ internal object FeedPreparationRunner {
                 if (!permitted()) return@withContext quiet
                 val today = LocalDate.now()
                 val prefs = app.getSharedPreferences("nanomuse", Context.MODE_PRIVATE)
-                if (prefs.getString(PUBLISHED, null) == today.toString() || FeedStore.remainingCapacity() == 0)
+                if (FeedStore.remainingCapacity() == 0) {
+                    manual?.notice = R.string.nm_feed_limit_notice
                     return@withContext quiet
+                }
+                // A manual topic is an ordinary post. It neither requires nor consumes a daily preparation.
+                if (topic == null && prefs.getString(PUBLISHED, null) == today.toString()) {
+                    manual?.notice = R.string.nm_feed_nothing_new
+                    return@withContext quiet
+                }
                 val session = app.chatRepository.getSession(run.session) ?: return@withContext quiet
                 val instructions = FeedStore.preferences.value + "\n" + task.prompt
                 val language = app.resources.configuration.locales[0].toLanguageTag()
@@ -83,15 +109,20 @@ internal object FeedPreparationRunner {
                     val live = app.chatRepository.getSession(run.session) ?: return emptyList()
                     return gather(app, today, live.memoryEnabled != 0 && MemoryGlobalPrefs.isGlobalEnabled(app))
                 }
-                val pairs = FeedPreparation.unseen(facts(), published) { pair ->
+                val pairs = if (topic != null) emptyList() else FeedPreparation.unseen(facts(), published) { pair ->
                     reviewed.optString(reviewKey(pair.id)) >= oldest
                 }
                 fun sourcesVisible(): Boolean {
                     val locked = SessionAccess.protected.value.mapTo(hashSetOf()) { FeedPreparation.hash(it) }
                     return pairs.none { p -> (p.left.sourceSessions + p.right.sourceSessions).any { it in locked } }
                 }
-                if (pairs.isEmpty() || !permitted() || !sourcesVisible()) return@withContext quiet
+                if (topic == null && pairs.isEmpty()) {
+                    manual?.notice = R.string.nm_feed_nothing_new
+                    return@withContext quiet
+                }
+                if (!permitted() || !sourcesVisible()) return@withContext quiet
                 val repo = app.providerRepository
+                runCatching { withTimeout(10_000L) { repo.awaitConfigLoaded() } }
                 val binding = (task.modelBinding ?: session.modelBinding)?.let { JSONObject(it) }
                 val usable = repo.allVisibleEntries().filter { entry ->
                     entry.model.isTextOutput && repo.instance(entry.providerInstanceId)?.let { it.isEnabled && repo.hasAnyCredential(it) } == true
@@ -104,7 +135,10 @@ internal object FeedPreparationRunner {
                     }
                     else -> usable.find { it.model.id == (task.modelId ?: session.modelId) }
                 }
-                checkNotNull(entry) { app.getString(R.string.nm_feed_routine_needs_model) }
+                checkNotNull(entry) {
+                    manual?.notice = R.string.nm_feed_routine_needs_model
+                    app.getString(R.string.nm_feed_routine_needs_model)
+                }
                 val instance = checkNotNull(repo.instance(entry.providerInstanceId))
                 val provider = ProviderFactory.create(instance, repo.usableApiKey(instance).orEmpty(), entry.model, app, record = false)
                 val reply = try {
@@ -112,12 +146,12 @@ internal object FeedPreparationRunner {
                     withTimeout(90_000L) {
                         val request = currentCoroutineContext().job
                         withContext(Dispatchers.Main.immediate) { SessionActivityTracker.setFeedPreparation { request.cancel() } }
-                        val chatPairs = pairs.filter { it.left.kind == Kind.CHAT || it.right.kind == Kind.CHAT }
-                        if (!permitted() || chatPairs.isNotEmpty() &&
-                            FeedPreparation.revalidate(chatPairs, facts()).size != chatPairs.size) return@withTimeout "[quiet]"
+                        if (!permitted() || pairs.isNotEmpty() &&
+                            FeedPreparation.revalidate(pairs, facts()).size != pairs.size) return@withTimeout "[quiet]"
                         if (!permitted() || !sourcesVisible()) return@withTimeout "[quiet]"
                         withContext(Provenance.Session(run.session)) {
-                            FeedPreparation.request(provider, pairs, instructions, language)
+                            if (topic != null) FeedTopic.request(provider, topic, language)
+                            else FeedPreparation.request(provider, pairs, instructions, language)
                         }
                     }
                 } finally {
@@ -131,9 +165,13 @@ internal object FeedPreparationRunner {
                     session.modelId != live.modelId) return@withContext quiet
                 // The goal, its protection, the diary or the instructions may have changed during generation.
                 val evidenceRevision = FeedChatEvidence.revision.value
-                val nowFacts = facts()
+                val nowFacts = if (topic == null) facts() else emptyList()
                 synchronized(this@FeedPreparationRunner) {
                     if (!permitted() || FeedStore.preferences.value + "\n" + task.prompt != instructions) return@synchronized quiet
+                    if (topic != null) {
+                        return@synchronized if (manual.publish(reply, ::permitted))
+                            PromptResult("Completed", WRITTEN, false) else quiet
+                    }
                     if (!sourcesVisible() || evidenceRevision != FeedChatEvidence.revision.value) return@synchronized quiet
                     val valid = FeedPreparation.revalidate(pairs, nowFacts)
                     val proposed = FeedPreparation.draft(reply, valid)
@@ -154,6 +192,7 @@ internal object FeedPreparationRunner {
                         }
                         putString(REVIEWED, keep.toString())
                     }.apply()
+                    manual?.notice = if (draft == null) R.string.nm_feed_nothing_new else null
                     if (draft == null) quiet else PromptResult("Completed", WRITTEN, false)
                 }
             } finally { writing.unlock() }

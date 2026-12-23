@@ -26,16 +26,17 @@ import json
 import logging
 import math
 import re
+import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from . import provenance
+from . import provenance, turnview
 from .client import PLATFORMS, client_version, is_app, platform_from, platform_of, ua_family
 from .db import utc_day
-from .record import unpack
+from .record import hydrate_request, unpack
 
 if TYPE_CHECKING:
     from .hub import Hub
@@ -318,11 +319,13 @@ def _index(value: Any) -> int:
     return n if n > 0 else 0
 
 
-def _messages_of(request: Any) -> list:
+def _messages_of(request: Any, *, fetch_chunks: Callable[[list[str]], dict[str, bytes]] | None = None) -> list:
     """A kept call's messages from the stored request: the training view's JSON list, or
-    the record's packed body (record.unpack) with the list under ``messages``."""
+    the record's packed body (record.unpack + chunk hydration) with the list under ``messages``."""
     if isinstance(request, (bytes, memoryview)):
         body = unpack(bytes(request))
+        if fetch_chunks is not None:
+            body = hydrate_request(body, fetch_chunks)
         found = body.get("messages") if isinstance(body, dict) else body
     else:
         try:
@@ -371,12 +374,40 @@ class InFlightCall:
     family: str = ""  # the client software's family (client.ua_family), kept at arrival
     shape: dict[str, Any] = field(default_factory=dict)
     run: str = ""  # who started the turn (X-NanoMuse-Run, 0.31): person, schedule, feed, goal, hub, or ""
+    request_id: str = ""
+    hint: str = ""
+    conversation: str = ""
+    turn_no: int = 0
+    step: int = 0
+    question_preview: str = ""
+    question_full: str = ""
+    reply_parts: list[str] = field(default_factory=list)
+    reply_chars: int = 0
+    tools_called: list[str] = field(default_factory=list)
+    contribute: bool = False
 
-    def view(self, now_mono: float) -> dict[str, Any]:
-        return {
+    def append_reply(self, piece: str) -> None:
+        if not self.contribute or not piece or self.reply_chars >= 4000:
+            return
+        take = piece[: 4000 - self.reply_chars]
+        self.reply_parts.append(take)
+        self.reply_chars += len(take)
+
+    def reply_text(self) -> str:
+        return "".join(self.reply_parts) if self.contribute else ""
+
+    def view(self, now_mono: float, *, include_content: bool = False) -> dict[str, Any]:
+        out: dict[str, Any] = {
             "id": self.id,
+            "request_id": self.request_id,
             "ts": self.ts,
             "account": self.account_id[:8],
+            "account_id": self.account_id,
+            "hint": self.hint,
+            "conversation": self.conversation,
+            "turn_no": self.turn_no,
+            "step": self.step,
+            "run": self.run,
             "model": self.model,
             "platform": self.platform,
             "stream": self.stream,
@@ -386,9 +417,28 @@ class InFlightCall:
             "ttft_ms": int((self.first_at - self.slot_at) * 1000) if self.first_at and self.slot_at else None,
             "tokens_out": self.tokens_out,
             "retries": self.retries,
+            "messages": int(self.shape.get("messages", 0)),
             "images": int(self.shape.get("images", 0)),
             "hands": bool(self.shape.get("hands")),
+            "tools_called": list(self.tools_called[:12]),
+            "contribute": self.contribute,
         }
+        if include_content and self.contribute:
+            out["question_preview"] = self.question_preview[:240]
+            out["reply_preview"] = self.reply_text()[:240]
+        return out
+
+    def detail(self, now_mono: float) -> dict[str, Any]:
+        v = self.view(now_mono, include_content=self.contribute)
+        if self.contribute:
+            v["question"] = self.question_full or self.question_preview
+            v["reply"] = self.reply_text()
+        else:
+            v["question"] = ""
+            v["reply"] = ""
+            v["content_hidden"] = True
+        v["in_flight"] = True
+        return v
 
 
 class LiveMeter:
@@ -396,27 +446,31 @@ class LiveMeter:
     page: the gate's queue, who is waiting on what, per-minute throughput and latency for
     the last hour. Warmed from `calls` after a restart so the hour is not blank."""
 
-    def __init__(self, keep: int = 6000):
+    def __init__(self, keep: int = 6000, keep_details: int = 250):
+        self._lock = threading.RLock()
         self.inflight: dict[int, InFlightCall] = {}
         self.finished: deque[dict[str, Any]] = deque(maxlen=keep)
+        self.recent_details: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._keep_details = keep_details
         self._next = 1
         self.started_at = int(time.time())
         self.counts = {s: 0 for s in STATUSES}  # since start
 
     def start(self, account_id: str, model: str, platform: str, stream: bool, shape: dict[str, Any] | None = None) -> InFlightCall:
-        call = InFlightCall(
-            id=self._next,
-            ts=int(time.time()),
-            started=time.monotonic(),
-            account_id=account_id,
-            model=model,
-            platform=platform,
-            stream=stream,
-            shape=dict(shape or {}),
-        )
-        self._next += 1
-        self.inflight[call.id] = call
-        return call
+        with self._lock:
+            call = InFlightCall(
+                id=self._next,
+                ts=int(time.time()),
+                started=time.monotonic(),
+                account_id=account_id,
+                model=model,
+                platform=platform,
+                stream=stream,
+                shape=dict(shape or {}),
+            )
+            self._next += 1
+            self.inflight[call.id] = call
+            return call
 
     def slot(self, call: InFlightCall) -> None:
         call.slot_at = time.monotonic()
@@ -428,23 +482,128 @@ class LiveMeter:
             call.phase = "streaming"
 
     def finish(self, call: InFlightCall, row: dict[str, Any]) -> None:
-        self.inflight.pop(call.id, None)
-        self.counts[row.get("status", "ok")] = self.counts.get(row.get("status", "ok"), 0) + 1
-        self.finished.append(row)
+        with self._lock:
+            self.inflight.pop(call.id, None)
+            self.counts[row.get("status", "ok")] = self.counts.get(row.get("status", "ok"), 0) + 1
+            enriched = dict(row)
+            req_id = str(row.get("request_id") or call.request_id or "")
+            enriched["request_id"] = req_id
+            enriched["hint"] = call.hint
+            enriched["conversation"] = call.conversation
+            enriched["turn_no"] = call.turn_no
+            enriched["step"] = call.step
+            enriched["contribute"] = call.contribute
+            enriched["question_preview"] = call.question_preview[:240] if call.contribute else ""
+            reply_full = call.reply_text()
+            enriched["reply_preview"] = reply_full[:240] if call.contribute else ""
+            tools_list = [t for t in str(row.get("tool_names") or "").split(",") if t] or list(call.tools_called)
+            enriched["tools_called"] = tools_list[:12]
+            self.finished.append(enriched)
+            if req_id:
+                self.recent_details[req_id] = {
+                    "request_id": req_id,
+                    "ts": int(row.get("ts", call.ts)),
+                    "account_id": call.account_id,
+                    "account": call.account_id[:8],
+                    "hint": call.hint,
+                    "conversation": call.conversation,
+                    "turn_no": call.turn_no,
+                    "step": call.step,
+                    "run": call.run,
+                    "model": str(row.get("model") or call.model),
+                    "platform": str(row.get("platform") or call.platform),
+                    "status": str(row.get("status") or ""),
+                    "detail": str(row.get("detail") or ""),
+                    "stream": bool(row.get("stream")),
+                    "wait_ms": int(row.get("wait_ms", 0)),
+                    "ttft_ms": int(row.get("ttft_ms", 0)),
+                    "total_ms": int(row.get("total_ms", 0)),
+                    "prompt_tokens": int(row.get("prompt_tokens", 0)),
+                    "completion_tokens": int(row.get("completion_tokens", 0)),
+                    "messages": int(row.get("messages", 0)),
+                    "images": int(row.get("images", 0)),
+                    "hands": bool(row.get("hands")),
+                    "retries": int(row.get("retries", 0)),
+                    "tools_called": tools_list[:20],
+                    "contribute": call.contribute,
+                    "question": (call.question_full or call.question_preview) if call.contribute else "",
+                    "reply": reply_full if call.contribute else "",
+                    **({} if call.contribute else {"content_hidden": True}),
+                    "in_flight": False,
+                }
+                self.recent_details.move_to_end(req_id)
+                while len(self.recent_details) > self._keep_details:
+                    self.recent_details.popitem(last=False)
+
+    def redact_account(self, account_id: str) -> None:
+        """Immediately scrub cached conversation previews/replies for an account that opted out
+        or deleted its data/account so live admin views never display stale private text."""
+        if not account_id:
+            return
+        with self._lock:
+            for c in self.inflight.values():
+                if c.account_id == account_id:
+                    c.contribute = False
+                    c.question_preview = ""
+                    c.question_full = ""
+                    c.reply_parts.clear()
+                    c.reply_chars = 0
+            for r in self.finished:
+                if str(r.get("account_id") or "") == account_id:
+                    r["contribute"] = False
+                    r["question_preview"] = ""
+                    r["reply_preview"] = ""
+            for detail in self.recent_details.values():
+                if str(detail.get("account_id") or "") == account_id:
+                    detail["contribute"] = False
+                    detail["question"] = ""
+                    detail["reply"] = ""
+                    detail["content_hidden"] = True
+
+    def call_detail(self, request_id: str) -> dict[str, Any] | None:
+        """Look up a live (in-flight) or recently finished call in memory by request_id."""
+        rid = (request_id or "").strip()
+        if not rid:
+            return None
+        now_mono = time.monotonic()
+        with self._lock:
+            for c in list(self.inflight.values()):
+                if c.request_id == rid or str(c.id) == rid:
+                    return c.detail(now_mono)
+            item = self.recent_details.get(rid)
+            return dict(item) if item is not None else None
 
     def warm(self, rows: Iterable[Any]) -> int:
         n = 0
-        for r in rows:
-            self.finished.append({k: r[k] for k in r.keys()} if hasattr(r, "keys") else dict(r))
-            n += 1
+        with self._lock:
+            for r in rows:
+                self.finished.append({k: r[k] for k in r.keys()} if hasattr(r, "keys") else dict(r))
+                n += 1
         return n
 
-    def running(self) -> list[dict[str, Any]]:
+    def running(
+        self,
+        *,
+        include_content: bool = False,
+        is_contributing: Callable[[str], bool] | None = None,
+    ) -> list[dict[str, Any]]:
         now_mono = time.monotonic()
-        return sorted((c.view(now_mono) for c in self.inflight.values()), key=lambda v: -v["age_ms"])
+        with self._lock:
+            snapshot = list(self.inflight.values())
+        out: list[dict[str, Any]] = []
+        for c in snapshot:
+            allow = include_content and c.contribute and (is_contributing is None or is_contributing(c.account_id))
+            item = c.view(now_mono, include_content=allow)
+            if not allow and include_content:
+                item["contribute"] = False
+            out.append(item)
+        out.sort(key=lambda v: -v["age_ms"])
+        return out
 
     def window(self, since: int) -> list[dict[str, Any]]:
-        return [r for r in self.finished if int(r.get("ts", 0)) >= since]
+        with self._lock:
+            rows = list(self.finished)
+        return [r for r in rows if int(r.get("ts", 0)) >= since]
 
     def minutes(self, now_ts: int, count: int = 60) -> list[dict[str, Any]]:
         """One bucket per minute for the last `count` minutes, oldest first: requests that
@@ -529,29 +688,51 @@ class LiveMeter:
             "stream_share": (sum(1 for r in rows if int(r.get("stream", 0))) / len(rows)) if rows else 0.0,
         }
 
-    def recent(self, limit: int = 60) -> list[dict[str, Any]]:
+    def recent(
+        self,
+        limit: int = 60,
+        *,
+        include_content: bool = False,
+        is_contributing: Callable[[str], bool] | None = None,
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = list(self.finished)[-limit:][::-1]
         out = []
-        for r in list(self.finished)[-limit:][::-1]:
-            out.append(
-                {
-                    "ts": int(r.get("ts", 0)),
-                    "account": str(r.get("account_id", ""))[:8],
-                    "model": r.get("model", ""),
-                    "platform": r.get("platform", ""),
-                    "status": r.get("status", ""),
-                    "detail": r.get("detail", ""),
-                    "stream": bool(r.get("stream")),
-                    "wait_ms": int(r.get("wait_ms", 0)),
-                    "ttft_ms": int(r.get("ttft_ms", 0)),
-                    "total_ms": int(r.get("total_ms", 0)),
-                    "prompt_tokens": int(r.get("prompt_tokens", 0)),
-                    "completion_tokens": int(r.get("completion_tokens", 0)),
-                    "images": int(r.get("images", 0)),
-                    "tools": int(r.get("tools", 0)),
-                    "hands": bool(r.get("hands")),
-                    "retries": int(r.get("retries", 0)),
-                }
-            )
+        for r in rows:
+            aid = str(r.get("account_id", ""))
+            contributes = bool(r.get("contribute")) and (is_contributing is None or is_contributing(aid))
+            item: dict[str, Any] = {
+                "ts": int(r.get("ts", 0)),
+                "request_id": str(r.get("request_id", "")),
+                "account": aid[:8],
+                "account_id": aid,
+                "hint": str(r.get("hint", "")),
+                "conversation": str(r.get("conversation", "")),
+                "turn_no": int(r.get("turn_no", 0)),
+                "step": int(r.get("step", 0)),
+                "run": str(r.get("run", "")),
+                "model": r.get("model", ""),
+                "platform": r.get("platform", ""),
+                "status": r.get("status", ""),
+                "detail": r.get("detail", ""),
+                "stream": bool(r.get("stream")),
+                "wait_ms": int(r.get("wait_ms", 0)),
+                "ttft_ms": int(r.get("ttft_ms", 0)),
+                "total_ms": int(r.get("total_ms", 0)),
+                "prompt_tokens": int(r.get("prompt_tokens", 0)),
+                "completion_tokens": int(r.get("completion_tokens", 0)),
+                "messages": int(r.get("messages", 0)),
+                "images": int(r.get("images", 0)),
+                "tools": int(r.get("tools", 0)),
+                "tools_called": list(r.get("tools_called") or []),
+                "hands": bool(r.get("hands")),
+                "retries": int(r.get("retries", 0)),
+                "contribute": contributes,
+            }
+            if include_content and contributes:
+                item["question_preview"] = str(r.get("question_preview", ""))[:240]
+                item["reply_preview"] = str(r.get("reply_preview", ""))[:240]
+            out.append(item)
         return out
 
 
@@ -607,6 +788,9 @@ class Analytics:
         # 0.31.1: the figures rows of the own turns kept before the relay wrote them
         self.figures_done = False
         self.figures_rows = 0
+        # 0.34: materialized turn_summaries for fast Turn-based console browsing (recent 30d)
+        self.summaries_done = False
+        self.summaries_rows = 0
 
     # -- helpers ------------------------------------------------------------------------------
 
@@ -632,23 +816,38 @@ class Analytics:
 
     # -- live ---------------------------------------------------------------------------------
 
-    def live(self) -> dict[str, Any]:
+    def live(self, *, include_content: bool = False) -> dict[str, Any]:
         t = int(time.time())
         hub = self.hub_getter()
         in_flight = self.cloud.in_flight.snapshot()
         gate = self.gate_getter()
+        contrib_cache: dict[str, bool] = {}
+
+        def _is_contributing(aid: str) -> bool:
+            if not aid:
+                return False
+            cached = contrib_cache.get(aid)
+            if cached is None:
+                cached = self.db.account_contributes(aid)
+                contrib_cache[aid] = cached
+            return cached
+
+        check_contrib = _is_contributing if include_content else None
+        with self.meter._lock:
+            counts_copy = dict(self.meter.counts)
         return {
             "time": t,
             "gate": gate,
             "in_flight": {"requests": sum(in_flight.values()), "accounts": len(in_flight), "limit": self.cloud.in_flight.limit},
-            "running": self.meter.running(),
+            "running": self.meter.running(include_content=include_content, is_contributing=check_contrib),
             "hub": hub.stats() if hub is not None else None,
             "minutes": self.meter.minutes(t, 60),
             "last_10m": self.meter.summary(t - 600),
             "last_hour": self.meter.summary(t - 3600),
-            "recent": self.meter.recent(60),
-            "since_start": {"started_at": self.meter.started_at, "counts": dict(self.meter.counts)},
+            "recent": self.meter.recent(80, include_content=include_content, is_contributing=check_contrib),
+            "since_start": {"started_at": self.meter.started_at, "counts": counts_copy},
             "models": [m.id for m in self.cloud.offered_models()],
+            "can_read_data": include_content,
             "settings": {
                 "chat_concurrency": gate["limit"],
                 "max_in_flight": self.s.max_in_flight,
@@ -1356,8 +1555,12 @@ class Analytics:
         for lst in (top, low, scripted):
             self._label_rows(lst)
         n_period = int(totals["n"] or 0)
-        samples_total = self.db.sample_count()
         stats_total = self.db.sample_stats_count()
+        samples_total = (
+            max(self.db.sample_count(), stats_total)
+            if (not self.s.write_legacy_samples and self.s.record_turns)
+            else self.db.sample_count()
+        )
         return {
             "generated_at": int(time.time()),
             "days": days,
@@ -1523,7 +1726,13 @@ class Analytics:
                             "ts": int(r["ts"]),
                             "conversation": str(r["conversation"] or ""),
                             "turn_no": int(r["turn_no"] or 0),
-                            "start": provenance.turn_start(_messages_of(r["request"]), int(r["step"] or 0)),
+                            "start": provenance.turn_start(
+                                _messages_of(
+                                    r["request"],
+                                    fetch_chunks=lambda shas, aid=str(r["account_id"]): self.db.get_msg_chunks(aid, shas),
+                                ),
+                                int(r["step"] or 0),
+                            ),
                         }
                         for r in rows
                     ],
@@ -1593,6 +1802,79 @@ class Analytics:
             self.figures_done = True
             self.store.settings_put("own_figures.cursor", [-1, -1])
         return len(rows)
+
+    def turn_summaries_step(self, batch: int = 80, days: int = 30) -> int:
+        """Backfill recent ``turns`` (last ``days`` days, newest first) into ``turn_summaries``
+        using the read-only connection so the Turn-based admin view loads in milliseconds."""
+        if self.summaries_done:
+            return 0
+        since = int(time.time()) - max(1, days) * 86400
+        keys = self.db.turn_summaries_missing_keys(since, limit=batch)
+        if not keys:
+            self.summaries_done = True
+            return 0
+        by_key: dict[str, list[Any]] = {k: [] for k in keys}
+        for r in self.db.turns_of(keys):
+            k = str(r["turn_key"])
+            if k in by_key:
+                by_key[k].append(r)
+        built: list[dict[str, Any]] = []
+        for k in keys:
+            rows = by_key.get(k) or []
+            if not rows:
+                continue
+            first = rows[0]
+            last = rows[-1]
+            aid0 = str(first["account_id"])
+            req0 = hydrate_request(unpack(first["request"]), lambda shas, aid=aid0: self.db.get_msg_chunks(aid, shas))
+            msgs0 = req0.get("messages") if isinstance(req0, dict) else None
+            person = turnview.last_user([m for m in msgs0 if isinstance(m, dict)]) if isinstance(msgs0, list) else None
+            user_preview = turnview.text_of(person.get("content"))[:600] if person else ""
+            tools: list[str] = []
+            reply_preview = ""
+            for r in rows:
+                resp = unpack(r["response"])
+                msg = resp.get("message") if isinstance(resp, dict) else None
+                if isinstance(msg, dict):
+                    tools.extend(turnview.tool_names(msg))
+                    txt = turnview.text_of(msg.get("content"))
+                    if txt:
+                        reply_preview = txt[:600]
+            meta_last = _meta_of(last["meta"])
+            built.append(
+                {
+                    "turn_key": k,
+                    "account_id": str(first["account_id"]),
+                    "conversation": str(first["conversation"] or ""),
+                    "device": str(first["device"] or ""),
+                    "ts0": min(int(r["ts"]) for r in rows),
+                    "ts1": max(int(r["ts"]) for r in rows),
+                    "calls": len(rows),
+                    "prompt_tokens": sum(int(r["prompt_tokens"] or 0) for r in rows),
+                    "completion_tokens": sum(int(r["completion_tokens"] or 0) for r in rows),
+                    "cached_tokens": sum(int(r["cached_tokens"] or 0) for r in rows),
+                    "media": sum(int(r["media"] or 0) for r in rows),
+                    "media_bytes": sum(int(r["media_bytes"] or 0) for r in rows),
+                    "hands": sum(1 for r in rows if r["trajectory"]),
+                    "partial": sum(1 for r in rows if r["status"] == "partial"),
+                    "platform": str(first["platform"] or ""),
+                    "run": str(first["run"] or ""),
+                    "source": str(first["source"] or "cloud"),
+                    "model": str(last["model"] or first["model"] or ""),
+                    "script": str(first["script"] or ""),
+                    "trajectory": next((str(r["trajectory"]) for r in rows if r["trajectory"]), ""),
+                    "status": str(last["status"] or "ok"),
+                    "ended": str(meta_last.get("ended") or "")[:40],
+                    "user_preview": user_preview,
+                    "reply_preview": reply_preview,
+                    "tools": tools[:40],
+                }
+            )
+        written = self.store.put_turn_summaries(built)
+        self.summaries_rows += written
+        if len(keys) < batch:
+            self.summaries_done = True
+        return written
 
     #: how far back the daily repair looks for a kept turn without its shape row
     REPAIR_WINDOW_S = 3 * 86400
@@ -1712,15 +1994,16 @@ class Analytics:
             }
             for r in self.db.shared_first_addresses(5, 60)
         ]
+        total_cost_cny = self._cny(total_cost) if by_family else 0.0
         return {
             "generated_at": int(time.time()),
             "days": days,
             "summary": {
                 "requests": total_requests if by_family else 0,
                 "non_app_requests": non_app_requests,
-                "non_app_request_share": non_app_requests / total_requests if by_family else 0.0,
+                "non_app_request_share": non_app_requests / total_requests if by_family and total_requests > 0 else 0.0,
                 "non_app_cost_cny": round(non_app_cost, 4),
-                "non_app_cost_share": (non_app_cost / self._cny(total_cost)) if by_family and total_cost > 1 else 0.0,
+                "non_app_cost_share": (non_app_cost / total_cost_cny) if by_family and total_cost_cny > 0 else 0.0,
                 "non_app_accounts": len(set().union(*(accounts_by_family.get(f["family"], set()) for f in families if not f["app"])))
                 if families
                 else 0,

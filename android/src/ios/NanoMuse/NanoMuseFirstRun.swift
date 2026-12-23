@@ -562,7 +562,7 @@ final class NanoMuseFirstConversation: ObservableObject {
     func intro() -> [String] {
         [
             AppLocalized("Hi, I'm nanoMuse, the assistant that lives on your phone. Let me take a few things off your plate."),
-            AppLocalized("A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Before any step that matters, I ask you first.\n- Everything runs on this phone. Your messages go to the model you configured; signed in to nanoMuse Cloud, this conversation also follows you to your other devices. Data controls switches that off."),
+            AppLocalized("A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Your permission settings determine when I ask for confirmation.\n- Your messages go to the model you use. When chat sync is on, nanoMuse Cloud also syncs your chats across devices. You can turn sync off in Data controls."),
             AppLocalized("Before we start, what should I call you?"),
         ]
     }

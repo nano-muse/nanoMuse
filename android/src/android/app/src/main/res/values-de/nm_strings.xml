@@ -43,7 +43,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Hallo, ich bin nanoMuse, der Assistent, der auf deinem Telefon wohnt. Lass mich dir ein paar Dinge abnehmen.</string>
-    <string name="nm_intro_how_i_work">Kurz dazu, wie ich arbeite:\n\n- Ich habe einen eigenen Computer (eine Linux-Sandbox und einen Browser), und kann damit Befehle ausführen, Websites öffnen und Formulare ausfüllen.\n- Ich kann die Dateien und Fotos lesen und ordnen, die du für mich einbindest, und mich um Erinnerungen und geplante Aufgaben kümmern.\n- Vor jedem Schritt, der zählt, frage ich dich zuerst.\n- Alles läuft auf diesem Telefon. Deine Nachrichten gehen an das Modell, das du eingerichtet hast; mit nanoMuse Cloud folgt dir dieses Gespräch auch auf deine anderen Geräte; in der Datenkontrolle lässt sich das abschalten.</string>
+    <string name="nm_intro_how_i_work">Kurz dazu, wie ich arbeite:\n\n- Ich habe einen eigenen Computer (eine Linux-Sandbox und einen Browser), und kann damit Befehle ausführen, Websites öffnen und Formulare ausfüllen.\n- Ich kann die Dateien und Fotos lesen und ordnen, die du für mich einbindest, und mich um Erinnerungen und geplante Aufgaben kümmern.\n- Deine Berechtigungen bestimmen, wann ich dich um Bestätigung bitte.\n- Deine Nachrichten gehen an das Modell, das du verwendest. Bei aktivierter Synchronisierung gleicht nanoMuse Cloud deine Gespräche zwischen deinen Geräten ab. Unter „Datenkontrolle“ kannst du die Synchronisierung ausschalten.</string>
     <string name="nm_intro_ask_name">Bevor wir anfangen, wie soll ich dich nennen?</string>
 
     <!-- First conversation: the name chooser -->
@@ -221,7 +221,7 @@
     <string name="nm_feed_prompt">Schreib den Feed für heute.</string>
     <string name="nm_feed_default_preferences">Bau mir einen Feed über das, was mir wichtig ist. Kurz und direkt, leicht zu überfliegen, kein Clickbait.</string>
     <string name="nm_feed_intro_title">Über den Feed</string>
-    <string name="nm_feed_intro_desc">Kurze Beiträge, die dein Agent aus dem schreibt, woran er sich erinnert: deine Gedächtnisdateien, das Tagebuch der letzten Woche, deine Ziele. Der Satz unten lenkt von jetzt an jeden Beitrag; ändere ihn jederzeit.</string>
+    <string name="nm_feed_intro_desc">Gib ein Thema wie die Vorbereitung einer Radtour ein und tippe für eine Checkliste auf „Jetzt schreiben“. Die tägliche Routine berücksichtigt Ziele und aktuelle Notizen.</string>
     <string name="nm_feed_edit">Bearbeiten</string>
     <string name="nm_feed_got_it">Verstanden</string>
     <string name="nm_feed_save">Speichern</string>
@@ -246,7 +246,9 @@
     <string name="nm_feed_type_note">Notiz</string>
     <string name="nm_feed_empty_title">Noch nichts im Feed</string>
     <string name="nm_feed_empty_body">Um %1$s sucht der Feed nach Zusammenhängen zwischen deinen Zielen und aktuellen Notizen. Daraus kann ein Entwurf, eine Checkliste oder eine Frage entstehen.</string>
-    <string name="nm_feed_nothing_new">Derzeit gibt es nichts Neues vorzubereiten.</string>
+    <string name="nm_feed_nothing_new">Keine neuen Hinweise in deinen Notizen. Gib in den Feed-Einstellungen ein Thema ein und starte das Schreiben erneut.</string>
+    <string name="nm_feed_manual_failed">Beitrag konnte nicht erstellt werden. Prüfe dein Modell oder grenze das Thema ein.</string>
+    <string name="nm_feed_duplicate">Diese Liste ist bereits im Feed. Versuche ein anderes Thema.</string>
     <string name="nm_feed_empty_how_title">Mit einem Satz lenken</string>
     <string name="nm_feed_empty_how_body">Tippe oben rechts auf die Regler, um mir zu sagen, wovon du mehr willst, die tägliche Routine abzuschalten oder mich den ersten Tag jetzt schreiben zu lassen.</string>
     <string name="nm_feed_card_posted">Zu deinem Feed hinzugefügt</string>
@@ -419,6 +421,7 @@
     <string name="nm_appearance_header_model_title">Modell unter dem Namen zeigen</string>
     <string name="nm_appearance_header_model_footer">Muse zeigt nur den Namen. Schalte das ein, um darunter Modellgruppe und Anbieter · Modell zu sehen; tippe darauf, um zu wechseln. Aus: Das Modell steht unter ••• → Modell und in den Einstellungen.</string>
     <string name="nm_appearance_section_chat">Gespräch</string>
+    <string name="nm_appearance_message_times">Nachrichtenzeiten anzeigen</string>
     <string name="nm_appearance_steps_title">Schritte des Agenten zeigen</string>
     <string name="nm_appearance_steps_footer">Aus: Der Chat behält nur die Antworten, und die Zeile unter dem Gesicht sagt, was der Agent gerade tut. An: Jeder Schritt erscheint im Chat: jedes Werkzeug, seine Überlegungen und eine Leiste über dem Eingabefeld, die die Details des Schritts öffnet.</string>
     <string name="nm_chat_menu_model">Modell</string>
@@ -1480,7 +1483,7 @@
     <string name="nm_safety_unattended">Unbeaufsichtigt</string>
     <string name="nm_safety_cautious_detail">Sensible Aktionen und Softwareinstallationen bestätigen.</string>
     <string name="nm_safety_balanced_detail">Die üblichen Regeln und gespeicherten Freigaben verwenden.</string>
-    <string name="nm_safety_unattended_detail">Lokale Aktionen auch beim ersten Mal ohne gewöhnliche Rückfrage ausführen. Notwendige Übergaben wie Browser-Anmeldungen und fehlende Angaben fragen dich weiterhin. Systemberechtigungen und geschützte Aktionen brauchen eine eigene Freigabe.</string>
+    <string name="nm_safety_unattended_detail">Keine Freigabekarten. Nur wenn bei einer lokalen Aufgabe Anmeldedaten oder ein Bestätigungscode fehlen, wirst du um Übernahme gebeten. Schritte ohne Berechtigung werden gestoppt.</string>
     <string name="nm_safety_unattended_upgrade">Die bisherige Einstellung gilt weiter. Wähle „Unbeaufsichtigt“, um neue lokale Aktionen ohne Rückfrage auszuführen.</string>
     <string name="nm_risk_decline_reason">Ablehnungsgrund (optional)</string>
     <string name="nm_risk_previous_decline">Vorheriger Grund: %1$s</string>
@@ -1532,4 +1535,26 @@
     <string name="nm_wait_relay_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d s)…</string>
     <string name="nm_wait_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modell ausgelastet, Neuversuch in %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Update wird heruntergeladen (%1$d%%)…</string>
+    <string name="nm_version_verifying">Paket wird geprüft…</string>
+    <string name="nm_version_ready">%1$s heruntergeladen, zum Installieren tippen</string>
+    <string name="nm_version_install">Installieren</string>
+    <string name="nm_version_download_failed">Update fehlgeschlagen. Zum erneuten Prüfen tippen</string>
+    <string name="nm_drawer_delete_all_side">Alle löschen</string>
+    <string name="nm_drawer_delete_all_side_title">Alle Nebenchats löschen?</string>
+    <string name="nm_drawer_delete_all_side_confirm">%1$d Nebenchats löschen? Dein Hauptchat bleibt erhalten.</string>
+    <string name="nm_cloud_code_email_hint">Code gesendet. Falls er nicht innerhalb einer Minute ankommt, prüfe den Spam-Ordner.</string>
+    <string name="nm_menu_item_session_lock">Chat-Sperre</string>
+    <string name="nm_chat_menu_compact_now">Nachrichten komprimieren</string>
+    <string name="nm_chat_menu_customize">Menüreihenfolge anpassen</string>
+    <string name="nm_chat_menu_customize_title">Menüreihenfolge anpassen</string>
+    <string name="nm_chat_menu_customize_hint">Griffe ziehen oder Pfeile tippen, um das Chat-Menü neu anzuordnen.</string>
+    <string name="nm_chat_menu_customize_reset">Zurücksetzen</string>
+    <string name="nm_core_export_section">Lokaler Kern-Export</string>
+    <string name="nm_core_export_button">Kerndateien exportieren (ZIP)</string>
+    <string name="nm_core_export_footer">Exportiert SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, tägliche Notizen, Skills und nicht-geheime Einstellungen als lokale ZIP-Datei. API-Schlüssel und Token werden ausgelassen.</string>
+    <string name="nm_core_export_done">%1$d Dateien exportiert (%2$s).</string>
+    <string name="nm_core_export_failed">Export fehlgeschlagen: %1$s</string>
+    <string name="nm_gateway_chat_label">Chat-ID an dieses Gateway senden</string>
+    <string name="nm_gateway_chat_label_note">Mit X-Session-Id kann das Gateway Anfragen nach Chat gruppieren. Die ID gilt nur für diesen Anbieter und bleibt nach einem Neustart gleich.</string>
 </resources>

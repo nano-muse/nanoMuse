@@ -413,7 +413,7 @@ class ContactsSettings(BaseModel):
 class SearchSettings(BaseModel):
     """Who answers ``web_search``. DuckDuckGo needs nothing and is the default; Brave,
     Tavily, Serply, SpecStream and AI/ML API want a key, You.com, Parallel and Keenable take one or go without,
-    SearXNG wants the URL of an instance. A failed search falls back to DuckDuckGo once,
+    WebRouter wants its extra installed and no key, SearXNG wants the URL of an instance. A failed search falls back to DuckDuckGo once,
     with a note, so a lapsed key does not stop a task."""
 
     provider: Literal[
@@ -426,6 +426,7 @@ class SearchSettings(BaseModel):
         "keenable",
         "specstream",
         "aimlapi",
+        "webrouter",
         "searxng",
     ] = "duckduckgo"
     # Brave / Tavily / Serply / SpecStream / AI/ML API, You.com, Parallel and Keenable optionally.
@@ -548,11 +549,28 @@ class GUISettings(BaseModel):
             "立即支付",
             "确认付款",
             "立即付款",
+            "去付款",
             "付款",
+            "免密支付",
+            "极速支付",
+            "先用后付",
+            "一键购",
             "转账",
             "确认订单",
             "提交订单",
             "立即购买",
+            "现在买",
+            "立即抢",
+            "马上抢",
+            "抢购",
+            "去结算",
+            "立即结算",
+            "拼单",
+            "发起拼单",
+            "去拼单",
+            "立即拼单",
+            "立即开团",
+            "参团",
             "确认下单",
             "发送",
             "删除",
@@ -682,13 +700,9 @@ class SyncSettings(BaseModel):
     """Conversation sync, what this device sends and takes (contract C9). The account-wide
     switch is ``[cloud] sync``; these are per device."""
 
-    # Off: only the main conversation is pushed and pulled (``scope=main``); side chats stay
-    # on the device that wrote them — they are often device-bound work, a run on this
-    # computer's screen, and most people do not want every one of them on every device.
-    # On: this device's side chats go to the account and the other devices' come here.
-    # *Settings → Data controls → Also sync side chats*; the person's switch, once set, is
-    # kept in ``sync.json`` and this is only its default.
-    side_chats: bool = False
+    # Main and side chats sync by default. A saved choice in sync.json takes
+    # precedence over this setting. Set it to false for main-only sync.
+    side_chats: bool = True
 
 
 class HubSettings(BaseModel):
@@ -1062,6 +1076,7 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
             "keenable",
             "specstream",
             "aimlapi",
+            "webrouter",
             "searxng",
         ):
             if web.provider != search["provider"]:

@@ -34,6 +34,8 @@ export const TASK_TIMEOUT_MS = 15 * 60_000
 export const APPROVAL_TIMEOUT_S = 180
 /** At most this often a message's text so far goes to an asker that wants it streamed. */
 export const STREAM_INTERVAL_MS = 250
+/** How long to wait for a dsh agent to settle back to idle after a turn ends or is cancelled (#1046). */
+export const IDLE_SETTLE_MS = 1500
 
 type ApprovalStatus = 'approved' | 'denied' | 'expired' | 'cancelled'
 
@@ -50,7 +52,11 @@ interface Run {
   readonly stream: boolean
   /** Persistent callers distinguish cancellation from a completed answer. */
   readonly persistent: boolean
+  /** Provider/model active for this run, for failure diagnostics (#1046). */
+  readonly model?: { provider: string; model: string } | undefined
   stopped: boolean
+  errored: boolean
+  timedOut: boolean
   /** The text of the model attempt being written, and the timer that sends it. */
   streamed: string
   streamTimer?: ReturnType<typeof setTimeout> | undefined
@@ -82,6 +88,11 @@ export interface TaskRunnerOptions {
   remember?(key: string, sessionId: string): void
   /** A turn for another device is about to open in `sessionId` (its calls are a `hub` run, relay 0.31). */
   began?(sessionId: string): void
+  /**
+   * Align an idle task session with the desktop's current default chat model (for reused non-bound
+   * sessions) and report the provider/model the session will actually call (#1046).
+   */
+  prepareSession?(sessionId: SessionId, options: { bound: boolean }): Promise<{ provider: string; model: string } | undefined>
   /** The other device answered (or did not answer) an approval of its run. */
   approvalSettled?(sessionId: string, toolName: string, callId: string, status: 'approved' | 'denied' | 'expired' | 'cancelled', waitedMs: number): void
   /**
@@ -95,6 +106,15 @@ export interface TaskRunnerOptions {
 /** The text a task arrives as: the model learns where it came from and where it is, as the runtime's bubble says. */
 export function frame(from: string, here: string, text: string): string {
   return `[Asked from ${from}, another device on this account. You are the Muse on ${here}: do it here, on ${here}, and answer briefly — the answer goes back to ${from}.]\n${text}`
+}
+
+const ASKED_FROM_RE = /^\[Asked from ([^,\]]+), another device on this account\.[^\]]*\]\r?\n?/
+
+/** Extract the originating device and clean prompt from a framed remote task string. */
+export function parseAskedFrom(text: string): { from?: string; text: string } {
+  const m = ASKED_FROM_RE.exec(text)
+  if (!m?.[1]) return { text }
+  return { from: m[1].trim(), text: text.slice(m[0].length) }
 }
 
 /** Plain text out of content blocks (what the asker sees of a tool result or an answer). */
@@ -118,6 +138,8 @@ export class TaskRunner {
   private readonly byCall = new Map<string, Run>()
   /** `<device id>\n<conversation>` → the session that conversation lives in. */
   private readonly conversations = new Map<string, SessionId>()
+  /** Sessions whose previous task ended abnormally while the agent stayed non-idle (#1046). */
+  private readonly dirtySessions = new Set<SessionId>()
   private readonly pendingApprovals = new Map<string, { fromId: string; decide(status: ApprovalStatus): void }>()
   private approvalSeq = 0
 
@@ -159,12 +181,43 @@ export class TaskRunner {
     if (!text) throw new HubError('usage', 'text is required')
     const from = call.from
     const conversation = String(args.conversation ?? '').trim() || from.id || 'device'
-    const sessionId = boundSession ?? await this.sessionFor(from, conversation)
-    const resolved = await this.ctx.sessionController.resolveAgent(sessionId)
+    const wantsReset = !boundSession && (args.reset === true || args.reset === 'true' || args.new_conversation === true || args.new_conversation === 'true')
+    let sessionId = boundSession ?? (wantsReset ? await this.freshSessionFor(from, conversation) : await this.sessionFor(from, conversation))
+    let resolved = await this.ctx.sessionController.resolveAgent(sessionId)
     if ('error' in resolved) throw new HubError(boundSession ? 'context_lost' : 'failed', `the session could not be opened: ${String(resolved.error)}`)
     if (boundSession) await this.restore(boundSession)
-    const agent = resolved.agent
-    if (agent.status !== 'idle' || this.bySession.has(sessionId)) throw new HubError('busy', 'this conversation is already busy')
+    let agent = resolved.agent
+    if (this.bySession.has(sessionId)) {
+      this.options.log('warn', `nanomuse task busy (${String(sessionId)}): a remote task is already running`)
+      throw new HubError('busy', 'this conversation is already busy')
+    }
+    if (!isIdle(agent)) {
+      const dirty = this.dirtySessions.has(sessionId)
+      if (dirty) {
+        this.options.log('warn', `nanomuse task: recovering stuck session ${String(sessionId)} after prior error/timeout`)
+        agent.cancel({ kind: 'hook', reason: 'nanomuse: clearing stuck task state' })
+      }
+      await this.waitForIdle(agent, dirty ? IDLE_SETTLE_MS : 500)
+      if (isIdle(agent)) {
+        this.dirtySessions.delete(sessionId)
+      } else if (!boundSession && dirty) {
+        // The old session refused to unwind even after cancel: rotate to a clean one so the user is never wedged (#1046).
+        this.options.log('warn', `nanomuse task: session ${String(sessionId)} stayed busy after cancel; rotating to a fresh session`)
+        this.dirtySessions.delete(sessionId)
+        sessionId = await this.freshSessionFor(from, conversation)
+        resolved = await this.ctx.sessionController.resolveAgent(sessionId)
+        if ('error' in resolved) throw new HubError('failed', `the session could not be opened: ${String(resolved.error)}`)
+        agent = resolved.agent
+      } else {
+        this.options.log('warn', `nanomuse task busy (${String(sessionId)}): agent status is ${agent.status}`)
+        throw new HubError('busy', 'this conversation is already busy')
+      }
+    }
+
+    const model = await this.options.prepareSession?.(sessionId, { bound: boundSession !== undefined }).catch((error: unknown) => {
+      this.options.log('warn', `nanomuse task: could not prepare session model (${String(sessionId)}): ${String(error)}`)
+      return undefined
+    })
 
     let resolve!: (text: string) => void
     let reject!: (error: HubError) => void
@@ -173,26 +226,47 @@ export class TaskRunner {
       reject = rej
     })
     const stream = args.stream === true || args.stream === 'true'
-    const run: Run = { callId: call.id, call, sessionId, agent, tools: new Map(), approvals: new Set(), stream, persistent: boundSession !== undefined, stopped: false, streamed: '', final: '', resolve, reject }
+    const run: Run = { callId: call.id, call, sessionId, agent, tools: new Map(), approvals: new Set(), stream, persistent: boundSession !== undefined, model, stopped: false, errored: false, timedOut: false, streamed: '', final: '', resolve, reject }
     this.bySession.set(sessionId, run)
     this.byCall.set(call.id, run)
     const timer = setTimeout(() => {
+      run.timedOut = true
+      this.options.log('warn', `nanomuse task timed out (${String(sessionId)}${model ? ` via ${model.provider}/${model.model}` : ''})`)
       agent.cancel({ kind: 'hook', reason: 'nanomuse: the task took longer than the hub allows' })
       run.reject(new HubError('timeout', 'the task took longer than the hub allows'))
     }, TASK_TIMEOUT_MS)
-    this.options.log('info', `nanomuse task: ${from.name || from.id} asked: ${text.replace(/\s+/g, ' ').slice(0, 80)}`)
+    this.options.log('info', `nanomuse task: ${from.name || from.id} asked${model ? ` [${model.provider}/${model.model}]` : ''}: ${text.replace(/\s+/g, ' ').slice(0, 80)}`)
     this.options.notice?.(from.name || from.id, text.replace(/\s+/g, ' ').slice(0, 120))
+    let threw = false
     try {
       this.options.began?.(String(sessionId))
       agent.followup(createUserMessage({ content: [{ type: 'text', text: frame(from.name || from.id, this.options.deviceName(), text) }], source: { kind: 'user' } }))
       const final = await settled
       return { text: final, conversation, thread: sessionId, device: this.options.deviceName() }
+    } catch (error) {
+      threw = true
+      throw error
     } finally {
       clearTimeout(timer)
       cutStream(run)
+      for (const id of run.approvals) this.pendingApprovals.get(id)?.decide('cancelled')
+      const abnormal = threw || run.errored || run.stopped || run.timedOut
+      if (agent.status !== 'idle') {
+        if (abnormal && !run.stopped && !run.timedOut) {
+          agent.cancel({ kind: 'hook', reason: 'nanomuse: cleaning up ended task' })
+        }
+        const settledIdle = await this.waitForIdle(agent, IDLE_SETTLE_MS)
+        if (!settledIdle && abnormal) {
+          this.dirtySessions.add(sessionId)
+          this.options.log('warn', `nanomuse task: session ${String(sessionId)} did not return to idle after failure; marked for recovery`)
+        } else if (settledIdle) {
+          this.dirtySessions.delete(sessionId)
+        }
+      } else {
+        this.dirtySessions.delete(sessionId)
+      }
       this.bySession.delete(sessionId)
       this.byCall.delete(call.id)
-      for (const id of run.approvals) this.pendingApprovals.get(id)?.decide('cancelled')
     }
   }
 
@@ -212,7 +286,26 @@ export class TaskRunner {
         run = sessionRun
       }
     }
-    if (!run) return { stopped: false }
+    if (!run) {
+      // Even after a run has left `bySession` (e.g. error/timeout teardown lag), allow `stop`
+      // to cancel a lingering non-idle agent on that conversation so it can always be unstuck (#1046).
+      if (args.conversation !== undefined || !rawCall) {
+        const conv = String(args.conversation ?? '').trim() || call.from.id
+        const k = key(call.from.id, conv)
+        const sessionId = this.conversations.get(k) ?? (this.options.recall?.(k) as SessionId | undefined)
+        if (sessionId) {
+          const resolved = await this.ctx.sessionController.resolveAgent(sessionId).catch(() => undefined)
+          if (resolved && 'agent' in resolved && !isIdle(resolved.agent)) {
+            resolved.agent.cancel({ kind: 'user' })
+            await this.waitForIdle(resolved.agent, IDLE_SETTLE_MS)
+            if (isIdle(resolved.agent)) this.dirtySessions.delete(sessionId)
+            this.options.log('info', `nanomuse task: cancelled lingering busy session ${String(sessionId)} via stop`)
+            return { stopped: true }
+          }
+        }
+      }
+      return { stopped: false }
+    }
     run.stopped = true
     run.agent.cancel({ kind: 'user' })
     return { stopped: true }
@@ -247,6 +340,31 @@ export class TaskRunner {
     this.conversations.set(k, session)
     this.options.remember?.(k, session)
     return session
+  }
+
+  private async freshSessionFor(from: Caller, conversation: string): Promise<SessionId> {
+    const k = key(from.id, conversation)
+    const session = await this.createTaskSession(from)
+    this.conversations.set(k, session)
+    this.options.remember?.(k, session)
+    return session
+  }
+
+  private async waitForIdle(agent: Agent, timeoutMs: number): Promise<boolean> {
+    if (isIdle(agent)) return true
+    if (typeof agent.whenIdle !== 'function') return false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        agent.whenIdle().catch(() => undefined),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+    return isIdle(agent)
   }
 
   async createTaskSession(from: Caller): Promise<SessionId> {
@@ -312,13 +430,20 @@ export class TaskRunner {
         if (run.persistent && (run.stopped || reason.kind === 'aborted')) {
           run.reject(new HubError('cancelled', 'The turn was stopped'))
         } else if (reason.kind === 'error') {
-          run.call.event({ stage: 'error', message: String(reason.error.message ?? 'the model failed') })
-          run.reject(new HubError('failed', String(reason.error.message ?? 'the model failed')))
+          run.errored = true
+          const raw = String(reason.error.message ?? 'the model failed')
+          const route = run.model ? `${run.model.provider}/${run.model.model}` : ''
+          const msg = route && !raw.includes(run.model!.provider) ? `${raw} [${route}]` : raw
+          this.options.log('warn', `nanomuse task failed (${String(run.sessionId)}${route ? ` via ${route}` : ''}): ${raw}`)
+          run.call.event({ stage: 'error', message: msg })
+          run.reject(new HubError('failed', msg))
         } else if (reason.kind === 'blocked') {
+          run.errored = true
           // The step was refused before the model was asked (an archived chat the restore could not
           // bring back, a hook of the person's own): an empty answer would read as "Done" at the
           // other device, so the task says it did not run (#718).
           const why = 'the step was refused before the model was asked'
+          this.options.log('warn', `nanomuse task blocked (${String(run.sessionId)}): ${why}`)
           run.call.event({ stage: 'error', message: why })
           run.reject(new HubError('failed', why))
         } else if (reason.kind === 'aborted') {
@@ -401,6 +526,10 @@ function cutStream(run: Run): void {
   clearTimeout(run.streamTimer)
   run.streamTimer = undefined
   run.streamed = ''
+}
+
+function isIdle(agent: Agent): boolean {
+  return agent.status === 'idle'
 }
 
 function key(deviceId: string, conversation: string): string {

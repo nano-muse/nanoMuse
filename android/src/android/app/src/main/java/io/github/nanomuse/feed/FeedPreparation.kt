@@ -48,7 +48,7 @@ internal object FeedPreparation {
 
     // A preparation can propose work, but an exact time, calendar date, mail address
     // or link in it must come from one of the records that the person can inspect.
-    private val preciseDetails = Regex("""https?://[^\s)<>]+|[\w.%+\-]+@[\w.\-]+\.[\p{L}]{2,}|\b\d{4}-\d\d?-\d\d?\b|(?<!\d)\d{1,2}[:：]\d{2}(?!\d)""", RegexOption.IGNORE_CASE)
+    internal val preciseDetails = Regex("""https?://[^\s)<>]+|[\w.%+\-]+@[\w.\-]+\.[\p{L}]{2,}|\b\d{4}-\d\d?-\d\d?\b|(?<!\d)\d{1,2}[:：]\d{2}(?!\d)""", RegexOption.IGNORE_CASE)
 
     // A diary plus a preference should yield a card only for a real upcoming event or open
     // action. A reminiscence with a shared noun does not require any work from the person.
@@ -159,6 +159,16 @@ Use the requested language. For a chat commitment with dueOn, use that calendar 
         ).text
     }
 
+    internal fun checklist(obj: JSONObject): String? {
+        val entries = obj.optJSONArray("checklist")?.takeIf { it.length() in 2..5 } ?: return null
+        val items = List(entries.length()) { i ->
+            (entries.opt(i) as? String)?.trim()?.takeIf { it.length in 4..360 && it.none(Char::isISOControl) }
+                ?: return null
+        }
+        if (items.distinct().size != items.size) return null
+        return items.joinToString("\n") { "- $it" }
+    }
+
     fun draft(reply: String, pairs: List<Pairing>): FeedStore.Draft? {
         val raw = reply.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val obj = runCatching {
@@ -178,14 +188,7 @@ Use the requested language. For a chat commitment with dueOn, use that calendar 
                 if (fact.kind == Kind.CHAT) fact.label else fact.text.lineSequence().first().take(72)
             }
         val body = when (form) {
-            "checklist" -> {
-                val entries = obj.optJSONArray(form)?.takeIf { it.length() in 2..5 } ?: return null
-                val items = List(entries.length()) { i ->
-                    (entries.opt(i) as? String)?.trim()?.takeIf { it.length in 4..360 && !it.contains('\n') } ?: return null
-                }
-                if (items.distinct().size != items.size) return null
-                items.joinToString("\n") { "- $it" }
-            }
+            "checklist" -> checklist(obj) ?: return null
             else -> (obj.opt(form) as? String)?.trim()?.takeIf { it.length in 12..1600 } ?: return null
         }
         if (form == "question" && !body.endsWith('?') && !body.endsWith('？') && !body.endsWith('؟')) return null

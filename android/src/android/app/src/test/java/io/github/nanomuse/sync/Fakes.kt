@@ -222,7 +222,7 @@ class FakeRelay(private val names: Map<String, String> = emptyMap()) : SyncApi {
     override fun push(device: String, conversations: List<OutConversation>, messages: List<OutMessage>): PushResult {
         check()
         if (!enabled) throw SyncException(409, "sync_off", "sync is off")
-        if (messages.size > 200) throw SyncException(413, "http_413", "too many")
+        if (conversations.size > 200 || messages.size > 200) throw SyncException(413, "http_413", "too many")
         pushes++
         pushedBatches += messages.size
         var accepted = 0
@@ -252,6 +252,7 @@ class FakeRelay(private val names: Map<String, String> = emptyMap()) : SyncApi {
             }
             if (m.deleted) continue
             if (m.cid !in convs) { rejected += Rejection(m.mid, null, "unknown_cid", null); continue }
+            if (convs[m.cid]?.deleted == true) { rejected += Rejection(m.mid, null, "conversation_deleted", null); continue }
             if (m.role != "user" && m.role != "assistant") { rejected += Rejection(m.mid, null, "bad_role", null); continue }
             msgs[m.mid] = Msg(m.mid, m.cid, device, m.role, m.text.take(16_384), m.attachments, m.createdAt, false, ++seq)
             accepted++

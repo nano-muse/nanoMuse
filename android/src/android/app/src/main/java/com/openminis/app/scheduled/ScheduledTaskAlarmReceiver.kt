@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeout
  *
  * This is a HANDOFF, not a run: everything here must finish in
  * milliseconds. goAsync() covers only "load the task, arm the next
- * occurrence, start the FGS and dispatch the prompt"; the agent loop
+ * occurrence, start the FGS and hand off the run"; the agent loop
  * itself then runs on [ScheduledAgentRunner]'s app-scoped scope, kept
  * alive by the foreground service (and its wake lock) rather than by this
  * broadcast.
@@ -31,15 +31,36 @@ import kotlinx.coroutines.withTimeout
 class ScheduledTaskAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ScheduledTaskManager.ACTION_FIRE) return
+        val action = intent.action ?: return
+        if (action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            action == Intent.ACTION_TIME_CHANGED ||
+            action == Intent.ACTION_TIMEZONE_CHANGED ||
+            action == android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        ) {
+            val appContext = context.applicationContext
+            val pending = goAsync()
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                try {
+                    ScheduledTaskManager(appContext).rescheduleAll()
+                } catch (t: Throwable) {
+                    AppLogger.error(TAG, "rescheduleAll on $action failed: ${t.message}")
+                } finally {
+                    pending.finish()
+                }
+            }
+            return
+        }
+        if (action != ScheduledTaskManager.ACTION_FIRE) return
         val taskId = intent.getStringExtra(ScheduledTaskManager.EXTRA_TASK_ID) ?: return
+        val retryAttempt = intent.getIntExtra(ScheduledTaskManager.EXTRA_RETRY_ATTEMPT, 0)
         // nanoMuse: [GH#557] the instant this firing was armed for, put on
         // the intent by the manager; absent on intents from before the
         // field existed, which the run record then leaves unset.
         val triggerAtMs = intent.getLongExtra(ScheduledTaskManager.EXTRA_TRIGGER_AT_MS, -1L)
             .takeIf { it > 0 }
 
-        AppLogger.info(TAG, "fire received: task=$taskId")
+        AppLogger.info(TAG, "fire received: task=$taskId retry=$retryAttempt")
 
         val pending = goAsync()
         val appContext = context.applicationContext
@@ -58,42 +79,25 @@ class ScheduledTaskAlarmReceiver : BroadcastReceiver() {
                         AppLogger.warning(TAG, "task $taskId not found in store — skipping")
                         return@withTimeout
                     }
-                    if (!task.enabled) {
-                        AppLogger.info(TAG, "task $taskId disabled — skipping fire")
+                    // nanoMuse: skip disabled repeats and stale retries for rearmed one-shots.
+                    if (!io.github.nanomuse.scheduled.AlarmWork.canReceive(task, retryAttempt)) {
+                        AppLogger.info(TAG, "task $taskId no longer due, skipping fire")
                         return@withTimeout
                     }
-                    // Schedule the next occurrence FIRST so a long-running
-                    // prompt doesn't block tomorrow's fire even if we crash.
-                    manager.rescheduleNext(taskId)
+                    // Schedule the next occurrence FIRST (only on original trigger, not delayed retry)
+                    // so a long-running prompt doesn't block tomorrow's fire even if we crash.
+                    if (retryAttempt == 0) {
+                        manager.rescheduleNext(taskId)
+                    }
 
-                    // [GH#197] waitForCompletion=false is load-bearing, not a
-                    // tweak. With the default (true) this call suspends until
-                    // the whole agent loop finishes — up to RUN_TIMEOUT_MS
-                    // (10 min) — and because HeadlessChatRunner.prompt/retry
-                    // are `withContext(Dispatchers.Main)`, that wait also
-                    // lands back on the main thread. pending.finish() then
-                    // sits behind it, blowing far past the ~10s budget a
-                    // manifest-declared receiver gets, so the system ANRs the
-                    // process and kills it — taking every PRoot sandbox child
-                    // with it. The UI "Run now" path already passes false
-                    // (638f3eb0b); the alarm path silently kept the default.
-                    //
-                    // Nothing is lost by not waiting: run() still resolves the
-                    // session and starts the foreground service (which holds
-                    // the wake lock) before returning, and mark-fired plus the
-                    // completion notification are finished off ScheduledAgent-
-                    // Runner's app-scoped bgScope, which outlives this
-                    // receiver.
-                    // nanoMuse: [GH#557] firedTriggerAtMs attributes the run
-                    // to the armed time; rescheduleNext above has already
-                    // re-armed, and because that is computed after the fired
-                    // instant, the next trigger is the next of the times.
                     ScheduledAgentRunner.run(
                         appContext,
                         task,
                         waitForCompletion = false,
                         firedTriggerAtMs = triggerAtMs,
                         requireEnabledFeed = true, // nanoMuse: even alarms armed before trigger timestamps
+                        retryAttempt = retryAttempt,
+                        fromAlarm = true, // nanoMuse: never await cold-start IO on this broadcast.
                     )
                 }
             } catch (t: Throwable) {

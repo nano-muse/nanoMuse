@@ -4,20 +4,54 @@ Bundled skills in Settings → Skills can be read, exported and switched off. Th
 
 Open **Settings → Permissions → Safety level** to choose Cautious, Balanced or
 Unattended. Fresh installations start in Unattended. An update keeps your
-previous safety level, and Reset All selects Balanced. In Unattended, tasks
-you start here can use tools and operate apps for the first time without routine
-approval cards. System permissions and protections still apply. If you enabled
-the original Unattended mode in an earlier build, select it again to
-allow first-use actions. Essential hand-overs in a local chat (such as browser or
-screen sign-in, verification codes, and CAPTCHA) and questions for missing details
-still reach you; if you already provided non-payment account login credentials in
-that chat, the agent can enter them directly without interrupting while keeping
-payment fields protected. You can leave a reason when you decline a chat approval,
-saved on this phone for matching requests.
+previous safety level, and Reset All selects Balanced. If you enabled the
+original Unattended mode in an earlier build, select it again to allow eligible
+first-use actions.
+
+Unattended tasks do not open approval or question cards. Only a missing
+sign-in or verification code in a local task can prompt you to take over.
+Payments, orders, deletions and steps requiring new permission stop quietly.
+The agent can continue other authorized work and report skipped steps.
 
 Screen tasks started in your chat use its safety level when Hands reaches a
 button such as Send. Background screen selects where Hands operates. The task
 reports what completed and which step needs separate permission, if any.
+
+Turn on **Settings → Appearance → Conversation → Show message times** to see when
+you sent a message or received a reply. Times are hidden by default. The last
+seven days use relative times. Tap a time for the date, seconds and time zone.
+
+You can drag the read-aloud button up or down between the chat header and the
+bottom controls. A saved position in the way of the menu moves back into reach.
+
+Scheduled tasks can start with the screen off. When the alarm fires, nanoMuse
+requests a foreground service and continues loading settings and waiting for
+connectivity after the alarm receiver returns. Android still controls background
+execution and network access. If a run starts late, compare the alarm time with
+the dispatch time in the `ScheduledTaskRecv` and `ScheduledAgentRunner` logs.
+
+When a task sends a new message or reruns a saved one, it reports success only
+after its own final reply is saved. It skips busy chats and unsent drafts.
+If you deleted the selected message or sent another one after it, the rerun
+skips that chat to preserve your history. Messages you send during the run
+wait for a separate turn. If the task is interrupted,
+check the chat before trying again: a tool may already have run.
+
+Opening a new side chat with a default thinking level leaves it as a draft.
+The first message saves the chat and the chosen thinking level together.
+Mixed-language chat text follows the writing direction of each paragraph.
+Code blocks stay left to right.
+
+When preparing a chat, the app reads up to 6,000 characters of global memory and up to 4,000 per daily log, with 8,000 in total across the daily logs. The original files stay intact.
+
+During screen tasks, the app keeps the four newest screenshots in the request.
+Older screenshots drop out silently. If the 25 MB limit leaves out one of your attachments,
+the app tells you once for that picture while the chat is open.
+
+On a background screen, Hands checks keyboard isolation before launching an app.
+When typing in an ordinary field, Hands checks the value on the same field.
+If Android cannot confirm it, check the screen before trying again or submitting.
+The built-in browser reports an error when a field is read-only or rejects an edit.
 
 The model sees every skill enabled for the current conversation, including its name, up to 1024 Unicode characters of its description and its actual `SKILL.md` path. Full instructions stay on disk until needed. Importing or updating a skill preserves its complete source, including license, allowed tools and nested metadata. Quoted and multiline descriptions are parsed as text; nested fields cannot replace top-level names or descriptions. File viewing shows the actual source, and editing a skill keeps its existing directory ID. Names without ASCII letters also receive a stable directory ID.
 
@@ -51,6 +85,21 @@ installs over the old one and keeps its data. No Play Store listing: *Settings �
 the installed build next to the newest release (`nanomuse.cn/dl/index.json` first, this
 repository's GitHub Releases second: *Latest 0.1.x, you have it* / *0.1.x is out, tap to
 update*) and offers the download.
+
+In **Settings → About**, tap the version to copy the build number, build type,
+source revision (when available) and signing certificate fingerprint. Keep the
+installed app if Android reports a different signature.
+
+An in-app update checks the published SHA-256, package name, version and current
+signer before opening the installer. If verification fails, tap the status to
+check again. If Android asks for permission to install apps, return and tap
+**Install** again. The app checks the file again before installation. To test
+a new build with the same version name, open the signed APK manually.
+
+When you retry a long chat with nanoMuse Cloud for one turn, the summary uses
+that turn's model. The saved model stays the same. On the background screen,
+Hands checks the destination window for payment steps even when the foreground
+app has not changed.
 
 ## Install
 
@@ -135,6 +184,8 @@ usage, the model menu) goes to that address.
 
 Give a goal a deadline when creating it, or edit the date in Goals. The Feed shows one approaching or recently missed deadline with its next unchecked step. Mark the step done, open the goal, bring the card back tomorrow or dismiss that deadline. These cards work offline. The separate local notification is on by default unless you previously turned it off in Feed settings. With system notifications allowed, it can point you back to the Feed during the day without putting the goal title on the lock screen. Android controls alarm delivery.
 
+To write your first post, open the sliders in Feed, enter a topic such as “What should I check before a bike ride?” and tap *Write it now*. This saves the edit and asks your configured model for a short checklist using only the topic and language. You can do this even with no chats or goals and with the daily routine off.
+
 The daily Feed can also prepare a draft, checklist, brief or question. An active goal or a concrete upcoming commitment in a recent diary entry can give it a subject. A separate related note or preference supplies a detail. For example, a note about tomorrow’s factory visit and a preference for printed checklists can become a packing list. Open the card to check its sources. The scheduled run can add one preparation per day. Select the text to copy it or choose Discuss. The preparation call has no tools.
 
 *Use recent chats for Feed* is on by default in Feed settings. An earlier saved choice to turn it off stays off after an update. It starts with new messages you send in chats where memory is enabled; protected chats are excluded. For example, mention that you promised to send the museum a visit request on Friday and save a separate preference about step-free access. The Feed can use both to prepare an inquiry. If you change the date, cancel, or say you already sent it, it checks the updated chat before showing the card. A dated commitment can still surface in the week it is due when you mentioned it the previous week. You can turn the setting off at any time.
@@ -188,9 +239,15 @@ reserve while its uncalibrated estimate still fits, the run permits one provider
 check that estimate. Otherwise a request that cannot be reduced enough stops. A summary
 stream times out after 120 seconds without a chunk; its complete operation, including segments
 and retries, has a 900-second deadline. Stopping the turn cancels the summary request.
-Summary requests reserve their output space before sending the transcript. If it would leave
-too little room for the summary, the phone first splits the transcript into smaller segments
-within the same retry budget. A single message that still cannot fit remains unchanged.
+When you switch to a smaller model window, the phone recalculates how much history fits
+after reserving space for instructions, the current task, the previous summary and the new
+output. It can split even a single long history entry for summarization. Only requests sent
+to the model count toward the six calls per attempt. If more segments remain, **Continue**
+can reuse progress in the open chat while the model, task and covered history still match.
+Only a complete summary replaces the previous one. The saved messages stay intact.
+
+For side chats, an incomplete title response falls back to the opening request. Opening a
+chat whose title was saved as a JSON fragment repairs it locally when a prompt is available.
 
 A summary separates background and completed work from the current request, its unfinished
 steps and the next action. When no task is active, those task sections say so instead of
@@ -205,6 +262,15 @@ Notices follow the app language. This Android loop is independent of the Python 
 task budgets.
 
 Reopening or refreshing a conversation replaces its restored model history instead of appending another copy. Restoration converts raw database rows in bounded pages under one read transaction and keeps only small row headers for checkpoint recovery; tool output strings are shared with the parsed model history. Compaction validates persisted anchors with an ID-only query. The saved transcript remains intact. Automated chat actions wait for restored history within their existing five-second readiness budget and refuse before attaching files or dispatching if it is not ready. Home ideas and goals use the existing not-ready notice without starting their flow. The UI and unsummarized model history still grow with a conversation; loading older UI content directly from disk is separate work. These changes reduce duplicate memory use but do not establish the cause of a device freeze or reboot.
+
+In the Android terminal, `minis-sessions-cli usage --id <session_id>` lists saved assistant
+messages by time, with the model and token counts when available. It omits message text, tools
+and reasoning content. Use `--offset` and `--limit` to page through the results. `--start` and
+`--end` take inclusive local dates in `YYYY-MM-DD` format. Invalid dates stop the query.
+For Codex, `latestContextTokens` is the total input including cache hits, `inputTokens` is the
+uncached input and `cacheReadTokens` is the cached input. Missing counts are unknown.
+Reasoning tokens are part of output. The message count cannot tell you how many requests or
+retries ran. Only your own visible, unprotected chats are available while the app is unlocked.
 
 `PromptDiet` shortens the `browser_use` schema descriptions while keeping every action and
 parameter, and condenses the `minis-*` paragraphs in the Android tools section. Each CLI's
@@ -263,6 +329,8 @@ Library lists end above the pill as well, so their last row is never under it.
 
 Consecutive tool steps appear together when the assistant has only sent whitespace between them. Text before or after a step keeps its Markdown formatting, including when you reopen the chat.
 
+In replies, a line like `#123` or `#topic` stays plain text. Use a space after the `#` for a heading, as in `# Notes`.
+
 While a reply streams, scrolling towards older messages pauses automatic following immediately.
 New text, tool cards and keyboard layout changes do not resume it. Use the down-arrow
 button, scroll back to the latest message, or send a message to follow the conversation again.
@@ -291,6 +359,14 @@ The app checks the selected relay on launch and when returning to the foreground
 Open the Feed settings to follow a public source on this phone. Android checks when the app is open and when a scheduled job gets network access. A new issue, paper or feed entry can start a conversation, including when your computer is off. [Public sources and reminder settings](app.md#following-public-sources-over-time)
 
 ## Your own key
+
+**Gateway logs.** If you use a custom OpenAI-compatible API key provider, save the base URL
+first. In **Settings → Manage Providers**, open the provider and turn on **Send a chat ID to this
+gateway**. The default is off. Chat Completions and Responses requests for a saved chat then
+carry an opaque `X-Session-Id` for that provider on this phone. It stays the same across restarts
+and does not include the chat title or local ID. Turning the switch off or changing the endpoint
+clears the setting. The label does not follow redirects to a different URL. This option is not
+available for nanoMuse Cloud, OAuth or Azure.
 
 The vendors the app knows are one file, `assets/nanomuse/providers.json`, a copy of the
 runtime's `nanomuse/llm/providers.json` written by `node scripts/providers-json.mjs`, the same
@@ -469,6 +545,17 @@ change). A stop from inside a callback now takes effect once the detector has ha
 frame back.
 
 ## Privacy and permissions
+
+If you delete synced conversations on another device and start a new main chat,
+Android keeps previously synced messages on the phone without uploading them again
+when it reconnects. Only pending messages from the old main chat go to the new one.
+If the main or a side chat is still missing, Android retries pending messages once
+without restoring its old title or earlier attachments online. The name stays on
+your phone. Renaming a side chat still syncs the new name.
+
+Deleting the main chat itself clears its messages on this phone. The empty chat
+stays local until you send a new message. It then starts a new synced chat
+without copying the previous name or welcome message.
 
 The relay keeps an account id, a masked identifier, usage counts and the agent's name and
 look (so your devices match); of your chats, the record (every turn with the relay's models
@@ -680,7 +767,7 @@ like the Python package's version does.
 | `models/` | Settings → Models behind the screens: `ModelSlots` (the four slots, what each is set to and where that is kept, the groups a picker shows, `followPick` for the chat default, `applyProvider` for the *Use it for* card), `SlotOrder` (the resolution order and the catalogue default, pure Kotlin, unit-tested), `PickerList` (the picker's eight-row groups, their order and the search filter, pure Kotlin, unit-tested) |
 | `ui/models/` | The Models page, the picker behind each row, the *Use it for* card (`minis://settings/models`) |
 | `chat/CloudRetry.kt` | *Use nanoMuse Cloud this time*: whether the card offers it and the one-turn provider `ChatViewModel.retryLast` uses |
-| `chat/RoutineWakes.kt`, `ui/chat/NmRoutineWakeRow.kt` | A scheduled task's turn is the routine's, not the person's: `ScheduledAgentRunner` arms a wake before the prompt goes out, `ChatViewModel` binds it to the persisted row, and the chat draws that row as one quiet line, *Routine · 〈label〉 · 08:00*, instead of a bubble in the person's voice; the model gets a one-turn `SessionAddenda` saying so, so it opens with the result rather than thanking anyone for asking. Up to 1.0.4 the prompt stood in the chat as if the person had typed it |
+| `chat/RoutineWakes.kt`, `ui/chat/NmRoutineWakeRow.kt` | `ChatViewModel` marks the saved prompt of an accepted task with its routine name and time. The chat shows *Routine · 〈label〉 · 08:00*. Only this turn tells the model to open with the result of the routine. |
 | `feed/` | The Feed: `FeedFlow` keeps the daily scheduled task and the conversation it writes in, which is the agent's working room and stays out of the drawer, the chat list and the main-chat fallback (`FeedFlow.hidden`, read by `ChatRepository.observeSessions()`, `MainChat` and the move-to sheet); `FeedStore` holds the posts, newest day first and, inside a day, the newest batch first with each batch in the model's order (a batch shares its `created` time; `FeedStore.DAY_ORDER`, unit-tested). The agent reads the posts, with `liked: true` on the ones you tapped, at `/var/minis/feed/YYYY-MM-DD/NN.md`: a read-only copy (`FeedSandboxScope`, refreshed before each shell command and on every like) rather than the app's own directory, since PRoot cannot bind a folder read-only and a like is the person's, not the agent's to change; a post without `liked` is one not reacted to, which the prompt says is not a dislike. When the task has written posts while the app is in the background, one notification names them and opens the Feed tab (`minis://feed`), in place of the generic "task done" notice with the model's text that up to 1.0.4 opened the conversation |
 | `chat/TurnReply` | Which assistant message a finished turn produced: the last assistant row only when it follows the last user row and carries no error. The feed, the goals and the first conversation read the reply through it, so a turn that failed before its own reply existed hands them nothing rather than the previous reply (#637) |
 | `net/ModelBlip` | The retry around the sandbox's `model_use` call: a network error, a transient error or a 5xx is tried again after one and two seconds, as the chat and iOS's bridge do; anything else is thrown at once. Also names a gateway's `HTTP 0` (its upstream gave nothing) as transient (#640) |
@@ -704,6 +791,15 @@ Android keeps a recovery snapshot before changing shared files, skills, memory, 
 Recovered environment-variable metadata also refreshes the running app when the original metadata file was absent.
 
 ## Direct tasks to another device
+
+**Online** means the device is connected to the relay now. Signing in and syncing chat
+history do not require a permanent connection. Old installations may still appear in the list.
+On startup, nanoMuse waits for the saved account before connecting and running the first
+foreground sync. If a phone is offline, open nanoMuse on it and check **Devices →
+Reachable from your devices**. Only an explicit switch-off shows **Off**. After a
+network interruption, nanoMuse retries automatically and offers a retry button.
+Returning to the app retries a dropped connection and can restart the background service.
+A refused sign-in needs attention. Neither reconnecting nor syncing enables remote control.
 
 New chat lets you choose this phone or another device of the same account. Choosing another
 device creates an independent conversation bound to its device ID; the destination picker and

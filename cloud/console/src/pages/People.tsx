@@ -153,8 +153,8 @@ export function People() {
     const ok = await dialog({ title: T.pe.batch, body: T.pe.batchConfirm(all ? T.pe.batchAll : T.pe.batchShown(limited.length), what), danger: true });
     if (!ok) return;
     try {
-      const out = await post<{ changed?: number; updated?: number }>("/v1/admin/pool/batch", { ...(all ? { all: true } : { account_ids: limited.map((a) => a.id) }), [String(r.mode)]: cny, note: String(r.note || "") });
-      toast(T.pe.batchDone(out.changed ?? out.updated ?? limited.length), "ok");
+      const out = await post<{ accounts?: number; changed?: number; updated?: number }>("/v1/admin/pool/batch", { ...(all ? { all: true } : { account_ids: limited.map((a) => a.id) }), [String(r.mode)]: cny, note: String(r.note || "") });
+      toast(T.pe.batchDone(out.accounts ?? out.changed ?? out.updated ?? limited.length), "ok");
       invalidate("/v1/admin/accounts", "/v1/admin/overview");
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "bad");

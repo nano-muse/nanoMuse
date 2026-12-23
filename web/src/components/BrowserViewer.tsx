@@ -58,12 +58,14 @@ export function BrowserViewer({ thread, eventId, onClose }: { thread: string; ev
   }, [inApp, thread, toast]);
 
   const act = useCallback(
-    async (body: Parameters<typeof api.browserControl>[1]) => {
+    async (body: Parameters<typeof api.browserControl>[1]): Promise<boolean> => {
       setBusy(body.action);
       try {
         await api.browserControl(thread, body);
+        return true;
       } catch (e) {
         toast((e as Error).message);
+        return false;
       } finally {
         setBusy(null);
       }
@@ -88,14 +90,15 @@ export function BrowserViewer({ thread, eventId, onClose }: { thread: string; ev
 
   // while you have the page, the picture follows what you do: a fresh look every second
   // (a page that is still loading, a redirect after a sign-in, a code that arrived)
+  const isLive = event?.status === "live";
   useEffect(() => {
-    if (!control || inApp || !event || event.status !== "live") return;
+    if (!control || inApp || !isLive) return;
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       void api.browserControl(thread, { action: "look" }).catch(() => undefined);
     }, LIVE_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [control, inApp, thread, event]);
+  }, [control, inApp, thread, isLive]);
 
   const onTap = (e: React.MouseEvent<HTMLImageElement>) => {
     if (!control || busy) return;
@@ -163,7 +166,9 @@ export function BrowserViewer({ thread, eventId, onClose }: { thread: string; ev
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!text) return;
-                void act({ action: "type", text }).then(() => setText(""));
+                void act({ action: "type", text }).then((ok) => {
+                  if (ok) setText("");
+                });
               }}
             >
               <input
@@ -193,7 +198,9 @@ export function BrowserViewer({ thread, eventId, onClose }: { thread: string; ev
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!url) return;
-                void act({ action: "navigate", url }).then(() => setUrl(""));
+                void act({ action: "navigate", url }).then((ok) => {
+                  if (ok) setUrl("");
+                });
               }}
             >
               <button

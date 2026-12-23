@@ -17,4 +17,6 @@ interface IHandsDisplay {
     boolean swipe(int x1, int y1, int x2, int y2, int durationMs) = 7;
     boolean back() = 8;
     int[] identity() = 9;
+    // Only the verdict for the pinned task, never the current activity name.
+    boolean canObserveTask() = 10;
 }

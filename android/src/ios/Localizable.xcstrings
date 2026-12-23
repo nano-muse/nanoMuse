@@ -2218,61 +2218,61 @@
         }
       }
     },
-    "Run new actions in chats you start here without routine approval. Essential hand-overs such as browser sign-in and missing details still ask you. Steps that require protected access or approval on another device stop with a note." : {
+    "No approval cards. Only a local task missing sign-in details or a verification code can ask you to take over. Steps that need permission stop." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Run new actions in chats you start here without routine approval. Essential hand-overs such as browser sign-in and missing details still ask you. Steps that require protected access or approval on another device stop with a note."
+            "value" : "No approval cards. Only a local task missing sign-in details or a verification code can ask you to take over. Steps that need permission stop."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你在本机发起的对话里，首次操作也可以直接执行。遇到浏览器登录接管或缺少必要信息等必须由你配合的步骤仍会提示你。需要使用受保护权限或在其他设备上审批的步骤会停下，并在对话中说明。"
+            "value" : "不弹审批卡。只有本机任务缺少登录信息或验证码时才请你接管。需要额外授权的步骤会停止。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你在這部裝置發起的對話中，首次操作也可以直接執行。遇到瀏覽器登入接管或缺少必要資訊等必須由你配合的步驟仍會提示你。需要使用受保護權限或在其他裝置上核准的步驟會停止，並在對話中說明。"
+            "value" : "不顯示核准卡。只有本機任務缺少登入資訊或驗證碼時才請你接手。需要額外授權的步驟會停止。"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neue Aktionen in Chats, die du hier startest, ohne gewöhnliche Rückfragen ausführen. Notwendige Übergaben wie Browser-Anmeldungen und fehlende Angaben fragen dich weiterhin. Schritte mit geschütztem Zugriff oder Freigabe auf einem anderen Gerät werden mit einem Hinweis gestoppt."
+            "value" : "Keine Freigabekarten. Nur wenn bei einer lokalen Aufgabe Anmeldedaten oder ein Bestätigungscode fehlen, wirst du um Übernahme gebeten. Schritte ohne Berechtigung werden gestoppt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ejecuta acciones nuevas sin pedir la aprobación habitual en los chats que inicies aquí. Los pasos esenciales como iniciar sesión en el navegador o dar datos faltantes seguirán pidiendo tu ayuda. Si un paso requiere acceso protegido o aprobación en otro dispositivo, se detiene y deja una nota."
+            "value" : "Sin tarjetas de aprobación. Solo se te pide intervenir si faltan datos de acceso o un código de verificación en una tarea local. Los pasos sin permiso se detienen."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exécute les nouvelles actions sans demander les autorisations habituelles dans les conversations que vous démarrez ici. Les relais essentiels comme la connexion dans le navigateur ou les informations manquantes vous sont toujours demandés. Les étapes exigeant un accès protégé ou une approbation sur un autre appareil sont arrêtées avec une note."
+            "value" : "Aucune demande d’approbation. Vous intervenez uniquement si une tâche locale nécessite des identifiants ou un code de vérification manquants. Les étapes sans autorisation s’arrêtent."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このデバイスで始めたチャットでは、初めての操作も通常の確認なしで実行します。ブラウザでのログイン引き継ぎや不足情報の確認など、あなたの操作が必要な場面では引き続きお知らせします。保護されたアクセスや別のデバイスでの承認が必要な場合は、操作を止めてチャットでお知らせします。"
+            "value" : "承認カードは表示しません。この端末のタスクでログイン情報や確認コードが不足している場合のみ、操作をお願いします。追加の権限が必要な処理は停止します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 기기에서 시작한 대화는 처음 하는 작업도 일반 승인 없이 실행합니다. 브라우저 로그인 넘겨주기나 필수 정보 확인처럼 사용자가 직접 처리해야 하는 단계는 계속 알려 드립니다. 보호된 접근이나 다른 기기의 승인이 필요한 단계는 중단하고 대화에서 알립니다."
+            "value" : "승인 카드를 표시하지 않습니다. 이 기기의 작업에 로그인 정보나 인증 코드가 없을 때만 직접 입력을 요청합니다. 추가 권한이 필요한 단계는 중지됩니다."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Новые действия в чатах, которые вы начинаете здесь, выполняются без обычного подтверждения. Обязательные шаги вроде входа в браузере или уточнения недостающих данных по-прежнему запрашиваются у вас. Если нужен защищённый доступ или разрешение на другом устройстве, приложение остановит действие и сообщит об этом."
+            "value" : "Без карточек подтверждения. Вы подключаетесь только для ввода недостающих данных для входа или кода проверки в локальной задаче. Шаги без разрешения останавливаются."
           }
         }
       }
@@ -4047,6 +4047,65 @@
         }
       }
     },
+    "Enter a topic, such as getting ready for a bike ride, then tap “Write it now” for a checklist. The daily routine looks for related goals and recent notes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib ein Thema wie die Vorbereitung einer Radtour ein und tippe für eine Checkliste auf „Jetzt schreiben“. Die tägliche Routine berücksichtigt Ziele und aktuelle Notizen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a topic, such as getting ready for a bike ride, then tap “Write it now” for a checklist. The daily routine looks for related goals and recent notes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe un tema, como preparar una salida en bici, y pulsa «Escribirlo ahora» para obtener una lista. La rutina diaria consulta tus objetivos y notas recientes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indiquez un sujet, comme les préparatifs d’une sortie à vélo, puis touchez « L’écrire maintenant » pour obtenir une liste. La routine quotidienne utilise vos objectifs et vos notes récentes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「サイクリング前の準備」などのテーマを入力し、「今すぐ書く」をタップするとチェックリストを作成します。毎日のルーティンでは目標や最近の記録を参照します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자전거 타기 전 준비처럼 구체적인 주제를 입력하고 ‘지금 쓰기’를 누르면 체크리스트가 만들어집니다. 매일 실행되는 루틴은 목표와 최근 기록을 참고합니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Укажите тему, например подготовку к велопрогулке, и нажмите «Написать сейчас», чтобы получить список дел. Ежедневная процедура учитывает цели и недавние заметки."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填一个具体主题，比如「周末骑行前要检查什么」，点「现在写一版」就能生成清单。每日动态会参考目标和近期记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入具體主題，例如「週末騎車前要檢查什麼」，點「現在寫一版」即可產生清單。每日動態會參考目標和近期紀錄。"
+          }
+        }
+      }
+    },
     "Enter a verified researcher ID or a paper DOI for this profile." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5698,6 +5757,301 @@
         }
       }
     },
+    "Nothing new from your notes. Enter a topic in Feed settings and tap Write it now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing new from your notes. Enter a topic in Feed settings and tap Write it now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "近期记录里暂无新内容。点右上角的滑杆，填一个具体主题，再点「现在写一版」。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine neuen Hinweise in deinen Notizen. Gib in den Feed-Einstellungen ein Thema ein und starte das Schreiben erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay novedades en tus notas. Indica un tema en los ajustes del feed y vuelve a escribir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien de nouveau dans vos notes. Saisissez un sujet dans les réglages du fil et relancez la rédaction."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近のメモに新しい内容はありません。フィード設定で具体的なテーマを入力し、もう一度作成してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근 메모에 새 내용이 없습니다. 피드 설정에 주제를 입력하고 다시 작성해 보세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В заметках нет новых сведений. Укажите тему в настройках ленты и запустите создание записи ещё раз."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "近期記錄中沒有新內容。點右上角的滑桿，輸入具體主題，再點「現在寫一版」。"
+          }
+        }
+      }
+    },
+    "Could not write a post. Check your model or try a more specific topic." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not write a post. Check your model or try a more specific topic."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这次没能写出动态。请检查模型是否可用，或换个更具体的主题。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitrag konnte nicht erstellt werden. Prüfe dein Modell oder grenze das Thema ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo crear la publicación. Revisa el modelo o concreta el tema."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de rédiger la publication. Vérifiez le modèle ou précisez le sujet."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿を作成できませんでした。モデルの設定を確認するか、テーマを絞ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게시물을 작성하지 못했습니다. 모델을 확인하거나 더 구체적인 주제를 입력해 보세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось создать запись. Проверьте модель или уточните тему."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這次無法寫出動態。請檢查模型是否可用，或換個更具體的主題。"
+          }
+        }
+      }
+    },
+    "Could not save your feed settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save your feed settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动态设置未能保存。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Einstellungen für den Feed konnten nicht gespeichert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se han podido guardar los ajustes del feed."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’enregistrer les réglages du fil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィード設定を保存できませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "피드 설정을 저장하지 못했습니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось сохранить настройки ленты."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存動態設定。"
+          }
+        }
+      }
+    },
+    "Your feed is full for today. Try again tomorrow." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your feed is full for today. Try again tomorrow."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的动态已满，明天再试。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Feed ist für heute voll. Versuche es morgen erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu feed de hoy está lleno. Vuelve a intentarlo mañana."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre fil est complet pour aujourd’hui. Réessayez demain."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日のフィードは上限に達しました。明日もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘의 피드가 가득 찼습니다. 내일 다시 시도해 보세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сегодня лента заполнена. Попробуйте снова завтра."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的動態已滿，明天再試。"
+          }
+        }
+      }
+    },
+    "That checklist has already been suggested. Try a different topic." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That checklist has already been suggested. Try a different topic."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之前已经推荐过这份清单，可以换个主题再试。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Checkliste wurde bereits vorgeschlagen. Versuche ein anderes Thema."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya se ha sugerido esta lista. Prueba con otro tema."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette liste a déjà été proposée. Essayez un autre sujet."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチェックリストは提案済みです。別のテーマをお試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미 제안한 체크리스트입니다. 다른 주제로 시도해 보세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот список уже предлагался. Попробуйте другую тему."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之前已推薦過這份清單，可以換個主題再試。"
+          }
+        }
+      }
+    },
     "Could not save the device chat." : {
       "localizations" : {
         "de" : {
@@ -6339,12 +6693,8 @@
         }
       }
     },
-    "" : {
-
-    },
-    " · %@" : {
-
-    },
+    "" : {},
+    " · %@" : {},
     "- %@: the user changed my avatar to \"%@\"." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6404,9 +6754,7 @@
         }
       }
     },
-    "-%lld" : {
-
-    },
+    "-%lld" : {},
     "This device needs a nanoMuse update for device chats." : {
       "localizations" : {
         "de" : {
@@ -6591,9 +6939,7 @@
         }
       }
     },
-    "." : {
-
-    },
+    "." : {},
     "… %lld chars …" : {
       "comment" : "Compact voice buffered char count",
       "localizations" : {
@@ -6653,9 +6999,7 @@
         }
       }
     },
-    "·" : {
-
-    },
+    "·" : {},
     "· Migration backlog" : {
       "localizations" : {
         "en" : {
@@ -7258,12 +7602,8 @@
         }
       }
     },
-    "/" : {
-
-    },
-    "/%@" : {
-
-    },
+    "/" : {},
+    "/%@" : {},
     "/var/minis/mounts/%@" : {
       "localizations" : {
         "de" : {
@@ -7409,9 +7749,7 @@
         }
       }
     },
-    "%@" : {
-
-    },
+    "%@" : {},
     "%@\n%@ → %@" : {
       "localizations" : {
         "en" : {
@@ -13112,9 +13450,7 @@
         }
       }
     },
-    "•" : {
-
-    },
+    "•" : {},
     "• Reset: Delete everything\n• Backup: Save /root directory\n• Restore: Recover saved data" : {
       "localizations" : {
         "de" : {
@@ -13231,9 +13567,7 @@
         }
       }
     },
-    "+%lld" : {
-
-    },
+    "+%lld" : {},
     "×" : {
       "localizations" : {
         "es" : {
@@ -13602,9 +13936,7 @@
         }
       }
     },
-    "✨" : {
-
-    },
+    "✨" : {},
     "❌ Task failed" : {
       "localizations" : {
         "de" : {
@@ -14929,9 +15261,7 @@
         }
       }
     },
-    "128000" : {
-
-    },
+    "128000" : {},
     "A" : {
       "localizations" : {
         "es" : {
@@ -14971,61 +15301,61 @@
         }
       }
     },
-    "A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Before any step that matters, I ask you first.\n- Everything runs on this phone. Your messages go to the model you configured; signed in to nanoMuse Cloud, this conversation also follows you to your other devices. Data controls switches that off." : {
+    "A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Your permission settings determine when I ask for confirmation.\n- Your messages go to the model you use. When chat sync is on, nanoMuse Cloud also syncs your chats across devices. You can turn sync off in Data controls." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kurz dazu, wie ich arbeite:\n\n- Ich habe einen eigenen Computer, eine Linux-Sandbox und einen Browser, und kann damit Befehle ausführen, Websites öffnen und Formulare ausfüllen.\n- Ich kann die Dateien und Fotos lesen und ordnen, die du mit mir teilst, und mich um Erinnerungen und geplante Aufgaben kümmern.\n- Vor jedem Schritt, der zählt, frage ich dich zuerst.\n- Alles läuft auf diesem Telefon. Deine Nachrichten gehen an das Modell, das du eingerichtet hast; mit nanoMuse Cloud folgt dir dieses Gespräch auch auf deine anderen Geräte. In der Datenkontrolle lässt sich das abschalten."
+            "value" : "Kurz dazu, wie ich arbeite:\n\n- Ich habe einen eigenen Computer, eine Linux-Sandbox und einen Browser, und kann damit Befehle ausführen, Websites öffnen und Formulare ausfüllen.\n- Ich kann die Dateien und Fotos lesen und ordnen, die du mit mir teilst, und mich um Erinnerungen und geplante Aufgaben kümmern.\n- Deine Berechtigungseinstellungen bestimmen, wann ich um Bestätigung bitte.\n- Deine Nachrichten gehen an das Modell, das du nutzt. Bei aktivierter Synchronisierung gleicht nanoMuse Cloud deine Gespräche zwischen deinen Geräten ab. Unter „Datenkontrolle“ kannst du die Synchronisierung ausschalten."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Before any step that matters, I ask you first.\n- Everything runs on this phone. Your messages go to the model you configured; signed in to nanoMuse Cloud, this conversation also follows you to your other devices. Data controls switches that off."
+            "value" : "A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Your permission settings determine when I ask for confirmation.\n- Your messages go to the model you use. When chat sync is on, nanoMuse Cloud also syncs your chats across devices. You can turn sync off in Data controls."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un poco sobre cómo trabajo:\n\n- Tengo mi propia computadora, un sandbox Linux y un navegador, así que puedo ejecutar comandos, abrir sitios web y completar formularios.\n- Puedo leer y organizar los archivos y fotos que compartes conmigo, y ocuparme de recordatorios y tareas programadas.\n- Antes de cualquier paso que importe, te pregunto primero.\n- Todo se ejecuta en este teléfono. Tus mensajes van al modelo que configuraste; con nanoMuse Cloud, esta conversación también te sigue a tus otros dispositivos. En Control de datos puedes desactivarlo."
+            "value" : "Un poco sobre cómo trabajo:\n\n- Tengo mi propia computadora, un sandbox Linux y un navegador, así que puedo ejecutar comandos, abrir sitios web y completar formularios.\n- Puedo leer y organizar los archivos y fotos que compartes conmigo, y ocuparme de recordatorios y tareas programadas.\n- Tus ajustes de permisos determinan cuándo te pido confirmación.\n- Tus mensajes se envían al modelo que usas. Si la sincronización está activa, nanoMuse Cloud sincroniza tus conversaciones entre tus dispositivos. Puedes desactivarla en «Control de datos»."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un mot sur ma façon de travailler :\n\n- J’ai mon propre ordinateur, un bac à sable Linux et un navigateur, donc je peux exécuter des commandes, ouvrir des sites et remplir des formulaires.\n- Je peux lire et organiser les fichiers et photos que vous partagez avec moi, et m’occuper des rappels et des tâches planifiées.\n- Avant toute étape qui compte, je vous demande d’abord.\n- Tout tourne sur ce téléphone. Vos messages vont au modèle que vous avez configuré ; avec nanoMuse Cloud, cette conversation vous suit aussi sur vos autres appareils. Contrôle des données permet de le désactiver."
+            "value" : "Un mot sur ma façon de travailler :\n\n- J’ai mon propre ordinateur, un bac à sable Linux et un navigateur, donc je peux exécuter des commandes, ouvrir des sites et remplir des formulaires.\n- Je peux lire et organiser les fichiers et photos que vous partagez avec moi, et m’occuper des rappels et des tâches planifiées.\n- Vos réglages d’autorisations déterminent quand je vous demande confirmation.\n- Vos messages sont envoyés au modèle que vous utilisez. Si la synchronisation est activée, nanoMuse Cloud synchronise vos conversations entre vos appareils. Vous pouvez la désactiver dans « Contrôle des données »."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "私の働き方について少し:\n\n- 自分のコンピューター（Linux のサンドボックスとブラウザー）を持っているので、コマンドの実行、ウェブサイトを開くこと、フォームの入力ができます。\n- 共有してもらったファイルや写真を読んで整理し、リマインダーや予定されたタスクを引き受けます。\n- 重要な操作の前には、必ず先にあなたに確認します。\n- すべてはこの端末上で動きます。メッセージは設定したモデルに送られます。nanoMuse Cloud にサインインしていると、この会話はほかの端末にも同期されます。データ管理でオフにできます。"
+            "value" : "私の働き方について少し:\n\n- 自分のコンピューター（Linux のサンドボックスとブラウザー）を持っているので、コマンドの実行、ウェブサイトを開くこと、フォームの入力ができます。\n- 共有してもらったファイルや写真を読んで整理し、リマインダーや予定されたタスクを引き受けます。\n- アクセス許可の設定に応じて、必要なときに確認を求めます。\n- メッセージはお使いのモデルに送信されます。会話の同期がオンの場合、nanoMuse Cloud がデバイス間で会話を同期します。「データ管理」で同期をオフにできます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "제가 일하는 방식을 조금 소개할게요:\n\n- 저만의 컴퓨터(Linux 샌드박스와 브라우저)가 있어서 명령을 실행하고, 웹사이트를 열고, 양식을 채울 수 있어요.\n- 공유해 주신 파일과 사진을 읽고 정리하고, 알림과 예약 작업을 챙길 수 있어요.\n- 중요한 단계 앞에서는 먼저 여쭤봐요.\n- 모든 것은 이 휴대전화에서 실행돼요. 메시지는 설정한 모델에 전달되고, nanoMuse Cloud에 로그인해 두면 이 대화는 다른 기기에도 함께 보여요. 데이터 관리에서 끌 수 있어요."
+            "value" : "제가 일하는 방식을 조금 소개할게요:\n\n- 저만의 컴퓨터(Linux 샌드박스와 브라우저)가 있어서 명령을 실행하고, 웹사이트를 열고, 양식을 채울 수 있어요.\n- 공유해 주신 파일과 사진을 읽고 정리하고, 알림과 예약 작업을 챙길 수 있어요.\n- 권한 설정에 따라 필요할 때 확인을 요청해요.\n- 메시지는 사용 중인 모델로 전송돼요. 대화 동기화가 켜져 있으면 nanoMuse Cloud가 기기 간에 대화를 동기화해요. ‘데이터 관리’에서 동기화를 끌 수 있어요."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Немного о том, как я работаю:\n\n- У меня есть свой компьютер, песочница Linux и браузер, так что я могу выполнять команды, открывать сайты и заполнять формы.\n- Я могу читать и раскладывать файлы и фото, которыми вы со мной делитесь, и следить за напоминаниями и задачами по расписанию.\n- Перед любым важным шагом я сначала спрашиваю вас.\n- Всё работает на этом телефоне. Ваши сообщения уходят той модели, которую вы настроили; с nanoMuse Cloud этот разговор следует за вами и на другие устройства. Отключить это можно в «Управлении данными»."
+            "value" : "Немного о том, как я работаю:\n\n- У меня есть свой компьютер, песочница Linux и браузер, так что я могу выполнять команды, открывать сайты и заполнять формы.\n- Я могу читать и раскладывать файлы и фото, которыми вы со мной делитесь, и следить за напоминаниями и задачами по расписанию.\n- Я прошу подтверждения, если этого требуют ваши настройки разрешений.\n- Ваши сообщения отправляются модели, которую вы используете. Если синхронизация включена, nanoMuse Cloud синхронизирует разговоры между вашими устройствами. Отключить синхронизацию можно в разделе «Управление данными»."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "简单说说我是怎么工作的：\n\n- 我有自己的电脑：一个 Linux 沙盒和一个浏览器，可以运行命令、打开网页、填表单。\n- 我能读取和整理你分享给我的文件和照片，也能照看提醒和定时任务。\n- 凡是要紧的步骤，我都会先问你。\n- 一切都在这台手机上运行。你的消息发给你配置的模型；登录 nanoMuse Cloud 后，这段对话也会同步到你的其他设备，可以在「数据控制」里关掉。"
+            "value" : "简单说说我是怎么工作的：\n\n- 我有自己的电脑：一个 Linux 沙盒和一个浏览器，可以运行命令、打开网页、填表单。\n- 我能读取和整理你分享给我的文件和照片，也能照看提醒和定时任务。\n- 我会按你的权限设置，在需要时请你确认。\n- 对话会发给你使用的模型。开启对话同步后，nanoMuse Cloud 也会将对话同步到其他设备。你可以在「数据控制」里关闭同步。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "簡單說說我是怎麼工作的：\n\n- 我有自己的電腦：一個 Linux 沙盒和一個瀏覽器，可以運行命令、打開網頁、填表單。\n- 我能讀取和整理你分享給我的文件和照片，也能照看提醒和定時任務。\n- 凡是要緊的步驟，我都會先問你。\n- 一切都在這臺手機上運行。你的消息發給你配置的模型；登入 nanoMuse Cloud 後，這段對話也會同步到你的其他裝置，可以在「資料控制」裡關掉。"
+            "value" : "簡單說說我是怎麼工作的：\n\n- 我有自己的電腦：一個 Linux 沙盒和一個瀏覽器，可以運行命令、打開網頁、填表單。\n- 我能讀取和整理你分享給我的文件和照片，也能照看提醒和定時任務。\n- 我會依照你的權限設定，在需要時請你確認。\n- 對話會傳送給你使用的模型。開啟對話同步後，nanoMuse Cloud 也會將對話同步到其他裝置。你可以在「資料控制」裡關閉同步。"
           }
         }
       }
@@ -38949,6 +39279,64 @@
         }
       }
     },
+    "Code sent. If it does not arrive within a minute, check your spam or junk folder." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code gesendet. Falls er nicht innerhalb einer Minute ankommt, prüfe den Spam-Ordner."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code sent. If it does not arrive within a minute, check your spam or junk folder."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código enviado. Si no llega en un minuto, revisa la carpeta de correo no deseado o spam."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code envoyé. S\\'il n\\'arrive pas dans la minute, vérifiez votre dossier de courriers indésirables."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードを送信しました。1 分以内に届かない場合は、迷惑メールフォルダをご確認ください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코드를 보냈습니다. 1분 안에 도착하지 않으면 스팸 메일함을 확인해 주세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Код отправлен. Если письмо не пришло за минуту, проверьте папку «Спам»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证码已发送。如果一分钟内未收到，请检查垃圾邮件或广告邮件箱。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證碼已傳送。如果一分鐘內未收到，請檢查垃圾郵件資料夾。"
+          }
+        }
+      }
+    },
     "Code sent. Enter it below." : {
       "localizations" : {
         "de" : {
@@ -44109,9 +44497,7 @@
         }
       }
     },
-    "Copyright 2025-2026 Emanuele Di Pietro · Apache-2.0" : {
-
-    },
+    "Copyright 2025-2026 Emanuele Di Pietro · Apache-2.0" : {},
     "Correct transcript with AI" : {
       "comment" : "Voice manual-correction button",
       "localizations" : {
@@ -45897,9 +46283,7 @@
         }
       }
     },
-    "CSJ:" : {
-
-    },
+    "CSJ:" : {},
     "Current" : {
       "localizations" : {
         "de" : {
@@ -63848,9 +64232,7 @@
         }
       }
     },
-    "FPS:" : {
-
-    },
+    "FPS:" : {},
     "FPS:%lld/%lld/%lld/%lld" : {
       "localizations" : {
         "en" : {
@@ -68720,12 +69102,8 @@
         }
       }
     },
-    "https://…" : {
-
-    },
-    "https://relay.example.org" : {
-
-    },
+    "https://…" : {},
+    "https://relay.example.org" : {},
     "I already starred" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -83825,9 +84203,7 @@
         }
       }
     },
-    "Model unknown — the session record was deleted" : {
-
-    },
+    "Model unknown — the session record was deleted" : {},
     "model-id" : {
       "localizations" : {
         "de" : {
@@ -92316,9 +92692,7 @@
         }
       }
     },
-    "No longer in your configured providers" : {
-
-    },
+    "No longer in your configured providers" : {},
     "No matching files" : {
       "localizations" : {
         "de" : {
@@ -99422,65 +99796,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "再畫一輪，稍等一下。"
-          }
-        }
-      }
-    },
-    "One or two sentences. Every post from now on follows it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ein oder zwei Sätze. Jeder Beitrag richtet sich von jetzt an danach."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One or two sentences. Every post from now on follows it."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una o dos frases. Cada publicación a partir de ahora las sigue."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une ou deux phrases. Chaque billet les suit à partir de maintenant."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一文か二文で。今後のすべての投稿がこれに従います。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "한두 문장이면 됩니다. 앞으로의 모든 글이 이를 따릅니다."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Одна-две фразы. Каждый новый пост будет им следовать."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一两句话。从现在起每条动态都照它写。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一兩句話。從現在起每條動態都照它寫。"
           }
         }
       }
@@ -110943,9 +111258,7 @@
         }
       }
     },
-    "qwen-image-3.0 · …" : {
-
-    },
+    "qwen-image-3.0 · …" : {},
     "Qwen/DashScope: enable_thinking and a token budget, sent at the root and in extra_body." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -114605,9 +114918,7 @@
         }
       }
     },
-    "Remodex" : {
-
-    },
+    "Remodex" : {},
     "Remove" : {
       "localizations" : {
         "de" : {
@@ -127589,65 +127900,6 @@
         }
       }
     },
-    "Short posts your agent writes for you from what it remembers: your memory files, the last week of diary, your goals. The sentence below steers every post from now on; edit it any time." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kurze Beiträge, die dein Agent aus dem schreibt, woran er sich erinnert: deine Gedächtnisdateien, das Tagebuch der letzten Woche, deine Ziele. Der Satz unten lenkt von jetzt an jeden Beitrag; ändere ihn jederzeit."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Short posts your agent writes for you from what it remembers: your memory files, the last week of diary, your goals. The sentence below steers every post from now on; edit it any time."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Publicaciones breves que tu agente escribe para ti a partir de lo que recuerda: tus archivos de memoria, la última semana del diario, tus metas. La frase de abajo guía cada publicación a partir de ahora; edítala cuando quieras."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De courts billets que votre agent écrit pour vous à partir de ce dont il se souvient : vos fichiers de mémoire, la dernière semaine de journal, vos objectifs. La phrase ci-dessous guide chaque billet à partir de maintenant ; modifiez-la quand vous voulez."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メモリファイル、直近 1 週間の日記、あなたの目標など、エージェントが覚えていることから書く短い投稿です。下の一文が今後のすべての投稿の方針になります。いつでも編集できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "메모리 파일, 지난 한 주의 일기, 목표 등 에이전트가 기억하는 것으로 써 주는 짧은 글입니다. 아래 문장이 앞으로의 모든 글을 이끕니다. 언제든 수정하세요."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Короткие посты, которые агент пишет для вас из того, что помнит: файлы памяти, дневник за последнюю неделю, ваши цели. Фраза ниже направляет каждый новый пост; меняйте её в любой момент."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这里是你的智能体为你写的短帖子，取材于它记得的东西：记忆文件、最近一周的日记、你的目标。下面这句话决定今后每一条帖子的方向，随时可以改。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這裡是你的智慧體為你寫的短貼文，取材於它記得的東西：記憶檔案、最近一週的日記、你的目標。下面這句話決定今後每一條貼文的方向，隨時可以改。"
-          }
-        }
-      }
-    },
     "Short-Lived (~30s)" : {
       "localizations" : {
         "de" : {
@@ -134048,9 +134300,7 @@
         }
       }
     },
-    "Speed: %lld ch/tick" : {
-
-    },
+    "Speed: %lld ch/tick" : {},
     "Spent so far: %@. No allowance figure from this relay." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -134110,9 +134360,7 @@
         }
       }
     },
-    "Spk:" : {
-
-    },
+    "Spk:" : {},
     "Spoken (test clip)" : {
       "localizations" : {
         "de" : {
@@ -169414,6 +169662,1348 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "內建語音輸入按鈕預設關閉，建議直接使用手機輸入法語音轉文字；開啟後可在輸入框右側開啟內建語音面板。"
+          }
+        }
+      }
+    },
+    "Checking connection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检测连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在檢查連線"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続を確認中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 확인 중"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung wird geprüft"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobando conexión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification de la connexion"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверка подключения"
+          }
+        }
+      }
+    },
+    "Experimental" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验性"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "實驗性"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実験的"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실험적"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimentell"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expérimental"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эксперимент"
+          }
+        }
+      }
+    },
+    "Operate other apps on this iPhone through a local WebDriverAgent runner" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Operate other apps on this iPhone through a local WebDriverAgent runner"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过本地 WebDriverAgent 操作这台 iPhone 上的其他应用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過本機 WebDriverAgent 操作這台 iPhone 上的其他 App"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルの WebDriverAgent 経由でこの iPhone の他アプリを操作します"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 WebDriverAgent를 통해 이 iPhone의 다른 앱을 제어합니다"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere Apps auf diesem iPhone über einen lokalen WebDriverAgent steuern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controla otras apps de este iPhone mediante un WebDriverAgent local"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Piloter d'autres apps de cet iPhone via un WebDriverAgent local"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Управление другими приложениями на этом iPhone через локальный WebDriverAgent"
+          }
+        }
+      }
+    },
+    "Requires Developer Mode, Automation Mode, a local loopback VPN routing 10.7.0.1 (such as LocalDevVPN), and WebDriverAgent started once over USB. Payment, checkout, and delete actions always ask for your confirmation." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requires Developer Mode, Automation Mode, a local loopback VPN routing 10.7.0.1 (such as LocalDevVPN), and WebDriverAgent started once over USB. Payment, checkout, and delete actions always ask for your confirmation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需开启开发者模式、UI 自动化、将 10.7.0.1 路由回本机的回环 VPN（如 LocalDevVPN），并通过 USB 启动一次 WebDriverAgent。支付、下单和删除类操作始终会弹窗请你确认。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需開啟開發者模式、UI 自動化、將 10.7.0.1 路由回本機的迴環 VPN（如 LocalDevVPN），並透過 USB 啟動一次 WebDriverAgent。付款、下單與刪除操作始終會請你確認。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デベロッパモード、UI オートメーション、10.7.0.1 を端末に戻すループバック VPN（LocalDevVPN など）、および USB 経由での WebDriverAgent 初回起動が必要です。支払い、注文、削除の操作は常に確認を求めます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자 모드, UI 자동화, 10.7.0.1을 기기로 라우팅하는 로컬 루프백 VPN(예: LocalDevVPN), USB를 통한 WebDriverAgent 최초 실행이 필요합니다. 결제, 주문, 삭제 작업은 항상 확인을 요청합니다."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erfordert Entwicklermodus, UI-Automatisierung, ein lokales Loopback-VPN für 10.7.0.1 (z. B. LocalDevVPN) und einen einmaligen Start von WebDriverAgent per USB. Zahlungen, Bestellungen und Löschvorgänge fragen immer nach deiner Bestätigung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requiere el modo de desarrollador, automatización de UI, una VPN local hacia 10.7.0.1 (como LocalDevVPN) y WebDriverAgent iniciado una vez por USB. Los pagos, pedidos y borrados siempre piden tu confirmación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nécessite le mode développeur, l'automatisation UI, un VPN de bouclage vers 10.7.0.1 (tel que LocalDevVPN) et WebDriverAgent lancé une fois par USB. Les paiements, commandes et suppressions demandent toujours confirmation."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Требуются режим разработчика, автоматизация UI, локальный loopback-VPN для 10.7.0.1 (например, LocalDevVPN) и разовый запуск WebDriverAgent по USB. Оплата, заказы и удаление всегда требуют подтверждения."
+          }
+        }
+      }
+    },
+    "Test connection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測試連線"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続テスト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 테스트"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung testen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar conexión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tester la connexion"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить подключение"
+          }
+        }
+      }
+    },
+    "Unreachable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreachable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続できません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 불가"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erreichbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inaccesible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Injoignable"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Недоступно"
+          }
+        }
+      }
+    },
+    "WebDriverAgent endpoint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebDriverAgent endpoint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebDriverAgent 地址"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebDriverAgent 位址"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebDriverAgent エンドポイント"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebDriverAgent 주소"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebDriverAgent-Adresse"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dirección de WebDriverAgent"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse WebDriverAgent"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес WebDriverAgent"
+          }
+        }
+      }
+    },
+    "iPhone Hands (Experimental)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone Hands (Experimental)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 屏幕操作（实验性）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 螢幕操作（實驗性）"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 画面操作（実験的）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 화면 제어(실험적)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone-Steuerung (Experimentell)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Control de iPhone (Experimental)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contrôle de l'iPhone (Expérimental)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Управление iPhone (эксперимент)"
+          }
+        }
+      }
+    },
+    "Compact messages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compact messages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮訊息"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachrichten komprimieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compactar mensajes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compacter les messages"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを圧縮"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지 압축"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сжать сообщения"
+          }
+        }
+      }
+    },
+    "Customize menu order" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Customize menu order"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整菜单顺序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "調整選單順序"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menüreihenfolge anpassen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizar orden del menú"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personnaliser l'ordre du menu"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メニュー順序をカスタマイズ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 순서 사용자 지정"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настроить порядок меню"
+          }
+        }
+      }
+    },
+    "Drag handles to customize the order of items in the chat menu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag handles to customize the order of items in the chat menu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖动右侧手柄可自定义聊天菜单项顺序。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖動右側手柄可自訂聊天選單項目順序。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ziehen Sie die Griffe, um die Reihenfolge im Chat-Menü anzupassen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastra los controles para personalizar el orden del menú del chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser les poignées pour réorganiser le menu du chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ハンドルをドラッグしてチャットメニューの順序をカスタマイズできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핸들을 드래그하여 채팅 메뉴 항목 순서를 지정할 수 있습니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перетащите маркеры, чтобы изменить порядок пунктов меню чата."
+          }
+        }
+      }
+    },
+    "Local core export" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local core export"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地核心文件导出"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機核心檔案匯出"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokaler Kern-Export"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportación local principal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export local des fichiers clés"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルコア出力"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 핵심 파일 내보내기"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальный экспорт основных файлов"
+          }
+        }
+      }
+    },
+    "Export Core Files (.zip)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Core Files (.zip)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出核心文件 (.zip)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出核心檔案 (.zip)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kerndateien exportieren (.zip)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar archivos principales (.zip)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter les fichiers clés (.zip)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コアファイルをエクスポート (.zip)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핵심 파일 내보내기 (.zip)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспортировать основные файлы (.zip)"
+          }
+        }
+      }
+    },
+    "Exports SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, daily notes, skills, and non-secret settings to a local ZIP without configuring a remote server. API keys and tokens are omitted." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exports SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, daily notes, skills, and non-secret settings to a local ZIP without configuring a remote server. API keys and tokens are omitted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无需配置远程服务器，一键将 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日记忆、技能和非敏感设置导出为本地 ZIP。API 密钥与令牌不会导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無需設定遠端伺服器，一鍵將 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日記憶、技能與非敏感設定匯出為本機 ZIP。API 金鑰與權杖不會匯出。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportiert SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, tägliche Notizen, Skills und nicht-geheime Einstellungen als lokale ZIP-Datei ohne Remote-Server. API-Schlüssel und Token werden ausgelassen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporta SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notas diarias, skills y ajustes no secretos a un ZIP local sin configurar un servidor remoto. Las claves API y tokens se omiten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporte SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notes quotidiennes, compétences et réglages non sensibles dans un ZIP local sans serveur distant. Clés API et jetons exclus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートサーバーを設定せず、SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、日次メモリ、スキル、機密でない設定をローカルZIPに出力します。APIキーとトークンは含まれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 서버 설정 없이 SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, 일일 메모, 스킬 및 비밀이 아닌 설정을 로컬 ZIP으로 내보냅니다. API 키와 토큰은 제외됩니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспортирует SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, дневные заметки, навыки и несекретные настройки в локальный ZIP без настройки удаленного сервера. Ключи API и токены исключены."
+          }
+        }
+      }
+    },
+    "Ready: %d files (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready: %d files (%@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已就绪：%d 个文件（%@）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已就緒：%d 個檔案（%@）。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereit: %d Dateien (%@)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listo: %d archivos (%@)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prêt : %d fichiers (%@)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "準備完了: %d 件のファイル（%@）。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "준비 완료: %d개 파일 (%@)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово: %d файлов (%@)."
+          }
+        }
+      }
+    },
+    "Too many sign-ups from this network today. Try again tomorrow or switch networks." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many sign-ups from this network today. Try again tomorrow or switch networks."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前网络今日注册次数已达上限，请明天再试或切换网络。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前網路今日註冊次數已達上限，請明天再試或切換網路。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Registrierungen aus diesem Netzwerk heute. Versuchen Sie es morgen erneut oder wechseln Sie das Netzwerk."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiados registros desde esta red hoy. Inténtalo mañana o cambia de red."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop d'inscriptions depuis ce réseau aujourd'hui. Réessayez demain ou changez de réseau."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本日のこのネットワークからの登録回数が上限に達しました。明日再試行するかネットワークを切り替えてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 이 네트워크에서의 가입 횟수가 너무 많습니다. 내일 다시 시도하거나 네트워크를 변경하세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слишком много регистраций из этой сети сегодня. Попробуйте завтра или смените сеть."
+          }
+        }
+      }
+    },
+    "Please update nanoMuse to the latest version to sign in." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please update nanoMuse to the latest version to sign in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先将 nanoMuse 更新到最新版本后再登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先將 nanoMuse 更新到最新版本後再登入。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitte aktualisieren Sie nanoMuse auf die neueste Version, um sich anzumelden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiza nanoMuse a la última versión para iniciar sesión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veuillez mettre à jour nanoMuse vers la dernière version pour vous connecter."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインするには nanoMuse を最新バージョンに更新してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인하려면 nanoMuse를 최신 버전으로 업데이트하세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновите nanoMuse до последней версии, чтобы войти."
+          }
+        }
+      }
+    },
+    "Send to nanoMuse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send to nanoMuse"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送到 nanoMuse"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送到 nanoMuse"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An nanoMuse senden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar a nanoMuse"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer à nanoMuse"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse に送信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse로 보내기"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправить в nanoMuse"
+          }
+        }
+      }
+    },
+    "Sent to nanoMuse." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent to nanoMuse."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已发送到 nanoMuse。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已傳送到 nanoMuse。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An nanoMuse gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviado a nanoMuse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyé à nanoMuse."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse に送信しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse로 전송했습니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправлено в nanoMuse."
+          }
+        }
+      }
+    },
+    "Provide text or an image to send to nanoMuse." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provide text or an image to send to nanoMuse."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请提供要发送到 nanoMuse 的文字或图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請提供要傳送到 nanoMuse 的文字或圖片。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geben Sie Text oder ein Bild zum Senden an nanoMuse an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proporciona texto o una imagen para enviar a nanoMuse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fournissez du texte ou une image à envoyer à nanoMuse."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse に送信するテキストまたは画像を指定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse로 보낼 텍스트나 이미지를 제공하세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Укажите текст или изображение для отправки в nanoMuse."
+          }
+        }
+      }
+    },
+    "Describe and help with this image." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Describe and help with this image."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请帮我分析并处理这张图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請幫我分析並處理這張圖片。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beschreibe dieses Bild und hilf mir damit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Describe esta imagen y ayúdame con ella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Décris cette image et aide-moi avec."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この画像を説明して手伝ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 이미지를 설명하고 도와주세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Опишите это изображение и помогите с ним."
+          }
+        }
+      }
+    },
+    "Older %lld image(s) elided from request to fit 10MB budget" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Older %lld image(s) elided from request to fit 10MB budget"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已省略较早的 %lld 张图片以适配 10MB 请求限制"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已省略較早的 %lld 張圖片以符合 10MB 請求限制"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld ältere Bilder wurden ausgelassen, um im 10-MB-Limit zu bleiben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se omitieron %lld imágenes anteriores para ajustarse al límite de 10 MB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld images plus anciennes omises pour respecter la limite de 10 Mo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10MB の上限に収めるため、古い画像 %lld 枚を省略しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10MB 제한에 맞추기 위해 이전 이미지 %lld장을 생략했습니다"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пропущено %lld более старых изображений, чтобы уложиться в лимит 10 МБ"
+          }
+        }
+      }
+    },
+    "Done." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료되었습니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово."
           }
         }
       }

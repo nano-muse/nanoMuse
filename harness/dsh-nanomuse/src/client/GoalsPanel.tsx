@@ -46,7 +46,7 @@ export function makeGoalsPanel(t: Translate) {
       roomsCall('goals/delete', { id: goal.id }).catch(fail)
     }
     // a goal's chat opens beside the room, the way Muse splits the window for goals
-    const beside = (sessionId: string) => { nav.openSession(sessionId); nav.split(GOALS_PANEL) }
+    const beside = (sessionId: string) => { nav.split(GOALS_PANEL); nav.openSession(sessionId) }
     const checkIn = (goal: Goal) => {
       roomsCall<{ sessionId: string }>('goals/check-in', { id: goal.id }).then(({ sessionId }) => { setOpenId(undefined); beside(sessionId) }).catch(fail)
     }
@@ -63,7 +63,7 @@ export function makeGoalsPanel(t: Translate) {
 
     return h('div', { className: 'nm-room' },
       h('div', { className: 'nm-room-top', 'data-window-drag': true }),
-      h('div', { className: 'nm-room-head' },
+      h('div', { className: 'nm-room-head', 'data-window-drag': true },
         h(RoomToggle, { t, panel: GOALS_PANEL }),
         h('h1', { className: 'nm-room-title' }, t('railGoals')),
         h('div', { className: 'nm-room-actions' },

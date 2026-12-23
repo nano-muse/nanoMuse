@@ -8,6 +8,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackgroundHandsDisplayTest {
+    @Test fun displayStartupReportsTheUnderlyingFailure() {
+        val cause = IllegalStateException("ApplicationSharedMemory is not initialized")
+        val wrapped = java.lang.reflect.InvocationTargetException(ExceptionInInitializerError(cause))
+        assertEquals(cause, displaySetupCause(wrapped))
+        assertEquals(cause, displaySetupCause(cause))
+        val empty = java.lang.reflect.InvocationTargetException(null)
+        assertEquals(empty, displaySetupCause(empty))
+    }
+
+    @Test fun paymentActivityInTheSamePinnedAppStopsObservationAndInput() {
+        val pkg = "com.xingin.xhs"
+        assertTrue(handsActivityAllowsAutomation(pkg, "$pkg.SearchActivity"))
+        assertFalse(handsActivityAllowsAutomation(pkg, "$pkg.CheckoutActivity"))
+        assertFalse(handsActivityAllowsAutomation(pkg, "com.example.sdk.CashierActivity"))
+        assertFalse(handsActivityAllowsAutomation(pkg, null))
+        assertFalse(handsActivityAllowsAutomation(pkg, "  "))
+        assertTrue(handsActivityAllowsAutomation(pkg, "$pkg.OrderHistoryActivity"))
+    }
+
     @Test fun tallPhoneAndLandscapeTabletKeepTheirLogicalSizeAndAspect() {
         val phone = HandsViewport.fromDisplay(1080, 2400, 420)
         assertEquals(HandsViewport(720, 1600, 280), phone)

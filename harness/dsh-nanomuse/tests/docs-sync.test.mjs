@@ -145,4 +145,80 @@ describe('DocsSync', () => {
     sync.reset()
     assert.equal(sync.snapshot.sinceRev, 0)
   })
+
+  it('stops retry loop when relay answers 413 too_large until doc content changes', async () => {
+    const local = makeLocal({ memory: { text: '- huge memory\n', updatedAt: 1000, untouched: false } })
+    let puts = 0
+    const relay = {
+      async docs() { return { rev: 0, docs: [] } },
+      async putDoc() {
+        puts += 1
+        throw new RelayError(413, 'too_large', 'memory.md exceeds limit')
+      },
+    }
+    const sync = new DocsSync(relay, () => local, () => 'desk-1', async () => 'tok')
+    await sync.push('memory')
+    await sync.push('memory')
+    await sync.syncAll()
+    assert.equal(puts, 1, 'same oversized hash is not retried repeatedly')
+    local.docs.memory.text = '- trimmed memory\n'
+    await sync.push('memory')
+    assert.equal(puts, 2, 'edited document retries normally')
+  })
+})
+
+it('a local write does not skip another document changed offline or overwrite a pending local edit on echo', async () => {
+  const local = makeLocal()
+  const since = []
+  const doc = (name, rev, content) => ({ name, rev, content, sha256: docSha256(content), updatedAt: rev, device: 'phone' })
+  const rows = [doc('user', 1, 'original')]
+  const relay = {
+    async docs(_token, from) {
+      since.push(from)
+      return { rev: rows.length, docs: rows.filter(row => row.rev > from) }
+    },
+    async putDoc(_token, name, content) {
+      const row = doc(name, rows.length + 1, content)
+      rows.push(row)
+      return row
+    },
+  }
+  const sync = new DocsSync(relay, () => local, () => 'desktop', async () => 'token')
+  await sync.pull()
+  rows.push(doc('soul', 2, 'changed elsewhere'))
+  local.docs.user.text = 'here'
+  await sync.push('user')
+  local.docs.user.text = 'still editing'
+  await sync.pull()
+  assert.deepEqual(since, [0, 1])
+  assert.equal(local.docs.soul.text, 'changed elsewhere')
+  assert.equal(local.docs.user.text, 'still editing')
+  assert.equal(sync.snapshot.sinceRev, 3)
+})
+
+it('a late docs response after account reset cannot write the next account or its cursor', async () => {
+  const local = makeLocal()
+  const waiting = Promise.withResolvers()
+  const reply = Promise.withResolvers()
+  const sync = new DocsSync({ docs: async () => { waiting.resolve(); return reply.promise } }, () => local, () => 'desktop', async () => 'token')
+  const pull = sync.pull()
+  await waiting.promise
+  sync.reset()
+  reply.resolve({ rev: 4, docs: [{ name: 'identity', rev: 4, content: 'old', sha256: docSha256('old'), updatedAt: 2 }] })
+  await pull
+  assert.deepEqual(local.applied, [])
+  assert.equal(sync.snapshot.sinceRev, 0)
+})
+
+it('a failed local docs write leaves the revision available for the next pull', async () => {
+  const local = makeLocal()
+  const apply = local.applyRemoteDoc
+  const row = { name: 'identity', rev: 2, content: 'other', sha256: docSha256('other'), updatedAt: 2 }
+  const relay = { docs: async (_token, since) => ({ rev: 2, docs: since < 2 ? [row] : [] }) }
+  const sync = new DocsSync(relay, () => local, () => 'desktop', async () => 'token')
+  local.applyRemoteDoc = async () => { throw new Error('disk full') }
+  await assert.rejects(sync.pull(), /disk full/)
+  local.applyRemoteDoc = apply
+  await sync.pull()
+  assert.equal(local.docs.identity.text, 'other')
 })

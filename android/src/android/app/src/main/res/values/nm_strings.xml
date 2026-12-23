@@ -43,7 +43,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Hi, I\'m nanoMuse, the assistant that lives on your phone. Let me take a few things off your plate.</string>
-    <string name="nm_intro_how_i_work">A bit about how I work:\n\n- I have my own computer (a Linux sandbox and a browser), so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you mount for me, and take care of reminders and scheduled tasks.\n- Before any step that matters, I ask you first.\n- Everything runs on this phone. Your messages go to the model you configured; signed in to nanoMuse Cloud, this conversation also follows you to your other devices; Data controls switches that off.</string>
+    <string name="nm_intro_how_i_work">A bit about how I work:\n\n- I have my own computer (a Linux sandbox and a browser), so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you mount for me, and take care of reminders and scheduled tasks.\n- Your permission settings determine when I ask for confirmation.\n- Your messages go to the model you use. When chat sync is on, nanoMuse Cloud also syncs your chats across devices. You can turn sync off in Data controls.</string>
     <string name="nm_intro_ask_name">Before we start, what should I call you?</string>
 
     <!-- First conversation: the name chooser -->
@@ -221,7 +221,7 @@
     <string name="nm_feed_prompt">Write today\'s feed.</string>
     <string name="nm_feed_default_preferences">Build me a feed about what I care about. Keep it short and direct, easy to skim, no clickbait.</string>
     <string name="nm_feed_intro_title">About the feed</string>
-    <string name="nm_feed_intro_desc">Short posts your agent writes for you from what it remembers: your memory files, the last week of diary, your goals. The sentence below steers every post from now on; edit it any time.</string>
+    <string name="nm_feed_intro_desc">Enter a topic, such as getting ready for a bike ride, then tap “Write it now” for a checklist. The daily routine looks for related goals and recent notes.</string>
     <string name="nm_feed_edit">Edit</string>
     <string name="nm_feed_got_it">Got it</string>
     <string name="nm_feed_save">Save</string>
@@ -246,7 +246,9 @@
     <string name="nm_feed_type_note">Note</string>
     <string name="nm_feed_empty_title">Nothing in the feed yet</string>
     <string name="nm_feed_empty_body">At %1$s the Feed looks for a connection between your goals and recent notes. When it finds something useful, a draft, checklist or question appears here.</string>
-    <string name="nm_feed_nothing_new">There is nothing new to prepare right now.</string>
+    <string name="nm_feed_nothing_new">Nothing new from your notes. Enter a topic in Feed settings and tap Write it now.</string>
+    <string name="nm_feed_manual_failed">Could not write a post. Check your model or try a more specific topic.</string>
+    <string name="nm_feed_duplicate">This checklist is already in your feed. Try a different topic.</string>
     <string name="nm_feed_empty_how_title">Steer it with one sentence</string>
     <string name="nm_feed_empty_how_body">Tap the sliders at the top right to tell me what you want more of, switch the daily routine off, or have me write the first day now.</string>
     <string name="nm_feed_card_posted">Added to your feed</string>
@@ -413,6 +415,7 @@
     <string name="nm_appearance_header_model_title">Show the model under the name</string>
     <string name="nm_appearance_header_model_footer">Muse shows only the name. Turn this on to see the model group and provider · model under it; tap them to switch. Off, the model is under ••• → Model and in Settings.</string>
     <string name="nm_appearance_section_chat">Conversation</string>
+    <string name="nm_appearance_message_times">Show message times</string>
     <string name="nm_appearance_steps_title">Show the agent\'s steps</string>
     <string name="nm_appearance_steps_footer">Off, the chat keeps only the replies, and the line under the face says what the agent is doing right now. On, every step shows in the chat: each tool it uses, its reasoning, and a bar over the composer that opens the step\'s details.</string>
     <string name="nm_chat_menu_model">Model</string>
@@ -552,7 +555,7 @@
     <string name="nm_hands_background_screen">Background screen</string>
     <string name="nm_hands_background_detail">Use one compatible app on a separate screen while you use your phone. The task stops if you need to take over.</string>
     <string name="nm_hands_background_unsupported">Requires Android 14 or later and a phone that can open apps on a secondary display.</string>
-    <string name="nm_hands_background_input_rejected">Android could not send input to the background app. Check debugging input permissions, or take over on the phone.</string>
+    <string name="nm_hands_background_input_rejected">Android could not send input to the background app. Check debugging input permissions (on Xiaomi / HyperOS, turn on “USB debugging (Security settings)”), or take over on the phone.</string>
     <string name="nm_hands_background_protected">This screen needs your attention. Open the app yourself.</string>
     <string name="nm_hands_background_secret">Open the app and enter the private information yourself.</string>
     <string name="nm_hands_status_off">Off; the agent will say so when a task needs the screen</string>
@@ -1368,7 +1371,7 @@
     <string name="nm_hands_wireless_step_dev_brief">Tap Build number seven times in About phone</string>
     <string name="nm_hands_wireless_step_dev_action">Open About phone</string>
     <string name="nm_hands_wireless_step_usb">Turn on USB debugging</string>
-    <string name="nm_hands_wireless_step_usb_body">No cable is needed. Turning on USB debugging keeps the background screen running even if Wi-Fi disconnects.</string>
+    <string name="nm_hands_wireless_step_usb_body">No cable is needed. Turning on USB debugging keeps the background screen running even if Wi-Fi disconnects. On Xiaomi / HyperOS devices, also turn on “USB debugging (Security settings)” so touch input is accepted.</string>
     <string name="nm_hands_wireless_step_usb_brief">Keeps the background screen running when Wi-Fi drops</string>
     <string name="nm_hands_wireless_step_usb_action">Open Developer options</string>
     <string name="nm_hands_wireless_step_a11y">Turn on accessibility service</string>
@@ -1470,7 +1473,7 @@
     <string name="nm_safety_unattended">Unattended</string>
     <string name="nm_safety_cautious_detail">Confirm sensitive steps and software installs.</string>
     <string name="nm_safety_balanced_detail">Use the usual approval rules and saved permissions.</string>
-    <string name="nm_safety_unattended_detail">Run local actions without routine confirmation, including the first time. Essential hand-overs such as browser sign-in and missing details still ask you. System permissions and protected actions still require separate approval.</string>
+    <string name="nm_safety_unattended_detail">No approval cards. Only a local task missing sign-in details or a verification code can ask you to take over. Steps that need permission stop.</string>
     <string name="nm_safety_unattended_upgrade">Your previous Unattended setting is still in effect. Select Unattended to run new local actions without confirmation.</string>
     <string name="nm_risk_decline_reason">Reason for declining (optional)</string>
     <string name="nm_risk_previous_decline">Previous reason: %1$s</string>
@@ -1511,4 +1514,26 @@
     <string name="nm_psync_delete_sub">Removes encrypted API provider copies from nanoMuse Cloud. Each device keeps what it already has; sync stays on.</string>
     <string name="nm_psync_delete_confirm">The synced API providers and encrypted keys are removed from nanoMuse Cloud. Providers configured on your devices stay as they are.</string>
     <string name="nm_psync_deleted">Synced API providers deleted.</string>
+    <string name="nm_version_downloading">Downloading update (%1$d%%)…</string>
+    <string name="nm_version_verifying">Verifying package…</string>
+    <string name="nm_version_ready">%1$s downloaded, tap to install</string>
+    <string name="nm_version_install">Install</string>
+    <string name="nm_version_download_failed">Update failed. Tap to check again</string>
+    <string name="nm_drawer_delete_all_side">Delete all</string>
+    <string name="nm_drawer_delete_all_side_title">Delete all side chats?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Delete %1$d side chats? Your main chat will stay.</string>
+    <string name="nm_cloud_code_email_hint">Code sent. If it does not arrive within a minute, check your spam or junk folder.</string>
+    <string name="nm_menu_item_session_lock">Chat lock</string>
+    <string name="nm_chat_menu_compact_now">Compact messages</string>
+    <string name="nm_chat_menu_customize">Customize menu order</string>
+    <string name="nm_chat_menu_customize_title">Customize menu order</string>
+    <string name="nm_chat_menu_customize_hint">Drag handles or tap arrows to reorder items in the chat menu.</string>
+    <string name="nm_chat_menu_customize_reset">Reset</string>
+    <string name="nm_core_export_section">Local core export</string>
+    <string name="nm_core_export_button">Export Core Files (ZIP)</string>
+    <string name="nm_core_export_footer">Exports SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, daily notes, skills, and non-secret settings to a local ZIP file. API keys and tokens are omitted.</string>
+    <string name="nm_core_export_done">Exported %1$d files (%2$s).</string>
+    <string name="nm_core_export_failed">Export failed: %1$s</string>
+    <string name="nm_gateway_chat_label">Send a chat ID to this gateway</string>
+    <string name="nm_gateway_chat_label_note">X-Session-Id lets this gateway group requests by chat. The ID is unique to this provider and stays the same after a restart.</string>
 </resources>

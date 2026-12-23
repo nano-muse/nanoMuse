@@ -40,7 +40,7 @@
 
     <!-- 第一次对话：开场白 -->
     <string name="nm_intro_hello">你好，我是 nanoMuse，住在你手机里的私人助理。让我替你分担几件事。</string>
-    <string name="nm_intro_how_i_work">先说说我怎么工作：\n\n- 我有自己的电脑，一个 Linux 沙盒和一个浏览器，能跑命令、打开网页、填表单。\n- 你挂载给我的文件和相册，我能读、能整理；提醒和定时任务也可以交给我。\n- 关键的一步之前，我会先问你。\n- 一切都在这台手机上跑。对话发给你自己配置的模型；登录 nanoMuse Cloud 后，这段对话也会同步到你的其他设备，可以在「数据控制」里关掉。</string>
+    <string name="nm_intro_how_i_work">先说说我怎么工作：\n\n- 我有自己的电脑，一个 Linux 沙盒和一个浏览器，能跑命令、打开网页、填表单。\n- 你挂载给我的文件和相册，我能读、能整理；提醒和定时任务也可以交给我。\n- 我会按你的权限设置，在需要时请你确认。\n- 对话会发给你使用的模型。开启对话同步后，nanoMuse Cloud 也会将对话同步到其他设备。你可以在「数据控制」里关闭同步。</string>
     <string name="nm_intro_ask_name">开始之前，我该怎么称呼你？</string>
 
     <!-- 第一次对话：起名卡 -->
@@ -217,7 +217,7 @@
     <string name="nm_feed_prompt">写今天的动态。</string>
     <string name="nm_feed_default_preferences">给我做一个关于我关心的事的动态。短一点、直接一点，扫一眼就能看完，别搞标题党。</string>
     <string name="nm_feed_intro_title">关于动态</string>
-    <string name="nm_feed_intro_desc">这里是你的智能体为你写的短帖子，取材于它记得的东西：记忆文件、最近一周的日记、你的目标。下面这句话决定今后每一条帖子的方向，随时可以改。</string>
+    <string name="nm_feed_intro_desc">填一个具体主题，比如「周末骑行前要检查什么」，点「现在写一版」就能生成清单。每日动态会参考目标和近期记录。</string>
     <string name="nm_feed_edit">编辑</string>
     <string name="nm_feed_got_it">知道了</string>
     <string name="nm_feed_save">保存</string>
@@ -242,7 +242,9 @@
     <string name="nm_feed_type_note">随记</string>
     <string name="nm_feed_empty_title">动态里还没有内容</string>
     <string name="nm_feed_empty_body">动态会在 %1$s 查看目标和近期记录。有具体关联时，这里会出现一份草稿、一张清单或一个值得确认的问题。</string>
-    <string name="nm_feed_nothing_new">目前没有新的内容需要准备。</string>
+    <string name="nm_feed_nothing_new">近期记录里暂无新内容。点右上角的滑杆，填一个具体主题，再点「现在写一版」。</string>
+    <string name="nm_feed_manual_failed">这次没能写出动态。请检查模型是否可用，或换个更具体的主题。</string>
+    <string name="nm_feed_duplicate">动态里已有这份清单。可以换个主题再试。</string>
     <string name="nm_feed_empty_how_title">一句话就能调整</string>
     <string name="nm_feed_empty_how_body">点右上角的滑杆，告诉我你想多看什么、关掉每天的例程，或者让我现在就写第一天。</string>
     <string name="nm_feed_card_posted">已加入动态</string>
@@ -409,6 +411,7 @@
     <string name="nm_appearance_header_model_title">在名字下方显示模型</string>
     <string name="nm_appearance_header_model_footer">Muse 只显示名字。打开后名字下方会显示模型组和服务商 · 模型，点它可以切换。关闭时模型在 ••• → 模型和设置里。</string>
     <string name="nm_appearance_section_chat">对话</string>
+    <string name="nm_appearance_message_times">显示消息时间</string>
     <string name="nm_appearance_steps_title">显示执行步骤</string>
     <string name="nm_appearance_steps_footer">关闭时，聊天里只保留回复，头像下面那一行说明它正在做什么。打开后每一步都会出现在聊天里：用到的每个工具、它的推理，以及输入框上方一条可以打开步骤详情的状态条。</string>
     <string name="nm_chat_menu_model">模型</string>
@@ -548,7 +551,7 @@
     <string name="nm_hands_background_screen">后台独立屏幕</string>
     <string name="nm_hands_background_detail">让助手在独立屏幕上操作一个兼容的应用，你可以继续使用手机。需要你接手时，任务会停止。</string>
     <string name="nm_hands_background_unsupported">需要 Android 14 或更高版本，且手机支持在副屏打开应用。</string>
-    <string name="nm_hands_background_input_rejected">Android 无法向后台应用发送操作。请检查调试输入权限，或在手机上接手。</string>
+    <string name="nm_hands_background_input_rejected">Android 无法向后台应用发送操作。请检查调试输入权限（小米 / 澎湃 OS 请开启「USB 调试（安全设置）」），或在手机上接手。</string>
     <string name="nm_hands_background_protected">这个界面需要你接手，请自行打开应用。</string>
     <string name="nm_hands_background_secret">请自行打开应用，在里面填写私密信息。</string>
     <string name="nm_hands_status_off">已关闭；任务需要用到屏幕时它会告诉你</string>
@@ -1361,7 +1364,7 @@
     <string name="nm_hands_wireless_step_dev_brief">在「关于手机」连续点按七次版本号</string>
     <string name="nm_hands_wireless_step_dev_action">打开关于手机</string>
     <string name="nm_hands_wireless_step_usb">打开 USB 调试</string>
-    <string name="nm_hands_wireless_step_usb_body">不用插数据线。打开 USB 调试后，就算断开 Wi-Fi，后台屏幕也能继续运行。</string>
+    <string name="nm_hands_wireless_step_usb_body">不用插数据线。打开 USB 调试后，就算断开 Wi-Fi，后台屏幕也能继续运行。小米 / 澎湃 OS 手机请同时开启「USB 调试（安全设置）」，否则后台屏幕会拒收点击。</string>
     <string name="nm_hands_wireless_step_usb_brief">断开 Wi-Fi 时也能保持后台屏幕运行</string>
     <string name="nm_hands_wireless_step_usb_action">去开发者选项</string>
     <string name="nm_hands_wireless_step_a11y">打开无障碍服务</string>
@@ -1463,7 +1466,7 @@
     <string name="nm_safety_unattended">免打扰</string>
     <string name="nm_safety_cautious_detail">敏感操作和安装软件前先确认。</string>
     <string name="nm_safety_balanced_detail">沿用常规审批规则和已保存的许可。</string>
-    <string name="nm_safety_unattended_detail">本机常规操作直接执行，首次遇到也无需确认。遇到浏览器登录接管或缺少必要信息等必须由你配合的步骤仍会提示你。系统权限和受保护的操作仍需单独授权。</string>
+    <string name="nm_safety_unattended_detail">不弹审批卡。只有本机任务缺少登录信息或验证码时才请你接管。需要额外授权的步骤会停止。</string>
     <string name="nm_safety_unattended_upgrade">当前保留旧的免打扰设置。选择「免打扰」，首次遇到的本机操作也会直接执行。</string>
     <string name="nm_risk_decline_reason">拒绝原因（可选）</string>
     <string name="nm_risk_previous_decline">上次拒绝原因：%1$s</string>
@@ -1504,4 +1507,26 @@
     <string name="nm_psync_delete_sub">从 nanoMuse Cloud 删除已加密的 API 服务商副本，每台设备本地配置保留，同步开关保持开启。</string>
     <string name="nm_psync_delete_confirm">已同步的 API 服务商与加密密钥将从 nanoMuse Cloud 删除，你设备上的本地配置保持不变。</string>
     <string name="nm_psync_deleted">已删除已同步的 API 服务商。</string>
+    <string name="nm_version_downloading">正在下载更新（%1$d%%）…</string>
+    <string name="nm_version_verifying">正在校验安装包…</string>
+    <string name="nm_version_ready">%1$s 已下载，点此安装</string>
+    <string name="nm_version_install">安装</string>
+    <string name="nm_version_download_failed">更新失败，点此重新检查</string>
+    <string name="nm_drawer_delete_all_side">全部删除</string>
+    <string name="nm_drawer_delete_all_side_title">删除全部旁聊？</string>
+    <string name="nm_drawer_delete_all_side_confirm">将删除 %1$d 个旁聊会话，主对话会保留。</string>
+    <string name="nm_cloud_code_email_hint">验证码已发送。如果一分钟内未收到，请检查垃圾邮件或广告邮件箱。</string>
+    <string name="nm_menu_item_session_lock">对话锁定</string>
+    <string name="nm_chat_menu_compact_now">压缩消息</string>
+    <string name="nm_chat_menu_customize">调整菜单顺序</string>
+    <string name="nm_chat_menu_customize_title">调整菜单顺序</string>
+    <string name="nm_chat_menu_customize_hint">拖动左侧手柄或点击上下箭头，自定义聊天菜单项顺序。</string>
+    <string name="nm_chat_menu_customize_reset">恢复默认</string>
+    <string name="nm_core_export_section">本地核心文件导出</string>
+    <string name="nm_core_export_button">导出核心文件 (ZIP)</string>
+    <string name="nm_core_export_footer">无需配置远程网盘，一键导出 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日记忆、技能及非敏感配置到本地 ZIP。API 密钥与令牌不会导出。</string>
+    <string name="nm_core_export_done">已导出 %1$d 个文件（%2$s）。</string>
+    <string name="nm_core_export_failed">导出失败：%1$s</string>
+    <string name="nm_gateway_chat_label">向此网关发送对话标识</string>
+    <string name="nm_gateway_chat_label_note">网关可通过 X-Session-Id 按对话汇总请求。每个服务商使用不同的标识，重启后保持不变。</string>
 </resources>

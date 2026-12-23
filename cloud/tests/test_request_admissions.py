@@ -275,3 +275,19 @@ async def test_account_window_is_shared_across_keys_and_model_endpoints(first_ki
         for path, payload in requests.values():
             assert_limited(await client.post(path, headers=second_auth, json=payload))
         assert len(upstream.state.requests) == sent
+
+
+def test_admit_request_turns_deleted_account_race_into_401():
+    settings = Settings(database=":memory:", secret="test-only", per_minute_requests=5, max_in_flight=4, allowance_cny=10)
+    db = Database(":memory:")
+    aid = account(db, "doomed")
+    caller = Caller("test-key", aid, "email", "fixture", 0, 0, 1000, member=True)
+    cloud = Cloud(settings, db, LogSender())
+    db.delete_account(aid)
+    assert db.admit_request(aid, 5, at=1000) == -1
+    with pytest.raises(CloudError) as exc:
+        cloud.check_budget(caller, request_id="req-1")
+    assert exc.value.status == 401
+    assert exc.value.code == "invalid_key"
+    assert cloud.in_flight.count(aid) == 0
+    db.close()

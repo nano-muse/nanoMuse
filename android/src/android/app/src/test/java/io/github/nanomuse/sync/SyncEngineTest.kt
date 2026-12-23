@@ -1,5 +1,6 @@
 package io.github.nanomuse.sync
 
+import android.content.SharedPreferences
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,6 +8,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 /** Contract C7's client rules, against the fake relay: ids, adoption, merge, tombstones, cursor, the switch. */
 class SyncEngineTest {
@@ -111,19 +113,23 @@ class SyncEngineTest {
     @Test fun `two devices race for main - the loser re-posts under cid_main`() = runTest {
         val relay = FakeRelay()
         val a = phone(relay, "phone-a")
-        a.chats.addSession("main"); a.chats.main = "main"
+        a.chats.addSession("main", "Shared"); a.chats.main = "main"
         a.chats.user("main", "a says")
         a.engine.push()
         val cidA = a.store.convs.getValue("main").cid
 
         // b pulled while the relay was still empty, then a pushed; b now pushes its own main
         val b = phone(relay, "phone-b")
-        b.chats.addSession("main"); b.chats.main = "main"
+        b.chats.addSession("main", "Local"); b.chats.main = "main"
         b.store.meta[SyncStore.ACCOUNT] = "acct-1"
         b.store.meta[SyncStore.CURSOR] = "0"
+        b.store.meta[SyncStore.CURSOR_SCOPE] = SyncApi.SCOPE_ALL
         b.chats.user("main", "b says")
+        val posts = relay.pushes
         b.engine.push()
 
+        assertEquals(posts + 2, relay.pushes)
+        assertEquals("Shared", relay.convs.getValue(cidA).title)
         assertEquals(cidA, b.store.convs.getValue("main").cid)
         assertEquals(1, relay.convs.values.count { it.kind == "main" })
         assertEquals(setOf("a says", "b says"), relay.msgs.values.filter { it.cid == cidA }.map { it.text }.toSet())
@@ -260,6 +266,135 @@ class SyncEngineTest {
         assertEquals(500, relay.msgs.size)
     }
 
+    @Test fun `side chat backfill batches parents before sending their messages`() = runTest {
+        val relay = FakeRelay()
+        val p = phone(relay, "phone-a", sideChats = false)
+        p.chats.addSession("main"); p.chats.main = "main"
+        repeat(401) {
+            p.chats.addSession("side-$it")
+            p.chats.user("side-$it", "question-$it")
+        }
+        p.engine.push()
+        assertEquals(1, relay.convs.size)
+        assertTrue(relay.msgs.isEmpty())
+
+        p.sideChats = true
+        p.engine.sideChatsTurnedOn()
+        p.engine.push()
+        assertEquals(402, relay.convs.size)
+        assertEquals(401, relay.msgs.size)
+        assertEquals((0..400).map { "question-$it" }, relay.msgs.values.map { it.text })
+        assertEquals(0, p.engine.push())
+    }
+
+    @Test fun `side chats default on only for a device without a saved choice`() {
+        var saved: Boolean? = null
+        val prefs = Mockito.mock(SharedPreferences::class.java) { call ->
+            if (call.method.name == "getBoolean") {
+                assertEquals("side_chats", call.getArgument<String>(0))
+                saved ?: call.getArgument<Boolean>(1)
+            } else Mockito.RETURNS_DEFAULTS.answer(call)
+        }
+        assertTrue(ConversationSync.readSideChats(prefs))
+        saved = false
+        assertFalse(ConversationSync.readSideChats(prefs))
+        saved = true
+        assertTrue(ConversationSync.readSideChats(prefs))
+    }
+
+    @Test fun `default side sync adopts old unscoped cursor before a local push just once`() = runTest {
+        val relay = FakeRelay()
+        relay.seed("desktop", "side", "side", "Trip", 100)
+        relay.seedMessage("desktop", "side", "mid", "user", "tickets", 101)
+        val p = phone(relay, "phone-a", sideChats = false)
+        p.engine.pull()
+        p.store.putMeta(SyncStore.CURSOR_SCOPE, null)
+        p.chats.addSession("local")
+        p.chats.user("local", "plan")
+        val upgraded = SyncEngine(p.store, p.chats, relay, "phone-a", "acct-1")
+        upgraded.push()
+        assertEquals(Triple(0L, SyncApi.SCOPE_ALL, SyncEngine.TAIL), relay.changeCalls.last())
+        assertEquals(1, p.chats.messages(p.store.conversationByCid("side")!!.sessionId).size)
+        assertEquals(setOf("tickets", "plan"), relay.msgs.values.map { it.text }.toSet())
+        assertEquals(0, upgraded.push())
+        assertEquals(1, relay.changeCalls.count { it.second == SyncApi.SCOPE_ALL && it.third > 0 })
+    }
+
+    @Test fun `a side chat opt-in survives a restart before the first all-scope pull`() = runTest {
+        val relay = FakeRelay()
+        relay.seed("desktop", "side", "side", "Trip", 100)
+        relay.seedMessage("desktop", "side", "mid", "user", "tickets", 101)
+        val p = phone(relay, "phone-a", sideChats = false)
+        p.engine.pull()
+        assertEquals(relay.seq, p.engine.cursor())
+        assertTrue(p.chats.sessions.isEmpty())
+
+        val restarted = SyncEngine(p.store, p.chats, relay, "phone-a", "acct-1", sideChats = { true })
+        restarted.pull()
+        assertEquals(Triple(0L, SyncApi.SCOPE_ALL, SyncEngine.TAIL), relay.changeCalls.last())
+        assertEquals(1, p.chats.messages(p.store.conversationByCid("side")!!.sessionId).size)
+        assertEquals(0, restarted.pull().applied)
+        assertEquals(Triple(relay.seq, SyncApi.SCOPE_ALL, 0), relay.changeCalls.last())
+    }
+
+    @Test fun `fresh all-scope tail fills an empty home without skipping concurrent side changes`() = runTest {
+        val relay = FakeRelay()
+        relay.seed("desktop", "home", "main", null, 100)
+        relay.seedMessage("desktop", "home", "question", "user", "home question", 101)
+        relay.seed("desktop", "side", "side", "Busy", 102)
+        repeat(SyncEngine.TAIL) { relay.seedMessage("desktop", "side", "m-$it", "user", "row-$it", 103L + it) }
+        val original = relay.seq
+        val api = object : SyncApi by relay {
+            override fun changes(since: Long, limit: Int, scope: String, tail: Int): Changes {
+                if (scope == SyncApi.SCOPE_MAIN) relay.seedMessage("desktop", "side", "late", "user", "late", 500)
+                return relay.changes(since, limit, scope, tail)
+            }
+        }
+        val p = phone(relay, "phone-a")
+        val sync = SyncEngine(p.store, p.chats, api, "phone-a", "acct-1", sideChats = { true })
+        val first = sync.pull()
+        assertEquals(original, first.cursor)
+        assertEquals(listOf("home question"), Transcript.items(p.chats.messages(p.chats.main!!)).map { it.text })
+        assertEquals(1, sync.pull().applied)
+        assertEquals(SyncEngine.TAIL + 1, p.chats.messages(p.store.conversationByCid("side")!!.sessionId).size)
+        assertEquals(1, relay.changeCalls.count { it.second == SyncApi.SCOPE_MAIN })
+    }
+
+    @Test fun `a busy side chat cannot hide an outstanding main turn or deletion on opt-in`() = runTest {
+        val relay = FakeRelay()
+        relay.seed("desktop", "home", "main", null, 100)
+        relay.seedMessage("desktop", "home", "old", "user", "delete", 101)
+        relay.seed("desktop", "side", "side", "Trip", 102)
+        val p = phone(relay, "phone-a", sideChats = false)
+        p.engine.pull()
+        val before = relay.seq
+        relay.seedMessage("desktop", "home", "old", "user", "", 103).deleted = true
+        relay.seedMessage("desktop", "home", "new", "user", "keep", 104)
+        repeat(SyncEngine.TAIL + 1) { relay.seedMessage("desktop", "side", "m-$it", "user", "row-$it", 105L + it) }
+        p.sideChats = true
+        p.engine.sideChatsTurnedOn()
+        p.engine.pull()
+        assertEquals(Triple(before, SyncApi.SCOPE_ALL, 0), relay.changeCalls.last())
+        assertEquals(listOf("keep"), Transcript.items(p.chats.messages(p.chats.main!!)).map { it.text })
+        assertEquals(SyncEngine.TAIL + 1, p.chats.messages(p.store.conversationByCid("side")!!.sessionId).size)
+        assertEquals(0, p.engine.pull().applied)
+    }
+
+    @Test fun `a tombstone cannot delete another account's row with the same mid`() = runTest {
+        val relay = FakeRelay()
+        relay.seed("desktop", "home", "main", null, 100)
+        relay.seedMessage("desktop", "home", "mid", "user", "first", 101)
+        val p = phone(relay, "phone-a")
+        p.engine.pull()
+        val home = p.chats.main!!
+        val other = FakeRelay()
+        other.seed("desktop", "home", "main", null, 200)
+        other.seedMessage("desktop", "home", "mid", "user", "", 201).deleted = true
+        SyncEngine(p.store, p.chats, other, "phone-a", "acct-2").pull()
+        assertEquals(1, p.chats.messages(home).size)
+        assertEquals(home, p.store.messageByMid("mid")?.sessionId)
+    }
+
     @Test fun `another account starts with its own cursor and none of the first account's chats`() = runTest {
         val relay = FakeRelay()
         val p = phone(relay, "phone-a", account = "acct-1")
@@ -306,6 +441,161 @@ class SyncEngineTest {
         assertTrue(relay.msgs.isEmpty())
         assertEquals(1, p.chats.messages("main").size)
         assertFalse(p.store.convs.isEmpty())
+    }
+
+    private suspend fun offlinePhoneWithReplacedMain(relay: FakeRelay): Phone {
+        val a = phone(relay, "phone-a")
+        a.chats.addSession("home", "Old title"); a.chats.main = "home"
+        a.chats.userWithPicture("home", "old question", "old.png")
+        a.chats.assistant("home", "old reply")
+        a.chats.addSession("side")
+        a.chats.user("side", "old side message")
+        a.engine.push()
+        a.engine.pull()
+
+        val b = phone(relay, "phone-b")
+        b.engine.pull()
+        b.engine.wipe()
+        assertTrue(relay.msgs.isEmpty())
+        val c = phone(relay, "phone-c")
+        c.chats.addSession("new", "Current title"); c.chats.main = "new"
+        c.chats.user("new", "new question", at = c.clock + 20_000)
+        c.chats.assistant("new", "new reply", at = c.clock + 21_000)
+        c.engine.push()
+        assertFalse(a.store.convs.getValue("home").cid == relay.convs.keys.single())
+        return a
+    }
+
+    @Test fun `reconnecting to a replacement main keeps acknowledged history local without posting`() = runTest {
+        val relay = FakeRelay()
+        val a = offlinePhoneWithReplacedMain(relay)
+        val oldRows = a.store.msgs.toMap()
+        val posts = relay.pushes
+        a.engine.pull()
+        a.engine.push()
+        assertEquals(posts, relay.pushes)
+        assertEquals(relay.convs.keys.single(), a.store.convs.getValue("home").cid)
+        assertEquals(listOf("new question", "new reply"), relay.msgs.values.map { it.text })
+        assertEquals(4, a.chats.messages("home").size)
+        assertEquals(1, a.chats.messages("side").size)
+        for ((id, row) in oldRows) assertEquals(row, a.store.msgs[id])
+    }
+
+    @Test fun `only unacknowledged messages follow a new main on pull or unknown_cid`() = runTest {
+        for (pullFirst in listOf(true, false)) {
+            val relay = FakeRelay()
+            val a = offlinePhoneWithReplacedMain(relay)
+            val local = a.chats.user("home", "offline", at = a.clock + 30_000)
+            relay.failWith = SyncException(0, "unreachable", "offline")
+            assertTrue(runCatching { a.engine.push() }.exceptionOrNull() is SyncException)
+            relay.failWith = null
+            val pending = a.store.msgs.getValue(local)
+            assertFalse(pending.pushed)
+            val posts = relay.pushes
+            if (pullFirst) a.engine.pull()
+            a.engine.push()
+            a.engine.pull()
+            a.engine.push()
+            assertEquals(posts + (if (pullFirst) 1 else 2), relay.pushes)
+            assertEquals(listOf("new question", "new reply", "offline"), relay.msgs.values.map { it.text })
+            assertEquals("Current title", relay.convs.values.single().title)
+            assertTrue(relay.msgs.values.all { it.attachments.isEmpty() })
+            assertEquals(relay.convs.keys.single(), relay.msgs.getValue(pending.mid).cid)
+            assertEquals(pending.copy(pushed = true), a.store.msgs[local])
+        }
+    }
+
+    @Test fun `after a wipe only pending main and side rows restore their missing parents`() = runTest {
+        val relay = FakeRelay()
+        val a = phone(relay, "phone-a")
+        a.chats.main = "home"
+        for (id in listOf("home", "side")) {
+            a.chats.addSession(id, "Old $id title")
+            a.chats.userWithPicture(id, "old $id", "$id.png")
+        }
+        a.engine.push()
+        a.engine.pull()
+        assertTrue(relay.msgs.values.all { it.attachments.isNotEmpty() })
+        phone(relay, "phone-b").engine.wipe()
+        val posts = relay.pushes
+        a.chats.user("home", "new main")
+        a.chats.user("side", "new side")
+        a.engine.push()
+        a.engine.pull()
+        a.engine.push()
+        assertEquals(posts + 2, relay.pushes)
+        assertEquals(setOf("new main", "new side"), relay.msgs.values.map { it.text }.toSet())
+        assertEquals(setOf("main", "side"), relay.convs.values.map { it.kind }.toSet())
+        assertTrue(relay.msgs.values.all { it.attachments.isEmpty() })
+        assertTrue(relay.convs.values.all { it.title == null })
+        for (id in listOf("home", "side")) {
+            assertEquals("Old $id title", a.chats.sessions.getValue(id).title)
+            assertEquals("Old $id title", a.store.convs.getValue(id).pushedTitle)
+        }
+        a.chats.renameSession("side", "New name", a.chats.next())
+        a.engine.push()
+        assertEquals("New name", relay.convs.values.single { it.kind == "side" }.title)
+        assertNull(relay.convs.values.single { it.kind == "main" }.title)
+    }
+
+    @Test fun `a deleted main waits for a local message then uses a fresh id without the old name or opening`() = runTest {
+        val relay = FakeRelay()
+        val a = phone(relay, "phone-a")
+        a.chats.main = "home"
+        a.chats.addSession("home", "Old name")
+        a.chats.preludes["home"] = listOf(TranscriptItem("intro", "assistant", "Welcome", emptyList(), a.clock))
+        a.chats.user("home", "hello")
+        a.engine.push()
+        a.engine.pull()
+        val old = a.store.convs.getValue("home").cid
+        relay.deleteConversation(old)
+        a.engine.pull()
+        val posts = relay.pushes
+        a.engine.push()
+        assertEquals(posts, relay.pushes)
+        assertTrue(a.chats.messages("home").isEmpty())
+        assertTrue(relay.convs.values.all { it.deleted })
+        assertTrue(relay.msgs.values.all { it.deleted })
+        val restarted = SyncEngine(a.store, a.chats, relay, a.device, "acct-1")
+        restarted.push()
+        assertEquals(posts, relay.pushes)
+        a.chats.user("home", "after deletion")
+        restarted.push()
+        restarted.pull()
+        restarted.push()
+        assertEquals(posts + 1, relay.pushes)
+        val home = relay.convs.values.single { !it.deleted }
+        assertFalse(old == home.cid)
+        assertNull(home.title)
+        assertEquals(home.cid, a.store.convs.getValue("home").cid)
+        val new = relay.msgs.values.single { !it.deleted }
+        assertEquals("after deletion", new.text)
+        assertEquals(home.cid, new.cid)
+    }
+
+    @Test fun `a second unknown_cid stays pending with the same id instead of looping or losing it`() = runTest {
+        val relay = FakeRelay()
+        val a = phone(relay, "phone-a")
+        a.chats.addSession("home"); a.chats.main = "home"
+        a.chats.user("home", "old")
+        a.engine.push()
+        relay.wipe()
+        val row = a.chats.user("home", "pending")
+        val attempts = mutableListOf<String>()
+        val blocked = object : SyncApi by relay {
+            override fun push(device: String, conversations: List<OutConversation>, messages: List<OutMessage>): PushResult {
+                val message = messages.single()
+                attempts += message.mid
+                return PushResult(relay.seq, 0, listOf(Rejection(message.mid, null, "unknown_cid", null)))
+            }
+        }
+        SyncEngine(a.store, a.chats, blocked, a.device, "acct-1").push()
+        val unsent = a.store.msgs.getValue(row)
+        assertFalse(unsent.pushed)
+        assertEquals(listOf(unsent.mid, unsent.mid), attempts)
+        a.engine.push()
+        assertEquals(unsent.mid, relay.msgs.keys.single())
+        assertTrue(a.store.msgs.getValue(row).pushed)
     }
 
     // ── contract C8 ───────────────────────────────────────────────────────
@@ -507,8 +797,9 @@ class SyncEngineTest {
         // the switch goes on
         p.sideChats = true
         p.engine.sideChatsTurnedOn()
+        val before = relay.changeCalls.size
         p.engine.pull()
-        assertEquals(Triple(0L, SyncApi.SCOPE_ALL, SyncEngine.TAIL), relay.changeCalls.last())
+        assertEquals(Triple(0L, SyncApi.SCOPE_ALL, SyncEngine.TAIL), relay.changeCalls[before])
         // the other device's side chat is here now, the main chat is unchanged (one row per mid)
         assertTrue(p.chats.sessions.values.any { it.title == "Groceries" })
         assertEquals(1, p.chats.messages("main").size)
@@ -590,5 +881,47 @@ class SyncEngineTest {
         val cid = p.store.convs.getValue("main").cid
         assertEquals(listOf(listOf("phone-a", cid, "working", "打开携程网站"), listOf("phone-a", cid, "waiting", "")), relay.stepCalls)
         assertTrue(relay.workingCalls.isEmpty())
+    }
+
+    @Test fun `a pull after local home loss recovers old and newly arrived messages once`() = runTest {
+        val relay = FakeRelay()
+        val p = phone(relay, "phone-a")
+        p.chats.addSession("main"); p.chats.main = "main"
+        p.chats.user("main", "question")
+        p.engine.push()
+        p.engine.pull()
+        val cid = p.store.convs.getValue("main").cid
+        p.chats.deleteSession("main")
+        relay.seedMessage("desktop", cid, "reply", "assistant", "answer", 1_700_000_002)
+        p.engine.pull()
+        val restored = p.chats.main!!
+        assertEquals(listOf("question", "answer"), Transcript.items(p.chats.messages(restored)).map { it.text })
+        assertEquals(0, p.engine.pull().applied)
+        assertEquals(0, p.engine.push())
+        assertTrue(relay.deletes.isEmpty())
+    }
+
+    @Test fun `missing local main session never tombstones main on relay and empty device recovers own turns`() = runTest {
+        val relay = FakeRelay()
+        val p1 = phone(relay, "phone-a")
+        p1.chats.addSession("main"); p1.chats.main = "main"
+        p1.chats.user("main", "first question")
+        p1.chats.assistant("main", "first answer")
+        p1.engine.push()
+        val cid = p1.store.convs.getValue("main").cid
+
+        // Even if the local main session row disappears transiently, push must NOT tombstone main on relay
+        p1.chats.deleteSession("main")
+        p1.chats.main = null
+        p1.engine.push()
+        assertFalse(relay.convs.getValue(cid).deleted)
+        assertTrue(relay.deletes.isEmpty())
+
+        // A freshly wiped install using the same device id restores all non-deleted main messages
+        val freshSameDevice = phone(relay, "phone-a")
+        freshSameDevice.engine.pull()
+        val restoredMain = freshSameDevice.chats.main!!
+        val texts = freshSameDevice.chats.messages(restoredMain).map { Transcript.items(listOf(it)).firstOrNull()?.text }
+        assertEquals(listOf("first question", "first answer"), texts)
     }
 }

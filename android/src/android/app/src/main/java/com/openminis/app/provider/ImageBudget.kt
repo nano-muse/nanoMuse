@@ -30,23 +30,17 @@ import java.io.ByteArrayOutputStream
  * mirroring the iOS finding in commit b830360.
  */
 object ImageBudget {
-    /** Single image bytes ceiling before re-encode kicks in. */
-    const val MAX_PER_IMAGE_BYTES = 5L * 1024 * 1024
+    /** Single image bytes ceiling before re-encode kicks in (~2.67 MB base64). */
+    const val MAX_PER_IMAGE_BYTES = 2L * 1024 * 1024
 
-    /** Cumulative inline-image bytes per user message. */
-    const val MAX_TOTAL_BYTES = 25L * 1024 * 1024
+    /** Cumulative inline-image bytes per user message (9 MB raw ≈ 12 MB base64, safely under 16 MiB relay limit). */
+    const val MAX_TOTAL_BYTES = 9L * 1024 * 1024
 
     /**
-     * Cumulative inline-image bytes across ALL messages in a single
-     * request body. Mirrors the per-message cap but applies at the
-     * request boundary so a long history accumulating images from
-     * multiple turns (browser screenshots, attachments, read_image
-     * results) cannot push the request past the cap that triggered
-     * factory.pub / Anthropic gateways to silently return 200 +
-     * empty SSE with `finish_reason=stop`. Eldest images are elided
-     * to text placeholders first.
+     * Cumulative inline-image bytes across ALL messages in a single request body
+     * (9 MB raw ≈ 12 MB base64, leaving ~4 MiB headroom for conversation JSON under 16 MiB).
      */
-    const val MAX_REQUEST_BYTES = 25L * 1024 * 1024
+    const val MAX_REQUEST_BYTES = 9L * 1024 * 1024
 
     /** Default re-encode target longest edge in pixels. */
     const val MAX_EDGE_PX = 2000
@@ -69,6 +63,7 @@ object ImageBudget {
         896 to 55,
         768 to 50,
         640 to 45,
+        512 to 40,
     )
 
     /**
@@ -166,13 +161,20 @@ object ImageBudget {
      */
     fun applyMessageBudget(bytesIn: List<ByteArray>): BudgetResult {
         if (bytesIn.isEmpty()) return BudgetResult(emptyList(), 0, 0, 0L)
+        // Adaptive per-image target so multi-photo batches compress gracefully to fit
+        // under MAX_TOTAL_BYTES (keeping base64 wire payload safely below 16 MiB) instead
+        // of leaving early photos huge and dropping later photos or triggering HTTP 413.
+        val perImageCap = minOf(
+            MAX_PER_IMAGE_BYTES,
+            (MAX_TOTAL_BYTES / bytesIn.size).coerceAtLeast(350L * 1024),
+        )
         val kept = ArrayList<ByteArray>(bytesIn.size)
         var compressed = 0
         var dropped = 0
         var running = 0L
         for (part in bytesIn) {
-            val sized = if (part.size.toLong() > MAX_PER_IMAGE_BYTES) {
-                val c = compressUnderBudget(part)
+            val sized = if (part.size.toLong() > perImageCap) {
+                val c = compressUnderBudget(part, perImageCap)
                 if (c.size != part.size) compressed += 1
                 c
             } else part
@@ -301,9 +303,9 @@ object ImageBudget {
      */
     fun elidedImagePlaceholder(linuxPath: String?): String {
         return if (linuxPath != null) {
-            "[image elided to fit 25MB request budget. Original at $linuxPath — re-fetch with `read_image $linuxPath` if you need to see it.]"
+            "[image elided to fit request image budget. Original at $linuxPath — re-fetch with `read_image $linuxPath` if you need to see it.]"
         } else {
-            "[image elided to fit 25MB request budget. Original bytes no longer addressable; ask the user to re-attach if needed.]"
+            "[image elided to fit request image budget. Original bytes no longer addressable; ask the user to re-attach if needed.]"
         }
     }
 

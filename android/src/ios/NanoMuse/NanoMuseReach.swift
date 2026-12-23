@@ -15,7 +15,7 @@ struct NanoMuseReachSection: View {
     @State private var target: HubDevice?
 
     var body: some View {
-        if hub.enabled, !hub.others.isEmpty {
+        if hub.enabled, hub.connected, !hub.others.isEmpty {
             Section {
                 ForEach(hub.others) { device in
                     Button {

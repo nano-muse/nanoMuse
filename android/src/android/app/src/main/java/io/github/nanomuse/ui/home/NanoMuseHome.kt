@@ -201,7 +201,7 @@ fun NanoMuseHome(
     val sessions by chatRepository.observeSessions().collectAsState(initial = null)
     // contract C12: the account left and took the open chat with it (or the chat was deleted
     // under the home) — the home shows this account's main chat, resolved afresh if need be
-    LaunchedEffect(sessions, mainSessionId) {
+    LaunchedEffect(sessions, mainSessionId, chatSessionId) {
         val shown = chatSessionId ?: return@LaunchedEffect
         val list = sessions ?: return@LaunchedEffect
         if (MainChat.isDraftId(shown) || list.any { it.id == shown }) return@LaunchedEffect
@@ -223,7 +223,7 @@ fun NanoMuseHome(
     val hasGroups = providerConfig.modelGroups.isNotEmpty()
     // The flow flips when the sign-in lands (or the key is revoked); signed out with a key of
     // one's own the chat stays, the sign-in is an invitation under Settings.
-    val signedIn by io.github.nanomuse.cloud.NanoMuseCloud.signedIn(context).collectAsState()
+    val signedIn by io.github.nanomuse.cloud.NanoMuseCloud.signedIn.collectAsState()
     val currentCloudAccount = io.github.nanomuse.cloud.NanoMuseCloud.account(context)?.accountId
     var routeAccount by remember { mutableStateOf(currentCloudAccount) }
     LaunchedEffect(signedIn, currentCloudAccount) {
@@ -253,8 +253,9 @@ fun NanoMuseHome(
     // setup is over: a ViewModel resolves its model when it is built, and one built while the
     // default group did not exist yet would keep talking to whatever entry it found first.
     val mainVm: ChatViewModel? = if (phase != HomePhase.HOME) null else mainSessionId?.let { id ->
+        val mainOwner = remember(id) { ChatViewModelStore.ownerFor(id) }
         viewModel(
-            viewModelStoreOwner = ChatViewModelStore.ownerFor(id),
+            viewModelStoreOwner = mainOwner,
             factory = ChatViewModel.factory(
                 sessionId = id,
                 chatRepository = chatRepository,
@@ -360,12 +361,23 @@ fun NanoMuseHome(
     }
     fun closeDrawer() = scope.launch { drawerState.close() }
 
-    // Back: close the drawer → leave a non-chat tab → leave a side chat → (system) leave the app.
+    // Back: close the drawer → leave a non-chat tab → leave a device chat →
+    // from a side chat: 1st Back opens the chat list drawer (so user can switch chats cleanly);
+    // if user dismisses the drawer without switching, 2nd Back returns to Main Chat.
+    var sideChatBackOpenedDrawer by remember(chatSessionId) { mutableStateOf(false) }
     val homeShown = phase == HomePhase.HOME
     BackHandler(enabled = homeShown && drawerState.isOpen) { closeDrawer() }
     BackHandler(enabled = homeShown && !drawerState.isOpen && tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
     BackHandler(enabled = homeShown && !drawerState.isOpen && tab == HomeTab.CHAT && deviceChatId != null) { deviceChatId = null }
-    BackHandler(enabled = homeShown && !drawerState.isOpen && tab == HomeTab.CHAT && deviceChatId == null && !isMainChat && mainSessionId != null) { showMain() }
+    BackHandler(enabled = homeShown && !drawerState.isOpen && tab == HomeTab.CHAT && deviceChatId == null && !isMainChat && mainSessionId != null) {
+        if (!sideChatBackOpenedDrawer) {
+            sideChatBackOpenedDrawer = true
+            openDrawer()
+        } else {
+            sideChatBackOpenedDrawer = false
+            showMain()
+        }
+    }
 
     // The drawer + tab shell, as a local composable so it can share every piece of state above
     // and still be one branch of the phase switch below.
@@ -408,6 +420,16 @@ fun NanoMuseHome(
                             }
                             ChatViewModelStore.release(id)
                             if (chatSessionId == id) showMain()
+                        }
+                    },
+                    onDeleteAllSideChats = { ids ->
+                        scope.launch {
+                            val idSet = ids.toSet()
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                for (id in ids) chatRepository.deleteSession(id)
+                            }
+                            for (id in ids) ChatViewModelStore.release(id)
+                            if (chatSessionId in idSet) showMain()
                         }
                     },
                     onSystemFiles = { closeDrawer(); navController.safeNavigate(io.github.nanomuse.ui.sysfiles.ROUTE_SYSTEM_FILES) },
@@ -626,7 +648,7 @@ fun NanoMuseHome(
                 } else scope.launch {
                     runCatching {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            DeviceConversations.open(context, account).create(target)
+                            DeviceConversations.open(context, account).openOrCreate(target)
                         }
                     }.onSuccess { showDeviceConversation(it.getString("id")) }
                         .onFailure { Toast.makeText(context, R.string.nm_hub_err_generic, Toast.LENGTH_SHORT).show() }

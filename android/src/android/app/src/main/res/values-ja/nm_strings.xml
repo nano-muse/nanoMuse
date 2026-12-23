@@ -41,7 +41,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">こんにちは、nanoMuse です。あなたのスマートフォンの中に住んでいるアシスタントです。いくつかの用事を代わりに引き受けます。</string>
-    <string name="nm_intro_how_i_work">私の働き方について少し:\n\n- 自分のコンピューター（Linux のサンドボックスとブラウザー）を持っているので、コマンドの実行、ウェブサイトを開くこと、フォームの入力ができます。\n- マウントしてもらったファイルや写真を読んで整理し、リマインダーや予定されたタスクを引き受けます。\n- 重要な操作の前には、必ず先にあなたに確認します。\n- すべてはこの端末上で動きます。メッセージは設定したモデルに送られます。nanoMuse Cloud にサインインしていると、この会話はほかの端末にも同期されます。データ管理でオフにできます。</string>
+    <string name="nm_intro_how_i_work">私の働き方について少し:\n\n- 自分のコンピューター（Linux のサンドボックスとブラウザー）を持っているので、コマンドの実行、ウェブサイトを開くこと、フォームの入力ができます。\n- マウントしてもらったファイルや写真を読んで整理し、リマインダーや予定されたタスクを引き受けます。\n- 権限の設定に応じて、必要なときに確認を求めます。\n- メッセージはお使いのモデルに送信されます。会話の同期がオンの場合、nanoMuse Cloud がデバイス間で会話を同期します。「データ管理」で同期をオフにできます。</string>
     <string name="nm_intro_ask_name">始める前に、あなたのことを何とお呼びすればいいですか？</string>
 
     <!-- First conversation: the name chooser -->
@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">今日のフィードを書いてください。</string>
     <string name="nm_feed_default_preferences">私が関心を持っていることについてのフィードを作ってください。短く率直に、ざっと読めるように。釣り見出しはなしで。</string>
     <string name="nm_feed_intro_title">フィードについて</string>
-    <string name="nm_feed_intro_desc">エージェントが覚えていること（メモリファイル、直近 1 週間の日記、あなたの目標）から書く短い投稿です。下の一文が今後のすべての投稿の方針になります。いつでも編集できます。</string>
+    <string name="nm_feed_intro_desc">「サイクリング前の準備」などのテーマを入力し、「今すぐ書く」をタップするとチェックリストを作成します。毎日のルーティンでは目標や最近の記録を参照します。</string>
     <string name="nm_feed_edit">編集</string>
     <string name="nm_feed_got_it">わかりました</string>
     <string name="nm_feed_save">保存</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">メモ</string>
     <string name="nm_feed_empty_title">フィードにはまだ何もありません</string>
     <string name="nm_feed_empty_body">%1$s に、目標と最近のメモに関係があるかを確認します。役に立つ内容があれば、下書き、チェックリスト、または確認したい質問がここに表示されます。</string>
-    <string name="nm_feed_nothing_new">今は新しく準備するものはありません。</string>
+    <string name="nm_feed_nothing_new">最近のメモに新しい内容はありません。フィード設定で具体的なテーマを入力し、もう一度作成してください。</string>
+    <string name="nm_feed_manual_failed">投稿を作成できませんでした。モデルの設定を確認するか、テーマを絞ってください。</string>
+    <string name="nm_feed_duplicate">このリストはすでにフィードにあります。別のテーマをお試しください。</string>
     <string name="nm_feed_empty_how_title">一文で方向づける</string>
     <string name="nm_feed_empty_how_body">右上のスライダーをタップして、もっと読みたいことを伝えたり、毎日のルーティンをオフにしたり、最初の 1 日分を今すぐ書かせたりできます。</string>
     <string name="nm_feed_card_posted">フィードに追加しました</string>
@@ -416,6 +418,7 @@
     <string name="nm_appearance_header_model_title">名前の下にモデルを表示</string>
     <string name="nm_appearance_header_model_footer">Muse は名前だけを表示します。これをオンにすると、その下にモデルグループと「プロバイダ · モデル」が表示され、タップして切り替えられます。オフのときは、モデルは ••• → モデルと設定にあります。</string>
     <string name="nm_appearance_section_chat">会話</string>
+    <string name="nm_appearance_message_times">メッセージの時刻を表示</string>
     <string name="nm_appearance_steps_title">エージェントのステップを表示</string>
     <string name="nm_appearance_steps_footer">オフのときは、チャットには返信だけが残り、顔の下の一行がエージェントの今の作業を示します。オンのときは、すべてのステップがチャットに表示されます：使った各ツール、推論、そして入力欄の上にステップの詳細を開くバーが出ます。</string>
     <string name="nm_chat_menu_model">モデル</string>
@@ -1476,7 +1479,7 @@
     <string name="nm_safety_unattended">無人</string>
     <string name="nm_safety_cautious_detail">機密性の高い操作やソフトウェアのインストールの前に確認します。</string>
     <string name="nm_safety_balanced_detail">通常の承認ルールと保存済みの許可を使用します。</string>
-    <string name="nm_safety_unattended_detail">ローカルの通常操作は初回から確認なしで実行します。ブラウザでのログイン引き継ぎや不足情報の確認など、あなたの操作が必要な場面では引き続きお知らせします。システム権限や保護された操作には個別の許可が必要です。</string>
+    <string name="nm_safety_unattended_detail">承認カードは表示しません。この端末のタスクでログイン情報や確認コードが不足している場合のみ、操作をお願いします。追加の権限が必要な処理は停止します。</string>
     <string name="nm_safety_unattended_upgrade">以前の無人設定が有効です。初めてのローカル操作も確認なしで実行するには「無人」を選び直してください。</string>
     <string name="nm_risk_decline_reason">拒否の理由（任意）</string>
     <string name="nm_risk_previous_decline">前回の理由：%1$s</string>
@@ -1528,4 +1531,26 @@
     <string name="nm_wait_relay_retrying">モデルが混雑しています。自動で再試行中（%1$d 秒）…</string>
     <string name="nm_wait_retrying">モデルが混雑しています。自動で再試行中（%1$d/%2$d）…</string>
     <string name="nm_wait_retrying_countdown">モデルが混雑しています。%3$d 秒後に自動再試行（%1$d/%2$d）…</string>
+    <string name="nm_version_downloading">アップデートをダウンロード中（%1$d%%）…</string>
+    <string name="nm_version_verifying">パッケージを確認中…</string>
+    <string name="nm_version_ready">%1$s をダウンロードしました。タップしてインストール</string>
+    <string name="nm_version_install">インストール</string>
+    <string name="nm_version_download_failed">更新できませんでした。タップして再確認</string>
+    <string name="nm_drawer_delete_all_side">すべて削除</string>
+    <string name="nm_drawer_delete_all_side_title">サイドチャットをすべて削除しますか？</string>
+    <string name="nm_drawer_delete_all_side_confirm">%1$d 件のサイドチャットを削除します。メインチャットは残ります。</string>
+    <string name="nm_cloud_code_email_hint">コードを送信しました。1 分以内に届かない場合は、迷惑メールフォルダをご確認ください。</string>
+    <string name="nm_menu_item_session_lock">チャットロック</string>
+    <string name="nm_chat_menu_compact_now">メッセージを圧縮</string>
+    <string name="nm_chat_menu_customize">メニュー順序をカスタマイズ</string>
+    <string name="nm_chat_menu_customize_title">メニュー順序をカスタマイズ</string>
+    <string name="nm_chat_menu_customize_hint">ハンドルをドラッグするか矢印をタップしてチャットメニューを並べ替えます。</string>
+    <string name="nm_chat_menu_customize_reset">リセット</string>
+    <string name="nm_core_export_section">ローカルコア出力</string>
+    <string name="nm_core_export_button">コアファイルをエクスポート (ZIP)</string>
+    <string name="nm_core_export_footer">SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、日次メモリ、スキル、機密でない設定をローカルZIPに出力します。APIキーとトークンは含まれません。</string>
+    <string name="nm_core_export_done">%1$d 件のファイルをエクスポートしました（%2$s）。</string>
+    <string name="nm_core_export_failed">エクスポートに失敗しました: %1$s</string>
+    <string name="nm_gateway_chat_label">このゲートウェイにチャット ID を送信</string>
+    <string name="nm_gateway_chat_label_note">ゲートウェイは X-Session-Id を使ってチャットごとにリクエストをまとめられます。ID はプロバイダーごとに異なり、再起動後も変わりません。</string>
 </resources>

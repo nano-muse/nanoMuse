@@ -302,7 +302,7 @@ export interface ThreadMeta {
 export interface SyncState {
   /** the switch on this device */
   enabled: boolean;
-  /** C9: this device's side chats too (per device, default off); off = the main chat only */
+  /** C9: include side chats on this device by default; off = the main chat only */
   side_chats?: boolean;
   /** C9: the other devices' turns under way on synced chats */
   working?: WorkingPresence[];
@@ -894,6 +894,8 @@ export interface ContextWatchSettings {
 }
 
 export interface FeedPostsData {
+  revision?: string;
+  busy?: boolean;
   on_change?: boolean;
   followups_enabled?: boolean;
   followup_push?: boolean;
@@ -1146,6 +1148,7 @@ export interface ConnectionsData {
       | "keenable"
       | "specstream"
       | "aimlapi"
+      | "webrouter"
       | "searxng";
     /** SearXNG instance */
     base_url: string;

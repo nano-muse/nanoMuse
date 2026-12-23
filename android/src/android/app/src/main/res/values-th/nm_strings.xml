@@ -41,7 +41,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">สวัสดี ฉันคือ nanoMuse ผู้ช่วยที่อยู่ในโทรศัพท์ของคุณ ให้ฉันช่วยแบ่งเบางานของคุณสักหน่อย</string>
-    <string name="nm_intro_how_i_work">เล่าถึงวิธีทำงานของฉันสักนิด:\n\n- ฉันมีคอมพิวเตอร์ของตัวเอง (แซนด์บ็อกซ์ Linux และเบราว์เซอร์) จึงรันคำสั่ง เปิดเว็บไซต์ และกรอกฟอร์มได้\n- ฉันอ่านและจัดระเบียบไฟล์กับรูปภาพที่คุณเมานต์ให้ และดูแลการเตือนกับงานตามกำหนดเวลาได้\n- ก่อนขั้นตอนสำคัญใด ๆ ฉันจะถามคุณก่อนเสมอ\n- ทุกอย่างทำงานบนโทรศัพท์เครื่องนี้ ข้อความของคุณส่งไปที่โมเดลที่คุณตั้งค่าไว้ และเมื่อลงชื่อเข้าใช้ nanoMuse Cloud บทสนทนานี้จะตามคุณไปยังอุปกรณ์เครื่องอื่นด้วย ปิดได้ที่การควบคุมข้อมูล</string>
+    <string name="nm_intro_how_i_work">เล่าถึงวิธีทำงานของฉันสักนิด:\n\n- ฉันมีคอมพิวเตอร์ของตัวเอง (แซนด์บ็อกซ์ Linux และเบราว์เซอร์) จึงรันคำสั่ง เปิดเว็บไซต์ และกรอกฟอร์มได้\n- ฉันอ่านและจัดระเบียบไฟล์กับรูปภาพที่คุณเมานต์ให้ และดูแลการเตือนกับงานตามกำหนดเวลาได้\n- ฉันจะขอให้คุณยืนยันเมื่อจำเป็นตามสิทธิ์ที่คุณตั้งไว้\n- ข้อความของคุณจะถูกส่งไปยังโมเดลที่คุณใช้ เมื่อเปิดการซิงก์บทสนทนา nanoMuse Cloud จะซิงก์บทสนทนาระหว่างอุปกรณ์ของคุณ คุณปิดการซิงก์ได้ใน “การควบคุมข้อมูล”</string>
     <string name="nm_intro_ask_name">ก่อนจะเริ่ม ให้ฉันเรียกคุณว่าอะไรดี</string>
 
     <!-- First conversation: the name chooser -->
@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">เขียนฟีดของวันนี้</string>
     <string name="nm_feed_default_preferences">สร้างฟีดเกี่ยวกับสิ่งที่ฉันสนใจ สั้น ตรงประเด็น อ่านผ่าน ๆ ได้ง่าย ไม่ใช้พาดหัวล่อคลิก</string>
     <string name="nm_feed_intro_title">เกี่ยวกับฟีด</string>
-    <string name="nm_feed_intro_desc">โพสต์สั้น ๆ ที่เอเจนต์เขียนให้คุณจากสิ่งที่มันจำได้ ไฟล์ความทรงจำ ไดอารี่สัปดาห์ล่าสุด และเป้าหมายของคุณ ประโยคด้านล่างจะกำกับทิศทางของทุกโพสต์นับจากนี้ แก้ไขได้ทุกเมื่อ</string>
+    <string name="nm_feed_intro_desc">ใส่หัวข้อ เช่น การเตรียมตัวก่อนปั่นจักรยาน แล้วแตะ “เขียนตอนนี้” เพื่อสร้างรายการตรวจสอบ กิจวัตรประจำวันจะอ้างอิงเป้าหมายและบันทึกล่าสุด</string>
     <string name="nm_feed_edit">แก้ไข</string>
     <string name="nm_feed_got_it">เข้าใจแล้ว</string>
     <string name="nm_feed_save">บันทึก</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">บันทึก</string>
     <string name="nm_feed_empty_title">ยังไม่มีอะไรในฟีด</string>
     <string name="nm_feed_empty_body">เมื่อถึงเวลา %1$s ฟีดจะค้นหาความเชื่อมโยงระหว่างเป้าหมายกับบันทึกล่าสุดของคุณ หากพบสิ่งที่เป็นประโยชน์ คุณจะเห็นฉบับร่าง รายการตรวจสอบ หรือคำถามที่นี่</string>
-    <string name="nm_feed_nothing_new">ตอนนี้ยังไม่มีเรื่องใหม่ที่ต้องเตรียม</string>
+    <string name="nm_feed_nothing_new">ยังไม่มีข้อมูลใหม่จากบันทึก ระบุหัวข้อในการตั้งค่าฟีดแล้วลองเขียนอีกครั้ง</string>
+    <string name="nm_feed_manual_failed">เขียนโพสต์ไม่ได้ โปรดตรวจสอบโมเดลหรือลองระบุหัวข้อให้ชัดเจนขึ้น</string>
+    <string name="nm_feed_duplicate">มีรายการนี้ในฟีดแล้ว ลองหัวข้ออื่น</string>
     <string name="nm_feed_empty_how_title">กำกับทิศทางด้วยประโยคเดียว</string>
     <string name="nm_feed_empty_how_body">แตะไอคอนตัวเลื่อนที่มุมขวาบนเพื่อบอกฉันว่าคุณอยากได้อะไรมากขึ้น ปิดกิจวัตรรายวัน หรือให้ฉันเขียนวันแรกตอนนี้เลย</string>
     <string name="nm_feed_card_posted">เพิ่มลงฟีดของคุณแล้ว</string>
@@ -416,6 +418,7 @@
     <string name="nm_appearance_header_model_title">แสดงโมเดลใต้ชื่อ</string>
     <string name="nm_appearance_header_model_footer">Muse แสดงเฉพาะชื่อ เปิดตัวเลือกนี้เพื่อดูกลุ่มโมเดลและ ผู้ให้บริการ · โมเดล ใต้ชื่อ แตะเพื่อสลับได้ เมื่อปิด โมเดลจะอยู่ใต้ ••• → โมเดล และในการตั้งค่า</string>
     <string name="nm_appearance_section_chat">บทสนทนา</string>
+    <string name="nm_appearance_message_times">แสดงเวลาของข้อความ</string>
     <string name="nm_appearance_steps_title">แสดงขั้นตอนของเอเจนต์</string>
     <string name="nm_appearance_steps_footer">เมื่อปิด แชทจะแสดงเฉพาะคำตอบ และบรรทัดใต้ใบหน้าจะบอกว่าเอเจนต์กำลังทำอะไรอยู่ เมื่อเปิด ทุกขั้นตอนจะแสดงในแชท เครื่องมือแต่ละตัวที่ใช้ การให้เหตุผล และแถบเหนือช่องพิมพ์ที่เปิดดูรายละเอียดของขั้นตอนได้</string>
     <string name="nm_chat_menu_model">โมเดล</string>
@@ -1476,7 +1479,7 @@
     <string name="nm_safety_unattended">ไม่ต้องเฝ้าดู</string>
     <string name="nm_safety_cautious_detail">ยืนยันการดำเนินการที่ละเอียดอ่อนและการติดตั้งซอฟต์แวร์</string>
     <string name="nm_safety_balanced_detail">ใช้กฎและสิทธิ์ที่บันทึกไว้ตามปกติ</string>
-    <string name="nm_safety_unattended_detail">ทำงานทั่วไปบนเครื่องโดยไม่ถามยืนยัน แม้ทำเป็นครั้งแรก ขั้นตอนจำเป็นอย่างการลงชื่อเข้าใช้ในเบราว์เซอร์หรือข้อมูลที่ขาดยังจะถามคุณ สิทธิ์ระบบและการดำเนินการที่ได้รับการปกป้องยังต้องได้รับอนุญาตแยกต่างหาก</string>
+    <string name="nm_safety_unattended_detail">ไม่มีบัตรขออนุมัติ ระบบจะขอให้คุณดำเนินการเองเฉพาะเมื่องานในเครื่องขาดข้อมูลเข้าสู่ระบบหรือรหัสยืนยัน ขั้นตอนที่ต้องขอสิทธิ์เพิ่มจะหยุดลง</string>
     <string name="nm_safety_unattended_upgrade">ยังใช้การตั้งค่าเดิมอยู่ เลือก «ไม่ต้องเฝ้าดู» เพื่อเริ่มทำงานใหม่บนเครื่องโดยไม่ถามยืนยัน</string>
     <string name="nm_risk_decline_reason">เหตุผลที่ปฏิเสธ (ไม่บังคับ)</string>
     <string name="nm_risk_previous_decline">เหตุผลก่อนหน้า: %1$s</string>
@@ -1528,4 +1531,26 @@
     <string name="nm_wait_relay_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d วินาที)…</string>
     <string name="nm_wait_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">โมเดลไม่ว่าง จะลองใหม่อัตโนมัติใน %3$d วินาที (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">กำลังดาวน์โหลดอัปเดต (%1$d%%)…</string>
+    <string name="nm_version_verifying">กำลังตรวจสอบแพ็กเกจ…</string>
+    <string name="nm_version_ready">ดาวน์โหลด %1$s แล้ว แตะเพื่อติดตั้ง</string>
+    <string name="nm_version_install">ติดตั้ง</string>
+    <string name="nm_version_download_failed">อัปเดตไม่สำเร็จ แตะเพื่อตรวจสอบอีกครั้ง</string>
+    <string name="nm_drawer_delete_all_side">ลบทั้งหมด</string>
+    <string name="nm_drawer_delete_all_side_title">ลบแชตรองทั้งหมดหรือไม่?</string>
+    <string name="nm_drawer_delete_all_side_confirm">ลบแชตรอง %1$d รายการหรือไม่? แชตหลักของคุณจะยังคงอยู่</string>
+    <string name="nm_cloud_code_email_hint">ส่งรหัสแล้ว หากไม่ได้รับภายในหนึ่งนาที โปรดตรวจสอบโฟลเดอร์สแปมหรืออีเมลขยะ</string>
+    <string name="nm_menu_item_session_lock">ล็อกแชต</string>
+    <string name="nm_chat_menu_compact_now">บีบอัดข้อความ</string>
+    <string name="nm_chat_menu_customize">จัดเรียงลำดับเมนู</string>
+    <string name="nm_chat_menu_customize_title">จัดเรียงลำดับเมนู</string>
+    <string name="nm_chat_menu_customize_hint">ลากแถบจับหรือแตะลูกศรเพื่อจัดลำดับรายการในเมนูแชตใหม่</string>
+    <string name="nm_chat_menu_customize_reset">รีเซ็ต</string>
+    <string name="nm_core_export_section">ส่งออกไฟล์หลักในเครื่อง</string>
+    <string name="nm_core_export_button">ส่งออกไฟล์หลัก (ZIP)</string>
+    <string name="nm_core_export_footer">ส่งออก SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, บันทึกประจำวัน, สกิล และการตั้งค่าที่ไม่เป็นความลับเป็นไฟล์ ZIP ในเครื่อง โดยไม่รวมคีย์ API และโทเค็น</string>
+    <string name="nm_core_export_done">ส่งออก %1$d ไฟล์แล้ว (%2$s)</string>
+    <string name="nm_core_export_failed">ส่งออกไม่สำเร็จ: %1$s</string>
+    <string name="nm_gateway_chat_label">ส่งรหัสแชทไปยังเกตเวย์นี้</string>
+    <string name="nm_gateway_chat_label_note">เกตเวย์ใช้ X-Session-Id เพื่อจัดกลุ่มคำขอตามแชทได้ รหัสจะแตกต่างกันสำหรับแต่ละผู้ให้บริการและไม่เปลี่ยนเมื่อเริ่มใหม่</string>
 </resources>

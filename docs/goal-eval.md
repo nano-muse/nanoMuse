@@ -83,6 +83,10 @@ contract but no evidence collector record `unknown` and `collect_evidence`. On t
 consecutive `unknown` run, the ledger records an `escalate` decision with reason
 `verification_budget_exhausted`; it does not initiate an approval or change goal state.
 
+With `agent.goal_shadow_eval` on, the service checks whether a goal with a confirmed contract changed to `done` during a run. If the result is not `verified`, a local notice appears in the conversation once per run. It reports a mismatch for `contradicted`, `not_met` or `conflict`. Otherwise it says there was not enough evidence. The check compares status before and after the run, so it cannot tell who marked the goal done.
+
+The notice does not change the goal, appear in Feed, enter model history or sync to other devices. The service saves it with the completed task in `scheduled-deliveries.db` and retries pending notices on restart while evaluation is on. If it still cannot save a notice after one retry, it logs the error and keeps the task complete.
+
 `nanomuse goals shadow` reads the ledger without creating or changing it. It reports run and
 verdict counts, done runs whose decision was `replan` (excluding `unknown` verdicts) as false
 completions, unknown verdicts, `file.sha256.v1` and `file.bytes.v1` evidence counts, conflicts,
@@ -107,7 +111,8 @@ replaced or removed parent directory leaves the criterion unknown. Collection ru
 loop thread on normal completion and failure paths. Workspace collectors check the
 artifact's current state when a run finishes, so a `verified` verdict confirms that the
 workspace currently satisfies the contract rather than attributing which run originally
-created the file.
+created the file. An invalid `file://` address leaves that criterion without evidence.
+The collector still checks the other files.
 The LLM `goals` tool has no contract write action (`shell` access remains subject to
 Sentinel approvals), targets outside the workspace, oversized files or escaping symlinks
 record no evidence, uncontracted goals still record `contract_missing` and `unknown`, and

@@ -43,7 +43,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Bonjour, je suis nanoMuse, l’assistant qui vit sur votre téléphone. Laissez-moi vous décharger de quelques tâches.</string>
-    <string name="nm_intro_how_i_work">Un mot sur ma façon de travailler :\n\n- J’ai mon propre ordinateur (un bac à sable Linux et un navigateur), donc je peux exécuter des commandes, ouvrir des sites et remplir des formulaires.\n- Je peux lire et organiser les fichiers et photos que vous montez pour moi, et m’occuper des rappels et des tâches planifiées.\n- Avant toute étape qui compte, je vous demande d’abord.\n- Tout tourne sur ce téléphone. Vos messages vont au modèle que vous avez configuré ; avec nanoMuse Cloud, cette conversation vous suit aussi sur vos autres appareils ; Contrôle des données permet de le désactiver.</string>
+    <string name="nm_intro_how_i_work">Un mot sur ma façon de travailler :\n\n- J’ai mon propre ordinateur (un bac à sable Linux et un navigateur), donc je peux exécuter des commandes, ouvrir des sites et remplir des formulaires.\n- Je peux lire et organiser les fichiers et photos que vous montez pour moi, et m’occuper des rappels et des tâches planifiées.\n- Les autorisations que vous définissez déterminent quand je vous demande de confirmer une action.\n- Vos messages sont envoyés au modèle que vous utilisez. Si la synchronisation est activée, nanoMuse Cloud synchronise vos conversations entre vos appareils. Vous pouvez la désactiver dans « Contrôle des données ».</string>
     <string name="nm_intro_ask_name">Avant de commencer, comment dois-je vous appeler ?</string>
 
     <!-- First conversation: the name chooser -->
@@ -222,7 +222,7 @@
     <string name="nm_feed_prompt">Écris le fil du jour.</string>
     <string name="nm_feed_default_preferences">Construis-moi un fil sur ce qui m’importe. Court et direct, facile à parcourir, sans racolage.</string>
     <string name="nm_feed_intro_title">À propos du fil</string>
-    <string name="nm_feed_intro_desc">De courts billets que votre agent écrit pour vous à partir de ce dont il se souvient : vos fichiers de mémoire, la dernière semaine de journal, vos objectifs. La phrase ci-dessous guide chaque billet à partir de maintenant ; modifiez-la quand vous voulez.</string>
+    <string name="nm_feed_intro_desc">Indiquez un sujet, comme les préparatifs d’une sortie à vélo, puis touchez « L’écrire maintenant » pour obtenir une liste. La routine quotidienne utilise vos objectifs et vos notes récentes.</string>
     <string name="nm_feed_edit">Modifier</string>
     <string name="nm_feed_got_it">Compris</string>
     <string name="nm_feed_save">Enregistrer</string>
@@ -247,7 +247,9 @@
     <string name="nm_feed_type_note">Note</string>
     <string name="nm_feed_empty_title">Rien dans le fil pour l’instant</string>
     <string name="nm_feed_empty_body">À %1$s, le fil cherche un lien entre vos objectifs et vos notes récentes. Selon ce qu’il trouve, il peut vous proposer un brouillon, une liste de tâches ou une question.</string>
-    <string name="nm_feed_nothing_new">Il n’y a rien de nouveau à préparer pour le moment.</string>
+    <string name="nm_feed_nothing_new">Rien de nouveau dans vos notes. Saisissez un sujet dans les réglages du fil et relancez la rédaction.</string>
+    <string name="nm_feed_manual_failed">Impossible de rédiger la publication. Vérifiez le modèle ou précisez le sujet.</string>
+    <string name="nm_feed_duplicate">Cette liste figure déjà dans votre fil. Essayez un autre sujet.</string>
     <string name="nm_feed_empty_how_title">Guidez-le en une phrase</string>
     <string name="nm_feed_empty_how_body">Touchez les curseurs en haut à droite pour me dire ce que vous voulez voir davantage, désactiver la routine quotidienne, ou me faire écrire le premier jour tout de suite.</string>
     <string name="nm_feed_card_posted">Ajouté à votre fil</string>
@@ -420,6 +422,7 @@
     <string name="nm_appearance_header_model_title">Afficher le modèle sous le nom</string>
     <string name="nm_appearance_header_model_footer">Muse n’affiche que le nom. Activez ceci pour voir dessous le groupe de modèles et fournisseur · modèle ; touchez-les pour changer. Désactivé, le modèle se trouve sous ••• → Modèle et dans les Réglages.</string>
     <string name="nm_appearance_section_chat">Conversation</string>
+    <string name="nm_appearance_message_times">Afficher l’heure des messages</string>
     <string name="nm_appearance_steps_title">Afficher les étapes de l’agent</string>
     <string name="nm_appearance_steps_footer">Désactivé, la discussion ne garde que les réponses, et la ligne sous le visage dit ce que l’agent fait en ce moment. Activé, chaque étape s’affiche dans la discussion : chaque outil utilisé, son raisonnement, et une barre au-dessus du champ de saisie qui ouvre le détail de l’étape.</string>
     <string name="nm_chat_menu_model">Modèle</string>
@@ -1481,7 +1484,7 @@
     <string name="nm_safety_unattended">Sans surveillance</string>
     <string name="nm_safety_cautious_detail">Confirmer les actions sensibles et les installations de logiciels.</string>
     <string name="nm_safety_balanced_detail">Utiliser les règles habituelles et les autorisations enregistrées.</string>
-    <string name="nm_safety_unattended_detail">Exécute les actions locales sans confirmation habituelle, même la première fois. Les relais essentiels comme la connexion dans le navigateur ou les informations manquantes vous sont toujours demandés. Les permissions système et les actions protégées demandent une autorisation distincte.</string>
+    <string name="nm_safety_unattended_detail">Aucune demande d’approbation. Vous intervenez uniquement si une tâche locale nécessite des identifiants ou un code de vérification manquants. Les étapes sans autorisation s’arrêtent.</string>
     <string name="nm_safety_unattended_upgrade">Votre ancien réglage reste actif. Sélectionnez « Sans surveillance » pour exécuter les nouvelles actions locales sans confirmation.</string>
     <string name="nm_risk_decline_reason">Motif du refus (facultatif)</string>
     <string name="nm_risk_previous_decline">Motif précédent : %1$s</string>
@@ -1533,4 +1536,26 @@
     <string name="nm_wait_relay_retrying">Modèle occupé, nouvelle tentative automatique (%1$d s)…</string>
     <string name="nm_wait_retrying">Modèle occupé, nouvelle tentative automatique (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modèle occupé, nouvelle tentative dans %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Téléchargement de la mise à jour (%1$d%%)…</string>
+    <string name="nm_version_verifying">Vérification du paquet…</string>
+    <string name="nm_version_ready">%1$s téléchargé, appuyez pour installer</string>
+    <string name="nm_version_install">Installer</string>
+    <string name="nm_version_download_failed">Échec de la mise à jour. Touchez pour vérifier à nouveau</string>
+    <string name="nm_drawer_delete_all_side">Tout supprimer</string>
+    <string name="nm_drawer_delete_all_side_title">Supprimer tous les chats secondaires ?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Supprimer %1$d chats secondaires ? Votre chat principal sera conservé.</string>
+    <string name="nm_cloud_code_email_hint">Code envoyé. S\'il n\'arrive pas dans la minute, vérifiez votre dossier de courriers indésirables.</string>
+    <string name="nm_menu_item_session_lock">Verrouillage du chat</string>
+    <string name="nm_chat_menu_compact_now">Compacter les messages</string>
+    <string name="nm_chat_menu_customize">Personnaliser l\'ordre du menu</string>
+    <string name="nm_chat_menu_customize_title">Personnaliser l\'ordre du menu</string>
+    <string name="nm_chat_menu_customize_hint">Faites glisser les poignées ou touchez les flèches pour réorganiser le menu du chat.</string>
+    <string name="nm_chat_menu_customize_reset">Réinitialiser</string>
+    <string name="nm_core_export_section">Export local des fichiers clés</string>
+    <string name="nm_core_export_button">Exporter les fichiers clés (ZIP)</string>
+    <string name="nm_core_export_footer">Exporte SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notes quotidiennes, compétences et réglages non sensibles dans un ZIP local. Clés API et jetons exclus.</string>
+    <string name="nm_core_export_done">%1$d fichiers exportés (%2$s).</string>
+    <string name="nm_core_export_failed">Échec de l\'export : %1$s</string>
+    <string name="nm_gateway_chat_label">Envoyer un identifiant de discussion à cette passerelle</string>
+    <string name="nm_gateway_chat_label_note">X-Session-Id permet à la passerelle de regrouper les requêtes par discussion. Cet identifiant est propre à ce fournisseur et reste le même après un redémarrage.</string>
 </resources>

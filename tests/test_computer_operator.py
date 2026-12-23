@@ -39,6 +39,7 @@ class FakeOperator:
     ) -> None:
         self.width, self.height = width, height
         self.available, self.reason = available, reason
+        self.can_capture: bool | None = None
         self.executed: list[dict[str, Any]] = []
         self.shots: list[dict[str, Any]] = []
         self.fail_next = ""
@@ -50,6 +51,8 @@ class FakeOperator:
         self.helper = helper
         self.windows = list(windows or [])
         self.window_shots: list[dict[str, Any]] = []
+        self.window_executed: list[dict[str, Any]] = []
+        self.window_nodes: list[dict[str, Any]] = []
         self.refuse_window: tuple[int, str] | None = None
         fake = self
 
@@ -87,6 +90,11 @@ class FakeOperator:
                     200,
                     {
                         "available": fake.available,
+                        **(
+                            {"can_capture": fake.can_capture}
+                            if fake.can_capture is not None
+                            else {}
+                        ),
                         "reason": fake.reason,
                         "platform": "linux",
                         "display": {"width": fake.width, "height": fake.height, "scaleFactor": 2},
@@ -164,7 +172,16 @@ class FakeOperator:
                                 "height": h,
                             },
                             "scale": 2,
+                            **({"nodes": fake.window_nodes} if fake.window_nodes else {}),
                         },
+                    )
+                if self.path == "/window/execute":
+                    if fake.refuse_window is not None:
+                        code, why = fake.refuse_window
+                        return self._send(code, {"error": why})
+                    fake.window_executed.append(body)
+                    return self._send(
+                        200, {"ok": True, "note": "pressed through accessibility", "method": "ax"}
                     )
                 self._send(404, {"error": "no such route"})
 
@@ -392,6 +409,27 @@ def test_mac_backend_choice_is_the_operator_or_its_reason(
         hands_mod.pick_backend("auto")
 
 
+async def test_mac_screen_only_can_observe_without_enabling_input(
+    operator: FakeOperator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(op, "_platform", lambda: "darwin")
+    monkeypatch.setattr("nanomuse.computer.link.capture", _never_capture)
+    operator.available, operator.reason = False, "Accessibility is denied"
+    operator.can_capture = True
+    link = ComputerLink(HandsSettings(enabled=True, settle_s=0.0))
+    assert (await link.screen()).width == 1596
+    assert not link.connected
+    assert not operator.executed
+    with pytest.raises(hands_mod.HandsUnavailable, match="Accessibility"):
+        op.OperatorHands.from_env()
+    operator.can_capture = False
+    with pytest.raises(DeviceError, match="Accessibility"):
+        await link.screen()
+    assert len(operator.shots) == 1
+    operator.available = operator.can_capture = True
+    assert link.connected
+
+
 async def test_mac_screenshot_never_falls_back_to_python(
     settings: Settings, operator: FakeOperator, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -478,6 +516,27 @@ async def test_link_sees_the_picture_and_moves_in_the_screen(
     operator.fail_next = "Accessibility is not granted"
     with pytest.raises(DeviceError, match="Accessibility"):
         await link.act({"action": "click", "x": 1, "y": 1, "label": "x"})
+
+
+async def test_new_frame_resizes_operator_mapping_and_drag_can_end_at_origin(
+    settings: Settings, operator: FakeOperator
+) -> None:
+    operator.width, operator.height = 1728, 1117
+    link = ComputerLink(
+        HandsSettings(enabled=True, settle_s=0.0), shots_dir=settings.agent.workspace / "shots"
+    )
+    await link.screen()
+    assert link.status()["screen_size"] == [1728, 1117]
+
+    # A new primary monitor appears without restarting the MCP process.
+    operator.width, operator.height = 1440, 900
+    screen = await link.screen()
+    assert link.status()["screen_size"] == [1440, 900]
+    centre = {"x": screen.width / 2, "y": screen.height / 2}
+    await link.act({"action": "click", **centre})
+    assert operator.executed[-1] == {"action": "click", "x": 720, "y": 450}
+    await link.act({"action": "drag", **centre, "x2": 0, "y2": 0})
+    assert operator.executed[-1] == {"action": "drag", "x": 720, "y": 450, "x2": 0, "y2": 0}
 
 
 async def test_tools_take_boxes_and_the_norm_grid(

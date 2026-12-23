@@ -541,6 +541,90 @@ def test_a_cut_off_answer_and_an_upstream_failure():
 
 
 @pytest.mark.asyncio
+async def test_codex_cache_scope_effort_and_usage_details(tmp_path: Path):
+    from nanomuse.llm.session import conversation
+
+    store = TokenStore.in_dir(tmp_path)
+    store.save(token())
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        usage = {
+            "input_tokens": 1500,
+            "output_tokens": 220,
+            "input_tokens_details": {"cached_tokens": 1024},
+            "output_tokens_details": {"reasoning_tokens": 100},
+        }
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=sse(
+                [
+                    {"type": "response.output_text.delta", "delta": "OK"},
+                    {"type": "response.completed", "response": {"usage": usage}},
+                ]
+            ),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = CodexClient(Auth(store, http=http), http=http)
+        settings = LLMSettings(provider="chatgpt", extra_body={"reasoning_effort": "high"})
+        llm = CodexLLM(settings, client=client)
+        with conversation("private-chat"):
+            reply = await llm.ask([Message.user("start")])
+            await llm.ask([Message.user("summary")])
+        with conversation("another-chat"):
+            await llm.ask([Message.user("start")])
+        await llm.ask([Message.user("start")])
+        await llm.ask([Message.user("summary")])
+        assert settings.extra_body == {"reasoning_effort": "high"}
+        settings.extra_body = {"prompt_cache_key": "custom", "reasoning": {"effort": "low"}}
+        await llm.ask([Message.user("start")])
+        settings.extra_body = {"reasoning_effort": "high", "reasoning": {"summary": "detailed"}}
+        await llm.ask([Message.user("start")])
+        settings.extra_body = {"reasoning_effort": "high", "reasoning": {"effort": "low"}}
+        await llm.ask([Message.user("start")])
+        settings.extra_body = {}
+        client.url = RESPONSES_URL
+        await llm.ask([Message.user("start")])
+
+    key = seen[0]["prompt_cache_key"]
+    assert key and "private-chat" not in key and len(key) <= 64
+    assert seen[1]["prompt_cache_key"] == key
+    assert seen[2]["prompt_cache_key"] != key
+    assert seen[3]["prompt_cache_key"] == seen[4]["prompt_cache_key"] != key
+    assert seen[0]["reasoning"] == {"summary": "auto", "effort": "high"}
+    assert "reasoning_effort" not in seen[0] and seen[0]["store"] is False
+    assert seen[5]["prompt_cache_key"] == "custom"
+    assert seen[5]["reasoning"] == {"effort": "low"}
+    assert seen[6]["reasoning"] == {"effort": "high", "summary": "detailed"}
+    assert seen[7]["reasoning"] == {"effort": "low"}
+    assert "prompt_cache_key" not in seen[8]
+    assert reply.usage == {
+        "prompt_tokens": 1500,
+        "completion_tokens": 220,
+        "total_tokens": 1720,
+        "prompt_tokens_details": {"cached_tokens": 1024},
+        "completion_tokens_details": {"reasoning_tokens": 100},
+    }
+
+
+def test_codex_proxy_preserves_explicit_zero_but_not_unknown_or_invalid_details():
+    state = StreamState(model="m")
+    usage = {
+        "input_tokens": 10,
+        "input_tokens_details": {"cached_tokens": 0},
+        "output_tokens": 5,
+        "output_tokens_details": {"reasoning_tokens": 7},
+    }
+    [chunk] = state.feed({"type": "response.completed", "response": {"usage": usage}})
+    assert chunk["usage"]["prompt_tokens_details"] == {"cached_tokens": 0}
+    assert "completion_tokens_details" not in chunk["usage"]
+    assert state.completion()["usage"] == chunk["usage"]
+
+
+@pytest.mark.asyncio
 async def test_a_401_refreshes_the_token_once_and_retries(tmp_path: Path):
     store = TokenStore.in_dir(tmp_path)
     store.save(token(nonce="old"))

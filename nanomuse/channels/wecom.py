@@ -56,6 +56,9 @@ class WeComChannel(Channel):
         # a company-wide robot hears from thousands of chats over weeks of uptime, and
         # only a chat's newest frame is ever asked for
         self._frames: OrderedDict[str, Any] = OrderedDict()
+        # Replies carry only the raw ID. Keep its provenance past frame eviction so
+        # a delayed private reply can never pick up a group's newer frame.
+        self._targets: dict[str, str | None] = {}
         # stream id -> (frame, chat_id) while a reply is being typed out
         self._streams: dict[str, tuple[Any, str]] = {}
         self._connected = asyncio.Event()
@@ -141,10 +144,26 @@ class WeComChannel(Channel):
             self.bus.set_status(self.name, "error", self._error)
 
     # ------------------------------------------------------------------ inbound
-    def _remember_frame(self, chat_id: str, frame: Any) -> None:
-        self._frames[chat_id] = frame
-        while len(self._frames) > 1000:
-            self._frames.popitem(last=False)
+    def _remember_frame(self, body: dict[str, Any], frame: Any) -> tuple[str, str, bool] | None:
+        sender = str((body.get("from") or {}).get("userid") or "")
+        is_group = body.get("chattype") == "group"
+        chat_id = str(body.get("chatid") or ("" if is_group else sender))
+        if not sender.strip() or not chat_id.strip():
+            return None
+        # A room has many senders. A DM has exactly one case-insensitive member.
+        target = "" if is_group else sender.lower()
+        if self._targets.setdefault(chat_id, target) != target:
+            self._targets[chat_id] = None
+            self._frames.pop(chat_id, None)
+        else:
+            self._frames[chat_id] = frame
+            while len(self._frames) > 1000:
+                self._frames.popitem(last=False)
+        return chat_id, sender, is_group
+
+    def _check_target(self, chat_id: str) -> None:
+        if chat_id in self._targets and self._targets[chat_id] is None:
+            raise RuntimeError("Ambiguous WeCom chat ID. Reply withheld.")
 
     async def _on_enter_chat(self, frame: Any) -> None:
         """Someone opened the robot's chat for the first time: a hello, which also
@@ -152,11 +171,10 @@ class WeComChannel(Channel):
         body = getattr(frame, "body", None)
         if not isinstance(body, dict) or self.bus is None:
             return
-        sender = str(((body.get("from") or {}).get("userid")) or "")
-        chat_id = str(body.get("chatid") or sender)
-        if not sender:
+        target = self._remember_frame(body, frame)
+        if target is None:
             return
-        self._remember_frame(chat_id, frame)
+        chat_id, sender, is_group = target
         self.bus.inbound(
             InboundMessage(
                 channel=self.name,
@@ -164,7 +182,7 @@ class WeComChannel(Channel):
                 sender_id=sender,
                 sender_name="",
                 text="",
-                is_group=str(body.get("chattype") or "single") == "group",
+                is_group=is_group,
                 mentioned=True,
                 message_id=str(body.get("msgid") or ""),
             )
@@ -181,13 +199,11 @@ class WeComChannel(Channel):
             self._seen[message_id] = None
             while len(self._seen) > 1000:
                 self._seen.popitem(last=False)
-        sender = str(((body.get("from") or {}).get("userid")) or "")
-        is_group = str(body.get("chattype") or "single") == "group"
-        chat_id = str(body.get("chatid") or sender)
-        if not sender or not chat_id:
+        target = self._remember_frame(body, frame)
+        if target is None:
             return
+        chat_id, sender, is_group = target
         text, files = await self._content(body)
-        self._remember_frame(chat_id, frame)
         self.bus.inbound(
             InboundMessage(
                 channel=self.name,
@@ -249,6 +265,7 @@ class WeComChannel(Channel):
     async def send(self, chat_id: str, text: str, *, files: list[str] | None = None) -> str:
         if self._client is None:
             raise RuntimeError("Not connected.")
+        self._check_target(chat_id)
         if text.strip():
             await self._client.send_message(
                 chat_id, {"msgtype": "markdown", "markdown": {"content": text}}
@@ -256,6 +273,7 @@ class WeComChannel(Channel):
         for item in files or []:
             path = Path(item)
             if path.is_file():
+                self._check_target(chat_id)
                 await self._client.send_media_message(chat_id, str(path))
         return ""
 
@@ -263,6 +281,11 @@ class WeComChannel(Channel):
         if self._client is None:
             raise RuntimeError("Not connected.")
         entry = self._streams.get(stream_id)
+        if entry is not None and entry[1] != chat_id:
+            raise RuntimeError("WeCom reply stream belongs to another chat.")
+        if done:
+            self._streams.pop(stream_id, None)
+        self._check_target(chat_id)
         if entry is None:
             frame = self._frames.get(chat_id)
             if frame is None:
@@ -271,7 +294,8 @@ class WeComChannel(Channel):
                     await self.send(chat_id, text)
                 return
             entry = (frame, chat_id)
-            self._streams[stream_id] = entry
+            if not done:
+                self._streams[stream_id] = entry
         frame = entry[0]
         try:
             await self._client.reply_stream(frame, stream_id, text or "…", finish=done)
@@ -279,8 +303,6 @@ class WeComChannel(Channel):
             logger.debug("wecom: stream reply failed, sending plainly: {}", exc)
             if done and text.strip():
                 await self.send(chat_id, text)
-        if done:
-            self._streams.pop(stream_id, None)
 
 
 __all__ = ["WeComChannel"]

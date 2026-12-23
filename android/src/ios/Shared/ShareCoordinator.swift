@@ -218,6 +218,29 @@ final class ShareCoordinator: ObservableObject {
 
     // MARK: - Launch check
 
+    /// Move any saved Share Extension payload from SharedContainerStore into
+    /// the in-memory buffer and optionally target it at `targetSessionId`.
+    /// Used by NanoMuseHomeView (where upstream ContentView is not mounted).
+    @MainActor
+    @discardableResult
+    func consumePendingShareFromStore(targetSessionId: String? = nil) -> Bool {
+        guard let pending = SharedContainerStore.loadPendingShare() else {
+            hasPendingShare = false
+            if let targetSessionId, pendingShareBuffer != nil, pendingShareBuffer?.targetSessionId == nil {
+                setBufferTarget(targetSessionId)
+                return true
+            }
+            return pendingShareBuffer != nil
+        }
+        SharedContainerStore.clearPendingShare()
+        hasPendingShare = false
+        storeBuffer(pending)
+        if let targetSessionId {
+            setBufferTarget(targetSessionId)
+        }
+        return true
+    }
+
     /// Check for stale pending shares on app launch (e.g. if the extension wrote one but the URL didn't fire).
     func checkForPendingShare() {
         shareLog.info("[Share] checkForPendingShare called")

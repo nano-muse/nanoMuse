@@ -18,6 +18,7 @@ final class NanoMuseDocsSync {
         static let sinceRev = "nanomuse.docs.since_rev"
         static func rev(_ name: String) -> String { "nanomuse.docs.rev.\(name)" }
         static func hash(_ name: String) -> String { "nanomuse.docs.hash.\(name)" }
+        static func tooLargeHash(_ name: String) -> String { "nanomuse.docs.too_large.\(name)" }
     }
 
     private static let syncedNames = ["soul", "user", "memory"]
@@ -25,7 +26,7 @@ final class NanoMuseDocsSync {
 
     private var applying = false
     private var unsupported = false
-    private var syncing = false
+    private var pulls = NanoMusePullQueue()
     private var pendingPushes: [String: Task<Void, Never>] = [:]
     private var soulObserver: NSObjectProtocol?
     private var memoryObserver: NSObjectProtocol?
@@ -36,15 +37,21 @@ final class NanoMuseDocsSync {
 
     func start() {
         if soulObserver == nil {
-            soulObserver = NotificationCenter.default.addObserver(forName: .soulMdChanged, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.changed("soul") }
+            soulObserver = NotificationCenter.default.addObserver(forName: .soulMdChanged, object: nil, queue: .main) { [weak self] note in
+                if (note.userInfo?["fromSync"] as? Bool) == true { return }
+                MainActor.assumeIsolated {
+                    guard let self, !self.applying else { return }
+                    self.changed("soul")
+                }
             }
         }
         if memoryObserver == nil {
-            memoryObserver = NotificationCenter.default.addObserver(forName: .memoryFilesDidChange, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    self?.changed("user")
-                    self?.changed("memory")
+            memoryObserver = NotificationCenter.default.addObserver(forName: .memoryFilesDidChange, object: nil, queue: .main) { [weak self] note in
+                if (note.userInfo?["fromSync"] as? Bool) == true { return }
+                MainActor.assumeIsolated {
+                    guard let self, !self.applying else { return }
+                    self.changed("user")
+                    self.changed("memory")
                 }
             }
         }
@@ -52,6 +59,7 @@ final class NanoMuseDocsSync {
     }
 
     func forget() {
+        pulls.forget()
         for (_, task) in pendingPushes { task.cancel() }
         pendingPushes.removeAll()
         unsupported = false
@@ -60,6 +68,7 @@ final class NanoMuseDocsSync {
         for name in Self.syncedNames {
             defaults.removeObject(forKey: Keys.rev(name))
             defaults.removeObject(forKey: Keys.hash(name))
+            defaults.removeObject(forKey: Keys.tooLargeHash(name))
         }
     }
 
@@ -72,12 +81,13 @@ final class NanoMuseDocsSync {
     }
 
     func pull() {
-        guard !unsupported, NanoMuseCloud.isSignedIn, !syncing else { return }
+        guard !unsupported, NanoMuseCloud.isSignedIn else { return }
         let accountKey = who
-        syncing = true
-        Task { @MainActor in
-            defer { self.syncing = false }
-            await self.syncAll(expectedAccount: accountKey)
+        guard pulls.begin(for: accountKey) else { return }
+        Task { @MainActor [self] in
+            defer { if pulls.finish(for: who) { pull() } }
+            guard who == accountKey, NanoMuseCloud.isSignedIn else { return }
+            await syncAll(expectedAccount: accountKey)
         }
     }
 
@@ -115,6 +125,7 @@ final class NanoMuseDocsSync {
         do {
             reply = try await NanoMuseCloud.docs(sinceRev: since, meta: false)
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
+            guard who == expectedAccount else { return false }
             unsupported = true
             return false
         } catch {
@@ -148,8 +159,8 @@ final class NanoMuseDocsSync {
                 defaults.set(remoteSha, forKey: Keys.hash("memory"))
                 continue
             }
-            if !local.untouched && local.updatedAt > remoteTs && lastSyncedHash.isEmpty {
-                // First sync with a newer local file: let syncAll push it against remoteRev.
+            if !local.untouched && local.updatedAt > remoteTs && (lastSyncedHash.isEmpty || lastSyncedHash != localHash) {
+                // Newer unsynced local edit (first sync or offline edit): let syncAll push it against remoteRev.
                 continue
             }
             writeLocal(name, remoteText)
@@ -167,13 +178,20 @@ final class NanoMuseDocsSync {
         let hash = Self.sha256Hex(local.text)
         let savedRev = defaults.object(forKey: Keys.rev(name)) as? Int
         if defaults.string(forKey: Keys.hash(name)) == hash, let r = savedRev, r > 0 { return }
+        if defaults.string(forKey: Keys.tooLargeHash(name)) == hash { return }
 
         do {
             let saved = try await NanoMuseCloud.putDoc(name, content: local.text, device: NanoMuseHub.shared.deviceId, baseRev: savedRev)
             guard who == expectedAccount else { return }
+            defaults.removeObject(forKey: Keys.tooLargeHash(name))
             recordSaved(name, saved: saved, fallbackHash: hash)
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
+            guard who == expectedAccount else { return }
             unsupported = true
+        } catch let error as NanoMuseCloudError where error.status == 413 || error.code == "too_large" {
+            guard who == expectedAccount else { return }
+            defaults.set(hash, forKey: Keys.tooLargeHash(name))
+            return
         } catch let error as NanoMuseCloudError where error.status == 400 && error.code == "no_secrets_in_docs" {
             return
         } catch let error as NanoMuseCloudError where error.status == 409 && error.code == "doc_conflict" {
@@ -262,12 +280,12 @@ final class NanoMuseDocsSync {
             let url = NanoMuseSystemFile.user.url
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? norm.write(to: url, atomically: true, encoding: .utf8)
-            NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil)
+            NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil, userInfo: ["fromSync": true])
         case "memory":
             let url = NanoMuseSystemFile.memory.url
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? norm.write(to: url, atomically: true, encoding: .utf8)
-            NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil)
+            NotificationCenter.default.post(name: .memoryFilesDidChange, object: nil, userInfo: ["fromSync": true])
         default:
             break
         }

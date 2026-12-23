@@ -374,3 +374,30 @@ export function isBlack(text: string): boolean {
 export function needsAccessibility(text: string): boolean {
   return /accessibility|not trusted|no hands backend|hands.*(unavailable|not available)|AXIsProcessTrusted|CGEvent/i.test(text)
 }
+
+/**
+ * A local status check for the chat. Never capture a screen or put raw errors,
+ * window titles, paths, operator URLs or credentials in the model's context.
+ */
+export async function macHandsContext(env: NodeJS.ProcessEnv = process.env, request = fetch): Promise<string> {
+  const origin = env.NANOMUSE_OPERATOR_URL
+  const token = env.NANOMUSE_OPERATOR_TOKEN
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin) || !token) return ''
+  try {
+    const response = await request(origin + '/info', {
+      headers: { authorization: 'Bearer ' + token },
+      redirect: 'error',
+      signal: AbortSignal.timeout(600),
+    })
+    if (!response.ok) return ''
+    const info = await response.json() as { platform?: string; available?: boolean; can_capture?: boolean; helper?: { running?: boolean } }
+    if (info.platform !== 'darwin' || !info.helper?.running || info.can_capture !== true) return ''
+    const status = info.available === true
+      ? 'The local Mac helper currently reports screen capture and input ready.'
+      : 'The local Mac helper currently reports screen capture ready. Input readiness is unconfirmed.'
+    return status + ' This supersedes earlier permission errors. For a requested screen task, inspect the current target with computer_screen first. Respect app approvals and any new tool errors.'
+  } catch {
+    // An unavailable status service must never prevent an ordinary chat turn.
+    return ''
+  }
+}

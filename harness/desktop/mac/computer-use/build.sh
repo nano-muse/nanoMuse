@@ -6,13 +6,12 @@
 #
 # Plain swiftc, no Xcode project: one binary per architecture (arm64 and x86_64, or ARCHS
 # to pick), joined with lipo; the frameworks (AppKit, Network, CoreGraphics, ScreenCaptureKit)
-# come in through the imports; Info.plist from the template with the desktop's version; the
-# app icon from resources/app-icon.png when iconutil is there (the panes show it); an ad-hoc
+# come in through the imports; Info.plist and the icon belong to this helper; an ad-hoc
 # signature so the bundle runs at all — scripts/desktop-app/package-mac.sh signs it again
 # with the release identity before the outer app. electron-builder copies the result into
 # nanoMuse.app/Contents/Helpers (electron-builder.yml, mac.extraFiles).
 #
-#   VERSION                     the bundle's version (default: harness/desktop/package.json)
+#   COMPUTER_USE_VERSION        override the helper's own bundle version
 #   ARCHS                       "arm64 x86_64" (default) — one of them for a quicker local build
 #   MACOSX_DEPLOYMENT_TARGET    12.3 by default — the first macOS with ScreenCaptureKit, which the
 #                               binary links; the SCK capture itself runs on 14+ (availability-guarded,
@@ -25,13 +24,14 @@
 # The helper is nanoMuse code, so the release cannot carry a warning from either architecture.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-desktop="$(cd "$here/../.." && pwd)"
 out="${OUT_DIR:-$here/build}"
 name="nanoMuse Computer Use"
 app="$out/$name.app"
 min="${MACOSX_DEPLOYMENT_TARGET:-12.3}"
 archs="${ARCHS:-arm64 x86_64}"
-version="${VERSION:-$(node -p "require('$desktop/package.json').version" 2>/dev/null || echo 0.0.0)}"
+# An ad-hoc signature seals both Info.plist and the resources. Keep the helper's
+# version independent of desktop releases so an unchanged helper keeps its CDHash.
+version="${COMPUTER_USE_VERSION:-1.0.12}"
 
 command -v swiftc >/dev/null || { echo "swiftc is not here — this builds on macOS with the Xcode command line tools" >&2; exit 1; }
 sdk="$(xcrun --show-sdk-path --sdk macosx)"
@@ -66,21 +66,26 @@ chmod 755 "$app/Contents/MacOS/$name"
 echo "== bundle"
 sed -e "s/__VERSION__/$version/g" -e "s/__MIN__/$min/g" "$here/Info.plist" > "$app/Contents/Info.plist"
 printf 'APPL????' > "$app/Contents/PkgInfo"
-icon="$desktop/resources/app-icon.png"
-if command -v iconutil >/dev/null && command -v sips >/dev/null && [ -f "$icon" ]; then
-  iconset="$out/obj/AppIcon.iconset"
-  mkdir -p "$iconset"
-  for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" "$icon" --out "$iconset/icon_${size}x${size}.png" >/dev/null
-    double=$((size * 2))
-    sips -z "$double" "$double" "$icon" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
-  done
-  iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
-fi
+# This is the 1.0.12 helper icon made from desktop/resources/app-icon.png.
+# sips embeds the current time in the PNGs' ICC profiles, changing the signed
+# resources on every build. Only when updating the artwork, resize that PNG to
+# 16/32/128/256/512 pt at 1x and 2x in AppIcon.iconset, run
+# `iconutil -c icns AppIcon.iconset` and commit the resulting AppIcon.icns here.
+cp "$here/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 
-echo "== ad-hoc signature"
-codesign --force --sign - --identifier io.github.nanomuse.desktop.computer-use "$app"
-codesign --verify --strict "$app" && echo "signature ok"
+sign_identity="${SIGN_IDENTITY:-${MAC_SIGN_IDENTITY:--}}"
+echo "== signature ($sign_identity)"
+sign_flags=()
+if [ "$sign_identity" = "-" ]; then
+  sign_flags=(--timestamp=none)
+elif [[ "$sign_identity" == *"Developer ID Application"* ]]; then
+  sign_flags=(--timestamp --options runtime)
+else
+  sign_flags=(--timestamp=none)
+fi
+codesign --force --sign "$sign_identity" "${sign_flags[@]}" --identifier io.github.nanomuse.desktop.computer-use "$app"
+codesign --verify --strict "$app"
+echo "signature ok"
 "$app/Contents/MacOS/$name" --version
 lipo -info "$app/Contents/MacOS/$name" 2>/dev/null || true
 echo "built $app"

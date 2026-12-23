@@ -3,6 +3,7 @@ command can and cannot reach from inside it."""
 
 from __future__ import annotations
 
+import os
 import platform
 import sys
 from pathlib import Path
@@ -205,6 +206,24 @@ async def test_boxed_shell_sees_only_the_workspace(tmp_path: Path):
     assert r.ok and r.output.startswith("x")
     r = await shell.execute(command="cat /tmp/t 2>&1 || echo GONE")
     assert r.ok and "GONE" in r.output
+
+
+@needs_bwrap
+async def test_boxed_python_started_from_a_sibling_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    launcher = tmp_path / "outside"
+    launcher.mkdir()
+    box = Sandbox(SandboxSettings(), workspace=ws)
+    # A launch such as ../venv/bin/python leaves the original path in sys.executable.
+    monkeypatch.setattr(
+        sys, "executable", str(launcher / os.path.relpath(sys.executable, launcher))
+    )
+    py = PythonExecute(workspace=ws, sandbox=box)
+    result = await py.execute(code="import httpx, sys; print(sys.prefix)")
+    assert result.ok and result.output.splitlines()[0] == sys.prefix
 
 
 @needs_net_box

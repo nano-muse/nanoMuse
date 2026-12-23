@@ -4,12 +4,13 @@ import { randomBytes } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { nextScreenshotPath } from "./screenshot-path.js";
 import { GLOW_HIDE_MS, GlowClickThrough, type Leak, LeakLog, leakIsEvidence, leakIsReal, pointerAction, staleInstance } from "./glow";
 import { defaultHelperPath, HELPER_NAME, MacHelper } from "./mac-helper";
 import * as macPermissions from "./mac-permissions";
+import { diagnoseMacPermissions, readTccSnapshot, registerBundleWithLaunchServices, resetHelperTcc, missingHelperServices, type MacPermissionDiagnostics } from "./mac-tcc";
 import { Operator, SCREEN_PERMISSION_TEXT, type Marker } from "./operator";
 import { startOperatorServer, type OperatorServer } from "./operator-server";
 import { EXTERNAL_URL, navigationVerdict, sameOrigin } from "./navigation";
@@ -112,6 +113,25 @@ if (process.platform === "darwin") {
   // stale picture for the hands). These features off, the thumbnails come from CGWindowList
   // as before — the same switch UI-TARS-desktop and the issue's workaround use. Before ready.
   app.commandLine.appendSwitch("disable-features", "ThumbnailCapturerMac:capture_mode/sc_screenshot_manager,ScreenCaptureKitPickerScreen,ScreenCaptureKitStreamPickerSonoma");
+} else if (process.platform === "linux") {
+  // Older Linux kernels (e.g. UOS 20 / Kernel 4.19 on Kirin 990) and DDE/Kylin desktops often
+  // stall Chromium's GPU process or disable unprivileged user namespaces, leaving `show: false`
+  // windows permanently invisible. Detect legacy kernels / UOS / prior GPU crash before ready.
+  const kernelMajor = Number.parseInt(release().split(".")[0] ?? "6", 10);
+  const osRelease = (() => {
+    try { return readFileSync("/etc/os-release", "utf8"); } catch { return ""; }
+  })();
+  const isLegacyDomesticLinux = /\b(uos|uniontech|deepin|kylin|neokylin)\b/i.test(osRelease);
+  const gpuFlagPath = join(process.env.NANOMUSE_DESKTOP_HOME || process.env.NANOMUSE_HARNESS_HOME || join(homedir(), ".nanomuse", "desktop"), "linux-software-gpu.flag");
+  if ((Number.isFinite(kernelMajor) && kernelMajor < 5) || isLegacyDomesticLinux || existsSync(gpuFlagPath)) {
+    app.disableHardwareAcceleration();
+    app.commandLine.appendSwitch("disable-gpu-sandbox");
+    app.commandLine.appendSwitch("disable-dev-shm-usage");
+  }
+  try {
+    const userns = readFileSync("/proc/sys/kernel/unprivileged_userns_clone", "utf8").trim();
+    if (userns === "0") app.commandLine.appendSwitch("no-sandbox");
+  } catch { /* procfs knob absent on kernels that always allow userns */ }
 }
 
 const logs: string[] = [];
@@ -711,6 +731,11 @@ function helper(): MacHelper | null {
     macHelper = new MacHelper({
       appPath: defaultHelperPath(process.execPath, app.isPackaged, join(__dirname, ".."), process.env),
       dataDir: join(app.getPath("userData"), "computer-use"),
+      // Stage nested Contents/Helpers/nanoMuse Computer Use.app into a standalone folder
+      // outside nanoMuse.app (mirroring Codex's ~/.codex/computer-use/), so macOS 15/26/27
+      // tccd attributes BOTH Screen Recording and Accessibility to nanoMuse Computer Use
+      // instead of walking up and re-attributing ScreenCapture to the outer nanoMuse.app.
+      stageDir: join(homedir(), ".nanomuse", "computer-use"),
       log,
     });
     macPermissions.useHelper(macHelper);
@@ -724,9 +749,65 @@ async function helperReady(): Promise<boolean> {
   return h ? h.ready() : false;
 }
 
-/** What the permission dialogs name as the switch to flip. */
+/** What the permission dialogs name as the switch to flip (prefers macOS's actual responsible app when known). */
 function permissionTarget(): string {
+  const responsible = macPermissions.helperDiagnostics()?.responsibleApp?.name;
+  if (responsible) return responsible;
   return macPermissions.helperInUse() ? HELPER_NAME : "nanoMuse Desktop";
+}
+
+let tccCacheAt = 0;
+let tccCacheValue: MacPermissionDiagnostics | null = null;
+let tccObservedPid = 0;
+let screenTccGrantedAtStart: boolean | undefined;
+let accessibilityTccGrantedAtStart: boolean | undefined;
+
+function resetTccCache(): void {
+  tccCacheAt = 0;
+  tccCacheValue = null;
+}
+
+/**
+ * Best-effort macOS TCC diagnostic using Apple's official read-only `tccutil list`.
+ * Runs only when the helper is active and at least one permission is still missing;
+ * cached for 2 s so the renderer's poll loop stays lightweight.
+ */
+function macTccDiagnostics(force = false): MacPermissionDiagnostics | null {
+  if (process.platform !== "darwin" || !macPermissions.helperInUse()) return null;
+  const diag = macPermissions.helperDiagnostics();
+  if (!diag) return null;
+  const axMissing = !diag.accessibility;
+  const screenMissing = diag.screen === "denied";
+  if (!axMissing && !screenMissing) {
+    resetTccCache();
+    return null;
+  }
+  const pid = diag.pid ?? 0;
+  const pidChanged = pid > 0 && pid !== tccObservedPid;
+  const now = Date.now();
+  if (!force && !pidChanged && tccCacheValue && now - tccCacheAt < 2000) {
+    return tccCacheValue;
+  }
+  const tcc = readTccSnapshot({ checkAccessibility: axMissing, checkScreen: screenMissing });
+  if (pidChanged) {
+    tccObservedPid = pid;
+    screenTccGrantedAtStart = undefined;
+    accessibilityTccGrantedAtStart = undefined;
+  }
+  if (tcc.helperScreen !== "unknown") screenTccGrantedAtStart ??= tcc.helperScreen === "granted";
+  if (tcc.helperAccessibility !== "unknown") accessibilityTccGrantedAtStart ??= tcc.helperAccessibility === "granted";
+  const result = diagnoseMacPermissions({
+    helperAccessibility: diag.accessibility,
+    helperAccessibilityNeedsRestart: diag.accessibilityNeedsRestart,
+    helperScreen: diag.screen,
+    helperScreenNeedsRestart: diag.screenNeedsRestart,
+    screenTccGrantedAtStart,
+    accessibilityTccGrantedAtStart,
+    tcc,
+  });
+  tccCacheAt = now;
+  tccCacheValue = result;
+  return result;
 }
 
 let awakeBlocker: number | null = null;
@@ -751,7 +832,10 @@ interface Prefs {
   /** The proxy for the model providers (`http://host:port`, `socks5://host:port`); absent means none. */
   proxy?: string;
 }
-const PREFS_DEFAULT: Prefs = { openAtLogin: false, menuBar: true, quickChat: true };
+// Linux desktops (UOS DDE, Ubuntu 20.04 GNOME, etc.) frequently do not render Electron 44's
+// StatusNotifierItem tray icon; defaulting menuBar off on Linux prevents closing the window
+// from leaving a hidden process holding the single-instance lock with no visible tray to quit.
+const PREFS_DEFAULT: Prefs = { openAtLogin: false, menuBar: process.platform !== "linux", quickChat: true };
 /** ⌥ Space on macOS as in Muse; Ctrl+Alt+Space where Alt+Space is the window menu. */
 const QUICK_CHAT_DEFAULT = process.platform === "darwin" ? "Alt+Space" : "Ctrl+Alt+Space";
 /** One or more modifiers and a key, in Electron's accelerator words; a function key may stand alone. */
@@ -794,26 +878,37 @@ function writePrefs(next: Prefs = prefs, strict = false): void {
 
 /** Bring the window up (make one if it was closed) and focus it. */
 function showWindow(): BrowserWindow | null {
-  if (!mainWindow && hostUrl) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
     mainWindow = createWindow();
-    void loadHost(mainWindow, hostUrl).catch((exc) => log(`window: could not load the host: ${String(exc)}`));
+    if (hostUrl) {
+      void loadHost(mainWindow, hostUrl).catch((exc) => log(`window: could not load the host: ${String(exc)}`));
+    }
   }
-  if (!mainWindow) return null;
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
+  if (process.platform === "linux") {
+    // Defeat X11/DDE/KWin focus-stealing prevention when reopened via launcher/second-instance.
+    mainWindow.moveTop();
+    mainWindow.setAlwaysOnTop(true);
+    mainWindow.setAlwaysOnTop(false);
+  }
   mainWindow.focus();
   return mainWindow;
 }
 
 /** The quick-chat key: the window comes up with a fresh chat and the composer focused; pressed while it is in front, it steps aside. */
+function sendToWindow(win: BrowserWindow | null | undefined, channel: string, ...args: unknown[]): void {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+}
+
 function quickChat(): void {
   if (mainWindow && mainWindow.isFocused() && mainWindow.isVisible()) {
     if (process.platform === "darwin") app.hide();
     else mainWindow.minimize();
     return;
   }
-  const win = showWindow();
-  win?.webContents.send("nanomuse:quick-chat");
+  sendToWindow(showWindow(), "nanomuse:quick-chat");
 }
 
 function applyQuickChat(): void {
@@ -850,7 +945,7 @@ function applyMenuBar(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: T.open, click: () => void showWindow() },
-      { label: T.newChat, accelerator: prefs.quickChat ? quickChatKey() : undefined, click: () => showWindow()?.webContents.send("nanomuse:quick-chat") },
+      { label: T.newChat, accelerator: prefs.quickChat ? quickChatKey() : undefined, click: () => sendToWindow(showWindow(), "nanomuse:quick-chat") },
       { type: "separator" },
       { label: T.quit, click: () => protectedQuit() },
     ]),
@@ -935,21 +1030,72 @@ function registerBridge(): void {
     // the helper's grants, fresh, when it runs — started again when it went away (the
     // "Quit & Reopen" the Screen Recording switch offers ends it); `helper` tells the page
     // which rows to name
-    if (macHelper?.present() && (await helperReady())) await macHelper.status().catch(() => undefined);
+    const h = helper();
+    if (h?.present() && (await h.ready())) await h.status().catch(() => undefined);
+    const diag = macPermissions.helperDiagnostics();
+    const tccDiag = macTccDiagnostics();
+    h?.restartForGrant(tccDiag?.screenTccGrantedWhileRunning === true, tccDiag?.accessibilityTccGrantedWhileRunning === true);
+    const helperPath = diag?.bundlePath || (macHelper?.present() ? macHelper.appPath() : undefined);
     return {
       accessibility: permissionState("accessibility"),
       screen: permissionState("screen"),
       microphone: permissionState("microphone"),
       helper: macPermissions.helperInUse(),
+      restartingHelper: h?.busy() === true,
+      ...(macHelper?.failedToStart() && !macHelper.busy() ? { helperError: macHelper.failure() } : {}),
+      ...(diag?.screen === "unknown" && diag.screenDetail ? { screenError: diag.screenDetail } : {}),
+      ...(helperPath ? { helperPath } : {}),
+      ...(diag?.responsibleApp ? { responsibleApp: diag.responsibleApp } : {}),
+      ...(diag?.adhocSigned !== undefined ? { adhocSigned: diag.adhocSigned } : {}),
+      ...(diag?.screenNeedsRestart !== undefined ? { screenNeedsRestart: diag.screenNeedsRestart } : {}),
+      ...(diag?.accessibilityNeedsRestart !== undefined ? { accessibilityNeedsRestart: diag.accessibilityNeedsRestart } : {}),
+      ...(diag?.sessionLocked !== undefined ? { sessionLocked: diag.sessionLocked } : {}),
+      ...(tccDiag
+        ? {
+            staleAccessibility: tccDiag.staleAccessibility,
+            staleScreen: tccDiag.staleScreen,
+            mainAppGrantedOnly: tccDiag.mainAppGrantedOnly,
+          }
+        : {}),
     };
   });
   ipcMain.handle("nanomuse:permissions:request", async (_e, kind: PermissionKind) => {
     if (process.platform !== "darwin") return "not-needed" satisfies PermissionState;
     if (!(kind in PERMISSION_PANES)) return "denied" satisfies PermissionState;
-    if (kind === "accessibility") requestAccessibility();
+    if (kind === "accessibility") await requestAccessibility();
     else if (kind === "microphone") await systemPreferences.askForMediaAccess("microphone").catch(() => false);
     else await requestScreenRecording();
     return permissionState(kind);
+  });
+  ipcMain.handle("nanomuse:permissions:reset", async (_e, kind: "accessibility" | "screen" | "all" = "all") => {
+    if (process.platform !== "darwin") return { ok: true, reset: [], errors: [] };
+    const h = helper();
+    if (!h?.present() || !(await h.ready())) return { ok: false, reset: [], errors: [h?.failure() || HELPER_NAME] };
+    const current = await h.status();
+    const services = missingHelperServices(kind, current);
+    if (!services.length) return { ok: true, reset: [], errors: [] };
+    const result = resetHelperTcc(services);
+    log(`permissions: reset helper TCC (${services.join(", ")}) -> ok=${result.ok}${result.errors.length ? ` (${result.errors.join("; ")})` : ""}`);
+    if (!result.reset.length) return result;
+    const bundlePath = macHelper?.appPath();
+    if (bundlePath) registerBundleWithLaunchServices(bundlePath);
+    resetTccCache();
+    tccObservedPid = 0;
+    screenTccGrantedAtStart = undefined;
+    accessibilityTccGrantedAtStart = undefined;
+    if (helper()?.present()) {
+      await macHelper?.restart().catch((exc: unknown) => log(`permissions: helper restart after reset failed: ${String(exc)}`));
+    }
+    if (result.reset.includes("ScreenCapture")) await requestScreenRecording(true);
+    else if (result.reset.includes("Accessibility")) await requestAccessibility(true);
+    return result;
+  });
+  ipcMain.handle("nanomuse:permissions:reveal-helper", () => {
+    if (process.platform !== "darwin") return false;
+    const bundlePath = macPermissions.helperDiagnostics()?.bundlePath || helper()?.appPath();
+    if (!bundlePath || !existsSync(bundlePath)) return false;
+    shell.showItemInFolder(bundlePath);
+    return true;
   });
   // macOS applies Screen Recording only to freshly started processes: after granting it, the
   // process that takes the screenshots has to start again — the helper when it is in use,
@@ -1210,6 +1356,8 @@ function glowStepBack(): void {
 let operator: Operator | null = null;
 let operatorServer: OperatorServer | null = null;
 let operatorStarting: Promise<OperatorServer | null> | null = null;
+/** True while `UserInputGuard` has paused foreground input because the user moved their physical mouse. */
+let operatorYielded = false;
 
 /** The operator and its loopback server, started once; null when the server could not bind (the runtime then uses its own backends). */
 function ensureOperator(): Promise<OperatorServer | null> {
@@ -1217,15 +1365,30 @@ function ensureOperator(): Promise<OperatorServer | null> {
   if (operatorStarting) return operatorStarting;
   operator ??= new Operator({
     log,
-    permissions: () => ({ accessibility: permissionState("accessibility") !== "denied", screen: permissionState("screen") === "granted" || permissionState("screen") === "not-needed" }),
+    permissions: () => {
+      const accessibility = permissionState("accessibility") === "granted";
+      const screen = permissionState("screen") === "granted";
+      const stale = !accessibility || !screen ? macTccDiagnostics() : null;
+      const permission = stale?.staleAccessibility ? "Accessibility" : stale?.staleScreen ? "Screen Recording" : "";
+      return {
+        accessibility, screen,
+        ...(permission ? { reason: `macOS lists ${permission} as granted but ${HELPER_NAME} is denied. In nanoMuse Settings → Computer use, reset and re-request ${permission}, then enable ${HELPER_NAME} in System Settings.` } : {}),
+      };
+    },
     // macOS: "nanoMuse Computer Use" takes the screenshots and moves the mouse when it is there (src/mac-helper.ts)
     helper: helper() ?? undefined,
+    onYieldChange: (state) => {
+      if (operatorYielded !== state.yielded) {
+        operatorYielded = state.yielded;
+        applyOverlay();
+      }
+    },
     onAction: async (marker) => {
       if (quitting) throw new Error("The desktop app is shutting down.");
       setMarker(marker);
       await capsuleDodge(marker);
       if (quitting) throw new Error("The desktop app is shutting down.");
-      if (process.platform !== "linux") return;
+      if (process.platform !== "linux" || marker.background) return;
       // Linux: a pointer action must not land on the glow. It steps aside (unmapped, so it
       // takes no input whatever its X11 shape) and comes back in onActed; for the other
       // actions the glow stays up and is made click-through again before the operator goes on.
@@ -1301,6 +1464,7 @@ function ensureOperator(): Promise<OperatorServer | null> {
 }
 
 async function stopOperator(): Promise<void> {
+  operator?.abortYield("The desktop app is shutting down.");
   const server = operatorServer;
   operatorServer = null;
   if (server) await server.close().catch(() => undefined);
@@ -1408,7 +1572,7 @@ function capsulePlace(height: number): { x: number; y: number } {
  */
 async function capsuleDodge(marker: Marker): Promise<void> {
   const win = capsuleWindow;
-  if (!win || win.isDestroyed() || !win.isVisible() || !pointerAction(marker.kind)) return;
+  if (!win || win.isDestroyed() || !win.isVisible() || marker.background || !pointerAction(marker.kind)) return;
   const display = screen.getPrimaryDisplay();
   const b = win.getBounds();
   const under = (fx: number, fy: number) => {
@@ -1431,10 +1595,10 @@ function freshMarker(): (Marker & { at: number }) | null {
   return overlayMarker && Date.now() - overlayMarker.at < MARKER_MS ? overlayMarker : null;
 }
 
-/** Whether the glow should be on the screen: the web client says the hands are busy or held, or the operator just acted. */
+/** Whether the glow should be on the screen: the web client says the hands are busy or held, or the operator just acted or yielded. */
 function overlayUp(): boolean {
   const hands = overlayState.hands;
-  return Boolean((hands && (hands.active || hands.held)) || freshMarker());
+  return Boolean((hands && (hands.active || hands.held)) || operatorYielded || freshMarker());
 }
 
 /** Nothing on the hands yet: the shape the pages expect. */
@@ -1444,7 +1608,7 @@ const NO_HANDS: OverlayHands = { active: false, held: false, x: -1, y: -1, kind:
 function glowState(): Record<string, unknown> {
   const hands = overlayState.hands ?? NO_HANDS;
   const marker = freshMarker();
-  return { ...hands, active: true, marker: marker ? { x: marker.fx, y: marker.fy, x2: marker.fx2 ?? -1, y2: marker.fy2 ?? -1, kind: marker.kind, text: marker.text, at: marker.at } : null };
+  return { ...hands, active: true, held: hands.held || operatorYielded, marker: marker ? { x: marker.fx, y: marker.fy, x2: marker.fx2 ?? -1, y2: marker.fy2 ?? -1, kind: marker.kind, text: marker.text, at: marker.at } : null };
 }
 
 function applyOverlay(): void {
@@ -1472,9 +1636,22 @@ function applyOverlay(): void {
   // the capsule: the hands' pill and the cards, but only when the main window is not in front
   // (the chat shows the run and the cards itself then), and never while a capture is on (Linux)
   const mainInFront = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused() && mainWindow.isVisible());
-  const hands = overlayState.hands && (overlayState.hands.active || overlayState.hands.held) ? overlayState.hands : null;
-  const cards = mainInFront ? [] : overlayState.cards;
-  const capsuleUp = !mainInFront && !capsuleAside && (Boolean(hands) || cards.length > 0);
+  const rawHands = overlayState.hands && (overlayState.hands.active || overlayState.hands.held) ? overlayState.hands : null;
+  const hands = rawHands && operatorYielded ? { ...rawHands, held: true } : rawHands;
+  const yieldCard: OverlayCard | null = operatorYielded
+    ? {
+        id: "yield",
+        kind: "hold",
+        title: zh ? "检测到你在操作鼠标" : "Paused for your mouse",
+        text: zh ? "已自动让权，停手 2 秒或点「继续」恢复。" : "Auto-yielded so we do not fight over the cursor. Pause 2s or click Resume.",
+        actions: [
+          { id: "resume", label: zh ? "继续" : "Resume", tone: "on" },
+          { id: "stop", label: zh ? "停止" : "Stop", tone: "no" },
+        ],
+      }
+    : null;
+  const cards = mainInFront ? (yieldCard ? [yieldCard] : []) : [...(yieldCard ? [yieldCard] : []), ...overlayState.cards];
+  const capsuleUp = !capsuleAside && ((!mainInFront && (Boolean(hands) || overlayState.cards.length > 0)) || Boolean(yieldCard));
   if (capsuleUp) {
     if (capsuleHideTimer) { clearTimeout(capsuleHideTimer); capsuleHideTimer = null; }
     if (!capsuleWindow || capsuleWindow.isDestroyed()) {
@@ -1537,12 +1714,28 @@ function registerOverlays(): void {
     applyOverlay();
   });
   ipcMain.on("nanomuse:overlay:ready", (e) => {
-    if (e.sender === glowWindow?.webContents) sendOverlay(glowWindow, overlayState.hands ? { ...overlayState.hands } : { active: false });
+    if (e.sender === glowWindow?.webContents) sendOverlay(glowWindow, overlayUp() ? glowState() : { active: false });
     if (e.sender === capsuleWindow?.webContents) sendOverlay(capsuleWindow, { hands: overlayState.hands && (overlayState.hands.active || overlayState.hands.held) ? overlayState.hands : null, cards: overlayState.cards });
   });
   ipcMain.on("nanomuse:overlay:act", (e, payload: { card?: string; action?: string }) => {
     if (e.sender !== capsuleWindow?.webContents || !payload) return;
-    mainWindow?.webContents.send("nanomuse:overlay:action", { card: String(payload.card ?? ""), action: String(payload.action ?? "") });
+    const card = String(payload.card ?? "");
+    const action = String(payload.action ?? "");
+    if (card === "yield") {
+      if (action === "resume") {
+        operator?.resumeYield();
+        return;
+      }
+      if (action === "stop") {
+        operator?.abortYield("Stopped from capsule.");
+        sendToWindow(mainWindow, "nanomuse:overlay:action", { card: "hands", action: "stop" });
+        return;
+      }
+    }
+    if (card === "hands" && (action === "stop" || action === "take")) {
+      operator?.abortYield(action === "take" ? "You took over the screen." : "Stopped from capsule.");
+    }
+    sendToWindow(mainWindow, "nanomuse:overlay:action", { card, action });
   });
   ipcMain.on("nanomuse:overlay:leak", (e, leak: unknown) => {
     // Linux: the glow's page saw the pointer — only possible when its input shape is gone
@@ -1586,7 +1779,7 @@ async function guidePermissions(): Promise<Record<PermissionKind, PermissionStat
       defaultId: 0,
       cancelId: 1,
     });
-    if (response === 0) requestAccessibility();
+    if (response === 0) await requestAccessibility();
   }
   if (permissionState("screen") !== "granted") {
     const { response } = await dialog.showMessageBox({
@@ -1615,9 +1808,12 @@ async function guidePermissions(): Promise<Record<PermissionKind, PermissionStat
  * before 0.1.37. Then the pane, where the switch is, and the watch for the grant.
  */
 async function requestScreenRecording(openPane = true): Promise<void> {
-  if (await helperReady()) {
+  if (helper()?.present()) {
+    if (!(await helperReady())) return;
     // the helper's own request: its row appears in the pane; it opens the pane itself when asked
-    await macHelper?.request("screen", openPane).catch(() => undefined);
+    await macHelper?.request("screen", openPane).catch((exc: unknown) => {
+      log(`permissions: helper request screen failed: ${String(exc)}`);
+    });
     watchScreenGrant();
     return;
   }
@@ -1633,10 +1829,16 @@ async function requestScreenRecording(openPane = true): Promise<void> {
 }
 
 /** The Accessibility dialog (`AXIsProcessTrustedWithOptions` with the prompt — it also lists the app in the pane), then the pane when it is still off. */
-function requestAccessibility(openPane = true): void {
-  if (macPermissions.helperInUse()) {
+async function requestAccessibility(openPane = true): Promise<void> {
+  if (helper()?.present()) {
+    if (!(await helperReady())) return;
     // the helper's dialog and row; the pane when its grant is still off
-    void macHelper?.request("accessibility", openPane && permissionState("accessibility") !== "granted").catch(() => undefined);
+    await macHelper
+      ?.request("accessibility", openPane && permissionState("accessibility") !== "granted")
+      .catch((exc: unknown) => {
+        log(`permissions: helper request accessibility failed: ${String(exc)}`);
+      });
+    watchAccessibilityGrant();
     return;
   }
   const asked = macPermissions.askAccessibility();
@@ -1645,12 +1847,10 @@ function requestAccessibility(openPane = true): void {
 }
 
 /**
- * At launch on macOS (UI-TARS-desktop's `ensurePermissions`): when either permission the
- * hands need is not granted, the system's own dialogs — Screen Recording first, then
- * Accessibility — and the Screen Recording pane opened once per launch, so the person
- * finds the switch without hunting for it; `watchScreenGrant()` then offers the relaunch
- * the grant needs. Nothing is asked when both are already on, nor under `--operator-check`
- * / `--screenshot` (the checks must not block on a dialog). The status goes to the log.
+ * At launch on macOS: log live permission diagnostics (including responsible app, signing,
+ * stale ad-hoc TCC detection, and main-app-only grant detection) and start passive watchers
+ * so any switch flipped in System Settings takes effect automatically — without ripping
+ * focus into System Settings unsolicited before the user sees the app's guidance.
  */
 async function ensureMacPermissionsAtLaunch(): Promise<void> {
   if (process.platform !== "darwin") return;
@@ -1659,12 +1859,24 @@ async function ensureMacPermissionsAtLaunch(): Promise<void> {
   const accessibility = permissionState("accessibility");
   const screen = permissionState("screen");
   const status = macHelper?.cachedStatus();
+  const tccDiag = macTccDiagnostics(true);
+  const extra = [
+    status?.responsibleApp?.name ? `responsible=${status.responsibleApp.name}` : "",
+    status?.adhocSigned ? "ad-hoc signed" : "",
+    status?.cdhash ? `cdhash=${status.cdhash.slice(0, 12)}` : "",
+    status?.screenNeedsRestart ? "screen_needs_restart" : "",
+    status?.accessibilityNeedsRestart ? "ax_needs_restart" : "",
+    tccDiag?.staleAccessibility ? "stale_ax_tcc" : "",
+    tccDiag?.staleScreen ? "stale_screen_tcc" : "",
+    tccDiag?.mainAppGrantedOnly.accessibility || tccDiag?.mainAppGrantedOnly.screen ? "main_app_granted_only" : "",
+  ].filter(Boolean).join(", ");
   // the helper's word on the screen (ScreenCaptureKit on macOS 14+) goes next to the TCC state: `screen=granted (capture ScreenCaptureKit)` is the line to look for when a screenshot is in doubt
-  const source = macPermissions.helperInUse() ? `${HELPER_NAME} ${status?.version ?? ""}${status?.capture ? `, capture ${status.capture}` : ""}${status?.screenDetail ? `, ${status.screenDetail}` : ""}`.trim() : macPermissions.loaded() ? "native" : `systemPreferences — ${macPermissions.loadError()}`;
+  const source = macPermissions.helperInUse() ? `${HELPER_NAME} ${status?.version ?? ""}${status?.capture ? `, capture ${status.capture}` : ""}${status?.screenDetail ? `, ${status.screenDetail}` : ""}${extra ? `, ${extra}` : ""}`.trim() : macPermissions.loaded() ? "native" : `systemPreferences — ${macPermissions.loadError()}`;
   log(`permissions: accessibility=${accessibility} screen=${screen} (${source}${!macPermissions.helperInUse() && macHelper ? `; helper: ${macHelper.failure()}` : ""})`);
   if (accessibility === "granted" && screen === "granted") return;
-  if (screen !== "granted") void requestScreenRecording(true);
-  if (accessibility !== "granted") requestAccessibility(false);
+  // Watch passively so if the user enables a switch in System Settings, the helper picks it up right away.
+  if (screen !== "granted") watchScreenGrant();
+  if (accessibility !== "granted") watchAccessibilityGrant();
 }
 
 /** `app.relaunch()` asked for once; a second call before the quit would start two copies (0.1.38 did). */
@@ -1701,35 +1913,43 @@ async function relaunchNow(): Promise<boolean> {
 }
 
 let screenGrantWatch: NodeJS.Timeout | null = null;
+let accessibilityGrantWatch: NodeJS.Timeout | null = null;
 
-/**
- * After the Screen Recording pane was opened for the person: watch for the switch to flip
- * (the system has no event for it) and, when it does, say the one thing the pane does not —
- * that the grant reaches only freshly started apps — with the restart button right there.
- * Gives up quietly after five minutes; the Computer-use page keeps its own notice.
- */
+/** MacHelper handles native preflight changes. These watches also catch a change
+ * visible only to TCC while the running helper still sees a cached refusal. */
+function watchAccessibilityGrant(): void {
+  if (process.platform !== "darwin" || accessibilityGrantWatch || !macPermissions.helperInUse()) return;
+  if (permissionState("accessibility") === "granted") return;
+  const started = Date.now();
+  accessibilityGrantWatch = setInterval(() => {
+    if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) void macHelper.ready();
+    if (permissionState("accessibility") === "granted" || Date.now() - started > 5 * 60_000) {
+      if (accessibilityGrantWatch) clearInterval(accessibilityGrantWatch);
+      accessibilityGrantWatch = null;
+      return;
+    }
+    if (macTccDiagnostics()?.accessibilityTccGrantedWhileRunning) macHelper?.restartForGrant(false, true);
+  }, 1500);
+}
+
 function watchScreenGrant(): void {
   if (process.platform !== "darwin" || screenGrantWatch) return;
   if (permissionState("screen") === "granted") return;
   const started = Date.now();
   screenGrantWatch = setInterval(() => {
     // the helper gone meanwhile (the switch's "Quit & Reopen" ends it): back, so its grant is what is read
-    if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) void macHelper.ready();
-    if (permissionState("screen") !== "granted") {
-      if (Date.now() - started > 5 * 60_000 && screenGrantWatch) {
-        clearInterval(screenGrantWatch);
-        screenGrantWatch = null;
-      }
+    if (macHelper?.present() && !macHelper.running() && !macHelper.busy()) {
+      void macHelper.ready().catch((exc: unknown) => log(`permissions: helper ready failed: ${String(exc)}`));
+    }
+    const granted = permissionState("screen") === "granted";
+    if (!granted && Date.now() - started <= 5 * 60_000) {
+      if (macTccDiagnostics()?.screenTccGrantedWhileRunning) macHelper?.restartForGrant(true, false);
       return;
     }
     if (screenGrantWatch) clearInterval(screenGrantWatch);
     screenGrantWatch = null;
-    if (macPermissions.helperInUse()) {
-      // the grant is the helper's: a quiet restart of that one process, nothing to ask
-      log("permissions: Screen Recording granted to the helper while running — restarting it");
-      void macHelper?.restart();
-      return;
-    }
+    // A live capture from the helper already proves the switch took effect.
+    if (!granted || macPermissions.helperInUse()) return;
     log("permissions: Screen Recording granted while running — offering a relaunch");
     void dialog
       .showMessageBox({
@@ -1788,9 +2008,31 @@ function createWindow(): BrowserWindow {
     ...(process.platform === "win32" ? { titleBarStyle: "hidden" as const, titleBarOverlay: overlayColors() } : {}),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, preload: join(__dirname, "preload.js") },
   });
-  win.once("ready-to-show", () => win.show());
-  win.on("enter-full-screen", () => win.webContents.send("nanomuse:fullscreen", true));
-  win.on("leave-full-screen", () => win.webContents.send("nanomuse:fullscreen", false));
+  let shown = false;
+  const reveal = () => {
+    if (shown || win.isDestroyed()) return;
+    shown = true;
+    win.show();
+  };
+  win.once("ready-to-show", reveal);
+  // On older Linux compositors / Mali GPUs, `ready-to-show` can stall indefinitely; ensure
+  // the window becomes visible so the app never runs as an invisible ghost holding the lock.
+  const showFallback = typeof setTimeout === "function" ? setTimeout(reveal, 1500) : null;
+  showFallback?.unref?.();
+  win.once("closed", () => { if (showFallback && typeof clearTimeout === "function") clearTimeout(showFallback); });
+  win.webContents.on("render-process-gone", (_event, details) => {
+    log(`window: renderer gone (${details.reason}, exitCode=${details.exitCode})`);
+    if (!win.isDestroyed() && hostUrl && details.reason !== "clean-exit") {
+      void loadHost(win, hostUrl).catch((exc) => log(`window: reload after renderer crash failed: ${String(exc)}`));
+    }
+  });
+  win.webContents.on("did-fail-load", (_event, code, desc, url) => {
+    if (code === -3) return; // ERR_ABORTED on normal navigation replacement
+    log(`window: did-fail-load (${code} ${desc}) url=${url}`);
+    reveal();
+  });
+  win.on("enter-full-screen", () => sendToWindow(win, "nanomuse:fullscreen", true));
+  win.on("leave-full-screen", () => sendToWindow(win, "nanomuse:fullscreen", false));
   // the harness names its document after itself; the window keeps ours
   win.on("page-title-updated", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -1954,8 +2196,8 @@ function buildMenu(): void {
     {
       label: T.view,
       submenu: [
-        { label: T.reload, accelerator: "CmdOrCtrl+R", click: () => mainWindow?.webContents.reload() },
-        { label: T.devtools, accelerator: process.platform === "darwin" ? "Alt+Cmd+I" : "Ctrl+Shift+I", click: () => mainWindow?.webContents.toggleDevTools() },
+        { label: T.reload, accelerator: "CmdOrCtrl+R", click: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } },
+        { label: T.devtools, accelerator: process.platform === "darwin" ? "Alt+Cmd+I" : "Ctrl+Shift+I", click: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.toggleDevTools(); } },
         { type: "separator" },
         { role: "resetZoom" },
         { role: "zoomIn" },
@@ -1993,6 +2235,15 @@ if (!app.requestSingleInstanceLock({ version: app.getVersion() })) {
     copyright: "GPL-3.0-or-later · the nanoMuse community · built on DeepSeek Harness (MIT)",
     website: "https://nanomuse.cn/",
   });
+  app.on("child-process-gone", (_event, details) => {
+    log(`child-process-gone: type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`);
+    if (process.platform === "linux" && details.type === "GPU" && details.reason !== "clean-exit") {
+      try {
+        mkdirSync(harnessHome(), { recursive: true });
+        writeFileSync(join(harnessHome(), "linux-software-gpu.flag"), `${new Date().toISOString()} ${details.reason}\n`);
+      } catch { /* best-effort marker for software GPU fallback on next start */ }
+    }
+  });
   app.whenReady().then(async () => {
     registerBridge();
     registerOverlays();
@@ -2029,13 +2280,16 @@ if (!app.requestSingleInstanceLock({ version: app.getVersion() })) {
           } : undefined),
           cancelHandoff: async () => { await exitGuard?.cancelHandoff(); },
         });
-        windowsUpdates.subscribe((state) => { mainWindow?.webContents.send("nanomuse:updates:state", state); });
+        windowsUpdates.subscribe((state) => { sendToWindow(mainWindow, "nanomuse:updates:state", state); });
         windowsUpdates.start();
       }
     } catch (exc) {
       await reportStartupFailure(exc);
       app.quit();
     }
+  }).catch((exc: unknown) => {
+    log(`startup: fatal error: ${String(exc)}`);
+    app.quit();
   });
   app.on("activate", () => {
     // the Dock icon on macOS: the window again when it was closed
@@ -2048,6 +2302,10 @@ if (!app.requestSingleInstanceLock({ version: app.getVersion() })) {
     if (process.platform !== "darwin" && !tray) protectedQuit();
   });
   app.on("before-quit", (e) => {
+    if (typeof screenGrantWatch !== "undefined" && screenGrantWatch) {
+      clearInterval(screenGrantWatch);
+      screenGrantWatch = null;
+    }
     glowRearm.cancel();
     releaseAwake();
     globalShortcut.unregisterAll();

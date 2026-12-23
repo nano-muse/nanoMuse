@@ -225,3 +225,12 @@ test('in the Muse look the header is a scrim over the thread, not a bar with a l
   assert.match(content, /background:\s*var\(--nm-canvas\)/)
   assert.match(content, /--dsw-alias-bg-base:\s*var\(--nm-canvas\)/)
 })
+
+test('on Windows tool rooms and columns keep usable top drag strips out of full screen (#1051)', () => {
+  const scope = "html[data-nm-platform='win32']:not([data-nm-fullscreen])"
+  assert.match(rule(`${scope} .nm-room-top`), /height:\s*30px/)
+  assert.match(rule(`${scope} .nm-lib-col-top`), /height:\s*30px/)
+  assert.match(rule(`${scope} .nm-col-top`), /height:\s*24px/)
+  const docBarRules = css.split('\n').filter((l) => l.startsWith(`${scope} .nm-doc-bar {`)).join(' ')
+  assert.match(docBarRules, /padding-top:\s*22px/)
+})

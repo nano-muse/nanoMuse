@@ -685,6 +685,40 @@ async def test_operator_runs_until_done_and_asks_before_paying(settings: Setting
     assert "Tap 确认付款" in page and "<circle" in page and "data:image/png;base64" in page
 
 
+def test_phone_trace_skips_non_object_json_lines(tmp_path: Path) -> None:
+    """Valid JSON that is not an object is malformed for a trace and must be skipped."""
+    traces = tmp_path / "phone-traces"
+    traces.mkdir()
+    task = {"kind": "task", "id": "pt-1", "goal": "查票", "t": 1758600000.0}
+    end = {"kind": "end", "status": "done", "steps": 1, "seconds": 1.0, "t": 1758600001.0}
+    lines = [
+        json.dumps(task, ensure_ascii=False),
+        "[]",
+        "123",
+        '"text"',
+        "null",
+        "{not json",
+        json.dumps(end, ensure_ascii=False),
+    ]
+    (traces / "pt-1.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    records = read_trace(traces / "pt-1.jsonl")
+    assert records == [task, end]
+    listing = list_traces(traces)
+    assert listing == [
+        {
+            "id": "pt-1",
+            "goal": "查票",
+            "app": "",
+            "status": "done",
+            "steps": 1,
+            "started": 1758600000.0,
+        }
+    ]
+    page = render_html(records)
+    assert "查票" in page and "done" in page
+
+
 async def test_operator_reads_nodes_shows_the_capsule_and_obeys_stop(settings: Settings):
     link = PhoneLink(shots_dir=settings.agent.workspace / "screenshots")
     phone = CapsulePhone(link, [LOGIN_SCREEN, LOGIN_SCREEN], stop_after=2)
@@ -786,6 +820,40 @@ async def test_operator_waits_for_a_phone_that_drops_and_comes_back(settings: Se
     outcome2 = await operator2.run("付款")
     assert outcome2.status == "failed" and "did not come back within 0.4s" in outcome2.message
     assert link2.task is None  # the end was recorded even though no phone heard it
+
+
+@pytest.mark.parametrize(
+    ("run", "action", "text"),
+    [
+        ("schedule", "hand_over", "Sign in"),
+        ("hub", "hand_over", "请登录"),
+        ("person", "hand_over", "Sign in and approve the purchase"),
+        ("person", "hand_over", "请确认登录权限"),
+        ("person", "hand_over", ""),
+        ("person", "ask_user", "Which city?"),
+        ("person", "ask_user", "请告诉我登录验证码"),
+    ],
+)
+async def test_unattended_operator_skips_other_steps_without_holds_or_notices(
+    settings: Settings, run: str, action: str, text: str
+):
+    from nanomuse.agent.holds import Holds
+
+    settings.sentinel.mode = "unattended_local"
+    link = PhoneLink(shots_dir=settings.agent.workspace / "screenshots")
+    phone = CapsulePhone(link, [PAY_SCREEN])
+    llm = MockLLM([labelled("Ask", action, text=text)])
+    operator, _ = make_operator(settings, link, llm, AutoApproveUI(), max_steps=3)
+    events = []
+    operator.holds = Holds(emit=events.append)
+    token = operator.sentinel.begin_task("Read the report", run=run)
+    try:
+        outcome = await asyncio.wait_for(operator.run("Read the report"), timeout=3)
+    finally:
+        operator.sentinel.end_task(token)
+    assert outcome.status == "failed" and "Unattended mode" in outcome.message
+    assert [t["event"] for t in phone.tasks] == ["begin", "end"]
+    assert not events
 
 
 async def test_operator_tells_the_capsule_when_it_needs_the_user(settings: Settings):

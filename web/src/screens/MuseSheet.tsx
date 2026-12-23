@@ -26,7 +26,7 @@ import { api } from "../api";
 import { Avatar } from "../components/Avatar";
 import { AvatarShareSheet } from "../components/AvatarShareSheet";
 import { ApprovalCard, RiskBadge, grantSubject, scopeLabel, toolIcon } from "../components/Cards";
-import { noteStopped } from "../components/Feedback";
+import { onStopRequested } from "../components/Feedback";
 import { LoadError } from "../components/LoadError";
 import { Sheet } from "../components/Sheet";
 import { SentinelReviewSettings } from "../components/SentinelReviewSettings";
@@ -91,9 +91,10 @@ export function MuseSheet({ open, onClose }: { open: boolean; onClose: () => voi
     setStopping(true);
     try {
       const thread = state.status.thread || "main";
+      const stopped = onStopRequested(thread);
       const r = await api.stopThread(thread);
       if (!r.ok) toast(t("Nothing to stop"));
-      else noteStopped(thread); // the chat asks why, once, where its cards go
+      else stopped();
     } catch (e) {
       toast((e as Error).message);
     } finally {
@@ -930,19 +931,34 @@ function useActivity(open: boolean): [ActivityData | null, () => Promise<void>, 
   const [data, setData] = useState<ActivityData | null>(null);
   // the first failure is shown; later ones (the poll every four seconds) keep the last good list
   const [error, setError] = useState<string | null>(null);
+  const inflightRef = useRef(false);
+  const aliveRef = useRef(true);
   const load = async () => {
+    if (inflightRef.current) return;
+    inflightRef.current = true;
     try {
-      setData(await api.activity(150));
+      const next = await api.activity(150);
+      if (!aliveRef.current) return;
+      setData(next);
       setError(null);
     } catch (e) {
+      if (!aliveRef.current) return;
       setError((e as Error).message || "Could not load.");
+    } finally {
+      inflightRef.current = false;
     }
   };
   useEffect(() => {
     if (!open) return;
+    aliveRef.current = true;
     void load();
-    const t = window.setInterval(() => void load(), 4000);
-    return () => window.clearInterval(t);
+    const t = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 4000);
+    return () => {
+      aliveRef.current = false;
+      window.clearInterval(t);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   return [data, load, error];
@@ -1029,7 +1045,7 @@ function PermissionsView({ open }: { open: boolean }) {
           {mode === "strict" && t("Moderate and sensitive actions both wait for your approval.")}
           {mode === "auto" && t("Ordinary actions run automatically. Deny rules still apply; warnings and private data sent to unapproved destinations still need permission.")}
           {mode === "unattended" && t("Select Unattended again to allow first-use actions.")}
-          {mode === "unattended_local" && t("Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Essential hand-overs such as browser sign-in and missing details still ask you. Protected steps stop and explain why.")}
+          {mode === "unattended_local" && t("No permission cards or questions. Only sign-in or verification on this device can prompt you to take over. Steps that lack permission are skipped and explained.")}
         </p>
         {data?.tainted && (
           <p className="mt-2 text-[12.5px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">

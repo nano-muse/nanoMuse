@@ -275,10 +275,11 @@ class AgentForegroundService : Service() {
         // here decides whether a swipe-away leaves a service behind that the
         // system will later revive with START_STICKY.
         val activeAtRemoval = SessionActivityTracker.activeSessions.value
+        val keepAlive = SessionActivityTracker.hasOngoingWork() // nanoMuse: includes alarm and Feed setup.
         println(
             "[T-STALL-DIAG] FGS onTaskRemoved pid=${android.os.Process.myPid()} " +
                 "activeSessions=${activeAtRemoval.size}[${activeAtRemoval.joinToString(",")}] " +
-                "decision=${if (activeAtRemoval.isEmpty()) "stopSelf" else "KEEP-ALIVE"} " +
+                "decision=${if (keepAlive) "KEEP-ALIVE" else "stopSelf"} " +
                 "slots=${SessionConcurrencyManager.diagSnapshot()}",
         )
         // T166: swiping from recents kills the Activity but the FG
@@ -287,7 +288,7 @@ class AgentForegroundService : Service() {
         // longer a reason to keep alive — they explicitly dismissed
         // the app, so clear presence here and re-evaluate.
         SessionActivityTracker.clearPresence()
-        if (SessionActivityTracker.activeSessions.value.isEmpty()) {
+        if (!SessionActivityTracker.hasOngoingWork()) { // nanoMuse: recheck after clearing presence.
             Log.d(TAG, "onTaskRemoved with no active sessions, stopping self")
             starts.stop { stopSelf() } // nanoMuse: task removal can race with a queued cold start.
             return
@@ -298,7 +299,7 @@ class AgentForegroundService : Service() {
         // down. Without this, OEM ROMs sometimes downgrade us to a plain
         // background service and reclaim within ~60 s.
         val notification = buildNotification(
-            SessionActivityTracker.activeSessions.value.size,
+            SessionActivityTracker.activeSessions.value.size.coerceAtLeast(1), // nanoMuse: alarm setup
             SessionActivityTracker.currentToolStatus.value,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -727,7 +728,8 @@ class AgentForegroundService : Service() {
         // uptime forever — the reported bug was a completed task whose dynamic
         // island kept ticking as though it were still running.
         val finishedAtMs = SessionActivityTracker.lastTaskFinishedAtMs.value
-        val isCompleted = finishedAtMs != null && SessionActivityTracker.activeSessions.value.isEmpty()
+        // nanoMuse: an earlier chat may be done while a new alarm is still waiting for connectivity.
+        val isCompleted = finishedAtMs != null && !SessionActivityTracker.hasOngoingWork()
         val endMs = if (isCompleted) finishedAtMs!! else SystemClock.elapsedRealtime()
         // Anchor to the current run's start, not the service's. The service is
         // created once per presence window and outlives individual tasks, so

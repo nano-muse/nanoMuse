@@ -16,7 +16,7 @@ import {
   Sparkles,
   Webhook,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { ConnectedContextSettings } from "../components/ConnectedContextSettings";
 import { PublicWatchSettings } from "../components/PublicWatchSettings";
@@ -62,6 +62,12 @@ function FeedRequestError({ label, request }: { label: string; request: { error:
  * from background passes, files it made, cards still waiting for you.
  */
 export function FeedScreen() {
+  const { state } = useStore();
+  const account = state.hub?.account;
+  return <AccountFeed key={account?.account_id || account?.hint || "local"} />;
+}
+
+function AccountFeed() {
   const { state, send, draft, openGoal, openThread, openFile, markFeedSeen, setTab, toast } = useStore();
   const feedVersion = `${state.feedVersion}:${state.remindersVersion}`;
   const mainMessages = state.events?.main;
@@ -77,8 +83,17 @@ export function FeedScreen() {
   }, []);
   const postsRequest = useFeedRequest(api.feedPosts,
     `${feedVersion}:${mainUserId}:${state.goalsVersion}:${state.memoryVersion}:${state.calendarVersion}:${state.connectionsVersion}:${clock}`);
+  const [followupsTick, setFollowupsTick] = useState(0);
+  const prevFollowups = useRef<boolean | undefined>(undefined);
+  const followupsEnabled = postsRequest.data?.followups_enabled;
+  useEffect(() => {
+    if (prevFollowups.current !== undefined && followupsEnabled !== undefined && prevFollowups.current !== followupsEnabled) {
+      setFollowupsTick((n) => n + 1);
+    }
+    if (followupsEnabled !== undefined) prevFollowups.current = followupsEnabled;
+  }, [followupsEnabled]);
   const upcomingRequest = useFeedRequest(api.upcoming,
-    `${feedVersion}:${mainUserId}:${state.goalsVersion}:${state.calendarVersion}:${state.connectionsVersion}:${state.profile?.proactive}:${postsRequest.data?.followups_enabled}:${clock}`);
+    `${feedVersion}:${mainUserId}:${state.goalsVersion}:${state.calendarVersion}:${state.connectionsVersion}:${state.profile?.proactive}:${followupsTick}:${clock}`);
   const calendarRequest = useFeedRequest(api.calendar, `${state.calendarVersion}:${state.connectionsVersion}`);
   const items = activityRequest.data;
   const { data: posts, setData: setPosts } = postsRequest;
@@ -104,17 +119,25 @@ export function FeedScreen() {
     writeStorage(INTRO_ACK_KEY, "1");
     setIntroAck(true);
   };
-  const writeNow = async () => {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const writeNow = async (before = posts) => {
+    if (!mounted.current || writing || !before) return;
     setWriting(true);
     try {
-      const d = await api.refreshFeedPosts();
+      const d = await api.refreshFeedPosts(before.revision);
+      if (!mounted.current) return;
       setPosts(d);
-      if (d.error) toast(t("Could not write posts: {error}", { error: d.error }));
-      else if (!d.posts.some((p) => !posts?.posts.some((old) => old.id === p.id))) {
-        toast(t("Nothing new to prepare from your saved information."));
+      if (d.busy) toast(t("A post is already being prepared. Try again in a moment."));
+      else if (d.error) toast(t("Could not write posts: {error}", { error: d.error }));
+      else if (!d.posts.some((p) => !before.posts.some((old) => old.id === p.id))) {
+        toast(t("No new material in your records. Enter a topic in Feed settings to write a post."));
       }
     } catch (e) {
-      toast((e as Error).message);
+      if (mounted.current) toast((e as Error).message);
     } finally {
       setWriting(false);
     }
@@ -192,7 +215,7 @@ export function FeedScreen() {
                   title={t("No new posts yet")}
                   body={t("When something in your goals, calendar or recent conversations is worth following up, a post can appear here.")}
                 />
-                <StaticCard emoji="📝" title={t("Steer it with one sentence")} body={t("Open Feed settings to choose what to prepare and when to check.")} />
+                <StaticCard emoji="📝" title={t("Steer it with one sentence")} body={t("Open Feed settings, enter a topic and select Prepare now.")} />
                 {state.settings && !state.settings.llm_ready && (
                   <FeedCard>
                     <button type="button" onClick={() => setTab("you")} className="flex w-full items-center gap-2 p-4 text-left text-[14px] text-muted">
@@ -279,7 +302,7 @@ export function FeedScreen() {
         data={posts}
         writing={writing}
         onChange={setPosts}
-        onWriteNow={() => void writeNow()}
+        onWriteNow={(saved) => void writeNow(saved)}
       />
       <Sheet open={infoPost !== null} onClose={() => setInfoPost(null)} title={infoPost?.title}>
         {infoPost && (
@@ -444,10 +467,10 @@ function IntroCard({ instructions, onEdit, onAck }: { instructions: string; onEd
     <FeedCard>
       <div className="px-4 py-3.5">
         <div className="text-[17px] font-semibold">{t("About the feed")}</div>
-        <p className="mt-1 text-[13px] leading-[18px] text-muted">{t("Your agent can turn related goals, calendar entries and things you have told it into a draft or a brief. Each preparation shows the records it used.")}</p>
+        <p className="mt-1 text-[13px] leading-[18px] text-muted">{t("Enter a topic to write your first post. Daily preparations can draw on related goals, calendar events and recent conversations.")}</p>
       </div>
       <div className="border-t border-border/70 px-4 py-3.5">
-        <p className="text-[15px] leading-[22px]">{instructions || t("Build me a feed about what I care about. Keep it short and direct, easy to skim, no clickbait.")}</p>
+        <p className="text-[15px] leading-[22px]">{instructions || t("For example, what should I check before a bike ride?")}</p>
         <div className="mt-3.5 flex justify-end gap-2.5">
           <button type="button" onClick={onEdit} className="rounded-full bg-surface-2 px-6 py-2.5 text-[15px] font-medium">
             {t("Edit")}
@@ -498,20 +521,25 @@ function FeedSettingsSheet({
   data: FeedPostsData | null;
   writing: boolean;
   onChange: (d: FeedPostsData) => void;
-  onWriteNow: () => void;
+  onWriteNow: (saved: FeedPostsData) => void;
 }) {
   const { toast, state } = useStore();
   const t = useT();
-  const [text, setText] = useState("");
+  // A background Feed refresh or a routine toggle must not replace an unsaved edit.
+  const [draft, setDraft] = useState<Pick<FeedPostsData, "instructions" | "revision"> | null>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    if (open) setText(data?.instructions ?? "");
-  }, [open, data]);
-  const save = async () => {
+  const close = () => {
+    setDraft(null);
+    onClose();
+  };
+  const save = async (prepare = false) => {
+    if (!data || saving || (prepare && writing)) return;
     setSaving(true);
     try {
-      onChange(await api.setFeedInstructions({ instructions: text }));
-      onClose();
+      const saved = await api.setFeedInstructions(draft ?? { instructions: data.instructions, revision: data.revision });
+      onChange(saved);
+      close();
+      if (prepare) onWriteNow(saved);
     } catch (e) {
       toast((e as Error).message);
     } finally {
@@ -521,23 +549,24 @@ function FeedSettingsSheet({
   // the daily routine is saved as it is switched or moved — a setting, not part of the sentence
   const routine = async (body: { daily?: boolean; time?: string; followups?: boolean; followup_push?: boolean; chat_followups?: boolean; on_change?: boolean }) => {
     try {
-      onChange(await api.setFeedInstructions(body));
+      onChange(await api.setFeedInstructions({ ...body, revision: data?.revision }));
     } catch (e) {
       toast((e as Error).message);
     }
   };
   const llmReady = state.settings?.llm_ready !== false;
   return (
-    <Sheet open={open} onClose={onClose} title={t("Feed")}>
+    <Sheet open={open} onClose={() => { if (!saving) close(); }} title={t("Feed")}>
       <div className="space-y-3 px-1 pb-2">
-        <p className="text-[13px] leading-[18px] text-muted">{t("Your feed is driven by the instruction below. Any edit you make here applies to every post from now on.")}</p>
+        <p className="text-[13px] leading-[18px] text-muted">{t("Prepare now saves your topic and writes one post from it. Leave this blank to use your existing records.")}</p>
         <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
+          value={draft?.instructions ?? data?.instructions ?? ""}
+          disabled={saving || !data}
+          onChange={(e) => setDraft({ instructions: e.target.value, revision: draft?.revision ?? data?.revision })}
           rows={4}
           maxLength={2000}
           aria-label={t("Feed instructions")}
-          placeholder={t("Build me a feed about what I care about. Keep it short and direct, easy to skim, no clickbait.")}
+          placeholder={t("For example, what should I check before a bike ride?")}
           className="w-full resize-none rounded-2xl bg-surface-2 px-3.5 py-2.5 text-[15px] leading-snug outline-none focus:ring-2 focus:ring-accent/40"
         />
         <div className="space-y-2 rounded-2xl bg-surface-2 px-3.5 py-2.5">
@@ -579,20 +608,20 @@ function FeedSettingsSheet({
           )}
           {!llmReady && <div className="text-[12.5px] text-muted">{t("Add a model first; the feed is written by your agent.")}</div>}
         </div>
-        {open && <Fragment key={state.hub?.account.account_id ?? state.hub?.account.hint ?? "local"}>
+        {open && <>
           <ConnectedContextSettings />
           <PublicWatchSettings />
-        </Fragment>}
+        </>}
         <button
           type="button"
-          onClick={onWriteNow}
-          disabled={writing || !data || !llmReady}
+          onClick={() => void save(true)}
+          disabled={saving || writing || !data || !llmReady}
           className="flex w-full items-center justify-center gap-2 rounded-full bg-surface-2 py-2.5 text-[15px] font-medium disabled:opacity-60"
         >
           {writing ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} className="text-accent" />}
           {writing ? t("Writing…") : t("Prepare now")}
         </button>
-        <button type="button" onClick={() => void save()} disabled={saving} className="h-[46px] w-full rounded-full bg-accent text-[15px] font-semibold text-accent-fg disabled:opacity-60">
+        <button type="button" onClick={() => void save()} disabled={saving || !data} className="h-[46px] w-full rounded-full bg-accent text-[15px] font-semibold text-accent-fg disabled:opacity-60">
           {t("Save")}
         </button>
       </div>

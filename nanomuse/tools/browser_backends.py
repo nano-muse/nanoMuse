@@ -30,7 +30,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from nanomuse.background import spawn
 from nanomuse.logger import logger
@@ -276,12 +276,7 @@ class _PinnedPublicSocksProxy:
             type=socket.SOCK_STREAM,
             proto=socket.IPPROTO_TCP,
         )
-        endpoints: list[
-            tuple[
-                Literal[socket.AddressFamily.AF_INET, socket.AddressFamily.AF_INET6],
-                str,
-            ]
-        ] = []
+        endpoints: list[tuple[socket.AddressFamily, str]] = []
         for family, _kind, _proto, _name, sockaddr in infos:
             address = str(sockaddr[0]).split("%", 1)[0]
             ip = ipaddress.ip_address(address)
@@ -588,11 +583,15 @@ class PlaywrightBackend(BrowserBackend):
     async def close(self) -> None:
         try:
             if self._context is not None:
-                await self._context.close()
+                try:
+                    await self._context.close()
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("browser context cleanup: {}", exc)
             if self._pw is not None:
-                await self._pw.stop()
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("browser cleanup: {}", exc)
+                try:
+                    await self._pw.stop()
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("playwright cleanup: {}", exc)
         finally:
             self._context = self._page = self._pw = None
             self._guard_installed = False

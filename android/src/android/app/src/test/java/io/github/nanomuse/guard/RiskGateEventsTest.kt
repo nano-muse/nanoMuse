@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import io.github.nanomuse.cloud.ClientEvents
 import io.github.nanomuse.hands.HandsChatTool
+import io.github.nanomuse.ui.feedback.TurnFeedback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -155,6 +156,45 @@ class RiskGateEventsTest {
             val shellHands = RiskGate.check("local-first", GuardKind.SCREEN, assessment, "Tap Send")
             assertTrue(shellHands is GateOutcome.Denied)
             assertNull(RiskGate.pending.value)
+
+            val payment = assessment.copy(riskClass = RiskClass.MONEY)
+            val deletion = assessment.copy(riskClass = RiskClass.DESTRUCTIVE)
+            val mixed = RiskAssessment.merge(deletion, assessment)
+            val grantTarget = requireNotNull(payment.target)
+            Grants.grantAlways(RiskClass.MONEY, grantTarget, "fixture")
+            Grants.grantSession(RiskClass.DESTRUCTIVE, "critical", "fixture", grantTarget)
+            try {
+                for (critical in listOf(payment, deletion, mixed, assessment.copy(warnings = listOf("warning")))) {
+                    for (kind in listOf(GuardKind.SCREEN, GuardKind.BROWSER, GuardKind.SHELL)) {
+                        val result = withContext(LocalApprovalScope(true)) {
+                            RiskGate.check("critical", kind, critical, "Step",
+                                onQuestion = { error("Unattended must not display a card") })
+                        }
+                        assertTrue(result is GateOutcome.Denied)
+                        assertTrue(RiskGate.check("remote", kind, critical, "Step") is GateOutcome.Denied)
+                        assertNull(RiskGate.pending.value)
+                        assertEquals(0, RiskGate.queued.value)
+                    }
+                }
+            } finally {
+                Grants.clearSession("critical")
+                Grants.revoke(Grants.key(RiskClass.MONEY, grantTarget))
+            }
+            val scheduled = RiskRequest(sessionId = "scheduled", kind = GuardKind.SCHEDULED,
+                assessment = payment, preview = "Computer step")
+            assertEquals(RiskDecision.TIMEOUT, RiskGate.ask(scheduled))
+            assertNull(RiskGate.pending.value)
+
+            // Keep the Stop event and manual thumbs without the unsolicited follow-up card.
+            try {
+                TurnFeedback.stopped("local-first")
+                assertNull(TurnFeedback.stopAsk.value)
+                assertNull(TurnFeedback.asking("local-first"))
+                TurnFeedback.vote("local-first", "reply", "up")
+                assertEquals("up", TurnFeedback.votes.value["reply"])
+            } finally {
+                TurnFeedback.reset()
+            }
         } finally {
             SafetyLevels.select(SafetyLevel.BALANCED)
         }

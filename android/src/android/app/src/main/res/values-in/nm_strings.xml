@@ -41,7 +41,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Hai, aku nanoMuse, asisten yang tinggal di ponselmu. Biar aku bantu ringankan beberapa urusanmu.</string>
-    <string name="nm_intro_how_i_work">Sedikit tentang cara kerjaku:\n\n- Aku punya komputer sendiri (sandbox Linux dan browser), jadi aku bisa menjalankan perintah, membuka situs web dan mengisi formulir.\n- Aku bisa membaca dan merapikan file dan foto yang kamu pasang untukku, serta mengurus pengingat dan tugas terjadwal.\n- Sebelum langkah yang penting, aku bertanya dulu padamu.\n- Semuanya berjalan di ponsel ini. Pesanmu dikirim ke model yang kamu atur; dengan nanoMuse Cloud, percakapan ini juga mengikutimu ke perangkatmu yang lain; bisa dimatikan di Kontrol data.</string>
+    <string name="nm_intro_how_i_work">Sedikit tentang cara kerjaku:\n\n- Aku punya komputer sendiri (sandbox Linux dan browser), jadi aku bisa menjalankan perintah, membuka situs web dan mengisi formulir.\n- Aku bisa membaca dan merapikan file dan foto yang kamu pasang untukku, serta mengurus pengingat dan tugas terjadwal.\n- Pengaturan izinmu menentukan kapan aku meminta konfirmasi.\n- Pesanmu dikirim ke model yang kamu gunakan. Jika sinkronisasi aktif, nanoMuse Cloud menyinkronkan percakapanmu di semua perangkatmu. Kamu bisa menonaktifkannya di “Kontrol data”.</string>
     <string name="nm_intro_ask_name">Sebelum mulai, aku harus memanggilmu apa?</string>
 
     <!-- First conversation: the name chooser -->
@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">Tulis feed hari ini.</string>
     <string name="nm_feed_default_preferences">Buatkan aku feed tentang hal-hal yang kupedulikan. Singkat dan langsung, mudah dibaca sekilas, tanpa umpan klik.</string>
     <string name="nm_feed_intro_title">Tentang feed</string>
-    <string name="nm_feed_intro_desc">Tulisan pendek yang ditulis agenmu dari apa yang diingatnya: file memorimu, catatan harian seminggu terakhir, tujuanmu. Kalimat di bawah mengarahkan setiap tulisan mulai sekarang; ubah kapan saja.</string>
+    <string name="nm_feed_intro_desc">Masukkan topik seperti persiapan bersepeda, lalu ketuk “Tulis sekarang” untuk membuat daftar periksa. Rutinitas harian menggunakan tujuan dan catatan terbaru.</string>
     <string name="nm_feed_edit">Edit</string>
     <string name="nm_feed_got_it">Mengerti</string>
     <string name="nm_feed_save">Simpan</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">Catatan</string>
     <string name="nm_feed_empty_title">Feed masih kosong</string>
     <string name="nm_feed_empty_body">Pada pukul %1$s, feed mencari kaitan antara tujuan dan catatan terbaru Anda. Jika ada kaitan yang berguna, draf, daftar periksa, atau pertanyaan akan muncul di sini.</string>
-    <string name="nm_feed_nothing_new">Saat ini tidak ada hal baru yang perlu disiapkan.</string>
+    <string name="nm_feed_nothing_new">Tidak ada yang baru dari catatan Anda. Masukkan topik di pengaturan feed lalu coba tulis lagi.</string>
+    <string name="nm_feed_manual_failed">Postingan tidak dapat dibuat. Periksa model atau coba topik yang lebih spesifik.</string>
+    <string name="nm_feed_duplicate">Daftar ini sudah ada di feed Anda. Coba topik lain.</string>
     <string name="nm_feed_empty_how_title">Arahkan dengan satu kalimat</string>
     <string name="nm_feed_empty_how_body">Ketuk ikon pengatur di kanan atas untuk memberi tahu apa yang kamu ingin lebih banyak, mematikan rutinitas harian, atau memintaku menulis hari pertama sekarang.</string>
     <string name="nm_feed_card_posted">Ditambahkan ke feed-mu</string>
@@ -416,6 +418,7 @@
     <string name="nm_appearance_header_model_title">Tampilkan model di bawah nama</string>
     <string name="nm_appearance_header_model_footer">Muse hanya menampilkan nama. Nyalakan untuk melihat grup model dan penyedia · model di bawahnya; ketuk untuk berpindah. Saat mati, model ada di ••• → Model dan di Pengaturan.</string>
     <string name="nm_appearance_section_chat">Percakapan</string>
+    <string name="nm_appearance_message_times">Tampilkan waktu pesan</string>
     <string name="nm_appearance_steps_title">Tampilkan langkah-langkah agen</string>
     <string name="nm_appearance_steps_footer">Saat mati, chat hanya menyimpan balasan, dan baris di bawah wajah menyebutkan apa yang sedang dilakukan agen. Saat nyala, setiap langkah tampil di chat: setiap alat yang dipakainya, penalarannya, dan bilah di atas kotak tulis yang membuka detail langkah itu.</string>
     <string name="nm_chat_menu_model">Model</string>
@@ -1476,7 +1479,7 @@
     <string name="nm_safety_unattended">Tanpa pengawasan</string>
     <string name="nm_safety_cautious_detail">Konfirmasikan tindakan sensitif dan pemasangan perangkat lunak.</string>
     <string name="nm_safety_balanced_detail">Gunakan aturan dan izin tersimpan seperti biasa.</string>
-    <string name="nm_safety_unattended_detail">Jalankan tindakan lokal tanpa konfirmasi rutin, termasuk saat pertama kali. Langkah penting seperti masuk di browser dan informasi yang kurang tetap akan menanyakan Anda. Izin sistem dan tindakan yang dilindungi tetap memerlukan persetujuan terpisah.</string>
+    <string name="nm_safety_unattended_detail">Tanpa kartu persetujuan. Anda hanya diminta mengambil alih jika tugas lokal kekurangan data masuk atau kode verifikasi. Langkah yang memerlukan izin tambahan akan berhenti.</string>
     <string name="nm_safety_unattended_upgrade">Setelan sebelumnya masih berlaku. Pilih Tanpa pengawasan agar tindakan lokal baru berjalan tanpa konfirmasi.</string>
     <string name="nm_risk_decline_reason">Alasan menolak (opsional)</string>
     <string name="nm_risk_previous_decline">Alasan sebelumnya: %1$s</string>
@@ -1528,4 +1531,26 @@
     <string name="nm_wait_relay_retrying">Model sibuk, mencoba ulang otomatis (%1$d dtk)…</string>
     <string name="nm_wait_retrying">Model sibuk, mencoba ulang otomatis (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model sibuk, mencoba ulang dalam %3$d dtk (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Mengunduh pembaruan (%1$d%%)…</string>
+    <string name="nm_version_verifying">Memverifikasi paket…</string>
+    <string name="nm_version_ready">%1$s selesai diunduh, ketuk untuk memasang</string>
+    <string name="nm_version_install">Pasang</string>
+    <string name="nm_version_download_failed">Pembaruan gagal. Ketuk untuk memeriksa lagi</string>
+    <string name="nm_drawer_delete_all_side">Hapus semua</string>
+    <string name="nm_drawer_delete_all_side_title">Hapus semua obrolan sampingan?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Hapus %1$d obrolan sampingan? Obrolan utama Anda tetap disimpan.</string>
+    <string name="nm_cloud_code_email_hint">Kode terkirim. Jika belum masuk dalam satu menit, periksa folder spam atau sampah Anda.</string>
+    <string name="nm_menu_item_session_lock">Kunci obrolan</string>
+    <string name="nm_chat_menu_compact_now">Ringkas pesan</string>
+    <string name="nm_chat_menu_customize">Atur urutan menu</string>
+    <string name="nm_chat_menu_customize_title">Atur urutan menu</string>
+    <string name="nm_chat_menu_customize_hint">Seret pegangan atau ketuk panah untuk mengubah urutan menu obrolan.</string>
+    <string name="nm_chat_menu_customize_reset">Atur ulang</string>
+    <string name="nm_core_export_section">Ekspor inti lokal</string>
+    <string name="nm_core_export_button">Ekspor File Inti (ZIP)</string>
+    <string name="nm_core_export_footer">Mengekspor SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, catatan harian, skill, dan pengaturan non-rahasia ke ZIP lokal. Kunci API dan token tidak disertakan.</string>
+    <string name="nm_core_export_done">Berhasil mengekspor %1$d file (%2$s).</string>
+    <string name="nm_core_export_failed">Ekspor gagal: %1$s</string>
+    <string name="nm_gateway_chat_label">Kirim ID obrolan ke gateway ini</string>
+    <string name="nm_gateway_chat_label_note">Dengan X-Session-Id, gateway dapat mengelompokkan permintaan per obrolan. ID ini khusus untuk penyedia ini dan tetap sama setelah aplikasi dimulai ulang.</string>
 </resources>

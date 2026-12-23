@@ -200,6 +200,24 @@ object AccountData {
     fun hasKept(context: Context, account: String): Boolean =
         File(context.filesDir, "$STASH/${AccountScope.dirName(account)}").isDirectory
 
+    /**
+     * Promote pre-login local chats, living docs (SOUL/USER/MEMORY), goals, avatar and routines
+     * into [account] on first sign-in so users who configured nanoMuse locally before logging in
+     * inherit all of their existing setup seamlessly instead of seeing it stashed away.
+     */
+    suspend fun migrateLocalToAccount(context: Context, account: String) {
+        val ctx = context.applicationContext
+        val dao = SyncDatabase.get(ctx).dao()
+        val localIds = dao.sessionsOf(AccountScope.LOCAL)
+        if (localIds.isNotEmpty()) {
+            dao.putOwners(localIds.map { SessionOwner(it, account) })
+        }
+        runCatching { reconcile(ctx, account) }
+        reloadStores(ctx)
+        runCatching { io.github.nanomuse.feed.FeedFlow.refresh(ctx) }
+        AppLogger.info(TAG, "migrated local data (${localIds.size} chat(s)) into signed-in account")
+    }
+
     // -- internals ----------------------------------------------------------------------------
 
     private suspend fun deleteChats(ctx: Context, account: String) {

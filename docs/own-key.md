@@ -14,8 +14,10 @@ configured provider covers is simply not offered, with one sentence saying
 which providers would; nothing breaks.
 
 Your sign-in, your invite code and your devices are not affected: the account
-stays, only the model provider changes. Nothing you say passes through nanoMuse
-Cloud once your own key or plan is in use.
+stays, only the model provider changes. With your own key or plan, the model request goes
+to your provider. While you are signed in, nanoMuse Cloud can still receive a
+[record of the request and reply](privacy.md) and sync conversations according
+to your settings.
 
 ## Where you are decides who comes first
 
@@ -183,8 +185,8 @@ the job (its catalogue default), else a signed-in relay while switched on only
 when its live menu offers that job, else the first provider of yours that can.
 Version 1.0.10 uses the [Cloud web tools](cloud.md) for hosted pictures and character video.
 A choice you made always wins; nanoMuse Cloud
-never steps in front of a provider you chose. Each device keeps its own choice,
-because keys never leave the device where they were entered.
+never steps in front of a provider you chose. Each device keeps its own model choice. Under *Settings → Data controls*
+you can manage API provider sync separately.
 
 **The Cloud retry button needs your action.** After a failed turn, the error card
 offers *Use nanoMuse Cloud this time* while signed in. Clicking it runs that one
@@ -275,6 +277,13 @@ console: *Connections → Or sign in with a ChatGPT plan*; desktop: the ChatGPT
 row under *Settings → nanoMuse Cloud*; phone: *Settings → Providers → OpenAI →
 Sign in*). Signed in, it covers chat and the hands only: the Codex backend has
 no image or video endpoints, so pictures and clips still want a key.
+
+With ChatGPT sign-in, Android and the Python runtime use a cache key derived
+from the chat ID. It stays stable when Android compacts the chat. Cache reuse
+depends on the provider. Android counts a reported zero as a cache miss and
+leaves requests with no cache data out of the hit rate. Reasoning tokens are
+part of the output total. A single turn can make several model calls, so
+the input total can exceed the context window for one call.
 
 From a terminal it is the same flow: `nanomuse chatgpt login` opens the page
 and waits for the browser to come back, `nanomuse chatgpt status` says who is
@@ -370,6 +379,10 @@ serves; pick it there). Pictures and clips need
 one of the providers in the table.
 
 ## Any other OpenAI-compatible endpoint
+
+The Python runtime reads model IDs from `data` or `models` lists. Some gateways
+return an error inside an HTTP 200 response. A quota refusal stops the request.
+If the provider is busy, nanoMuse can retry until it has shown part of the reply.
 
 Anything that speaks the OpenAI API works; choose *Custom*:
 

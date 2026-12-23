@@ -6,6 +6,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.utf8Size
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -60,6 +61,7 @@ class IncomingCall internal constructor(
     val action: String,
     val args: JSONObject,
     private val client: HubClient,
+    private val source: WebSocket? = null,
 ) {
     @Volatile var answered = false
         private set
@@ -85,7 +87,7 @@ class IncomingCall internal constructor(
 
     private fun trySend(frame: JSONObject) {
         try {
-            client.send(frame)
+            client.send(frame, source)
         } catch (e: HubException) {
             AppLogger.info("HubClient", "$action for $senderName: ${frame.optString("type")} not sent, ${e.message}")
         }
@@ -117,7 +119,19 @@ class HubClient(
     private val onWorking: (JSONObject) -> Unit = {},
     /** an event with no call behind it (relay 0.31): a computer's own approval card, or the word that it was answered */
     private val onPush: (JSONObject) -> Unit = {},
+    /** Covers both the HTTP upgrade and the relay's welcome, even if control pings succeed. */
+    private val welcomeTimeoutMs: Long = 30_000L,
+    /** Once per accepted handshake, including reconnects. The hub does not replay missed changes. */
+    private val onWelcome: () -> Unit = {},
 ) {
+    // Older relays could forward a call during socket replacement, before welcome.
+    // Keep raw frames for this handshake only, bounded even if welcome never arrives.
+    private class Handshake(val deviceId: String) {
+        val calls = linkedMapOf<String, String>()
+        var bytes = 0L
+    }
+    private var handshake: Handshake? = null
+
     private class Pending(val onEvent: ((JSONObject) -> Unit)?) {
         val done = CountDownLatch(1)
         @Volatile var frame: JSONObject? = null
@@ -141,21 +155,33 @@ class HubClient(
     @Volatile var devices: List<Device> = emptyList()
         private set
     private var retry: ScheduledFuture<*>? = null
+    private var welcomeDeadline: ScheduledFuture<*>? = null
+    private var mayRetrySoon = false
     private var delayMs = 1000L
     @Volatile private var frameLimit = MAX_FRAME
     private val stopSentinel = Any()
 
+    @Synchronized
     fun start() {
-        stopped = false
-        connect()
+        if (!stopped && ws == null && retry == null) connect()
     }
 
+    /** Foregrounding can shorten ordinary network backoff, never a wait required by the relay. */
+    @Synchronized
+    fun retrySoon() {
+        if (!stopped && mayRetrySoon && ws == null && retry?.cancel(false) == true) connect()
+    }
+
+    @Synchronized
     fun stop() {
         stopped = true
         retry?.cancel(false)
-        ws?.close(1000, "bye")
+        welcomeDeadline?.cancel(false)
+        if (connected) ws?.close(1000, "bye") else ws?.cancel()
         ws = null
+        handshake = null
         connected = false
+        devices = emptyList()
         failAll("closed", "the hub connection was closed")
         // a stopped client is never started again (Hub makes a new one): its threads go too
         timer.shutdownNow()
@@ -164,11 +190,37 @@ class HubClient(
         http.connectionPool.evictAll()
     }
 
+    @Synchronized
     private fun connect() {
-        if (stopped) return
+        if (stopped || ws != null) return
+        retry = null
+        mayRetrySoon = false
         onState(false, "connecting")
         val req = Request.Builder().url(url).header("Authorization", "Bearer $key").header("User-Agent", "nanoMuse-Android/${Hub.VERSION}").build()
-        ws = http.newWebSocket(req, listener)
+        val socket = http.newWebSocket(req, listener)
+        ws = socket
+        welcomeDeadline = timer.schedule({
+            synchronized(this) {
+                if (!stopped && ws === socket && !connected) {
+                    scheduleReconnect("welcome_timeout")
+                    socket.cancel()
+                }
+            }
+        }, welcomeTimeoutMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** Drop the roster immediately. A stale online row must not accept tasks or offer to
+     * forget a device merely because this phone lost its own connection. */
+    private fun disconnected() {
+        welcomeDeadline?.cancel(false)
+        connected = false
+        ws = null
+        handshake = null
+        frameLimit = MAX_FRAME
+        if (devices.isNotEmpty()) {
+            devices = emptyList()
+            onDevices(devices)
+        }
     }
 
     /**
@@ -177,22 +229,24 @@ class HubClient(
      * refused at the handshake.
      */
     private fun scheduleReconnect(reason: String, atLeastMs: Long = 0L) {
-        connected = false
-        ws = null
+        disconnected()
         failAll("disconnected", "the hub connection dropped")
-        // A stopped client says nothing more: its own close arrives here a moment after
-        // stop(), when Hub may already run a new client whose state this would overwrite.
-        if (stopped) return
-        onState(false, reason)
-        retry?.cancel(false)
+        mayRetrySoon = atLeastMs == 0L
         val wait = maxOf(delayMs, atLeastMs)
         retry = timer.schedule({ connect() }, wait, TimeUnit.MILLISECONDS)
         delayMs = (delayMs * 2).coerceAtMost(30_000L)
+        onState(false, reason)
     }
 
     private val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send(hello().toString())
+            val greeting = hello()
+            synchronized(this@HubClient) {
+                if (!stopped && ws === webSocket && webSocket.send(greeting.toString())) {
+                    val id = greeting.optJSONObject("device")?.opt("id") as? String
+                    if (!id.isNullOrBlank()) handshake = Handshake(id)
+                }
+            }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -205,7 +259,28 @@ class HubClient(
                 return
             }
             val frame = runCatching { JSONObject(text) }.getOrNull() ?: return
-            onFrame(frame)
+            synchronized(this@HubClient) {
+                if (stopped || ws !== webSocket) return
+                if (!connected) when (frame.optString("type")) {
+                    "call" -> {
+                        val waiting = handshake ?: return
+                        val id = frame.opt("id") as? String ?: return
+                        if (id.isBlank() || waiting.calls.containsKey(id)) return
+                        waiting.bytes += text.utf8Size()
+                        if (waiting.calls.size >= MAX_EARLY_CALLS || waiting.bytes > MAX_FRAME) {
+                            scheduleReconnect("too_many_early_calls")
+                            webSocket.cancel()
+                            return
+                        }
+                        waiting.calls[id] = text
+                        return
+                    }
+                    "welcome" -> Unit
+                    "error" -> handshake = null
+                    else -> return
+                }
+                onFrame(webSocket, frame)
+            }
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -214,14 +289,13 @@ class HubClient(
             runCatching { webSocket.close(1000, null) }
         }
 
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (stopped) return // our own close after stop(); see scheduleReconnect
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = synchronized(this@HubClient) {
+            if (stopped || ws !== webSocket) return
             if (code == 4001 || code == 4002) {
                 // Bad key or bad device: the relay will say the same thing next time. Stop here
                 // and say why; a new sign-in makes a new client.
                 stopped = true
-                connected = false
-                ws = null
+                disconnected()
                 failAll("bad_key", "the hub refused this device")
                 onState(false, if (code == 4001) "bad_key" else "bad_device")
                 return
@@ -233,10 +307,12 @@ class HubClient(
                 scheduleReconnect("hub_paused", atLeastMs = HUB_PAUSED_RETRY_MS)
                 return
             }
-            scheduleReconnect("closed $code $reason", atLeastMs = if (code == 4003) REPLACED_RETRY_MS else 0L)
+            if (code == 4003) scheduleReconnect("replaced", atLeastMs = REPLACED_RETRY_MS)
+            else scheduleReconnect("closed $code $reason")
         }
 
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = synchronized(this@HubClient) {
+            if (stopped || ws !== webSocket) return
             val status = response?.code
             AppLogger.info(TAG, "hub socket failed: ${t.message}" + (status?.let { " (HTTP $it)" } ?: ""))
             if (status == 401 || status == 403) {
@@ -251,9 +327,12 @@ class HubClient(
         }
     }
 
-    private fun onFrame(frame: JSONObject) {
+    private fun onFrame(socket: WebSocket, frame: JSONObject) {
         when (frame.optString("type")) {
             "welcome" -> {
+                val waiting = handshake
+                handshake = null
+                welcomeDeadline?.cancel(false)
                 delayMs = 1000L
                 connected = true
                 // the relay's frame limit, within this phone's own ceiling
@@ -261,8 +340,19 @@ class HubClient(
                 devices = parseDevices(frame.optJSONArray("devices"))
                 onState(true, frame.optString("device_id"))
                 onDevices(devices)
+                // Legacy relays may leave the id out. An explicit mismatch is never ours.
+                if (waiting != null && (!frame.has("device_id") || frame.opt("device_id") == waiting.deviceId)) {
+                    runCatching { onWelcome() }.onFailure { AppLogger.warning(TAG, "sync on welcome: ${it.javaClass.simpleName}") }
+                }
+                if (waiting != null && frame.opt("device_id") == waiting.deviceId) {
+                    for (text in waiting.calls.values) {
+                        if (stopped || ws !== socket || !connected) return
+                        if (text.length <= frameLimit) onFrame(socket, JSONObject(text))
+                    }
+                }
             }
             "devices" -> {
+                if (!connected) return
                 devices = parseDevices(frame.optJSONArray("devices"))
                 onDevices(devices)
             }
@@ -278,8 +368,10 @@ class HubClient(
                     action = frame.optString("action"),
                     args = frame.optJSONObject("args") ?: JSONObject(),
                     client = this,
+                    source = socket,
                 )
                 workers.execute {
+                    if (stopped || ws !== socket || !connected) return@execute
                     try {
                         onCall(call)
                     } catch (t: Throwable) {
@@ -310,8 +402,9 @@ class HubClient(
     private fun parseDevices(arr: JSONArray?): List<Device> =
         arr?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map(Device::from) } ?: emptyList()
 
-    internal fun send(frame: JSONObject) {
-        val socket = ws ?: throw HubException("disconnected", "not connected to the hub")
+    internal fun send(frame: JSONObject, source: WebSocket? = null) {
+        val socket = ws?.takeIf { connected && (source == null || it === source) }
+            ?: throw HubException("disconnected", "not connected to the hub")
         if (!socket.send(frame.toString())) throw HubException("disconnected", "the hub socket is closing")
     }
 
@@ -389,6 +482,7 @@ class HubClient(
 
     companion object {
         private const val TAG = "HubClient"
+        private const val MAX_EARLY_CALLS = 32
         /** Match the relay and desktop/runtime task deadline. */
         const val TASK_TIMEOUT_MS = 15 * 60_000L
         const val TASK_STOP_TIMEOUT_MS = 15_000L

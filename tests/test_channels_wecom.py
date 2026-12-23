@@ -237,6 +237,12 @@ async def test_the_last_frame_per_chat_is_capped(sdk: types.ModuleType):  # noqa
     # the newest chat's frame is still there to stream against
     await ch.stream("u1001", "s-new", "now", done=True)
     assert ("req-1001", "s-new", "now", True) in client.of("reply_stream")
+    # Losing the original frame must not let a room claim a late DM reply.
+    await client.handlers["message.text"](
+        frame({"from": {"userid": "bob"}, "chattype": "group", "chatid": "u0"})
+    )
+    with pytest.raises(RuntimeError, match="Ambiguous"):
+        await ch.stream("u0", "s-delayed", "private", done=True)
     await ch.stop()
 
 
@@ -244,3 +250,52 @@ async def test_bad_secret_fails_to_start(sdk: types.ModuleType):
     ch = WeComChannel({"bot_id": "bot-1", "secret": "bad"})
     with pytest.raises(RuntimeError, match="invalid secret"):
         await asyncio.wait_for(ch.start(Bus()), 5)
+
+
+@pytest.mark.parametrize("room_first", [False, True])
+async def test_shared_raw_id_cannot_move_a_reply_between_member_and_room(
+    sdk: types.ModuleType, room_first: bool
+) -> None:
+    bus = Bus()
+    ch = WeComChannel({"bot_id": "bot-1", "secret": "s3"})
+    await ch.start(bus)
+    client = FakeWSClient.instances[0]
+    dm = {"from": {"userid": "ann"}, "chattype": "single"}
+    room = {"from": {"userid": "bob"}, "chattype": "group", "chatid": "ann"}
+    first, second = (room, dm) if room_first else (dm, room)
+    await client.handlers["message.text"](frame(first, "first"))
+    await ch.stream("ann", "s1", "Working", done=False)
+    await client.handlers["event.enter_chat"](frame(second, "second"))
+    await client.handlers["message.text"](frame(first, "third"))
+    assert [m.is_group for m in bus.inbound_msgs] == [room_first, not room_first, room_first]
+
+    with pytest.raises(RuntimeError, match="Ambiguous"):
+        await ch.stream("ann", "s1", "pending", done=True)
+    assert not ch._streams
+    with pytest.raises(RuntimeError, match="Ambiguous"):
+        await ch.stream("ann", "s2", "new", done=True)
+    with pytest.raises(RuntimeError, match="Ambiguous"):
+        await ch.send("ann", "plain fallback")
+    assert client.of("reply_stream") == [("first", "s1", "Working", False)]
+    assert not client.of("send_message")
+    # Another room retaining its own case-sensitive ID still accepts different senders.
+    for sender in ("bob", "ann"):
+        body = {**room, "chatid": "Ann", "from": {"userid": sender}}
+        await client.handlers["message.text"](frame(body, sender))
+    await ch.stream("Ann", "s3", "ok", done=True)
+    assert client.of("reply_stream")[-1] == ("ann", "s3", "ok", True)
+    await ch.stop()
+
+
+async def test_unaddressed_room_never_uses_the_senders_dm(sdk: types.ModuleType) -> None:
+    bus = Bus()
+    ch = WeComChannel({"bot_id": "bot-1", "secret": "s3"})
+    await ch.start(bus)
+    client = FakeWSClient.instances[0]
+    await client.handlers["message.text"](frame({"from": {"userid": "ann"}}, "dm"))
+    for event in ("message.text", "event.enter_chat"):
+        await client.handlers[event](frame({"from": {"userid": "ann"}, "chattype": "group"}))
+    assert len(bus.inbound_msgs) == 1
+    await ch.stream("ann", "s1", "ok", done=True)
+    assert client.of("reply_stream") == [("dm", "s1", "ok", True)]
+    await ch.stop()

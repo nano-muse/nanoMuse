@@ -43,7 +43,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Hi, ako si nanoMuse, ang assistant na nakatira sa telepono mo. Hayaan mong bawasan ko ang mga inaasikaso mo.</string>
-    <string name="nm_intro_how_i_work">Kaunti tungkol sa kung paano ako gumagana:\n\n- May sarili akong computer (isang Linux sandbox at isang browser), kaya kaya kong magpatakbo ng mga command, magbukas ng mga website at magpuno ng mga form.\n- Kaya kong basahin at ayusin ang mga file at larawang imo-mount mo para sa akin, at asikasuhin ang mga paalala at naka-iskedyul na gawain.\n- Bago ang anumang mahalagang hakbang, magtatanong muna ako sa iyo.\n- Lahat ay tumatakbo sa teleponong ito. Ang mga mensahe mo ay napupunta sa modelong itinakda mo; kapag naka-sign in sa nanoMuse Cloud, sumusunod din ang usapang ito sa iba mo pang device; maaari itong patayin sa Mga kontrol sa data.</string>
+    <string name="nm_intro_how_i_work">Kaunti tungkol sa kung paano ako gumagana:\n\n- May sarili akong computer (isang Linux sandbox at isang browser), kaya kaya kong magpatakbo ng mga command, magbukas ng mga website at magpuno ng mga form.\n- Kaya kong basahin at ayusin ang mga file at larawang imo-mount mo para sa akin, at asikasuhin ang mga paalala at naka-iskedyul na gawain.\n- Depende sa mga pahintulot na itinakda mo kung kailan ako hihingi ng kumpirmasyon.\n- Ipinapadala ang mga mensahe mo sa modelong ginagamit mo. Kapag naka-on ang pag-sync, isi-sync ng nanoMuse Cloud ang mga usapan mo sa mga device mo. Puwede mo itong i-off sa “Mga kontrol sa data”.</string>
     <string name="nm_intro_ask_name">Bago tayo magsimula, ano ang itatawag ko sa iyo?</string>
 
     <!-- First conversation: the name chooser -->
@@ -221,7 +221,7 @@
     <string name="nm_feed_prompt">Isulat ang feed ngayong araw.</string>
     <string name="nm_feed_default_preferences">Gumawa ng feed para sa akin tungkol sa mga bagay na mahalaga sa akin. Maikli at diretso, madaling basahin nang mabilis, walang clickbait.</string>
     <string name="nm_feed_intro_title">Tungkol sa feed</string>
-    <string name="nm_feed_intro_desc">Mga maiikling post na isinusulat ng agent mo para sa iyo mula sa mga naaalala nito: ang mga memory file mo, ang diary ng nakaraang linggo, ang mga layunin mo. Ang pangungusap sa ibaba ang gumagabay sa bawat post mula ngayon; i-edit ito anumang oras.</string>
+    <string name="nm_feed_intro_desc">Maglagay ng paksa, gaya ng paghahanda sa pagbibisikleta, at i-tap ang “Isulat ito ngayon” para sa isang listahan. Ginagamit ng pang-araw-araw na gawain ang mga layunin at mga kamakailang tala.</string>
     <string name="nm_feed_edit">I-edit</string>
     <string name="nm_feed_got_it">Sige</string>
     <string name="nm_feed_save">I-save</string>
@@ -246,7 +246,9 @@
     <string name="nm_feed_type_note">Tala</string>
     <string name="nm_feed_empty_title">Wala pang laman ang feed</string>
     <string name="nm_feed_empty_body">Sa %1$s, naghahanap ang feed ng kaugnayan sa mga layunin at kamakailang tala mo. Kung may kapaki-pakinabang na ugnayan, makakakita ka rito ng draft, checklist o tanong.</string>
-    <string name="nm_feed_nothing_new">Walang bagong kailangang ihanda ngayon.</string>
+    <string name="nm_feed_nothing_new">Walang bago sa mga tala mo. Maglagay ng paksa sa mga setting ng feed at subukang magsulat muli.</string>
+    <string name="nm_feed_manual_failed">Hindi makagawa ng post. Suriin ang modelo o gawing mas tiyak ang paksa.</string>
+    <string name="nm_feed_duplicate">Nasa feed mo na ang listahang ito. Sumubok ng ibang paksa.</string>
     <string name="nm_feed_empty_how_title">Gabayan ito sa isang pangungusap</string>
     <string name="nm_feed_empty_how_body">I-tap ang mga slider sa kanang itaas para sabihin sa akin kung ano ang gusto mong madagdagan, i-off ang araw-araw na routine, o ipasulat na sa akin ngayon ang unang araw.</string>
     <string name="nm_feed_card_posted">Naidagdag sa feed mo</string>
@@ -419,6 +421,7 @@
     <string name="nm_appearance_header_model_title">Ipakita ang modelo sa ilalim ng pangalan</string>
     <string name="nm_appearance_header_model_footer">Pangalan lang ang ipinapakita ng Muse. I-on ito para makita ang grupo ng modelo at provider · modelo sa ilalim nito; i-tap ang mga ito para lumipat. Kapag naka-off, nasa ••• → Modelo at sa Mga setting ang modelo.</string>
     <string name="nm_appearance_section_chat">Usapan</string>
+    <string name="nm_appearance_message_times">Ipakita ang oras ng mga mensahe</string>
     <string name="nm_appearance_steps_title">Ipakita ang mga hakbang ng agent</string>
     <string name="nm_appearance_steps_footer">Kapag naka-off, mga sagot lang ang pinapanatili ng chat, at sinasabi ng linya sa ilalim ng mukha kung ano ang ginagawa ng agent ngayon. Kapag naka-on, lumalabas sa chat ang bawat hakbang: bawat tool na ginagamit nito, ang pangangatwiran nito, at isang bar sa ibabaw ng composer na nagbubukas ng mga detalye ng hakbang.</string>
     <string name="nm_chat_menu_model">Modelo</string>
@@ -1480,7 +1483,7 @@
     <string name="nm_safety_unattended">Walang bantay</string>
     <string name="nm_safety_cautious_detail">Kumpirmahin ang sensitibong aksyon at pag-install ng software.</string>
     <string name="nm_safety_balanced_detail">Gamitin ang karaniwang mga tuntunin at naka-save na pahintulot.</string>
-    <string name="nm_safety_unattended_detail">Gawin ang mga lokal na aksyon nang walang karaniwang kumpirmasyon, kahit sa unang pagkakataon. Hihingi pa rin ng tulong para sa mahahalagang hakbang tulad ng pag-sign in sa browser at kulang na detalye. Hiwalay pa rin ang pahintulot para sa system at mga protektadong aksyon.</string>
+    <string name="nm_safety_unattended_detail">Walang card ng pag-apruba. Hihilingin lang ang tulong mo kung kulang ang detalye sa pag-sign in o verification code sa lokal na gawain. Hihinto ang mga hakbang na walang pahintulot.</string>
     <string name="nm_safety_unattended_upgrade">Aktibo pa rin ang dati mong setting. Piliin ang Walang bantay para gumana rin ang mga bagong lokal na aksyon nang walang kumpirmasyon.</string>
     <string name="nm_risk_decline_reason">Dahilan ng pagtanggi (opsyonal)</string>
     <string name="nm_risk_previous_decline">Nakaraang dahilan: %1$s</string>
@@ -1532,4 +1535,26 @@
     <string name="nm_wait_relay_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d s)…</string>
     <string name="nm_wait_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Abala ang modelo, susubok muli sa %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Dina-download ang update (%1$d%%)…</string>
+    <string name="nm_version_verifying">Vine-verify ang package…</string>
+    <string name="nm_version_ready">Na-download na ang %1$s, i-tap para i-install</string>
+    <string name="nm_version_install">I-install</string>
+    <string name="nm_version_download_failed">Hindi na-update. I-tap para tingnan ulit</string>
+    <string name="nm_drawer_delete_all_side">Tanggalin lahat</string>
+    <string name="nm_drawer_delete_all_side_title">Tanggalin ang lahat ng side chat?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Tanggalin ang %1$d side chat? Mananatili ang pangunahing chat mo.</string>
+    <string name="nm_cloud_code_email_hint">Naipadala na ang code. Kung hindi dumating sa loob ng isang minuto, tingnan ang spam o junk folder.</string>
+    <string name="nm_menu_item_session_lock">Kandado ng chat</string>
+    <string name="nm_chat_menu_compact_now">I-compact ang mga mensahe</string>
+    <string name="nm_chat_menu_customize">Ayusin ang sunod ng menu</string>
+    <string name="nm_chat_menu_customize_title">Ayusin ang sunod ng menu</string>
+    <string name="nm_chat_menu_customize_hint">I-drag ang handle o i-tap ang mga arrow upang muling ayusin ang menu ng chat.</string>
+    <string name="nm_chat_menu_customize_reset">I-reset</string>
+    <string name="nm_core_export_section">Lokal na core export</string>
+    <string name="nm_core_export_button">I-export ang Core Files (ZIP)</string>
+    <string name="nm_core_export_footer">Inie-export ang SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, araw-araw na tala, skills, at di-lihim na setting sa lokal na ZIP. Hindi isinasama ang mga API key at token.</string>
+    <string name="nm_core_export_done">Na-export ang %1$d file (%2$s).</string>
+    <string name="nm_core_export_failed">Nabigo ang pag-export: %1$s</string>
+    <string name="nm_gateway_chat_label">Magpadala ng chat ID sa gateway na ito</string>
+    <string name="nm_gateway_chat_label_note">Gamit ang X-Session-Id, mapapangkat ng gateway ang mga kahilingan ayon sa chat. Para lang sa provider na ito ang ID at hindi ito magbabago kapag nag-restart.</string>
 </resources>

@@ -8,17 +8,18 @@ import { ApiError, download, get, post, qs } from "../lib/api";
 import { LatestRequest } from "../lib/latest-request";
 import { clientLine } from "../lib/client";
 import { compact, dateOf, dur, fmt, money, ms, when } from "../lib/format";
-import { invalidate, useData, useNow } from "../lib/hooks";
+import { invalidate, useData, useDebounced, useNow } from "../lib/hooks";
 import { nameOf, useT, useZh } from "../lib/i18n";
 import { hashOf, useRoute } from "../lib/router";
-import type { AccountDetail, EventRow, LedgerRow, Sample } from "../lib/types";
+import type { AccountDetail, EventRow, LedgerRow, Sample, TurnConversation } from "../lib/types";
 import { Bars, Legend, modelColor } from "../ui/charts";
-import { Bar, Btn, DataTable, Drawer, Failed, KV, Loading, Note, Panel, Pill, Search, Tabs, useDialog, useToast, type Col } from "../ui/primitives";
+import { Bar, Btn, DataTable, Drawer, Failed, KV, Loading, Note, Panel, Pill, Search, Tabs, cx, useDialog, useToast, type Col } from "../ui/primitives";
 import { Ago, IpChip, PlatformPill, Who, identOf, shortId } from "../ui/who";
 import { KindRanks, ModelRanks } from "./common";
 import { SampleCard } from "./SampleCard";
+import { CallDrawer, TurnCard, useTurnPages } from "./Turns";
 
-type Tab = "overview" | "usage" | "addresses" | "sessions" | "devices" | "ledger" | "events" | "invited" | "samples" | "demo";
+type Tab = "overview" | "turns" | "usage" | "addresses" | "sessions" | "devices" | "ledger" | "events" | "invited" | "samples" | "demo";
 
 export function AccountDrawer({ id, days, onClose }: { id: string; days: number; onClose: () => void }) {
   const T = useT();
@@ -30,6 +31,7 @@ export function AccountDrawer({ id, days, onClose }: { id: string; days: number;
   const name = a ? identOf(a.id, a.hint, a.identifier) : shortId(id);
   const tabs: { id: Tab; label: string; n?: number }[] = [
     { id: "overview", label: T.ac.tabs.overview },
+    { id: "turns", label: T.ac.tabs.turns },
     { id: "usage", label: T.ac.tabs.usage },
     { id: "ledger", label: T.ac.tabs.ledger, n: q.data?.ledger_total },
     { id: "events", label: T.ac.tabs.events, n: q.data?.events_total },
@@ -69,6 +71,7 @@ export function AccountDrawer({ id, days, onClose }: { id: string; days: number;
         <div className="flex flex-col gap-3">
           <Tabs tabs={tabs} value={tab} onChange={setTab} />
           {tab === "overview" && <OverviewTab d={q.data} reload={q.reload} onClose={onClose} />}
+          {tab === "turns" && <AccountTurnsTab id={id} />}
           {tab === "usage" && <UsageTab d={q.data} />}
           {tab === "addresses" && <AddressesTab d={q.data} />}
           {tab === "sessions" && <SessionsTab d={q.data} />}
@@ -216,6 +219,90 @@ function OverviewTab({ d, reload, onClose }: { d: AccountDetail; reload: () => P
       <Panel title={T.ac.tabs.events} pad={false}>
         <EventsTable rows={d.events} />
       </Panel>
+    </>
+  );
+}
+
+function AccountTurnsTab({ id }: { id: string }) {
+  const T = useT();
+  const [conv, setConv] = useState("");
+  const [text, setText] = useState("");
+  const dq = useDebounced(text, 350);
+  const [whole, setWhole] = useState<string | null>(null);
+  const convsQ = useData<{ conversations: TurnConversation[] }>(
+    `/v1/admin/record/conversations${qs({ account_id: id, limit: 30 })}`,
+    { maxAge: 15_000 },
+  );
+  const convs = convsQ.data?.conversations || [];
+  const query = qs({
+    limit: 20,
+    account_id: id,
+    conversation: conv || undefined,
+    q: dq || undefined,
+  });
+  const list = useTurnPages(query, 20);
+  return (
+    <>
+      <Panel
+        title={<span>{T.ac.tabs.turns} {list.total > 0 && <span className="hint font-normal">{T.ac.ofTotal(list.turns.length, list.total)}</span>}</span>}
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <Search value={text} onChange={setText} placeholder={T.tu.contentHint} className="w-48" />
+            <a className="text-accent text-sm whitespace-nowrap" href={hashOf("turns", { account: id, conversation: conv || undefined })}>
+              {T.ac.samplesByQuestion} →
+            </a>
+          </div>
+        }
+      >
+        {convs.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              className={cx("chip", !conv && "on")}
+              onClick={() => setConv("")}
+            >
+              {T.ac.allConversations}
+            </button>
+            {convs.slice(0, 12).map((c) => (
+              <button
+                key={c.conversation}
+                type="button"
+                className={cx("chip max-w-[260px] truncate", conv === c.conversation && "on")}
+                title={`${c.conversation} · ${c.last_question}`}
+                onClick={() => setConv(conv === c.conversation ? "" : c.conversation)}
+              >
+                <span className="mono opacity-70">{c.conversation.slice(0, 6)}</span>
+                {" · "}
+                {T.ac.convLabel(c.turns)}
+                {c.last_question ? ` · ${c.last_question.slice(0, 22)}` : ""}
+              </button>
+            ))}
+          </div>
+        )}
+        {list.error ? (
+          <Failed error={list.error} onRetry={list.reload} />
+        ) : (
+          <div className="flex flex-col gap-3">
+            {list.turns.map((t) => (
+              <TurnCard
+                key={t.key}
+                t={t}
+                hideWho
+                onWhole={setWhole}
+                onConversation={(cid) => setConv(cid)}
+              />
+            ))}
+            {!list.loading && !list.turns.length && <div className="hint py-6 text-center">{T.ac.turnsNone}</div>}
+            {list.loading && <Loading />}
+            {!list.loading && !list.done && list.turns.length > 0 && (
+              <Btn size="sm" className="self-start" onClick={() => void list.more()}>
+                {T.ac.loadMore}
+              </Btn>
+            )}
+          </div>
+        )}
+      </Panel>
+      {whole && <CallDrawer id={whole} onClose={() => setWhole(null)} />}
     </>
   );
 }

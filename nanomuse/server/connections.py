@@ -35,6 +35,7 @@ from nanomuse.config import (
 )
 from nanomuse.contacts import OWN
 from nanomuse.llm.chatgpt import DEFAULT_MODEL as CHATGPT_DEFAULT_MODEL
+from nanomuse.llm.retry import inline_error, inline_error_label
 from nanomuse.logger import logger
 from nanomuse.private import keep_private
 from nanomuse.schema import Message
@@ -329,6 +330,28 @@ async def _get_following(client: Any, url: str, headers: dict[str, str]) -> Any:
     return r
 
 
+def _model_ids(payload: Any) -> list[str]:
+    """Read a bare list, OpenAI's data[].id or a models[].name resource list."""
+    rows = payload
+    if isinstance(payload, dict):
+        rows = payload.get("data")
+        if not isinstance(rows, list):
+            rows = payload.get("models")
+    if not isinstance(rows, list):
+        return []
+    ids: set[str] = set()
+    for row in rows:
+        value = row
+        if isinstance(row, dict):
+            value = row.get("id")
+            if not isinstance(value, str) or not value.strip():
+                name = row.get("name")
+                value = name.strip().removeprefix("models/") if isinstance(name, str) else ""
+        if isinstance(value, str) and value.strip():
+            ids.add(value.strip())
+    return sorted(ids)
+
+
 async def fetch_models(
     base_url: str, key: str = "", *, transport: Any | None = None
 ) -> tuple[list[str], str]:
@@ -341,6 +364,9 @@ async def fetch_models(
     in the request, only to the same origin, so a gateway answering with a ``Location``
     elsewhere cannot have the key sent there. An address with ``user:pass@`` is refused
     before any request. ``transport`` is for tests."""
+    base_url = base_url.strip().rstrip("/")
+    if not base_url:
+        return [], "empty URL"
     if has_userinfo(base_url):
         return [], "userinfo in URL"
     headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -378,14 +404,9 @@ async def fetch_models(
                     error = f"HTTP {r.status_code}"
                     break
                 data = r.json()
-                rows = data.get("data") if isinstance(data, dict) else data
-                ids = sorted(
-                    {
-                        str(row.get("id") if isinstance(row, dict) else row)
-                        for row in (rows or [])
-                        if (row.get("id") if isinstance(row, dict) else row)
-                    }
-                )
+                if isinstance(data, dict) and (failure := inline_error(data.get("error"))):
+                    return [], inline_error_label(failure)
+                ids = _model_ids(data)
                 if ids:
                     return ids, ""
                 error = "empty list"
@@ -793,7 +814,14 @@ class Connections:
             if not t.busy:
                 t.agent.llm = new
         if not any(t.busy and t.agent.llm is old for t in self.svc.threads.values()):
-            keep_task(asyncio.get_running_loop().create_task(old.close()))
+            try:
+                keep_task(asyncio.get_running_loop().create_task(old.close()))
+            except RuntimeError:
+                pass
+        for attr in ("phone_operator", "computer_operator"):
+            op = getattr(self.svc.app, attr, None)
+            if op is not None:
+                op.reset_llm()
         logger.info(
             "model switched to {} @ {}", self.settings.llm.model, self.settings.llm.base_url
         )
@@ -873,8 +901,8 @@ class Connections:
 
     def set_search(self, body: dict[str, Any]) -> dict[str, Any]:
         """Who answers web searches: DuckDuckGo (nothing to set), Brave, Tavily, Serply,
-        SpecStream or AI/ML API with a key, You.com, Parallel or Keenable with or without one, or a SearXNG instance
-        by URL."""
+        SpecStream or AI/ML API with a key, You.com, Parallel or Keenable with or without one, WebRouter
+        with its extra installed, or a SearXNG instance by URL."""
         from nanomuse.search import PROVIDERS as SEARCH_PROVIDERS
 
         web = dict(self.data.get("search") or {})
@@ -905,6 +933,7 @@ class Connections:
     async def test_search(self) -> dict[str, Any]:
         """One search against the configured provider, no fallback."""
         from nanomuse.search import PROVIDERS as SEARCH_PROVIDERS
+        from nanomuse.search import WEBROUTER_INSTALL
 
         provider = self._search_provider() or WebSearchProvider(
             self.settings.connectors.search, vault=self.vault
@@ -912,6 +941,8 @@ class Connections:
         if not provider.configured:
             needs_key = SEARCH_PROVIDERS[provider.name]["needs_key"]
             what = "an API key" if needs_key else "the instance URL"
+            if provider.name == "webrouter":
+                what = f"the webrouter extra ({WEBROUTER_INSTALL})"
             return {"ok": False, "error": f"{provider.label} needs {what} first"}
         return await provider.probe()
 
@@ -1498,9 +1529,10 @@ class Connections:
         apply_app_settings(self.settings, {"gui": gui})
         if "enabled" in gui:
             self.svc.app.set_gui_enabled(bool(gui["enabled"]))
-        operator = getattr(self.svc.app, "phone_operator", None)
-        if operator is not None:
-            operator.reset_llm()
+        for attr in ("phone_operator", "computer_operator"):
+            operator = getattr(self.svc.app, attr, None)
+            if operator is not None:
+                operator.reset_llm()
         self._publish()
         self.svc.publish_phone()
         return self._gui_view()
@@ -1679,7 +1711,13 @@ class Connections:
             tools.add(self.svc.app.browser_tool())
             self.svc.watch_browser()
         elif not enabled:
+            browser = tools.get("browser")
             tools.remove("browser")
+            if browser is not None and hasattr(browser, "cleanup"):
+                try:
+                    keep_task(asyncio.get_running_loop().create_task(browser.cleanup()))
+                except RuntimeError:
+                    pass
         self._publish()
         return self.view()["browser"]
 

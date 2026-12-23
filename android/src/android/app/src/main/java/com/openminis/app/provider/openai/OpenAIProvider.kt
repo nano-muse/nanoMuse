@@ -289,6 +289,9 @@ class OpenAIProvider private constructor(
      */
     var chatExtraHeaders: Map<String, String> = emptyMap()
 
+    // nanoMuse: only the provider factory can associate this client with a saved gateway.
+    internal var gatewaySessions: io.github.nanomuse.net.GatewaySessions? = null
+
     /**
      * Absolute-path endpoint override. When set (must start with "/"), it
      * replaces the ENTIRE URL path after scheme+host — unlike [imagePathOverride],
@@ -450,6 +453,7 @@ class OpenAIProvider private constructor(
         .connectionPool(com.openminis.app.network.NetworkMonitor.sharedLLMConnectionPool)
         .eventListenerFactory { OkHttpNetTraceListener() }
         .proxyAuthenticator(io.github.nanomuse.net.OwnProviderProxy.authenticator) // nanoMuse: Settings → Network, a proxy with a password
+        .addNetworkInterceptor(io.github.nanomuse.net.GatewaySessions) // nanoMuse: recheck the destination after redirects.
         .build()
 
     /** Detect OpenRouter base URL. */
@@ -679,7 +683,12 @@ class OpenAIProvider private constructor(
         } else if (usesChatCompletionsAPI) {
             buildRequestBody(messages, systemPrompt, maxTokens, stream = true, temperature = temperature, imageParts = imageParts, tools = tools, thinkingLevel = thinkingLevel)
         } else {
-            buildResponsesAPIBody(messages, systemPrompt, maxTokens, stream = true, imageParts = imageParts, tools = tools, thinkingLevel = thinkingLevel)
+            // nanoMuse: a compacted history can start with a different message from the same chat.
+            buildResponsesAPIBody(
+                messages, systemPrompt, maxTokens, stream = true, imageParts = imageParts, tools = tools,
+                thinkingLevel = thinkingLevel,
+                sessionId = coroutineContext[io.github.nanomuse.cloud.Provenance.Session]?.cacheSessionId,
+            )
         }
         // T302: serialize the request body exactly once. Pre-T302 we called
         // body.toString() three times per request (debug log + OAuth byte
@@ -1208,6 +1217,11 @@ class OpenAIProvider private constructor(
                                 // budget-truncated answer, so downstream code needs
                                 // no new branch: the loop stops, the text persists,
                                 // and the UI can mark it truncated.
+                                // nanoMuse: retained partial replies may include billable usage too.
+                                event.optJSONObject("response")?.optJSONObject("usage")?.let { usage ->
+                                    sawUsageBlock = true
+                                    send(LLMStreamChunk.Usage(parseResponsesAPIUsage(usage)))
+                                }
                                 finishReason = "length"
                                 sawFinishReason = true
                                 break
@@ -2100,53 +2114,46 @@ class OpenAIProvider private constructor(
                         val textParts = msg.contentParts.filterIsInstance<AgentContentPart.Text>()
                         val imageParts = msg.contentParts.filterIsInstance<AgentContentPart.ImageData>()
 
+                        // #1039: emit ALL tool messages consecutively BEFORE attaching any
+                        // tool-returned images as a trailing user message, otherwise parallel
+                        // tool calls interleave role="user" between role="tool" messages and
+                        // trigger HTTP 400 on OpenAI/DeepSeek/Qwen endpoints.
+                        val deferredToolImages = mutableListOf<Triple<String, ByteArray, String>>()
                         for (tr in toolResults) {
                             messagesArray.put(JSONObject().apply {
                                 put("role", "tool")
                                 put("tool_call_id", capChatToolCallId(tr.id))
                                 put("content", tr.content)
                             })
-                            // [T-android-toolresult-image-dropped] THE reported bug.
-                            // read_image hands its pixels back on the ToolResult
-                            // (ChatViewModel sets imageData on the part), but this
-                            // loop only ever emitted `content`, so on a native-vision
-                            // model the bytes were dropped at the provider boundary
-                            // and the model answered "I can't actually see pixels" —
-                            // with a green, successful-looking tool card above it.
-                            //
-                            // Chat Completions has no image block inside a `tool`
-                            // message (the schema takes a plain string), so the
-                            // pixels ride on a following USER message that references
-                            // the call. Anthropic can nest the image directly in its
-                            // tool_result and does (AnthropicProvider ~L600); this is
-                            // the same intent expressed in the shape this API allows.
                             val trBytes = tr.imageData
                             if (trBytes != null && trBytes.isNotEmpty() && supportsImages) {
+                                deferredToolImages.add(
+                                    Triple(tr.name, trBytes, tr.imageMimeType ?: "image/jpeg"),
+                                )
+                            }
+                        }
+                        if (deferredToolImages.isNotEmpty()) {
+                            val imgContent = JSONArray()
+                            for ((toolName, trBytes, origMime) in deferredToolImages) {
                                 val safeBytes = com.openminis.app.provider.ImageBudget
                                     .compressUnderBudget(trBytes)
-                                val safeMime = if (safeBytes === trBytes) {
-                                    tr.imageMimeType ?: "image/jpeg"
-                                } else "image/jpeg"
+                                val safeMime = if (safeBytes === trBytes) origMime else "image/jpeg"
                                 val b64 = Base64.encodeToString(safeBytes, Base64.NO_WRAP)
-                                messagesArray.put(JSONObject().apply {
-                                    put("role", "user")
-                                    put("content", JSONArray().apply {
-                                        put(JSONObject().apply {
-                                            put("type", "text")
-                                            put(
-                                                "text",
-                                                "[Image returned by ${tr.name}]",
-                                            )
-                                        })
-                                        put(JSONObject().apply {
-                                            put("type", "image_url")
-                                            put("image_url", JSONObject().apply {
-                                                put("url", "data:$safeMime;base64,$b64")
-                                            })
-                                        })
+                                imgContent.put(JSONObject().apply {
+                                    put("type", "text")
+                                    put("text", "[Image returned by $toolName]")
+                                })
+                                imgContent.put(JSONObject().apply {
+                                    put("type", "image_url")
+                                    put("image_url", JSONObject().apply {
+                                        put("url", "data:$safeMime;base64,$b64")
                                     })
                                 })
                             }
+                            messagesArray.put(JSONObject().apply {
+                                put("role", "user")
+                                put("content", imgContent)
+                            })
                         }
                         // T132: emit text + image_url parts as a structured user
                         // message. The previous structured-contentParts branch
@@ -2480,7 +2487,12 @@ class OpenAIProvider private constructor(
         // /responses (this builder serves both). Applied after extraHeaders
         // so the per-provider override wins. null/blank → default UA.
         builder.applyUserAgentOverride(customUserAgent)
-        return builder.build()
+        // nanoMuse: no labels on OAuth, Cloud, or custom CLI requests.
+        val request = builder.build()
+        if (isOAuth || extraHeaders.isNotEmpty() || chatExtraHeaders.isNotEmpty() ||
+            chatExtraBody.isNotEmpty() || absoluteEndpointOverride != null
+        ) return request
+        return gatewaySessions?.tag(request, kotlin.coroutines.coroutineContext) ?: request
     }
 
     private fun parseChatCompletionsUsage(usage: JSONObject): LLMUsage {
@@ -2505,6 +2517,10 @@ class OpenAIProvider private constructor(
             outputTokens = usage.optInt("completion_tokens", 0),
             cacheReadInputTokens = cacheRead,
             latestContextTokens = promptTokens,
+            // nanoMuse: keep explicit misses in the denominator even when cacheRead is null.
+            cacheReadReported = cacheRead != null ||
+                usage.optJSONObject("prompt_tokens_details")?.optInt("cached_tokens", -1) == 0 ||
+                usage.optInt("prompt_cache_hit_tokens", -1) == 0,
         )
     }
 
@@ -2879,6 +2895,7 @@ class OpenAIProvider private constructor(
         imageParts: List<LLMMessage.ImagePart> = emptyList(),
         tools: List<AgentToolDefinition> = emptyList(),
         thinkingLevel: ThinkingLevel = ThinkingLevel.OFF,
+        sessionId: String? = null, // nanoMuse: only used on the Codex OAuth route.
     ): JSONObject {
         // T264: same vision-capability gate as buildRequestBody. Responses API
         // path (Codex OAuth) is currently always wired to a vision-capable
@@ -2902,17 +2919,11 @@ class OpenAIProvider private constructor(
         resolvedServiceTier()?.let { body.put("service_tier", it) }
         body.put("store", false)
         body.put("parallel_tool_calls", true)
-        // Stable per-conversation cache key so the Responses API can hit prompt
-        // cache across turns. Codex CLI sets this to its conversation_id; at
-        // this layer we don't have one, so we hash the first user message —
-        // re-sent verbatim every turn of the same chat → stable across turns,
-        // distinct between chats. iOS does the same in
-        // OpenAIAgentProvider.swift:325 + derivePromptCacheKey() at line 515.
-        // Without this, each turn was treated as a separate prompt by the
-        // Responses-API cache regardless of how byte-stable the prefix was —
-        // that's the missing piece between Android (~70%) and iOS (90%+) on
-        // the Codex OAuth / forceResponsesAPI path.
-        body.put("prompt_cache_key", derivePromptCacheKey(messages))
+        // nanoMuse: never export the local chat id. Other endpoints keep the existing key.
+        val cacheKey = if (isOAuth && !sessionId.isNullOrBlank()) {
+            io.github.nanomuse.models.codexCacheKey(sessionId)
+        } else derivePromptCacheKey(messages)
+        body.put("prompt_cache_key", cacheKey)
         // T-responses-include: `include: ["reasoning.encrypted_content"]` is a
         // ChatGPT-backend-only field. Third-party Responses-API-compatible
         // proxies (non-OpenAI) don't recognize it and reject the request with
@@ -3082,6 +3093,9 @@ class OpenAIProvider private constructor(
                         }
                     }
                     LLMMessage.Role.USER -> {
+                        // #1039: emit ALL function_call_output items first, then attach any
+                        // tool-returned images in a single trailing user item.
+                        val deferredResponsesImages = mutableListOf<Triple<String, ByteArray, String>>()
                         for (tr in msg.contentParts.filterIsInstance<AgentContentPart.ToolResult>()) {
                             val (callId, _) = splitResponsesAPIIds(tr.id)
                             input.put(JSONObject().apply {
@@ -3089,31 +3103,33 @@ class OpenAIProvider private constructor(
                                 put("call_id", capResponsesId(callId))
                                 put("output", tr.content)
                             })
-                            // [T-android-toolresult-image-dropped] Same defect as the
-                            // Chat Completions branch: function_call_output takes a
-                            // string `output`, so read_image's pixels had nowhere to
-                            // go and were silently dropped. Emit them as a following
-                            // user turn carrying an input_image block.
                             val trBytes = tr.imageData
                             if (trBytes != null && trBytes.isNotEmpty() && supportsImages) {
-                                input.put(JSONObject().apply {
-                                    put("role", "user")
-                                    put("content", JSONArray().apply {
-                                        put(JSONObject().apply {
-                                            put("type", "input_text")
-                                            put("text", "[Image returned by ${tr.name}]")
-                                        })
-                                        put(
-                                            responsesImageBlock(
-                                                trBytes,
-                                                tr.imageMimeType ?: "image/jpeg",
-                                                supportsImages,
-                                                null,
-                                            ),
-                                        )
-                                    })
-                                })
+                                deferredResponsesImages.add(
+                                    Triple(tr.name, trBytes, tr.imageMimeType ?: "image/jpeg"),
+                                )
                             }
+                        }
+                        if (deferredResponsesImages.isNotEmpty()) {
+                            val imgContent = JSONArray()
+                            for ((toolName, trBytes, origMime) in deferredResponsesImages) {
+                                imgContent.put(JSONObject().apply {
+                                    put("type", "input_text")
+                                    put("text", "[Image returned by $toolName]")
+                                })
+                                imgContent.put(
+                                    responsesImageBlock(
+                                        trBytes,
+                                        origMime,
+                                        supportsImages,
+                                        null,
+                                    ),
+                                )
+                            }
+                            input.put(JSONObject().apply {
+                                put("role", "user")
+                                put("content", imgContent)
+                            })
                         }
                         // T132: emit text + input_image content for the user
                         // turn so vision-capable Responses-API models actually
@@ -3455,29 +3471,9 @@ class OpenAIProvider private constructor(
         }
     }
 
-    /** Parse usage from Responses API format. */
-    private fun parseResponsesAPIUsage(usage: JSONObject): LLMUsage {
-        val inputTokens = usage.optInt("input_tokens", 0)
-        // Responses API reports cache hits at `input_tokens_details.cached_tokens`
-        // (distinct from Chat Completions' `prompt_tokens_details.cached_tokens`).
-        // Mirrors iOS OpenAIProvider.swift:640. Without this, even a perfectly
-        // cached Responses-API request showed cacheRead=0 in usage stats —
-        // making T126's prompt_cache_key wiring look like it had no effect.
-        val cacheRead = usage.optJSONObject("input_tokens_details")
-            ?.optInt("cached_tokens")?.takeIf { it > 0 }
-        // `input_tokens` is the FULL input (cached subset included); subtract the
-        // cached portion so `inputTokens` is fresh-only, matching Anthropic — else
-        // the cache is counted twice in `input + cacheRead` (deflates hit rate).
-        // Guard: only subtract when non-negative; no cache field → unchanged.
-        // latestContextTokens stays the full input (that IS the context size).
-        val freshInput = cacheRead?.let { (inputTokens - it).takeIf { d -> d >= 0 } } ?: inputTokens
-        return LLMUsage(
-            inputTokens = freshInput,
-            outputTokens = usage.optInt("output_tokens", 0),
-            cacheReadInputTokens = cacheRead,
-            latestContextTokens = inputTokens,
-        )
-    }
+    // nanoMuse: preserve reported zero hits and reasoning tokens without double counting.
+    private fun parseResponsesAPIUsage(usage: JSONObject): LLMUsage =
+        io.github.nanomuse.models.responsesUsage(usage)
 
     private fun mapHttpError(statusCode: Int, body: String, retryAfterHeader: String? = null): LLMError {
         // nanoMuse: the relay's "allowance used up" is a 429 with a structured body, and the

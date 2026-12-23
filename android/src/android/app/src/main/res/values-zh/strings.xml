@@ -1089,6 +1089,14 @@
     <string name="model_groups_group_name">分组名称</string>
     <string name="model_groups_create">创建</string>
     <string name="model_groups_none">无</string>
+    <string name="model_groups_defaults">默认配置</string>
+    <string name="model_groups_default_primary">默认主模型</string>
+    <string name="model_groups_default_sub">默认辅助模型</string>
+    <string name="model_groups_badge_primary">主模型</string>
+    <string name="model_groups_badge_sub">辅助</string>
+    <string name="model_groups_new_group_hint">输入新模型分组的名称。</string>
+    <string name="model_groups_models_count">%1$s · %2$d 个模型</string>
+    <string name="model_groups_models_count_disabled">%1$s · %2$d 个模型（%3$d 已停用）</string>
     <string name="add_models_to_group_search_models">搜索模型</string>
     <string name="add_models_to_group_clear">清除</string>
     <string name="settings_agent_loop_models">Agent 循环模型</string>

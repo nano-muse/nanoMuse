@@ -13,19 +13,20 @@ import asyncio
 import json
 import threading
 import uuid
-from datetime import UTC, datetime
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from nanomuse.logger import logger
+from nanomuse.schema import MAIN_THREAD, now_iso
 
-MAIN_THREAD = "main"
 # the notice a stopped run ends on; the web dictionary translates the sentence
 STOPPED_NOTICE = "Stopped."
-
-
-def now_iso() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds")
+# local-only shadow goal notices; the web dictionary translates these sentences
+GOAL_SHADOW_MISMATCH_NOTICE = "Marked done, but {goal} does not match its confirmed contract."
+GOAL_SHADOW_UNKNOWN_NOTICE = (
+    "Marked done, but {goal} could not be verified against its confirmed contract."
+)
 
 
 def new_id(prefix: str = "e") -> str:
@@ -54,6 +55,7 @@ class Timeline:
         self._writing: asyncio.Future[Any] | None = None
         self._dirty = False
         self._version = 0
+        self._persisted = 0
         self._write_lock = threading.Lock()
         self._load()
 
@@ -76,17 +78,23 @@ class Timeline:
             ensure_ascii=False,
         )
 
-    def _write(self, payload: str, version: int) -> None:
+    def _write(self, payload: str, version: int, *, strict: bool = False) -> bool:
         try:
             with self._write_lock:
                 if version < self._version:
-                    return
+                    # Superseded by a newer snapshot; return False so callers stay conservative.
+                    return False
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.path.with_suffix(".tmp")
                 tmp.write_text(payload, "utf-8")
                 tmp.replace(self.path)
+                self._persisted = version
+                return True
         except OSError as exc:  # pragma: no cover
+            if strict:
+                raise
             logger.warning("could not save timeline {}: {}", self.path, exc)
+            return False
 
     def save(self) -> None:
         """Persist soon (on a loop) or now (off one)."""
@@ -112,6 +120,12 @@ class Timeline:
         self._dirty = False
         self._writing = loop.run_in_executor(None, self._write, self._payload(), self._version)
 
+    def checkpoint(self) -> None:
+        """Persist this page before a sync cursor or a POST can outlive its messages."""
+        if self._persisted < self._version:
+            self._write(self._payload(), self._version, strict=True)
+        self._dirty = False
+
     def flush(self) -> None:
         """Write now, e.g. at shutdown; a scheduled write is dropped in its favour."""
         if self._flush_handle is not None:
@@ -120,6 +134,17 @@ class Timeline:
         if self._dirty or self._writing is None:
             self._dirty = False
             self._write(self._payload(), self._version)
+
+    def flush_sync(self) -> bool:
+        """Write the current timeline synchronously and return True only if persisted."""
+        if self._flush_handle is not None:
+            self._flush_handle.cancel()
+            self._flush_handle = None
+        self._dirty = False
+        ok = self._write(self._payload(), self._version)
+        if not ok:
+            self._dirty = True
+        return ok
 
     def add(self, event: dict[str, Any]) -> dict[str, Any]:
         event.setdefault("id", new_id())
@@ -133,6 +158,16 @@ class Timeline:
             self.events = self.events[-self.max_events :]
         self.save()
         return event
+
+    def merge_from(self, disk_events: Sequence[dict[str, Any]]) -> None:
+        """Merge newer disk events with any local events not yet persisted, preserving order."""
+        disk_ids = {e.get("id") for e in disk_events}
+        merged = list(disk_events)
+        for local_ev in self.events:
+            if local_ev.get("id") not in disk_ids:
+                merged.append(local_ev)
+        self.events = merged[-self.max_events :]
+        self._index = {e["id"]: e for e in self.events}
 
     def update(self, event_id: str, **fields: Any) -> dict[str, Any] | None:
         ev = self._index.get(event_id)
@@ -197,4 +232,13 @@ class EventBus:
                 self._subscribers.discard(q)
 
 
-__all__ = ["MAIN_THREAD", "STOPPED_NOTICE", "EventBus", "Timeline", "new_id", "now_iso"]
+__all__ = [
+    "GOAL_SHADOW_MISMATCH_NOTICE",
+    "GOAL_SHADOW_UNKNOWN_NOTICE",
+    "MAIN_THREAD",
+    "STOPPED_NOTICE",
+    "EventBus",
+    "Timeline",
+    "new_id",
+    "now_iso",
+]

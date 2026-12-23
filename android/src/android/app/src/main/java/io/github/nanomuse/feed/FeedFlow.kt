@@ -19,18 +19,23 @@ import com.openminis.app.scheduled.ScheduledTargetMode
 import com.openminis.app.scheduled.ScheduledTask
 import com.openminis.app.scheduled.ScheduledTaskManager
 import io.github.nanomuse.deeplink.OwnScheme
+import io.github.nanomuse.account.AccountData
 import io.github.nanomuse.goals.GoalSessions
 import io.github.nanomuse.guard.SessionAccess
 import io.github.nanomuse.goals.GoalStore
 import io.github.nanomuse.identity.NanoMuseIdentity
 import io.github.nanomuse.sysfiles.SystemFiles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -67,6 +72,7 @@ object FeedFlow {
     private val _introAcknowledged = MutableStateFlow(false)
     val introAcknowledged: StateFlow<Boolean> = _introAcknowledged
 
+    private val routineLock = Mutex()
     private val _generating = MutableStateFlow(false)
     val generating: StateFlow<Boolean> = _generating
 
@@ -136,17 +142,27 @@ object FeedFlow {
      * conversation; until then it quietly does nothing and is retried on the next launch and
      * whenever the Feed tab shows. A conversation the user deleted is recreated and re-bound.
      */
-    suspend fun ensureRoutine(context: Context): ScheduledTask? {
+    suspend fun ensureRoutine(context: Context): ScheduledTask? = routineLock.withLock {
+        ensureRoutineLocked(context)
+    }
+
+    private suspend fun ensureRoutineLocked(context: Context): ScheduledTask? {
         val app = context.applicationContext as? MinisApp ?: return null
         if (!app.subsystemsReady()) return null
+        val owner = AccountData.key(app)
         val manager = ScheduledTaskManager(app)
         val p = prefs(app)
         var sessionId = p.getString(KEY_SESSION, null)
         if (sessionId != null && withContext(Dispatchers.IO) { app.chatRepository.getSession(sessionId!!) } == null) sessionId = null
         if (sessionId == null) {
+            // The app launch and the Feed tab can both arrive before provider discovery finishes.
+            withTimeoutOrNull(10_000L) { app.providerRepository.awaitConfigLoaded() }
+            if (owner != AccountData.key(app)) return null
             sessionId = GoalSessions.create(app, app.getString(R.string.nm_feed_session_title)) ?: return null
+            if (owner != AccountData.key(app)) return null
             p.edit().putString(KEY_SESSION, sessionId).apply()
         }
+        if (owner != AccountData.key(app)) return null
         publishSession(sessionId)
         val existing = p.getString(KEY_TASK, null)?.let { manager.get(it) }
         val prompt = app.getString(R.string.nm_feed_prompt)
@@ -185,25 +201,40 @@ object FeedFlow {
     }
 
     private fun writeNow(context: Context, explicit: Boolean = false, onDispatch: () -> Unit) {
-        if (_generating.value) return
+        val app = context.applicationContext as? MinisApp ?: return
+        if (!_generating.compareAndSet(false, true)) return
+        val request = if (explicit) FeedPreparationRunner.manualRequest(app) else null
         scope.launch {
-            _generating.value = true
             try {
-                val task = ensureRoutine(context) ?: run {
+                val task = ensureRoutine(app)
+                if (request != null && !FeedPreparationRunner.current(app, request)) return@launch
+                if (task == null) {
                     AppLogger.warning(TAG, "no model configured; cannot write the feed")
-                    return@launch
+                    request?.notice = R.string.nm_feed_routine_needs_model
+                } else {
+                    onDispatch()
+                    ScheduledAgentRunner.run(
+                        app, task, waitForCompletion = true, requireEnabledFeed = !explicit, feedWrite = request,
+                    )
                 }
-                onDispatch()
-                val app = context.applicationContext as MinisApp
-                ScheduledAgentRunner.run(app, task, waitForCompletion = true, requireEnabledFeed = !explicit)
-                if (explicit && task(app)?.let { it.id == task.id && it.lastResultPreview == "[quiet]" } == true) {
-                    withContext(Dispatchers.Main) {
-                        if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-                            Toast.makeText(app, R.string.nm_feed_nothing_new, Toast.LENGTH_SHORT).show()
-                    }
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                AppLogger.warning(TAG, "feed run failed")
             } finally {
                 _generating.value = false
+            }
+            // The task preview may belong to a previous or concurrent scheduled run.
+            if (request != null) request.notice?.let { notice ->
+                withContext(Dispatchers.Main) {
+                    if (FeedPreparationRunner.current(app, request) &&
+                        ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                    ) {
+                        val message = if (notice == R.string.nm_feed_limit_notice) app.getString(notice, 1)
+                            else app.getString(notice)
+                        Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         }
     }

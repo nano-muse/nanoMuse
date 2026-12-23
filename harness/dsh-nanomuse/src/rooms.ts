@@ -953,6 +953,7 @@ export default class NanomuseRooms extends Service {
     this.store.activity = this.store.activity.filter((record) => !cleared.has(record.sessionId))
     for (const box of Object.values(this.store.mailboxes ?? {})) box.messages = box.messages.filter(m => !cleared.has(m.sessionId))
     const removedGoals = new Set(this.store.goals.filter((goal) => cleared.has(goal.sessionId)).map((goal) => goal.id))
+    if (removedGoals.size > 0) this.store.goals = this.store.goals.filter((goal) => !removedGoals.has(goal.id))
     this.store.feed.posts = this.store.feed.posts.filter((post) => !post.goalId || !removedGoals.has(post.goalId))
     await this.save()
   }
@@ -1418,8 +1419,16 @@ export default class NanomuseRooms extends Service {
   // ---- feed ------------------------------------------------------------------------
 
   async setFeedInstructions(text: string): Promise<void> {
-    this.store.feed.instructions = text.trim().slice(0, 2000)
-    await this.save()
+    const feed = this.store.feed
+    const previous = feed.instructions
+    const next = text.trim().slice(0, 2000)
+    feed.instructions = next
+    try {
+      await this.save(true, true)
+    } catch (error) {
+      if (feed.instructions === next) feed.instructions = previous
+      throw error
+    }
   }
 
   async likePost(id: string, on: boolean): Promise<void> {
@@ -1541,6 +1550,51 @@ export default class NanomuseRooms extends Service {
         throw error
       }
       return publish ? 'prepared' : 'quiet'
+    } finally {
+      clearTimeout(timeout)
+      this.prepAbort = undefined
+      this.busy.feed = false
+      this.broadcast()
+    }
+  }
+
+  /** Explicit request only. Keep this separate from both scheduled research and
+   * evidence-based preparation: the model gets just the saved topics, without tools. */
+  private async writeFeedNow(): Promise<'written' | 'empty' | 'changed'> {
+    const feed = this.store.feed
+    const { instructions } = feed
+    const lang = this.lang
+    const cloud = this.ctx.nanomuseCloud
+    const access = cloud.scheduleSessionAccess('nanomuse-feed')
+    if (!instructions.trim() || !access('nanomuse-feed')) return 'changed'
+    this.busy.feed = true
+    const abort = new AbortController()
+    this.prepAbort = abort
+    const timeout = setTimeout(() => abort.abort(), 90_000)
+    this.broadcast()
+    try {
+      const answer = await cloud.prepareFeed([
+        `Write one short, useful feed post in ${languageName(lang)} based only on the reading preferences in the input.`,
+        'There are no tools or live sources. For requests about current events, give useful background or a checklist. Never invent news, personal details, links or sources.',
+        'Return only a JSON array with one object containing a short "title" and a "body" in Markdown.',
+      ].join(' '), JSON.stringify({ instructions }), abort.signal)
+      if (abort.signal.aborted || !access('nanomuse-feed') || this.store.feed !== feed ||
+          this.lang !== lang || feed.instructions !== instructions) return 'changed'
+      const [row] = parseArray(answer)
+      const title = typeof row?.title === 'string' ? row.title.trim().slice(0, 120) : ''
+      const body = typeof row?.body === 'string' ? row.body.trim().slice(0, 4000) : ''
+      if (!title || !body || feed.posts.some(p => titleKey(p.title) === titleKey(title) && p.body === body)) return 'empty'
+      const post = { id: newId('post'), at: Date.now(), title, body, area: 'learning', image: '', prompt: '', emoji: '', liked: false }
+      const previous = feed.posts
+      feed.posts = [post, ...previous].slice(0, FEED_KEEP)
+      const pending = feed.posts
+      try {
+        await this.save(true, true)
+      } catch (error) {
+        feed.posts = feed.posts === pending ? previous : feed.posts.filter(p => p.id !== post.id)
+        throw error
+      }
+      return 'written'
     } finally {
       clearTimeout(timeout)
       this.prepAbort = undefined
@@ -2871,10 +2925,23 @@ You planned this for today. Would you like help preparing the next step?`
         }
         case '/feed/prepare':
           return send(res, 200, { status: await this.prepareFeed(true) })
+        case '/feed/write':
         case '/feed/refresh':
-          void this.refreshFeed().catch((error: unknown) => this.warn('feed', error))
-          return send(res, 202, { started: true })
+          // Older windows start a research batch asynchronously. New windows wait for
+          // the result and bind the request to the saved text and the current account.
+          if (route === '/feed/refresh' && body.scope === undefined) {
+            void this.refreshFeed().catch((error: unknown) => this.warn('feed', error))
+            return send(res, 202, { started: true })
+          }
+          if (!body.scope || body.scope !== this.checkInScope() || body.text !== this.feedInstructions) return send(res, 200, { status: 'changed' })
+          if (this.busy.feed) return send(res, 200, { status: 'busy' })
+          if (route === '/feed/write') return send(res, 200, { status: await this.writeFeedNow() })
+          await this.refreshFeed()
+          return send(res, 200, { status: 'written' })
         case '/feed/instructions':
+          if (body.scope !== undefined && (!body.scope || body.scope !== this.checkInScope() || body.previous !== this.feedInstructions)) {
+            throw new RelayError(409, 'feed_changed', 'Feed settings changed. Reopen the settings and try again.')
+          }
           await this.setFeedInstructions(String(body.text ?? ''))
           return send(res, 204)
         case '/feed/open':
@@ -3075,7 +3142,15 @@ You planned this for today. Would you like help preparing the next step?`
       return send(res, 200, { text: await readFile(item.path, 'utf8'), bytes: info.size, mtime: Math.round(info.mtimeMs) })
     }
     res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream', 'content-length': info.size, 'cache-control': 'private, max-age=60' })
-    createReadStream(item.path).pipe(res)
+    const stream = createReadStream(item.path)
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(410, { 'content-type': 'application/json' })
+      if (!res.writableEnded) res.end()
+    })
+    res.on('close', () => {
+      if (!stream.destroyed) stream.destroy()
+    })
+    stream.pipe(res)
   }
 }
 

@@ -37,7 +37,7 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 
 ## 安全等级 {#safety-level}
 
-在**设置 → 权限**选择谨慎、均衡或免打扰。你在这里发起的任务可以直接在内置浏览器中点击和输入，包括首次操作。受保护的浏览器和设备操作仍遵循各自的权限规则。如果你在旧版开过「免打扰」，请重新选一次以允许首次操作直接执行。在本机对话中，遇到浏览器账号登录接管或缺少必要信息等必须由你配合的步骤仍会提示你；如果你已在对话中提前提供了非支付类账号登录信息，智能体可直接继续而不再打扰。拒绝审批时可以补充原因，也可以在权限页清除这些记录。
+在**设置 → 权限**选择谨慎、均衡或免打扰。免打扰模式不弹权限审批卡或普通提问卡。只有本机对话缺少登录信息或验证码时，才会请你接管。需要新授权的步骤会跳过，其他已获许可的操作继续执行，任务结束时会说明跳过的原因。后台、定时和远程任务不会请求接管。内置浏览器和[实验性的 iPhone 屏幕操作](ios-hands-experimental.md)仍会拦截受保护的操作。如果你在旧版选择了免打扰，请重新选择以允许首次操作。
 
 应用启动或回到前台时会向已配置的中继服务检查公告，自动检查间隔至少 15 分钟，也可在公告页手动刷新。中文界面显示中文，其他界面显示英文。公告仅包含纯文本和可选的 HTTPS 链接，链接需点按后才会打开。公告不会写入对话记录或模型上下文，过期后不再显示，应用锁定时隐藏。检查失败不影响聊天。
 
@@ -54,6 +54,10 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 
 在 Muse 布局的本地主要聊天中，打开**更多 → 思考强度**，可关闭思考或选择当前模型支持的强度。在本地旁聊中，点击聊天页眉的灯泡，可打开同一个选择界面。选择只作用于当前聊天，并随聊天保存；草稿创建为对话时，也会保留你明确选择的「关闭」。没有明确选择时，新对话沿用模型组默认值。不支持思考的模型会显示说明；只读的远端聊天不提供此控件。模型组默认值仍在**设置 → 模型组 → 会话默认值**中。
 
+## 清空同步副本 {#clearing-synced-conversations}
+
+清空云端副本后，iPhone 上的聊天仍会保留。即使其他设备已新建主要聊天，重连时也只发送待发和新增的消息。如果在这台手机上关闭对话同步再重新开启，本机可同步的历史记录会再次上传。
+
 ## 设备对话 {#device-chats}
 
 在 Muse 布局中打开「新建对话」，选择同账号下的一台设备。也可以从聊天抽屉的「电脑」页面发起设备对话，再从「旁聊」打开。按 Command-N 也会打开同一个设备选择列表。后续消息会发往选定的设备，每个设备对话各有自己的上下文和草稿。目标离线时也可以创建对话，发送时目标需要在线并支持 `task.status`。
@@ -63,6 +67,8 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 ## 这里哪些是 nanoMuse 的 {#what-is-nanomuse-here}
 
 创建目标或编辑目标时可以设置截止日。打开动态后，会看到一项临近截止或最近逾期的目标，以及下一项未完成的步骤。可以直接勾选完成、打开目标、明天再看或隐藏这次截止日。卡片离线可用。本机截止通知默认开启；如果之前在动态设置里关过，升级后继续保持关闭，系统通知权限仍需授权。在想接收截止通知的目标菜单中关闭定期跟进后，iPhone 会为最近的一项目标安排截止日当地时间 09:00 的通知。点过稍后提醒的目标可安排到推迟后的那天。锁屏只提示查看动态。完成或改期会更新待发通知。如果应用一直挂起，系统仍可投递已安排的那一条。
+
+想马上看到第一条动态，点右上角的滑杆，填一个具体主题，比如「周末骑行前要检查什么」，再点「现在写一版」。这会保存刚才的修改，只把主题和语言发给已配置的模型，生成一份简短清单。没有聊天记录或目标、关了每日例程也能用。
 
 动态可以根据目标，也可以根据最近日记里有明确时间的约定做准备。另一篇笔记或已记录的偏好要能补充相关细节，卡片里可以核对两处原文。已取消或已过期的约定会被筛掉。定时准备只读取已有材料。
 
@@ -131,7 +137,7 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 
   设置 → 外观 →「输入区检查」会给输入列画红框，并生成诊断报告：窗口和安全区域、输入列位置、探测视图全部 UIKit 祖先的位置、隐藏和透明度、窗口内文本框和集合视图、监视事件，可用「复制」提交问题，无需 Mac 即能提供视图层级。输入框采用 SwiftUI `TextField(axis: .vertical)`、`@FocusState`、`lineLimit(1...6)`，替代上游 `UIViewRepresentable` 文本视图。原实现支持而新实现不提供的能力包括：直接粘贴图片（改从加号菜单「粘贴图片」操作，仅剪贴板有图时出现）、选择替换以供纠错学习、`@` 菜单精确光标位置（现在使用末尾）、预计超过六行文字的滑动发送，以及 iOS 16 弹层硬件方向键 / Tab 导航，iOS 17+ 通过 `onKeyPress` 支持。硬件回车发送，Shift+Return 换行；屏幕回车依 设置 → 外观 →「回车发送」设置，听写仍通过「返回键盘输入」结束。
 - **启动画面**（0.1.38，`NanoMuse/NanoMuseLaunch.storyboard`、`NanoMuse/NanoMuseLaunch.xcassets`）。在系统背景上显示标志，不含文字，支持深浅色。上游 storyboard 保留，`scripts/rebrand.py` 将 `INFOPLIST_KEY_UILaunchStoryboardName` 指向自有文件。iOS 按安装缓存启动画面，更新后可能仍显示几次旧图，重装会立即显示新图。
-- **旁聊同步与执行状态**（0.1.38，约定 C9，`NanoMuseSync.swift`、`NanoMusePresence.swift`、`NanoMuseSyncSettings.swift`、`NanoMuseFromDeviceCaption.swift`）。数据控制 →「同时同步旁聊」按设备保存，默认关；只上传主要聊天，下载请求带 `scope=main`，仍收到的旁聊记录会忽略。打开后以 `since=0&scope=all&tail=300` 获取一次，按 `mid` 去重，旁聊在下一次上传时发送；关闭后缩小同步范围，不删除数据。同步表首次拉取使用 `since=0&tail=300`，先取最近 300 条文字，而非全部历史。用户消息上传后及本轮结束上传后，调用 `POST /v1/sync/working {cid, working}` 更新状态。hub `working` 和 `/v1/sync/state` 的 `working` 列表形成十分钟过期的映射，远端用户消息下方显示「〈device〉正在处理…」。句子存在 `ChatMessage.nmWorkingDevice`，中继 0.31 有 `state`、`detail` 时，`NanoMusePresence.sentence` 显示具体步骤或「〈device〉在等你确认」。末尾为远端用户消息时，`recheckCanResumeFromHistory` 不开启 `canResume`，因为它不是本机中断轮次，不显示恢复提示、不提供继续、不重发。
+- **旁聊同步与执行状态**（0.1.38，约定 C9，`NanoMuseSync.swift`、`NanoMusePresence.swift`、`NanoMuseSyncSettings.swift`、`NanoMuseFromDeviceCaption.swift`）。数据控制 →「同时同步旁聊」按设备保存，默认开启。关闭时只上传主要聊天，下载请求带 `scope=main`，仍收到的旁聊记录会忽略。打开后以 `since=0&scope=all&tail=300` 获取一次，按 `mid` 去重，旁聊在下一次上传时发送；关闭后缩小同步范围，不删除数据。同步表首次拉取使用 `since=0&tail=300`，先取最近 300 条文字，而非全部历史。用户消息上传后及本轮结束上传后，调用 `POST /v1/sync/working {cid, working}` 更新状态。hub `working` 和 `/v1/sync/state` 的 `working` 列表形成十分钟过期的映射，远端用户消息下方显示「〈device〉正在处理…」。句子存在 `ChatMessage.nmWorkingDevice`，中继 0.31 有 `state`、`detail` 时，`NanoMusePresence.sentence` 显示具体步骤或「〈device〉在等你确认」。末尾为远端用户消息时，`recheckCanResumeFromHistory` 不开启 `canResume`，因为它不是本机中断轮次，不显示恢复提示、不提供继续、不重发。
 - **登录与中继选择**（0.1.38，`NanoMuseCloud.swift`、`NanoMuseCloudView.swift`、`NanoMuseRelayPicker.swift`）。手机号国家码不是 +86 时，在请求验证码前即提示「短信验证码目前只发往中国大陆号码。请改用邮箱。」，中继 `phone_region` 同样显示此说明。登录页「使用其他服务器」打开地址面板，可「检查」`GET /healthz`，再「使用这个服务器」。除自有网络外必须 HTTPS，地址判断与代理直连一致，由 `NanoMuseProxy.isLocal`、Android `LanOnly` 实现。先解析地址，所以 `10.foo.example.com` 是公网名称；私网、Tailscale 的 `100.64/10`、回环、链路本地、IPv6 ULA、`localhost`、无点名称，以及 `.local`、`.lan`、`.home`、`.internal`、`.home.arpa`、`.localdomain`、`.ts.net` 视为自有网络。登录后账号页显示「服务器：〈host〉」与「更改」，更改会先退出，因为 key 只属于签发它的中继。
 - **按账号显示聊天**（0.1.39，约定 C10，`NanoMuseSync.swift`、`NanoMuseShell.swift`）。对话归首次上传或下载它时登录的账号，映射存在该账号的同步表。`nanomuse-sync-accounts.json` 为每个曾登录账号保留独立表，以中继内部 `account.id` 为键，不使用手机号、邮箱。登录后，列表和聊天页显示本账号以及尚未被任何账号同步的聊天；其他账号聊天保留但隐藏，不会传到当前账号。未归属聊天首次上传后即归当前账号。换账号时重新设置游标，先获取 `tail=300` 并清除在线状态；切回原账号恢复其对话、主要聊天。此版本退出时显示本机全部聊天，但不再同步。名字、形象已按账号同步，本地记忆在这时尚未隔离。
 - **完整的账号数据隔离**（0.1.40，约定 C12，`NanoMuseAccountData.swift`、`NanoMuseSignOutSheet.swift`）。所有聊天无论是否同步，都在 `nanomuse-owners.json` 中有归属记录。聊天列表、「聊天」「资源库」「今天的聊天」、Siri 快捷方式及上传，只处理当前账号内容。退出后只显示未登录时创建的聊天。本机退出、所有设备退出、切换服务器都显示同一面板，「把这个账号的聊天留在这台设备上」默认关闭。关闭会删除本机账号聊天、记忆、动态、目标、例程、形象和同步表，避免以后登录把删除误同步到其他设备。开启则移到 `MinisConfig/nanomuse/accounts/<hash>/`，同账号重新登录恢复。换账号也走此流程，删除账号不询问、全部移除。刷新遇到 `401 bad_key`，例如其他设备撤销或中继重置，则默认走保留流程：数据单独保存、key 删除，`NanoMuseCloud.signInEnded` 让登录页持续提示登录已结束、聊天保留等待重新登录。只有 `401 account_deleted` 才删除，规则为 `NanoMuseAccountData.keepOnRefusedKey`，由 `NanoMuseAccountsTests` 测试。中继 key 使用 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，不进入 iCloud 钥匙串。全新安装若无标记、服务商、聊天，会清理上次遗留的本机专用钥匙串条目。完整表见 [sync.md](sync.md)。

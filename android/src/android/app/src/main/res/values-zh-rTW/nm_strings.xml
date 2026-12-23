@@ -40,7 +40,7 @@
 
     <!-- 第一次對話：開場白 -->
     <string name="nm_intro_hello">你好，我是 nanoMuse，住在你手機裡的私人助理。讓我替你分擔幾件事。</string>
-    <string name="nm_intro_how_i_work">先說說我怎麼工作：\n\n- 我有自己的電腦，一個 Linux 沙盒和一個瀏覽器，能跑指令、開網頁、填表單。\n- 你掛載給我的檔案和相簿，我能讀、能整理；提醒和排程任務也可以交給我。\n- 關鍵的一步之前，我會先問你。\n- 一切都在這支手機上跑。對話發給你自己設定的模型；登入 nanoMuse Cloud 後，這段對話也會同步到你的其他裝置，可以在「資料控制」裡關掉。</string>
+    <string name="nm_intro_how_i_work">先說說我怎麼工作：\n\n- 我有自己的電腦，一個 Linux 沙盒和一個瀏覽器，能跑指令、開網頁、填表單。\n- 你掛載給我的檔案和相簿，我能讀、能整理；提醒和排程任務也可以交給我。\n- 我會依照你的權限設定，在需要時請你確認。\n- 對話會傳送給你使用的模型。開啟對話同步後，nanoMuse Cloud 也會將對話同步到其他裝置。你可以在「資料控制」裡關閉同步。</string>
     <string name="nm_intro_ask_name">開始之前，我該怎麼稱呼你？</string>
 
     <!-- 第一次對話：取名卡 -->
@@ -212,7 +212,7 @@
     <string name="nm_feed_prompt">寫今天的動態。</string>
     <string name="nm_feed_default_preferences">幫我做一個關於我關心的事的動態。短一點、直接一點，掃一眼就能看完，別搞標題黨。</string>
     <string name="nm_feed_intro_title">關於動態</string>
-    <string name="nm_feed_intro_desc">這裡是你的智慧體為你寫的短貼文，取材於它記得的東西：記憶檔案、最近一週的日記、你的目標。下面這句話決定今後每一條貼文的方向，隨時可以改。</string>
+    <string name="nm_feed_intro_desc">輸入具體主題，例如「週末騎車前要檢查什麼」，點「現在寫一版」即可產生清單。每日動態會參考目標和近期紀錄。</string>
     <string name="nm_feed_edit">編輯</string>
     <string name="nm_feed_got_it">知道了</string>
     <string name="nm_feed_save">儲存</string>
@@ -237,7 +237,9 @@
     <string name="nm_feed_type_note">隨記</string>
     <string name="nm_feed_empty_title">動態裡還沒有內容</string>
     <string name="nm_feed_empty_body">動態會在 %1$s 查看目標和近期紀錄。有具體關聯時，這裡會出現一份草稿、一張清單或一個值得確認的問題。</string>
-    <string name="nm_feed_nothing_new">目前沒有新的內容需要準備。</string>
+    <string name="nm_feed_nothing_new">近期記錄中沒有新內容。點右上角的滑桿，輸入具體主題，再點「現在寫一版」。</string>
+    <string name="nm_feed_manual_failed">這次無法寫出動態。請檢查模型是否可用，或換個更具體的主題。</string>
+    <string name="nm_feed_duplicate">動態中已有這份清單。可以換個主題再試。</string>
     <string name="nm_feed_empty_how_title">一句話就能調整</string>
     <string name="nm_feed_empty_how_body">點右上角的滑桿，告訴我你想多看什麼、關掉每天的例程，或者讓我現在就寫第一天。</string>
     <string name="nm_feed_card_posted">已加入動態</string>
@@ -404,6 +406,7 @@
     <string name="nm_appearance_header_model_title">在名字下方顯示模型</string>
     <string name="nm_appearance_header_model_footer">Muse 只顯示名字。開啟後名字下方會顯示模型群組和服務商 · 模型，點它可以切換。關閉時模型在 ••• → 模型和設定裡。</string>
     <string name="nm_appearance_section_chat">對話</string>
+    <string name="nm_appearance_message_times">顯示訊息時間</string>
     <string name="nm_appearance_steps_title">顯示執行步驟</string>
     <string name="nm_appearance_steps_footer">關閉時，聊天裡只保留回覆，頭像下面那一行說明它正在做什麼。開啟後每一步都會出現在聊天裡：用到的每個工具、它的推理，以及輸入框上方一條可以打開步驟詳情的狀態列。</string>
     <string name="nm_chat_menu_model">模型</string>
@@ -543,7 +546,7 @@
     <string name="nm_hands_background_screen">背景獨立螢幕</string>
     <string name="nm_hands_background_detail">讓助理在獨立螢幕上操作一個相容的應用程式，你可以繼續使用手機。需要你接手時，任務會停止。</string>
     <string name="nm_hands_background_unsupported">需要 Android 14 以上版本，且手機支援在副螢幕開啟應用程式。</string>
-    <string name="nm_hands_background_input_rejected">Android 無法向背景應用程式傳送操作。請檢查偵錯輸入權限，或在手機上接手。</string>
+    <string name="nm_hands_background_input_rejected">Android 無法向背景應用程式傳送操作。請檢查偵錯輸入權限（小米 / HyperOS 請開啟「USB 偵錯（安全設定）」），或在手機上接手。</string>
     <string name="nm_hands_background_protected">這個畫面需要你接手，請自行開啟應用程式。</string>
     <string name="nm_hands_background_secret">請自行開啟應用程式，並在裡面填寫私密資訊。</string>
     <string name="nm_hands_status_off">已關閉；任務需要用到螢幕時它會告訴你</string>
@@ -1344,7 +1347,7 @@
     <string name="nm_hands_wireless_step_dev_brief">在「關於手機」連點七次版本號碼</string>
     <string name="nm_hands_wireless_step_dev_action">開啟關於手機</string>
     <string name="nm_hands_wireless_step_usb">開啟 USB 偵錯</string>
-    <string name="nm_hands_wireless_step_usb_body">不需連接傳輸線。開啟 USB 偵錯後，即使 Wi-Fi 斷線，背景螢幕也能持續運作。</string>
+    <string name="nm_hands_wireless_step_usb_body">不需連接傳輸線。開啟 USB 偵錯後，即使 Wi-Fi 斷線，背景螢幕也能持續運作。小米 / HyperOS 手機請同時開啟「USB 偵錯（安全設定）」，否則背景螢幕會拒收點擊。</string>
     <string name="nm_hands_wireless_step_usb_brief">Wi-Fi 斷線時仍可維持背景螢幕運作</string>
     <string name="nm_hands_wireless_step_usb_action">前往開發人員選項</string>
     <string name="nm_hands_wireless_step_a11y">開啟無障礙服務</string>
@@ -1446,7 +1449,7 @@
     <string name="nm_safety_unattended">免打擾</string>
     <string name="nm_safety_cautious_detail">敏感操作和安裝軟體前先確認。</string>
     <string name="nm_safety_balanced_detail">沿用一般核准規則和已儲存的權限。</string>
-    <string name="nm_safety_unattended_detail">本機一般操作直接執行，第一次執行也不需確認。遇到瀏覽器登入接管或缺少必要資訊等必須由你配合的步驟仍會提示你。系統權限與受保護的操作仍需另外授權。</string>
+    <string name="nm_safety_unattended_detail">不顯示核准卡。只有本機任務缺少登入資訊或驗證碼時才請你接手。需要額外授權的步驟會停止。</string>
     <string name="nm_safety_unattended_upgrade">目前保留舊的免打擾設定。選擇「免打擾」即可直接執行首次遇到的本機操作。</string>
     <string name="nm_risk_decline_reason">拒絕原因（選填）</string>
     <string name="nm_risk_previous_decline">上次拒絕原因：%1$s</string>
@@ -1498,4 +1501,26 @@
     <string name="nm_wait_relay_retrying">模型繁忙，正在自動重試（%1$d 秒）…</string>
     <string name="nm_wait_retrying">模型繁忙，正在自動重試（%1$d/%2$d）…</string>
     <string name="nm_wait_retrying_countdown">模型繁忙，%3$d 秒後自動重試（%1$d/%2$d）…</string>
+    <string name="nm_version_downloading">正在下載更新（%1$d%%）…</string>
+    <string name="nm_version_verifying">正在驗證安裝包…</string>
+    <string name="nm_version_ready">%1$s 已下載，點此安裝</string>
+    <string name="nm_version_install">安裝</string>
+    <string name="nm_version_download_failed">更新失敗，點此重新檢查</string>
+    <string name="nm_drawer_delete_all_side">全部刪除</string>
+    <string name="nm_drawer_delete_all_side_title">刪除全部旁聊？</string>
+    <string name="nm_drawer_delete_all_side_confirm">將刪除 %1$d 個旁聊對話，主對話會保留。</string>
+    <string name="nm_cloud_code_email_hint">驗證碼已傳送。如果一分鐘內未收到，請檢查垃圾郵件資料夾。</string>
+    <string name="nm_menu_item_session_lock">對話鎖定</string>
+    <string name="nm_chat_menu_compact_now">壓縮訊息</string>
+    <string name="nm_chat_menu_customize">調整選單順序</string>
+    <string name="nm_chat_menu_customize_title">調整選單順序</string>
+    <string name="nm_chat_menu_customize_hint">拖動左側手柄或點擊上下箭頭，自訂聊天選單項目順序。</string>
+    <string name="nm_chat_menu_customize_reset">重設預設</string>
+    <string name="nm_core_export_section">本機核心檔案匯出</string>
+    <string name="nm_core_export_button">匯出核心檔案 (ZIP)</string>
+    <string name="nm_core_export_footer">無需設定遠端儲存，一鍵將 SOUL.md、MEMORY.md、USER.md、HEARTBEAT.md、每日記憶、技能與非敏感設定匯出為本機 ZIP。API 金鑰與權杖不會匯出。</string>
+    <string name="nm_core_export_done">已匯出 %1$d 個檔案（%2$s）。</string>
+    <string name="nm_core_export_failed">匯出失敗：%1$s</string>
+    <string name="nm_gateway_chat_label">向此閘道傳送對話識別碼</string>
+    <string name="nm_gateway_chat_label_note">閘道可透過 X-Session-Id 依對話彙整請求。每個服務商使用不同的識別碼，重新啟動後仍會保留。</string>
 </resources>

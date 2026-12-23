@@ -115,3 +115,4 @@ App 提供英文和中文。Android 还沿用了上游的十五种其他语言�
 | 1.0.9 | Tiller | Crew 同日发布修复版：修复已登录桌面端无法启动（[#703](https://github.com/nano-muse/nanoMuse/pull/703)，对应 [#701](https://github.com/nano-muse/nanoMuse/issues/701)）和中继控制台无法加载大量记录（[#708](https://github.com/nano-muse/nanoMuse/pull/708)）；运行时增加任务预算和全记忆库检索（[#697](https://github.com/nano-muse/nanoMuse/pull/697)、[#696](https://github.com/nano-muse/nanoMuse/pull/696)） |
 | 1.0.10 | Bridge | Android 后台独立屏幕加入本机配对引导、小窗预览和聊天进度；各端支持受控的持续跟进，并收紧运行时、Cloud、桌面和跨设备审批边界。 |
 | 1.0.11 | Lantern | 多端同步扩展至持续演进文档（SOUL.md、USER.md、MEMORY.md、IDENTITY.md、AGENTS.md）、加密自有 API 配置、不设上限的对话历史与会话媒体；新增本地安全级别（谨慎、平衡、免打扰）与 iOS 浏览器接管、瞬时故障自动重试、Android 后台操作无边框画中画与默认仅聊天页进度、Linux ARM64 .deb 打包、无内置密钥 Gemini OAuth、移动端宽表格全屏与输入框展开编辑，以及 Cloud 多管理员 RBAC 控制台与自动化反滥用防护 |
+| 1.0.12 | Anchor | 设备重连、Android 长对话、macOS 屏幕操作和中转双库备份。 |

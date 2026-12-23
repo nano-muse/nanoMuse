@@ -112,8 +112,10 @@ object ProfileSync {
     fun pullSoon(context: Context) {
         val ctx = context.applicationContext
         if (!NanoMuseCloud.isSignedIn(ctx)) return
+        val expected = account(ctx)
         worker.execute {
             try {
+                if (NanoMuseCloud.signedIn.value == false || !still(ctx, expected)) return@execute
                 pull(ctx)
             } catch (e: Exception) {
                 AppLogger.info(TAG, "pull: ${e.message}")

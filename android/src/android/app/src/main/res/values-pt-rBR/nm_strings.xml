@@ -43,7 +43,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Oi, eu sou o nanoMuse, o assistente que mora no seu celular. Deixe comigo algumas das suas tarefas.</string>
-    <string name="nm_intro_how_i_work">Um pouco sobre como eu trabalho:\n\n- Tenho meu próprio computador (um sandbox Linux e um navegador), então posso rodar comandos, abrir sites e preencher formulários.\n- Posso ler e organizar os arquivos e fotos que você montar para mim, e cuidar de lembretes e tarefas agendadas.\n- Antes de qualquer passo que importe, eu pergunto a você primeiro.\n- Tudo roda neste celular. Suas mensagens vão para o modelo que você configurou; com o nanoMuse Cloud, esta conversa também acompanha você nos seus outros aparelhos; em Controles de dados dá para desligar isso.</string>
+    <string name="nm_intro_how_i_work">Um pouco sobre como eu trabalho:\n\n- Tenho meu próprio computador (um sandbox Linux e um navegador), então posso rodar comandos, abrir sites e preencher formulários.\n- Posso ler e organizar os arquivos e fotos que você montar para mim, e cuidar de lembretes e tarefas agendadas.\n- As permissões que você define determinam quando peço confirmação.\n- Suas mensagens são enviadas ao modelo que você usa. Com a sincronização ativada, o nanoMuse Cloud sincroniza suas conversas entre seus dispositivos. Você pode desativá-la em “Controles de dados”.</string>
     <string name="nm_intro_ask_name">Antes de começar, como devo chamar você?</string>
 
     <!-- First conversation: the name chooser -->
@@ -222,7 +222,7 @@
     <string name="nm_feed_prompt">Escreva o feed de hoje.</string>
     <string name="nm_feed_default_preferences">Monte um feed sobre o que me interessa. Curto e direto, fácil de passar os olhos, sem caça-cliques.</string>
     <string name="nm_feed_intro_title">Sobre o feed</string>
-    <string name="nm_feed_intro_desc">Posts curtos que seu agente escreve para você a partir do que lembra: seus arquivos de memória, a última semana do diário, suas metas. A frase abaixo orienta cada post daqui em diante; edite quando quiser.</string>
+    <string name="nm_feed_intro_desc">Digite um tema, como os preparativos para um passeio de bicicleta, e toque em “Escrever agora” para gerar uma lista. A rotina diária usa metas e notas recentes.</string>
     <string name="nm_feed_edit">Editar</string>
     <string name="nm_feed_got_it">Entendi</string>
     <string name="nm_feed_save">Salvar</string>
@@ -247,7 +247,9 @@
     <string name="nm_feed_type_note">Nota</string>
     <string name="nm_feed_empty_title">Nada no feed ainda</string>
     <string name="nm_feed_empty_body">Às %1$s, o feed procura relações entre suas metas e suas anotações recentes. Se encontrar algo útil, você verá um rascunho, uma lista de tarefas ou uma pergunta aqui.</string>
-    <string name="nm_feed_nothing_new">Não há nada novo para preparar no momento.</string>
+    <string name="nm_feed_nothing_new">Nada de novo nas suas anotações. Insira um tema nos ajustes do feed e tente escrever novamente.</string>
+    <string name="nm_feed_manual_failed">Não foi possível criar a publicação. Confira o modelo ou especifique melhor o tema.</string>
+    <string name="nm_feed_duplicate">Esta lista já está no seu feed. Tente outro tema.</string>
     <string name="nm_feed_empty_how_title">Oriente com uma frase</string>
     <string name="nm_feed_empty_how_body">Toque nos controles no canto superior direito para me dizer do que quer mais, desligar a rotina diária ou pedir que eu escreva o primeiro dia agora.</string>
     <string name="nm_feed_card_posted">Adicionado ao seu feed</string>
@@ -420,6 +422,7 @@
     <string name="nm_appearance_header_model_title">Mostrar o modelo sob o nome</string>
     <string name="nm_appearance_header_model_footer">O Muse mostra só o nome. Ligue isto para ver o grupo de modelos e provedor · modelo embaixo; toque neles para trocar. Desligado, o modelo fica em ••• → Modelo e em Configurações.</string>
     <string name="nm_appearance_section_chat">Conversa</string>
+    <string name="nm_appearance_message_times">Mostrar horário das mensagens</string>
     <string name="nm_appearance_steps_title">Mostrar os passos do agente</string>
     <string name="nm_appearance_steps_footer">Desligado, a conversa mostra só as respostas, e a linha sob o rosto diz o que o agente está fazendo agora. Ligado, cada passo aparece na conversa: cada ferramenta usada, o raciocínio e uma barra sobre o campo de mensagem que abre os detalhes do passo.</string>
     <string name="nm_chat_menu_model">Modelo</string>
@@ -1481,7 +1484,7 @@
     <string name="nm_safety_unattended">Sem supervisão</string>
     <string name="nm_safety_cautious_detail">Confirmar ações sensíveis e instalações de software.</string>
     <string name="nm_safety_balanced_detail">Usar as regras habituais e as permissões salvas.</string>
-    <string name="nm_safety_unattended_detail">Executa ações locais sem confirmação de rotina, mesmo na primeira vez. Etapas essenciais, como entrar no navegador ou informar dados ausentes, continuam pedindo sua ajuda. Permissões do sistema e ações protegidas exigem autorização separada.</string>
+    <string name="nm_safety_unattended_detail">Sem cartões de aprovação. Você só precisa intervir se faltarem dados de acesso ou um código de verificação em uma tarefa local. Etapas sem permissão são interrompidas.</string>
     <string name="nm_safety_unattended_upgrade">A configuração anterior continua ativa. Selecione «Sem supervisão» para executar novas ações locais sem confirmação.</string>
     <string name="nm_risk_decline_reason">Motivo da recusa (opcional)</string>
     <string name="nm_risk_previous_decline">Motivo anterior: %1$s</string>
@@ -1533,4 +1536,26 @@
     <string name="nm_wait_relay_retrying">Modelo ocupado, tentando novamente (%1$d s)…</string>
     <string name="nm_wait_retrying">Modelo ocupado, tentando novamente (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modelo ocupado, tentando novamente em %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Baixando atualização (%1$d%%)…</string>
+    <string name="nm_version_verifying">Verificando pacote…</string>
+    <string name="nm_version_ready">%1$s baixado, toque para instalar</string>
+    <string name="nm_version_install">Instalar</string>
+    <string name="nm_version_download_failed">Falha na atualização. Toque para verificar novamente</string>
+    <string name="nm_drawer_delete_all_side">Excluir tudo</string>
+    <string name="nm_drawer_delete_all_side_title">Excluir todos os chats secundários?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Excluir %1$d chats secundários? Seu chat principal será mantido.</string>
+    <string name="nm_cloud_code_email_hint">Código enviado. Se não chegar em um minuto, verifique a pasta de spam ou lixo eletrônico.</string>
+    <string name="nm_menu_item_session_lock">Bloqueio do chat</string>
+    <string name="nm_chat_menu_compact_now">Compactar mensagens</string>
+    <string name="nm_chat_menu_customize">Personalizar ordem do menu</string>
+    <string name="nm_chat_menu_customize_title">Personalizar ordem do menu</string>
+    <string name="nm_chat_menu_customize_hint">Arraste as alças ou toque nas setas para reordenar o menu do chat.</string>
+    <string name="nm_chat_menu_customize_reset">Redefinir</string>
+    <string name="nm_core_export_section">Exportação local essencial</string>
+    <string name="nm_core_export_button">Exportar arquivos essenciais (ZIP)</string>
+    <string name="nm_core_export_footer">Exporta SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notas diárias, skills e ajustes não secretos para um ZIP local. Chaves de API e tokens são omitidos.</string>
+    <string name="nm_core_export_done">%1$d arquivos exportados (%2$s).</string>
+    <string name="nm_core_export_failed">Falha ao exportar: %1$s</string>
+    <string name="nm_gateway_chat_label">Enviar um ID de conversa a este gateway</string>
+    <string name="nm_gateway_chat_label_note">Com X-Session-Id, o gateway pode agrupar solicitações por conversa. O ID é exclusivo deste provedor e permanece o mesmo após reiniciar.</string>
 </resources>

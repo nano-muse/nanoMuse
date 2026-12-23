@@ -30,11 +30,53 @@ from nanomuse.llm.base import (
     says_no_tools,
     split_think,
 )
-from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
+from nanomuse.llm.retry import (
+    inline_error,
+    inline_error_label,
+    is_retryable_llm_error,
+    wait_with_retry_after,
+)
 from nanomuse.llm.session import cache_key, client_headers, new_fallback, session_id
-from nanomuse.llm.vision import content_parts, has_images, model_takes_images, without_images
+from nanomuse.llm.vision import (
+    content_parts,
+    has_images,
+    model_takes_images,
+    says_no_images,
+    without_images,
+)
 from nanomuse.logger import logger
 from nanomuse.schema import Function, LLMResponse, Message, ToolCall, new_id
+
+try:
+    import httpx2 as _httpx  # openai 3.x
+except ImportError:
+    import httpx as _httpx  # type: ignore[no-redef]
+
+
+def _gateway_failure(value: Any) -> openai.APIError | None:
+    """Keep the error for retry classification without displaying a gateway's raw message."""
+    if not (error := inline_error(value)):
+        return None
+    request = _httpx.Request("POST", "https://api.openai.invalid/v1/chat/completions")
+    return openai.APIError(inline_error_label(error), request, body=error)
+
+
+async def _check_stream_response(stream: Any) -> None:
+    # Some gateways ignore stream=True on refusals. The SSE decoder would skip
+    # the JSON body and turn it into a retryable empty completion.
+    response = getattr(stream, "response", None)
+    if response is None:
+        return
+    mime = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if mime != "application/json" and not mime.endswith("+json"):
+        return
+    await response.aread()
+    try:
+        payload = response.json()
+    except ValueError:
+        return  # Let the SDK consume the cached bytes if the content type was wrong.
+    if isinstance(payload, dict) and (failure := _gateway_failure(payload.get("error"))):
+        raise failure
 
 
 class EmptyCompletion(RuntimeError):
@@ -130,7 +172,7 @@ class OpenAIChatLLM(BaseLLM):
         except openai.BadRequestError as e:
             if tools and says_no_tools(str(e)):
                 raise ToolsUnsupported(str(e)) from e
-            if with_images and self.settings.vision == "auto":
+            if with_images and self.settings.vision == "auto" and says_no_images(str(e)):
                 # the endpoint refused the request with pictures in it: the same request
                 # with the text only, and no pictures for the rest of this run
                 logger.warning(
@@ -189,6 +231,8 @@ class OpenAIChatLLM(BaseLLM):
     # ------------------------------------------------------------------ internals
     async def _ask_once(self, params: dict[str, Any]) -> LLMResponse:
         completion = await self.client.chat.completions.create(**params, stream=False)
+        if failure := _gateway_failure(getattr(completion, "error", None)):
+            raise failure
         if not completion.choices:
             # some gateways answer a content filter or an overload with a 200 and no choices
             raise EmptyCompletion("the endpoint answered with no choices")
@@ -232,7 +276,11 @@ class OpenAIChatLLM(BaseLLM):
         model: str | None = None
 
         try:
+            await _check_stream_response(stream)
+            next_unindexed = 0
             async for chunk in stream:
+                if failure := _gateway_failure(getattr(chunk, "error", None)):
+                    raise failure
                 if chunk.usage:
                     usage = chunk.usage.model_dump(exclude_none=True)
                 model = model or getattr(chunk, "model", None)
@@ -256,7 +304,15 @@ class OpenAIChatLLM(BaseLLM):
                         if on_delta:
                             on_delta(visible)
                 for tc in delta.tool_calls or []:
-                    idx = tc.index if tc.index is not None else 0
+                    if tc.index is not None:
+                        idx = tc.index
+                    elif tc.id:
+                        idx = next_unindexed
+                        while idx in tool_acc:
+                            idx += 1
+                        next_unindexed = idx + 1
+                    else:
+                        idx = max(tool_acc) if tool_acc else 0
                     acc = tool_acc.setdefault(idx, {"id": None, "name": "", "arguments": ""})
                     if tc.id:
                         acc["id"] = tc.id
@@ -266,13 +322,28 @@ class OpenAIChatLLM(BaseLLM):
                         if tc.function.arguments:
                             acc["arguments"] += tc.function.arguments
         except Exception as exc:
-            # what the person already saw is not shown twice: text, or the thinking
-            # streamed live (the reasoning callback is set only while it is displayed)
-            if content_parts or (reasoning_parts and on_reasoning_delta is not None):
+            # The SDK itself raises a base APIError before yielding a standard SSE error.
+            # Keep HTTP status and transport exceptions intact.
+            failure = _gateway_failure(exc.body) if type(exc) is openai.APIError else None
+            # what the person already saw is not shown twice: text or thinking streamed live
+            if (content_parts and on_delta is not None) or (
+                reasoning_parts and on_reasoning_delta is not None
+            ):
                 raise PartialStreamError(
                     "the model stream failed after visible text was shown; it was not retried"
-                ) from exc
+                ) from (failure or exc)
+            if failure is not None:
+                raise failure from None
             raise
+        finally:
+            closer = getattr(stream, "close", None) or getattr(stream, "aclose", None)
+            if callable(closer):
+                try:
+                    res = closer()
+                    if hasattr(res, "__await__"):
+                        await res
+                except Exception:  # noqa: BLE001
+                    pass
 
         tail = think.flush()
         if tail:

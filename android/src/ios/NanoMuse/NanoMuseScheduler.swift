@@ -298,14 +298,20 @@ final class NanoMuseScheduler: ObservableObject {
         guard var r = routine(id: id), !running.contains(id) else { return false }
         running.insert(id)
         defer { running.remove(id) }
-        // Mark the slot as taken first, so a crash mid-run does not re-run it on the next open.
+        let feed = r.id == NanoMuseFeedFlow.routineId
+        let manualFeed = feed && (trigger == "manual" || trigger == "feed-now")
+        let topic = manualFeed ? NanoMuseFeedStore.shared.topicForRequest(manual: true) : nil
+        // Take a scheduled slot before running it, but a separate request for a topic
+        // must not consume a pending daily preparation.
         let startedAt = Date()
-        r.lastFiredAt = startedAt
-        update(r)
+        if topic == nil {
+            r.lastFiredAt = startedAt
+            update(r)
+        }
 
         let outcome: NanoMuseHeadless.Outcome
-        if r.id == NanoMuseFeedFlow.routineId {
-            outcome = await NanoMuseFeedWriter.run(r, manual: trigger == "manual" || trigger == "feed-now")
+        if feed {
+            outcome = await NanoMuseFeedWriter.run(r, manual: manualFeed, topic: topic)
         } else {
             outcome = await NanoMuseHeadless.run(prompt: prompt(for: r), sessionId: r.sessionId, title: r.label,
                                                 source: "nanomuse-routine", routine: r.label, run: runKind(r))
@@ -314,7 +320,7 @@ final class NanoMuseScheduler: ObservableObject {
         if fresh.sessionId == nil, let sid = outcome.sessionId { fresh.sessionId = sid }
         fresh.runs.insert(NanoMuseRoutine.Run(at: startedAt, ok: outcome.ok, note: outcome.note), at: 0)
         if fresh.runs.count > Self.maxRunsKept { fresh.runs = Array(fresh.runs.prefix(Self.maxRunsKept)) }
-        if fresh.repeatMode == .once, fresh.intervalHours == nil { fresh.enabled = false }
+        if topic == nil, fresh.repeatMode == .once, fresh.intervalHours == nil { fresh.enabled = false }
         update(fresh)
         NanoMuseRoutineEvents.finished.send((fresh, outcome))
         return outcome.ok
@@ -390,7 +396,7 @@ final class NanoMuseScheduler: ObservableObject {
             let center = UNUserNotificationCenter.current()
             let settings = await center.notificationSettings()
             defer { NanoMuseDeadlineNotifications.shared.refresh() }
-            guard settings.authorizationStatus == .notDetermined else { return }
+            guard NanoMuseSafetyLevel.current != .unattended, settings.authorizationStatus == .notDetermined else { return }
             _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
         }
     }

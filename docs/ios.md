@@ -55,6 +55,10 @@ This setting controls the interface; it does not force the language of model rep
 
 In the Muse layout's local main chat, open **More → Thinking Intensity** to turn reasoning off or select a level supported by the current model. In a local side chat, tap the lightbulb in the chat header to open the same picker. The choice applies to this chat and is saved with it; an unsent draft keeps the choice, including Off, when its session is created. Without an explicit choice, the new chat inherits the model group's default. Models that do not support reasoning show an explanation. Read-only remote chats do not offer this control. Model-group defaults remain under **Settings → Model groups → Session Defaults**.
 
+## Clearing synced conversations
+
+Clearing the cloud copy keeps the chats on your iPhone. When you reconnect, only pending and new messages are sent, even if another device has started a new main chat. Turning conversation sync off and back on explicitly uploads this phone’s eligible history again.
+
 ## Device chats
 
 In the Muse layout, open **New Chat** and choose one of your account's devices. You can also
@@ -82,21 +86,21 @@ Current service announcements appear above the main chat. Tap a notice to read i
 
 ## Safety level
 
-**Settings → Permissions** offers Cautious, Balanced and Unattended. Tasks you
-start here can click and type in the in-app browser on first use. Protected
-browser and device actions still follow their permission rules. If you enabled
-Unattended in an earlier build, select it again to allow first-use actions.
-Essential hand-overs in a local chat (such as browser sign-in via `hand_over`)
-and questions for missing information still reach you; if you already provided
-non-payment login credentials upfront in that chat, the agent can proceed without
-interrupting. You can leave a reason when you decline a permission sheet, and
-clear saved reasons under Permissions.
+**Settings → Permissions** offers Cautious, Balanced and Unattended. If you
+enabled Unattended in an earlier build, select it again to allow first-use actions.
+In Unattended mode, only a local sign-in or verification code can prompt you
+to take over. Approval and question cards stay off. Tasks can continue ordinary
+actions in the in-app browser, but steps that require new permission stop.
+[Experimental iPhone Hands](ios-hands-experimental.md) also stops sensitive
+or ambiguous actions without asking for approval.
 
 The app checks its configured relay on launch and when returning to the foreground, at most once every 15 minutes. The Announcements page also has a refresh button. Notices use Chinese for a Chinese interface and English otherwise. They contain plain text and optional HTTPS links that open only when tapped. They stay outside conversation history and model context, disappear after expiry, and are hidden while the app is locked. A failed check does not interrupt chats.
 
 ## What is nanoMuse here
 
 A goal can have a local deadline chosen at creation or in Goals. The Feed shows one approaching or recently missed deadline with its next unfinished step. Mark the step done there, open the goal, show it again tomorrow, or hide that deadline. The card works offline when you open the Feed. On-device deadline notifications are on by default unless you previously turned them off in Feed settings. System notification permission is still required. Turn off regular check-ins for any goal you want to use deadline notifications for. iPhone schedules just the next eligible local 09:00 alert on the due date (or the day you snoozed it to). The lock screen only says to check the Feed. Completing or changing the goal updates the pending alert when the app runs. If the app stays suspended, iOS can deliver the one already scheduled.
+
+To write your first post, open the sliders in Feed, enter a topic such as “What should I check before a bike ride?” and tap *Write it now*. This saves the edit and asks your configured model for a short checklist using only the topic and language. You can do this even with no chats or goals and with the daily routine off.
 
 The Feed can prepare material for an open goal or an upcoming appointment recorded in a recent diary entry. A separate note or saved preference must add something relevant. Each card includes its source excerpts. An explicit cancellation or a passed appointment can rule out a diary signal. The scheduled writer has no tools.
 
@@ -494,8 +498,8 @@ Ours, in `NanoMuse/`:
   an update the old one can show a few more times, a reinstall shows the new one at once.
 - **Side chats and presence (0.1.38, Contract C9)** (`NanoMuseSync.swift`, `NanoMusePresence.swift`,
   `NanoMuseSyncSettings.swift`, `NanoMuseFromDeviceCaption.swift`): *Data controls → Also sync
-  side chats* is per device and off by default: only the main conversation goes up and the pull
-  asks `scope=main`; side rows that still arrive are ignored. Turning it on pulls once from
+  side chats* is on by default for each device. Turning it off limits sync to the main chat
+  (`scope=main`) and ignores incoming side chats. Turning it back on pulls once from
   `since=0&scope=all&tail=300` (idempotent by `mid`) and the side chats go up with the next push;
   turning it off narrows the traffic again and deletes nothing. A table's first pull is
   `since=0&tail=300`: the newest 300 texts, not the whole history. Presence: `POST

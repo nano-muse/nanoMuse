@@ -294,6 +294,9 @@ fun AppearanceScreen(
     var selectedLanguage by remember { mutableStateOf(prefs.getString(KEY_LANGUAGE, "") ?: "") }
     var selectedAppIcon by remember { mutableStateOf(AppIconRepository.current(context)) }
     var headerModel by remember { mutableStateOf(prefs.getBoolean(KEY_NM_HEADER_MODEL, false)) } // nanoMuse
+    // nanoMuse: local display preference, independent of sync and storage.
+    val timeKey = io.github.nanomuse.ui.chat.SHOW_MESSAGE_TIMES
+    var showTimes by remember { mutableStateOf(prefs.getBoolean(timeKey, false)) }
     var showSteps by remember { mutableStateOf(prefs.getBoolean(KEY_NM_SHOW_STEPS, true)) } // nanoMuse: on by default
     var finalReplyOnly by remember { mutableStateOf(io.github.nanomuse.speech.NanoMuseSpeechPrefs.finalReplyOnly(context)) } // nanoMuse: on by default
     var showVoiceInput by remember { mutableStateOf(io.github.nanomuse.speech.NanoMuseSpeechPrefs.showVoiceInputButton(context)) } // nanoMuse: off by default
@@ -334,6 +337,18 @@ fun AppearanceScreen(
             header = stringResource(R.string.nm_appearance_section_chat),
             footer = stringResource(R.string.nm_appearance_steps_footer),
         ) {
+            // nanoMuse: leave the compact transcript unchanged until requested.
+            SettingsSwitchRow(
+                icon = Icons.Outlined.History,
+                iconColor = tileBlue,
+                title = stringResource(R.string.nm_appearance_message_times),
+                checked = showTimes,
+                onCheckedChange = {
+                    showTimes = it
+                    prefs.edit().putBoolean(timeKey, it).apply()
+                },
+                showDivider = true,
+            )
             SettingsSwitchRow(
                 icon = Icons.Outlined.Psychology,
                 iconColor = tilePurple,

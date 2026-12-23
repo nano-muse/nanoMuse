@@ -45,7 +45,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Bună, sunt nanoMuse, asistentul care trăiește pe telefonul tău. Lasă-mă să-ți iau câteva lucruri de pe cap.</string>
-    <string name="nm_intro_how_i_work">Câteva lucruri despre cum lucrez:\n\n- Am propriul computer (un sandbox Linux și un browser), așa că pot rula comenzi, deschide site-uri și completa formulare.\n- Pot citi și organiza fișierele și fotografiile pe care mi le pui la dispoziție și pot avea grijă de mementouri și de sarcinile programate.\n- Înainte de orice pas care contează, te întreb mai întâi.\n- Totul rulează pe acest telefon. Mesajele tale ajung la modelul pe care l-ai configurat; cu nanoMuse Cloud, această conversație te urmează și pe celelalte dispozitive; se poate opri din Controlul datelor.</string>
+    <string name="nm_intro_how_i_work">Câteva lucruri despre cum lucrez:\n\n- Am propriul computer (un sandbox Linux și un browser), așa că pot rula comenzi, deschide site-uri și completa formulare.\n- Pot citi și organiza fișierele și fotografiile pe care mi le pui la dispoziție și pot avea grijă de mementouri și de sarcinile programate.\n- Permisiunile pe care le setezi stabilesc când îți cer confirmarea.\n- Mesajele tale sunt trimise modelului pe care îl folosești. Când sincronizarea este activă, nanoMuse Cloud sincronizează conversațiile între dispozitivele tale. O poți dezactiva din „Controlul datelor”.</string>
     <string name="nm_intro_ask_name">Înainte să începem, cum să-ți spun?</string>
 
     <!-- First conversation: the name chooser -->
@@ -224,7 +224,7 @@
     <string name="nm_feed_prompt">Scrie fluxul de azi.</string>
     <string name="nm_feed_default_preferences">Construiește-mi un flux despre ce mă interesează. Scurt și direct, ușor de parcurs, fără clickbait.</string>
     <string name="nm_feed_intro_title">Despre flux</string>
-    <string name="nm_feed_intro_desc">Postări scurte pe care agentul tău le scrie pentru tine din ce își amintește: fișierele de memorie, jurnalul ultimei săptămâni, obiectivele tale. Propoziția de mai jos ghidează fiecare postare de acum înainte; o poți edita oricând.</string>
+    <string name="nm_feed_intro_desc">Scrie un subiect, cum ar fi pregătirea pentru o plimbare cu bicicleta, apoi atinge „Scrie-l acum” pentru o listă de verificare. Rutina zilnică folosește obiectivele și notițele recente.</string>
     <string name="nm_feed_edit">Editează</string>
     <string name="nm_feed_got_it">Am înțeles</string>
     <string name="nm_feed_save">Salvează</string>
@@ -249,7 +249,9 @@
     <string name="nm_feed_type_note">Notă</string>
     <string name="nm_feed_empty_title">Nimic în flux încă</string>
     <string name="nm_feed_empty_body">La %1$s, fluxul caută legături între obiectivele tale și notițele recente. Dacă găsește ceva util, aici apare o ciornă, o listă de verificare sau o întrebare.</string>
-    <string name="nm_feed_nothing_new">Nu este nimic nou de pregătit momentan.</string>
+    <string name="nm_feed_nothing_new">Nu ai noutăți în notițe. Introdu un subiect în setările fluxului și încearcă din nou.</string>
+    <string name="nm_feed_manual_failed">Nu s-a putut scrie postarea. Verifică modelul sau alege un subiect mai precis.</string>
+    <string name="nm_feed_duplicate">Lista este deja în fluxul tău. Încearcă alt subiect.</string>
     <string name="nm_feed_empty_how_title">Ghidează-l cu o propoziție</string>
     <string name="nm_feed_empty_how_body">Atinge butonul de reglaje din dreapta sus ca să-mi spui ce vrei mai mult, să oprești rutina zilnică sau să mă pui să scriu prima zi acum.</string>
     <string name="nm_feed_card_posted">Adăugat în fluxul tău</string>
@@ -422,6 +424,7 @@
     <string name="nm_appearance_header_model_title">Arată modelul sub nume</string>
     <string name="nm_appearance_header_model_footer">Muse arată doar numele. Pornește asta ca să vezi grupul de modele și furnizor · model dedesubt; atinge-le pentru a comuta. Oprit, modelul e sub ••• → Model și în Setări.</string>
     <string name="nm_appearance_section_chat">Conversație</string>
+    <string name="nm_appearance_message_times">Afișează ora mesajelor</string>
     <string name="nm_appearance_steps_title">Arată pașii agentului</string>
     <string name="nm_appearance_steps_footer">Oprit, chatul păstrează doar răspunsurile, iar rândul de sub față spune ce face agentul chiar acum. Pornit, fiecare pas apare în chat: fiecare unealtă folosită, raționamentul lui și o bară deasupra câmpului de scris care deschide detaliile pasului.</string>
     <string name="nm_chat_menu_model">Model</string>
@@ -1484,7 +1487,7 @@
     <string name="nm_safety_unattended">Nesupravegheat</string>
     <string name="nm_safety_cautious_detail">Confirmă acțiunile sensibile și instalarea de software.</string>
     <string name="nm_safety_balanced_detail">Folosește regulile obișnuite și permisiunile salvate.</string>
-    <string name="nm_safety_unattended_detail">Execută acțiunile locale fără confirmări obișnuite, inclusiv prima dată. Pașii esențiali, precum conectarea în browser sau datele lipsă, îți vor cere în continuare ajutorul. Permisiunile sistemului și acțiunile protejate cer aprobare separată.</string>
+    <string name="nm_safety_unattended_detail">Fără carduri de aprobare. Intervii doar când unei sarcini locale îi lipsesc datele de conectare sau codul de verificare. Pașii fără permisiune se opresc.</string>
     <string name="nm_safety_unattended_upgrade">Setarea anterioară este încă activă. Alege „Nesupravegheat” pentru a executa noile acțiuni locale fără confirmare.</string>
     <string name="nm_risk_decline_reason">Motivul refuzului (opțional)</string>
     <string name="nm_risk_previous_decline">Motivul anterior: %1$s</string>
@@ -1536,4 +1539,26 @@
     <string name="nm_wait_relay_retrying">Model ocupat, se reîncearcă automat (%1$d s)…</string>
     <string name="nm_wait_retrying">Model ocupat, se reîncearcă automat (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model ocupat, se reîncearcă în %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Se descarcă actualizarea (%1$d%%)…</string>
+    <string name="nm_version_verifying">Se verifică pachetul…</string>
+    <string name="nm_version_ready">%1$s descărcat, atinge pentru a instala</string>
+    <string name="nm_version_install">Instalează</string>
+    <string name="nm_version_download_failed">Actualizarea a eșuat. Atinge pentru a verifica din nou</string>
+    <string name="nm_drawer_delete_all_side">Șterge tot</string>
+    <string name="nm_drawer_delete_all_side_title">Ștergi toate chaturile secundare?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Ștergi %1$d chaturi secundare? Chatul principal va rămâne.</string>
+    <string name="nm_cloud_code_email_hint">Codul a fost trimis. Dacă nu ajunge într-un minut, verifică folderul spam.</string>
+    <string name="nm_menu_item_session_lock">Blocare chat</string>
+    <string name="nm_chat_menu_compact_now">Compactează mesajele</string>
+    <string name="nm_chat_menu_customize">Personalizează ordinea meniului</string>
+    <string name="nm_chat_menu_customize_title">Personalizează ordinea meniului</string>
+    <string name="nm_chat_menu_customize_hint">Trage mânerele sau atinge săgețile pentru a reordona meniul chatului.</string>
+    <string name="nm_chat_menu_customize_reset">Resetează</string>
+    <string name="nm_core_export_section">Export local fișiere de bază</string>
+    <string name="nm_core_export_button">Exportă fișierele de bază (ZIP)</string>
+    <string name="nm_core_export_footer">Exportă SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, note zilnice, skill-uri și setări non-secrete într-un ZIP local. Cheile API și token-urile sunt omise.</string>
+    <string name="nm_core_export_done">S-au exportat %1$d fișiere (%2$s).</string>
+    <string name="nm_core_export_failed">Export eșuat: %1$s</string>
+    <string name="nm_gateway_chat_label">Trimite un ID de conversație către acest gateway</string>
+    <string name="nm_gateway_chat_label_note">X-Session-Id permite gruparea cererilor după conversație. ID-ul este unic pentru acest furnizor și rămâne același după repornire.</string>
 </resources>

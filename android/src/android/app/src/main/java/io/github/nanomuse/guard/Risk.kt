@@ -76,9 +76,13 @@ data class RiskAssessment(
     val rememberable: Boolean = true,
     /** Exact remote wire class, kept only to prevent aliases from sharing a grant. */
     val wireRisk: String? = null,
+    /** A compound command can be classified OUTBOUND and still delete files. */
+    val includesDeletion: Boolean = false,
 ) {
+    val deletesData: Boolean get() = riskClass == RiskClass.DESTRUCTIVE || includesDeletion
+
     val needsApproval: Boolean
-        get() = warnings.isNotEmpty() || riskClass == RiskClass.DESTRUCTIVE ||
+        get() = warnings.isNotEmpty() || deletesData ||
             riskClass == RiskClass.OUTBOUND || riskClass == RiskClass.REMOTE || riskClass == RiskClass.MONEY
 
     companion object {
@@ -93,6 +97,7 @@ data class RiskAssessment(
                 warnings = (a.warnings + b.warnings).distinct(),
                 rememberable = a.rememberable && b.rememberable,
                 wireRisk = a.wireRisk.takeIf { it == b.wireRisk },
+                includesDeletion = a.deletesData || b.deletesData,
             )
         }
     }

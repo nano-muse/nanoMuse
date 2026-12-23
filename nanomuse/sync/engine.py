@@ -26,13 +26,11 @@ addressed to another device (``Thread.device``) and chats another device opened 
 (``Thread.remote_from``) are not synced — the other device has the same conversation as
 its own.
 
-**Main first** (C9, relay 0.20). By default only the main conversation syncs: pushes send
-``kind: main`` alone and pulls ask for ``scope=main``. *Settings → Data controls → Also sync
-side chats* (``side_chats`` here, default from ``[sync] side_chats``) turns the side chats
-on for this device: they are pushed too, pulls ask for ``scope=all``, and the moment it is
-turned on one pull from ``since=0&scope=all&tail=300`` brings the other devices' side chats
-(idempotent by ``mid`` / ``cid``). Off again stops pushing and pulling them; what was synced
-stays where it is. A fresh device's first pull asks for the **tail** — the newest 300
+**Side chats** (C9, relay 0.20). Devices sync main and side chats by default
+(``scope=all``). Turning off *Settings → Data controls → Also sync side chats* limits
+pushes and pulls to the main conversation (``scope=main``) and keeps existing copies.
+Turning it back on pulls ``since=0&scope=all&tail=300`` once, deduplicated by mid and cid.
+A fresh device's first pull asks for the **tail** — the newest 300
 messages and their conversations — so the chat is on screen in seconds; older history stays
 on the devices that wrote it. **Presence**: a turn that starts on a synced conversation
 posts ``working: true`` to the relay right after the person's message went up, and
@@ -67,8 +65,7 @@ from typing import TYPE_CHECKING, Any
 
 from nanomuse.cloud import CloudError
 from nanomuse.logger import logger
-from nanomuse.schema import Message
-from nanomuse.server.events import MAIN_THREAD, now_iso
+from nanomuse.schema import MAIN_THREAD, Message, now_iso
 from nanomuse.sync.client import SyncClient
 
 if TYPE_CHECKING:
@@ -124,7 +121,7 @@ class ConversationSync:
             # C9: this device's side chats too (and the other devices'); off = main only
             "side_chats": bool(svc.settings.sync.side_chats),
             "cids": {},  # thread id → cid
-            "titles": {},  # thread id → the title last pushed
+            "titles": {},  # last local title accounted for, not necessarily the relay's title
             # C10: thread id → the account (`account.id`) it was synced with; absent = none
             "owners": {},
             # C10: account id → the thread that holds that account's main chat while another
@@ -148,8 +145,10 @@ class ConversationSync:
         # presence (C9): cid → {thread, device, device_name, state, detail, at} for the other
         # devices' turns under way; a frame says so, a reply or ten minutes clears it
         self.working: dict[str, dict[str, Any]] = {}
-        # a one-off pull from zero waiting its turn (side chats just turned on)
-        self._pull_from_zero = False
+        # Requests that raced a sign-in or a change of scope cannot commit their replies.
+        self._revision = 0
+        self._pull_again = False
+        self._retry_push = False
         # a 401 from the relay: nothing more until the next sign-in
         self._paused = False
         self._applying = False
@@ -168,12 +167,23 @@ class ConversationSync:
         except (OSError, ValueError):
             return
         if isinstance(data, dict):
-            for key in ("account_id", "cursor", "enabled", "side_chats"):
+            for key in (
+                "account_id",
+                "cursor",
+                "enabled",
+                "side_chats",
+                "refresh_sides",
+                "side_cursor",
+            ):
                 if key in data:
                     self.state[key] = data[key]
             for key in ("cids", "titles", "owners", "mains"):
                 if isinstance(data.get(key), dict):
                     self.state[key] = {str(k): str(v) for k, v in data[key].items()}
+
+            # A legacy cursor may have advanced with only main chat changes.
+            if "side_chats" not in data and self.side_chats and self.cursor > 0:
+                self._prepare_side_refresh()
 
     def _save(self) -> None:
         try:
@@ -193,7 +203,7 @@ class ConversationSync:
 
     @property
     def side_chats(self) -> bool:
-        return bool(self.state.get("side_chats", False))
+        return bool(self.state["side_chats"])
 
     @property
     def scope(self) -> str:
@@ -207,6 +217,20 @@ class ConversationSync:
     def active(self) -> bool:
         """Signed in, switched on, not paused by a refused key."""
         return self.enabled and self.svc.hub.signed_in and not self._paused
+
+    def _session(self) -> tuple[int, int]:
+        return self.svc.hub.account_epoch, self._revision
+
+    def _same_account(self, epoch: int) -> bool:
+        return self.svc.hub.account_epoch == epoch and not self.svc.hub.account_transition.locked()
+
+    def _current(self, session: tuple[int, int]) -> bool:
+        return (
+            self._same_account(session[0])
+            and self._revision == session[1]
+            and self.active
+            and not self._stopped
+        )
 
     def cid_of(self, thread_id: str) -> str | None:
         v = self.state["cids"].get(thread_id)
@@ -259,15 +283,6 @@ class ConversationSync:
         if not self._mine(thread):
             return False
         return self.side_chats or thread.id == MAIN_THREAD
-
-    def _cid_for(self, thread: Thread) -> str:
-        cid = self.cid_of(thread.id)
-        if cid is None:
-            cid = new_cid()
-            self.state["cids"][thread.id] = cid
-            self._save()
-        self._adopt(thread.id)
-        return cid
 
     def view(self) -> dict[str, Any]:
         """What the Data controls page shows: the switch, whether it can be used, the cursor."""
@@ -326,6 +341,13 @@ class ConversationSync:
             await asyncio.sleep(PULL_EVERY_S)
             if self.active:
                 self.pull_soon()
+                if self._retry_push:
+                    self.push_soon(delay=0)
+
+    def reconnected(self) -> None:
+        """A welcome can follow lost sync frames and an interrupted POST."""
+        self.pull_soon()
+        self.push_soon(delay=0)
 
     def account_changed(self, account_id: str) -> None:
         """Signed in (again). A different account (C10 rule 4) starts from cursor 0 — a fresh
@@ -334,9 +356,12 @@ class ConversationSync:
         back shows its conversations again."""
         self._paused = False
         self.last_error = ""
+        self._revision += 1
+        self._retry_push = False
         previous = self.account_id
         if account_id and account_id != previous:
-            self.state.update(account_id=account_id, cursor=0)
+            self.state.pop("side_cursor", None)
+            self.state.update(account_id=account_id, cursor=0, refresh_sides=False)
             self.working.clear()
             self._announced.clear()
             self._presence_scheduled.clear()
@@ -392,15 +417,16 @@ class ConversationSync:
 
     def signed_out(self) -> None:
         """The key is gone: nothing more until the next sign-in; what is local stays."""
+        self._revision += 1
         for t in (self._push_task, self._pull_task):
             if t is not None and not t.done():
                 t.cancel()
+        self._pull_task = self._push_task = None
         self._paused = False
 
     def _clear_marks(self) -> None:
-        """Every synced event is unsynced again: the next push sends it all (a new account, the
-        switch turned back on, the main chat re-homed). Another account's rows are left as
-        they are (C10): they are not going anywhere from here."""
+        """Explicitly turning sync back on requests a backfill of our local messages.
+        Another account's rows are left alone (C10)."""
         for thread in self.svc.threads.values():
             if self._mine(thread):
                 self._clear_thread_marks(thread)
@@ -424,7 +450,11 @@ class ConversationSync:
         relay: dict[str, Any] | None = None
         if self.svc.hub.signed_in:
             self.client.cloud.api_key = self.svc.hub._key()
+            epoch = self.svc.hub.account_epoch
             relay = await self.client.set_enabled(enabled)
+            if not self._same_account(epoch):
+                return self.view()
+        self._revision += 1
         self.state["enabled"] = enabled
         self._save()
         if enabled:
@@ -440,6 +470,17 @@ class ConversationSync:
                     t.cancel()
         return {**self.view(), "relay": relay}
 
+    def _prepare_side_refresh(self) -> None:
+        self.state["refresh_sides"] = True
+        # Persist before scheduling. An offline toggle, interrupted first request or
+        # restart must not leave a main-only cursor masquerading as an all-chat cursor.
+        if "side_cursor" not in self.state and any(
+            tid != MAIN_THREAD and self.owner_of(tid) == self.account_id
+            for tid in self.state["cids"]
+        ):
+            # A snapshot from before we saved the last all-chat cursor.
+            self.state["side_cursor"] = 0
+
     def set_side_chats(self, on: bool) -> dict[str, Any]:
         """Data controls → *Also sync side chats* (C9). On: this device's side chats go up
         (oldest first, with the next push) and one pull from zero with ``scope=all&tail=300``
@@ -447,10 +488,14 @@ class ConversationSync:
         on = bool(on)
         if on == self.side_chats:
             return self.view()
+        self._revision += 1
         self.state["side_chats"] = on
+        if on:
+            self._prepare_side_refresh()
+        else:
+            self.state.pop("refresh_sides", None)
         self._save()
-        if on and self.active:
-            self._pull_from_zero = True
+        if self.active:
             self.pull_soon()
             self.push_soon(delay=0.5)
         return self.view()
@@ -460,10 +505,13 @@ class ConversationSync:
         if not self.svc.hub.signed_in:
             return None
         self.client.cloud.api_key = self.svc.hub._key()
+        epoch = self.svc.hub.account_epoch
         try:
-            return await self.client.state()
+            result = await self.client.state()
+            return result if self._same_account(epoch) else None
         except CloudError as exc:
-            self._note_error(exc)
+            if self._same_account(epoch):
+                self._note_error(exc)
             return None
 
     async def delete_remote(self) -> dict[str, Any] | None:
@@ -472,7 +520,11 @@ class ConversationSync:
         if not self.svc.hub.signed_in:
             return None
         self.client.cloud.api_key = self.svc.hub._key()
+        epoch = self.svc.hub.account_epoch
         out = await self.client.wipe()
+        if not self._same_account(epoch):
+            return None
+        self.state.pop("side_cursor", None)
         self.state["cursor"] = int(out.get("cursor") or self.cursor)
         self._save()
         return out
@@ -500,9 +552,13 @@ class ConversationSync:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        self._keep(loop.create_task(self._send_working(thread, working), name="sync-working"))
+        self._keep(
+            loop.create_task(
+                self._send_working(thread, working, self._session()), name="sync-working"
+            )
+        )
 
-    async def _send_working(self, thread: Thread, working: bool) -> None:
+    async def _send_working(self, thread: Thread, working: bool, session: tuple[int, int]) -> None:
         for _ in range(3):  # a push rescheduled under us: wait for the one that replaced it
             push = self._push_task
             if push is None or push.done():
@@ -513,7 +569,12 @@ class ConversationSync:
             # open a connection to the relay while the engine is stopping
             await asyncio.wait({push})
         cid = self.cid_of(thread.id)
-        if not cid or not self.active or self._stopped:
+        if (
+            not cid
+            or not self._current(session)
+            or self.svc.threads.get(thread.id) is not thread
+            or not self._eligible(thread)
+        ):
             return
         status = self.svc.ui.status.get(thread.id) or {}
         state = str(status.get("state") or "working")
@@ -544,13 +605,15 @@ class ConversationSync:
         if thread_id in self._presence_scheduled:
             return
         self._presence_scheduled.add(thread_id)
-        self._keep(asyncio.create_task(self._presence_later(thread), name="sync-presence"))
+        self._keep(
+            asyncio.create_task(self._presence_later(thread, self._session()), name="sync-presence")
+        )
 
-    async def _presence_later(self, thread: Thread) -> None:
+    async def _presence_later(self, thread: Thread, session: tuple[int, int]) -> None:
         """One post per interval, until what is announced is what the run is doing: a step
         that lands while a post is under way is caught by the next round, not lost."""
         try:
-            while not self._stopped and self.active:
+            while self._current(session):
                 await asyncio.sleep(PRESENCE_INTERVAL_S)
                 status = self.svc.ui.status.get(thread.id) or {}
                 state = str(status.get("state") or "")
@@ -559,7 +622,7 @@ class ConversationSync:
                 detail = str(status.get("detail") or "")
                 if self._announced.get(thread.id) == (state, detail):
                     return
-                await self._send_working(thread, True)
+                await self._send_working(thread, True, session)
         finally:
             self._presence_scheduled.discard(thread.id)
 
@@ -622,13 +685,18 @@ class ConversationSync:
             and self.active
             and not self._stopped
             and not self._applying
+            and (not owner or owner == self.account_id)
             and (self.side_chats or thread_id == MAIN_THREAD)
         ):
             try:
                 loop = asyncio.get_running_loop()
             except RuntimeError:
                 return
-            self._keep(loop.create_task(self._delete_remote_conversation(cid), name="sync-delete"))
+            self._keep(
+                loop.create_task(
+                    self._delete_remote_conversation(cid, self._session()), name="sync-delete"
+                )
+            )
 
     def on_frame(self, frame: dict[str, Any]) -> None:
         """The hub says another device pushed: pull when our cursor is behind. Or (C9) that
@@ -691,12 +759,14 @@ class ConversationSync:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _delete_remote_conversation(self, cid: str) -> None:
+    async def _delete_remote_conversation(self, cid: str, session: tuple[int, int]) -> None:
+        if not self._current(session):
+            return
         self.client.cloud.api_key = self.svc.hub._key()
         try:
             await self.client.delete_conversation(cid)
         except CloudError as exc:
-            if exc.code != "no_conversation":
+            if self._current(session) and exc.code != "no_conversation":
                 self._note_error(exc)
 
     # ------------------------------------------------------------------ scheduling
@@ -742,6 +812,7 @@ class ConversationSync:
         if not self.active or self._stopped:
             return
         if self._pull_task is not None and not self._pull_task.done():
+            self._pull_again = True
             return
         try:
             loop = asyncio.get_running_loop()
@@ -750,13 +821,19 @@ class ConversationSync:
         self._pull_task = loop.create_task(self._pull_quietly(), name="sync-pull")
 
     async def _pull_quietly(self) -> int:
-        try:
-            return await self.pull()
-        except CloudError:
-            pass  # noted by pull()
-        except Exception:  # noqa: BLE001
-            logger.exception("sync pull")
-        return 0
+        # A second device may finish its reply after the page was read at the relay
+        # but before this task receives it. Coalesce wake-ups, never drop the last one.
+        total = 0
+        while True:
+            self._pull_again = False
+            try:
+                total += await self.pull()
+            except CloudError:
+                pass  # noted by pull()
+            except Exception:  # noqa: BLE001
+                logger.exception("sync pull")
+            if not self._pull_again or not self.active or self._stopped:
+                return total
 
     def _note_error(self, exc: CloudError) -> None:
         """Rule 7: network errors are silent (the next trigger tries again); ``sync_off`` flips
@@ -838,41 +915,87 @@ class ConversationSync:
             out.append((ev, wire))
         return out
 
+    @staticmethod
+    def _checkpoint(thread: Thread) -> None:
+        try:
+            thread.timeline.checkpoint()
+        except OSError as exc:
+            raise CloudError(503, "sync_storage", "Could not save the conversation.") from exc
+
     async def push(self) -> dict[str, Any]:
         """Everything new on this device to the relay, in batches of 200 messages."""
-        if not self.active:
-            return {"pushed": 0}
+        session = self._session()
         async with self._lock:
+            if not self._current(session):
+                return {"pushed": 0}
             try:
-                return await self._push_locked()
+                self._retry_push = False
+                return await self._push_locked(session)
             except CloudError as exc:
-                self._note_error(exc)
+                if self._current(session):
+                    self._note_error(exc)
+                    self._retry_push = True
                 raise
 
-    async def _push_locked(self) -> dict[str, Any]:
+    async def _push_locked(self, session: tuple[int, int]) -> dict[str, Any]:
         self.client.cloud.api_key = self.svc.hub._key()
         device = self.svc.hub.device_id
         pushed = 0
         sent = False
+        # A previously synced chat might have been deleted remotely while this
+        # device was opted out. Reconcile tombstones before offering old titles.
+        defer_sides = self.side_chats and (
+            self.state.get("refresh_sides")
+            or int(self.state.get("side_cursor", self.cursor)) < self.cursor
+        )
+        # A brand new local chat has no existing remote copy to reconcile.
+        deferred = set(self.state["cids"]) - {MAIN_THREAD} if defer_sides else set()
+        if deferred:
+            self._retry_push = True
+        refused_cids: set[str] = set()
+        restore_headers: set[str] = set()
         for _round in range(MAX_ROUNDS):
             conversations: list[dict[str, Any]] = []
+            local_titles: dict[str, tuple[str, str]] = {}
             messages: list[dict[str, Any]] = []
             pending: list[tuple[Thread, dict[str, Any]]] = []
             for thread in list(self.svc.threads.values()):
-                if not self._eligible(thread):
+                if len(messages) >= BATCH:
+                    break
+                if not self._eligible(thread) or thread.id in deferred:
                     continue
-                cid = self._cid_for(thread)
-                if self.state["titles"].get(thread.id) != thread.title:
+                previous = self.cid_of(thread.id)
+                cid = previous or new_cid()
+                if cid in refused_cids:
+                    continue
+                rows = self._unsynced(thread, cid)
+                known_title = self.state["titles"].get(thread.id)
+                # A main with a title receipt but no id was explicitly deleted. Keep
+                # it local until the next send, even after a restart or a rename.
+                restore = cid in restore_headers or (
+                    thread.id == MAIN_THREAD and previous is None and known_title is not None
+                )
+                if restore and not rows:
+                    continue
+                if restore or known_title != thread.title:
+                    if len(conversations) >= BATCH:
+                        # Never send a message ahead of the row that creates its chat.
+                        break
+                    local_titles[cid] = (thread.id, thread.title)
                     conversations.append(
                         {
                             "cid": cid,
                             "kind": "main" if thread.id == MAIN_THREAD else "side",
-                            "title": thread.title,
+                            "title": "" if restore else thread.title,
                             "created_at": _unix(thread.created_at),
                             "updated_at": _unix(thread.updated_at),
                         }
                     )
-                for ev, wire in self._unsynced(thread, cid):
+                if previous is None:
+                    self.state["cids"][thread.id] = cid
+                    self._save()
+                self._adopt(thread.id)
+                for ev, wire in rows:
                     if len(messages) >= BATCH:
                         break
                     messages.append(wire)
@@ -880,7 +1003,13 @@ class ConversationSync:
             if not conversations and not messages:
                 break
             sent = True
+            # Keep stable message IDs even if the server commits and its reply is lost.
+            for thread in {t.id: t for t, _ in pending}.values():
+                thread.timeline.save()
+                self._checkpoint(thread)
             out = await self.client.push(device, conversations, messages)
+            if not self._current(session):
+                return {"pushed": pushed}
             # the cursor only moves on a pull: the relay's cursor after our POST would skip
             # whatever the other devices pushed in between
             rejected = [r for r in out.get("rejected") or [] if isinstance(r, dict)]
@@ -888,21 +1017,36 @@ class ConversationSync:
             for r in rejected:
                 if r.get("reason") == "main_exists" and r.get("cid") and r.get("cid_main"):
                     redirect[str(r["cid"])] = str(r["cid_main"])
-            if redirect:
-                # the account's main chat already has an id: ours takes it, and its messages go
-                # again under it on the next round
-                for tid, cid in list(self.state["cids"].items()):
-                    if cid in redirect:
-                        self.state["cids"][tid] = redirect[cid]
-                        self.state["titles"].pop(tid, None)
-                        logger.info("sync: the main chat adopts the account's conversation id")
+                elif r.get("cid"):
+                    refused_cids.add(str(r["cid"]))
+            for cid, (tid, title) in local_titles.items():
+                if cid in refused_cids or self.cid_of(tid) != cid:
+                    continue
+                if cid in redirect:
+                    self.state["cids"][tid] = redirect[cid]
+                    logger.info("sync: the main chat adopts the account's conversation id")
+                # Neither recovering a missing header nor adopting another device's
+                # main is a rename. Only send a title if it changes after this request.
+                self.state["titles"][tid] = title
             refused_mids = {
                 str(r.get("mid")): str(r.get("reason") or "")
                 for r in rejected
                 if r.get("mid") and r.get("reason") != "main_exists"
             }
+            restore_headers.difference_update(local_titles)
             for thread, ev in pending:
                 mid = str(ev.get("mid") or "")
+                parent = self.cid_of(thread.id)
+                if not parent or parent in refused_cids:
+                    continue
+                if refused_mids.get(mid) == "unknown_cid":
+                    # Another device may have cleared the relay while we were offline.
+                    # Retry pending messages once with their parent, never the old history.
+                    if parent in local_titles:
+                        refused_cids.add(parent)
+                    else:
+                        restore_headers.add(parent)
+                    continue
                 if mid in refused_mids:
                     # a bad row stays bad: do not send it again and again
                     ev["synced"] = True
@@ -913,14 +1057,16 @@ class ConversationSync:
                     ev["synced"] = True
                     pushed += 1
                 thread.timeline.save()
-            for c in conversations:
-                if not any(r.get("cid") == c["cid"] for r in rejected):
-                    for tid, cid in self.state["cids"].items():
-                        if cid == c["cid"]:
-                            self.state["titles"][tid] = c["title"]
             self._save()
-            if len(messages) < BATCH and not redirect:
+            if (
+                len(conversations) < BATCH
+                and len(messages) < BATCH
+                and not redirect
+                and not restore_headers
+            ):
                 break
+        else:
+            self._retry_push = True
         if pushed:
             self.last_push_at = now_iso()
             logger.debug("sync: {} message(s) pushed", pushed)
@@ -933,23 +1079,27 @@ class ConversationSync:
     async def pull(self) -> int:
         """What the other devices pushed since our cursor, applied in order. Returns how many
         rows were applied."""
-        if not self.active:
-            return 0
+        session = self._session()
         async with self._lock:
+            if not self._current(session):
+                return 0
             try:
-                return await self._pull_locked()
+                return await self._pull_locked(session)
             except CloudError as exc:
-                self._note_error(exc)
+                if self._current(session):
+                    self._note_error(exc)
                 raise
 
-    async def _pull_locked(self) -> int:
+    async def _pull_locked(self, session: tuple[int, int]) -> int:
         self.client.cloud.api_key = self.svc.hub._key()
         applied = 0
         # C9: a fresh device (cursor 0) asks for the tail of its scope, not the whole store;
         # side chats just turned on ask once more from zero, for everything, as a tail too
-        from_zero = self._pull_from_zero or self.cursor == 0
-        self._pull_from_zero = False
+        from_zero = bool(self.state.get("refresh_sides")) or self.cursor == 0
         for _page in range(MAX_ROUNDS):
+            # A tail may omit main messages or tombstones that arrived since the
+            # previous cursor. Catch up from that cursor too when expanding scope.
+            replay = from_zero and self.cursor > 0
             if from_zero:
                 out = await self.client.changes(0, PAGE, scope=self.scope, tail=TAIL)
                 from_zero = False
@@ -961,12 +1111,37 @@ class ConversationSync:
                         skipped,
                     )
             else:
-                out = await self.client.changes(self.cursor, PAGE, scope=self.scope)
+                since = self.cursor
+                if self.side_chats:
+                    # Main-only pulls may have advanced past deletions in a side chat.
+                    since = min(since, int(self.state.get("side_cursor", since)))
+                out = await self.client.changes(since, PAGE, scope=self.scope)
+            if not self._current(session):
+                return applied
             # The page's conversations first, then its messages, each in seq order: a rename
             # puts a conversation's seq above its messages, and the relay sends every
             # message's conversation along with the page so none of them is an orphan.
             convs = [c for c in out.get("conversations") or [] if isinstance(c, dict)]
             msgs = [m for m in out.get("messages") or [] if isinstance(m, dict)]
+            if not self.cursor and self.side_chats and int(out.get("skipped") or 0) > 0:
+                # A busy side chat can fill the entire tail. Fetch main once and keep
+                # the earlier all-chat cursor for changes racing the second request.
+                main_cids = {c.get("cid") for c in convs if c.get("kind") == "main"}
+                if not any(m.get("cid") in main_cids for m in msgs):
+                    extra = await self.client.changes(0, PAGE, scope="main", tail=TAIL)
+                    if not self._current(session):
+                        return applied
+                    through = int(out.get("cursor") or 0)
+                    convs.extend(
+                        c
+                        for c in extra.get("conversations") or []
+                        if c.get("kind") == "main"
+                        and c.get("cid") not in main_cids
+                        and int(c.get("seq") or 0) <= through
+                    )
+                    msgs.extend(
+                        m for m in extra.get("messages") or [] if int(m.get("seq") or 0) <= through
+                    )
             convs.sort(key=lambda c: int(c.get("seq") or 0))
             msgs.sort(key=lambda m: int(m.get("seq") or 0))
             self._applying = True
@@ -979,14 +1154,27 @@ class ConversationSync:
                     applied += 1
             finally:
                 self._applying = False
-            self.state["cursor"] = max(self.cursor, int(out.get("cursor") or 0))
+            for cid in {str(m.get("cid") or "") for m in msgs}:
+                thread = self.thread_of(cid)
+                if thread is not None and self._eligible(thread):
+                    self.restore_pending_history(thread)
+                    self._checkpoint(thread)
+            self.state.pop("refresh_sides", None)
+            if not replay:
+                cursor = int(out.get("cursor") or 0)
+                self.state["cursor"] = max(self.cursor, cursor)
+                if self.side_chats:
+                    self.state["side_cursor"] = cursor
             self._save()
+            if replay:
+                continue
             if not out.get("more"):
                 break
         self.last_pull_at = now_iso()
         self.last_error = ""
         if applied:
             logger.info("sync: {} change(s) from the account's other devices", applied)
+        if applied or self._retry_push:
             # what adoption or a tombstone left unsynced goes up now
             self.push_soon(delay=0.5)
         return applied
@@ -1008,10 +1196,9 @@ class ConversationSync:
             if thread is None:
                 return
             if thread.id == MAIN_THREAD:
-                # the main chat is never deleted here; it starts over on the relay with a new id
+                # Keep the local history and its acknowledgements when a main is removed.
                 self.state["cids"].pop(thread.id, None)
-                self.state["titles"].pop(thread.id, None)
-                self._clear_thread_marks(thread)
+                self.state["titles"][thread.id] = thread.title
                 self._save()
                 return
             self.svc.delete_thread(thread.id)
@@ -1022,14 +1209,13 @@ class ConversationSync:
             if main is None:
                 return
             if thread is None or thread.id != MAIN_THREAD:
-                # the account's main chat: this device's main adopts its id and sends its
-                # own messages into it (rule 4)
+                # Only unsent messages follow the new id. Another device can create a
+                # replacement main after clearing the synced copy while we were offline.
                 if thread is not None:
                     # a side chat of ours carried that cid: it is the main chat elsewhere
                     self.state["cids"].pop(thread.id, None)
                 self.state["cids"][MAIN_THREAD] = cid
                 self.state["titles"][MAIN_THREAD] = main.title
-                self._clear_thread_marks(main)
                 self._save()
                 self._adopt(MAIN_THREAD)
             return
@@ -1123,11 +1309,32 @@ class ConversationSync:
         if role == "assistant" and device:
             # the reply is here: that device's "working…" line goes (C9)
             self._clear_working(cid, device)
-        if not thread.busy:
-            # the agent reads it as history on its next turn here
-            msg = Message.user(text) if role == "user" else Message.assistant(text)
-            msg.meta["mid"] = mid
-            thread.agent.messages.append(msg)
-            thread.agent._save_session()
+        # Show the bubble now, but do not mutate a running model's history.
+        # A restart before the turn finishes must not lose this pending merge.
+        ev["sync_pending_history"] = True
         self.svc.bus.publish({"kind": "event", "event": ev})
         self.svc.bus.publish({"kind": "thread", "thread": thread.meta()})
+
+    def restore_pending_history(self, thread: Thread) -> None:
+        """Merge a received page once, after the current turn and before the next."""
+        if thread.busy or not self._mine(thread) or self.svc.threads.get(thread.id) is not thread:
+            return
+        pending = [ev for ev in thread.timeline.events if ev.get("sync_pending_history")]
+        if not pending:
+            return
+        known = {m.meta.get("mid") for m in thread.agent.messages}
+        for ev in pending:
+            mid = ev["mid"]
+            if mid not in known:
+                msg = (
+                    Message.user(ev["text"])
+                    if ev["type"] == "user"
+                    else Message.assistant(ev["text"])
+                )
+                msg.meta["mid"] = mid
+                thread.agent.messages.append(msg)
+                known.add(mid)
+        thread.agent._save_session()
+        for ev in pending:
+            del ev["sync_pending_history"]
+        thread.timeline.save()

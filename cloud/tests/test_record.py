@@ -145,6 +145,80 @@ def test_stream_assembler_rebuilds_the_message():
     assert StreamAssembler().message() == {"role": "assistant", "content": ""}
 
 
+@pytest.mark.parametrize("split", [False, True])
+def test_account_totals_seek_only_its_calls_and_distinct_files(tmp_path, split):
+    db = Database(str(tmp_path / "core.db"), str(tmp_path / "records.db") if split else "")
+    with db.tx() as c:
+        c.executemany(
+            "INSERT INTO turns(id,account_id,ts,source,status,turn_start,prompt_tokens,completion_tokens,media,media_bytes,request,response) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,X'01',X'02')",
+            [
+                ("older", "a", 9, "cloud", "ok", 1, 1, 1, 0, 0),
+                ("first", "a", 10, "own", "ok", 1, 10, 2, 1, 7),
+                ("second", "a", 10, "cloud", "partial", 0, 11, 3, 1, 7),
+                ("other", "b", 10, "own", "ok", 1, 100, 4, 1, 20),
+            ],
+        )
+    db.add_blob("shared", "image/png", 7, "a")
+    db.add_blob("shared", "image/png", 7, "a", "profile")
+    db.add_blob("shared", "image/png", 7, "b")
+    db.add_blob("another", "image/png", 3, "a")
+    db.add_blob("private", "image/png", 20, "b")
+    reader = db.reader()
+    seen: list[str] = []
+    reader._conn.set_trace_callback(seen.append)
+    result = reader.record_totals(10, "a")
+    assert reader.account_blob_bytes("a") == 10
+    reader._conn.set_trace_callback(None)
+    assert result == {
+        "n": 2,
+        "accounts": 1,
+        "prompt_tokens": 21,
+        "completion_tokens": 5,
+        "media": 2,
+        "media_bytes": 14,
+        "own": 1,
+        "partial": 1,
+        "turns": 1,
+        "files": 2,
+        "store_bytes": 10,
+    }
+    assert not any(reader.record_totals(0, "empty").values())
+    assert reader.account_blob_bytes("empty") == 0
+    assert reader.record_totals(0, "a")["n"] == 3
+    assert reader.record_totals()["store_bytes"] == 30
+    plans = [" | ".join(r[3] for r in reader._conn.execute("EXPLAIN QUERY PLAN " + sql)) for sql in seen if sql.startswith("SELECT")]
+    assert len(plans) == 3
+    assert "USING COVERING INDEX turns_account (account_id=? AND ts>?)" in plans[0]
+    assert "USING COVERING INDEX turns_figures (ts=? AND account_id=?)" in plans[0]
+    for plan in plans[1:]:
+        assert "USING COVERING INDEX blob_refs_account (account_id=?)" in plan
+        assert "SEARCH b USING INDEX" in plan and "(sha256=?)" in plan
+    db.close()
+
+
+async def test_sign_in_and_account_refresh_read_the_record_off_the_event_loop(tmp_path, monkeypatch):
+    _, client, sender, _, cloud = relay(tmp_path)
+    loop_thread = threading.get_ident()
+    reads = []
+    record_view = cloud.record_view
+
+    def checked_record_view(caller):
+        reads.append(threading.get_ident())
+        return record_view(caller)
+
+    monkeypatch.setattr(cloud, "record_view", checked_record_view)
+    async with client:
+        data = await sign_up(client, sender)
+        headers = {"Authorization": f"Bearer {data['api_key']}"}
+        assert (await client.get("/v1/me", headers=headers)).status_code == 200
+        password = "correct horse"
+        assert (await client.post("/v1/auth/password", headers=headers, json={"password": password})).status_code == 204
+        login = await client.post("/v1/auth/login", json={"identifier": sender.sent[-1][0].value, "password": password})
+        assert login.status_code == 200
+    assert len(reads) == 3 and loop_thread not in reads
+
+
 async def test_every_cloud_turn_is_kept_whole_and_read_back_by_the_account(tmp_path):
     """Whatever the Help-improve switch says, the record holds the turn as it happened: the
     system prompt, the picture (as a file), the tool's result, the model's whole answer —
@@ -227,7 +301,12 @@ async def test_every_cloud_turn_is_kept_whole_and_read_back_by_the_account(tmp_p
     assert (await client.get(f"/v1/blobs/{PNG_SHA}", headers=theirs)).status_code == 404
     assert (await client.head(f"/v1/blobs/{PNG_SHA}", headers=theirs)).status_code == 404
 
-    # the operator: the whole record, account ids and addresses included, and the files
+    # switch off: the operator sees aggregate storage totals, never raw turns or media blobs
+    assert (await client.get("/v1/admin/turns", headers=ADMIN)).json()["total"] == 0
+    assert (await client.get("/v1/admin/turns/export", headers=ADMIN)).text == ""
+    assert (await client.get(f"/v1/admin/blobs/{PNG_SHA}", headers=ADMIN)).status_code == 404
+    # once the account opts in, its prior saved turns and media become visible to the operator
+    assert (await client.post("/v1/me/contribute", headers=headers, json={"on": True})).status_code == 200
     got = (await client.get("/v1/admin/turns", headers=ADMIN)).json()
     assert got["total"] == 2 and got["turns"][1]["account_id"] == data["account"]["id"] and "ip" in got["turns"][1]["meta"]
     assert (await client.get(f"/v1/admin/turns?account_id={other['account']['id']}", headers=ADMIN)).json()["total"] == 0
@@ -250,7 +329,7 @@ async def test_every_cloud_turn_is_kept_whole_and_read_back_by_the_account(tmp_p
     }
     assert len(view["days"]) == 3 and view["days"][-1]["turns"] == 2 and view["days"][-1]["media"] == 1
     assert view["days"][-1]["questions"] == 1 and view["questions"]["n"] == 1 and view["questions"]["pending"] == 0
-    # the training view is untouched by all this: the switch was off, nothing is there
+    # the training view is untouched by all this: the turns happened while the switch was off
     assert (await client.get("/v1/admin/samples", headers=ADMIN)).json()["total"] == 0
 
 

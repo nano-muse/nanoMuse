@@ -19,7 +19,17 @@ extension AIChatViewModel {
     /// When you have the original file bytes (e.g. from PhotosPicker `loadTransferable`),
     /// prefer ``addImageAttachment(data:fileExtension:originalDate:)`` so the original
     /// encoding is preserved verbatim.
+    static let maxDraftAttachments = 12
+
+    private var remainingAttachmentSlots: Int {
+        max(0, Self.maxDraftAttachments - attachments.count)
+    }
+
     func addImageAttachment(_ image: UIImage, originalDate: Date? = nil) {
+        guard remainingAttachmentSlots > 0 else {
+            logger.warning("Draft attachment cap (\(Self.maxDraftAttachments)) reached; dropping extra camera image")
+            return
+        }
         let fm = FileManager.default
         let dir = attachmentCacheDir
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -57,6 +67,10 @@ extension AIChatViewModel {
     /// `fileExtension` should be the lowercase extension (e.g. "png", "heic", "jpg");
     /// if missing/unrecognised, magic bytes are sniffed.
     func addImageAttachment(data: Data, fileExtension: String?, originalDate: Date? = nil) {
+        guard remainingAttachmentSlots > 0 else {
+            logger.warning("Draft attachment cap (\(Self.maxDraftAttachments)) reached; dropping extra image")
+            return
+        }
         let fm = FileManager.default
         let dir = attachmentCacheDir
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -86,7 +100,12 @@ extension AIChatViewModel {
     /// before any bytes load. Returns the placeholder IDs in order so the caller
     /// can resolve each one as its concurrent load finishes.
     func addLoadingPlaceholders(kinds: [InputAttachment.Kind]) -> [UUID] {
-        let placeholders = kinds.map { InputAttachment.loadingPlaceholder(id: UUID(), kind: $0) }
+        let allowed = Array(kinds.prefix(remainingAttachmentSlots))
+        guard !allowed.isEmpty else {
+            logger.warning("Draft attachment cap (\(Self.maxDraftAttachments)) reached; skipping placeholders")
+            return []
+        }
+        let placeholders = allowed.map { InputAttachment.loadingPlaceholder(id: UUID(), kind: $0) }
         attachments.append(contentsOf: placeholders)
         return placeholders.map(\.id)
     }
@@ -357,6 +376,8 @@ extension AIChatViewModel {
         // only `[image omitted ...]`, falls back to OCR or refuses to answer.
         let inlineBudget = Self.kImageContextKeepCount
         var inlinedImages = 0
+        var cumulativeImageBytes = 0
+        let totalPlannedImages = min(inlineBudget, attachments.filter { $0.kind == .image }.count)
 
         for (i, attachment) in attachments.enumerated() {
             let fileExists = fm.fileExists(atPath: attachment.cacheURL.path)
@@ -403,19 +424,29 @@ extension AIChatViewModel {
 
             if attachment.kind == .image {
                 if inlinedImages < inlineBudget {
-                    let resized = Self.resizedImageData(data, maxLongEdge: 2000) ?? data
+                    let remainingImages = max(1, totalPlannedImages - inlinedImages)
+                    let remainingBytes = max(0, Self.kMessageImageMaxBytes - cumulativeImageBytes)
+                    let perImageTarget = min(
+                        Self.kPerImageMaxBytes,
+                        max(200 * 1024, remainingBytes / remainingImages)
+                    )
                     let ext = attachment.cacheURL.pathExtension.lowercased()
-                    let mime: String
-                    switch ext {
-                    case "png": mime = resized.count == data.count ? "image/png" : "image/jpeg"
-                    case "gif": mime = "image/gif"
-                    case "webp": mime = "image/webp"
-                    default: mime = "image/jpeg"
+                    let prepared = Self.prepareImageForUpload(
+                        data,
+                        fileExtension: ext,
+                        targetMaxBytes: perImageTarget
+                    )
+                    if cumulativeImageBytes + prepared.data.count > Self.kMessageImageMaxBytes {
+                        let placeholder = Self.imagePlaceholderText(data: data, originalPath: linuxPath, snapshotPath: nil)
+                        parts.append(.text(placeholder))
+                        logger.warning("📎[QUEUE-DRAIN]   image \(i) dropped to placeholder — cumulative \(cumulativeImageBytes) + \(prepared.data.count) > \(Self.kMessageImageMaxBytes)")
+                    } else {
+                        parts.append(.text("[attached image: \(linuxPath)]"))
+                        parts.append(.imageData(data: prepared.data, mimeType: prepared.mimeType, linuxPath: linuxPath))
+                        inlinedImages += 1
+                        cumulativeImageBytes += prepared.data.count
+                        logger.info("📎[QUEUE-DRAIN]   image \(inlinedImages)/\(inlineBudget) inlined for inference: \(prepared.data.count) bytes, mime=\(prepared.mimeType)")
                     }
-                    parts.append(.text("[attached image: \(linuxPath)]"))
-                    parts.append(.imageData(data: resized, mimeType: mime, linuxPath: linuxPath))
-                    inlinedImages += 1
-                    logger.info("📎[QUEUE-DRAIN]   image \(inlinedImages)/\(inlineBudget) inlined for inference: \(resized.count) bytes, mime=\(mime)")
                 } else {
                     let placeholder = Self.imagePlaceholderText(data: data, originalPath: linuxPath, snapshotPath: nil)
                     parts.append(.text(placeholder))

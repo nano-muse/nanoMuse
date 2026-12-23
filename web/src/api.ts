@@ -305,7 +305,7 @@ export const api = {
   /** The feed's preferences; only the fields given change (`daily`/`time` are the 08:00 routine). */
   hideFeedFollowup: (id: string, choice: "tomorrow" | "dismiss") =>
     request<{ ok: boolean }>(`/api/feed/followups/${encodeURIComponent(id)}?choice=${choice}`, { method: "PUT" }),
-  setFeedInstructions: (body: { instructions?: string; daily?: boolean; time?: string; followups?: boolean; followup_push?: boolean; chat_followups?: boolean; on_change?: boolean }) =>
+  setFeedInstructions: (body: { revision?: string; instructions?: string; daily?: boolean; time?: string; followups?: boolean; followup_push?: boolean; chat_followups?: boolean; on_change?: boolean }) =>
     request<FeedPostsData>("/api/feed/instructions", { method: "PUT", body: JSON.stringify(body) }),
   publicWatches: () => request<PublicWatchView>("/api/feed/watches"),
   setPublicWatches: (revision: string, enabled: boolean) =>
@@ -320,7 +320,7 @@ export const api = {
   contextResources: () => request<ContextResource[]>("/api/feed/context/resources"),
   setContextWatch: (body: Pick<ContextWatchSettings, "revision" | "mail" | "calendar" | "local_context"> & { resources: string[] }) =>
     request<ContextWatchSettings>("/api/feed/context", { method: "PUT", body: JSON.stringify(body) }),
-  refreshFeedPosts: () => request<FeedPostsData>("/api/feed/posts/refresh?prepare_only=true", { method: "POST" }),
+  refreshFeedPosts: (revision?: string) => request<FeedPostsData>("/api/feed/posts/refresh?prepare_only=true", json({ revision })),
   handlePreparation: (id: string) => request<{ ok: boolean }>(`/api/feed/posts/${encodeURIComponent(id)}/handled`, { method: "PUT" }),
   deleteFeedPost: (id: string) => request<{ ok: boolean }>(`/api/feed/posts/${id}`, { method: "DELETE" }),
   upcoming: () => request<UpcomingData>("/api/upcoming"),
@@ -340,7 +340,12 @@ export const api = {
     const headers: Record<string, string> = {};
     const token = getToken();
     if (token) headers["Authorization"] = `Bearer ${token}`;
-    const res = await fetch(`/api/files/${path.split("/").map(encodeURIComponent).join("/")}`, { headers });
+    let res: Response;
+    try {
+      res = await fetch(`/api/files/${path.split("/").map(encodeURIComponent).join("/")}`, { headers });
+    } catch {
+      throw new Error("Cannot reach your nanoMuse right now.");
+    }
     if (res.status === 401) throw new AuthError();
     if (!res.ok) throw new Error(failureDetail(res.status, await res.json().catch(() => undefined)));
     return res.text();
@@ -354,7 +359,12 @@ export const api = {
     const headers: Record<string, string> = {};
     const token = getToken();
     if (token) headers["Authorization"] = `Bearer ${token}`;
-    const res = await fetch("/api/data/export", { headers });
+    let res: Response;
+    try {
+      res = await fetch("/api/data/export", { headers });
+    } catch {
+      throw new Error("Cannot reach your nanoMuse right now.");
+    }
     if (res.status === 401) throw new AuthError();
     if (!res.ok) throw new Error(failureDetail(res.status, await res.json().catch(() => undefined)));
     const disposition = res.headers.get("content-disposition") ?? "";
@@ -527,26 +537,40 @@ export function connectWs(handlers: {
   let timer: number | undefined;
 
   const open = () => {
+    if (closed) return;
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timer = undefined;
+    }
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
     // the token goes in the first frame, never in the address (which proxies log)
-    ws = new WebSocket(`${proto}://${window.location.host}/ws`);
-    ws.onopen = () => {
+    const socket = new WebSocket(`${proto}://${window.location.host}/ws`);
+    ws = socket;
+    socket.onopen = () => {
+      if (ws !== socket || closed) {
+        socket.close();
+        return;
+      }
       const token = getToken();
-      if (token) ws?.send(JSON.stringify({ kind: "auth", token }));
+      if (token) socket.send(JSON.stringify({ kind: "auth", token }));
       attempt = 0;
       handlers.onOpen?.();
     };
-    ws.onmessage = (ev) => {
+    socket.onmessage = (ev) => {
+      if (ws !== socket || closed) return;
       try {
         handlers.onMessage(JSON.parse(ev.data) as WsMessage);
       } catch {
         /* ignore malformed frames */
       }
     };
-    ws.onclose = (ev) => {
+    socket.onclose = (ev) => {
+      if (ws !== socket) return;
+      ws = null;
       handlers.onClose?.();
       const outcome = closeOutcome(ev.code);
       if (outcome === "auth") {
+        closed = true;
         handlers.onAuthError?.();
         return;
       }
@@ -558,11 +582,24 @@ export function connectWs(handlers: {
         return;
       }
       if (closed) return;
-      const delay = Math.min(15000, 500 * 2 ** attempt++);
+      const base = Math.min(15000, 500 * 2 ** attempt++);
+      const delay = Math.round(base * (0.75 + Math.random() * 0.5));
       timer = window.setTimeout(open, delay);
     };
-    ws.onerror = () => ws?.close();
+    socket.onerror = () => {
+      if (ws === socket) socket.close();
+    };
   };
+  const reconnectNow = () => {
+    if (closed || (typeof document !== "undefined" && document.hidden)) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+    attempt = 0;
+    open();
+  };
+  if (typeof window.addEventListener === "function") window.addEventListener("online", reconnectNow);
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", reconnectNow);
+  }
   open();
 
   return {
@@ -575,8 +612,13 @@ export function connectWs(handlers: {
     },
     close: () => {
       closed = true;
-      if (timer) window.clearTimeout(timer);
+      if (typeof window.removeEventListener === "function") window.removeEventListener("online", reconnectNow);
+      if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+        document.removeEventListener("visibilitychange", reconnectNow);
+      }
+      if (timer !== undefined) window.clearTimeout(timer);
       ws?.close();
+      ws = null;
     },
   };
 }

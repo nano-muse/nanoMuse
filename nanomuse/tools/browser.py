@@ -189,6 +189,7 @@ class Browser(BaseTool):
     # the holds registry (nanomuse.agent.holds): the tool waits while the user has the page
     holds: Any = None
     hand_over_timeout: float = HAND_OVER_TIMEOUT_S
+    can_hand_over: Callable[[object], bool] | None = None
     # An embedding with a browser of its own (a remote browser service, say) hands the tool a
     # factory: a new session takes the backend it returns instead of Playwright or the phone,
     # and that backend is driven, shown in the app and closed like the two built-in ones. The
@@ -207,6 +208,16 @@ class Browser(BaseTool):
     def profile_dir(self) -> Path:
         """Playwright's persistent profile: cookies and logins, kept under the workspace."""
         return self.workspace / "browser-profile"
+
+    async def _acquire_backend(self) -> BrowserBackend:
+        current = self._backend
+        if current is not None and not current.open:
+            self._backend = None
+            try:
+                await current.close()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("closing stale browser backend: {}", exc)
+        return self._pick_backend()
 
     def _pick_backend(self) -> BrowserBackend:
         """The backend for a new session. A running one is kept until it is closed."""
@@ -330,11 +341,9 @@ class Browser(BaseTool):
     # ------------------------------------------------------------------ sentinel
     def assess(self, args: dict[str, Any]) -> CallAssessment:
         action = args.get("action", "")
-        target = (
-            host_of(str(args.get("url", "")))
-            if action in ("navigate", "fetch")
-            else self._current_host()
-        )
+        raw_url = str(args.get("url", "")).strip()
+        norm_url = raw_url if not raw_url or "://" in raw_url else "https://" + raw_url
+        target = host_of(norm_url) if action in ("navigate", "fetch") else self._current_host()
         detail = (
             args.get("url")
             or args.get("text")
@@ -389,7 +398,7 @@ class Browser(BaseTool):
             self._user_actions.append("used the page themselves")
         async with self.lock:
             try:
-                backend = self._pick_backend()
+                backend = await self._acquire_backend()
             except RuntimeError as exc:
                 return ToolResult.fail(str(exc))
             try:
@@ -583,6 +592,10 @@ class Browser(BaseTool):
     async def _hand_over(self, reason: str | None) -> ToolResult:
         """The agent gives the page to the user (contract C1): a hold goes on with the reason,
         the user does their part and presses Done, and the page comes back as they left it."""
+        if self.can_hand_over is not None and not self.can_hand_over(reason):
+            return ToolResult.fail(
+                "Only local sign-in or verification can interrupt unattended work."
+            )
         reason = " ".join(str(reason or "").split())
         if not reason:
             return ToolResult.fail("`reason` is required: say what the user should do on the page")
@@ -593,7 +606,7 @@ class Browser(BaseTool):
             )
         thread = self.holds.thread()
         try:
-            backend = self._pick_backend()
+            backend = await self._acquire_backend()
             await backend.ensure()
             await self._frame(backend, f"Your turn: {reason[:60]}", thread=thread)
         except Exception as exc:  # noqa: BLE001 — the page may not be open yet; the hold still works
@@ -604,7 +617,7 @@ class Browser(BaseTool):
         note = took_over_note("browser", finished)
         async with self.lock:
             try:
-                backend = self._pick_backend()
+                backend = await self._acquire_backend()
                 await backend.ensure()
                 await self._frame(backend, "You handed the page back" if finished else "Live view")
                 state = await self._state(backend, brief=True)
@@ -630,7 +643,7 @@ class Browser(BaseTool):
         their own hands. What they did is reported to the model the next time it looks.
         """
         async with self.lock:
-            backend = self._pick_backend()
+            backend = await self._acquire_backend()
             await backend.ensure()
             vp = backend.profile.viewport
             if action == "click":

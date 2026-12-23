@@ -334,7 +334,9 @@ enum ShortcutNotification {
         // intent's return timing is unchanged.
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .notDetermined else { return }
-            center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+            if NanoMuseSafetyLevel.current != .unattended { // nanoMuse: no background permission prompts.
+                center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+            }
         }
 
         // Register category (idempotent)

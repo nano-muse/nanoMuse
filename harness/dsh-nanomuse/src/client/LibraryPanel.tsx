@@ -93,7 +93,7 @@ export function makeLibraryPanel(t: Translate) {
       setError(undefined)
       const words = t(current.prefill)
       roomsCall<{ sessionId: string }>('library/begin', { kind: current.id === 'all' ? 'document' : current.id })
-        .then(({ sessionId }) => { nav.openSession(sessionId); nav.split(LIBRARY_PANEL); nav.prefill(words) })
+        .then(({ sessionId }) => { nav.split(LIBRARY_PANEL); nav.openSession(sessionId, words) })
         .catch(fail)
         .finally(() => setCreating(false))
     }
@@ -145,7 +145,7 @@ export function makeLibraryPanel(t: Translate) {
       h('div', { className: 'nm-lib-spacer' }),
       h('button', { type: 'button', className: 'nm-lib-shelf', onClick: () => { roomsCall('library/folder', {}).catch(fail) } }, h(IconFolder, { size: 17 }), h('span', null, t('libSystemFiles'))))
 
-    const head = h('div', { className: 'nm-room-head' },
+    const head = h('div', { className: 'nm-room-head', 'data-window-drag': true },
       h('h1', { className: 'nm-room-title' }, selecting ? t('libSelected', { n: selected.size }) : t(current.heading)),
       h('div', { className: 'nm-room-actions' },
         selecting
@@ -261,7 +261,7 @@ function Viewer({ t, item, lang, onBack, onOpen, onReveal, onRemove, onFail }: {
 
   return h('div', { className: 'nm-room nm-view' },
     h('div', { className: 'nm-room-top', 'data-window-drag': true }),
-    h('div', { className: 'nm-view-bar' },
+    h('div', { className: 'nm-view-bar', 'data-window-drag': true },
       h('button', { type: 'button', className: 'nm-icon-btn', 'aria-label': t('goBack'), title: t('goBack'), onClick: onBack }, h(IconChevronLeft, { size: 20 })),
       h('span', { className: 'nm-view-icon' }, h(Icon, { size: 16 })),
       h('span', { className: 'nm-view-name' }, item.name),
@@ -278,7 +278,7 @@ function Viewer({ t, item, lang, onBack, onOpen, onReveal, onRemove, onFail }: {
       h(MoreButton, { label: t('more'), size: 30, items: [
         { id: 'reveal', label: t('libReveal'), icon: h(IconFolder, { size: 15 }), onSelect: onReveal },
         // a file the person made or brought in themselves came from no chat
-        ...(item.sessionId ? [{ id: 'chat', label: t('libOpenChat'), onSelect: () => { nav.openSession(item.sessionId); nav.split(LIBRARY_PANEL) } }] : []),
+        ...(item.sessionId ? [{ id: 'chat', label: t('libOpenChat'), onSelect: () => { nav.split(LIBRARY_PANEL); nav.openSession(item.sessionId) } }] : []),
         'sep',
         { id: 'remove', label: t('libRemove'), icon: h(IconTrash, { size: 15 }), danger: true, onSelect: onRemove },
       ] })),

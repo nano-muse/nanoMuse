@@ -258,8 +258,11 @@ async def test_index_finds_by_meaning_and_keeps_vectors(tmp_path: Path, fake: Fa
     # a changed memory is embedded again; a forgotten one loses its vector
     alice = next(m for m in store.all() if "Alice" in m.content)
     store.update(alice.id, "Weekly 1:1 with Alice moved to Fridays")
+    assert store.index.status()["indexed"] == 5
     tz = next(m for m in store.all() if "UTC" in m.content)
     store.forget(tz.id)
+    after_forget = store.index.status()
+    assert after_forget["indexed"] == 4 and after_forget["total"] == 5
     before = len(fake.requests)
     await store.search_async("meeting with alice", limit=2)
     assert len(fake.requests) == before + 2  # one re-embed, one query
@@ -278,6 +281,109 @@ async def test_index_finds_by_meaning_and_keeps_vectors(tmp_path: Path, fake: Fa
     # closest, with the cosines, for the CLI
     top = await store.index.closest("做饭 dinner", limit=2)
     assert top[0][1].content.startswith("Vegetarian") and top[0][0] > top[1][0]
+    food = top[0][1]
+    store.update(food.id, food.content, "approval_feedback")
+    status = store.index.status()
+    assert status["indexed"] == status["total"] == 4
+    assert store.count() == 5
+    store.close()
+
+
+@pytest.mark.parametrize("forget_on", ["memory", "query"])
+@pytest.mark.parametrize("operation", ["search", "closest", "fallback"])
+async def test_forget_during_embedding_does_not_recall_or_reindex_removed_text(
+    tmp_path: Path,
+    fake: FakeEmbeddings,
+    monkeypatch: pytest.MonkeyPatch,
+    forget_on: str,
+    operation: str,
+):
+    store = MemoryStore(tmp_path / "m.db")
+    writer = MemoryStore(store.path)
+    gone = store.add("Window seat on flights")
+    kept = store.add("Vegetarian dinners")
+    embedder = ollama()
+    store.index = MemoryIndex(store, embedder)
+    embed = embedder.embed
+
+    async def delayed(texts: list[str]) -> list[list[float]] | None:
+        if (gone.content in texts) == (forget_on == "memory"):
+            assert writer.forget(gone.id)
+            if operation == "fallback":
+                return None
+        return await embed(texts)
+
+    monkeypatch.setattr(embedder, "embed", delayed)
+    if operation == "closest":
+        hits = [item for _, item in await store.index.closest("window seat")]
+    else:
+        hits = await store.search_async("window seat")
+    assert gone not in hits
+    assert gone.id not in store.vectors(embedder.model)
+    if operation != "fallback":
+        assert hits == [kept]
+        assert store.index.status()["indexed"] == 1
+    await embedder.close()
+    writer.close()
+    store.close()
+
+
+async def test_edit_during_embedding_does_not_save_vector_for_old_text(
+    tmp_path: Path, fake: FakeEmbeddings, monkeypatch: pytest.MonkeyPatch
+):
+    store = MemoryStore(tmp_path / "m.db")
+    item = store.add("Window seat on flights")
+    embedder = ollama()
+    store.index = MemoryIndex(store, embedder)
+    embed = embedder.embed
+
+    async def delayed(texts: list[str]) -> list[list[float]] | None:
+        if item.content in texts:
+            store.update(item.id, "Vegetarian dinners")
+        return await embed(texts)
+
+    monkeypatch.setattr(embedder, "embed", delayed)
+    assert not await store.search_async("window seat")
+    assert not store.vectors(embedder.model)
+    assert (await store.search_async("做饭"))[0].content == "Vegetarian dinners"
+    await embedder.close()
+    store.close()
+
+
+async def test_recent_fill_skips_memory_forgotten_during_recall(
+    tmp_path: Path, fake: FakeEmbeddings, monkeypatch: pytest.MonkeyPatch
+):
+    store = MemoryStore(tmp_path / "m.db")
+    kept = store.add("Vegetarian dinners")
+    gone = store.add("Window seat on flights")
+    embedder = ollama()
+    store.index = MemoryIndex(store, embedder)
+
+    async def unavailable(texts: list[str]) -> None:
+        assert store.forget(gone.id)
+
+    monkeypatch.setattr(embedder, "embed", unavailable)
+    assert await store.relevant_async("tomorrow", limit=1) == [kept]
+    await embedder.close()
+    store.close()
+
+
+async def test_undo_rebuilds_removed_vector_after_an_external_forget(
+    tmp_path: Path, fake: FakeEmbeddings
+):
+    store = MemoryStore(tmp_path / "m.db")
+    writer = MemoryStore(store.path)
+    item = store.add("Window seat on flights")
+    embedder = ollama()
+    store.index = MemoryIndex(store, embedder)
+    assert await store.search_async("window seat") == [item]
+    assert writer.forget(item.id)
+    assert writer.restore(writer.history(1)[0].id) is not None
+    assert store.index.status()["indexed"] == 0
+    assert await store.search_async("window seat") == [item]
+    assert set(store.vectors(embedder.model)) == {item.id}
+    await embedder.close()
+    writer.close()
     store.close()
 
 

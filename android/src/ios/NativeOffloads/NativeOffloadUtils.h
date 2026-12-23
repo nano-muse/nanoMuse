@@ -12,6 +12,16 @@
 
 #import <Foundation/Foundation.h>
 
+// nanoMuse: the native CLI and the Swift tool gate share the on-device choice.
+// Never ask for a missing OS permission from a task running in Unattended.
+static inline BOOL nm_quiet_permissions(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *mode = [defaults stringForKey:@"nanomuse.safety_level_v2"];
+    if (![mode isEqualToString:@"unattended"] && ![mode isEqualToString:@"balanced"] &&
+        ![mode isEqualToString:@"cautious"]) mode = [defaults stringForKey:@"nanomuse.safety_level"];
+    return [mode isEqualToString:@"unattended"];
+}
+
 // ── Error codes ──
 extern NSString *const NOFF_ERR_AUTHORIZATION_DENIED;
 extern NSString *const NOFF_ERR_AUTHORIZATION_NOT_DETERMINED;

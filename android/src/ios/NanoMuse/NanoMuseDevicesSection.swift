@@ -43,7 +43,11 @@ struct NanoMuseDevicesSection: View {
         }
 
         Section {
-            if hub.others.isEmpty {
+            if !hub.connected {
+                Text(AppLocalized("Not connected to the hub right now."))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else if hub.others.isEmpty {
                 Text(AppLocalized("No other device yet. On your computer, install nanoMuse Desktop and sign in with the same account; it appears here within seconds."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)

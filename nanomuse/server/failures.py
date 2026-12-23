@@ -168,6 +168,9 @@ def allowance_detail(exc: BaseException) -> dict[str, Any] | None:
 
 def describe_failure(exc: BaseException) -> tuple[str, str]:
     """``(code, sentence)`` for a run that ended in ``exc``."""
+    # Unwrap PartialStreamError so the UI classifies the underlying provider/network/timeout fault.
+    if type(exc).__name__ == "PartialStreamError" and exc.__cause__ is not None:
+        exc = exc.__cause__
     code = _relay_code(exc)
     if code == "allowance_exhausted" and _relay_error(exc).get("paused") is True:
         return _ALLOWANCE_PAUSED
@@ -175,6 +178,18 @@ def describe_failure(exc: BaseException) -> tuple[str, str]:
         return _RELAY[code]
     if isinstance(code, str) and code.startswith("upstream"):
         return "provider", "The model provider is having trouble; try again in a moment."
+    if type(exc).__name__ == "GeminiOAuthError":
+        status = getattr(exc, "status", None)
+        if status in (401, 403):
+            return (
+                "key",
+                "Gemini OAuth authorization expired or was refused. Sign in again under Connections.",
+            )
+        if status == 429:
+            return "busy", "Gemini is rate-limiting this account; wait a moment and try again."
+        if isinstance(status, int) and status >= 500:
+            return "provider", "Gemini is having trouble; try again in a moment."
+        return "request", f"Gemini refused the request: {_first_line(exc)}"
     if isinstance(exc, openai.AuthenticationError | openai.PermissionDeniedError):
         return "key", "The model provider refused the API key. Check it under Connections."
     if isinstance(exc, openai.NotFoundError):

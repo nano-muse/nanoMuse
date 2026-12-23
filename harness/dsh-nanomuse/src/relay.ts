@@ -29,12 +29,29 @@ export function withTimeout(fetchImpl: typeof fetch, defaultMs: number): TimedFe
     const { timeoutMs = defaultMs, operation, ...rest } = init ?? {}
     const deadline = AbortSignal.timeout(timeoutMs)
     const signal = rest.signal ? AbortSignal.any([rest.signal, deadline]) : deadline
-    return fetchImpl(input, { ...rest, signal }).catch((error: unknown) => {
+    const rethrow = (error: unknown): never => {
       if (operation && deadline.aborted && error === deadline.reason && signal.reason === error) {
         throw new DOMException(`${operation} timed out after ${timeoutMs} ms`, 'TimeoutError')
       }
       throw error
-    })
+    }
+    return fetchImpl(input, { ...rest, signal })
+      .then((res) => {
+        if (!operation) return res
+        const wrapBody = <T>(fn: () => Promise<T>): Promise<T> => fn().catch(rethrow)
+        return new Proxy(res, {
+          get(target, prop) {
+            // Electron's fetch uses private fields in Response getters such as ok and status.
+            const value = Reflect.get(target, prop, target)
+            if (prop === 'json' || prop === 'text' || prop === 'arrayBuffer' || prop === 'blob') {
+              const method = value as () => Promise<unknown>
+              return () => wrapBody(() => method.call(target))
+            }
+            return typeof value === 'function' ? value.bind(target) : value
+          },
+        })
+      })
+      .catch(rethrow)
   }
 }
 
@@ -489,6 +506,7 @@ export class Relay {
   async putProfileClips(apiKey: string, clips: Record<string, ProfileClip>, device: string, signal?: AbortSignal): Promise<number> {
     const res = await this.fetchImpl(`${this.origin}/v1/me/profile`, {
       method: 'PUT',
+      operation: 'Relay.putProfileClips',
       headers: { ...this.auth(apiKey), ...JSON_HEADERS },
       body: JSON.stringify({ clips, device: device.slice(0, 80) }),
       signal: signal ?? null,
@@ -506,6 +524,7 @@ export class Relay {
   async putConnectors(apiKey: string, connectors: SharedConnector[], deviceId: string, device: string, signal?: AbortSignal): Promise<number> {
     const res = await this.fetchImpl(`${this.origin}/v1/me/profile`, {
       method: 'PUT',
+      operation: 'Relay.putConnectors',
       headers: { ...this.auth(apiKey), ...JSON_HEADERS },
       body: JSON.stringify({ connectors, device_id: deviceId.slice(0, 80), device: device.slice(0, 80) }),
       signal: signal ?? null,
@@ -519,7 +538,7 @@ export class Relay {
   async estimate(apiKey: string, images: number, clips = 0, signal?: AbortSignal): Promise<Estimate> {
     const n = Math.max(0, Math.floor(images))
     const c = Math.max(0, Math.floor(clips))
-    const res = await this.fetchImpl(`${this.origin}/v1/estimate?images=${n}${c ? `&clips=${c}` : ''}`, { headers: this.auth(apiKey), signal: signal ?? null })
+    const res = await this.fetchImpl(`${this.origin}/v1/estimate?images=${n}${c ? `&clips=${c}` : ''}`, { operation: 'Relay.estimate', headers: this.auth(apiKey), signal: signal ?? null })
     if (!res.ok) await fail(res)
     const body = (await res.json()) as { cny?: number; left_cny?: number; unlimited?: boolean; affordable?: boolean; parts?: { kind?: string; model?: string }[] }
     return {
@@ -537,6 +556,7 @@ export class Relay {
   async generateImage(apiKey: string, model: string, prompt: string, signal?: AbortSignal): Promise<Buffer> {
     const res = await this.fetchImpl(`${this.origin}/v1/images/generations`, {
       method: 'POST',
+      operation: 'Relay.generateImage',
       headers: { ...this.auth(apiKey), ...JSON_HEADERS },
       body: JSON.stringify({ model, prompt, n: 1, size: '1024x1024', response_format: 'b64_json' }),
       signal: signal ?? null,
@@ -555,7 +575,7 @@ export class Relay {
     form.set('size', '1024x1024')
     form.set('response_format', 'b64_json')
     form.set('image', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'idle.png')
-    const res = await this.fetchImpl(`${this.origin}/v1/images/edits`, { method: 'POST', headers: this.auth(apiKey), body: form, signal: signal ?? null, timeoutMs: RELAY_IMAGE_TIMEOUT_MS })
+    const res = await this.fetchImpl(`${this.origin}/v1/images/edits`, { method: 'POST', operation: 'Relay.editImage', headers: this.auth(apiKey), body: form, signal: signal ?? null, timeoutMs: RELAY_IMAGE_TIMEOUT_MS })
     if (!res.ok) await fail(res)
     return this.imageOf(await res.json())
   }
@@ -564,7 +584,7 @@ export class Relay {
     const first = ((body as { data?: { b64_json?: string; url?: string }[] }).data ?? [])[0]
     if (first?.b64_json) return Buffer.from(first.b64_json, 'base64')
     if (first?.url) {
-      const res = await this.fetchImpl(first.url)
+      const res = await this.fetchImpl(first.url, { operation: 'Relay.fetchImage' })
       if (!res.ok) throw new RelayError(502, 'image', `The picture could not be fetched (${res.status})`)
       return Buffer.from(await res.arrayBuffer())
     }
@@ -585,14 +605,14 @@ export class Relay {
 
   /** The whole account sheet (`GET /v1/me`), as the relay sends it: usage by kind and model, the pool, the invite, the password. */
   async meSheet(apiKey: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    const res = await this.fetchImpl(`${this.origin}/v1/me`, { headers: this.auth(apiKey), signal: signal ?? null })
+    const res = await this.fetchImpl(`${this.origin}/v1/me`, { operation: 'Relay.meSheet', headers: this.auth(apiKey), signal: signal ?? null })
     if (!res.ok) await fail(res)
     return (await res.json()) as Record<string, unknown>
   }
 
   /** Every device holding a key for the account (`GET /v1/me/sessions`). */
   async sessions(apiKey: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    const res = await this.fetchImpl(`${this.origin}/v1/me/sessions`, { headers: this.auth(apiKey), signal: signal ?? null })
+    const res = await this.fetchImpl(`${this.origin}/v1/me/sessions`, { operation: 'Relay.sessions', headers: this.auth(apiKey), signal: signal ?? null })
     if (!res.ok) await fail(res)
     return (await res.json()) as Record<string, unknown>
   }
@@ -904,7 +924,7 @@ export class Relay {
 
   /** `GET /v1/blobs/{sha256}`: a file of the account's (a clip of the face, a picture of a turn), with its type. */
   async getBlob(apiKey: string, sha256: string, signal?: AbortSignal): Promise<{ data: Uint8Array; mime: string }> {
-    const res = await this.fetchImpl(`${this.origin}/v1/blobs/${encodeURIComponent(sha256)}`, { headers: this.auth(apiKey), signal: signal ?? null, timeoutMs: RELAY_IMAGE_TIMEOUT_MS })
+    const res = await this.fetchImpl(`${this.origin}/v1/blobs/${encodeURIComponent(sha256)}`, { operation: 'Relay.getBlob', headers: this.auth(apiKey), signal: signal ?? null, timeoutMs: RELAY_IMAGE_TIMEOUT_MS })
     if (!res.ok) await fail(res)
     return { data: new Uint8Array(await res.arrayBuffer()), mime: (res.headers.get('content-type') ?? '').split(';')[0]?.trim() ?? '' }
   }
@@ -917,6 +937,7 @@ export class Relay {
   async setContribute(apiKey: string, on: boolean, signal?: AbortSignal): Promise<DataControls> {
     const res = await this.fetchImpl(`${this.origin}/v1/me/contribute`, {
       method: 'POST',
+      operation: 'Relay.setContribute',
       headers: { ...this.auth(apiKey), ...JSON_HEADERS },
       body: JSON.stringify({ on }),
       signal: signal ?? null,
@@ -932,6 +953,7 @@ export class Relay {
   async deleteSamples(apiKey: string, signal?: AbortSignal): Promise<number> {
     const res = await this.fetchImpl(`${this.origin}/v1/me/samples`, {
       method: 'DELETE',
+      operation: 'Relay.deleteSamples',
       headers: this.auth(apiKey),
       signal: signal ?? null,
     })
@@ -944,6 +966,7 @@ export class Relay {
   async signOut(apiKey: string, signal?: AbortSignal): Promise<void> {
     const res = await this.fetchImpl(`${this.origin}/v1/auth/sign-out`, {
       method: 'POST',
+      operation: 'Relay.signOut',
       headers: this.auth(apiKey),
       signal: signal ?? null,
     })
@@ -952,7 +975,7 @@ export class Relay {
 
   /** `HEAD /v1/blobs/{sha256}`: whether the account can already read the file (so a device need not send what another one did). */
   async hasBlob(apiKey: string, sha256: string, signal?: AbortSignal): Promise<boolean> {
-    const res = await this.fetchImpl(`${this.origin}/v1/blobs/${encodeURIComponent(sha256)}`, { method: 'HEAD', headers: this.auth(apiKey), signal: signal ?? null })
+    const res = await this.fetchImpl(`${this.origin}/v1/blobs/${encodeURIComponent(sha256)}`, { method: 'HEAD', operation: 'Relay.hasBlob', headers: this.auth(apiKey), signal: signal ?? null })
     if (res.ok) return true
     if (res.status === 404) return false
     return fail(res)
@@ -962,6 +985,7 @@ export class Relay {
   async putBlob(apiKey: string, sha256: string, mime: string, data: Uint8Array, signal?: AbortSignal): Promise<void> {
     const res = await this.fetchImpl(`${this.origin}/v1/blobs/${encodeURIComponent(sha256)}`, {
       method: 'PUT',
+      operation: 'Relay.putBlob',
       headers: { ...this.auth(apiKey), 'content-type': mime || 'application/octet-stream' },
       body: data as BodyInit,
       signal: signal ?? null,
@@ -979,6 +1003,7 @@ export class Relay {
   async postTurn(apiKey: string, turn: Record<string, unknown>, device: string, signal?: AbortSignal): Promise<void> {
     const res = await this.fetchImpl(`${this.origin}/v1/turns`, {
       method: 'POST',
+      operation: 'Relay.postTurn',
       headers: { ...this.auth(apiKey), ...JSON_HEADERS, ...this.where(device) },
       body: JSON.stringify(turn),
       signal: signal ?? null,
@@ -994,6 +1019,7 @@ export class Relay {
   async postEvents(apiKey: string, events: Record<string, unknown>[], device: string, signal?: AbortSignal): Promise<{ kept: number; dropped: number }> {
     const res = await this.fetchImpl(`${this.origin}/v1/events`, {
       method: 'POST',
+      operation: 'Relay.postEvents',
       headers: { ...this.auth(apiKey), ...JSON_HEADERS, ...this.where(device) },
       body: JSON.stringify({ events }),
       signal: signal ?? null,

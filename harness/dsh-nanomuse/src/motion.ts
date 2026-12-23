@@ -209,38 +209,46 @@ export class AvatarMotion {
     const promise = (async () => {
       const failed: MotionMood[] = []
       let lastError: string | undefined
-      await mkdir(this.deps.dir, { recursive: true })
-      this.clipsFace = face
-      await writeFile(join(this.deps.dir, MARKER), JSON.stringify({ faceId: face, model: ep.model, at: Date.now() }, null, 2) + '\n').catch(() => undefined)
-      for (const [i, mood] of todo.entries()) {
-        if (abort.signal.aborted) break
-        this.progress = { done: i, total: todo.length, failed: [...failed], running: true, current: mood, source: ep.instanceId }
-        this.deps.onChange()
-        const frame = (await this.deps.still(mood).catch(() => undefined)) ?? (await this.deps.still('idle').catch(() => undefined))
-        if (!frame) {
-          failed.push(mood)
-          continue
+      try {
+        await mkdir(this.deps.dir, { recursive: true })
+        this.clipsFace = face
+        await writeFile(join(this.deps.dir, MARKER), JSON.stringify({ faceId: face, model: ep.model, at: Date.now() }, null, 2) + '\n').catch(() => undefined)
+        for (const [i, mood] of todo.entries()) {
+          if (abort.signal.aborted) break
+          this.progress = { done: i, total: todo.length, failed: [...failed], running: true, current: mood, source: ep.instanceId }
+          this.deps.onChange()
+          const frame = (await this.deps.still(mood).catch(() => undefined)) ?? (await this.deps.still('idle').catch(() => undefined))
+          if (!frame) {
+            failed.push(mood)
+            continue
+          }
+          try {
+            const bytes = await generate(ep, frame, motionPrompt(mood), SECONDS, {
+              signal: abort.signal,
+              onProgress: (stage) => {
+                this.progress = { done: i, total: todo.length, failed: [...failed], running: true, current: mood, stage, source: ep.instanceId }
+                this.deps.onChange()
+              },
+            })
+            if (abort.signal.aborted) break
+            const file = this.clipFile(mood)
+            const tmp = `${file}.tmp`
+            await writeFile(tmp, bytes)
+            await rename(tmp, file)
+            await this.rescan()
+            if (this.deps.share) void this.deps.share(mood, bytes).catch((error: unknown) => this.deps.log('warn', `avatar motion: clip ${mood} not shared with the account: ${error instanceof Error ? error.message : String(error)}`))
+          } catch (error: unknown) {
+            if (abort.signal.aborted) break
+            const text = error instanceof Error ? error.message : String(error)
+            this.deps.log('warn', `avatar motion: clip ${mood} failed: ${text}`)
+            failed.push(mood)
+            lastError = text
+          }
         }
-        try {
-          const bytes = await generate(ep, frame, motionPrompt(mood), SECONDS, {
-            signal: abort.signal,
-            onProgress: (stage) => {
-              this.progress = { done: i, total: todo.length, failed: [...failed], running: true, current: mood, stage, source: ep.instanceId }
-              this.deps.onChange()
-            },
-          })
-          if (abort.signal.aborted) break
-          const file = this.clipFile(mood)
-          const tmp = `${file}.tmp`
-          await writeFile(tmp, bytes)
-          await rename(tmp, file)
-          await this.rescan()
-          if (this.deps.share) void this.deps.share(mood, bytes).catch((error: unknown) => this.deps.log('warn', `avatar motion: clip ${mood} not shared with the account: ${error instanceof Error ? error.message : String(error)}`))
-        } catch (error: unknown) {
-          if (abort.signal.aborted) break
+      } catch (error: unknown) {
+        if (!abort.signal.aborted) {
           const text = error instanceof Error ? error.message : String(error)
-          this.deps.log('warn', `avatar motion: clip ${mood} failed: ${text}`)
-          failed.push(mood)
+          this.deps.log('warn', `avatar motion: run failed: ${text}`)
           lastError = text
         }
       }
@@ -352,5 +360,13 @@ export async function serveClip(req: IncomingMessage, res: ServerResponse, clipP
     res.end()
     return
   }
-  createReadStream(path).pipe(res)
+  const stream = createReadStream(path)
+  stream.on('error', () => {
+    if (!res.headersSent) res.writeHead(404, { 'cache-control': 'no-store' })
+    if (!res.writableEnded) res.end()
+  })
+  res.on('close', () => {
+    if (!stream.destroyed) stream.destroy()
+  })
+  stream.pipe(res)
 }

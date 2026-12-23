@@ -64,48 +64,58 @@ object BrowserUseJS {
 
     // -- Type --
 
+    // nanoMuse: replace the field once. Synthetic key events can trigger shortcuts and split emoji.
     fun type(selector: String, text: String): String = """
         (function() {
-            var el = document.querySelector('${jsQuote(selector)}');
-            if (!el) return JSON.stringify({error: 'Element not found: ${jsQuote(selector)}'});
-            el.focus();
-            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-                var nativeSetter = Object.getOwnPropertyDescriptor(
-                    el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value'
-                );
-                if (nativeSetter && nativeSetter.set) {
-                    nativeSetter.set.call(el, '${jsQuote(text)}');
+            var selector = '${jsQuote(selector)}';
+            var text = '${jsQuote(text)}';
+            function fail(reason) { return JSON.stringify({error: reason}); }
+            try {
+                var el = document.querySelector(selector);
+                if (!el) return fail('Element not found');
+                var input = el instanceof HTMLInputElement;
+                var area = el instanceof HTMLTextAreaElement;
+                var type = el.type;
+                function editable() {
+                    if (!el.isConnected || el.matches(':disabled') || el.readOnly ||
+                        el.closest('[inert],[aria-disabled=true],[aria-readonly=true]')) return false;
+                    if (input) return el.type === type && !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/.test(type);
+                    return area || el.isContentEditable;
+                }
+                if (!editable()) return fail('Target is not an editable text field');
+                if (area || !input) text = text.replace(/\r\n?/g, '\n');
+                if (el.maxLength >= 0 && text.length > el.maxLength) return fail('Text exceeds the field limit');
+                var secret = type === 'password' || /password|one-time-code|cc-csc/.test(el.autocomplete || '');
+                var edit = {
+                    data: secret || !text ? null : text, inputType: text ? 'insertText' : 'deleteContentBackward',
+                    bubbles: true, composed: true
+                };
+                el.focus();
+                if (!editable() || document.activeElement !== el) return fail('Could not focus the field');
+                if (!el.dispatchEvent(new InputEvent('beforeinput', Object.assign({cancelable: true}, edit)))) {
+                    return fail('Page rejected the edit');
+                }
+                if (!editable() || document.activeElement !== el) return fail('Field changed before editing');
+                if (input || area) {
+                    var proto = area ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                    var value = Object.getOwnPropertyDescriptor(proto, 'value');
+                    var probe = document.createElement(input ? 'input' : 'textarea');
+                    if (input) { probe.type = type; probe.multiple = el.multiple; }
+                    value.set.call(probe, text);
+                    if (value.get.call(probe) !== text) return fail('Text is invalid for this field');
+                    value.set.call(el, text);
                 } else {
-                    el.value = '${jsQuote(text)}';
+                    el.innerText = text;
                 }
-            } else {
-                el.innerText = '${jsQuote(text)}';
-            }
-            var chars = '${jsQuote(text)}';
-            for (var i = 0; i < chars.length; i++) {
-                var c = chars[i];
-                el.dispatchEvent(new KeyboardEvent('keydown', {key: c, bubbles: true}));
-                el.dispatchEvent(new KeyboardEvent('keypress', {key: c, bubbles: true}));
-                el.dispatchEvent(new InputEvent('input', {data: c, inputType: 'insertText', bubbles: true}));
-                el.dispatchEvent(new KeyboardEvent('keyup', {key: c, bubbles: true}));
-            }
-            el.dispatchEvent(new Event('change', {bubbles: true}));
-            try {
-                if (window.angular) {
-                    var ngEl = window.angular.element(el);
-                    var scope = ngEl.scope() || (ngEl.injector && ngEl.injector().get('${'$'}rootScope'));
-                    if (scope && !scope.${'$'}${'$'}phase) scope.${'$'}apply();
+                el.dispatchEvent(new InputEvent('input', edit));
+                el.dispatchEvent(new Event('change', {bubbles: true}));
+                if (!el.isConnected || (input || area ? value.get.call(el) : el.innerText) !== text) {
+                    return fail('Field did not retain the requested text');
                 }
-            } catch(e) {}
-            try {
-                if (el.__vue__) el.__vue__.${'$'}forceUpdate();
-                if (el._vei || el.__vueParentComponent) el.dispatchEvent(new Event('input', {bubbles: true}));
-            } catch(e) {}
-            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) {
-                el.dispatchEvent(new FocusEvent('blur', {bubbles: true, relatedTarget: null}));
-                el.dispatchEvent(new FocusEvent('focusout', {bubbles: true, relatedTarget: null}));
+                return JSON.stringify({typed: true, selector: secret ? el.tagName : selector, length: text.length});
+            } catch (e) {
+                return fail('Could not edit the field');
             }
-            return JSON.stringify({typed: true, selector: '${jsQuote(selector)}', length: chars.length});
         })()
     """.trimIndent()
 
@@ -378,7 +388,14 @@ object BrowserUseJS {
                 if (el.tagName === 'A' && el.href && el.href.indexOf('javascript:') !== 0) {
                     try { var u = new URL(el.href); info.href = u.pathname + (u.search ? u.search.substring(0, 40) : ''); } catch(e) { info.href = el.href.substring(0, 80); }
                 }
-                if (['INPUT','TEXTAREA','SELECT'].indexOf(el.tagName) >= 0) { info.inputType = el.type || null; if (el.value) info.value = el.value.substring(0, 60); if (el.placeholder) info.placeholder = el.placeholder.substring(0, 60); }
+                // nanoMuse: never include password or code values in the agent's page summary.
+                if (['INPUT','TEXTAREA','SELECT'].indexOf(el.tagName) >= 0) {
+                    info.inputType = el.type || null;
+                    if (el.type !== 'password' && !/password|one-time-code|cc-csc/.test(el.autocomplete || '') && el.value) {
+                        info.value = el.value.substring(0, 60);
+                    }
+                    if (el.placeholder) info.placeholder = el.placeholder.substring(0, 60);
+                }
                 var role = el.getAttribute('role'); if (role) info.role = role;
                 return info;
             });

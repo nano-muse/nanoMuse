@@ -41,7 +41,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">안녕하세요, 저는 휴대전화 안에 사는 비서 nanoMuse예요. 몇 가지 일을 덜어 드릴게요.</string>
-    <string name="nm_intro_how_i_work">제가 일하는 방식을 조금 소개할게요:\n\n- 저만의 컴퓨터(Linux 샌드박스와 브라우저)가 있어서 명령을 실행하고, 웹사이트를 열고, 양식을 채울 수 있어요.\n- 마운트해 주신 파일과 사진을 읽고 정리하고, 알림과 예약 작업을 챙길 수 있어요.\n- 중요한 단계 앞에서는 먼저 여쭤봐요.\n- 모든 것은 이 휴대전화에서 실행돼요. 메시지는 설정한 모델에 전달되고, nanoMuse Cloud에 로그인해 두면 이 대화는 다른 기기에도 함께 보여요. 데이터 관리에서 끌 수 있어요.</string>
+    <string name="nm_intro_how_i_work">제가 일하는 방식을 조금 소개할게요:\n\n- 저만의 컴퓨터(Linux 샌드박스와 브라우저)가 있어서 명령을 실행하고, 웹사이트를 열고, 양식을 채울 수 있어요.\n- 마운트해 주신 파일과 사진을 읽고 정리하고, 알림과 예약 작업을 챙길 수 있어요.\n- 권한 설정에 따라 필요할 때 확인을 요청해요.\n- 메시지는 사용 중인 모델로 전송돼요. 대화 동기화가 켜져 있으면 nanoMuse Cloud가 기기 간에 대화를 동기화해요. ‘데이터 관리’에서 동기화를 끌 수 있어요.</string>
     <string name="nm_intro_ask_name">시작하기 전에, 뭐라고 불러 드리면 될까요?</string>
 
     <!-- First conversation: the name chooser -->
@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">오늘의 피드를 써 주세요.</string>
     <string name="nm_feed_default_preferences">제가 관심 있는 것들로 피드를 만들어 주세요. 짧고 직설적으로, 훑어보기 쉽게, 낚시성 제목 없이.</string>
     <string name="nm_feed_intro_title">피드 소개</string>
-    <string name="nm_feed_intro_desc">에이전트가 기억하는 것(메모리 파일, 지난 한 주의 일기, 목표)으로 써 주는 짧은 글입니다. 아래 문장이 앞으로의 모든 글을 이끕니다. 언제든 수정하세요.</string>
+    <string name="nm_feed_intro_desc">자전거 타기 전 준비처럼 구체적인 주제를 입력하고 ‘지금 쓰기’를 누르면 체크리스트가 만들어집니다. 매일 실행되는 루틴은 목표와 최근 기록을 참고합니다.</string>
     <string name="nm_feed_edit">편집</string>
     <string name="nm_feed_got_it">알겠어요</string>
     <string name="nm_feed_save">저장</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">메모</string>
     <string name="nm_feed_empty_title">아직 피드에 글이 없습니다</string>
     <string name="nm_feed_empty_body">%1$s에 피드가 목표와 최근 메모 사이의 연관성을 살펴봅니다. 도움이 되는 내용이 있으면 여기에 초안, 체크리스트 또는 질문이 표시됩니다.</string>
-    <string name="nm_feed_nothing_new">지금은 새로 준비할 내용이 없습니다.</string>
+    <string name="nm_feed_nothing_new">최근 메모에 새 내용이 없습니다. 피드 설정에 주제를 입력하고 다시 작성해 보세요.</string>
+    <string name="nm_feed_manual_failed">게시물을 작성하지 못했습니다. 모델을 확인하거나 더 구체적인 주제를 입력해 보세요.</string>
+    <string name="nm_feed_duplicate">피드에 이미 있는 목록입니다. 다른 주제로 시도해 보세요.</string>
     <string name="nm_feed_empty_how_title">한 문장으로 방향 잡기</string>
     <string name="nm_feed_empty_how_body">오른쪽 위의 슬라이더를 탭해서 더 보고 싶은 것을 알려 주거나, 매일 루틴을 끄거나, 첫날 글을 지금 쓰게 하세요.</string>
     <string name="nm_feed_card_posted">피드에 추가했습니다</string>
@@ -416,6 +418,7 @@
     <string name="nm_appearance_header_model_title">이름 아래에 모델 표시</string>
     <string name="nm_appearance_header_model_footer">Muse는 이름만 표시합니다. 켜면 그 아래에 모델 그룹과 제공자 · 모델이 보이고, 탭해서 바꿀 수 있습니다. 끄면 모델은 ••• → 모델과 설정에 있습니다.</string>
     <string name="nm_appearance_section_chat">대화</string>
+    <string name="nm_appearance_message_times">메시지 시간 표시</string>
     <string name="nm_appearance_steps_title">에이전트의 단계 표시</string>
     <string name="nm_appearance_steps_footer">끄면 채팅에는 답장만 남고, 얼굴 아래 줄이 에이전트가 지금 하는 일을 알려 줍니다. 켜면 모든 단계가 채팅에 보입니다. 사용하는 각 도구, 추론, 그리고 단계 세부 정보를 여는 입력창 위의 막대.</string>
     <string name="nm_chat_menu_model">모델</string>
@@ -1476,7 +1479,7 @@
     <string name="nm_safety_unattended">무인 실행</string>
     <string name="nm_safety_cautious_detail">민감한 작업이나 소프트웨어 설치 전에 확인합니다.</string>
     <string name="nm_safety_balanced_detail">기존 승인 규칙과 저장된 권한을 사용합니다.</string>
-    <string name="nm_safety_unattended_detail">이 기기에서 처음 실행하는 일반 작업도 확인 없이 진행합니다. 브라우저 로그인 넘겨주기나 필수 정보 확인처럼 직접 처리해야 하는 단계는 계속 알려 드립니다. 시스템 권한과 보호된 작업은 별도로 승인해야 합니다.</string>
+    <string name="nm_safety_unattended_detail">승인 카드를 표시하지 않습니다. 이 기기의 작업에 로그인 정보나 인증 코드가 없을 때만 직접 입력을 요청합니다. 추가 권한이 필요한 단계는 중지됩니다.</string>
     <string name="nm_safety_unattended_upgrade">이전 무인 실행 설정이 적용 중입니다. 새 작업도 확인 없이 실행하려면 「무인 실행」을 선택하세요.</string>
     <string name="nm_risk_decline_reason">거부 사유(선택)</string>
     <string name="nm_risk_previous_decline">이전 사유: %1$s</string>
@@ -1528,4 +1531,26 @@
     <string name="nm_wait_relay_retrying">모델이 혼잡해 자동으로 다시 시도 중입니다 (%1$d초)…</string>
     <string name="nm_wait_retrying">모델이 혼잡해 자동으로 다시 시도 중입니다 (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">모델이 혼잡해 %3$d초 후 자동 재시도합니다 (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">업데이트 다운로드 중(%1$d%%)…</string>
+    <string name="nm_version_verifying">패키지 확인 중…</string>
+    <string name="nm_version_ready">%1$s 다운로드 완료, 탭하여 설치</string>
+    <string name="nm_version_install">설치</string>
+    <string name="nm_version_download_failed">업데이트에 실패했습니다. 탭하여 다시 확인하세요</string>
+    <string name="nm_drawer_delete_all_side">모두 삭제</string>
+    <string name="nm_drawer_delete_all_side_title">사이드 채팅을 모두 삭제할까요?</string>
+    <string name="nm_drawer_delete_all_side_confirm">사이드 채팅 %1$d개를 삭제할까요? 메인 채팅은 유지됩니다.</string>
+    <string name="nm_cloud_code_email_hint">코드를 보냈습니다. 1분 안에 도착하지 않으면 스팸 메일함을 확인해 주세요.</string>
+    <string name="nm_menu_item_session_lock">채팅 잠금</string>
+    <string name="nm_chat_menu_compact_now">메시지 압축</string>
+    <string name="nm_chat_menu_customize">메뉴 순서 사용자 지정</string>
+    <string name="nm_chat_menu_customize_title">메뉴 순서 사용자 지정</string>
+    <string name="nm_chat_menu_customize_hint">핸들을 드래그하거나 화살표를 탭해 채팅 메뉴 순서를 바꿀 수 있습니다.</string>
+    <string name="nm_chat_menu_customize_reset">초기화</string>
+    <string name="nm_core_export_section">로컬 핵심 파일 내보내기</string>
+    <string name="nm_core_export_button">핵심 파일 내보내기 (ZIP)</string>
+    <string name="nm_core_export_footer">SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, 일일 메모, 스킬 및 비밀이 아닌 설정을 로컬 ZIP으로 내보냅니다. API 키와 토큰은 제외됩니다.</string>
+    <string name="nm_core_export_done">%1$d개 파일을 내보냈습니다 (%2$s).</string>
+    <string name="nm_core_export_failed">내보내기 실패: %1$s</string>
+    <string name="nm_gateway_chat_label">이 게이트웨이에 채팅 ID 보내기</string>
+    <string name="nm_gateway_chat_label_note">게이트웨이가 X-Session-Id로 요청을 채팅별로 묶을 수 있습니다. ID는 제공업체마다 다르며 다시 시작해도 유지됩니다.</string>
 </resources>

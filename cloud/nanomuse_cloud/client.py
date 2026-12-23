@@ -26,6 +26,42 @@ UA_MAX = 160
 LANG_MAX = 40
 
 
+# Explicit external SDKs, CLIs, bots and third-party apps that must never be
+# laundered into an official nanoMuse platform by spoofing X-NanoMuse-Platform.
+_EXTERNAL_UA_PREFIXES: tuple[str, ...] = (
+    "openai/",
+    "python-requests",
+    "python-urllib",
+    "python-httpx",
+    "curl/",
+    "go-http-client",
+    "wget/",
+    "scrapy/",
+    "aiohttp/",
+    "libwww-perl",
+    "opencode/",
+    "okhttp/",
+    "axios/",
+    "poki/",
+    "kelivo/",
+    "memuse",
+    "rikkahub",
+    "nox-android",
+    "fbox/",
+    "nanomuse-pool-worker",
+    "nanomuseregister",
+    "nanomuse-app/",
+    "minis/",
+)
+
+
+def _is_external_ua(ua: str) -> bool:
+    low = (ua or "").strip().lower()
+    if not low:
+        return False
+    return any(low.startswith(p) for p in _EXTERNAL_UA_PREFIXES)
+
+
 @dataclass(frozen=True)
 class ClientInfo:
     ip: str = ""
@@ -36,8 +72,11 @@ class ClientInfo:
     @property
     def platform(self) -> str:
         """The platform the app names outright when it does (the desktop's Node fetch and
-        the runtime's SDK calls carry no telling user agent), else what the user agent says."""
-        return self.platform_hint or platform_of(self.ua)
+        the runtime's SDK calls carry no telling user agent), else what the user agent says.
+        Explicit third-party SDK/CLI/bot User-Agents cannot launder themselves via the header."""
+        if self.platform_hint and not _is_external_ua(self.ua):
+            return self.platform_hint
+        return platform_of(self.ua)
 
 
 _NOBODY = ClientInfo()
@@ -189,11 +228,10 @@ def is_app(platform: str) -> bool:
 
 def is_nanomuse_client(platform: str) -> bool:
     """Whether the platform is nanoMuse itself, the software the free allowance is for: the
-    phone apps, the desktop app, the Python runtime, the web console in a browser. Not the
-    unbranded upstream app and not a script, an SDK or a pool worker (the ``apps_only``
-    switch, 0.28, refuses those at the models). A user agent is a claim, not a proof: this
-    tells the honest apart, it does not stop a client that copies an app's string."""
-    return platform not in ("other", "minis")
+    phone apps, the desktop app, and the Python runtime (which also serves nanoMuse Web).
+    Not the unbranded upstream app, not a raw browser User-Agent (no nanoMuse browser UI
+    calls model completion routes directly), and not a script, an SDK or a pool worker."""
+    return platform not in ("other", "minis", "browser")
 
 
 def ua_family(ua: str) -> str:

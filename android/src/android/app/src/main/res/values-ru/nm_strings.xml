@@ -47,7 +47,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Привет, я nanoMuse, помощник, который живёт у вас в телефоне. Позвольте снять с вас часть забот.</string>
-    <string name="nm_intro_how_i_work">Немного о том, как я работаю:\n\n- У меня есть свой компьютер (песочница Linux и браузер,), так что я могу выполнять команды, открывать сайты и заполнять формы.\n- Я могу читать и раскладывать файлы и фото, которые вы мне подключили, и следить за напоминаниями и задачами по расписанию.\n- Перед любым важным шагом я сначала спрашиваю вас.\n- Всё работает на этом телефоне. Ваши сообщения уходят той модели, которую вы настроили; с nanoMuse Cloud этот разговор следует за вами и на другие устройства; отключить это можно в «Управлении данными».</string>
+    <string name="nm_intro_how_i_work">Немного о том, как я работаю:\n\n- У меня есть свой компьютер (песочница Linux и браузер,), так что я могу выполнять команды, открывать сайты и заполнять формы.\n- Я могу читать и раскладывать файлы и фото, которые вы мне подключили, и следить за напоминаниями и задачами по расписанию.\n- Настройки разрешений определяют, когда я прошу вас подтвердить действие.\n- Ваши сообщения отправляются модели, которую вы используете. Если синхронизация включена, nanoMuse Cloud синхронизирует разговоры между вашими устройствами. Отключить синхронизацию можно в разделе «Управление данными».</string>
     <string name="nm_intro_ask_name">Прежде чем начать, как мне к вам обращаться?</string>
 
     <!-- First conversation: the name chooser -->
@@ -227,7 +227,7 @@
     <string name="nm_feed_prompt">Напиши сегодняшнюю ленту.</string>
     <string name="nm_feed_default_preferences">Собери мне ленту о том, что мне важно. Коротко и по делу, легко пробежать глазами, без кликбейта.</string>
     <string name="nm_feed_intro_title">О ленте</string>
-    <string name="nm_feed_intro_desc">Короткие посты, которые агент пишет для вас из того, что помнит: файлы памяти, дневник за последнюю неделю, ваши цели. Фраза ниже направляет каждый новый пост; меняйте её в любой момент.</string>
+    <string name="nm_feed_intro_desc">Укажите тему, например подготовку к велопрогулке, и нажмите «Написать сейчас», чтобы получить список дел. Ежедневная процедура учитывает цели и недавние заметки.</string>
     <string name="nm_feed_edit">Изменить</string>
     <string name="nm_feed_got_it">Понятно</string>
     <string name="nm_feed_save">Сохранить</string>
@@ -252,7 +252,9 @@
     <string name="nm_feed_type_note">Заметка</string>
     <string name="nm_feed_empty_title">В ленте пока пусто</string>
     <string name="nm_feed_empty_body">В %1$s лента ищет связь между вашими целями и недавними заметками. Если найдётся что-то полезное, здесь появится черновик, список дел или вопрос.</string>
-    <string name="nm_feed_nothing_new">Пока нечего готовить.</string>
+    <string name="nm_feed_nothing_new">В заметках нет новых сведений. Укажите тему в настройках ленты и запустите создание записи ещё раз.</string>
+    <string name="nm_feed_manual_failed">Не удалось создать запись. Проверьте модель или уточните тему.</string>
+    <string name="nm_feed_duplicate">Этот список уже есть в ленте. Попробуйте другую тему.</string>
     <string name="nm_feed_empty_how_title">Направьте её одной фразой</string>
     <string name="nm_feed_empty_how_body">Нажмите на ползунки вверху справа, чтобы сказать, чего вы хотите больше, выключить ежедневную рутину или попросить меня написать первый день прямо сейчас.</string>
     <string name="nm_feed_card_posted">Добавлено в вашу ленту</string>
@@ -425,6 +427,7 @@
     <string name="nm_appearance_header_model_title">Показывать модель под именем</string>
     <string name="nm_appearance_header_model_footer">Muse показывает только имя. Включите, чтобы видеть под ним группу моделей и провайдера · модель; нажмите на них, чтобы переключить. Выкл.: модель находится в ••• → Модель и в Настройках.</string>
     <string name="nm_appearance_section_chat">Разговор</string>
+    <string name="nm_appearance_message_times">Показывать время сообщений</string>
     <string name="nm_appearance_steps_title">Показывать шаги агента</string>
     <string name="nm_appearance_steps_footer">Выкл.: в чате остаются только ответы, а строка под лицом говорит, что агент делает сейчас. Вкл.: каждый шаг виден в чате, то есть каждый инструмент, его рассуждения и полоска над полем ввода, открывающая детали шага.</string>
     <string name="nm_chat_menu_model">Модель</string>
@@ -1488,7 +1491,7 @@
     <string name="nm_safety_unattended">Без участия пользователя</string>
     <string name="nm_safety_cautious_detail">Подтверждать чувствительные действия и установку программ.</string>
     <string name="nm_safety_balanced_detail">Применять обычные правила и сохранённые разрешения.</string>
-    <string name="nm_safety_unattended_detail">Локальные действия выполняются без обычного подтверждения, даже в первый раз. Обязательные шаги вроде входа в браузере или уточнения недостающих данных по-прежнему запрашиваются у вас. Для системных разрешений и защищённых действий нужно отдельное согласие.</string>
+    <string name="nm_safety_unattended_detail">Без карточек подтверждения. Вы подключаетесь только для ввода недостающих данных для входа или кода проверки в локальной задаче. Шаги без разрешения останавливаются.</string>
     <string name="nm_safety_unattended_upgrade">Старый режим по-прежнему действует. Выберите «Без участия пользователя», чтобы выполнять новые локальные действия без подтверждения.</string>
     <string name="nm_risk_decline_reason">Причина отказа (необязательно)</string>
     <string name="nm_risk_previous_decline">Предыдущая причина: %1$s</string>
@@ -1540,4 +1543,26 @@
     <string name="nm_wait_relay_retrying">Модель занята, автоматический повтор (%1$d с)…</string>
     <string name="nm_wait_retrying">Модель занята, автоматический повтор (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Модель занята, повтор через %3$d с (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Загрузка обновления (%1$d%%)…</string>
+    <string name="nm_version_verifying">Проверка пакета…</string>
+    <string name="nm_version_ready">%1$s загружено, нажмите для установки</string>
+    <string name="nm_version_install">Установить</string>
+    <string name="nm_version_download_failed">Обновление не удалось. Коснитесь, чтобы проверить снова</string>
+    <string name="nm_drawer_delete_all_side">Удалить все</string>
+    <string name="nm_drawer_delete_all_side_title">Удалить все побочные чаты?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Удалить %1$d побочных чатов? Основной чат останется.</string>
+    <string name="nm_cloud_code_email_hint">Код отправлен. Если письмо не пришло за минуту, проверьте папку «Спам».</string>
+    <string name="nm_menu_item_session_lock">Блокировка чата</string>
+    <string name="nm_chat_menu_compact_now">Сжать сообщения</string>
+    <string name="nm_chat_menu_customize">Настроить порядок меню</string>
+    <string name="nm_chat_menu_customize_title">Настроить порядок меню</string>
+    <string name="nm_chat_menu_customize_hint">Перетащите маркеры или нажимайте стрелки, чтобы изменить порядок пунктов меню чата.</string>
+    <string name="nm_chat_menu_customize_reset">Сбросить</string>
+    <string name="nm_core_export_section">Локальный экспорт основных файлов</string>
+    <string name="nm_core_export_button">Экспортировать основные файлы (ZIP)</string>
+    <string name="nm_core_export_footer">Экспортирует SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, дневные заметки, навыки и несекретные настройки в локальный ZIP. Ключи API и токены исключены.</string>
+    <string name="nm_core_export_done">Экспортировано файлов: %1$d (%2$s).</string>
+    <string name="nm_core_export_failed">Ошибка экспорта: %1$s</string>
+    <string name="nm_gateway_chat_label">Отправлять идентификатор чата этому шлюзу</string>
+    <string name="nm_gateway_chat_label_note">С помощью X-Session-Id шлюз группирует запросы по чатам. У каждого провайдера свой идентификатор, который сохраняется после перезапуска.</string>
 </resources>

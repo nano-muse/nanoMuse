@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 
-import { Relay, RelayError } from '../lib/relay.js'
+import { Relay, RelayError, withTimeout } from '../lib/relay.js'
 
 /** A relay that remembers what it was asked and answers like the real one. */
 function fakeRelay() {
@@ -209,6 +209,34 @@ test('putConnectors writes this device’s connections alone — never the look 
   assert.deepEqual(last.body.connectors, rows)
   assert.equal('name' in last.body, false)
   assert.equal('avatar' in last.body, false)
+})
+
+test('a timed relay response keeps the original receiver for native getters and methods', async () => {
+  // Electron's bundled fetch reads private state in Response.ok. Exercise the same check on older Node versions.
+  class NativeResponse extends Response {
+    #status = 201
+    get ok() { return this.#status === super.status }
+  }
+  const response = new NativeResponse('{"cursor":7}', { status: 201, headers: { 'x-page': 'one' } })
+  const request = withTimeout(async () => response, 1000)
+  const result = await request('https://relay.test', { operation: 'SyncRelay.changes' })
+  assert.equal(result.ok, true)
+  assert.equal(result.status, 201)
+  assert.equal(result.headers.get('x-page'), 'one')
+  assert.equal(await result.clone().text(), '{"cursor":7}')
+  assert.equal(result.bodyUsed, false)
+  assert.deepEqual(await result.json(), { cursor: 7 })
+  assert.equal(result.bodyUsed, true)
+})
+
+test('a deadline while reading the relay body still identifies the operation', async () => {
+  const request = withTimeout(async (_url, { signal }) => new Response(new ReadableStream({
+    start(controller) {
+      signal.addEventListener('abort', () => controller.error(signal.reason), { once: true })
+    },
+  })), 20)
+  const result = await request('https://relay.test', { operation: 'SyncRelay.changes' })
+  await assert.rejects(result.json(), { name: 'TimeoutError', message: 'SyncRelay.changes timed out after 20 ms' })
 })
 
 test('every call has a deadline: a relay that never answers is given up; a caller signal still cancels; the images get the long budget', async () => {

@@ -6,16 +6,28 @@ import com.openminis.app.data.db.ChatSessionEntity
 import com.openminis.app.data.db.FolderEntity
 import com.openminis.app.data.db.MessageEntity
 import com.openminis.app.data.model.ModelAttributionSnapshot
+import io.github.nanomuse.chat.SessionTitles // nanoMuse
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
-class ChatRepository(internal val dao: ChatDao) {
+class ChatRepository(
+    internal val dao: ChatDao,
+    private val appContext: android.content.Context? = null,
+) {
 
     // nanoMuse: signed in, the list is the account's: chats synced under another account stay on the phone, out of sight (contract C10);
     // the feed's working conversation is the agent's, not a chat of the person's, and stays out too (FeedFlow.hidden)
     fun observeSessions(): Flow<List<ChatSessionEntity>> =
         kotlinx.coroutines.flow.combine(dao.observeSessions(), io.github.nanomuse.sync.ConversationSync.hidden, io.github.nanomuse.feed.FeedFlow.hidden) { list, hidden, feed ->
-            if (hidden.isEmpty() && feed.isEmpty()) list else list.filter { it.id !in hidden && it.id !in feed }
+            // nanoMuse: suppress broken legacy names in the drawer without reading protected
+            // messages. The first authorized load of the chat repairs its title.
+            list.mapNotNull { session ->
+                when {
+                    session.id in hidden || session.id in feed -> null
+                    SessionTitles.isFragment(session.title) -> session.copy(title = null)
+                    else -> session
+                }
+            }
         }
 
     suspend fun createSession(
@@ -27,6 +39,7 @@ class ChatRepository(internal val dao: ChatDao) {
         // here; existing call sites that omit it keep the prior
         // memoryEnabled=1 behavior (legacy default).
         memoryEnabled: Boolean = true,
+        thinkingOverride: String? = null, // nanoMuse: persist draft settings with the first row.
     ): ChatSessionEntity {
         val now = System.currentTimeMillis()
         val session = ChatSessionEntity(
@@ -36,6 +49,7 @@ class ChatRepository(internal val dao: ChatDao) {
             createdAt = now,
             updatedAt = now,
             memoryEnabled = if (memoryEnabled) 1 else 0,
+            thinkingOverride = thinkingOverride, // nanoMuse
         )
         dao.insertSession(session)
         io.github.nanomuse.account.AccountData.claim(session.id) // nanoMuse: the chat belongs to whoever is signed in now (contract C12)
@@ -46,6 +60,13 @@ class ChatRepository(internal val dao: ChatDao) {
 
     /** All persisted token_usage JSON strings for a session (one per LLM call). */
     suspend fun sessionTokenUsages(sessionId: String): List<String> = dao.tokenUsages(sessionId)
+
+    // nanoMuse: the CLI may only report usage from visible chats owned by this account.
+    internal suspend fun sessionUsagePage(
+        sessionId: String, offset: Int, limit: Int, startMs: Long?, endMs: Long?,
+    ): List<io.github.nanomuse.models.SessionUsageRow>? = appContext?.let {
+        io.github.nanomuse.models.readSessionUsage(it, dao, sessionId, offset, limit, startMs, endMs)
+    }
 
     /**
      * [T-android-session-paused-badge-hardkill] Session ids whose agent loop was
@@ -106,6 +127,17 @@ class ChatRepository(internal val dao: ChatDao) {
         io.github.nanomuse.sync.ConversationSync.changed() // nanoMuse
     }
 
+    // nanoMuse: automatic names never overwrite a manual or synced name. Repairing a
+    // legacy prefix leaves the chat in its original chronological position.
+    internal suspend fun suggestSessionTitle(id: String, title: String, category: String? = null): Boolean {
+        val current = dao.getSession(id) ?: return false
+        if (!SessionTitles.maySuggest(current.title)) return false
+        val stamp = if (SessionTitles.isFragment(current.title)) null else System.currentTimeMillis()
+        if (dao.suggestSessionTitle(id, current.title, title, category, stamp) == 0) return false
+        io.github.nanomuse.sync.ConversationSync.changed()
+        return true
+    }
+
     suspend fun updateSessionModel(sessionId: String, modelId: String) {
         dao.updateSessionModel(sessionId, modelId)
     }
@@ -119,7 +151,11 @@ class ChatRepository(internal val dao: ChatDao) {
         io.github.nanomuse.hands.HandsRunMemory.shared.clear(id)
         dao.deleteMessages(id)
         dao.deleteSession(id)
-        // nanoMuse: local access metadata must not outlive a deleted conversation.
+        // nanoMuse: local access metadata and session media must not outlive a deleted conversation.
+        appContext?.let { ctx ->
+            runCatching { com.openminis.app.data.storage.MediaStore(ctx).deleteSessionMedia(id) }
+            runCatching { java.io.File(ctx.filesDir, "minis-sessions/$id").deleteRecursively() }
+        }
         io.github.nanomuse.guard.SessionAccess.deleted(id)
         io.github.nanomuse.guard.Grants.clearSession(id) // nanoMuse
         io.github.nanomuse.sync.ConversationSync.changed() // nanoMuse: a tombstone goes to the other devices
@@ -339,6 +375,14 @@ class ChatRepository(internal val dao: ChatDao) {
         io.github.nanomuse.hands.HandsRunMemory.shared.clear(sessionId)
         dao.deleteMessagesAfter(sessionId, keepCount)
         io.github.nanomuse.sync.ConversationSync.changed() // nanoMuse: an edit or regenerate — the cut rows become tombstones
+    }
+
+    // nanoMuse: recheck the exact saved user row in the same transaction as the cut.
+    suspend fun rewindForRoutine(sessionId: String, userId: String): Boolean {
+        if (!dao.rewindForRoutine(sessionId, userId)) return false
+        io.github.nanomuse.hands.HandsRunMemory.shared.clear(sessionId)
+        io.github.nanomuse.sync.ConversationSync.changed()
+        return true
     }
 
     /**

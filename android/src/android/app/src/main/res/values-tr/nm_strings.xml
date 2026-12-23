@@ -43,7 +43,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Merhaba, ben nanoMuse, telefonunda yaşayan asistan. Birkaç işi üzerinden alayım.</string>
-    <string name="nm_intro_how_i_work">Nasıl çalıştığım hakkında birkaç söz:\n\n- Kendi bilgisayarım var (bir Linux sandbox’ı ve bir tarayıcı), yani komut çalıştırabilir, web sitelerini açabilir ve formları doldurabilirim.\n- Benim için bağladığın dosyaları ve fotoğrafları okuyup düzenleyebilir, hatırlatıcılarla ve zamanlanmış görevlerle ilgilenebilirim.\n- Önemli her adımdan önce sana sorarım.\n- Her şey bu telefonda çalışır. Mesajların yapılandırdığın modele gider; nanoMuse Cloud ile bu konuşma diğer cihazlarına da seninle gelir; Veri denetimlerinden kapatılabilir.</string>
+    <string name="nm_intro_how_i_work">Nasıl çalıştığım hakkında birkaç söz:\n\n- Kendi bilgisayarım var (bir Linux sandbox’ı ve bir tarayıcı), yani komut çalıştırabilir, web sitelerini açabilir ve formları doldurabilirim.\n- Benim için bağladığın dosyaları ve fotoğrafları okuyup düzenleyebilir, hatırlatıcılarla ve zamanlanmış görevlerle ilgilenebilirim.\n- Ne zaman onayını isteyeceğimi izin ayarların belirler.\n- Mesajların kullandığın modele gönderilir. Eşitleme açıksa nanoMuse Cloud konuşmalarını cihazların arasında eşitler. Eşitlemeyi “Veri denetimleri” bölümünden kapatabilirsin.</string>
     <string name="nm_intro_ask_name">Başlamadan önce, sana nasıl hitap edeyim?</string>
 
     <!-- First conversation: the name chooser -->
@@ -221,7 +221,7 @@
     <string name="nm_feed_prompt">Bugünün akışını yaz.</string>
     <string name="nm_feed_default_preferences">Bana önem verdiğim şeyler hakkında bir akış hazırla. Kısa ve doğrudan olsun, göz atması kolay, tık tuzağı yok.</string>
     <string name="nm_feed_intro_title">Akış hakkında</string>
-    <string name="nm_feed_intro_desc">Ajanının hatırladıklarından (bellek dosyaların, son bir haftanın günlüğü, hedeflerin) senin için yazdığı kısa gönderiler. Aşağıdaki cümle bundan sonra her gönderiyi yönlendirir; istediğin zaman düzenle.</string>
+    <string name="nm_feed_intro_desc">Bisiklet gezisine hazırlık gibi bir konu girin ve kontrol listesi için “Şimdi yaz”a dokunun. Günlük rutin hedefleri ve son notları kullanır.</string>
     <string name="nm_feed_edit">Düzenle</string>
     <string name="nm_feed_got_it">Anladım</string>
     <string name="nm_feed_save">Kaydet</string>
@@ -246,7 +246,9 @@
     <string name="nm_feed_type_note">Not</string>
     <string name="nm_feed_empty_title">Akışta henüz bir şey yok</string>
     <string name="nm_feed_empty_body">Akış, saat %1$s olduğunda hedeflerinle son notların arasındaki bağlantılara bakar. Yararlı bir bağlantı bulursa burada bir taslak, kontrol listesi veya soru görürsün.</string>
-    <string name="nm_feed_nothing_new">Şu anda hazırlanacak yeni bir şey yok.</string>
+    <string name="nm_feed_nothing_new">Notlarınızda yeni bir bilgi yok. Akış ayarlarına bir konu girip yazmayı yeniden deneyin.</string>
+    <string name="nm_feed_manual_failed">Gönderi oluşturulamadı. Modeli kontrol edin veya konuyu daraltın.</string>
+    <string name="nm_feed_duplicate">Bu liste akışınızda zaten var. Başka bir konu deneyin.</string>
     <string name="nm_feed_empty_how_title">Tek cümleyle yönlendir</string>
     <string name="nm_feed_empty_how_body">Neyi daha çok istediğini söylemek, günlük rutini kapatmak ya da ilk günü hemen yazdırmak için sağ üstteki kaydırıcılara dokun.</string>
     <string name="nm_feed_card_posted">Akışına eklendi</string>
@@ -419,6 +421,7 @@
     <string name="nm_appearance_header_model_title">Modeli adın altında göster</string>
     <string name="nm_appearance_header_model_footer">Muse yalnızca adı gösterir. Model grubunu ve sağlayıcı · model bilgisini adın altında görmek için bunu aç; değiştirmek için üzerine dokun. Kapalıyken model ••• → Model altında ve Ayarlar’dadır.</string>
     <string name="nm_appearance_section_chat">Konuşma</string>
+    <string name="nm_appearance_message_times">Mesaj saatlerini göster</string>
     <string name="nm_appearance_steps_title">Ajanın adımlarını göster</string>
     <string name="nm_appearance_steps_footer">Kapalıyken sohbette yalnızca yanıtlar kalır ve yüzün altındaki satır ajanın şu anda ne yaptığını söyler. Açıkken her adım sohbette görünür: kullandığı her araç, akıl yürütmesi ve adımın ayrıntılarını açan, yazma alanının üstündeki bir çubuk.</string>
     <string name="nm_chat_menu_model">Model</string>
@@ -1480,7 +1483,7 @@
     <string name="nm_safety_unattended">Gözetimsiz</string>
     <string name="nm_safety_cautious_detail">Hassas işlemleri ve yazılım kurulumlarını onayla.</string>
     <string name="nm_safety_balanced_detail">Olağan kuralları ve kayıtlı izinleri kullan.</string>
-    <string name="nm_safety_unattended_detail">Yerel rutin işlemleri ilk seferde de onay istemeden gerçekleştirir. Tarayıcıda oturum açma veya eksik bilgi gibi zorunlu adımlar size sorulmaya devam eder. Sistem izinleri ve korumalı işlemler için ayrı onay gerekir.</string>
+    <string name="nm_safety_unattended_detail">Onay kartı gösterilmez. Yalnızca yerel bir görevde giriş bilgileri veya doğrulama kodu eksikse devralmanız istenir. Ek izin gereken adımlar durur.</string>
     <string name="nm_safety_unattended_upgrade">Önceki ayarınız hâlâ geçerli. Yeni yerel işlemleri onay istemeden çalıştırmak için «Gözetimsiz» seçeneğini seçin.</string>
     <string name="nm_risk_decline_reason">Reddetme nedeni (isteğe bağlı)</string>
     <string name="nm_risk_previous_decline">Önceki neden: %1$s</string>
@@ -1532,4 +1535,26 @@
     <string name="nm_wait_relay_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d sn)…</string>
     <string name="nm_wait_retrying">Model meşgul, otomatik yeniden deneniyor (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model meşgul, %3$d sn sonra yeniden deneniyor (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Güncelleme indiriliyor (%1$d%%)…</string>
+    <string name="nm_version_verifying">Paket doğrulanıyor…</string>
+    <string name="nm_version_ready">%1$s indirildi, yüklemek için dokunun</string>
+    <string name="nm_version_install">Yükle</string>
+    <string name="nm_version_download_failed">Güncelleme başarısız. Yeniden kontrol etmek için dokunun</string>
+    <string name="nm_drawer_delete_all_side">Tümünü sil</string>
+    <string name="nm_drawer_delete_all_side_title">Tüm yan sohbetler silinsin mi?</string>
+    <string name="nm_drawer_delete_all_side_confirm">%1$d yan sohbet silinsin mi? Ana sohbetiniz korunur.</string>
+    <string name="nm_cloud_code_email_hint">Kod gönderildi. Bir dakika içinde gelmezse spam veya gereksiz e-posta klasörünüzü kontrol edin.</string>
+    <string name="nm_menu_item_session_lock">Sohbet kilidi</string>
+    <string name="nm_chat_menu_compact_now">Mesajları sıkıştır</string>
+    <string name="nm_chat_menu_customize">Menü sırasını özelleştir</string>
+    <string name="nm_chat_menu_customize_title">Menü sırasını özelleştir</string>
+    <string name="nm_chat_menu_customize_hint">Sohbet menüsündeki öğeleri sıralamak için tutamaçları sürükleyin veya oklara dokunun.</string>
+    <string name="nm_chat_menu_customize_reset">Sıfırla</string>
+    <string name="nm_core_export_section">Yerel temel dışa aktarma</string>
+    <string name="nm_core_export_button">Temel Dosyaları Dışa Aktar (ZIP)</string>
+    <string name="nm_core_export_footer">SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, günlük notlar, beceriler ve gizli olmayan ayarları yerel bir ZIP dosyasına aktarır. API anahtarları ve belirteçler hariç tutulur.</string>
+    <string name="nm_core_export_done">%1$d dosya dışa aktarıldı (%2$s).</string>
+    <string name="nm_core_export_failed">Dışa aktarma başarısız: %1$s</string>
+    <string name="nm_gateway_chat_label">Bu ağ geçidine sohbet kimliği gönder</string>
+    <string name="nm_gateway_chat_label_note">X-Session-Id, ağ geçidinin istekleri sohbete göre gruplamasını sağlar. Kimlik bu sağlayıcıya özeldir ve yeniden başlatıldığında değişmez.</string>
 </resources>

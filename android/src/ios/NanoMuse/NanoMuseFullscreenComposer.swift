@@ -14,6 +14,8 @@ struct NanoMuseFullscreenComposerView: View {
     var isProcessing: Bool
     var canSend: Bool
     var canEnqueue: Bool
+    var attachments: [InputAttachment] = []
+    var onRemoveAttachment: ((InputAttachment) -> Void)? = nil
     var onSend: () -> Void
     var onEnqueue: () -> Void
 
@@ -27,26 +29,63 @@ struct NanoMuseFullscreenComposerView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .topLeading) {
-                ChatColors.background.ignoresSafeArea()
+            VStack(spacing: 0) {
+                if !attachments.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(attachments) { att in
+                                HStack(spacing: 6) {
+                                    Image(systemName: att.kind == .image ? "photo" : "doc")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text(att.fileName)
+                                        .font(.caption)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: 140, alignment: .leading)
+                                    if let onRemoveAttachment {
+                                        Button {
+                                            onRemoveAttachment(att)
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.primary.opacity(scheme == .dark ? 0.1 : 0.06))
+                                .clipShape(Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    }
+                    Divider()
+                }
+                ZStack(alignment: .topLeading) {
+                    ChatColors.background.ignoresSafeArea()
 
-                TextEditor(text: $text)
-                    .font(.body)
-                    .foregroundStyle(Color.primary)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .focused($editorFocused)
-
-                if text.isEmpty {
-                    Text(AppLocalized("Message"))
+                    TextEditor(text: $text)
                         .font(.body)
-                        .foregroundStyle(Color.primary.opacity(0.35))
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
-                        .allowsHitTesting(false)
+                        .foregroundStyle(Color.primary)
+                        .scrollContentBackground(.hidden)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .focused($editorFocused)
+
+                    if text.isEmpty {
+                        Text(AppLocalized("Message"))
+                            .font(.body)
+                            .foregroundStyle(Color.primary.opacity(0.35))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
+            .background(ChatColors.background.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

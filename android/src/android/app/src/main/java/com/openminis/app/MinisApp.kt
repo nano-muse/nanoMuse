@@ -427,7 +427,7 @@ class MinisApp : Application(), ImageLoaderFactory {
         // nanoMuse: recover before repositories expose partially restored data.
         io.github.nanomuse.backup.AndroidRestoreRecovery.recover(this)
         database = AppDatabase.getInstance(this)
-        chatRepository = ChatRepository(database.chatDao())
+        chatRepository = ChatRepository(database.chatDao(), applicationContext)
         providerRepository = ProviderRepository(this)
         // nanoMuse: Settings → Network — the proxy for own providers and the ChatGPT plan is
         // the process's proxy selector, so it must be in place before the first OkHttp client.
@@ -563,8 +563,6 @@ class MinisApp : Application(), ImageLoaderFactory {
         NativeOffloadServer.register("nanomuse-pc", io.github.nanomuse.reach.ReachOffloadHandler(this))
         // nanoMuse: nanomuse-backup — a backup with the page's saved choices, so a scheduled task can run one (#560).
         NativeOffloadServer.register("nanomuse-backup", io.github.nanomuse.backup.BackupOffloadHandler(this))
-        // nanoMuse: join the hub, so the user's other devices can reach this phone and it can reach them.
-        io.github.nanomuse.hub.Hub.autoStart(this)
         // T-config: minis-config — agent-facing settings management
         // (read/write registered ConfigFields with audit + revert).
         // Mirrors iOS `config_offload_register()` in ISHKernel.m.
@@ -678,6 +676,9 @@ class MinisApp : Application(), ImageLoaderFactory {
         io.github.nanomuse.sync.ProviderSync.init(this) // nanoMuse: own-key API providers shared across devices
         io.github.nanomuse.account.AccountData.init(this) // nanoMuse: whose chat is whose (contract C12)
         io.github.nanomuse.sync.ConversationSync.init(this) // nanoMuse: the conversations, the same on every device
+        // nanoMuse: the provider store starts empty and loads asynchronously. Restore the
+        // account before joining, even if the first Activity already reached the foreground.
+        io.github.nanomuse.cloud.NanoMuseCloud.restoreSession(this)
         io.github.nanomuse.avatar.AvatarStudio.init(this) // nanoMuse: the feed's files and its built-in routine
         val nmRiskNotifier = io.github.nanomuse.guard.RiskApprovalNotifier(this, ::isAppForeground)
         io.github.nanomuse.guard.RiskGate.backgroundNotifier = { nmRiskNotifier.notifyIfBackgrounded(it) }
@@ -694,7 +695,12 @@ class MinisApp : Application(), ImageLoaderFactory {
             override fun onActivityStarted(activity: Activity) {
                 val wasBackgrounded = foregroundActivityCount == 0
                 foregroundActivityCount++
-                if (wasBackgrounded) _isAppForegroundFlow.value = true
+                if (wasBackgrounded) {
+                    _isAppForegroundFlow.value = true
+                    // nanoMuse: recover a background service start the system refused, or a dropped hub.
+                    io.github.nanomuse.cloud.NanoMuseCloud.restoreSession(this@MinisApp)
+                    io.github.nanomuse.hub.Hub.onForeground(this@MinisApp)
+                }
                 // T298: as soon as the app transitions background → foreground,
                 // clear any task-completed notifications still in the tray.
                 // The user is back in front of the app — there's no point
@@ -768,6 +774,13 @@ class MinisApp : Application(), ImageLoaderFactory {
         providerRepository.refreshAllModelsIfNeeded(
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
         )
+
+        // nanoMuse: re-arm scheduled routine alarms on every cold process start so tasks recover
+        // even if an OEM killed or dropped alarms overnight without delivering BOOT_COMPLETED.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { com.openminis.app.scheduled.ScheduledTaskManager(this@MinisApp).rescheduleAll() }
+                .onFailure { Log.w("MinisApp", "scheduled task reschedule failed: ${it.message}") }
+        }
 
         // Propagate system timezone and HTTP-proxy changes into the sandbox.
         // iOS recomputes TZ for every command (ISHShellExecutor.m:335-353);
