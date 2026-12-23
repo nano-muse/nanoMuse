@@ -111,6 +111,10 @@ const runIt: DefaultTheme.SidebarItem[] = [
 const understandIt: DefaultTheme.SidebarItem[] = [
   { text: 'Architecture', link: '/architecture' },
   { text: 'Sentinel', link: '/sentinel' },
+  { text: 'Entitlements', link: '/entitlements' },
+  { text: 'Account isolation', link: '/account-isolation' },
+  { text: 'The lab instance', link: '/lab-instance' },
+  { text: 'The lab rollout', link: '/lab-rollout' },
   { text: 'Privacy', link: '/privacy' },
   { text: 'What stays on a phone, and whose it is', link: '/sync' },
   { text: 'The hub', link: '/hub' },
@@ -175,6 +179,10 @@ const zhRunIt: DefaultTheme.SidebarItem[] = [
 const zhUnderstandIt: DefaultTheme.SidebarItem[] = [
   { text: '架构', link: '/zh/architecture' },
   { text: '哨兵（Sentinel）', link: '/zh/sentinel' },
+  { text: '授权', link: '/zh/entitlements' },
+  { text: '账号隔离', link: '/zh/account-isolation' },
+  { text: '实验实例', link: '/zh/lab-instance' },
+  { text: '实验落地', link: '/zh/lab-rollout' },
   { text: '隐私', link: '/zh/privacy' },
   { text: '手机数据的保存与账号归属', link: '/zh/sync' },
   { text: 'hub：设备互联', link: '/zh/hub' },
