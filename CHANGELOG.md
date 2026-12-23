@@ -18,7 +18,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Project
 
-## [1.0.12] - Release candidate · Anchor
+## [1.0.12] - 2026-12-23 · Anchor
 
 Anchor keeps drafts on a disconnected computer, catches up on missed messages after reconnecting and lets Android resume long conversations after a model switch. The relay is 0.35.0.
 
@@ -115,6 +115,7 @@ Anchor keeps drafts on a disconnected computer, catches up on missed messages af
 
 ### Project
 
+- Clarified when nanoMuse asks for confirmation and how to turn off chat sync in the first conversation on phones, desktop and the web.
 - Clarified which data the private relay can still store when full turn recording is off.
 - Updated the installation and self-hosting guides for signature checks, device reconnection and paired restores.
 

@@ -1,8 +1,8 @@
 # Privacy
 
-This page is what the nanoMuse apps (the phone, the web and desktop apps, the dsh plugin) and nanoMuse Cloud do with your data. It is short because they do little with it. Where it matters, the one thing you decide is a switch: *Settings → Data controls*.
+Your messages go to the model you use. When conversation sync is on, nanoMuse Cloud also syncs your chats across your devices. You can turn sync off in *Settings → Data controls*.
 
-## Everything stays on your device
+## What the app stores on your device {#everything-stays-on-your-device}
 
 The agent runs inside the app: on the phone, in a Linux root file system in the app's private storage; on a computer, in the runtime you installed. Conversations, memory, files the agent writes, scheduled tasks, skills and settings are stored there and, where you mount them, in folders you chose. There is no third-party analytics or automatic crash reporting to us. Account records and events sent to the relay are described below. The only nanoMuse server is the optional relay described below, and the apps work fully without it.
 
@@ -28,7 +28,9 @@ Each permission is asked for when a feature needs it and is used for that featur
 
 ## What the agent may do without asking
 
-Before anything it cannot take back (deleting your files, sending a message or data out, paying), the agent stops and a card asks you, in the shell, in the browser and on the phone's screen alike. What you may remember from that card comes in three tiers, and *Settings → Permissions → Remembered approvals* lists everything you remembered, grouped the same way, one line each, tap to revoke:
+Your permission settings determine when nanoMuse asks for confirmation. In Unattended mode, it skips steps that require new approval and tells you what it skipped. A local chat can still ask you to take over for sign-in or verification.
+
+You can review or revoke saved approvals in *Settings → Permissions → Remembered approvals*. When approval cards are enabled, the three groups work like this:
 
 - **Runs, then tells you**: installing software. Never asks; the agent says so afterwards.
 - **Asks first; you may remember it**: deleting and sending. *Allow for this chat* or *Always allow for X* (one folder, one recipient, one site or app).

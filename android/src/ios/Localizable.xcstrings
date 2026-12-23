@@ -15301,61 +15301,61 @@
         }
       }
     },
-    "A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Before any step that matters, I ask you first.\n- Everything runs on this phone. Your messages go to the model you configured; signed in to nanoMuse Cloud, this conversation also follows you to your other devices. Data controls switches that off." : {
+    "A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Your permission settings determine when I ask for confirmation.\n- Your messages go to the model you use. When chat sync is on, nanoMuse Cloud also syncs your chats across devices. You can turn sync off in Data controls." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kurz dazu, wie ich arbeite:\n\n- Ich habe einen eigenen Computer, eine Linux-Sandbox und einen Browser, und kann damit Befehle ausführen, Websites öffnen und Formulare ausfüllen.\n- Ich kann die Dateien und Fotos lesen und ordnen, die du mit mir teilst, und mich um Erinnerungen und geplante Aufgaben kümmern.\n- Vor jedem Schritt, der zählt, frage ich dich zuerst.\n- Alles läuft auf diesem Telefon. Deine Nachrichten gehen an das Modell, das du eingerichtet hast; mit nanoMuse Cloud folgt dir dieses Gespräch auch auf deine anderen Geräte. In der Datenkontrolle lässt sich das abschalten."
+            "value" : "Kurz dazu, wie ich arbeite:\n\n- Ich habe einen eigenen Computer, eine Linux-Sandbox und einen Browser, und kann damit Befehle ausführen, Websites öffnen und Formulare ausfüllen.\n- Ich kann die Dateien und Fotos lesen und ordnen, die du mit mir teilst, und mich um Erinnerungen und geplante Aufgaben kümmern.\n- Deine Berechtigungseinstellungen bestimmen, wann ich um Bestätigung bitte.\n- Deine Nachrichten gehen an das Modell, das du nutzt. Bei aktivierter Synchronisierung gleicht nanoMuse Cloud deine Gespräche zwischen deinen Geräten ab. Unter „Datenkontrolle“ kannst du die Synchronisierung ausschalten."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Before any step that matters, I ask you first.\n- Everything runs on this phone. Your messages go to the model you configured; signed in to nanoMuse Cloud, this conversation also follows you to your other devices. Data controls switches that off."
+            "value" : "A bit about how I work:\n\n- I have my own computer, a Linux sandbox and a browser, so I can run commands, open websites and fill in forms.\n- I can read and organise the files and photos you share with me, and take care of reminders and scheduled tasks.\n- Your permission settings determine when I ask for confirmation.\n- Your messages go to the model you use. When chat sync is on, nanoMuse Cloud also syncs your chats across devices. You can turn sync off in Data controls."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un poco sobre cómo trabajo:\n\n- Tengo mi propia computadora, un sandbox Linux y un navegador, así que puedo ejecutar comandos, abrir sitios web y completar formularios.\n- Puedo leer y organizar los archivos y fotos que compartes conmigo, y ocuparme de recordatorios y tareas programadas.\n- Antes de cualquier paso que importe, te pregunto primero.\n- Todo se ejecuta en este teléfono. Tus mensajes van al modelo que configuraste; con nanoMuse Cloud, esta conversación también te sigue a tus otros dispositivos. En Control de datos puedes desactivarlo."
+            "value" : "Un poco sobre cómo trabajo:\n\n- Tengo mi propia computadora, un sandbox Linux y un navegador, así que puedo ejecutar comandos, abrir sitios web y completar formularios.\n- Puedo leer y organizar los archivos y fotos que compartes conmigo, y ocuparme de recordatorios y tareas programadas.\n- Tus ajustes de permisos determinan cuándo te pido confirmación.\n- Tus mensajes se envían al modelo que usas. Si la sincronización está activa, nanoMuse Cloud sincroniza tus conversaciones entre tus dispositivos. Puedes desactivarla en «Control de datos»."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un mot sur ma façon de travailler :\n\n- J’ai mon propre ordinateur, un bac à sable Linux et un navigateur, donc je peux exécuter des commandes, ouvrir des sites et remplir des formulaires.\n- Je peux lire et organiser les fichiers et photos que vous partagez avec moi, et m’occuper des rappels et des tâches planifiées.\n- Avant toute étape qui compte, je vous demande d’abord.\n- Tout tourne sur ce téléphone. Vos messages vont au modèle que vous avez configuré ; avec nanoMuse Cloud, cette conversation vous suit aussi sur vos autres appareils. Contrôle des données permet de le désactiver."
+            "value" : "Un mot sur ma façon de travailler :\n\n- J’ai mon propre ordinateur, un bac à sable Linux et un navigateur, donc je peux exécuter des commandes, ouvrir des sites et remplir des formulaires.\n- Je peux lire et organiser les fichiers et photos que vous partagez avec moi, et m’occuper des rappels et des tâches planifiées.\n- Vos réglages d’autorisations déterminent quand je vous demande confirmation.\n- Vos messages sont envoyés au modèle que vous utilisez. Si la synchronisation est activée, nanoMuse Cloud synchronise vos conversations entre vos appareils. Vous pouvez la désactiver dans « Contrôle des données »."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "私の働き方について少し:\n\n- 自分のコンピューター（Linux のサンドボックスとブラウザー）を持っているので、コマンドの実行、ウェブサイトを開くこと、フォームの入力ができます。\n- 共有してもらったファイルや写真を読んで整理し、リマインダーや予定されたタスクを引き受けます。\n- 重要な操作の前には、必ず先にあなたに確認します。\n- すべてはこの端末上で動きます。メッセージは設定したモデルに送られます。nanoMuse Cloud にサインインしていると、この会話はほかの端末にも同期されます。データ管理でオフにできます。"
+            "value" : "私の働き方について少し:\n\n- 自分のコンピューター（Linux のサンドボックスとブラウザー）を持っているので、コマンドの実行、ウェブサイトを開くこと、フォームの入力ができます。\n- 共有してもらったファイルや写真を読んで整理し、リマインダーや予定されたタスクを引き受けます。\n- アクセス許可の設定に応じて、必要なときに確認を求めます。\n- メッセージはお使いのモデルに送信されます。会話の同期がオンの場合、nanoMuse Cloud がデバイス間で会話を同期します。「データ管理」で同期をオフにできます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "제가 일하는 방식을 조금 소개할게요:\n\n- 저만의 컴퓨터(Linux 샌드박스와 브라우저)가 있어서 명령을 실행하고, 웹사이트를 열고, 양식을 채울 수 있어요.\n- 공유해 주신 파일과 사진을 읽고 정리하고, 알림과 예약 작업을 챙길 수 있어요.\n- 중요한 단계 앞에서는 먼저 여쭤봐요.\n- 모든 것은 이 휴대전화에서 실행돼요. 메시지는 설정한 모델에 전달되고, nanoMuse Cloud에 로그인해 두면 이 대화는 다른 기기에도 함께 보여요. 데이터 관리에서 끌 수 있어요."
+            "value" : "제가 일하는 방식을 조금 소개할게요:\n\n- 저만의 컴퓨터(Linux 샌드박스와 브라우저)가 있어서 명령을 실행하고, 웹사이트를 열고, 양식을 채울 수 있어요.\n- 공유해 주신 파일과 사진을 읽고 정리하고, 알림과 예약 작업을 챙길 수 있어요.\n- 권한 설정에 따라 필요할 때 확인을 요청해요.\n- 메시지는 사용 중인 모델로 전송돼요. 대화 동기화가 켜져 있으면 nanoMuse Cloud가 기기 간에 대화를 동기화해요. ‘데이터 관리’에서 동기화를 끌 수 있어요."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Немного о том, как я работаю:\n\n- У меня есть свой компьютер, песочница Linux и браузер, так что я могу выполнять команды, открывать сайты и заполнять формы.\n- Я могу читать и раскладывать файлы и фото, которыми вы со мной делитесь, и следить за напоминаниями и задачами по расписанию.\n- Перед любым важным шагом я сначала спрашиваю вас.\n- Всё работает на этом телефоне. Ваши сообщения уходят той модели, которую вы настроили; с nanoMuse Cloud этот разговор следует за вами и на другие устройства. Отключить это можно в «Управлении данными»."
+            "value" : "Немного о том, как я работаю:\n\n- У меня есть свой компьютер, песочница Linux и браузер, так что я могу выполнять команды, открывать сайты и заполнять формы.\n- Я могу читать и раскладывать файлы и фото, которыми вы со мной делитесь, и следить за напоминаниями и задачами по расписанию.\n- Я прошу подтверждения, если этого требуют ваши настройки разрешений.\n- Ваши сообщения отправляются модели, которую вы используете. Если синхронизация включена, nanoMuse Cloud синхронизирует разговоры между вашими устройствами. Отключить синхронизацию можно в разделе «Управление данными»."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "简单说说我是怎么工作的：\n\n- 我有自己的电脑：一个 Linux 沙盒和一个浏览器，可以运行命令、打开网页、填表单。\n- 我能读取和整理你分享给我的文件和照片，也能照看提醒和定时任务。\n- 凡是要紧的步骤，我都会先问你。\n- 一切都在这台手机上运行。你的消息发给你配置的模型；登录 nanoMuse Cloud 后，这段对话也会同步到你的其他设备，可以在「数据控制」里关掉。"
+            "value" : "简单说说我是怎么工作的：\n\n- 我有自己的电脑：一个 Linux 沙盒和一个浏览器，可以运行命令、打开网页、填表单。\n- 我能读取和整理你分享给我的文件和照片，也能照看提醒和定时任务。\n- 我会按你的权限设置，在需要时请你确认。\n- 对话会发给你使用的模型。开启对话同步后，nanoMuse Cloud 也会将对话同步到其他设备。你可以在「数据控制」里关闭同步。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "簡單說說我是怎麼工作的：\n\n- 我有自己的電腦：一個 Linux 沙盒和一個瀏覽器，可以運行命令、打開網頁、填表單。\n- 我能讀取和整理你分享給我的文件和照片，也能照看提醒和定時任務。\n- 凡是要緊的步驟，我都會先問你。\n- 一切都在這臺手機上運行。你的消息發給你配置的模型；登入 nanoMuse Cloud 後，這段對話也會同步到你的其他裝置，可以在「資料控制」裡關掉。"
+            "value" : "簡單說說我是怎麼工作的：\n\n- 我有自己的電腦：一個 Linux 沙盒和一個瀏覽器，可以運行命令、打開網頁、填表單。\n- 我能讀取和整理你分享給我的文件和照片，也能照看提醒和定時任務。\n- 我會依照你的權限設定，在需要時請你確認。\n- 對話會傳送給你使用的模型。開啟對話同步後，nanoMuse Cloud 也會將對話同步到其他裝置。你可以在「資料控制」裡關閉同步。"
           }
         }
       }
