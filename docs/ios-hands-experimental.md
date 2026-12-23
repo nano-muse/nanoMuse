@@ -19,11 +19,14 @@ nanoMuse iOS includes an optional, clean-room **iPhone Hands (Experimental)** pr
    - `Settings -> Privacy & Security -> Developer Mode` -> **On** (reboot if prompted).
    - `Settings -> Developer -> Enable UI Automation` -> **On**.
 2. **Install a local loopback VPN**
-   - Install **LocalDevVPN** (free on App Store) or configure a loopback rule routing `10.7.0.1` back to the device so apps on the iPhone can reach port `8100` on localhost even without staying tethered to USB.
-3. **Start open-source WebDriverAgent once from your Mac**
+   - Install **LocalDevVPN** or configure a loopback rule routing `10.7.0.1` back to the device so apps on the iPhone can reach port `8100` on localhost even without staying tethered to USB.
+3. **Start WebDriverAgent from your Mac**
+
+   Connect your iPhone over USB. From the nanoMuse repository root, run the following commands, replacing `YOUR_APPLE_TEAM_ID` with your Apple Developer team ID.
+
    ```bash
    git clone --depth 1 https://github.com/appium/WebDriverAgent.git ~/WebDriverAgent
-   WDA_DIR=~/WebDriverAgent TEAM_ID=<YOUR_APPLE_TEAM_ID> bash scripts/ios-hands-setup.sh
+   WDA_DIR=~/WebDriverAgent TEAM_ID=YOUR_APPLE_TEAM_ID bash scripts/ios-hands-setup.sh
    ```
 4. **Enable in nanoMuse iOS**
    - Open `nanoMuse -> Settings -> Hands`.
