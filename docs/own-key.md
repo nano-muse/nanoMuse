@@ -14,8 +14,10 @@ configured provider covers is simply not offered, with one sentence saying
 which providers would; nothing breaks.
 
 Your sign-in, your invite code and your devices are not affected: the account
-stays, only the model provider changes. Nothing you say passes through nanoMuse
-Cloud once your own key or plan is in use.
+stays, only the model provider changes. With your own key or plan, the model request goes
+to your provider. While you are signed in, nanoMuse Cloud can still receive a
+[record of the request and reply](privacy.md) and sync conversations according
+to your settings.
 
 ## Where you are decides who comes first
 
@@ -183,8 +185,8 @@ the job (its catalogue default), else a signed-in relay while switched on only
 when its live menu offers that job, else the first provider of yours that can.
 Version 1.0.10 uses the [Cloud web tools](cloud.md) for hosted pictures and character video.
 A choice you made always wins; nanoMuse Cloud
-never steps in front of a provider you chose. Each device keeps its own choice,
-because keys never leave the device where they were entered.
+never steps in front of a provider you chose. Each device keeps its own model choice. Under *Settings → Data controls*
+you can manage API provider sync separately.
 
 **The Cloud retry button needs your action.** After a failed turn, the error card
 offers *Use nanoMuse Cloud this time* while signed in. Clicking it runs that one
