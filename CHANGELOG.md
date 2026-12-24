@@ -14,6 +14,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
+
 ### iOS
 
 ### Project

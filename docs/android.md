@@ -425,6 +425,11 @@ models' word, as before. When no configured provider has a capability, the page 
 sentence (*Pictures need a provider with image models: Bailian, OpenAI, Gemini or
 OpenRouter.*) instead of failing.
 
+nanoMuse Cloud's WizShot character video is made in its web form, which takes HTTPS links
+for a portrait, an optional shot and a WAV voice sample. `nanomuse-media video` returns
+that form and its requirements instead of accepting a local path and ending in a generic
+`video_failed`.
+
 **Which video models a key has.** Bailian's `/models` list names no video models, so the app
 asks the host about each of the models this build knows (`VideoGen.KNOWN_DASHSCOPE_MODELS`,
 Wan 2.2 Flash first) with an empty task that bills nothing, and remembers the answer for a day.
