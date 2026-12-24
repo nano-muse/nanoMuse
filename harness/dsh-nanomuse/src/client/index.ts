@@ -82,6 +82,7 @@ interface SlotRegistrar {
 }
 interface LocaleTable {
   register(ns: string, dicts: Record<string, Record<string, string>>): () => void
+  addLanguage(input: { id: string; label: string; fallback: string }): () => void
   bind(ns: string): (key: string, values?: Record<string, string | number>) => string
   subscribe(listener: () => void): () => void
   getSnapshot(): { revision: number }
@@ -171,7 +172,16 @@ export function apply(ctx: ClientContext): void {
   const getService = (name: string): unknown => (ctx as unknown as { get(name: string): unknown }).get(name)
   const shell = createShellStore()
 
-  ctx.effect(() => locale.register('nanomuse', { en, zh, ja }), 'nanomuse: dictionaries')
+  ctx.effect(() => {
+    // The shared catalog ships zh/en only; without adding 'ja' it can never
+    // become the active locale, and the dictionary below stays unreachable.
+    try {
+      locale.addLanguage({ id: 'ja', label: '日本語', fallback: 'en' })
+    } catch {
+      // Already added (the effect re-ran); the dictionary still applies.
+    }
+    return locale.register('nanomuse', { en, zh, ja })
+  }, 'nanomuse: dictionaries')
   const t = locale.bind('nanomuse') as Translate
   ctx.effect(() => ensureStyles(), 'nanomuse: stylesheet')
   // The Muse composer and column unless the Developer switch asks for the harness's own.
