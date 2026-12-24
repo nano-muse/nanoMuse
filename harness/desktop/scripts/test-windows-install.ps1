@@ -54,7 +54,16 @@ function Test-Desktop([string]$Phase, [string]$ExpectedVersion) {
     $image = Join-Path $scratch "$Phase.png"
     if (Test-Path -LiteralPath $log) { Move-Item -LiteralPath $log -Destination "$image.previous.log" }
     # --screenshot loads the Host in the real window, skips update checks and quits.
-    Invoke-Program "$install\nanomuse-desktop.exe" "--user-data-dir=$scratch\electron --screenshot=$image" 180
+    try {
+        Invoke-Program "$install\nanomuse-desktop.exe" "--user-data-dir=$scratch\electron --screenshot=$image" 180
+    } catch {
+        if (Test-Path -LiteralPath $log) {
+            Get-Content -LiteralPath $log -Tail 40 |
+                Select-String ' (install:|runtime:|start failed:|host exited:|startup:|dsh! Error|ready:|screenshot:)' |
+                ForEach-Object { Write-Host ($_.Line -replace 'https?://\S+', '[URL]' -replace 'token=\S+', 'token=...') }
+        }
+        throw
+    }
     $messages = Get-Content -Raw -LiteralPath $log
     if (-not $messages.Contains("nanoMuse Desktop $ExpectedVersion starting (win32 x64, packaged=true)") -or
         -not $messages.Contains("NANOMUSE_PY=$runtime") -or $messages -notmatch 'ready: http://127\.0\.0\.1:' -or

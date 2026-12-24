@@ -29,11 +29,12 @@ test("opening a shortcut mid-update waits across the missing and empty YAML entr
       case 1: copy("dsh/node_modules/js-yaml/package.json"); copy(yaml, ""); break;
       case 2: copy(runtime); break;
       case 3: copy(yaml); break;
+      case 4: copy("../Uninstall nanomuse-desktop.exe"); break;
       default: assert.fail("kept waiting after the files arrived");
     }
   });
   assert.equal(result, undefined);
-  assert.equal(tick, 3);
+  assert.equal(tick, 4, "the runtime executable alone precedes the rest of its files");
   assert.equal(messages, 1);
 });
 
@@ -54,5 +55,5 @@ test("an interrupted update cannot keep the startup screen open forever", async 
     assert.ok(++polls < 200);
   });
   assert.ok(polls > 1);
-  assert.match(missing, /js-yaml/);
+  assert.match(missing, /Uninstall/);
 });

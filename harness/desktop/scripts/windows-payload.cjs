@@ -4,8 +4,8 @@ const { createHash } = require("node:crypto");
 const { readFileSync, readdirSync, writeFileSync } = require("node:fs");
 const { join, relative, sep } = require("node:path");
 
-module.exports = function windowsPayload({ electronPlatformName, appOutDir, outDir }) {
-  if (electronPlatformName !== "win32") return;
+module.exports = function windowsPayload({ electronPlatformName, appOutDir, outDir, targets }) {
+  if (electronPlatformName !== "win32" || !targets.some((target) => target.name === "nsis")) return;
   const resources = join(appOutDir, "resources");
   const { HOST_FILES } = require("../out/windows-install.js");
   const critical = [
@@ -29,13 +29,14 @@ module.exports = function windowsPayload({ electronPlatformName, appOutDir, outD
       const file = join(dir, entry.name);
       if (entry.isDirectory()) inventory(file);
       else {
-        const name = relative(resources, file).split(sep).join("\\");
+        const name = relative(appOutDir, file).split(sep).join("\\");
         if (!entry.isFile() || /["$\r\n]/.test(name)) throw new Error(`Unsupported Windows resource: ${name}`);
-        lines.push(`IfFileExists "$INSTDIR\\resources\\${name}" 0 nmIncomplete`);
+        lines.push(`IfFileExists "$INSTDIR\\${name}" 0 nmIncomplete`);
       }
     }
   }
-  inventory(join(resources, "dsh"));
-  inventory(join(resources, "runtime"));
-  writeFileSync(join(outDir, "windows-payload.nsh"), lines.join("\n") + "\n");
+  inventory(appOutDir);
+  const manifest = join(outDir, "windows-payload.nsh");
+  writeFileSync(manifest, lines.join("\n") + "\n");
+  console.log(`Windows installer: ${lines.length - 2 * critical.length} files, ${critical.length} hashes in ${manifest}`);
 };

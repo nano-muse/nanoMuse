@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 /** Also used by the installer to hash the files needed before the Host can start. */
@@ -29,12 +29,15 @@ export async function waitForWindowsInstall(
   onWaiting: () => void,
   wait: () => Promise<void> = () => delay(1000),
 ): Promise<string | undefined> {
-  const uninstaller = join(resources, "..", "Uninstall nanomuse-desktop.exe");
-  for (let attempt = 0; ; attempt++) {
-    const missing = HOST_FILES.find((name) => !present(join(resources, name)));
-    if (!missing && present(join(resources, "runtime", "nanomuse.exe"))) return;
-    if (present(uninstaller) || attempt >= 120) return missing;
-    if (!attempt) onWaiting();
-    await wait();
+  const root = dirname(resources);
+  // The directory target is unpacked by the builder, not by NSIS.
+  if (!/^win(?:-\w+)?-unpacked$/i.test(basename(root))) {
+    const completion = "Uninstall nanomuse-desktop.exe";
+    for (let attempt = 0; !present(join(root, completion)); attempt++) {
+      if (attempt >= 120) return completion;
+      if (!attempt) onWaiting();
+      await wait();
+    }
   }
+  return HOST_FILES.find((name) => !present(join(resources, name)));
 }

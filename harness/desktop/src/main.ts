@@ -2088,15 +2088,18 @@ async function boot(): Promise<void> {
   if (!mainWindow) mainWindow = createWindow();
   try {
     if (process.platform === "win32" && app.isPackaged) {
+      let waiting = false;
       const missing = await waitForWindowsInstall(resourcesDir(), () => {
+        waiting = true;
         log("install: waiting for the Windows installer to finish");
-        void mainWindow?.webContents.executeJavaScript("window.__installing?.()").catch(() => undefined);
+        void mainWindow?.webContents.executeJavaScript("window.__installing?.(true)").catch(() => undefined);
       });
       if (quitting || sessionEnding) return;
       if (missing) {
         log(`install: missing or empty ${missing}`);
         throw new Error(T.incompleteInstall);
       }
+      if (waiting) void mainWindow?.webContents.executeJavaScript("window.__installing?.(false)").catch(() => undefined);
     }
     hostUrl = await startHost();
   } catch (exc) {

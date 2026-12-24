@@ -4,8 +4,9 @@
 !macro customFiles_x64
   StrCpy $R2 0
   nmVerify:
-    IfFileExists "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 nmIncomplete
-    !include /CHARSET=UTF8 "${PROJECT_DIR}/dist/windows-payload.nsh"
+    ; electron-builder adds elevate.exe to the archive after the afterPack hook.
+    IfFileExists "$INSTDIR\resources\elevate.exe" 0 nmIncomplete
+    !include /CHARSET=UTF8 "${PROJECT_DIR}\dist\windows-payload.nsh"
     Goto nmVerified
   nmIncomplete:
     StrCmp $R2 0 0 nmFailed
