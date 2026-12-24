@@ -1,5 +1,6 @@
 package com.openminis.app.provider
 
+import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.LLMError
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
@@ -356,6 +357,61 @@ class GeminiProviderTest {
         assertEquals(1, usageChunks.size)
         assertEquals(10, usageChunks[0].usage.inputTokens)
         assertEquals(3, usageChunks[0].usage.outputTokens)
+    }
+
+    // -- Thought signatures --
+
+    private fun replayedParts(modelId: String, signature: String?): List<JSONObject> = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}"""))
+        provider.model = LLMModel(modelId, modelId, "Google")
+
+        provider.sendMessage(
+            listOf(
+                LLMMessage(LLMMessage.Role.USER, "list files"),
+                LLMMessage(
+                    LLMMessage.Role.ASSISTANT,
+                    "",
+                    contentParts = listOf(
+                        AgentContentPart.ToolUse("call-1", "shell_execute", JSONObject(), signature),
+                    ),
+                ),
+                LLMMessage(
+                    LLMMessage.Role.USER,
+                    "",
+                    contentParts = listOf(AgentContentPart.ToolResult("call-1", "shell_execute", "done")),
+                ),
+            ),
+            null, 100,
+        )
+
+        val contents = JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("contents")
+        listOf(1, 2).map { contents.getJSONObject(it).getJSONArray("parts").getJSONObject(0) }
+    }
+
+    @Test
+    fun `replays a stored thought signature whatever the model id`() {
+        listOf("gemini-4-neon", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3-pro-preview").forEach { id ->
+            val call = replayedParts(id, "signed-step").first()
+            assertTrue(id, call.has("functionCall"))
+            assertEquals(id, "signed-step", call.optString("thoughtSignature"))
+        }
+    }
+
+    @Test
+    fun `sends an unsigned tool call as text to Gemini 3 and later`() {
+        listOf("gemini-3-pro-preview", "gemini-4-neon").forEach { id ->
+            val (call, result) = replayedParts(id, null)
+            assertTrue(id, !call.has("functionCall") && call.has("text"))
+            assertTrue(id, !result.has("functionResponse") && result.has("text"))
+        }
+    }
+
+    @Test
+    fun `keeps an unsigned tool call on Gemini 2`() {
+        val (call, result) = replayedParts("gemini-2.5-flash", null)
+        assertTrue(call.has("functionCall"))
+        assertNull(call.opt("thoughtSignature"))
+        assertTrue(result.has("functionResponse"))
     }
 
     // -- Error handling --

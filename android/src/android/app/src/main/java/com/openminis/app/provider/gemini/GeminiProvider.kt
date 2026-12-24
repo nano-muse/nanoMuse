@@ -243,7 +243,9 @@ class GeminiProvider(
         // functionCall 400s ("Function call is missing a thought_signature").
         // Only gemini-3.x enforces this, so gate the whole special-case on it
         // to leave 1.x/2.x/flash behaviour byte-for-byte unchanged.
-        val requiresSig = model.id.lowercase().contains("gemini-3")
+        // nanoMuse: Gemini 4 and later require signatures too, not only gemini-3.x (#1097).
+        val requiresSig = (Regex("""gemini-(\d+)""").find(model.id.lowercase())
+            ?.groupValues?.get(1)?.toIntOrNull() ?: 0) >= 3
         // Tool-call ids we CANNOT safely replay as a functionCall because their
         // signature is missing (old sessions, non-3.x-origin history, dropped
         // field). For these, both the functionCall AND its paired functionResponse
@@ -291,7 +293,8 @@ class GeminiProvider(
                                     // [T-android-gemini3-thoughtsig / #179] The
                                     // signature is a sibling of functionCall on the
                                     // part object, not nested inside it.
-                                    if (requiresSig && !part.thoughtSignature.isNullOrEmpty()) {
+                                    // nanoMuse: echo it for any model id, a rerouted or aliased one returns it too (#1097).
+                                    if (!part.thoughtSignature.isNullOrEmpty()) {
                                         put("thoughtSignature", part.thoughtSignature)
                                     }
                                     put("functionCall", JSONObject().apply {
