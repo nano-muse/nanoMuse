@@ -12,6 +12,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Fixed a Windows startup failure during updates. The installer now checks the installed files and retries an incomplete copy before launching nanoMuse.
+
 ### Android
 
 ### iOS

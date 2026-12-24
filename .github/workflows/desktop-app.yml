@@ -265,6 +265,13 @@ jobs:
         working-directory: harness/desktop
         shell: bash
         run: node scripts/update-feed-check.mjs
+      - name: Upgrade and repair the installed Windows app
+        if: runner.os == 'Windows'
+        working-directory: harness/desktop
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./scripts/test-windows-install.ps1
       - name: What was built
         shell: bash
         working-directory: harness/desktop

@@ -27,6 +27,7 @@ import { ProtectedExit, type ExitDialog, type ExitIntent, type WorkItem, type Wo
 import { WindowsUpdates, RestartNsisUpdater } from "./windows-updates";
 import { windowsNetworkCost } from "./windows-network-cost";
 import { windowsSandboxTempEnvironment } from "./windows-sandbox-temp";
+import { waitForWindowsInstall } from "./windows-install";
 
 /**
  * nanoMuse Desktop — the nanoMuse desktop, built on DeepSeek Harness.
@@ -56,6 +57,9 @@ const zh = (app.getLocale() || "").toLowerCase().startsWith("zh");
 const T = {
   starting: zh ? "正在启动…" : "Starting…",
   notReady: zh ? "nanoMuse 没能启动" : "nanoMuse could not start",
+  incompleteInstall: zh
+    ? "安装文件不完整。请退出 nanoMuse，重新下载 Windows 安装包，安装到原位置。无需卸载或删除聊天记录。"
+    : "Some files are missing. Quit nanoMuse, download the Windows installer again and run it in the same location. You can keep your chats and settings.",
   stopped: zh ? "nanoMuse 的后台停止了" : "nanoMuse's host stopped",
   stillStarting: zh ? "nanoMuse 还在启动" : "nanoMuse is still starting",
   stillStartingDetail: (waited: string) =>
@@ -2083,6 +2087,17 @@ async function loadHost(win: BrowserWindow, url: string): Promise<void> {
 async function boot(): Promise<void> {
   if (!mainWindow) mainWindow = createWindow();
   try {
+    if (process.platform === "win32" && app.isPackaged) {
+      const missing = await waitForWindowsInstall(resourcesDir(), () => {
+        log("install: waiting for the Windows installer to finish");
+        void mainWindow?.webContents.executeJavaScript("window.__installing?.()").catch(() => undefined);
+      });
+      if (quitting || sessionEnding) return;
+      if (missing) {
+        log(`install: missing or empty ${missing}`);
+        throw new Error(T.incompleteInstall);
+      }
+    }
     hostUrl = await startHost();
   } catch (exc) {
     log(`start failed: ${String(exc)}`);

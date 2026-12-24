@@ -52,6 +52,9 @@
       var tail = document.getElementById("tail");
       var error = document.getElementById("error");
       line.textContent = zh ? "正在启动" : "Starting";
+      window.__installing = function () {
+        line.textContent = zh ? "正在等待 Windows 安装完成" : "Waiting for Windows to finish installing nanoMuse";
+      };
       // after two minutes without the host's address, while its process runs (src/host-start.ts)
       window.__slow = function (lines) {
         if (document.body.classList.contains("failed")) return;
