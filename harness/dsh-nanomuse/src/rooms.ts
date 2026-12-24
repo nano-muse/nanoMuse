@@ -1661,9 +1661,10 @@ export default class NanomuseRooms extends Service {
 
   // ---- ideas -----------------------------------------------------------------------
 
-  /** The curated list for the person's language (the phone's `Ideas.load`); zh-* reads the zh file. */
+  /** The curated list for the person's language (the phone's `Ideas.load`); zh-* reads the zh file, ja-* the ja file. */
   private staticIdeas(): StaticIdea[] {
-    const file = this.lang.toLowerCase().startsWith('zh') ? 'ideas.zh.json' : 'ideas.en.json'
+    const lang = this.lang.toLowerCase()
+    const file = lang.startsWith('zh') ? 'ideas.zh.json' : lang.startsWith('ja') ? 'ideas.ja.json' : 'ideas.en.json'
     if (this.ideasCache?.file === file) return this.ideasCache.items
     let items: StaticIdea[] = []
     try {

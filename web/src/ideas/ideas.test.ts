@@ -17,7 +17,7 @@ const copy = (suffix: string) => Object.entries(COPIES).find(([k]) => k.endsWith
 const text = (body: string | undefined): string => (body ?? "").replace(/\r\n/g, "\n");
 
 describe("the Ideas catalogue", () => {
-  it.each(["en", "zh"])("ideas.%s.json is identical to the Android and harness copies (contract C5)", (lang) => {
+  it.each(["en", "zh", "ja"])("ideas.%s.json is identical to the Android and harness copies (contract C5)", (lang) => {
     const ours = copy(`/src/ideas/ideas.${lang}.json`) ?? copy(`./ideas.${lang}.json`);
     const android = copy(`/assets/nanomuse/ideas.${lang}.json`);
     const harness = copy(`/dsh-nanomuse/assets/ideas.${lang}.json`);
@@ -28,14 +28,17 @@ describe("the Ideas catalogue", () => {
     expect(text(ours) === text(harness), `web/src/ideas/ideas.${lang}.json differs from the harness asset`).toBe(true);
   });
 
-  it("has six sections of four ideas in both languages, with the same ids", () => {
+  it("has six sections of four ideas in every language, with the same ids", () => {
     const en = catalogue("en");
     const zh = catalogue("zh-CN");
+    const ja = catalogue("ja-JP");
     expect(en.sections.map((s) => s.id)).toEqual(["travel", "work", "life", "learn", "family", "more"]);
     expect(zh.sections.map((s) => s.id)).toEqual(en.sections.map((s) => s.id));
+    expect(ja.sections.map((s) => s.id)).toEqual(en.sections.map((s) => s.id));
     for (const [i, s] of en.sections.entries()) {
       expect(s.ideas).toHaveLength(4);
       expect(zh.sections[i].ideas.map((x) => x.id)).toEqual(s.ideas.map((x) => x.id));
+      expect(ja.sections[i].ideas.map((x) => x.id)).toEqual(s.ideas.map((x) => x.id));
     }
     expect(catalogue("fr")).toBe(en);
   });

@@ -11,6 +11,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### Web
 
 - Added a Japanese (日本語) app language to the web console: every string the app translates now has a Japanese rendering, the language setting offers 日本語 next to English and 简体中文, Auto follows a Japanese browser, and dates and numbers use ja-JP.
+- Added a Japanese Ideas catalogue: the curated Ideas list now has a Japanese rendering alongside English and 简体中文, and every client (web console, desktop, Android, iOS) shows it when the app language is Japanese.
 
 ### Desktop
 

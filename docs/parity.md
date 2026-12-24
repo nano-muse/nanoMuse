@@ -409,7 +409,7 @@ notes above; a settled item keeps its number and says how it went.
   applies a page's conversations before its messages and moves its cursor only on a pull; every
   client pushes the person's lines and the final answer only (never tool steps, tool results or the
   system prompt) and leaves routines, goals, the feed and work for another device at home.
-- `ideas.en.json` / `ideas.zh.json` are one file four times (Android assets, iOS Resources,
+- `ideas.en.json` / `ideas.zh.json` / `ideas.ja.json` are one file four times (Android assets, iOS Resources,
   `harness/dsh-nanomuse/assets`, `web/src/ideas`); the harness and web tests fail when a copy drifts.
 
 | Feature | Android | iOS |

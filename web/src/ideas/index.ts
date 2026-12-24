@@ -1,10 +1,12 @@
 /**
- * The curated Ideas catalogue (contract C5): the same `ideas.en.json` / `ideas.zh.json` the
- * Android app and the harness ship, byte for byte (a test holds them identical). It is what
- * the Ideas page shows until the model has written ideas of its own from what it knows.
+ * The curated Ideas catalogue (contract C5): the same `ideas.en.json` / `ideas.zh.json` /
+ * `ideas.ja.json` the Android app and the harness ship, byte for byte (a test holds them
+ * identical). It is what the Ideas page shows until the model has written ideas of its own
+ * from what it knows.
  */
 import type { Idea } from "../types";
 import en from "./ideas.en.json";
+import ja from "./ideas.ja.json";
 import zh from "./ideas.zh.json";
 
 export interface CatalogueIdea {
@@ -28,9 +30,10 @@ export interface Catalogue {
   sections: CatalogueSection[];
 }
 
-/** The catalogue in the app's language: Chinese for any `zh` locale, English otherwise. */
+/** The catalogue in the app's language: Chinese for any `zh` locale, Japanese for any `ja` locale, English otherwise. */
 export function catalogue(locale: string): Catalogue {
-  return (locale.toLowerCase().startsWith("zh") ? zh : en) as Catalogue;
+  const l = locale.toLowerCase();
+  return (l.startsWith("zh") ? zh : l.startsWith("ja") ? ja : en) as Catalogue;
 }
 
 /** A catalogue idea in the shape the page renders (the runtime's `Idea`), with its own emoji. */
