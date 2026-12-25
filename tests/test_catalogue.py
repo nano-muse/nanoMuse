@@ -96,7 +96,7 @@ def test_uberllm_uses_openai_chat_without_advertising_unverified_capabilities():
     assert provider.auth == ["key"]
     assert provider.key_url == "https://martllm.com/signup"
     assert provider.capabilities == ["chat"]
-    assert provider.defaults == {"chat": "openai/gpt-5.4-mini"}
+    assert provider.defaults == {"chat": "deepseek/deepseek-v4.1-flash"}
     assert provider in cat.providers_for("chat", "global")
     for capability in ("vision", "image", "video"):
         assert provider not in cat.providers_for(capability, "global")
@@ -109,7 +109,7 @@ def test_uberllm_uses_openai_chat_without_advertising_unverified_capabilities():
     settings = LLMSettings(provider="uberllm")
     assert settings.protocol == "openai"
     assert settings.endpoint == provider.base_url
-    assert settings.model == "openai/gpt-5.4-mini"
+    assert settings.model == "deepseek/deepseek-v4.1-flash"
     assert LLMSettings(provider="uberllm", model="qwen/qwen3-32b").model == "qwen/qwen3-32b"
 
 
