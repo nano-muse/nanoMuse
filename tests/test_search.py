@@ -1,5 +1,5 @@
 """Web search providers: DuckDuckGo by default, Brave / Tavily / Serply / You.com / Parallel /
-Keenable / SearXNG by settings, the fallback to DuckDuckGo with a note, keys from the vault,
+Keenable / SpecStream / AI/ML API / SearchApi / SearXNG by settings, the fallback to DuckDuckGo with a note, keys from the vault,
 the tool, the API and the doctor."""
 
 from __future__ import annotations
@@ -1024,6 +1024,263 @@ def test_specstream_is_saved(settings: Settings):
     assert not settings.connectors.search.api_key
 
 
+# A recorded SearchApi reply, cut down: Google's rows carry inline base64 images (`favicon`,
+# `thumbnail`) and some links are Google's own redirect; neither may reach the model.
+SEARCHAPI_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+SEARCHAPI_ROWS = [
+    {
+        "position": 1,
+        "title": "nanoMuse",
+        "link": "https://github.com/nano-muse/nanoMuse",
+        "domain": "github.com",
+        "snippet": "  An open-source\n personal agent.  ",
+        "date": "Nov 11, 2026",
+        "favicon": SEARCHAPI_PIXEL,
+        "thumbnail": SEARCHAPI_PIXEL,
+    },
+    {
+        "position": 2,
+        "title": "Docs",
+        "link": "https://www.google.com/goto?url=https://nanomuse.cn/docs/&opi=1",
+        "domain": "nanomuse.cn",
+        "snippet": "d" * 600,
+        "favicon": SEARCHAPI_PIXEL,
+    },
+    "not a row",
+    {"position": 3, "title": "No link", "snippet": "dropped"},
+    {
+        "position": 4,
+        "link": "https://example.com/untitled",
+        "domain": "example.com",
+        "snippet": "s",
+    },
+    {"position": 5, "title": "Five", "link": "https://example.com/five", "snippet": "fifth"},
+]
+SEARCHAPI_BODY = {
+    "search_metadata": {"status": "Success"},
+    "organic_results": SEARCHAPI_ROWS,
+    "inline_videos": [{"title": "v", "thumbnail": SEARCHAPI_PIXEL}],
+}
+
+
+async def test_searchapi(wire: Wire, ddg):
+    wire.body = SEARCHAPI_BODY
+    p = WebSearchProvider(SearchSettings(provider="searchapi", api_key="sa-key"))
+    assert p.configured and p.host == "www.searchapi.io"
+    assert p.describe() == "SearchApi (key set)"
+    results, note = await p.search("nanomuse agent", 3, "cn-zh")
+    assert note == "" and ddg == []
+    # the snippet is Google's on one line, capped at 400, with the date Google shows; a redirect
+    # link keeps the link and names the site; a row without a link is dropped, one without a
+    # title takes its link
+    assert [(r.title, r.url, r.snippet) for r in results] == [
+        (
+            "nanoMuse",
+            "https://github.com/nano-muse/nanoMuse",
+            "An open-source personal agent. (Nov 11, 2026)",
+        ),
+        (
+            "Docs",
+            "https://www.google.com/goto?url=https://nanomuse.cn/docs/&opi=1",
+            "d" * 400 + " (nanomuse.cn)",
+        ),
+        ("https://example.com/untitled", "https://example.com/untitled", "s"),
+    ]
+    rendered = "\n".join(r.render(i) for i, r in enumerate(results, 1))
+    assert "data:image" not in rendered and SEARCHAPI_PIXEL not in rendered
+    req = wire.requests[0]
+    assert req.method == "GET" and req.url.host == "www.searchapi.io"
+    assert req.url.path == "/api/v1/search"
+    assert req.headers["Authorization"] == "Bearer sa-key"
+    assert req.headers["User-Agent"] == "nanoMuse"
+    # Google's codes for the region, and no count: a page is what Google serves
+    assert dict(req.url.params) == {
+        "engine": "google",
+        "q": "nanomuse agent",
+        "gl": "cn",
+        "hl": "zh-cn",
+    }
+    # no region: neither gl nor hl; max_results trims the page
+    results, _ = await p.search("nanomuse", 1, "")
+    assert dict(wire.requests[1].url.params) == {"engine": "google", "q": "nanomuse"}
+    assert [r.title for r in results] == ["nanoMuse"]
+
+
+@pytest.mark.parametrize(
+    ("region", "gl", "hl"),
+    [
+        ("us-en", "us", "en"),
+        ("uk-en", "uk", "en"),
+        ("tw-tzh", "tw", "zh-tw"),
+        ("hk-zh", "hk", "zh-tw"),
+        ("br-pt", "br", "pt-br"),
+        ("pt-pt", "pt", "pt-pt"),
+        ("jp-jp", "jp", "ja"),
+        ("kr-kr", "kr", "ko"),
+        ("il-he", "il", "iw"),
+        # DuckDuckGo's Latin America and Arabia are not countries: the language alone goes
+        ("xl-es", "", "es"),
+        ("xa-ar", "", "ar"),
+        # a language Google has no code for is left out; the country still applies
+        ("us-xx", "us", ""),
+        ("wt-wt", "", ""),
+    ],
+)
+async def test_searchapi_region_in_googles_codes(wire: Wire, region: str, gl: str, hl: str):
+    wire.body = SEARCHAPI_BODY
+    p = WebSearchProvider(SearchSettings(provider="searchapi", api_key="sa-key"))
+    await p.search("nanomuse", 2, region)
+    params = dict(wire.requests[0].url.params)
+    assert params.get("gl", "") == gl and params.get("hl", "") == hl
+
+
+async def test_searchapi_failures_fall_back_with_a_reason(wire: Wire, ddg):
+    p = WebSearchProvider(SearchSettings(provider="searchapi", api_key="sa-key"))
+    wire.status = 401
+    wire.body = {"error": "Invalid API key."}
+    results, note = await p.search("nanomuse", 2, "")
+    assert note == "SearchApi failed (the key was refused (HTTP 401)); results from DuckDuckGo"
+    assert [r.title for r in results] == ["nanoMuse", "Muse"] and len(ddg) == 1
+    assert "sa-key" not in note
+    wire.status = 429
+    wire.body = {"error": "Too many requests."}
+    _, note = await p.search("nanomuse", 2, "")
+    assert note == "SearchApi failed (rate limited (HTTP 429)); results from DuckDuckGo"
+    # a parameter SearchApi refuses names itself
+    wire.status = 400
+    wire.body = {"error": "Unsupported value `xx` in gl parameter."}
+    _, note = await p.search("nanomuse", 2, "")
+    assert note == (
+        "SearchApi failed (Unsupported value `xx` in gl parameter. (HTTP 400)); "
+        "results from DuckDuckGo"
+    )
+    # anything said with HTTP 200 other than Google's no-results sentence is a failure
+    wire.status = 200
+    wire.body = {"search_metadata": {"status": "Error"}, "error": "Something went wrong."}
+    _, note = await p.search("nanomuse", 2, "")
+    assert note == "SearchApi failed (Something went wrong.); results from DuckDuckGo"
+    wire.body = {"search_metadata": {"status": "Queued"}}
+    _, note = await p.search("nanomuse", 2, "")
+    assert note == (
+        "SearchApi failed (the reply had no results and no status); results from DuckDuckGo"
+    )
+    wire.body = []
+    _, note = await p.search("nanomuse", 2, "")
+    assert note == "SearchApi failed (the reply was not a search result); results from DuckDuckGo"
+    assert len(ddg) == 6
+    # with fallback off the failure is the error the tool reports, without the key
+    strict = WebSearchProvider(
+        SearchSettings(provider="searchapi", api_key="sa-key", fallback=False)
+    )
+    wire.status = 401
+    wire.body = {"error": "Invalid API key."}
+    with pytest.raises(
+        RuntimeError, match=r"SearchApi failed \(the key was refused \(HTTP 401\)\)"
+    ):
+        await strict.search("nanomuse", 2, "")
+    out = await WebSearch(provider=strict).execute(query="nanomuse")
+    assert out.error and "401" in out.error and "sa-key" not in out.error
+    assert len(ddg) == 6
+
+
+async def test_searchapi_timeout_is_a_failure_not_an_empty_result(monkeypatch, ddg):
+    def slow(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("")
+
+    monkeypatch.setattr(
+        search_mod, "_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(slow))
+    )
+    p = WebSearchProvider(SearchSettings(provider="searchapi", api_key="sa-key"))
+    _, note = await p.search("nanomuse", 2, "")
+    assert note == (
+        "SearchApi failed (www.searchapi.io did not answer within 20s); results from DuckDuckGo"
+    )
+    assert len(ddg) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # Google had nothing: the sentence instead of the list
+        {"search_metadata": {"status": "Success"}, "error": "Google didn't return any results."},
+        # a successful reply with neither the list nor the sentence happens too
+        {"search_metadata": {"status": "Success"}, "search_information": {"total_results": 0}},
+    ],
+)
+async def test_searchapi_no_results_is_empty_not_a_failure(wire: Wire, ddg, body):
+    wire.body = body
+    p = WebSearchProvider(SearchSettings(provider="searchapi", api_key="sa-key"))
+    results, note = await p.search("asdkjhqwe987", 2, "")
+    assert results == [] and note == "" and ddg == []
+    out = await WebSearch(provider=p).execute(query="asdkjhqwe987")
+    assert out.output == "No results." and not out.error
+    assert (await p.probe())["results"] == 0
+
+
+async def test_searchapi_through_the_tool_two_at_a_time(wire: Wire, ddg):
+    """The text the model reads: titles, links and snippets, nothing of the images; and two
+    searches at the same time each get their own answer."""
+    wire.body = SEARCHAPI_BODY
+    tool = WebSearch(provider=WebSearchProvider(SearchSettings(provider="searchapi", api_key="k")))
+    first, second = await asyncio.gather(
+        tool.execute(query="nanomuse", max_results=2, region="us-en"),
+        tool.execute(query="muse agent", max_results=1),
+    )
+    assert not first.error and not second.error
+    assert first.output.startswith("1. nanoMuse\n   https://github.com/nano-muse/nanoMuse\n")
+    assert "2. Docs\n   https://www.google.com/goto?url=" in first.output
+    assert "(nanomuse.cn)" in first.output
+    assert second.output.count("\n") == 2 and "nanoMuse" in second.output
+    assert "data:image" not in first.output and "data:image" not in second.output
+    assert sorted(r.url.params["q"] for r in wire.requests) == ["muse agent", "nanomuse"]
+    assert ddg == []
+
+
+async def test_searchapi_without_a_key_sends_nothing(wire: Wire, ddg):
+    p = WebSearchProvider(SearchSettings(provider="searchapi"))
+    assert not p.configured and p.describe() == "SearchApi (no key)"
+    _, note = await p.search("nanomuse", 2, "")
+    assert note == "SearchApi: no API key; results from DuckDuckGo"
+    assert wire.requests == [] and len(ddg) == 1
+
+
+async def test_searchapi_key_from_the_vault(tmp_path, wire: Wire):
+    vault = CredentialVault(tmp_path / "vault")
+    p = WebSearchProvider(
+        SearchSettings(provider="searchapi", api_key="{{vault:SEARCH_API_KEY}}"), vault=vault
+    )
+    assert p.api_key() == "" and not p.configured
+    vault.set("SEARCH_API_KEY", "sa-real")
+    assert p.configured
+    wire.body = SEARCHAPI_BODY
+    r = await p.probe()
+    assert (
+        r["ok"] and r["provider"] == "SearchApi" and r["results"] == 3 and r["first"] == "nanoMuse"
+    )
+    assert wire.requests[0].headers["Authorization"] == "Bearer sa-real"
+
+
+async def test_searchapi_goes_through_the_sentinel_as_its_host(wire: Wire):
+    settings = SearchSettings(provider="searchapi", api_key="sa-key")
+    tool = WebSearch(provider=WebSearchProvider(settings))
+    assessment = tool.assess({"query": "q"})
+    assert assessment.egress and assessment.egress_target == "www.searchapi.io, html.duckduckgo.com"
+    assert assessment.egress_configured
+    strict = WebSearch(
+        provider=WebSearchProvider(
+            SearchSettings(provider="searchapi", api_key="k", fallback=False)
+        )
+    )
+    assert strict.assess({"query": "q"}).egress_target == "www.searchapi.io"
+
+
+def test_searchapi_is_saved(settings: Settings):
+    settings.connectors.search = SearchSettings(provider="brave", api_key="previous-key")
+    apply_app_settings(settings, {"search": {"provider": "searchapi"}})
+    assert settings.connectors.search.provider == "searchapi"
+    assert not settings.connectors.search.api_key
+
+
 async def test_searxng(wire: Wire, ddg):
     wire.body = {"results": [{"title": "S", "url": "https://s.example", "content": "from searx"}]}
     p = WebSearchProvider(SearchSettings(provider="searxng", base_url="http://127.0.0.1:8080/"))
@@ -1194,6 +1451,7 @@ def test_connections_search(
             "keenable",
             "specstream",
             "aimlapi",
+            "searchapi",
             "webrouter",
             "searxng",
         ]
@@ -1216,7 +1474,11 @@ def test_connections_search(
         assert aimlapi["id"] == "aimlapi" and aimlapi["label"] == "AI/ML API"
         assert aimlapi["needs_key"] and not aimlapi["optional_key"]
         assert aimlapi["keys_url"] == "https://aimlapi.com/app/keys"
-        router = view["providers"][9]
+        searchapi = view["providers"][9]
+        assert searchapi["id"] == "searchapi" and searchapi["label"] == "SearchApi"
+        assert searchapi["needs_key"] and not searchapi["optional_key"]
+        assert searchapi["keys_url"] == "https://www.searchapi.io/"
+        router = view["providers"][10]
         assert router["id"] == "webrouter" and router["label"] == "WebRouter"
         assert not router["needs_key"] and not router["optional_key"]
 

@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added SearchApi as an optional web search provider with a user-supplied key, for Google's web results. DuckDuckGo remains the default.
+
 ### Web
 
 ### Desktop
