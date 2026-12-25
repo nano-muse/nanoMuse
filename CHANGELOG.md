@@ -14,6 +14,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
+- Added SearchApi as an optional web search provider with a user-supplied key, for Google's web results. DuckDuckGo remains the default.
 
 ### Web
 
