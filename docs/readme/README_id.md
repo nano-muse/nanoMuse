@@ -54,7 +54,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ Kabar
 
-- `2026-12-16` 🎉 [MemGUI-Agent](https://memgui-agent.github.io/) dan [KMB-DF](https://arxiv.org/abs/2602.00717v2) diterima di ICLR 2027.
+- `2026-12-16` 🎉 [MemGUI-Agent](https://memgui-agent.github.io/), agen GUI seluler kami untuk tugas panjang, diterima di ICLR 2027!
 - `2026-12-16` 🎤 Kami mempresentasikan nanoMuse dan mengikuti diskusi panel tentang agen pribadi di [AgenticAICon 2026](https://agenticaicon.zhidx.com/2026beijing/) di Beijing.
 - `2026-12-06` 💬 Bergabunglah dengan [komunitas nanoMuse](https://nanomuse.cn/community/) di WeChat, Xiaohongshu, Feishu dan Discord.
 - `2026-12-01` 🎉 [MobileForge](https://mobile-forge.github.io/), riset kami tentang adaptasi agen GUI seluler tanpa anotasi, diterima di AAAI 2027!

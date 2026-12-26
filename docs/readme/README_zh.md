@@ -54,7 +54,7 @@ https://github.com/user-attachments/assets/bf0ec2ae-59aa-4358-9dd0-c9d045ee7bee
 
 ## 🗞️ 动态
 
-- `2026-12-16` 🎉 [MemGUI-Agent](https://memgui-agent.github.io/) 和 [KMB-DF](https://arxiv.org/abs/2602.00717v2) 获 ICLR 2027 录用。
+- `2026-12-16` 🎉 面向长任务的手机 GUI 智能体 [MemGUI-Agent](https://memgui-agent.github.io/) 获 ICLR 2027 录用！
 - `2026-12-16` 🎤 我们在北京举行的 [AgenticAICon 2026](https://agenticaicon.zhidx.com/2026beijing/) 上介绍了 nanoMuse，并参与了个人智能体圆桌讨论。
 - `2026-12-06` 💬 nanoMuse 开源讨论社区已建立，欢迎加入[微信、小红书、飞书和 Discord 交流群](https://nanomuse.cn/community/)。
 - `2026-12-01` 🎉 我们的手机 GUI 智能体免标注适配工作 [MobileForge](https://mobile-forge.github.io/) 获 AAAI 2027 录用！
