@@ -4,10 +4,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.openminis.app.R
 import io.github.nanomuse.hands.pairing.PairingDiscovery
 import io.github.nanomuse.hands.pairing.SetupInputs
 import io.github.nanomuse.hands.pairing.SetupView
@@ -57,12 +60,15 @@ class HandsWirelessSetupTest {
         onSubmit: (String, Int?) -> Unit = { _, _ -> },
         onConnectPort: (Int) -> Unit = {},
         onAllowNotifications: () -> Unit = {},
+        paired: Boolean = false,
+        onStartRepair: () -> Unit = {},
+        onRequestForget: () -> Unit = {},
     ) {
         compose.setContent {
             MaterialTheme {
                 HandsWirelessSetupContent(
                     view = view,
-                    paired = false,
+                    paired = paired,
                     scanning = false,
                     onStepAction = {},
                     onFailureFix = {},
@@ -74,8 +80,8 @@ class HandsWirelessSetupTest {
                     onSubmit = onSubmit,
                     onConnectPort = onConnectPort,
                     onRevisit = {},
-                    onStartRepair = {},
-                    onRequestForget = {},
+                    onStartRepair = onStartRepair,
+                    onRequestForget = onRequestForget,
                     onClose = {},
                 )
             }
@@ -130,5 +136,25 @@ class HandsWirelessSetupTest {
             .performTextReplacement("192.168.1.2:40005")
         compose.onNodeWithTag("setup-connect-port-submit").performScrollTo().performClick()
         assertEquals(listOf(40005), ports.toList())
+    }
+
+    @Test
+    fun savedPairingCanBeReplacedOrForgottenWhileConnecting() {
+        val repaired = AtomicBoolean(false)
+        val forgotten = AtomicBoolean(false)
+        render(
+            WirelessSetupFlow.view(
+                SetupInputs(developerOptions = true, wirelessDebugging = true, status = WirelessStatus.Connecting),
+            ),
+            paired = true,
+            onStartRepair = { repaired.set(true) },
+            onRequestForget = { forgotten.set(true) },
+        )
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.onNodeWithText(context.getString(R.string.nm_hands_wireless_repair)).performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.nm_hands_wireless_forget)).performScrollTo().performClick()
+        assertTrue(repaired.get())
+        assertTrue(forgotten.get())
     }
 }
