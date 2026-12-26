@@ -101,7 +101,7 @@ struct NanoMuseRelayPickerSheet: View {
         defer { checking = false }
         do {
             try await NanoMuseCloud.checkRelay(base)
-            verdict = (true, String(format: AppLocalized("%@ answers as a nanoMuse relay."), URL(string: base)?.host ?? base))
+            verdict = (true, String(format: AppLocalized("%@ answers as a nanoMuse relay."), NanoMuseCloud.serverLabel(base)))
             checkedBase = base
         } catch {
             verdict = (false, NanoMuseCloud.describe(error))
