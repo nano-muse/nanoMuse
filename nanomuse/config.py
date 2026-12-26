@@ -720,6 +720,17 @@ class HubSettings(BaseModel):
     device_id: str = ""
 
 
+class PeersSettings(BaseModel):
+    """Other people's agents (see docs/peers.md). Off until the owner turns it on: nothing
+    listens and the agent has no tool for it."""
+
+    enabled: bool = False
+    # What the other person sees; empty: "nanoMuse".
+    name: str = ""
+    # The address the other person's nanoMuse reaches this one at; empty: this computer only.
+    url: str = ""
+
+
 class ServerSettings(BaseModel):
     """``nanomuse serve`` — the always-on agent behind the mobile-first web app."""
 
@@ -742,6 +753,12 @@ class ServerSettings(BaseModel):
     # socket opens anyway; past it the app answers and /api/health names the step still running.
     start_grace: float = 4.0
 
+    @property
+    def local_url(self) -> str:
+        """This server as this computer reaches it."""
+        host = "127.0.0.1" if self.host in ("", "0.0.0.0", "::") else self.host
+        return f"http://{f'[{host}]' if ':' in host else host}:{self.port}"
+
 
 class Settings(BaseModel):
     data_dir: Path = DEFAULT_DATA_DIR
@@ -762,6 +779,7 @@ class Settings(BaseModel):
     cloud: CloudSettings = Field(default_factory=CloudSettings)
     sync: SyncSettings = Field(default_factory=SyncSettings)
     hub: HubSettings = Field(default_factory=HubSettings)
+    peers: PeersSettings = Field(default_factory=PeersSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     server: ServerSettings = Field(default_factory=ServerSettings)
     # Where the settings came from (informational).
@@ -1313,6 +1331,7 @@ __all__ = [
     "MCPServerSettings",
     "MCPSettings",
     "MemorySettings",
+    "PeersSettings",
     "ReviewSettings",
     "SandboxSettings",
     "SentinelRule",

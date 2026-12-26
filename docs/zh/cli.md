@@ -137,6 +137,20 @@ nanomuse contacts remove-source Google
 
 智能体可通过 `contacts` 工具查询同一份联系人数据。`doctor` 会显示联系人总数及各通讯录来源。
 
+## 联系人的智能体 {#peers}
+
+```bash
+nanomuse peers invite                  # a code for one person, good once, for a day
+nanomuse peers accept CODE
+nanomuse peers approve NAME            # connects; shares nothing yet
+nanomuse peers share NAME --free-time  # or --no-free-time, at any time
+nanomuse peers list
+nanomuse peers log NAME                # the last 50 messages, with what was blocked
+nanomuse peers remove NAME
+```
+
+另一个人的智能体，双方都同意后才会连接。需要 `[peers] enabled = true`，见[联系人的智能体](peers.md)。
+
 ## 技能 {#skills}
 
 ```bash

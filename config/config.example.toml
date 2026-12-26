@@ -368,6 +368,12 @@ sync = true              # default for the account-wide Data controls → Sync s
 # ------------------------------------------------------------------------------
 # The hub: this computer as one of the account's devices (docs/hub.md)
 # ------------------------------------------------------------------------------
+[peers]
+# Other people's agents (docs/peers.md): compare free time, pass notes you approve.
+enabled = false
+name = ""                # what the other person sees; empty = "nanoMuse"
+url = ""                 # where their nanoMuse reaches this one; empty = this computer only
+
 [hub]
 enabled = true           # join the hub whenever the Cloud account is signed in
 remote_control = true    # false: other devices get `info` from this one and nothing else

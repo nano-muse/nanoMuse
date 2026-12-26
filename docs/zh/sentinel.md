@@ -17,7 +17,7 @@ agent ◄── redact(result)   ◄── taint bookkeeping ◄─────�
 |---|---|---|
 | `safe` | 本地、可撤销的操作 | `files`，限工作区内；`goals`、`reminders`、`triggers` 的列表、查看和目标计划逐步进度记录；`contacts` 的查找、查看、列表；`skills` 的列表和使用；`phone_screen`、`computer_screen` |
 | `moderate` | 访问外部服务或改变状态 | `web_fetch`；会向搜索服务发送查询的 `web_search`；`python_execute`、`read_emails`、`browser`；会影响后续各轮任务的 `remember`、`forget`；`contacts` 的添加和删除；`phone_act`；`goals`、`reminders`、`triggers` 的创建、取消，以及目标的 `set_status`、`update`。创建会设立模型日后自主执行的长期工作，因此 `strict` 模式会在创建前询问；取消或更新则会改变、停止这些工作 |
-| `sensitive` | 难以撤销，或会在外部产生可见影响 | `shell`、`send_email`；`skills` 的保存和删除。技能会成为模型日后遵循的指令，因此写入技能始终需要询问 |
+| `sensitive` | 难以撤销，或会在外部产生可见影响 | `shell`、`send_email`；`skills` 的保存和删除。技能会成为模型日后遵循的指令，因此写入技能始终需要询问；`peers` 的留言：发给另一个人的智能体，每次都询问（[联系人的智能体](peers.md)） |
 
 工具还可以通过 `assess()` 提高某次调用的风险：
 

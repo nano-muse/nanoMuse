@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added peers, off by default: two people's agents connect after both agree, and pass notes that the Sentinel asks about one by one. Finding a time both are free, without showing either calendar, works once each owner turns it on for the other (docs/peers.md).
+
 ### Web
 
 ### Desktop

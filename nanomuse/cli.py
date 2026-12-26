@@ -33,6 +33,7 @@ from nanomuse.config import (
     unknown_keys,
 )
 from nanomuse.gemini_cli import gemini_app
+from nanomuse.peers.cli import peers_app
 
 app = typer.Typer(
     name="nanomuse",
@@ -78,6 +79,7 @@ app.add_typer(vault_app, name="vault")
 app.add_typer(config_app, name="config")
 app.add_typer(phone_app, name="phone")
 app.add_typer(channels_app, name="channels")
+app.add_typer(peers_app, name="peers")
 app.add_typer(chatgpt_app, name="chatgpt")
 app.add_typer(gemini_app, name="gemini")
 

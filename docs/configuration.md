@@ -224,6 +224,17 @@ name = ""            # empty: the host name
 
 `[hub]` is this computer as one of the account's devices ([hub.md](hub.md)): `enabled` joins the hub whenever the account is signed in; `remote_control = false` answers other devices with `info` and nothing else; `name` is what the other devices call this one (empty: the host name). `device_id` is per installation and written by the app.
 
+## `[peers]`
+
+```toml
+[peers]
+enabled = false
+name = ""        # what the other person sees; empty: "nanoMuse"
+url = ""         # where their nanoMuse reaches this one; empty: this computer only
+```
+
+Other people's agents: comparing free time and passing approved notes. Off by default; [Peers](peers.md) has the rules and the limits.
+
 ## `[sentinel]`
 
 ```toml

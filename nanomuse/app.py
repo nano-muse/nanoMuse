@@ -39,14 +39,17 @@ from nanomuse.llm import BaseLLM, catalogue, create_llm
 from nanomuse.llm.catalogue import Provider
 from nanomuse.logger import logger, setup_logging
 from nanomuse.memory import Embedder, MemoryIndex, MemoryStore
+from nanomuse.peers import Peer, PeerService
 from nanomuse.persona_docs import PersonaDocStore
 from nanomuse.phone import PhoneLink
 from nanomuse.phone.operator import AUTO_LANGUAGE, COMPUTER, PhoneOperator
 from nanomuse.reminders import ReminderStore
 from nanomuse.runtime import device, device_mcp_server
 from nanomuse.sandbox import Sandbox
+from nanomuse.schema import RiskLevel
 from nanomuse.search import WebSearchProvider
 from nanomuse.sentinel import AuditLog, Sentinel
+from nanomuse.sentinel.policy import Decision
 from nanomuse.sentinel.review import ReviewClient, SentinelReviewer
 from nanomuse.skills import SkillLibrary
 from nanomuse.tools import (
@@ -58,6 +61,7 @@ from nanomuse.tools import (
     Forget,
     Goals,
     MCPManager,
+    Peers,
     ProfileDoc,
     PythonExecute,
     ReadEmails,
@@ -74,6 +78,7 @@ from nanomuse.tools import (
     WebSearch,
     playwright_available,
 )
+from nanomuse.tools.base import CallAssessment
 from nanomuse.tools.computer import ComputerAct, ComputerScreen, ComputerTask
 from nanomuse.tools.phone import PhoneAct, PhoneScreen, PhoneTask
 from nanomuse.triggers import TriggerStore
@@ -141,6 +146,18 @@ class NanoMuseApp:
             persistent_approvals_file=settings.data_dir / "approvals.json",
             memory=self.memory,
         )
+        # Other people's agents (docs/peers.md); None while [peers] is off
+        self.peers: PeerService | None = None
+        if settings.peers.enabled:
+            self.peers = PeerService(
+                settings.peers,
+                settings.data_dir,
+                self.calendar,
+                own_url=settings.server.local_url,
+                redact=self.vault.redact,
+                audit=self.audit.record,
+                permit=self._peer_may_ask,
+            )
         self.llm = llm or self.make_llm()
         self.reviewer = SentinelReviewer(
             settings=lambda: self.settings.sentinel.review,
@@ -225,6 +242,24 @@ class NanoMuseApp:
             if self.vault.has_placeholders(key):
                 key = ""
         return key
+
+    def _peer_may_ask(self, peer: Peer) -> bool:
+        """The Sentinel's word on a peer's question about free time. The owner sharing free
+        time with this peer is a standing permission, so it answers an ask; it does not
+        answer a deny (``deny_tools``, a rule)."""
+        assessment = CallAssessment(risk=RiskLevel.MODERATE, reads_private_data=True, egress=True)
+        rule = self.sentinel.policy.evaluate(
+            "peers", {"action": "answer", "peer": peer.name}, assessment
+        )
+        allowed = rule.decision != Decision.DENY
+        self.audit.record(
+            "peer_question",
+            peer=peer.name,
+            id=peer.id,
+            decision="allow" if allowed else "deny",
+            reasons=["the owner shares free time with this peer"] if allowed else rule.reasons,
+        )
+        return allowed
 
     # ------------------------------------------------------------------ llm
     def make_llm(self) -> BaseLLM:
@@ -468,6 +503,8 @@ class NanoMuseApp:
             tools.add(Calendar(feeds=self.calendar, workspace=ws))
         if s.connectors.contacts.enabled:
             tools.add(Contacts(book=self.contacts))
+        if self.peers is not None:
+            tools.add(Peers(service=self.peers))
         if s.skills.enabled:
             tools.add(Skills(library=self.skills))
         if s.gui.enabled and self.phone is not None:

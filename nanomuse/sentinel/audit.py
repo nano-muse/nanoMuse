@@ -39,7 +39,7 @@ def channel_of(tool: str) -> str:
         return "cli"
     if tool.startswith("device__"):
         return "device"
-    if "__" in tool or tool in ("send_email", "read_emails", "calendar", "contacts"):
+    if "__" in tool or tool in ("send_email", "read_emails", "calendar", "contacts", "peers"):
         return "api"
     return "local"
 
