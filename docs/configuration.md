@@ -12,7 +12,7 @@ Any string value may contain `${VAR}` or `${VAR:-default}`; it is replaced with 
 
 Three layers, later ones win: the file, then environment overrides, then whatever was changed in the app's *Connections* screen (`<data_dir>/app-settings.json`: model, email servers, browser switch, MCP servers added from the phone). That last file only ever refers to secrets as `{{vault:NAME}}`.
 
-A key the runtime has no setting for (a misspelt `modle`, a key from another version) is ignored and the default applies; the loader says so in the log with the key's path (`llm.modle`), and `nanomuse doctor` lists such keys as a problem. Free-form tables (`[llm.extra_headers]`, an MCP server's `env`) and the `[channels.<name>]` tables of [channels.md](channels.md) take any key.
+A key the runtime has no setting for (a misspelt `modle`, a key from another version) is ignored and the default applies; the loader says so in the log with the key's path (`llm.modle`), and `nanomuse doctor` lists such keys as a problem. Free-form tables (`[llm.extra_headers]`, an MCP server's `env` and `headers`) and the `[channels.<name>]` tables of [channels.md](channels.md) take any key.
 
 Calendar drafts with the same day and title receive numbered filenames such as `calendar/<date>-<title>-2.ics`; earlier drafts stay intact.
 
@@ -454,6 +454,7 @@ risk    = "moderate"             # safe | moderate | sensitive
 [[mcp.servers]]
 name               = "calendar"
 url                = "http://localhost:8000/mcp"   # streamable HTTP; falls back to SSE
+headers            = { Authorization = "Bearer {{vault:CALENDAR_KEY}}" }  # sent with every request to a `url` server
 risk               = "sensitive"
 egress             = true         # counts as network egress for taint tracking
 reads_private_data = true         # taints the conversation when called
@@ -472,7 +473,11 @@ reads_private_data = false
 
 `tools` is optional and per tool name (without the `<server>__` prefix); anything not set falls back to the server's values. It is how the phone's own tools get their defaults: on a phone the app's capabilities appear as the server `device` without any configuration ([device.md](device.md)), with the per-tool table from `nanomuse/runtime.py`.
 
-A command that needs a key takes it through `env`, and the key itself lives in the vault: write `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }` and the reference is resolved when the server is started, never written to disk or shown in the app. A server added from the app (the Connections page) works the same way without you doing anything: each `env` value you type is stored in the vault under `MCP_<SERVER>_<KEY>` (upper-cased, `amap` with `AMAP_MAPS_API_KEY` becomes `MCP_AMAP_AMAP_MAPS_API_KEY`) and `app-settings.json` keeps `{{vault:...}}`; removing the server removes those entries. A value typed as a reference already is kept as typed. A plain value in `config.toml` still works, and the Connections page marks the server so you can move it.
+A `url` server can take fixed request headers through `headers`. Streamable HTTP and the SSE fallback send them only to the configured scheme, host and port. Leave `Accept`, `Content-Type`, `Last-Event-ID`, `MCP-Protocol-Version` and `MCP-Session-Id` to the transport. A command takes its keys through `env`, for example `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }`. Both resolve vault references when connecting. Changing the headers can switch accounts, so select the resources to follow again in Feed.
+
+If the installed Python `mcp` package cannot restrict where headers go, nanoMuse skips that server and asks you to upgrade `mcp`. Servers without headers still work. `nanomuse config show` lists the header names and masks each value unless it is just a vault reference. Removing or replacing a saved server closes its old session, including one restored at startup.
+
+On the Connections page, enter the URL and choose *Add request header*. Enter a value or a single vault reference, optionally preceded by `Bearer`, `Basic` or `Token` and a space. The app stores typed values in the vault under `MCP_<SERVER>_HEADER_<KEY>` for headers and `MCP_<SERVER>_<KEY>` for environment variables (for example `MCP_AMAP_AMAP_MAPS_API_KEY`). A number is appended if a name is already taken. `app-settings.json` keeps references. Removing the server deletes only the entries it created. A reference you enter yourself stays as typed. A plain value in `config.toml` still works, and the Connections page marks it so you can move it.
 
 A server that does not answer is logged and skipped, and the agent starts without its tools; the line in the log names the server and the transport's error with every URL query value masked (`?key=***`) and the vault's secrets redacted, so a refused key does not end up in `logs/`.
 

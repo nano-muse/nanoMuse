@@ -12,7 +12,7 @@ nanoMuse 从一个 TOML 配置文件读取设置。TOML 是一种用键和值、
 
 设置分三层，后者覆盖前者：配置文件、环境变量、应用「连接」页保存的设置。应用设置保存在 `<data_dir>/app-settings.json`，包括模型、邮件服务器、浏览器开关和从手机添加的 MCP 服务器。MCP 是让智能体以统一方式连接外部工具的协议。这份应用设置文件只使用 `{{vault:NAME}}` 引用敏感信息。
 
-无法识别的键会被忽略，对应设置使用默认值。例如拼错的 `modle` 或其他版本的配置键，加载器会在日志中指出完整路径，如 `llm.modle`，`nanomuse doctor` 也会将它列为问题。允许任意内容的配置段不受此限制，包括 `[llm.extra_headers]`、MCP 服务器的 `env`，以及 [channels.md](channels.md) 中的 `[channels.<name>]`。
+无法识别的键会被忽略，对应设置使用默认值。例如拼错的 `modle` 或其他版本的配置键，加载器会在日志中指出完整路径，如 `llm.modle`，`nanomuse doctor` 也会将它列为问题。允许任意内容的配置段不受此限制，包括 `[llm.extra_headers]`、MCP 服务器的 `env` 和 `headers`，以及 [channels.md](channels.md) 中的 `[channels.<name>]`。
 
 日期和标题相同的日历草稿会用序号区分，例如 `calendar/<date>-<title>-2.ics`，不会覆盖已有草稿。
 
@@ -495,6 +495,7 @@ risk    = "moderate"             # safe | moderate | sensitive
 [[mcp.servers]]
 name               = "calendar"
 url                = "http://localhost:8000/mcp"   # streamable HTTP; falls back to SSE
+headers            = { Authorization = "Bearer {{vault:CALENDAR_KEY}}" }  # 每次请求 `url` 服务器时发送
 risk               = "sensitive"
 egress             = true         # counts as network egress for taint tracking
 reads_private_data = true         # taints the conversation when called
@@ -513,7 +514,11 @@ reads_private_data = false
 
 可选的 `tools` 配置按工具名填写，不含 `<server>__` 前缀，未指定的项沿用服务器默认值。手机内置工具也用这个机制：应用能力无需配置即以 `device` 服务器出现，见 [device.md](device.md)，各工具的默认值来自 `nanomuse/runtime.py`。
 
-需要 key 的命令通过 `env` 获取，真实 key 存入保险库。例如 `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }` 仅在启动服务器时解析，不会将真实值写入磁盘或显示在应用中。连接页添加服务器也会自动这样处理：每个输入的 `env` 值存到保险库的 `MCP_<SERVER>_<KEY>`，名称全部大写，例如 `amap` 与 `AMAP_MAPS_API_KEY` 组成 `MCP_AMAP_AMAP_MAPS_API_KEY`，`app-settings.json` 只保留 `{{vault:...}}`。移除服务器也会删除对应保险库条目。已经是引用的输入保持原样。`config.toml` 中的明文值仍可使用，但连接页会标出该服务器，提醒你移入保险库。
+`url` 服务器可通过 `headers` 设置固定请求头。无论使用 Streamable HTTP 还是回退到 SSE，只有协议、主机和端口都与配置一致时才会发送这些请求头。`Accept`、`Content-Type`、`Last-Event-ID`、`MCP-Protocol-Version` 和 `MCP-Session-Id` 由传输层设置，不能手动指定。本地命令通过 `env` 获取 key，例如 `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }`。两种方式都在连接时解析保险库引用。更改请求头可能会切换账号，修改后请在动态里重新选择要关注的资源。
+
+如果当前安装的 Python `mcp` 包无法限制请求头的发送范围，nanoMuse 会跳过该服务器并提示升级 `mcp`。未配置请求头的服务器仍可使用。`nanomuse config show` 会列出请求头名称，除单独的保险库引用外，所有值都会遮住。移除或替换已保存的服务器时，运行时会关闭旧连接，包括启动时自动恢复的连接。
+
+在「连接」页填写 URL 后，点「添加请求头」。你可以直接填写值，也可以填一个保险库引用，引用前可加 `Bearer`、`Basic` 或 `Token` 和一个空格。应用会把你输入的值存入保险库，请求头存为 `MCP_<SERVER>_HEADER_<KEY>`，环境变量存为 `MCP_<SERVER>_<KEY>`，例如 `MCP_AMAP_AMAP_MAPS_API_KEY`。遇到重名时，应用会在末尾加上编号。`app-settings.json` 只保留引用。移除服务器时，只删除为它创建的条目。你自己填写的引用会原样保留。`config.toml` 中的明文值仍可使用，「连接」页会标出相应名称，提醒你移入保险库。
 
 无法响应的服务器会记录日志并跳过，智能体仍会启动，只是没有该服务的工具。日志会标明服务器名称及传输错误，将所有 URL 查询参数值隐藏为 `?key=***`，并移除保险库敏感值，避免被拒绝的 key 写进 `logs/`。
 

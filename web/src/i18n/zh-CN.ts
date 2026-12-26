@@ -916,6 +916,17 @@ const zhCN: Record<string, string> = {
   "One KEY=value per line for the command. Each value goes into the vault; the settings file keeps a reference, not the value.":
     "供命令使用，每行一个 KEY=value。每个值都存入保险库，设置文件里只保留引用，不保留值。",
   "Environment: {names}": "环境变量：{names}",
+  "Headers: {names}": "请求头：{names}",
+  "Add request header": "添加请求头",
+  "Header name": "请求头名称",
+  "Header value": "请求头的值",
+  "Remove header": "移除请求头",
+  "Each request header needs a different name.": "请求头名称不能重复。",
+  "request headers need an HTTP or HTTPS URL without user info": "使用请求头时，请填写不含用户名和密码的 HTTP 或 HTTPS 地址。",
+  "invalid or reserved request header name": "请求头名称无效或已被系统保留。",
+  "request header names must be unique": "请求头名称不能重复。",
+  "invalid request header value": "请求头的值无效。",
+  "Upgrade the Python mcp package to use request headers.": "请先升级 Python 的 mcp 包，再使用请求头。",
   "{names} is written as plain text in config.toml; keep it in the vault and write {{vault:NAME}} instead":
     "{names} 在 config.toml 中以明文写入；请存入保险库并改写为 {{vault:NAME}}",
   "or URL": "或 URL",

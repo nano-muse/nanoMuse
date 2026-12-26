@@ -3413,7 +3413,7 @@ export function parseEnvLines(text: string): Record<string, string> {
   return env;
 }
 
-function MCPCard({
+export function MCPCard({
   data,
   onChange,
 }: {
@@ -3429,10 +3429,16 @@ function MCPCard({
   const [command, setCommand] = useState("");
   const [url, setUrl] = useState("");
   const [envText, setEnvText] = useState("");
+  const [headers, setHeaders] = useState<Array<{ name: string; value: string }>>([]);
   const [risk, setRisk] = useState("moderate");
   const [busy, setBusy] = useState<string | null>(null);
 
   const add = async () => {
+    const names = headers.map((h) => h.name.trim().toLowerCase());
+    if (new Set(names).size !== names.length) {
+      toast(t("Each request header needs a different name."));
+      return;
+    }
     setBusy("add");
     try {
       const parts = command.trim().split(/\s+/).filter(Boolean);
@@ -3443,17 +3449,19 @@ function MCPCard({
         args: parts.slice(1),
         env: parseEnvLines(envText),
         url: url.trim() || null,
+        headers: Object.fromEntries(headers.map((h) => [h.name.trim(), h.value.trim()])),
         risk,
       });
       setName("");
       setCommand("");
       setUrl("");
       setEnvText("");
+      setHeaders([]);
       setAdding(false);
       toast(t("Server connected"));
       onChange();
     } catch (e) {
-      toast((e as Error).message);
+      toast(t((e as Error).message));
     } finally {
       review.reload();
       setBusy(null);
@@ -3482,6 +3490,8 @@ function MCPCard({
     setName(c.id);
     setUrl(c.url);
     setCommand("");
+    setEnvText("");
+    setHeaders([]);
     setAdding(true);
     setOpen(true);
   };
@@ -3507,7 +3517,10 @@ function MCPCard({
           : { text: t("None"), tone: "off" }
       }
       open={open}
-      onToggle={() => setOpen(!open)}
+      onToggle={() => {
+        setHeaders([]);
+        setOpen(!open);
+      }}
     >
       {data.mcp.length > 0 && (
         <ul className="space-y-1.5">
@@ -3536,10 +3549,15 @@ function MCPCard({
                     {t("Environment: {names}", { names: (m.env ?? []).map((e) => e.name).join(", ") })}
                   </div>
                 )}
-                {(m.env ?? []).some((e) => !e.vault) && (
+                {(m.headers?.length ?? 0) > 0 && (
+                  <div className="text-[11.5px] text-muted truncate">
+                    {t("Headers: {names}", { names: (m.headers ?? []).map((e) => e.name).join(", ") })}
+                  </div>
+                )}
+                {[...(m.env ?? []), ...(m.headers ?? [])].some((e) => !e.vault) && (
                   <div className="text-[11.5px] text-amber-700 dark:text-amber-300">
                     {t("{names} is written as plain text in config.toml; keep it in the vault and write {{vault:NAME}} instead", {
-                      names: (m.env ?? []).filter((e) => !e.vault).map((e) => e.name).join(", "),
+                      names: [...(m.env ?? []), ...(m.headers ?? [])].filter((e) => !e.vault).map((e) => e.name).join(", "),
                     })}
                   </div>
                 )}
@@ -3631,12 +3649,60 @@ function MCPCard({
           >
             <input
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => {
+                setHeaders([]);
+                setUrl(e.target.value);
+              }}
               className={inputCls}
               placeholder="https://host/mcp"
               inputMode="url"
             />
           </Field>
+          {url.trim() && (
+            <>
+              {headers.map((header, index) => (
+                <div key={index} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+                  <Field label={t("Header name")}>
+                    <input
+                      className={inputCls}
+                      placeholder="Authorization"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={header.name}
+                      onChange={(e) => setHeaders(headers.map((h, i) =>
+                        i === index ? { ...h, name: e.target.value } : h))}
+                    />
+                  </Field>
+                  <Field label={t("Header value")}>
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      placeholder="Bearer …"
+                      className={inputCls}
+                      value={header.value}
+                      onChange={(e) => setHeaders(headers.map((h, i) =>
+                        i === index ? { ...h, value: e.target.value } : h))}
+                    />
+                  </Field>
+                  <button
+                    type="button"
+                    className="p-3 text-muted hover:text-rose-500"
+                    aria-label={t("Remove header")}
+                    onClick={() => setHeaders(headers.filter((_, i) => i !== index))}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className={secondaryBtn}
+                onClick={() => setHeaders([...headers, { name: "", value: "" }])}
+              >
+                <Plus size={16} /> {t("Add request header")}
+              </button>
+            </>
+          )}
           <Field
             label={t("Risk of its tools")}
             hint={t("Decides when the Sentinel asks you before a call.")}
@@ -3670,6 +3736,7 @@ function MCPCard({
               disabled={
                 busy === "add" || review.loading ||
                 !name.trim() ||
+                headers.some((h) => !h.name.trim() || !h.value.trim()) ||
                 !(command.trim() || url.trim())
               }
               onClick={() => void add()}
@@ -3684,7 +3751,10 @@ function MCPCard({
             </button>
             <button
               type="button"
-              onClick={() => setAdding(false)}
+              onClick={() => {
+                setHeaders([]);
+                setAdding(false);
+              }}
               className={secondaryBtn}
             >
               {t("Cancel")}

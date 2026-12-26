@@ -1647,13 +1647,22 @@ def mask_secrets(data: Any) -> Any:
     carries, an ``Authorization`` header and the like) shortened to its first and last
     characters, in every section: the image and video slots, the mail account, the search
     connector and the chat channels hold keys too, not only ``[llm]``. A proxy URL keeps
-    its host and loses its password."""
+    its host and loses its password. An MCP header can have any name, so only a complete
+    vault reference can be shown in place of its value."""
     from nanomuse.server.connections import mask_proxy
+    from nanomuse.vault.vault import PLACEHOLDER_RE
 
     if isinstance(data, dict):
         out: dict[str, Any] = {}
         for k, v in data.items():
-            if isinstance(v, str) and v and _SECRET_KEY_RE.search(str(k)):
+            if k == "headers" and isinstance(v, dict):
+                out[k] = {
+                    name: value
+                    if isinstance(value, str) and PLACEHOLDER_RE.fullmatch(value)
+                    else "***"
+                    for name, value in v.items()
+                }
+            elif isinstance(v, str) and v and _SECRET_KEY_RE.search(str(k)):
                 out[k] = v if v.startswith("{{vault:") else _masked(v)
             elif isinstance(v, str) and str(k) == "proxy":
                 out[k] = mask_proxy(v)

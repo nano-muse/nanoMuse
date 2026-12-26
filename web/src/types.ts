@@ -1239,6 +1239,8 @@ export interface ConnectionsData {
      * config.toml. Older runtimes leave it out.
      */
     env?: Array<{ name: string; vault: boolean }>;
+    /** A `url` server's request headers, the same shape as `env`: names only. */
+    headers?: Array<{ name: string; vault: boolean }>;
   }>;
   /**
    * Connections the account's other devices hold (contract C3): a name, an address and how

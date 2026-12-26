@@ -181,6 +181,8 @@ name = "s"
 urll = "http://localhost:1"
 [mcp.servers.env]
 ANY = "1"
+[mcp.servers.headers]
+Authorization = "Bearer x"
 [mcp.servers.tools.read]
 risk = "safe"
 rsk = "x"

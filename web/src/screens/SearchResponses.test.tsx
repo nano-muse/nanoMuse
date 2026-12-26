@@ -5,7 +5,7 @@ import { api } from "../api";
 import { setLocaleSetting } from "../i18n";
 import type { CodingAgent, CodingSession, ConnectionsData, Contact } from "../types";
 import { NewChatSheet } from "./CodingScreen";
-import { ContactsCard, SearchCard } from "./ConnectionsScreen";
+import { ContactsCard, MCPCard, SearchCard } from "./ConnectionsScreen";
 
 vi.mock("../store", () => ({ useStore: () => ({ toast: () => {} }) }));
 vi.mock("../components/Sheet", () => ({ Sheet: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
@@ -94,6 +94,44 @@ describe("web search credentials", () => {
     act(() => { key().props.onChange({ target: { value: "draft-for-specstream" } }); });
     await act(async () => { screen!.update(card({ ...savedSearch })); });
     expect(key().props.value).toBe("");
+  });
+});
+
+describe("MCP request headers", () => {
+  it("submits masked values only for the address where they were entered", async () => {
+    const data = { mcp: [] } as unknown as ConnectionsData;
+    const save = vi.spyOn(api, "addMCP").mockResolvedValue(data);
+    vi.spyOn(api, "contextWatch").mockRejectedValue(new Error("not configured"));
+    await act(async () => { screen = create(<MCPCard data={data} onChange={() => {}} />); });
+    const click = async (label: string) => {
+      const node = screen!.root.findAllByType("button").find(({ props }) =>
+        props.children === label || (Array.isArray(props.children) && props.children.includes(label)),
+      );
+      await act(async () => { node!.props.onClick(); });
+    };
+    const fill = (props: Record<string, string>, value: string) => {
+      act(() => { screen!.root.findByProps(props).props.onChange({ target: { value } }); });
+    };
+    const url = { inputMode: "url" };
+    const value = { type: "password" };
+    act(() => { screen!.root.findByType("button").props.onClick(); });
+    await click("Add a server");
+    fill({ placeholder: "filesystem" }, "board");
+    fill(url, "https://first.example.org/mcp");
+    await click("Add request header");
+    fill({ placeholder: "Authorization" }, "X-Workspace");
+    fill(value, "draft");
+    fill(url, "https://second.example.org/mcp");
+    expect(screen!.root.findAllByProps(value)).toHaveLength(0);
+    await click("Add request header");
+    fill({ placeholder: "Authorization" }, "Authorization");
+    fill(value, "Bearer {{vault:WORKSPACE}}");
+    await click("Connect");
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      url: "https://second.example.org/mcp",
+      headers: { Authorization: "Bearer {{vault:WORKSPACE}}" },
+    }));
+    expect(screen!.root.findAllByProps(value)).toHaveLength(0);
   });
 });
 

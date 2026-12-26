@@ -8,11 +8,14 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
+- Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 
 ### Web
 
+- Added masked request header fields for remote MCP servers in Connections. Values stay in the vault and only header names appear after saving.
 - Added Japanese (日本語) to the web console and its built-in Ideas list. Auto now picks the first supported language in the browser's list, including English.
 
 ### Desktop

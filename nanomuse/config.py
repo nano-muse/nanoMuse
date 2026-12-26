@@ -609,6 +609,10 @@ class MCPServerSettings(BaseModel):
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
     url: str | None = None  # Streamable-HTTP / SSE endpoint
+    # request headers for a `url` server, sent on both HTTP transports; a value may be a
+    # vault placeholder (``Authorization = "Bearer {{vault:BOX_KEY}}"``), resolved when
+    # the server is connected, like ``env``
+    headers: dict[str, str] = Field(default_factory=dict, repr=False)
     risk: RiskLevel = RiskLevel.MODERATE
     # Whether a call sends data off this machine. Unset, it is read from the address: a
     # `url` on another host does (every argument travels there), a command or a loopback
@@ -622,6 +626,36 @@ class MCPServerSettings(BaseModel):
     # holding the runtime
     connect_timeout_s: float = 30.0
     call_timeout_s: float = 120.0
+
+    def check_headers(self) -> None:
+        """Check both submitted and vault-resolved headers without quoting their values."""
+        if not self.headers:
+            return
+        url = urlsplit(self.url or "")
+        if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
+            raise ValueError("request headers need an HTTP or HTTPS URL without user info")
+        reserved = {
+            "host",
+            "connection",
+            "transfer-encoding",
+            "content-length",
+            "proxy-authorization",
+            # The transport supplies these per request, including on reconnect.
+            "accept",
+            "content-type",
+            "last-event-id",
+            "mcp-protocol-version",
+            "mcp-session-id",
+        }
+        seen: set[str] = set()
+        for name, value in self.headers.items():
+            if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or name.lower() in reserved:
+                raise ValueError("invalid or reserved request header name")
+            if name.lower() in seen:
+                raise ValueError("request header names must be unique")
+            seen.add(name.lower())
+            if not re.fullmatch(r"[ -~]+", value) or value != value.strip():
+                raise ValueError("invalid request header value")
 
     @property
     def remote_host(self) -> str | None:
@@ -1219,7 +1253,7 @@ def unknown_keys(
 
     Pydantic drops unknown keys without a word, so a misspelt ``[llm] modle`` or a key from
     another version is read as "not set" and the default applies. Free-form tables
-    (``llm.extra_headers``, an MCP server's ``env``) take any key, and so do the top-level
+    (``llm.extra_headers``, an MCP server's ``env`` and ``headers``) take any key, and so do the top-level
     tables other modules read from the same file (``[channels.<name>]``).
     """
     fields = model.model_fields

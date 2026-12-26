@@ -283,6 +283,23 @@ def test_phone_trace_commands(tmp_path, monkeypatch):
     assert "查明天的高铁" in html and "点击「上海」。" in html and "G1 06:30" in html
 
 
+def test_config_show_hides_custom_mcp_headers_except_complete_references(tmp_path, monkeypatch):
+    monkeypatch.setenv("NANOMUSE_DATA_DIR", str(tmp_path / "data"))
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(
+        '[[mcp.servers]]\nname = "board"\nurl = "https://board.example.org/mcp"\n'
+        '[mcp.servers.headers]\nX-Workspace = "private workspace"\n'
+        'Authorization = "Bearer local value"\nX-Preview = "{{vault:BOARD}} extra"\n'
+        'X-Account = "{{vault:BOARD}}"\n'
+    )
+    result = runner.invoke(app, ["config", "show", "--config", str(cfg)])
+    assert result.exit_code == 0, result.output
+    output = plain(result.output)
+    for name in ("X-Workspace", "Authorization", "X-Preview"):
+        assert f'"{name}": "***"' in output
+    assert '"X-Account": "{{vault:BOARD}}"' in output
+
+
 def test_config_show_masks_every_credential(tmp_path, monkeypatch):
     from nanomuse.cli import mask_secrets
 
