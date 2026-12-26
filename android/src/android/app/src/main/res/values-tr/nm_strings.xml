@@ -378,7 +378,7 @@
     <string name="nm_own_photo_local">Bu fotoğraf yalnızca bu telefonda saklanır. Kendi kliplerinizden biri oynatılmadığı sürece hesap avatarınızın yerine gösterilir.</string>
     <string name="nm_own_photo_failed">Fotoğraf güncellenemedi. Görüntü dosyasını ve telefonunuzdaki boş alanı kontrol edin.</string>
     <string name="nm_own_clip_title">Kendi klibiniz</string>
-    <string name="nm_own_clip_body">Size ait kısa bir video, beklemedeki yüz olarak oynar ve diğer ruh halleri de ona döner. H.264 videolu MP4 veya MOV, en fazla 15 saniye ve 30 MB; sessiz ve döngüde oynar.</string>
+    <string name="nm_own_clip_body">Bu video beklemede ve ayrı videosu olmayan ruh hâllerinde sessizce tekrarlanır. En fazla 15 saniye ve 30 MB olabilir. H.264 kodlamalı MP4 veya MOV öneririz.</string>
     <string name="nm_own_clip_on">Klibiniz açık ve her ruh halinde oynuyor; sabit bir görüntünün gösterildiği yerlerde çizilen resimler kullanılmaya devam eder. “Varsayılan yüz” onu kaldırır.</string>
     <string name="nm_own_clip_local">Klip bu telefonda kalır. nanoMuse Cloud\'a yüklenmez ve diğer cihazlarınızla eşitlenmez.</string>
     <string name="nm_own_clip_choose">Klip seç</string>
@@ -395,6 +395,7 @@
     <string name="nm_own_clip_refused_long">Bu klip %1$d saniye sürüyor. Sınır 15 saniye ve 30 MB.</string>
     <string name="nm_own_clip_refused_large">Bu klip %1$s. Sınır 30 MB ve 15 saniye.</string>
     <string name="nm_own_clip_unreadable">Klip okunamadı. Başka birini deneyin.</string>
+    <string name="nm_own_clip_save_failed">Video kaydedilemedi. Tekrar denemek için videoyu yeniden seçin.</string>
     <string name="nm_a11y_own_clip_preview">Klibinizin önizlemesi</string>
 
     <!-- First run (Muse-style welcome; the steps are OpenMinis' provider and model screens) -->

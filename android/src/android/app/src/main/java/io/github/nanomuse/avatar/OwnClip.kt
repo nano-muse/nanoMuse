@@ -17,6 +17,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.UUID
 
 /**
  * A clip of the person's own as the face (#324). One short video, picked from the phone's
@@ -100,13 +101,17 @@ object OwnClip {
 
     fun clipFile(): File = File(AvatarStore.root(), "own-clip.mp4")
     fun posterFile(): File = File(AvatarStore.root(), "own-clip.png")
-    private fun pendingFile(): File = File(AvatarStore.root(), "own-clip.pending.mp4")
     private fun moodClipFile(mood: AgentMood) = File(AvatarStore.root(), "own-clip-${mood.name.lowercase()}.mp4")
     private fun moodPosterFile(mood: AgentMood) = File(AvatarStore.root(), "own-clip-${mood.name.lowercase()}.png")
 
+    private fun clearPending() {
+        // Includes the fixed name used by earlier versions and any staged first frames.
+        AvatarStore.root().listFiles { _, name -> name.startsWith("own-clip.pending.") }?.forEach { it.delete() }
+    }
+
     fun init() {
         // a copy that was never used or cancelled (the app died in between) is of no use now
-        pendingFile().delete()
+        clearPending()
         rescan()
     }
 
@@ -122,22 +127,41 @@ object OwnClip {
         }.toMap()
     }
 
-    /** *Use*: the pending copy becomes the clip, its first frame the still. */
-    fun adopt(pending: Pending, mood: AgentMood? = null) {
-        val f = mood?.let(::moodClipFile) ?: clipFile()
-        if (!pending.file.renameTo(f)) {
-            f.delete()
-            if (!pending.file.renameTo(f)) { pending.file.copyTo(f, overwrite = true); pending.file.delete() }
-        }
-        val poster = pending.poster
+    /** Stage the first frame before replacing the clip. Both files are in the avatar directory,
+     * so a failed rename must leave the previous clip in place. */
+    @Synchronized
+    fun adopt(pending: Pending, mood: AgentMood? = null): Boolean {
+        val target = mood?.let(::moodClipFile) ?: clipFile()
         val still = mood?.let(::moodPosterFile) ?: posterFile()
-        if (poster != null) AvatarStore.write(still, poster) else still.delete()
+        val staged = File(pending.file.path + ".png")
+        try {
+            if (!pending.file.isFile || pending.bytes !in 1L..MAX_BYTES ||
+                pending.file.length() != pending.bytes
+            ) {
+                return false
+            }
+            if (pending.poster != null) {
+                AvatarStore.write(staged, pending.poster)
+                if (!staged.isFile || staged.length() == 0L) return false
+            }
+            if (!pending.file.renameTo(target)) return false
+            // The clip has been saved. A missing first frame must not leave the old one visible.
+            runCatching<Unit> { if (pending.poster == null || !staged.renameTo(still)) still.delete() }
+        } catch (_: Exception) {
+            return false
+        } finally {
+            runCatching {
+                staged.delete()
+                File(staged.path + ".tmp").delete()
+            }
+        }
         rescan()
+        return true
     }
 
     /** *Cancel* in the preview: the copy goes. */
     fun discard(pending: Pending) {
-        pending.file.delete()
+        runCatching { pending.file.delete() }
     }
 
     /** *Default face*: back to the studio face, or the built-in one. */
@@ -150,7 +174,7 @@ object OwnClip {
             moodClipFile(mood).delete()
             moodPosterFile(mood).delete()
         }
-        pendingFile().delete()
+        clearPending()
         rescan()
     }
 
@@ -234,9 +258,9 @@ object OwnClip {
     fun import(context: Context, uri: Uri): Outcome {
         val probe = probe(context, uri)
         check(probe)?.let { return Outcome.Refused(it, probe) }
-        val dst = pendingFile()
+        // A late confirmation or cancellation must not act on the next preview's file.
+        val dst = File(AvatarStore.root(), "own-clip.pending.${UUID.randomUUID()}.mp4")
         try {
-            dst.delete()
             val input = context.contentResolver.openInputStream(uri) ?: return Outcome.Failed("cannot open")
             // The provider gave no size up front (or a wrong one) and the file turned out larger:
             // the copy stopped at the limit, so the real size is unknown and stays null.

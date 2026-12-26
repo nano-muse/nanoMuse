@@ -384,7 +384,7 @@
     <string name="nm_own_photo_local">Фото останется только на этом телефоне. Оно заменяет аватар аккаунта, кроме тех случаев, когда воспроизводится ваш клип.</string>
     <string name="nm_own_photo_failed">Не удалось обновить фото. Проверьте файл изображения и свободное место на телефоне.</string>
     <string name="nm_own_clip_title">Ваш собственный клип</string>
-    <string name="nm_own_clip_body">Короткое видео из вашей галереи играет как лицо в покое, а остальные состояния тоже используют его. MP4 или MOV с видео H.264, не длиннее 15 секунд и не больше 30 МБ; играет без звука, по кругу.</string>
+    <string name="nm_own_clip_body">Видео повторяется без звука в покое и для настроений без своего ролика. Не более 15 секунд и 30 МБ. Рекомендуем MP4 или MOV с кодеком H.264.</string>
     <string name="nm_own_clip_on">Ваш клип включён и играет в каждом состоянии; там, где показывается неподвижная картинка, по-прежнему используются нарисованные. «Лицо по умолчанию» убирает его.</string>
     <string name="nm_own_clip_local">Клип остаётся на этом телефоне. Он не загружается в nanoMuse Cloud и не синхронизируется с другими вашими устройствами.</string>
     <string name="nm_own_clip_choose">Выбрать клип</string>
@@ -401,6 +401,7 @@
     <string name="nm_own_clip_refused_long">Этот клип длится %1$d с. Предел 15 секунд, и 30 МБ.</string>
     <string name="nm_own_clip_refused_large">Этот клип весит %1$s. Предел 30 МБ, и 15 секунд.</string>
     <string name="nm_own_clip_unreadable">Не удалось прочитать клип. Попробуйте другой.</string>
+    <string name="nm_own_clip_save_failed">Не удалось сохранить видео. Выберите его ещё раз, чтобы повторить попытку.</string>
     <string name="nm_a11y_own_clip_preview">Предпросмотр вашего клипа</string>
 
     <!-- First run (Muse-style welcome; the steps are OpenMinis' provider and model screens) -->
