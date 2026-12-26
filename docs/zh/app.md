@@ -123,7 +123,7 @@ hub 自动重连时，设备触发器会保留上次观察到的在线状态。�
 
 **浏览器**提供开关，缺少 Playwright 时提示安装。**MCP 服务器**可添加 stdio 标准输入输出命令或 URL，选择工具风险并移除。填写 URL 后，点「添加请求头」可输入名称和值，输入时会遮住值。来自 `config.toml` 的服务器只能查看。**保险库**可添加或删除机密条目，接口只返回名称，不返回真实值。
 
-在设置 → 应用语言里可选英语、简体中文或日语（日本語）。「自动」按浏览器的语言偏好顺序选择第一种支持的语言，都不支持时用英语。选择保存在当前浏览器中，日期、数字和内置点子列表都跟随这个设置。「回复语言」单独决定智能体回答时用哪种语言。`web/src/i18n/` 以英文原文作 key，测试会检查 `zh-CN.ts` 和 `ja.ts` 是否缺少翻译。
+在设置 → 应用语言里可选英语、简体中文或日语（日本語）。「自动」按浏览器的语言偏好顺序选择第一种支持的语言，都不支持时用英语。选择保存在当前浏览器中，日期、数字和内置点子列表都跟随这个设置。选择日语时，首次对话的预设开场白仍为英语。「回复语言」单独决定智能体回答时用哪种语言。`web/src/i18n/` 以英文原文作 key，测试会检查 `zh-CN.ts` 和 `ja.ts` 是否缺少翻译。
 
 ### 技能 {#skills}
 
@@ -214,7 +214,7 @@ Android 和 iPhone 都能自己检查这些公开来源，电脑关机也可以�
 | PATCH / DELETE | `/api/threads/{id}` | 修改对话标题；或删除对话。 |
 | POST | `/api/threads/{id}/clear` | 清除该对话的聊天内容。 |
 | GET | `/api/threads/{id}/events?limit=&before=` | 按限制和游标读取时间线事件。 |
-| POST | `/api/threads/{id}/send` `{text, files?, language?, via?}` | 将消息加入队列后立即返回。`files` 使用上传接口返回的工作区路径，最多十个，有附件时 `text` 可空。1.0.0 起，`language` 为界面 BCP-47 标签，如 `en`、`zh-CN`；除非「回复语言」已固定，否则按该语言回答，未提供则沿用文字系统判断。`via: "cloud"` 对应「这次改用 nanoMuse Cloud」，仅此轮用账号 key 和推荐聊天模型，下轮恢复已配置模型，`[llm]` 不改。用户消息、回复和失败提示都带 `model_used`。未登录返回 `401 signed_out`。 |
+| POST | `/api/threads/{id}/send` `{text, files?, language?, via?}` | 将消息加入队列后立即返回。`files` 使用上传接口返回的工作区路径，最多十个，有附件时 `text` 可空。1.0.0 起，`language` 为界面 BCP-47 标签，如 `en`、`zh-CN`、`ja`；除非「回复语言」已固定，否则按该语言回答，未提供则沿用文字系统判断。`via: "cloud"` 对应「这次改用 nanoMuse Cloud」，仅此轮用账号 key 和推荐聊天模型，下轮恢复已配置模型，`[llm]` 不改。用户消息、回复和失败提示都带 `model_used`。未登录返回 `401 signed_out`。 |
 | POST | `/api/threads/{id}/stop` | 结束本聊天当前运行，清空等待队列，并让本聊天待审批和提问卡片过期，之后仍能继续对话。没有运行中的任务时返回 `{ok: false}`。 |
 | POST | `/api/threads/{id}/feedback` `{event, vote, reason?}` 或 `{stop_reason}` | 记录回复反馈或停止原因。`event` 指 assistant 事件 ID；`vote` 为 `up`、`down`，`""` 撤回；可选 `reason` 为 `wrong`、`unhelpful`、`unsafe`、`slow`、`other`。返回添加了 `feedback` 的事件。停止反馈使用 `stop_reason`，取 `wrong`、`slow`、`changed_mind`、`done`、`other`、`skipped`，关闭问题卡片时发送 `skipped`。反馈随对话保存；已登录 nanoMuse Cloud 时，按 assistant 的 `turn`、`turn_source` 关联为 `turn.feedback` 或 `turn.stopped` 事件，不发送回复文字，见 [cloud.md](cloud.md#client-events)。事件并非回复返回 404，非法代号返回 400。 |
 | POST | `/api/files/upload?name=` （请求体：文件字节） | 将附件字节写入 `attachments/<date>/`，文件名采用经过安全处理的 `name`。返回 `{path, name, size, kind, mime}`，供消息 `files` 使用；超过 `server.max_upload_mb` 返回 413。 |

@@ -366,6 +366,11 @@
     <string name="nm_avatar_use_this">Use this one</string>
     <string name="nm_avatar_use_this_hint">The moods (working, waiting, done, oops) are drawn from it next, in the background.</string>
     <string name="nm_avatar_footer">Pictures live in the app\'s own storage on this phone, where no file manager can see them. Save to gallery in the menu copies the face, its moods and its clips to Pictures and Movies under nanoMuse/avatar. Each face costs five images from your provider: one you chose plus four moods.</string>
+    <string name="nm_own_photo_choose">Choose a photo</string>
+    <string name="nm_own_photo_picker_unavailable">Could not open the photo picker on this phone.</string>
+    <string name="nm_own_photo_remove">Remove photo</string>
+    <string name="nm_own_photo_local">This photo stays on this phone. It appears instead of your account avatar unless one of your own clips is playing.</string>
+    <string name="nm_own_photo_failed">Could not update the photo. Check the image file and the available space on your phone.</string>
     <string name="nm_own_clip_title">Your own clip</string>
     <string name="nm_own_clip_body">A short video of yours plays as the face at rest, and the other moods fall back to it. MP4 or MOV with H.264 video, up to 15 seconds and 30 MB; it plays muted in a loop.</string>
     <string name="nm_own_clip_on">Your clip is on and plays for every mood; the drawn stills still show where a still is used. Default face removes it.</string>

@@ -372,6 +372,11 @@
     <string name="nm_avatar_use_this">Usar esta</string>
     <string name="nm_avatar_use_this_hint">Los estados de ánimo (trabajando, esperando, hecho, ups) se dibujan a partir de ella después, en segundo plano.</string>
     <string name="nm_avatar_footer">Las imágenes están en el almacenamiento propio de la app en este teléfono, que ningún gestor de archivos puede abrir. «Guardar en la galería», en el menú, copia la cara, sus estados de ánimo y sus clips a Pictures y Movies bajo nanoMuse/avatar. Cada cara cuesta cinco imágenes de tu proveedor: la que eliges más cuatro estados de ánimo.</string>
+    <string name="nm_own_photo_choose">Elegir una foto</string>
+    <string name="nm_own_photo_picker_unavailable">No se pudo abrir el selector de fotos en este teléfono.</string>
+    <string name="nm_own_photo_remove">Quitar foto</string>
+    <string name="nm_own_photo_local">La foto se guarda solo en este teléfono. Aparece en lugar del avatar de tu cuenta, salvo cuando se reproduce uno de tus clips.</string>
+    <string name="nm_own_photo_failed">No se pudo actualizar la foto. Comprueba el archivo de imagen y el espacio disponible en tu teléfono.</string>
     <string name="nm_own_clip_title">Tu propio clip</string>
     <string name="nm_own_clip_body">Un vídeo corto tuyo se reproduce como la cara en reposo, y los demás estados recurren a él. MP4 o MOV con vídeo H.264, de hasta 15 segundos y 30 MB; se reproduce sin sonido en bucle.</string>
     <string name="nm_own_clip_on">Tu clip está activo y se reproduce en todos los estados; donde se muestra una imagen fija siguen usándose las dibujadas. «Cara predeterminada» lo quita.</string>

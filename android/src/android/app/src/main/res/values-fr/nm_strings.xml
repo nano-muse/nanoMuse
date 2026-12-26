@@ -373,6 +373,11 @@
     <string name="nm_avatar_use_this">Utiliser celui-ci</string>
     <string name="nm_avatar_use_this_hint">Les humeurs (au travail, en attente, terminé, oups) en seront dessinées ensuite, en arrière-plan.</string>
     <string name="nm_avatar_footer">Les images sont dans le stockage propre de l’application sur ce téléphone, qu’aucun gestionnaire de fichiers ne peut ouvrir. « Enregistrer dans la galerie », dans le menu, copie le visage, ses humeurs et ses clips vers Pictures et Movies sous nanoMuse/avatar. Chaque visage coûte cinq images chez votre fournisseur : celle que vous avez choisie plus quatre humeurs.</string>
+    <string name="nm_own_photo_choose">Choisir une photo</string>
+    <string name="nm_own_photo_picker_unavailable">Impossible d’ouvrir le sélecteur de photos sur ce téléphone.</string>
+    <string name="nm_own_photo_remove">Retirer la photo</string>
+    <string name="nm_own_photo_local">Cette photo reste sur ce téléphone. Elle remplace l’avatar de votre compte, sauf pendant la lecture de vos propres clips.</string>
+    <string name="nm_own_photo_failed">Impossible de mettre à jour la photo. Vérifiez le fichier image et l’espace disponible sur votre téléphone.</string>
     <string name="nm_own_clip_title">Votre propre clip</string>
     <string name="nm_own_clip_body">Une courte vidéo à vous s\'affiche comme visage au repos, et les autres humeurs s\'y rabattent. MP4 ou MOV en vidéo H.264, 15 secondes et 30 Mo au plus ; elle tourne en boucle, sans le son.</string>
     <string name="nm_own_clip_on">Votre clip est actif et joue pour chaque humeur ; là où une image fixe est montrée, les images dessinées restent. « Visage par défaut » le retire.</string>

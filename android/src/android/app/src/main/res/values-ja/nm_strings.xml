@@ -369,6 +369,11 @@
     <string name="nm_avatar_use_this">これにする</string>
     <string name="nm_avatar_use_this_hint">次に、表情（作業中、待機中、完了、おっと）をこの画像からバックグラウンドで描きます。</string>
     <string name="nm_avatar_footer">画像は端末内のアプリ専用領域にあり、ファイルマネージャーからは開けません。メニューの「ギャラリーに保存」で、顔とその表情、クリップを Pictures と Movies の nanoMuse/avatar にコピーできます。顔 1 つにつきプロバイダから 5 枚の画像を使います: 選んだ 1 枚と 4 つの表情です。</string>
+    <string name="nm_own_photo_choose">写真を選択</string>
+    <string name="nm_own_photo_picker_unavailable">このスマートフォンでは写真の選択画面を開けませんでした。</string>
+    <string name="nm_own_photo_remove">写真を外す</string>
+    <string name="nm_own_photo_local">写真はこのスマートフォンにのみ保存されます。自分の動画を再生しているとき以外は、アカウントのアバターの代わりにこの写真が表示されます。</string>
+    <string name="nm_own_photo_failed">写真を更新できませんでした。画像ファイルとスマートフォンの空き容量を確認してください。</string>
     <string name="nm_own_clip_title">自分の動画</string>
     <string name="nm_own_clip_body">自分の短い動画が待機中の顔として再生され、他の状態でも同じ動画が使われます。H.264 の MP4 または MOV、最長 15 秒、最大 30 MB。無音でループ再生されます。</string>
     <string name="nm_own_clip_on">自分の動画が有効で、すべての状態で再生されます。静止画が使われる場所では描かれた画像がそのまま使われます。「標準の顔」で取り除けます。</string>
