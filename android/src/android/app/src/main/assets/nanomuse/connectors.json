@@ -1223,6 +1223,21 @@
       }
     },
     {
+      "id": "healthvietnam",
+      "name": "Health Vietnam",
+      "category": "misc",
+      "url": "https://healthvietnam.com/mcp",
+      "auth": {
+        "kind": "none"
+      },
+      "docs": "https://healthvietnam.com/en/ai-agent",
+      "color": "#0D9488",
+      "about": {
+        "en": "Educational clinical guides, 60 health calculators & 52 quiz methodologies (not medical advice; queries go to healthvietnam.com — do not send identifiable PHI).",
+        "zh": "循证健康指南、60 项临床计算器与 52 项健康测评方法学（仅供科普参考，非医疗建议；查询会发送至 healthvietnam.com，请勿输入可识别个人健康信息）。"
+      }
+    },
+    {
       "id": "mercadopago",
       "name": "Mercado Pago",
       "category": "money",

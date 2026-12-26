@@ -212,6 +212,8 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Flights, bookings and Miles&Smiles.', zh: '航班、订票与 Miles&Smiles。' } },
   { id: 'oura', name: 'Oura', category: 'misc', url: 'https://api.ouraring.com/v2/mcp', auth: { kind: 'oauth' }, docs: 'https://cloud.ouraring.com/docs/', color: '#2D2D2D',
     about: { en: 'Your sleep, readiness and activity from the ring.', zh: '来自戒指的睡眠、恢复与活动数据。' } },
+  { id: 'healthvietnam', name: 'Health Vietnam', category: 'misc', url: 'https://healthvietnam.com/mcp', auth: { kind: 'none' }, docs: 'https://healthvietnam.com/en/ai-agent', color: '#0D9488',
+    about: { en: 'Educational clinical guides, 60 health calculators & 52 quiz methodologies (not medical advice; queries go to healthvietnam.com — do not send identifiable PHI).', zh: '循证健康指南、60 项临床计算器与 52 项健康测评方法学（仅供科普参考，非医疗建议；查询会发送至 healthvietnam.com，请勿输入可识别个人健康信息）。' } },
   { id: 'mercadopago', name: 'Mercado Pago', category: 'money', url: 'https://mcp.mercadopago.com/mcp', auth: { kind: 'key', header: 'Authorization', prefix: 'Bearer ', where: 'Your Developers panel → Credentials → Access token' }, docs: 'https://www.mercadopago.com/developers/en/docs/mcp-server', icon: 'mercadopago', color: '#009EE3',
     about: { en: 'Payments and the developer documentation.', zh: '收款与开发者文档。' } },
   { id: 'mercadolibre', name: 'Mercado Libre', category: 'money', url: 'https://mcp.mercadolibre.com/mcp', auth: { kind: 'key', header: 'Authorization', prefix: 'Bearer ', where: 'Developers panel → Access token' }, docs: 'https://developers.mercadolibre.com/en_us/mcp-server', color: '#FFE600',
