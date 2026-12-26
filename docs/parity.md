@@ -38,9 +38,9 @@ actual allowance comes from `spend` in `/v1/me`. A pause is a separate relay set
 | Delete account | ✓ | ✓ 0.1.32 | ✓ 0.1.32 | ✓ |
 | Data controls (what the relay keeps of the chats) | ✓ | ✓ 0.1.33 | ✓ | ✓ |
 | Own-key presets (Bailian · OpenRouter, by region) | ✓ 0.1.34 | ✓ 0.1.34 | ✓ 0.1.34 | ✓ 0.1.34 |
-| Chat model and Hands model as two settings (the relay's `for` / `recommended_for`; hosted chat uses `deepseek-v4.1-flash-1017` and screen operation uses `qwen3.5-397b-a17b`) | ✓ 0.1.34 | ✓ 0.1.34 *(chat; no hands)* | ✓ 0.1.34 | ✓ 0.1.34 |
+| Chat model and Hands model as two settings (the relay's `for` / `recommended_for`; hosted chat uses `deepseek-v4.1-flash-1017` and screen operation uses `qwen3.5-397b-a17b`) | ✓ 0.1.34 | ✓ 0.1.34 chat model only, no separate screen model *(10)* | ✓ 0.1.34 | ✓ 0.1.34 |
 | Models page, four slots (*Chat* · *Operating the screen* · *Making pictures* · *Making clips*): each row `provider · model`, a picker containing only sources that fit; users of 1.0.10 can open [Cloud media in a browser](cloud.md); an empty row names who could and offers *Add a provider* | ✓ 0.1.41 *Settings → Models*, the card at the top of Settings opens it; *Settings → Hands* and *Image & video models* use the same choices | ✓ 0.1.41 the first card of Settings; the screen row disabled (*Not on iPhone*; the computer uses its own setting); the pictures and clips pickers list own providers on a DashScope host only *(40)* | ✓ 0.1.41 right after General; the hands speak OpenAI's shape, so an Anthropic or native Gemini key is named under the row, not listed; pictures through an own provider go to it directly, nothing billed to the account | ✓ 0.1.41 *Connections*: the *Chat model* card, the *Hands model* select, the *Making pictures* and *Making clips* rows (`PUT /api/connections/image` · `/video`) |
-| *Automatic* on the screen, pictures and clips rows, saying what it gives right now; the order when nothing was chosen: the chat provider's own model when it is yours and can → a signed-in relay only when its live menu offers the job → the first own provider that can;  a choice always wins | ✓ 0.1.41 `SlotOrder` | ✓ 0.1.41 pictures and clips (the screen is n/a) | ✓ 0.1.41 `handsChoice`, `imageEndpoint`, `videoEndpoint`; a hands change takes effect at the hands' next step, no restart | ✓ 0.1.41 the runtime resolves it (`effective_*`); *Currently provider · model* under each control |
+| *Automatic* on the screen, pictures and clips rows, saying what it gives right now; the order when nothing was chosen: the chat provider's own model when it is yours and can → a signed-in relay only when its live menu offers the job → the first own provider that can;  a choice always wins | ✓ 0.1.41 `SlotOrder` | ✓ 0.1.41 pictures and clips only *(10)* | ✓ 0.1.41 `handsChoice`, `imageEndpoint`, `videoEndpoint`; a hands change takes effect at the hands' next step, no restart | ✓ 0.1.41 the runtime resolves it (`effective_*`); *Currently provider · model* under each control |
 | *Use it for* after a key is saved: one toggle per capability the provider has, all on; *Use it* moves those rows to the provider's catalogue defaults, *Not now* changes nothing; saving alone switches nothing | ✓ 0.1.41 | ✓ 0.1.41 (no screen toggle) | ✓ 0.1.41 | — the own-key form sets the chat provider; pictures and clips are set on their own rows *(40)* |
 | *Use nanoMuse Cloud models*, a switch, not a delete: off, the account leaves the pickers and the automatic order of every slot and nothing spends the allowance but the explicit *Use nanoMuse Cloud this time*; the sign-in stays for sync and the hub, and the Cloud provider row cannot be deleted | ✓ *Settings → Models* | ✓ *Settings → Models* | ✓ *Settings → Models* | ✓ the nanoMuse Cloud card under *Connections* (`POST /api/cloud/models`); refused while the chat model is the account's, since the runtime holds one chat model |
 | With a key of your own the app works signed out (chat, hands, pictures, clips); the first screen offers *Use your own API key instead* and the sign-in waits for the Cloud models, sync and the devices | ✓ | ✓ | ✓ the sign-in was never a wall | ✓ the sign-in page steps aside once a model is ready or the button was taken |
@@ -93,8 +93,8 @@ actual allowance comes from `spend` in `/v1/me`. A pause is a separate relay set
 | Explicit @ task goes directly to the device, with live text, steps and Stop | ✓ no local model delegation turn; text only | ✓ #513 | Target streams through #515; caller UI not audited here | Caller UI not audited here |
 | A new conversation bound to one selected computer, with saved context, reconnect recovery and exact Stop | ✓ 1.0.10 | ✓ 1.0.10 | ✓ 1.0.10 | n/a, the runtime is a target rather than a routed client |
 | Online devices in the leading @ picker, above files | ✓ names, icons and qualified IDs for duplicates | ✓ #506 | Not audited here | Not audited here |
-| Hub, inbound: the device answers the others (shell · files · open · screen · notify · task) | ✓ `HubActions` | ◐ info · open · notify · task; shell, files and screen answer *not supported* *(10)* | ✓ `actions.ts` | ✓ the runtime; a browser tab is not a device |
-| Hands: the device's own screen as a hand | ✓; since 1.0.10 compatible apps on Android 14+ can use guided wireless pairing and a separate background display | n/a *(10)* | ✓ Linux X11 (Wayland *(21)*); macOS one window while the person keeps the mouse, per-app grants, glow and capsule out of the shots *(19)*; Windows to be tried *(31)* | n/a |
+| Hub, inbound: the device answers the others (shell · files · open · screen · notify · task) | ✓ `HubActions` | ◐ `info`, `open`, `notify`, `task` and `stop`; no remote screen capture, shell or files *(10)* | ✓ `actions.ts` | ✓ the runtime; a browser tab is not a device |
+| Hands: the device's own screen as a hand | ✓ Android 14+ supports a separate background display for compatible apps after wireless pairing (1.0.10) | ◐ [Experimental iPhone Hands](ios-hands-experimental.md) requires WebDriverAgent and is off by default *(10)* | ✓ Linux X11 (Wayland *(21)*); macOS one window while the person keeps the mouse, per-app grants, glow and capsule out of the shots *(19)*; Windows to be tried *(31)* | n/a |
 | Report a problem: one tap opens a GitHub issue | ✓ Settings → Account | ✓ About → *Report an issue* | ✓ the corner menu; under the shell a screenshot goes to Downloads and the issue opens filled in | ✓ Settings → Feedback |
 | Installed and latest version, side by side (`nanomuse.cn/dl/index.json` first, GitHub second, a day's cache) | ✓ 0.1.35 Settings → Version | ✓ 0.1.35 Settings → Version | ✓ 0.1.35 About, Settings row | ✓ 0.1.35 Settings |
 | A black capture is an error with the fix (Screen Recording, Wayland), never a picture | n/a | n/a | ✓ 0.1.33 | n/a |
@@ -165,10 +165,10 @@ notes above; a settled item keeps its number and says how it went.
    announces and answers the `coding.*` hub actions itself (`src/coding.ts`), so a phone sees a
    computer with only the desktop app as a coding computer too.
 9. **iOS · Coding agents.** Done in 0.1.34 (`NanoMuseCoding.swift`, the hub's `coding.*`).
-10. **iOS · Hands.** iOS does not let an app drive another; App Intents / Shortcuts are the door.
-    Not planned as "hands". Settled in 0.1.36: the Settings row is there (*Hands: Not on iPhone*)
-    and opens a page that says why, and what a computer of the account can do; the iPhone's own
-    Muse takes `task` calls from the other devices while the app is open (`@iPhone …`).
+10. **iPhone screen control.** To use the local `iphone_hands` tool, set up WebDriverAgent
+    and turn on *iPhone Hands (Experimental)* in Settings → Hands. The screen model picker
+    stays disabled. While nanoMuse is open, the iPhone can accept a `task` from another device
+    on the account. It still declines `screen` requests over the hub.
 11. **iOS · The Muse shell.** Done in 0.1.33 on the iPhone; in 0.1.34 Feed and Goals are real
     (`NanoMuseScheduler.swift`: foreground catch-up, `BGAppRefreshTask`, a local notification at
     the set time), the iPad runs the shell too, the shell and header switches are in the nanoMuse
@@ -190,8 +190,8 @@ notes above; a settled item keeps its number and says how it went.
     (`nanomuse/agent/holds.py`; `hand_over` on `browser`, `computer_act`, `phone_act`; `POST
     /api/holds`, `/done`; `hold` events; the agent waits up to ten minutes and looks again). The
     desktop's stage shows *Your turn* with *Done*, and *I'll take it*; the web's browser viewer can be
-    driven (*Take over*, click, type, scroll, URL, *Done*). Left: iOS has no hands, so nothing
-    to hand over there (10).
+    driven (*Take over*, click, type, scroll, URL, *Done*). On iPhone, `hand_over` opens the
+    built-in browser (1.0.11). It does not require experimental iPhone Hands.
 17. **Desktop · approvals outside the window.** Settled in 0.1.34: the live stage carries
     *Allow once / Always in <app> / Deny*, and a small always-on-top capsule shows the same card
     when the main window is not in front. Left to check on a Mac: the capsule's `showInactive`
