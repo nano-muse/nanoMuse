@@ -1504,6 +1504,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Walang lumulutang na window habang gumagawa; lalabas lang para sa pag-apruba o pag-takeover</string>
     <string name="nm_tts_final_only_title">Basahin lang ang huling sagot</string>
     <string name="nm_tts_final_only_sub">Laktawan ang anunsyo ng tool at mga paalala sa gitna habang nakabukas ang pagbasa</string>
+    <string name="nm_tts_missing">Walang nakitang engine ng boses. Mag-install o mag-enable nito sa mga setting ng text-to-speech ng device.</string>
+    <string name="nm_tts_not_ready">Hindi pa handa ang boses ng system. Tingnan ang napiling engine ng boses sa mga setting ng device at subukan ulit.</string>
     <string name="nm_table_fullscreen_title">Talahanayan</string>
     <string name="nm_table_fullscreen_open">Tingnan ang talahanayan nang full screen</string>
     <string name="nm_table_landscape">Lumipat sa landscape</string>

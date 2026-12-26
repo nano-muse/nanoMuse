@@ -1500,6 +1500,8 @@
     <string name="nm_hands_overlay_chat_only_sub">実行中はフローティング表示せず、承認や引き継ぎ時のみ表示します</string>
     <string name="nm_tts_final_only_title">最終返信のみ読み上げ</string>
     <string name="nm_tts_final_only_sub">返信の読み上げがオンのとき、ツール案内や途中経過を省きます</string>
+    <string name="nm_tts_missing">読み上げエンジンが見つかりません。端末のテキスト読み上げ設定でインストールまたは有効化してください。</string>
+    <string name="nm_tts_not_ready">システムの音声はまだ使えません。端末の設定で優先する読み上げエンジンを確認し、もう一度お試しください。</string>
     <string name="nm_table_fullscreen_title">表</string>
     <string name="nm_table_fullscreen_open">表を全画面表示</string>
     <string name="nm_table_landscape">横向きに切り替え</string>

@@ -63,6 +63,9 @@ internal object OffloadGate {
         if (allow(toolName, displayName, request?.sessionId)) return null
         val body = JSONObject()
             .put("error", "permission_denied")
+            // nanoMuse: distinguish a tool policy refusal from an Android system permission.
+            .put("scope", "agent")
+            .put("fix", "minis://settings/permissions")
             .put("message",
                 "Agent is not allowed to use $displayName. Open Settings → Permissions to change.")
             .toString()

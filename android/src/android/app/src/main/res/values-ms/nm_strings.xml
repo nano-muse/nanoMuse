@@ -1500,6 +1500,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Tiada tetingkap terapung semasa bekerja; muncul hanya untuk kelulusan atau serah tugas</string>
     <string name="nm_tts_final_only_title">Baca jawapan akhir sahaja</string>
     <string name="nm_tts_final_only_sub">Langkau pengumuman alat dan nota perantaraan apabila Baca balasan dihidupkan</string>
+    <string name="nm_tts_missing">Tiada enjin suara ditemui. Pasang atau aktifkan enjin dalam tetapan teks kepada pertuturan peranti.</string>
+    <string name="nm_tts_not_ready">Suara sistem belum sedia. Semak enjin suara pilihan dalam tetapan peranti dan cuba lagi.</string>
     <string name="nm_table_fullscreen_title">Jadual</string>
     <string name="nm_table_fullscreen_open">Lihat jadual skrin penuh</string>
     <string name="nm_table_landscape">Tukar ke landskap</string>

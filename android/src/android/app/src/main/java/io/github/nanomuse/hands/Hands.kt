@@ -126,6 +126,11 @@ object Hands {
 
     // ── readiness ──────────────────────────────────────────────────────────
 
+    internal fun missingScreenPermissions(serviceOn: Boolean, overlayOk: Boolean): List<String> = buildList {
+        if (!serviceOn) add("Accessibility service is not running. Check Settings → Hands → Accessibility service")
+        if (!overlayOk) add("Display over other apps is off. Check Settings → Hands → Display over other apps")
+    }
+
     data class Readiness(
         val androidOk: Boolean,
         val serviceOn: Boolean,
@@ -146,8 +151,7 @@ object Hands {
         fun missing(): List<String> = buildList {
             if (backgroundScreen && !backgroundAndroidOk) add("background screen requires Android 14 or newer")
             else if (!androidOk) add("Android 11 or newer is required")
-            if (!serviceOn) add("the accessibility service is off")
-            if (!overlayOk) add("nanoMuse may not draw over other apps")
+            addAll(missingScreenPermissions(serviceOn, overlayOk))
             if (model == null) add("no model that can see pictures is configured")
             if (backgroundScreen && !secondaryDisplays) add("this device does not support activities on secondary displays")
             if (backgroundScreen && !backgroundBridgeReady) add("authorize the background screen connection in Screen Operation settings")

@@ -1512,6 +1512,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Bez pływającego okna w trakcie pracy; pojawia się tylko przy zgodzie lub przejęciu</string>
     <string name="nm_tts_final_only_title">Czytaj tylko końcową odpowiedź</string>
     <string name="nm_tts_final_only_sub">Pomija komunikaty narzędzi i notatki pośrednie podczas czytania odpowiedzi</string>
+    <string name="nm_tts_missing">Nie znaleziono silnika mowy. Zainstaluj lub włącz go w ustawieniach zamiany tekstu na mowę na urządzeniu.</string>
+    <string name="nm_tts_not_ready">Głos systemowy nie jest jeszcze gotowy. Sprawdź preferowany silnik mowy w ustawieniach urządzenia i spróbuj ponownie.</string>
     <string name="nm_table_fullscreen_title">Tabela</string>
     <string name="nm_table_fullscreen_open">Wyświetl tabelę na pełnym ekranie</string>
     <string name="nm_table_landscape">Przełącz na układ poziomy</string>

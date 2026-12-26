@@ -1504,6 +1504,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Çalışırken yüzen pencere yok; yalnızca onay veya devralma gerektiğinde açılır</string>
     <string name="nm_tts_final_only_title">Yalnızca son yanıtı oku</string>
     <string name="nm_tts_final_only_sub">Yanıtları oku açıkken araç duyurularını ve ara notları atla</string>
+    <string name="nm_tts_missing">Konuşma motoru bulunamadı. Cihazın metin okuma ayarlarından bir motor yükleyin veya etkinleştirin.</string>
+    <string name="nm_tts_not_ready">Sistem sesi henüz hazır değil. Cihaz ayarlarında tercih edilen konuşma motorunu kontrol edip tekrar deneyin.</string>
     <string name="nm_table_fullscreen_title">Tablo</string>
     <string name="nm_table_fullscreen_open">Tabloyu tam ekran görüntüle</string>
     <string name="nm_table_landscape">Yatay moda geç</string>
