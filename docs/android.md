@@ -854,11 +854,22 @@ In the Muse drawer, a progress ring marks a main or side chat that is working. W
 
 For protected chats and goals created from them, the drawer shows only the activity status. It hides step details and device names even while the chat is temporarily unlocked.
 
+## Deleting side chats
+
+Open the Muse drawer and clear the search field. **Delete all** appears next to
+**Side chats** when at least two side chats can be deleted. Check the count in the
+confirmation dialog. The main chat and chats linked to tracked goals are kept.
+
 ## Picking a device with @
 
 At the beginning of a message, type `@` to see online devices that accept tasks above the usual file matches. Filter by name, then tap a row or use the existing arrow keys and Return. Each device row shows its name, phone or computer icon, operating system, online state and device ID.
 
 Selection inserts the full name. Devices with identical names use `@Name [device-id]` to identify the selected device; an ambiguous unqualified name or prefix is not resolved to the first match. The delegation instruction uses the stable ID. Mentions later in a message continue to offer files only.
+
+## Avatar size
+
+**Settings → Appearance → Avatar size** changes the face at the top of the chat.
+The default is **Extra large**. The preview on the profile page has its own size.
 
 ## Emoji avatars from another device
 
@@ -909,7 +920,7 @@ the accessibility service.
 
 Choose the target by its exact package name or unique installed label with `nanomuse-hands run --app "<app>" --task "<task>"`. Use `nanomuse-hands apps` to list the choices. nanoMuse declines to open a target already visible on another display, including the main screen. Apps that require a shared task or decline to open on the separate display cannot run in this mode. The installed app shares its account and data with normal use, so changes you approve can appear on your phone.
 
-The operator stays in the named app. Home and switching to another app are unavailable. Background mode does not show the foreground mode's top capsule or tap animation. Under **Settings → Hands → Background window**, you can choose how the run appears over other apps: **Compact pill** (default, starting collapsed as a slim draggable pill with **Expand** and **Stop**), **Live preview** (starting expanded with the secure, read-only view of the separate screen), or **Chat only** (no floating window while working; progress and **Stop** stay in chat, and the overlay pops up only when approval or manual handover is needed). Drag the pill or its preview picture to move it; release to snap it to the nearest corner. When expanded, the window keeps **Stop**, **Pause** and **Take over on phone** within reach, while taps in its picture do not control the app. Notifications, audio and links that open other apps still follow the target app's and Android's settings. If the task reaches a protected screen or a password, the assistant stops taking steps. When Android can identify the original app task, **Take over on phone** remains available for one minute. Tapping it brings the same open page to your phone and ends the run. Stop or let the offer expire to keep your current app in front.
+The operator stays in the named app. Home and switching to another app are unavailable. Background mode does not show the foreground mode's top capsule or tap animation. Under **Settings → Hands → Background window**, you can choose how the run appears over other apps: **Compact pill** (a small draggable pill with **Expand** and **Stop**), **Live preview** (starting expanded with the secure, read-only view of the separate screen), or **Chat only** (the default on a new install, with no floating window while working; progress and **Stop** stay in chat, and the overlay pops up only when approval or manual handover is needed). Drag the pill or its preview picture to move it; release to snap it to the nearest corner. When expanded, the window keeps **Stop**, **Pause** and **Take over on phone** within reach, while taps in its picture do not control the app. Notifications, audio and links that open other apps still follow the target app's and Android's settings. If the task reaches a protected screen or a password, the assistant stops taking steps. When Android can identify the original app task, **Take over on phone** remains available for one minute. Tapping it brings the same open page to your phone and ends the run. Stop or let the offer expire to keep your current app in front.
 
 When an app replaces its startup window, the assistant takes a fresh screenshot. For dialogs with a system shadow, the assistant checks where the window image fits on its private display. If several positions match or there is too little detail, it asks you to take over.
 
