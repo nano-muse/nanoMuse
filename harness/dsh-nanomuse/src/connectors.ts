@@ -308,7 +308,7 @@ export default class NanomuseConnectors extends Service {
     if (wants.kind === 'none') return { kind: 'connected', id: await this.finish(base, { kind: 'none' }, followOffer) }
 
     // OAuth, or find out
-    const probe = await probeAuth(url)
+    const probe = await probeAuth(url, wants.kind === 'oauth' ? wants.scope : undefined)
     if (probe.kind === 'open') return { kind: 'connected', id: await this.finish(base, { kind: 'none' }, followOffer) }
     if (probe.kind === 'key') return { kind: 'key', service: base.service, where: probe.hint }
     const as = probe.as
@@ -797,7 +797,7 @@ type Probe = { kind: 'open' } | { kind: 'key'; hint: string } | { kind: 'oauth';
 const INITIALIZE = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: CLIENT_NAME, version: '0.1' } } })
 
 /** What the server wants: nothing, a key, or the MCP authorization flow (and where its authorization server is). */
-async function probeAuth(url: string): Promise<Probe> {
+async function probeAuth(url: string, fixedScope?: string): Promise<Probe> {
   const res = await fetch(url, { method: 'POST', headers: mcpHeaders(), body: INITIALIZE, redirect: 'manual', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
   await res.body?.cancel().catch(() => undefined)
   if (res.ok) return { kind: 'open' }
@@ -814,7 +814,7 @@ async function probeAuth(url: string): Promise<Probe> {
   const asBase = prm?.authorization_servers?.[0] ?? target.origin
   const as = await asMetadata(asBase)
   if (!as) return { kind: 'key', hint: challenge.error_description ?? '' }
-  const scope = challenge.scope ?? (prm?.scopes_supported?.length ? prm.scopes_supported.join(' ') : undefined)
+  const scope = fixedScope?.trim() || challenge.scope || (prm?.scopes_supported?.length ? prm.scopes_supported.join(' ') : undefined)
   return { kind: 'oauth', as, resource: prm?.resource ?? url, scope }
 }
 

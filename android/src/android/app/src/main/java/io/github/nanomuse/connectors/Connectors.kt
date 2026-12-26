@@ -103,8 +103,9 @@ object Connectors {
 
     private suspend fun oauth(context: Context, repo: MCPRepository, connector: Connector, clientId: String? = null, clientSecret: String? = null): Outcome {
         val redirect = MCPOAuthController.DEFAULT_REDIRECT_URI
+        val fixedScope = (connector.auth as? ConnectorAuth.OAuth)?.scope
         val probe = try {
-            withContext(Dispatchers.IO) { McpAuthDiscovery.probe(connector.url, redirect, clientId, clientSecret) }
+            withContext(Dispatchers.IO) { McpAuthDiscovery.probe(connector.url, redirect, clientId, clientSecret, fixedScope) }
         } catch (e: Exception) {
             AppLogger.warning(TAG, "probe '${connector.id}' failed: ${e.message}")
             return Outcome.Failed(e.message ?: "The server did not answer")

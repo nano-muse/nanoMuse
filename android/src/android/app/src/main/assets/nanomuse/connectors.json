@@ -691,13 +691,14 @@
       "category": "dev",
       "url": "https://cmem.ai/api/mcp",
       "auth": {
-        "kind": "oauth"
+        "kind": "oauth",
+        "scope": "read:memory write:memory"
       },
       "docs": "https://cmem.ai/docs/claude",
       "color": "#D86441",
       "about": {
-        "en": "Search and save your project notes and coding memory.",
-        "zh": "搜索和保存你的项目笔记与编程记忆。"
+        "en": "Search and save your project notes and coding memory in CMEM Cloud.",
+        "zh": "在 CMEM Cloud 中搜索和保存你的项目笔记与编程记忆。"
       }
     },
     {

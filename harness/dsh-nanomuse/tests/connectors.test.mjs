@@ -14,9 +14,10 @@ async function serve(mode) {
     const json = (status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)) }
     // only the OAuth server publishes metadata; the probe falls back to the well-known paths when the challenge names none
     if (mode === 'oauth' && url.pathname === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${base}/mcp`, authorization_servers: [base], scopes_supported: ['mcp:tools'] })
-    if (mode === 'oauth' && url.pathname === '/.well-known/oauth-authorization-server') return json(200, { issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register`, code_challenge_methods_supported: ['S256'] })
+    if (mode === 'oauth-multi-scope' && url.pathname === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${base}/mcp`, authorization_servers: [base], scopes_supported: ['read:memory', 'spend:inference', 'write:memory'] })
+    if ((mode === 'oauth' || mode === 'oauth-multi-scope') && url.pathname === '/.well-known/oauth-authorization-server') return json(200, { issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register`, code_challenge_methods_supported: ['S256'] })
     if (url.pathname !== '/mcp') return json(404, {})
-    if (mode === 'oauth' && !req.headers.authorization) { res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"` }); return res.end() }
+    if ((mode === 'oauth' || mode === 'oauth-multi-scope') && !req.headers.authorization) { res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"` }); return res.end() }
     if (mode === 'key' && req.headers.authorization !== 'Bearer k') { res.writeHead(401, { 'www-authenticate': 'Bearer error="invalid_token", error_description="Bring a key"' }); return res.end() }
     if (req.method === 'DELETE') { res.writeHead(200); return res.end() }
     const chunks = []
@@ -152,8 +153,19 @@ test('the catalogue lists Claude-Mem as an OAuth connector at its exact MCP endp
   assert.equal(entry.category, 'dev')
   assert.equal(new URL(entry.url).host, 'cmem.ai')
   assert.equal(entry.url, 'https://cmem.ai/api/mcp')
-  assert.deepEqual(entry.auth, { kind: 'oauth' })
+  assert.deepEqual(entry.auth, { kind: 'oauth', scope: 'read:memory write:memory' })
   assert.equal(entry.docs, 'https://cmem.ai/docs/claude')
-  assert.ok(entry.about.en)
-  assert.ok(entry.about.zh)
+  assert.match(entry.about.en, /CMEM Cloud/)
+  assert.match(entry.about.zh, /CMEM Cloud/)
+})
+
+test('probeAuth: a catalogue OAuth scope limits access even when the server omits scope in WWW-Authenticate', async () => {
+  const server = await serve('oauth-multi-scope')
+  try {
+    const flow = await probeAuth(server.url, 'read:memory write:memory')
+    assert.equal(flow.kind, 'oauth')
+    assert.equal(flow.scope, 'read:memory write:memory')
+  } finally {
+    await server.close()
+  }
 })

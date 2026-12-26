@@ -61,7 +61,7 @@ object McpAuthDiscovery {
      * [redirectUri] is the loopback the PKCE step listens on. Blocking; call off the main thread.
      * Throws with a readable message when the server misbehaves.
      */
-    fun probe(url: String, redirectUri: String, clientId: String? = null, clientSecret: String? = null): Probe {
+    fun probe(url: String, redirectUri: String, clientId: String? = null, clientSecret: String? = null, scope: String? = null): Probe {
         val req = Request.Builder().url(url)
             .post(initialize.toRequestBody("application/json".toMediaType()))
             .header("accept", "application/json, text/event-stream")
@@ -90,7 +90,8 @@ object McpAuthDiscovery {
         val asBase = prm?.optJSONArray("authorization_servers")?.optString(0)?.takeIf { it.isNotBlank() } ?: origin
         val meta = authorizationServer(asBase)
             ?: return Probe.Key(challenge["error_description"] ?: "")
-        val scope = challenge["scope"]
+        val resolvedScope = scope?.trim()?.ifBlank { null }
+            ?: challenge["scope"]
             ?: prm?.optJSONArray("scopes_supported")?.let { arr -> (0 until arr.length()).joinToString(" ") { arr.getString(it) } }?.takeIf { it.isNotBlank() }
         val reg = if (!clientId.isNullOrBlank()) {
             // an OAuth app of the person's own (services without dynamic client registration)
@@ -98,14 +99,14 @@ object McpAuthDiscovery {
         } else {
             val registration = meta.optString("registration_endpoint", "").takeIf { it.isNotBlank() }
                 ?: return Probe.NeedsClient
-            register(registration, redirectUri, scope)
+            register(registration, redirectUri, resolvedScope)
         }
         val config = MCPOAuthConfig(
             mode = "static",
             clientId = reg.first,
             authorizationEndpoint = meta.getString("authorization_endpoint"),
             tokenEndpoint = meta.getString("token_endpoint"),
-            scopes = scope,
+            scopes = resolvedScope,
             redirectUri = redirectUri,
         )
         return Probe.OAuth(config, reg.second, prm?.optString("resource", "")?.takeIf { it.isNotBlank() } ?: url)
