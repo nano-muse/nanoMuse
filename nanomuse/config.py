@@ -640,6 +640,12 @@ class MCPServerSettings(BaseModel):
             "transfer-encoding",
             "content-length",
             "proxy-authorization",
+            # The transport supplies these per request, including on reconnect.
+            "accept",
+            "content-type",
+            "last-event-id",
+            "mcp-protocol-version",
+            "mcp-session-id",
         }
         seen: set[str] = set()
         for name, value in self.headers.items():

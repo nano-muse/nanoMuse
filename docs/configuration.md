@@ -473,7 +473,7 @@ reads_private_data = false
 
 `tools` is optional and per tool name (without the `<server>__` prefix); anything not set falls back to the server's values. It is how the phone's own tools get their defaults: on a phone the app's capabilities appear as the server `device` without any configuration ([device.md](device.md)), with the per-tool table from `nanomuse/runtime.py`.
 
-A `url` server can take fixed request headers through `headers`. Streamable HTTP and the SSE fallback send them only to the configured scheme, host and port. A command takes its keys through `env`, for example `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }`. Both resolve vault references when connecting. Changing the headers can switch accounts, so select the resources to follow again in Feed.
+A `url` server can take fixed request headers through `headers`. Streamable HTTP and the SSE fallback send them only to the configured scheme, host and port. Leave `Accept`, `Content-Type`, `Last-Event-ID`, `MCP-Protocol-Version` and `MCP-Session-Id` to the transport. A command takes its keys through `env`, for example `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }`. Both resolve vault references when connecting. Changing the headers can switch accounts, so select the resources to follow again in Feed.
 
 If the installed Python `mcp` package cannot restrict where headers go, nanoMuse skips that server and asks you to upgrade `mcp`. Servers without headers still work. `nanomuse config show` lists the header names and masks each value unless it is just a vault reference. Removing or replacing a saved server closes its old session, including one restored at startup.
 

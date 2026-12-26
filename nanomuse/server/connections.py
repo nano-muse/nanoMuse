@@ -499,8 +499,10 @@ class Connections:
     def __init__(self, svc: MuseService):
         self.svc = svc
         self.data = load_app_settings(svc.data_dir)
-        # MCP servers added from the app, connected on demand: name -> manager
+        # Include pending handshakes so a later request can retire them. Every server
+        # shares one saved list, so serialize edits, but not the network handshakes.
         self._mcp: dict[str, MCPManager] = {}
+        self._mcp_lock = asyncio.Lock()
         # calendar feeds that come from config.toml (the app cannot delete those, only its own)
         app_feeds = {f.get("name") for f in (self.data.get("calendar") or {}).get("feeds") or []}
         self._toml_feeds = [
@@ -1859,22 +1861,36 @@ class Connections:
                 # A literal alongside a reference could be a second key in app-settings.json.
                 raise ValueError("invalid request header value")
         review = body.get("review")
-        new_connection = not any(s.name == cfg.name for s in self.settings.mcp.servers)
-        await self.remove_mcp(cfg.name, save=False)
-        stored = (self.data.get("mcp") or {}).get("servers") or []
-        servers = [m for m in stored if m.get("name") != cfg.name]
-        previous: dict[str, Any] = next((m for m in stored if m.get("name") == cfg.name), {})
-        managed = self._store_mcp_secrets(cfg, self._managed_mcp_secrets(previous))
-        servers.append({**cfg.model_dump(mode="json"), "managed_secrets": sorted(managed)})
-        self.data["mcp"] = {"servers": servers}
-        self._save()
-        apply_app_settings(self.settings, {"mcp": {"servers": [cfg.model_dump(mode="json")]}})
-        # placeholders typed in the app resolve like the file's; a refused key is logged masked
-        manager = MCPManager(
-            [cfg], resolve=lambda v: self.vault.resolve(v, strict=False), redact=self.vault.redact
-        )
-        tools = await manager.connect()
+        async with self._mcp_lock:
+            new_connection = not any(s.name == cfg.name for s in self.settings.mcp.servers)
+            await self._disconnect_mcp(cfg.name)
+            stored = (self.data.get("mcp") or {}).get("servers") or []
+            servers = [m for m in stored if m.get("name") != cfg.name]
+            previous: dict[str, Any] = next((m for m in stored if m.get("name") == cfg.name), {})
+            managed = self._store_mcp_secrets(cfg, self._managed_mcp_secrets(previous))
+            servers.append({**cfg.model_dump(mode="json"), "managed_secrets": sorted(managed)})
+            self.data["mcp"] = {"servers": servers}
+            self._save()
+            apply_app_settings(self.settings, {"mcp": {"servers": [cfg.model_dump(mode="json")]}})
+            manager = MCPManager(
+                [cfg],
+                resolve=lambda v: self.vault.resolve(v, strict=False),
+                redact=self.vault.redact,
+            )
+            self._mcp[cfg.name] = manager
+        try:
+            tools = await manager.connect()
+        except BaseException:
+            if self._mcp.get(cfg.name) is manager:
+                del self._mcp[cfg.name]
+            raise
+        if self._mcp.get(cfg.name) is not manager:
+            # Disconnect waits for the session owner, not this request. Let the edit
+            # finish before returning its view, without publishing the old connection.
+            async with self._mcp_lock:
+                return self.view()
         if not tools and cfg.name not in manager.resource_readers:
+            del self._mcp[cfg.name]
             await manager.close()
             self._publish()
             # the server is kept as typed (the Connections page shows it as not connected)
@@ -1883,7 +1899,6 @@ class Connections:
                 f"could not connect to '{cfg.name}' (see the server log); it is saved and will "
                 "be tried again when the runtime starts"
             )
-        self._mcp[cfg.name] = manager
         self.svc.app.tools.add(*tools)
         watch = self.svc.context_watch
         reader = manager.resource_readers.get(cfg.name)
@@ -1897,27 +1912,34 @@ class Connections:
                 if len(candidates) == 1:
                     resource = candidates[0]
                     selected = (resource.id, preview(resource.label, 180))
-            if self._mcp.get(cfg.name) is manager:
-                watch.mcp_connected(review["revision"], review["enabled"], selected)
+            if self._mcp.get(cfg.name) is not manager:
+                async with self._mcp_lock:
+                    return self.view()
+            watch.mcp_connected(review["revision"], review["enabled"], selected)
         self._publish()
         if cfg.url:
             self._share_connectors()
         return self.view()
 
-    async def remove_mcp(self, name: str, save: bool = True) -> bool:
-        servers = (self.data.get("mcp") or {}).get("servers") or []
-        known = any(m.get("name") == name for m in servers)
-        if save and not known:
-            return False
+    async def _disconnect_mcp(self, name: str) -> None:
+        """Retire a session under the edit lock, leaving its saved configuration alone."""
+        manager = self._mcp.pop(name, None)
         for t in [t for t in self.svc.app.tools if getattr(t, "server", None) == name]:
             self.svc.app.tools.remove(t.name)
         if self.svc.app.mcp is not None:
             await self.svc.app.mcp.disconnect(name)
-        manager = self._mcp.pop(name, None)
         if manager is not None:
             await manager.close()
-        self.settings.mcp.servers = [m for m in self.settings.mcp.servers if m.name != name]
-        if save:
+
+    async def remove_mcp(self, name: str, save: bool = True) -> bool:
+        async with self._mcp_lock:
+            servers = (self.data.get("mcp") or {}).get("servers") or []
+            if save and not any(m.get("name") == name for m in servers):
+                return False
+            await self._disconnect_mcp(name)
+            self.settings.mcp.servers = [m for m in self.settings.mcp.servers if m.name != name]
+            if not save:
+                return True
             # the vault entries `add_mcp` made for this server's env and headers go
             # with it; one the person set themselves (any other name) stays
             for m in servers:
@@ -1928,7 +1950,7 @@ class Connections:
             self._save()
             self._publish()
             self._share_connectors()
-        return True
+            return True
 
     @staticmethod
     def _managed_mcp_secrets(server: dict[str, Any]) -> set[str]:
@@ -1972,8 +1994,9 @@ class Connections:
         return managed
 
     async def close(self) -> None:
-        for manager in self._mcp.values():
-            await manager.close()
+        async with self._mcp_lock:
+            for name in list(self._mcp):
+                await self._disconnect_mcp(name)
 
     # ------------------------------------------------------------------ vault / onboarding
     def set_secret(self, name: str, value: str) -> list[str]:

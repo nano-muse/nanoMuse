@@ -2199,6 +2199,8 @@ def test_mcp_rejects_invalid_headers_before_saving_anything(server):
         {"url": "https://mcp.example.org", "headers": {"": "field value"}},
         {"url": "https://mcp.example.org", "headers": {"X": "field value", "x": "another"}},
         {"url": "https://mcp.example.org", "headers": {"Host": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"Content-Type": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"Mcp-Session-Id": "field value"}},
         {"url": "https://mcp.example.org", "headers": {"X": "field value {{vault:OTHER}}"}},
     ]:
         response = client.post(
@@ -2276,6 +2278,117 @@ async def test_removing_a_restored_mcp_server_closes_its_session(settings, monke
         await conn.close()
         await service.app.close()
     assert closed[-1] == ("notes", "original", True)
+
+
+@pytest.mark.parametrize("change", ["remove", "replace", "close"])
+async def test_mcp_change_during_handshake(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    from contextlib import AsyncExitStack
+    from types import SimpleNamespace
+
+    from nanomuse.config import MCPServerSettings, load_app_settings
+    from nanomuse.tools import MCPManager
+
+    opening = asyncio.Event()
+    resume = asyncio.Event()
+    closed: list[str] = []
+
+    async def open_mock(
+        self: MCPManager, cfg: MCPServerSettings, transport: str, stack: AsyncExitStack
+    ) -> tuple[object, SimpleNamespace, bool]:
+        workspace = cfg.headers["X-Workspace"]
+        stack.callback(closed.append, workspace)
+        if workspace == "old":
+            opening.set()
+            await resume.wait()
+        tool = SimpleNamespace(name=workspace, description="")
+        return object(), SimpleNamespace(tools=[tool]), True
+
+    monkeypatch.setattr(MCPManager, "_open", open_mock)
+    service = MuseService(settings, llm=MockLLM([]))
+    conn = service.connections
+    server = {"name": "board", "url": "https://board.example.org/mcp"}
+    try:
+        async with asyncio.timeout(10), asyncio.TaskGroup() as requests:
+            requests.create_task(conn.add_mcp({**server, "headers": {"X-Workspace": "old"}}))
+            await opening.wait()
+            # Let the old handshake finish only after the second request starts.
+            asyncio.get_running_loop().call_soon(resume.set)
+            if change == "remove":
+                assert await conn.remove_mcp("board")
+            elif change == "replace":
+                await conn.add_mcp({**server, "headers": {"X-Workspace": "new"}})
+            else:
+                await conn.close()
+
+        assert "board__old" not in service.app.tools
+        assert closed == ["old"]
+        assert ("board__new" in service.app.tools) == (change == "replace")
+        assert set(conn._context_readers()) == ({"board"} if change == "replace" else set())
+        saved = load_app_settings(settings.data_dir)["mcp"]["servers"]
+        assert [s["name"] for s in saved] == ([] if change == "remove" else ["board"])
+        expected = {"remove": None, "replace": "new", "close": "old"}[change]
+        assert conn.vault.get("MCP_BOARD_HEADER_X_WORKSPACE") == expected
+    finally:
+        resume.set()
+        await conn.close()
+        await service.app.close()
+
+
+async def test_mcp_add_while_another_server_disconnects(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import AsyncExitStack
+    from types import SimpleNamespace
+
+    from nanomuse.config import MCPServerSettings, load_app_settings
+    from nanomuse.tools import MCPManager
+
+    closing = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def slow_close() -> None:
+        closing.set()
+        await resume.wait()
+
+    async def open_mock(
+        self: MCPManager, cfg: MCPServerSettings, transport: str, stack: AsyncExitStack
+    ) -> tuple[object, SimpleNamespace, bool]:
+        if cfg.name == "board":
+            stack.push_async_callback(slow_close)
+        tool = SimpleNamespace(name="read", description="")
+        return object(), SimpleNamespace(tools=[tool]), True
+
+    monkeypatch.setattr(MCPManager, "_open", open_mock)
+    service = MuseService(settings, llm=MockLLM([]))
+    conn = service.connections
+    events = service.bus.subscribe()
+    try:
+        await conn.add_mcp({"name": "board", "command": "unused", "env": {"X": "old"}})
+        async with asyncio.timeout(10), asyncio.TaskGroup() as requests:
+            removal = requests.create_task(conn.remove_mcp("board"))
+            await closing.wait()
+            asyncio.get_running_loop().call_soon(resume.set)
+            await conn.add_mcp({"name": "notes", "command": "unused", "env": {"X": "new"}})
+
+        assert removal.result()
+        saved = load_app_settings(settings.data_dir)["mcp"]["servers"]
+        assert [s["name"] for s in saved] == ["notes"]
+        assert [s.name for s in settings.mcp.servers] == ["notes"]
+        assert conn.vault.names() == ["MCP_NOTES_X"]
+        assert conn.vault.resolve(saved[0]["env"]["X"]) == "new"
+        assert "board__read" not in service.app.tools and "notes__read" in service.app.tools
+        assert set(conn._context_readers()) == {"notes"}
+        published = [events.get_nowait() for _ in range(events.qsize())]
+        latest = [e["connections"]["mcp"] for e in published if e["kind"] == "connections"][-1]
+        assert latest == conn.view()["mcp"]
+        assert latest[0]["connected"] and latest[0]["from_app"]
+    finally:
+        resume.set()
+        service.bus.unsubscribe(events)
+        await conn.close()
+        await service.app.close()
 
 
 async def test_mcp_env_values_go_to_the_vault(settings: Settings):
