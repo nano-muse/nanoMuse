@@ -33,9 +33,15 @@ internal object OwnPhoto {
     private fun file() = File(AvatarStore.root(), "own-photo.png")
     private fun tempFile() = File(AvatarStore.root(), "own-photo.tmp")
 
+    /** Drop the image and invalidate any picker before the account's files start moving. */
+    fun accountLeaving() {
+        _current.value = Selection(null)
+    }
+
     fun rescan() {
-        tempFile().delete()
-        _current.value = Selection(AvatarStore.decodeBitmap(file()))
+        _current.value = runCatching { Selection(AvatarStore.decodeBitmap(file())) }
+            .getOrElse { Selection(null) }
+        runCatching { tempFile().delete() }
     }
 
     /** Coil handles orientation and downsampling. Only the square seen in the preview is kept. */

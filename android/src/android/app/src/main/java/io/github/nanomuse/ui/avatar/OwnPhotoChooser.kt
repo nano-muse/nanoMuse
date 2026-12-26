@@ -54,6 +54,10 @@ internal fun OwnPhotoChooser(selection: OwnPhoto.Selection) {
         Toast.makeText(context, R.string.nm_own_photo_failed, Toast.LENGTH_LONG).show()
     }
 
+    fun pickerUnavailable() {
+        Toast.makeText(context, R.string.nm_own_photo_picker_unavailable, Toast.LENGTH_LONG).show()
+    }
+
     fun save(bitmap: Bitmap?) {
         busy = true
         preview = null
@@ -67,8 +71,10 @@ internal fun OwnPhotoChooser(selection: OwnPhoto.Selection) {
         if (uri == null || selection !== OwnPhoto.current.value) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
-            preview = OwnPhoto.preview(context, uri)
-            if (preview == null) failed()
+            val photo = OwnPhoto.preview(context, uri)
+            if (selection !== OwnPhoto.current.value) return@launch
+            preview = photo
+            if (photo == null) failed()
             busy = false
         }
     }
@@ -80,9 +86,9 @@ internal fun OwnPhotoChooser(selection: OwnPhoto.Selection) {
                 try {
                     picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                 } catch (_: ActivityNotFoundException) {
-                    Toast.makeText(context, R.string.webapp_no_browser_app, Toast.LENGTH_LONG).show()
+                    pickerUnavailable()
                 } catch (_: SecurityException) {
-                    failed()
+                    pickerUnavailable()
                 }
             },
         ) {

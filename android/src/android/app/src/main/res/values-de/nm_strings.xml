@@ -373,6 +373,7 @@
     <string name="nm_avatar_use_this_hint">Die Stimmungen (arbeitet, wartet, fertig, hoppla) werden als Nächstes daraus gezeichnet, im Hintergrund.</string>
     <string name="nm_avatar_footer">Bilder liegen im eigenen Speicher der App auf diesem Telefon, den kein Dateimanager öffnen kann. „In Galerie speichern“ im Menü kopiert das Gesicht, seine Stimmungen und Clips nach Pictures und Movies unter nanoMuse/avatar. Jedes Gesicht kostet fünf Bilder bei deinem Anbieter: das gewählte plus vier Stimmungen.</string>
     <string name="nm_own_photo_choose">Foto auswählen</string>
+    <string name="nm_own_photo_picker_unavailable">Die Fotoauswahl ließ sich auf diesem Smartphone nicht öffnen.</string>
     <string name="nm_own_photo_remove">Foto entfernen</string>
     <string name="nm_own_photo_local">Das Foto bleibt auf diesem Smartphone. Es wird anstelle deines Kontoavatars angezeigt, außer wenn einer deiner eigenen Clips läuft.</string>
     <string name="nm_own_photo_failed">Das Foto konnte nicht aktualisiert werden. Prüfe die Bilddatei und den freien Speicherplatz auf deinem Smartphone.</string>

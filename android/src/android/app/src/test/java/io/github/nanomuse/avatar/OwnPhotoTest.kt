@@ -78,4 +78,18 @@ class OwnPhotoTest {
         assertFalse(OwnPhoto.replace(old, null))
         assertEquals("new", File(next, "own-photo.png").readText())
     }
+
+    @Test fun `leaving hides the saved photo before moving files and drops a pending replacement`() = runBlocking {
+        val oldFolder = loadAccount()
+        assertTrue(OwnPhoto.replace(OwnPhoto.current.value, photo("old")))
+        val picking = OwnPhoto.current.value
+        OwnPhoto.accountLeaving()
+        assertNull(OwnPhoto.current.value.image)
+        assertFalse(OwnPhoto.replace(picking, photo("late")))
+        assertEquals("old", File(oldFolder, "own-photo.png").readText())
+
+        loadAccount()
+        assertNull(OwnPhoto.current.value.image)
+        assertFalse(OwnPhoto.replace(picking, photo("late")))
+    }
 }

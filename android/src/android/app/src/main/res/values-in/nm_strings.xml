@@ -370,6 +370,7 @@
     <string name="nm_avatar_use_this_hint">Ekspresinya (bekerja, menunggu, selesai, ups) digambar dari gambar ini berikutnya, di latar belakang.</string>
     <string name="nm_avatar_footer">Gambar ada di penyimpanan milik aplikasi di ponsel ini, yang tidak bisa dibuka pengelola file. “Simpan ke galeri” di menu menyalin wajah, ekspresinya, dan klipnya ke Pictures dan Movies di nanoMuse/avatar. Setiap wajah memakai lima gambar dari penyediamu: satu yang kamu pilih ditambah empat ekspresi.</string>
     <string name="nm_own_photo_choose">Pilih foto</string>
+    <string name="nm_own_photo_picker_unavailable">Pemilih foto tidak dapat dibuka di ponsel ini.</string>
     <string name="nm_own_photo_remove">Lepas foto</string>
     <string name="nm_own_photo_local">Foto ini hanya disimpan di ponsel ini. Foto ditampilkan sebagai pengganti avatar akun Anda, kecuali saat klip Anda sendiri diputar.</string>
     <string name="nm_own_photo_failed">Foto tidak dapat diperbarui. Periksa file gambar dan ruang penyimpanan yang tersedia di ponsel Anda.</string>

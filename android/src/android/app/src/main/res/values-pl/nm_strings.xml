@@ -379,6 +379,7 @@
     <string name="nm_avatar_use_this_hint">Nastroje (praca, czekanie, gotowe, ups) rysowane są z niego w następnej kolejności, w tle.</string>
     <string name="nm_avatar_footer">Obrazki leżą we własnej pamięci aplikacji na tym telefonie, której nie otworzy żaden menedżer plików. „Zapisz w galerii” w menu kopiuje twarz, jej nastroje i klipy do Pictures i Movies w nanoMuse/avatar. Każda twarz to pięć obrazów od twojego dostawcy: jeden wybrany przez ciebie plus cztery nastroje.</string>
     <string name="nm_own_photo_choose">Wybierz zdjęcie</string>
+    <string name="nm_own_photo_picker_unavailable">Nie udało się otworzyć okna wyboru zdjęć na tym telefonie.</string>
     <string name="nm_own_photo_remove">Usuń zdjęcie</string>
     <string name="nm_own_photo_local">Zdjęcie pozostaje na tym telefonie. Pojawia się zamiast awatara konta, chyba że odtwarzany jest jeden z Twoich klipów.</string>
     <string name="nm_own_photo_failed">Nie udało się zmienić zdjęcia. Sprawdź plik obrazu i ilość wolnego miejsca w telefonie.</string>

@@ -83,8 +83,9 @@ clips and all, when the account's pictures are the ones it already wears.
 
 Open **Settings → Avatar → Choose a photo**. Pick a picture on your phone, check
 the circular preview and tap **Use**. **Cancel** leaves the current avatar in place.
-You can choose another photo or tap **Remove photo** to show your account avatar
-again. Your original picture stays in the gallery.
+Switching accounts closes the preview without saving the photo. You can choose
+another photo or tap **Remove photo** to show your account avatar again. Your
+original picture stays in the gallery.
 
 The phone keeps a cropped copy with this account's local files. It shows in the
 chat and profile, except when one of your own clips plays. Choosing a photo does
