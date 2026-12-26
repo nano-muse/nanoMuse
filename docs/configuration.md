@@ -475,6 +475,8 @@ reads_private_data = false
 
 A `url` server can take fixed request headers through `headers`. Streamable HTTP and the SSE fallback send them only to the configured scheme, host and port. A command takes its keys through `env`, for example `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }`. Both resolve vault references when connecting. Changing the headers can switch accounts, so select the resources to follow again in Feed.
 
+If the installed Python `mcp` package cannot restrict where headers go, nanoMuse skips that server and asks you to upgrade `mcp`. Servers without headers still work. `nanomuse config show` lists the header names and masks each value unless it is just a vault reference. Removing or replacing a saved server closes its old session, including one restored at startup.
+
 On the Connections page, enter the URL and choose *Add request header*. Enter a value or a single vault reference, optionally preceded by `Bearer`, `Basic` or `Token` and a space. The app stores typed values in the vault under `MCP_<SERVER>_HEADER_<KEY>` for headers and `MCP_<SERVER>_<KEY>` for environment variables (for example `MCP_AMAP_AMAP_MAPS_API_KEY`). A number is appended if a name is already taken. `app-settings.json` keeps references. Removing the server deletes only the entries it created. A reference you enter yourself stays as typed. A plain value in `config.toml` still works, and the Connections page marks it so you can move it.
 
 A server that does not answer is logged and skipped, and the agent starts without its tools; the line in the log names the server and the transport's error with every URL query value masked (`?key=***`) and the vault's secrets redacted, so a refused key does not end up in `logs/`.

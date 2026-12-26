@@ -8,7 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin.
+- Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
+- Fixed a saved MCP connection staying open after the runtime restarted and you removed or replaced the server.
 
 ### Web
 

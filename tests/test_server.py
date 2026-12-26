@@ -2210,6 +2210,74 @@ def test_mcp_rejects_invalid_headers_before_saving_anything(server):
     assert not service.settings.mcp.servers
 
 
+def test_mcp_headers_need_a_compatible_client_before_saving(server, monkeypatch):
+    import sys
+
+    client, service, _ = server
+    monkeypatch.setitem(sys.modules, "mcp.shared._httpx_utils", None)
+    response = client.post(
+        "/api/connections/mcp",
+        json={"name": "board", "url": "https://board.example.org", "headers": {"X": "draft"}},
+    )
+    assert response.status_code == 400 and "Upgrade" in response.json()["detail"]
+    assert not service.connections.vault.names()
+    assert not service.settings.mcp.servers
+
+
+@pytest.mark.parametrize("replace", [False, True])
+async def test_removing_a_restored_mcp_server_closes_its_session(settings, monkeypatch, replace):
+    from types import SimpleNamespace
+
+    from nanomuse.config import apply_app_settings, load_app_settings, save_app_settings
+    from nanomuse.tools import MCPManager
+
+    closed = []
+
+    async def open_mock(self, cfg, transport, stack):
+        owner = asyncio.current_task()
+
+        async def close_session():
+            closed.append((cfg.name, cfg.headers["X-Workspace"], asyncio.current_task() is owner))
+
+        stack.push_async_callback(close_session)
+        tool = SimpleNamespace(name="read", description="")
+        return object(), SimpleNamespace(tools=[tool]), True
+
+    monkeypatch.setattr(MCPManager, "_open", open_mock)
+    servers = [
+        {
+            "name": name,
+            "url": f"https://{name}.example.org/mcp",
+            "headers": {"X-Workspace": "{{vault:WORKSPACE}}"},
+        }
+        for name in ("board", "notes")
+    ]
+    save_app_settings(settings.data_dir, {"mcp": {"servers": servers}})
+    apply_app_settings(settings, load_app_settings(settings.data_dir))
+    service = MuseService(settings, llm=MockLLM([]))
+    service.app.vault.set("WORKSPACE", "original")
+    conn = service.connections
+    try:
+        # Startup and each HTTP request run in different tasks.
+        await asyncio.create_task(service.app.start())
+        assert "board__read" in service.app.tools and "notes__read" in service.app.tools
+        if replace:
+            updated = {**servers[0], "headers": {"X-Workspace": "replacement"}}
+            await asyncio.create_task(conn.add_mcp(updated))
+            assert closed == [("board", "original", True)]
+        assert await asyncio.create_task(conn.remove_mcp("board"))
+        assert closed == [("board", "original", True)] + (
+            [("board", "replacement", True)] if replace else []
+        )
+        assert "board__read" not in service.app.tools and "notes__read" in service.app.tools
+        assert set(conn._context_readers()) == {"notes"}
+        assert conn.vault.get("WORKSPACE") == "original"
+    finally:
+        await conn.close()
+        await service.app.close()
+    assert closed[-1] == ("notes", "original", True)
+
+
 async def test_mcp_env_values_go_to_the_vault(settings: Settings):
     """An MCP server added with an ``env`` block: the values are kept in the vault under
     ``MCP_<SERVER>_<KEY>`` and app-settings.json holds references, as it does for every
@@ -2217,8 +2285,7 @@ async def test_mcp_env_values_go_to_the_vault(settings: Settings):
     reference stays as typed; the console sees the names and which ones are references;
     removing the server removes the entries it made and no other.
 
-    Driven on the service directly: a stdio session opened inside a TestClient request
-    cannot be closed in another, so the echo server is connected and closed in one task."""
+    Removing the server runs in a separate task, as it would in a later HTTP request."""
     import sys
 
     from nanomuse.config import MCPServerSettings
@@ -2266,7 +2333,7 @@ async def test_mcp_env_values_go_to_the_vault(settings: Settings):
         assert toml[0]["env"] == [{"name": "TOKEN", "vault": False}]
         assert "plain-text" not in json.dumps(toml)
     finally:
-        assert await conn.remove_mcp("echo") is True
+        assert await asyncio.create_task(conn.remove_mcp("echo")) is True
     assert "MCP_ECHO_ECHO_KEY" not in conn.vault.names()
     assert conn.vault.get("OWN_TOKEN") == "mine"
 

@@ -1850,6 +1850,8 @@ class Connections:
         if any(not key.strip() for key in cfg.env):
             raise ValueError("an environment variable needs a name")
         cfg.check_headers()
+        if cfg.headers:
+            MCPManager.require_header_support()
         for value in cfg.headers.values():
             if PLACEHOLDER_RE.search(value) and not PLACEHOLDER_RE.fullmatch(
                 _MCP_HEADER_SCHEME.sub("", value)
@@ -1910,7 +1912,7 @@ class Connections:
         for t in [t for t in self.svc.app.tools if getattr(t, "server", None) == name]:
             self.svc.app.tools.remove(t.name)
         if self.svc.app.mcp is not None:
-            self.svc.app.mcp.resource_readers.pop(name, None)
+            await self.svc.app.mcp.disconnect(name)
         manager = self._mcp.pop(name, None)
         if manager is not None:
             await manager.close()

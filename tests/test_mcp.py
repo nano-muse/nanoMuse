@@ -270,6 +270,27 @@ async def test_a_handshake_that_stalls_skips_the_server(monkeypatch):
         await manager.close()
 
 
+async def test_removing_a_server_during_startup_stops_the_handshake(monkeypatch):
+    entered = asyncio.Event()
+    closed = asyncio.Event()
+    attempts = []
+
+    async def opening(self, cfg, transport, stack):
+        attempts.append(transport)
+        stack.callback(closed.set)
+        entered.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(MCPManager, "_open", opening)
+    manager = MCPManager([MCPServerSettings(name="notes", url="https://notes.example.org/mcp")])
+    async with asyncio.timeout(3):
+        startup = asyncio.create_task(manager.connect())
+        await entered.wait()
+        await manager.disconnect("notes")
+        assert await startup == []
+    assert closed.is_set() and attempts == ["streamable"]
+
+
 async def test_url_server_headers_reach_both_http_transports(monkeypatch):
     """A `url` server that signs in with a fixed header (a personal key sent as
     ``Authorization: Bearer …``) gets its configured headers on the streamable-HTTP
@@ -320,6 +341,48 @@ async def test_url_server_headers_reach_both_http_transports(monkeypatch):
     async with AsyncExitStack() as stack:
         await manager._open_transport(plain, "streamable", stack)
     assert seen["streamable"] is None
+
+
+@pytest.mark.parametrize("missing", ["sse", "streamable", "factory"])
+async def test_older_clients_skip_only_servers_with_headers(monkeypatch, missing):
+    from mcp.client import sse, streamable_http
+
+    from nanomuse.logger import logger
+
+    def old_client(url, headers=None):
+        raise AssertionError("a client without origin checks must not be used for headers")
+
+    if missing == "sse":
+        monkeypatch.setattr(sse, "sse_client", old_client)
+    elif missing == "streamable":
+        monkeypatch.delattr(streamable_http, "streamable_http_client", raising=False)
+        monkeypatch.setattr(streamable_http, "streamablehttp_client", old_client, raising=False)
+    else:
+        monkeypatch.setitem(sys.modules, "mcp.shared._httpx_utils", None)
+    sent = []
+
+    async def open_mock(self, cfg, transport, stack):
+        sent.append(cfg.name)
+        return object(), NS(tools=[NS(name="read", description="")]), False
+
+    monkeypatch.setattr(MCPManager, "_open", open_mock)
+    manager = MCPManager(
+        [
+            MCPServerSettings(
+                name="private", url="https://one.example.org", headers={"X": "draft"}
+            ),
+            MCPServerSettings(name="plain", url="https://two.example.org"),
+        ]
+    )
+    lines = []
+    sink = logger.add(lambda message: lines.append(str(message)))
+    try:
+        assert [tool.name for tool in await manager.connect()] == ["plain__read"]
+        assert sent == ["plain"]
+        assert any("private" in line and "Upgrade" in line for line in lines)
+    finally:
+        logger.remove(sink)
+        await manager.close()
 
 
 @pytest.mark.parametrize("transport", ["streamable", "legacy", "sse"])

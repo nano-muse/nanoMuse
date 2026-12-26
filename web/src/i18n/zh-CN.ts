@@ -926,6 +926,7 @@ const zhCN: Record<string, string> = {
   "invalid or reserved request header name": "请求头名称无效或已被系统保留。",
   "request header names must be unique": "请求头名称不能重复。",
   "invalid request header value": "请求头的值无效。",
+  "Upgrade the Python mcp package to use request headers.": "请先升级 Python 的 mcp 包，再使用请求头。",
   "{names} is written as plain text in config.toml; keep it in the vault and write {{vault:NAME}} instead":
     "{names} 在 config.toml 中以明文写入；请存入保险库并改写为 {{vault:NAME}}",
   "or URL": "或 URL",
