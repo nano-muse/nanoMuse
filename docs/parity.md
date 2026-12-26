@@ -124,7 +124,7 @@ actual allowance comes from `spend` in `/v1/me`. A pause is a separate relay set
 | Quick chat (global shortcut) | n/a | n/a | ✓ | n/a |
 | Widgets | ✓ upstream | ✓ upstream | n/a | n/a |
 | Voice in: dictate into the composer | ✓ upstream | ✓ upstream | ◐ Web Speech where the shell has it; otherwise the Dictation page says what to use *(36)* | ◐ the browser's Web Speech *(36)* |
-| Voice out: the reply read aloud | ✓ sentence by sentence, requires a working text-to-speech engine on the device | ✓ upstream | — *(36)* | — *(36)* |
+| Voice out: the reply read aloud | ✓ system voice requires an Android TTS engine, or choose a provider voice | ✓ upstream | — *(36)* | — *(36)* |
 | Export: the chats and the agent's data as a file; the face card shared | ✓ `ChatExporter`, the share sheet | ✓ backup export, the share sheet | ✓ *Download your agent data* on the Memory page (a zip in Downloads) | ✓ the face card, and *Download your agent data* under Data controls, a zip from `GET /api/data/export` *(37)* |
 | UI language | ✓ 17 locales | ✓ 9 locales, Settings → Appearance → Language | ◐ en · zh · ja, the harness's General → Language row *(38)* | ✓ auto · en · zh-CN · ja under Settings *(38)* |
 

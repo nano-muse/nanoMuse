@@ -1495,6 +1495,8 @@
     <string name="nm_hands_overlay_chat_only_sub">작업 중에는 플로팅 창을 숨기고 승인이나 인계 시에만 표시합니다</string>
     <string name="nm_tts_final_only_title">최종 답변만 읽기</string>
     <string name="nm_tts_final_only_sub">답변 읽기가 켜져 있을 때 도구 안내와 중간 설명을 건너뜁니다</string>
+    <string name="nm_tts_missing">음성 엔진을 찾을 수 없습니다. 기기의 텍스트 음성 변환 설정에서 엔진을 설치하거나 활성화하세요.</string>
+    <string name="nm_tts_not_ready">시스템 음성이 준비되지 않았습니다. 기기 설정에서 기본 음성 엔진을 확인한 뒤 다시 시도하세요.</string>
     <string name="nm_table_fullscreen_title">표</string>
     <string name="nm_table_fullscreen_open">표 전체 화면 보기</string>
     <string name="nm_table_landscape">가로 모드로 전환</string>
