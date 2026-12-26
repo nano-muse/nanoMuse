@@ -54,7 +54,7 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ 소식
 
-- `2026-12-16` 🎉 [MemGUI-Agent](https://memgui-agent.github.io/)와 [KMB-DF](https://arxiv.org/abs/2602.00717v2)가 ICLR 2027에 채택되었습니다.
+- `2026-12-16` 🎉 긴 작업을 위한 모바일 GUI 에이전트 [MemGUI-Agent](https://memgui-agent.github.io/)가 ICLR 2027에 채택되었습니다!
 - `2026-12-16` 🎤 베이징에서 열린 [AgenticAICon 2026](https://agenticaicon.zhidx.com/2026beijing/)에서 nanoMuse를 소개하고 개인 에이전트에 관한 패널 토론에 참여했습니다.
 - `2026-12-06` 💬 WeChat, Xiaohongshu, Feishu, Discord에서 [nanoMuse 커뮤니티](https://nanomuse.cn/community/)에 참여하세요.
 - `2026-12-01` 🎉 라벨링 없이 모바일 GUI 에이전트를 적응시키는 연구 [MobileForge](https://mobile-forge.github.io/)가 AAAI 2027에 채택되었습니다!
