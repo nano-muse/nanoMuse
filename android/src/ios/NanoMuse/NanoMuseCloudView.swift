@@ -4,8 +4,27 @@ import SwiftUI
 /// code, done. Signed in: what is left of the starter allowance, a refresh, the way out.
 /// Mirror of the Android `CloudSignInScreen` / `CloudAccountScreen`.
 struct NanoMuseCloudView: View {
+    @AppStorage(NanoMuseCloud.relayPreference) private var savedRelay = NanoMuseCloud.defaultBase
+    @State private var pickingRelay = false
+
+    var body: some View {
+        // Keep the picker outside the form. Only an actual change starts a fresh
+        // sign-in, with no code, countdown, password or messages from the last relay.
+        let relay = NanoMuseCloud.normalizedRelay(savedRelay) ?? NanoMuseCloud.defaultBase
+        NanoMuseCloudForm(relay: relay, pickingRelay: $pickingRelay)
+            .id(relay)
+            .sheet(isPresented: $pickingRelay) {
+                NanoMuseRelayPickerSheet()
+            }
+    }
+}
+
+private struct NanoMuseCloudForm: View {
+    let relay: String
+    @Binding var pickingRelay: Bool
     @ObservedObject private var store = ProviderConfigStore.shared
     @State private var account: NanoMuseCloudAccount?
+    @State private var signInTask: Task<Void, Never>?
     @State private var identifier = ""
     @State private var code = ""
     @State private var codeSent = false
@@ -24,8 +43,6 @@ struct NanoMuseCloudView: View {
     @State private var failed = false
     /// Which way out is being confirmed, if any.
     @State private var confirm: WayOut?
-    /// "Use a different server" (NanoMuseRelayPicker).
-    @State private var pickingRelay = false
 
     private enum WayOut: String, Identifiable {
         case here, everywhere, delete
@@ -56,16 +73,20 @@ struct NanoMuseCloudView: View {
         }
         .navigationTitle(NanoMuseCloud.label)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $pickingRelay, onDismiss: { Task { config = await NanoMuseCloud.config() } }) {
-            NanoMuseRelayPickerSheet()
-        }
         .task {
             account = NanoMuseCloud.account
-            if signedIn { await refresh(quiet: true) } else { config = await NanoMuseCloud.config() }
+            if signedIn { await refresh(quiet: true) }
+        }
+        .task(id: signedIn) {
+            guard !signedIn, let current = await NanoMuseCloud.config(),
+                  !Task.isCancelled, relay == NanoMuseCloud.baseURL else { return }
+            config = current
         }
         .onDisappear {
-            resendTask?.cancel()
-            resendTask = nil
+            // The first run dismisses this sheet as soon as the provider is created.
+            // Let that sign-in finish setting up the account.
+            if !signedIn { signInTask?.cancel() }
+            stopResendCooldown()
         }
     }
 
@@ -290,7 +311,7 @@ struct NanoMuseCloudView: View {
         Section {
             if usePassword {
                 Button {
-                    Task { await signInWithPassword() }
+                    startSignIn(signInWithPassword)
                 } label: {
                     HStack {
                         Text(AppLocalized("Sign in"))
@@ -306,7 +327,7 @@ struct NanoMuseCloudView: View {
                 .disabled(busy)
             } else if codeSent {
                 Button {
-                    Task { await signIn() }
+                    startSignIn(signIn)
                 } label: {
                     HStack {
                         Text(AppLocalized("Sign in"))
@@ -315,7 +336,7 @@ struct NanoMuseCloudView: View {
                 }
                 .disabled(busy || NanoMuseCloud.sanitizeCode(code).isEmpty)
                 Button {
-                    Task { await sendCode() }
+                    startSignIn(sendCode)
                 } label: {
                     Text(resendSeconds > 0
                          ? String(format: AppLocalized("Send again in %ds"), resendSeconds)
@@ -336,7 +357,7 @@ struct NanoMuseCloudView: View {
                 .disabled(busy)
             } else {
                 Button {
-                    Task { await sendCode() }
+                    startSignIn(sendCode)
                 } label: {
                     HStack {
                         Text(AppLocalized("Send code"))
@@ -404,7 +425,27 @@ struct NanoMuseCloudView: View {
         resendSeconds = 0
     }
 
-    private func sendCode() async {
+    private func startSignIn(_ action: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        signInTask = Task { @MainActor in
+            defer {
+                busy = false
+                signInTask = nil
+            }
+            guard !Task.isCancelled, relay == NanoMuseCloud.baseURL else { return }
+            do {
+                try await action()
+            } catch {
+                guard !Task.isCancelled, relay == NanoMuseCloud.baseURL else { return }
+                failed = true
+                message = NanoMuseCloud.describe(error)
+            }
+        }
+    }
+
+    private func sendCode() async throws {
         // A number outside mainland China gets no text message; say so before asking the relay
         // (whose `phone_region` answer is the same sentence).
         if NanoMuseCloud.needsEmailInstead(identifier: identifier) {
@@ -412,54 +453,32 @@ struct NanoMuseCloudView: View {
             message = NanoMuseCloud.phoneRegionSentence
             return
         }
-        busy = true
-        failed = false
-        defer { busy = false }
-        do {
-            try await NanoMuseCloud.requestCode(identifier: identifier)
-            codeSent = true
-            startResendCooldown()
-            message = identifier.contains("@")
-                ? AppLocalized("Code sent. If it does not arrive within a minute, check your spam or junk folder.")
-                : AppLocalized("Code sent. Enter it below.")
-        } catch {
-            failed = true
-            message = NanoMuseCloud.describe(error)
-        }
+        try await NanoMuseCloud.requestCode(identifier: identifier)
+        guard !Task.isCancelled, relay == NanoMuseCloud.baseURL else { return }
+        codeSent = true
+        startResendCooldown()
+        message = identifier.contains("@")
+            ? AppLocalized("Code sent. If it does not arrive within a minute, check your spam or junk folder.")
+            : AppLocalized("Code sent. Enter it below.")
     }
 
-    private func signIn() async {
-        busy = true
-        failed = false
-        defer { busy = false }
-        do {
-            account = try await NanoMuseCloud.verify(identifier: identifier, code: code, invite: invite)
-            stopResendCooldown()
-            message = nil
-            code = ""
-            invite = ""
-            inviteOpen = false
-            codeSent = false
-        } catch {
-            failed = true
-            message = NanoMuseCloud.describe(error)
-        }
+    private func signIn() async throws {
+        account = try await NanoMuseCloud.verify(identifier: identifier, code: code, invite: invite)
+        stopResendCooldown()
+        message = nil
+        code = ""
+        invite = ""
+        inviteOpen = false
+        codeSent = false
     }
 
-    private func signInWithPassword() async {
-        busy = true
-        failed = false
-        defer { busy = false }
-        do {
-            account = try await NanoMuseCloud.login(identifier: identifier, password: password)
-            message = nil
-            password = ""
-            usePassword = false
-            codeSent = false
-        } catch {
-            failed = true
-            message = NanoMuseCloud.describe(error)
-        }
+    private func signInWithPassword() async throws {
+        account = try await NanoMuseCloud.login(identifier: identifier, password: password)
+        stopResendCooldown()
+        message = nil
+        password = ""
+        usePassword = false
+        codeSent = false
     }
 
     private func refresh(quiet: Bool) async {

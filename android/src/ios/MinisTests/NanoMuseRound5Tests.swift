@@ -230,6 +230,45 @@ final class NanoMuseRound5Tests: XCTestCase {
         XCTAssertEqual(NanoMuseCloud.serverLabel("https://relay.example.org:8787/v1"), "relay.example.org:8787")
     }
 
+    func testRelayFiguresFollowThePortAndIgnoreAnOlderReply() async {
+        let cache = NanoMuseConfig.Cache()
+        var base = "https://relay.example.org"
+        let original = await cache.value(currentBase: { base }) {
+            NanoMuseConfig(allowanceCny: 1)
+        }
+        XCTAssertEqual(original?.allowanceCny, 1)
+
+        base += ":8787"
+        let late = await cache.value(currentBase: { base }) {
+            // A second switch completes while the first server is still answering.
+            base += "/other"
+            let next = await cache.value(currentBase: { base }) {
+                NanoMuseConfig(allowanceCny: 3)
+            }
+            XCTAssertEqual(next?.allowanceCny, 3)
+            return NanoMuseConfig(allowanceCny: 2)
+        }
+        XCTAssertNil(late)
+        let current = await cache.value(currentBase: { base }) {
+            XCTFail("The late reply displaced the current relay's figures")
+            return NanoMuseConfig()
+        }
+        XCTAssertEqual(current?.allowanceCny, 3)
+    }
+
+    func testClosingTheSignInSheetDoesNotCacheACancelledLoad() async {
+        let cache = NanoMuseConfig.Cache()
+        let base = "https://relay.example.org"
+        let request = Task { @MainActor in
+            await cache.value(currentBase: { base }) { NanoMuseConfig(allowanceCny: 1) }
+        }
+        request.cancel()
+        let dismissed = await request.value
+        XCTAssertNil(dismissed)
+        let reopened = await cache.value(currentBase: { base }) { NanoMuseConfig(allowanceCny: 2) }
+        XCTAssertEqual(reopened?.allowanceCny, 2)
+    }
+
     func testBareHTTPRefusalKeepsItsStatusButNotTheResponseBody() {
         let error = NanoMuseCloudError(code: "http_405", message: "HTTP 405", status: 405)
         XCTAssertTrue(NanoMuseCloud.describe(error).contains("405"))

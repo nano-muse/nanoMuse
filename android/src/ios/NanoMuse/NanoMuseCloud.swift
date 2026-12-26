@@ -128,10 +128,10 @@ struct NanoMuseCloudError: LocalizedError, Sendable {
 @MainActor
 enum NanoMuseCloud {
     nonisolated static let defaultBase = "https://cloud.nanomuse.cn"
+    nonisolated static let relayPreference = "nanomuse.cloud.base"
     static let label = "nanoMuse Cloud"
 
     private enum Keys {
-        static let base = "nanomuse.cloud.base"
         static let instance = "nanomuse.cloud.instance_id"
         static let account = "nanomuse.cloud.account"
         static let fresh = "nanomuse.cloud.fresh_account"
@@ -159,7 +159,7 @@ enum NanoMuseCloud {
     /// The relay this build talks to.
     static var baseURL: String {
         if canOverrideBase,
-           let custom = UserDefaults.standard.string(forKey: Keys.base)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let custom = UserDefaults.standard.string(forKey: relayPreference)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !custom.isEmpty {
             return trimSlash(custom)
         }
@@ -182,9 +182,9 @@ enum NanoMuseCloud {
     static func setBaseURL(_ url: String?) {
         let trimmed = url?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if trimmed.isEmpty {
-            UserDefaults.standard.removeObject(forKey: Keys.base)
+            UserDefaults.standard.removeObject(forKey: relayPreference)
         } else {
-            UserDefaults.standard.set(trimSlash(trimmed), forKey: Keys.base)
+            UserDefaults.standard.set(trimSlash(trimmed), forKey: relayPreference)
         }
     }
 
@@ -308,7 +308,7 @@ enum NanoMuseCloud {
     nonisolated static func streamStallTimeout(for provider: any AgentProvider) -> TimeInterval {
         guard let openAI = provider as? OpenAIAgentProvider,
               let base = openAI.provider.customBaseURL.flatMap(normalizedRelay) else { return 120 }
-        let custom = UserDefaults.standard.string(forKey: Keys.base).flatMap(normalizedRelay)
+        let custom = UserDefaults.standard.string(forKey: relayPreference).flatMap(normalizedRelay)
         return base == (custom ?? defaultBase) ? 300 : 120
     }
 
@@ -405,6 +405,7 @@ enum NanoMuseCloud {
     /// and a default group with the recommended chat model (only if the user has none yet).
     /// Returns the account as the relay sees it.
     static func verify(identifier: String, code: String, invite: String = "") async throws -> Account {
+        let base = baseURL
         var body: [String: Any] = [
             "identifier": sanitizeIdentifier(identifier),
             "code": sanitizeCode(code),
@@ -414,17 +415,18 @@ enum NanoMuseCloud {
         let cleanInvite = sanitizeIdentifier(invite)
         if !cleanInvite.isEmpty { body["invite"] = cleanInvite.uppercased() }
         let reply = try await call("POST", "/v1/auth/verify", body: body, token: nil)
-        return try await adopt(reply)
+        return try await adopt(reply, from: base)
     }
 
     /// The other way in: the account's password instead of a code (relay 0.12+).
     static func login(identifier: String, password: String) async throws -> Account {
+        let base = baseURL
         let reply = try await call(
             "POST", "/v1/auth/login",
             body: ["identifier": sanitizeIdentifier(identifier), "password": password, "device": deviceName],
             token: nil
         )
-        return try await adopt(reply)
+        return try await adopt(reply, from: base)
     }
 
     /// "iPhone iOS 18.1", what the relay lists under signed-in devices.
@@ -440,13 +442,13 @@ enum NanoMuseCloud {
     }
 
     /// A sign-in reply → the provider instance, its models, a default group, the cached account.
-    private static func adopt(_ reply: [String: Any]) async throws -> Account {
+    private static func adopt(_ reply: [String: Any], from base: String) async throws -> Account {
+        guard !Task.isCancelled, base == baseURL else { throw CancellationError() }
         guard let apiKey = reply["api_key"] as? String, !apiKey.isEmpty else {
             throw CloudError(code: "bad_reply", message: "The relay sent no key", status: 0)
         }
         // The host the code was sent to is the host the key is for; the relay's own idea of
         // its public address (`base_url`) is informational.
-        let base = baseURL
         let store = ProviderConfigStore.shared
         // C12: who was here before the key is written — the phone's own set (signed out), or
         // an account a sign-in reached without a sign-out (nothing of it is deleted without
