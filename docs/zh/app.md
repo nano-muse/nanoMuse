@@ -121,7 +121,7 @@ hub 自动重连时，设备触发器会保留上次观察到的在线状态。�
 
 **邮件**提供常见服务商预设，填写地址、应用专用密码和 IMAP / SMTP 收发服务器，凭据名为 `EMAIL_ADDRESS`、`EMAIL_PASSWORD`。「连接」验证两种协议均能登录，「断开」移除凭据与工具。**日历**可填私密 `.ics` 链接或文件、工作时间并「重新读取」，链接存为 `CALENDAR_<NAME>`。今日日程显示在动态，起草日程通过「加入日历」添加。**联系人**支持 `.vcf` 上传、文件路径或链接，链接存为 `CONTACTS_<NAME>`，可查看数量并搜索；「我的联系人」由智能体根据聊天补充。
 
-**浏览器**提供开关，缺少 Playwright 时提示安装。**MCP 服务器**可添加 stdio 标准输入输出命令或 URL，选择工具风险并移除；来自 `config.toml` 的服务器只能查看。**保险库**可添加或删除机密条目，接口只返回名称，不返回真实值。
+**浏览器**提供开关，缺少 Playwright 时提示安装。**MCP 服务器**可添加 stdio 标准输入输出命令或 URL，选择工具风险并移除。填写 URL 后，点「添加请求头」可输入名称和值，输入时会遮住值。来自 `config.toml` 的服务器只能查看。**保险库**可添加或删除机密条目，接口只返回名称，不返回真实值。
 
 App 支持英语和简体中文。设置 → 应用语言保存在本设备浏览器，不保存在服务器。「自动」跟随浏览器语言，日期和相对时间也随之变化；「回复语言」单独决定智能体回答使用的语言。字符串位于 `web/src/i18n/`，英文原文作 key，`zh-CN.ts` 提供翻译。界面文字缺少翻译时，单元测试会失败。
 
@@ -288,7 +288,7 @@ Android 和 iPhone 都能自己检查这些公开来源，电脑关机也可以�
 | GET / PUT | `/api/connections/image` · `/api/connections/video` `{provider, model, base_url, api_key}` 或 `{endpoint, model}` | 配置[形象工作室](avatar.md)图片和视频模型。`provider` 为目录 ID，或配 `base_url` 的 `openai` / `openai_responses`；`model` 空则用目录默认。key 提供时存保险库，`""` 移除，省略保留。四字段全为 `""` 时清空该模型项，自动选择依次使用聊天服务商、实际菜单提供此媒体类型的已登录中继、其他自备服务商。1.0.10 可在 [Cloud 网页](cloud.md)使用托管文生图和人物视频。 |
 | GET | `/api/providers?lang=&region=` | 返回服务商目录、各模型项当前选择、已覆盖能力及每项未覆盖能力的说明。`lang` 为 `en` · `zh`，`region` 为 `cn` · `global`。「添加模型」面板据此显示。 |
 | POST · GET · GET · POST · POST | `/api/chatgpt/login` · `/status` · `/usage` · `/callback {url}` · `/logout` | 提供[已有套餐登录](own-key.md#sign-in-with-a-plan-you-already-pay-for)中的 ChatGPT 流程：启动 Codex 登录并返回页面；查看不含令牌值的令牌存储状态；查看套餐用量窗口剩余量；提交从浏览器复制的回调 URL，其他登录的 `state` 返回 400；退出并删除登录状态。 |
-| POST · DELETE | `/api/connections/mcp` `{name, command, args[], env{}, url, risk}` · `/api/connections/mcp/{name}` | 立即连接 MCP 服务器，启动失败返回 502；或断开并删除从 App 添加的服务器。`env` 各值存为 `MCP_<SERVER>_<KEY>`，设置文件仅留 `{{vault:...}}`；原本填写的引用原样保留。移除服务器时删除对应凭据。返回视图中的 `env` 仅为 `[{name, vault}]`，不含值。 |
+| POST · DELETE | `/api/connections/mcp` `{name, command, args[], env{}, url, headers{}, risk}` · `/api/connections/mcp/{name}` | 立即连接 MCP 服务器，启动失败返回 502；或断开并删除从 App 添加的服务器。通过 URL 连接时，可选填 `headers`。`env` 和 `headers` 的值存入保险库，设置文件仅保留引用。移除服务器时，只删除为它创建的条目。返回的 `env` 和 `headers` 均为 `[{name, vault}]`，不含值。 |
 | GET | `/api/skills` | 返回技能目录：`{count, built_in, yours, dir, errors{}, skills[{name, description, source (built-in · yours), enabled, path, files[], metadata{}, channel, updated_at}]}`。 |
 | GET / PUT / DELETE | `/api/skills/{name}` | 读取技能 `body` 和完整 `SKILL.md` 的 `content`；用 `{content}` 保存，同名内置技能会创建用户副本；或删除用户技能。 |
 | POST | `/api/skills/{name}/enabled` `{enabled}` | 启停技能，选择保存于 `app-settings.json`。 |

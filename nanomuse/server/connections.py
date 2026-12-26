@@ -472,6 +472,10 @@ def mcp_env_vault_name(server: str, key: str) -> str:
     return f"MCP_{stem}_{field}"
 
 
+# Keep the scheme outside the vault so even an error quoting only the key is redacted.
+_MCP_HEADER_SCHEME = re.compile(r"^(?:Bearer|Basic|Token) (?=\S)", re.IGNORECASE)
+
+
 def _link_or_path(url: str) -> bool:
     """An http(s)/file link, or a path: absolute, ``~``, or a Windows drive letter."""
     return url.startswith(("http://", "https://", "file://", "/", "~")) or bool(
@@ -1843,40 +1847,23 @@ class Connections:
             raise ValueError("the server needs a name")
         if not (cfg.command or cfg.url):
             raise ValueError("give either a command to run or a URL to connect to")
+        if any(not key.strip() for key in cfg.env):
+            raise ValueError("an environment variable needs a name")
+        cfg.check_headers()
+        for value in cfg.headers.values():
+            if PLACEHOLDER_RE.search(value) and not PLACEHOLDER_RE.fullmatch(
+                _MCP_HEADER_SCHEME.sub("", value)
+            ):
+                # A literal alongside a reference could be a second key in app-settings.json.
+                raise ValueError("invalid request header value")
         review = body.get("review")
         new_connection = not any(s.name == cfg.name for s in self.settings.mcp.servers)
-        env: dict[str, str] = {}
-        for key, value in cfg.env.items():
-            if not key.strip():
-                raise ValueError("an environment variable needs a name")
-            if value and not self.vault.has_placeholders(value):
-                secret = mcp_env_vault_name(cfg.name, key)
-                self.vault.set(secret, value)
-                value = "{{vault:" + secret + "}}"
-            env[key] = value
-        headers: dict[str, str] = {}
-        for key, value in cfg.headers.items():
-            if not key.strip():
-                raise ValueError("a header needs a name")
-            if value and not self.vault.has_placeholders(value):
-                secret = mcp_env_vault_name(cfg.name, f"HEADER_{key}")
-                self.vault.set(secret, value)
-                value = "{{vault:" + secret + "}}"
-            headers[key] = value
-        cfg = cfg.model_copy(update={"env": env, "headers": headers})
         await self.remove_mcp(cfg.name, save=False)
         stored = (self.data.get("mcp") or {}).get("servers") or []
         servers = [m for m in stored if m.get("name") != cfg.name]
-        # a server replaced under the same name: the vault entries its old `env` made
-        # and the new one does not name go with it
-        keep = set(self._mcp_env_secrets(cfg.name, {**env, **headers}))
-        for old in stored:
-            if old.get("name") == cfg.name:
-                old_values = {**(old.get("env") or {}), **(old.get("headers") or {})}
-                for secret in self._mcp_env_secrets(cfg.name, old_values):
-                    if secret not in keep:
-                        self.vault.delete(secret)
-        servers.append(cfg.model_dump(mode="json"))
+        previous: dict[str, Any] = next((m for m in stored if m.get("name") == cfg.name), {})
+        managed = self._store_mcp_secrets(cfg, self._managed_mcp_secrets(previous))
+        servers.append({**cfg.model_dump(mode="json"), "managed_secrets": sorted(managed)})
         self.data["mcp"] = {"servers": servers}
         self._save()
         apply_app_settings(self.settings, {"mcp": {"servers": [cfg.model_dump(mode="json")]}})
@@ -1933,8 +1920,7 @@ class Connections:
             # with it; one the person set themselves (any other name) stays
             for m in servers:
                 if m.get("name") == name:
-                    values = {**(m.get("env") or {}), **(m.get("headers") or {})}
-                    for secret in self._mcp_env_secrets(name, values):
+                    for secret in self._managed_mcp_secrets(m):
                         self.vault.delete(secret)
             self.data["mcp"] = {"servers": [m for m in servers if m.get("name") != name]}
             self._save()
@@ -1943,16 +1929,45 @@ class Connections:
         return True
 
     @staticmethod
-    def _mcp_env_secrets(server: str, env: dict[str, Any]) -> list[str]:
-        """The vault entries an ``env`` block references under this server's own prefix
-        (``MCP_<SERVER>_``), the ones ``add_mcp`` created and ``remove_mcp`` may delete."""
-        prefix = mcp_env_vault_name(server, "x").rsplit("_", 1)[0] + "_"
-        out: list[str] = []
-        for value in env.values():
-            for match in PLACEHOLDER_RE.finditer(str(value)):
-                if match.group(1).startswith(prefix):
-                    out.append(match.group(1))
-        return out
+    def _managed_mcp_secrets(server: dict[str, Any]) -> set[str]:
+        if "managed_secrets" in server:
+            return set(server["managed_secrets"])
+        # Older app settings only created env entries with this exact name.
+        return {
+            mcp_env_vault_name(server["name"], key)
+            for key, value in (server.get("env") or {}).items()
+            if value == "{{vault:" + mcp_env_vault_name(server["name"], key) + "}}"
+        }
+
+    def _store_mcp_secrets(self, cfg: MCPServerSettings, previous: set[str]) -> set[str]:
+        """Replace typed values with references. Names can coincide after normalization,
+        or an env called HEADER_X can share a name with a header called X."""
+        references = {
+            match.group(1)
+            for value in [cfg.url or "", *cfg.args, *cfg.env.values(), *cfg.headers.values()]
+            for match in PLACEHOLDER_RE.finditer(value)
+        }
+        reserved = (set(self.vault.names()) - previous) | references
+        managed = previous & references
+        for fields, prefix in ((cfg.env, ""), (cfg.headers, "HEADER_")):
+            for key, value in fields.items():
+                if not value or PLACEHOLDER_RE.search(value):
+                    continue
+                base = mcp_env_vault_name(cfg.name, prefix + key)
+                secret = base
+                suffix = 2
+                while secret in reserved:
+                    secret = f"{base}.{suffix}"
+                    suffix += 1
+                reserved.add(secret)
+                managed.add(secret)
+                auth = _MCP_HEADER_SCHEME.match(value) if prefix else None
+                scheme = auth.group() if auth else ""
+                self.vault.set(secret, value.removeprefix(scheme))
+                fields[key] = scheme + "{{vault:" + secret + "}}"
+        for secret in previous - managed:
+            self.vault.delete(secret)
+        return managed
 
     async def close(self) -> None:
         for manager in self._mcp.values():

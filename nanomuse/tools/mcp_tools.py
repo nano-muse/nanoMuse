@@ -25,6 +25,7 @@ import json
 import re
 from collections.abc import Callable
 from contextlib import AsyncExitStack
+from functools import partial
 from typing import Any
 
 from nanomuse.config import MCPServerSettings
@@ -32,6 +33,7 @@ from nanomuse.logger import logger
 from nanomuse.schema import ToolResult
 from nanomuse.tools.base import BaseTool, CallAssessment
 from nanomuse.tools.mcp_resources import MCPResourceReader
+from nanomuse.vault.vault import PLACEHOLDER_RE
 
 _NAME_RE = re.compile(r"[^a-zA-Z0-9_-]")
 #: ``?key=value`` and ``&token=value`` inside a URL quoted in an error message
@@ -50,6 +52,27 @@ def _attr(obj: Any, *names: str, default: Any = None) -> Any:
 def _safe_name(server: str, tool: str) -> str:
     name = _NAME_RE.sub("_", f"{server}__{tool}")
     return name[:64]
+
+
+def _header_client(url: str, **kwargs: Any) -> Any:
+    """Check every request, including redirects and the SSE server's message endpoint.
+    Older MCP clients can follow redirects with custom headers still attached."""
+    from mcp.shared._httpx_utils import create_mcp_http_client
+
+    client = create_mcp_http_client(**kwargs)
+    endpoint = client.build_request("GET", url).url
+
+    async def same_origin(request: Any) -> None:
+        target = request.url
+        if (target.scheme, target.host, target.port) != (
+            endpoint.scheme,
+            endpoint.host,
+            endpoint.port,
+        ):
+            raise ValueError("MCP request headers are limited to the configured server")
+
+    client.event_hooks["request"].append(same_origin)
+    return client
 
 
 #: argument names whose values are never written into a summary or the audit log
@@ -286,35 +309,36 @@ class MCPManager:
     async def _open_transport(
         self, cfg: MCPServerSettings, transport: str, stack: AsyncExitStack
     ) -> tuple[Any, Any]:
+        url = cfg.url or ""
+        options: dict[str, Any] = {}
+        if cfg.headers:
+            cfg.check_headers()
+            if any(PLACEHOLDER_RE.search(value) for value in cfg.headers.values()):
+                raise ValueError("an MCP request header refers to a missing vault entry")
+            options = {"headers": cfg.headers, "httpx_client_factory": partial(_header_client, url)}
         if transport == "streamable":
-            try:  # mcp >= 2: headers ride on a client built for the transport
+            try:
                 from mcp.client.streamable_http import streamable_http_client
-                from mcp.shared._httpx_utils import create_mcp_http_client
-
-                client = (
-                    await stack.enter_async_context(create_mcp_http_client(headers=cfg.headers))
-                    if cfg.headers
-                    else None
-                )
-                streams = await stack.enter_async_context(
-                    streamable_http_client(cfg.url or "", http_client=client)
-                )
-            except ImportError:  # mcp 1.x takes the headers itself
+            except ImportError:  # Older 1.x transports build the client themselves.
                 from mcp.client.streamable_http import (  # type: ignore[attr-defined]
                     streamablehttp_client,
                 )
 
-                streams = await stack.enter_async_context(
-                    streamablehttp_client(cfg.url or "", headers=cfg.headers or None)
+                stream = streamablehttp_client(url, **options)
+            else:
+                client = (
+                    await stack.enter_async_context(_header_client(url, headers=cfg.headers))
+                    if cfg.headers
+                    else None
                 )
+                stream = streamable_http_client(url, http_client=client)
+            streams = await stack.enter_async_context(stream)
             return streams[0], streams[1]
         if transport == "sse":
             # an older server speaks SSE only
             from mcp.client.sse import sse_client
 
-            streams = await stack.enter_async_context(
-                sse_client(cfg.url or "", headers=cfg.headers or None)
-            )
+            streams = await stack.enter_async_context(sse_client(url, **options))
             return streams[0], streams[1]
         if not cfg.command:
             raise ValueError(f"MCP server '{cfg.name}' needs either `command` or `url`")

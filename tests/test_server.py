@@ -2138,6 +2138,78 @@ def test_connections_mcp_and_vault(server):
     assert client.get("/api/settings").json()["onboarded"] is True
 
 
+def test_mcp_url_headers_are_private_and_scoped_to_the_connection(server, monkeypatch):
+    from types import SimpleNamespace
+
+    from nanomuse.tools import MCPManager
+
+    client, service, _ = server
+    conn = service.connections
+    seen = []
+
+    async def open_mock(self, cfg, transport, stack):
+        seen.append(cfg)
+        return object(), SimpleNamespace(tools=[]), True
+
+    monkeypatch.setattr(MCPManager, "_open", open_mock)
+    conn.vault.set("MCP_BOARD_HEADER_X", "existing")
+    path = "/api/connections/mcp"
+    headers = {
+        "X": "first account",
+        "X-Extra": "first field",
+        "X_Extra": "second field",
+        "Authorization": "Bearer {{vault:MCP_BOARD_HEADER_X}}",
+    }
+    body = {
+        "name": "board",
+        "url": "https://mcp.example.org/mcp",
+        "env": {"X": "first variable", "HEADER_X": "second variable"},
+        "headers": headers,
+    }
+    response = client.post(path, json=body)
+    assert response.status_code == 200
+    assert seen[-1].headers == {**headers, "Authorization": "Bearer existing"}
+    assert seen[-1].env == body["env"]
+    assert response.json()["mcp"][0]["headers"] == [{"name": k, "vault": True} for k in headers]
+    saved = (service.data_dir / "app-settings.json").read_text("utf-8")
+    for value in [*seen[-1].headers.values(), *seen[-1].env.values()]:
+        assert value not in response.text and value not in saved
+    first = conn._mcp["board"].resource_readers["board"].prefix
+
+    headers["X"] = "second account"
+    assert client.post(path, json=body).status_code == 200
+    assert conn._mcp["board"].resource_readers["board"].prefix != first
+    assert seen[-1].headers["X"] == "second account"
+    updated = {**body, "env": {}, "headers": {"Authorization": "Bearer third-account"}}
+    assert client.post(path, json=updated).status_code == 200
+    assert seen[-1].headers == updated["headers"]
+    assert len(conn.vault.names()) == 2
+    assert "third-account" not in conn.vault.redact("refused third-account")
+    shared = service.hub.profile.my_connectors()
+    assert shared[0]["auth"] == "key" and "third-account" not in json.dumps(shared)
+    assert client.delete(path + "/board").status_code == 200
+    assert conn.vault.names() == ["MCP_BOARD_HEADER_X"]
+    assert conn.vault.get("MCP_BOARD_HEADER_X") == "existing"
+
+
+def test_mcp_rejects_invalid_headers_before_saving_anything(server):
+    client, service, _ = server
+    for values in [
+        {"command": "unused", "headers": {"X": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"X": "field value", "x": "another"}},
+        {"url": "https://mcp.example.org", "headers": {"Host": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"X": "field value {{vault:OTHER}}"}},
+    ]:
+        response = client.post(
+            "/api/connections/mcp", json={"name": "test", "env": {"X": "variable"}, **values}
+        )
+        assert response.status_code == 400
+        assert "field value" not in response.text
+    assert not service.connections.vault.names()
+    assert not service.settings.mcp.servers
+
+
 async def test_mcp_env_values_go_to_the_vault(settings: Settings):
     """An MCP server added with an ``env`` block: the values are kept in the vault under
     ``MCP_<SERVER>_<KEY>`` and app-settings.json holds references, as it does for every

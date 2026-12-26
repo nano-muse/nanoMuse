@@ -8,9 +8,11 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- Added `headers` to a `url` MCP server in the Python runtime, sent on both HTTP transports, so a remote server that signs in with a fixed header (a personal key as `Authorization: Bearer …`) can be configured; values resolve from the vault like `env`, and the Connections page shows header names only.
+- Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin.
 
 ### Web
+
+- Added masked request header fields for remote MCP servers in Connections. Values stay in the vault and only header names appear after saving.
 
 ### Desktop
 

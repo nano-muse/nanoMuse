@@ -514,7 +514,9 @@ reads_private_data = false
 
 可选的 `tools` 配置按工具名填写，不含 `<server>__` 前缀，未指定的项沿用服务器默认值。手机内置工具也用这个机制：应用能力无需配置即以 `device` 服务器出现，见 [device.md](device.md)，各工具的默认值来自 `nanomuse/runtime.py`。
 
-用固定请求头登录的 `url` 服务器通过 `headers` 传入，streamable HTTP 和 SSE 两种传输都会发送。需要 key 的命令通过 `env` 获取。两种方式的真实 key 都存入保险库。例如 `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }` 仅在启动服务器时解析，不会将真实值写入磁盘或显示在应用中。连接页添加服务器也会自动这样处理：每个输入的 `env` 值存到保险库的 `MCP_<SERVER>_<KEY>`，名称全部大写，例如 `amap` 与 `AMAP_MAPS_API_KEY` 组成 `MCP_AMAP_AMAP_MAPS_API_KEY`；`headers` 的值存到 `MCP_<SERVER>_HEADER_<KEY>`；`app-settings.json` 只保留 `{{vault:...}}`。移除服务器也会删除对应保险库条目。已经是引用的输入保持原样。`config.toml` 中的明文值仍可使用，但连接页会标出该服务器，提醒你移入保险库。
+`url` 服务器可通过 `headers` 设置固定请求头。无论使用 Streamable HTTP 还是回退到 SSE，只有协议、主机和端口都与配置一致时才会发送这些请求头。本地命令通过 `env` 获取 key，例如 `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }`。两种方式都在连接时解析保险库引用。更改请求头可能会切换账号，修改后请在动态里重新选择要关注的资源。
+
+在「连接」页填写 URL 后，点「添加请求头」。你可以直接填写值，也可以填一个保险库引用，引用前可加 `Bearer`、`Basic` 或 `Token` 和一个空格。应用会把你输入的值存入保险库，请求头存为 `MCP_<SERVER>_HEADER_<KEY>`，环境变量存为 `MCP_<SERVER>_<KEY>`，例如 `MCP_AMAP_AMAP_MAPS_API_KEY`。遇到重名时，应用会在末尾加上编号。`app-settings.json` 只保留引用。移除服务器时，只删除为它创建的条目。你自己填写的引用会原样保留。`config.toml` 中的明文值仍可使用，「连接」页会标出相应名称，提醒你移入保险库。
 
 无法响应的服务器会记录日志并跳过，智能体仍会启动，只是没有该服务的工具。日志会标明服务器名称及传输错误，将所有 URL 查询参数值隐藏为 `?key=***`，并移除保险库敏感值，避免被拒绝的 key 写进 `logs/`。
 

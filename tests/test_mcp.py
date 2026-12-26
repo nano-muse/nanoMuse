@@ -320,3 +320,51 @@ async def test_url_server_headers_reach_both_http_transports(monkeypatch):
     async with AsyncExitStack() as stack:
         await manager._open_transport(plain, "streamable", stack)
     assert seen["streamable"] is None
+
+
+@pytest.mark.parametrize("transport", ["streamable", "legacy", "sse"])
+async def test_mcp_headers_stay_on_the_configured_origin(monkeypatch, transport):
+    from contextlib import AsyncExitStack, asynccontextmanager
+
+    import httpx
+    from mcp.client import streamable_http
+    from mcp.shared import _httpx_utils
+
+    sent = []
+
+    def reply(request):
+        sent.append((str(request.url), request.headers.get("X-Workspace")))
+        location = "/messages" if request.url.path == "/mcp" else "https://other.example.org/"
+        return httpx.Response(307, headers={"Location": location})
+
+    def mock_client(**kwargs):
+        return httpx.AsyncClient(
+            transport=httpx.MockTransport(reply), follow_redirects=True, **kwargs
+        )
+
+    @asynccontextmanager
+    async def stream(url, *, http_client=None, headers=None, httpx_client_factory=None):
+        async with AsyncExitStack() as stack:
+            if http_client is None:
+                http_client = await stack.enter_async_context(httpx_client_factory(headers=headers))
+            await http_client.get(url)
+            yield object(), object()
+
+    monkeypatch.setattr(_httpx_utils, "create_mcp_http_client", mock_client)
+    monkeypatch.setattr("mcp.client.sse.sse_client", stream)
+    if transport == "legacy":
+        monkeypatch.delattr(streamable_http, "streamable_http_client", raising=False)
+        monkeypatch.setattr(streamable_http, "streamablehttp_client", stream, raising=False)
+        transport = "streamable"
+    else:
+        monkeypatch.setattr(streamable_http, "streamable_http_client", stream, raising=False)
+    cfg = MCPServerSettings(
+        name="notes", url="https://notes.example.org/mcp", headers={"X-Workspace": "draft"}
+    )
+    async with AsyncExitStack() as stack:
+        with pytest.raises(ValueError, match="configured server"):
+            await MCPManager([cfg])._open_transport(cfg, transport, stack)
+    assert sent == [
+        ("https://notes.example.org/mcp", "draft"),
+        ("https://notes.example.org/messages", "draft"),
+    ]
