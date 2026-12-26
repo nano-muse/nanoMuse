@@ -1,6 +1,7 @@
 package io.github.nanomuse.chat
 
 import com.openminis.app.service.SessionActivityTracker
+import io.github.nanomuse.goals.Goal
 import io.github.nanomuse.sync.WorkingPresence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -14,6 +15,7 @@ class ChatDrawerActivityTest {
     fun `idle session returns IDLE with no detail or remote device`() {
         val result = resolveChatRowActivity(
             sessionId = "s1",
+            protectedSessions = emptySet(),
             localWaitingSessions = emptySet(),
             localActiveSessions = emptySet(),
             localSessionTools = emptyMap(),
@@ -27,6 +29,7 @@ class ChatDrawerActivityTest {
     fun `null or blank session returns IDLE`() {
         val result = resolveChatRowActivity(
             sessionId = "   ",
+            protectedSessions = emptySet(),
             localWaitingSessions = setOf("s1"),
             localActiveSessions = setOf("s1"),
             localSessionTools = emptyMap(),
@@ -48,6 +51,7 @@ class ChatDrawerActivityTest {
         )
         val result = resolveChatRowActivity(
             sessionId = "s1",
+            protectedSessions = emptySet(),
             localWaitingSessions = setOf("s1"),
             localActiveSessions = setOf("s1"),
             localSessionTools = mapOf(
@@ -77,6 +81,7 @@ class ChatDrawerActivityTest {
         )
         val result = resolveChatRowActivity(
             sessionId = "s1",
+            protectedSessions = emptySet(),
             localWaitingSessions = emptySet(),
             localActiveSessions = emptySet(),
             localSessionTools = emptyMap(),
@@ -92,6 +97,7 @@ class ChatDrawerActivityTest {
     fun `local active run prefers toolTitle and falls back to formatted toolName`() {
         val withTitle = resolveChatRowActivity(
             sessionId = "s1",
+            protectedSessions = emptySet(),
             localWaitingSessions = emptySet(),
             localActiveSessions = setOf("s1"),
             localSessionTools = mapOf(
@@ -110,6 +116,7 @@ class ChatDrawerActivityTest {
 
         val fallbackName = resolveChatRowActivity(
             sessionId = "s2",
+            protectedSessions = emptySet(),
             localWaitingSessions = emptySet(),
             localActiveSessions = setOf("s2"),
             localSessionTools = mapOf(
@@ -130,6 +137,7 @@ class ChatDrawerActivityTest {
     fun `local active run between tools retains lastToolTitle`() {
         val result = resolveChatRowActivity(
             sessionId = "s1",
+            protectedSessions = emptySet(),
             localWaitingSessions = emptySet(),
             localActiveSessions = setOf("s1"),
             localSessionTools = mapOf(
@@ -159,6 +167,7 @@ class ChatDrawerActivityTest {
         )
         val liveResult = resolveChatRowActivity(
             sessionId = "s1",
+            protectedSessions = emptySet(),
             localWaitingSessions = emptySet(),
             localActiveSessions = emptySet(),
             localSessionTools = emptyMap(),
@@ -172,6 +181,7 @@ class ChatDrawerActivityTest {
         val expired = fresh.copy(at = now - WorkingPresence.TTL_SECONDS - 1)
         val expiredResult = resolveChatRowActivity(
             sessionId = "s1",
+            protectedSessions = emptySet(),
             localWaitingSessions = emptySet(),
             localActiveSessions = emptySet(),
             localSessionTools = emptyMap(),
@@ -179,6 +189,60 @@ class ChatDrawerActivityTest {
             nowSeconds = now,
         )
         assertEquals(ChatRowActivity.Idle, expiredResult)
+    }
+
+    @Test
+    fun `protecting a running chat hides current and previous steps while keeping approval status`() {
+        val active = setOf("chat")
+        val tool = SessionActivityTracker.SessionToolActivity(
+            toolName = "browser_use", toolTitle = "Open calendar", isRunning = true, lastToolTitle = "Read notes",
+        )
+        fun row(protected: Set<String>, waiting: Boolean, running: Boolean, activeTurn: Boolean = true) =
+            resolveChatRowActivity(
+                sessionId = "chat",
+                protectedSessions = protected,
+                localWaitingSessions = if (waiting) active else emptySet(),
+                localActiveSessions = if (activeTurn) active else emptySet(),
+                localSessionTools = mapOf("chat" to tool.copy(isRunning = running)),
+                remoteWorking = emptyMap(),
+                nowSeconds = now,
+            )
+
+        assertEquals("Open calendar", row(emptySet(), waiting = false, running = true).stepDetail)
+        assertEquals(ChatRowActivity(ChatActivityKind.WORKING), row(active, waiting = false, running = true))
+        assertEquals(ChatRowActivity(ChatActivityKind.NEEDS_APPROVAL), row(active, waiting = true, running = true))
+        assertEquals(ChatRowActivity(ChatActivityKind.WORKING), row(active, waiting = false, running = false))
+        assertEquals("Read notes", row(emptySet(), waiting = false, running = false).stepDetail)
+        // An approval still pending after the turn must not show the finished turn's step.
+        assertEquals(
+            ChatRowActivity(ChatActivityKind.NEEDS_APPROVAL),
+            row(emptySet(), waiting = true, running = false, activeTurn = false),
+        )
+        assertEquals(ChatRowActivity.Idle, row(active, waiting = false, running = false, activeTurn = false))
+    }
+
+    @Test
+    fun `protected chats and goals hide remote device and step until protection is removed`() {
+        val goals = listOf(Goal(title = "Plan", sessionId = "goal", sourceSessionId = "source"))
+        val remote = WorkingPresence("c1", "pc", "Desk", now, detail = "Review notes")
+        fun row(protected: Set<String>, presence: WorkingPresence, time: Long = now) = resolveChatRowActivity(
+            sessionId = "goal",
+            protectedSessions = protectedDrawerSessions(protected, goals),
+            localWaitingSessions = emptySet(),
+            localActiveSessions = emptySet(),
+            localSessionTools = emptyMap(),
+            remoteWorking = mapOf("goal" to presence),
+            nowSeconds = time,
+        )
+
+        val waiting = remote.copy(state = WorkingPresence.STATE_WAITING)
+        for (id in listOf("goal", "source")) {
+            assertEquals(ChatRowActivity(ChatActivityKind.WORKING), row(setOf(id), remote))
+            assertEquals(ChatRowActivity(ChatActivityKind.NEEDS_APPROVAL), row(setOf(id), waiting))
+            assertEquals(ChatRowActivity.Idle, row(setOf(id), waiting, now + WorkingPresence.TTL_SECONDS))
+        }
+        assertEquals(ChatRowActivity(ChatActivityKind.NEEDS_APPROVAL, "Review notes", "Desk"), row(emptySet(), waiting))
+        assertEquals(ChatRowActivity(ChatActivityKind.WORKING, "Review notes", "Desk"), row(setOf("other"), remote))
     }
 
     @Test

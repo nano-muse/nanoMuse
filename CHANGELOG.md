@@ -14,7 +14,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
-- Added approval-wait indicators, single-line current-step subtitles, and remote-device activity status to the Android Muse chats drawer, floating side chats waiting for approval to the top of the list.
+- Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.
 
 ### iOS
 

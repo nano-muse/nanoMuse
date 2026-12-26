@@ -1,6 +1,7 @@
 package io.github.nanomuse.chat
 
 import com.openminis.app.service.SessionActivityTracker
+import io.github.nanomuse.goals.Goal
 import io.github.nanomuse.sync.WorkingPresence
 
 /** High-level live state of a chat row in the Muse drawer. */
@@ -52,12 +53,19 @@ internal fun localStepDetail(activity: SessionActivityTracker.SessionToolActivit
     return normalizeStepDetail(activity.lastToolTitle)
 }
 
+/** Goal chats inherit preview protection from the chat that created the goal. */
+internal fun protectedDrawerSessions(protected: Set<String>, goals: List<Goal>): Set<String> =
+    if (protected.isEmpty()) emptySet() else protected + goals.mapNotNull { goal ->
+        if (goal.isProtectedBy(protected)) goal.sessionId else null
+    }
+
 /**
  * Resolves the live drawer state for [sessionId] from local approval waits, local active turns,
  * local per-session tool activity, and live remote device presence.
  */
 fun resolveChatRowActivity(
     sessionId: String?,
+    protectedSessions: Set<String>,
     localWaitingSessions: Set<String>,
     localActiveSessions: Set<String>,
     localSessionTools: Map<String, SessionActivityTracker.SessionToolActivity>,
@@ -66,39 +74,28 @@ fun resolveChatRowActivity(
 ): ChatRowActivity {
     if (sessionId.isNullOrBlank()) return ChatRowActivity.Idle
 
-    val localToolStep = localStepDetail(localSessionTools[sessionId])
-    if (sessionId in localWaitingSessions) {
-        return ChatRowActivity(
-            kind = ChatActivityKind.NEEDS_APPROVAL,
-            stepDetail = localToolStep,
-        )
-    }
-
     val remote = remoteWorking[sessionId]?.takeIf { it.live(nowSeconds) }
-    if (remote != null && remote.state == WorkingPresence.STATE_WAITING) {
+    val (kind, remoteSource) = when {
+        sessionId in localWaitingSessions -> ChatActivityKind.NEEDS_APPROVAL to null
+        remote?.state == WorkingPresence.STATE_WAITING -> ChatActivityKind.NEEDS_APPROVAL to remote
+        sessionId in localActiveSessions -> ChatActivityKind.WORKING to null
+        remote != null -> ChatActivityKind.WORKING to remote
+        else -> return ChatRowActivity.Idle
+    }
+
+    // Neither the subtitle nor the accessibility label may preview a protected chat.
+    if (sessionId in protectedSessions) return ChatRowActivity(kind)
+    if (remoteSource != null) {
         return ChatRowActivity(
-            kind = ChatActivityKind.NEEDS_APPROVAL,
-            stepDetail = normalizeStepDetail(remote.detail),
-            remoteDeviceName = normalizeStepDetail(remote.deviceName),
+            kind = kind,
+            stepDetail = normalizeStepDetail(remoteSource.detail),
+            remoteDeviceName = normalizeStepDetail(remoteSource.deviceName),
         )
     }
 
-    if (sessionId in localActiveSessions) {
-        return ChatRowActivity(
-            kind = ChatActivityKind.WORKING,
-            stepDetail = localToolStep,
-        )
-    }
-
-    if (remote != null) {
-        return ChatRowActivity(
-            kind = ChatActivityKind.WORKING,
-            stepDetail = normalizeStepDetail(remote.detail),
-            remoteDeviceName = normalizeStepDetail(remote.deviceName),
-        )
-    }
-
-    return ChatRowActivity.Idle
+    // The tracker retains lastToolTitle after a turn ends. A separate approval can outlive it.
+    val step = if (sessionId in localActiveSessions) localStepDetail(localSessionTools[sessionId]) else null
+    return ChatRowActivity(kind, stepDetail = step)
 }
 
 /**

@@ -74,10 +74,12 @@ import com.openminis.app.data.repository.ChatRepository
 import com.openminis.app.service.SessionActivityTracker
 import com.openminis.app.ui.theme.ChatColors
 import io.github.nanomuse.chat.ChatRowActivity
+import io.github.nanomuse.chat.protectedDrawerSessions
 import io.github.nanomuse.chat.resolveChatRowActivity
 import io.github.nanomuse.chat.sortSideChatsByActivity
 import io.github.nanomuse.cloud.NanoMuseCloud
 import io.github.nanomuse.guard.RiskGate
+import io.github.nanomuse.guard.SessionAccess
 import io.github.nanomuse.hub.DeviceConversations
 import io.github.nanomuse.hub.Hub
 import io.github.nanomuse.hub.HubStatus
@@ -156,6 +158,8 @@ fun SideChatDrawer(
     }
     val trackedGoals by remember(context) { io.github.nanomuse.goals.GoalStore.get(context).goals }.collectAsState()
     val goalSessionIds = remember(trackedGoals) { trackedGoals.mapNotNull { it.sessionId }.toSet() }
+    val protected by SessionAccess.protected.collectAsState()
+    val protectedSessions = remember(protected, trackedGoals) { protectedDrawerSessions(protected, trackedGoals) }
     // nanoMuse: live drawer activity aggregated once for all rows (local approvals, active turns,
     // per-session tool steps, and remote device presence from ConversationSync).
     val localWaitingSessions by RiskGate.waitingSessions.collectAsState()
@@ -170,20 +174,26 @@ fun SideChatDrawer(
             value = System.currentTimeMillis() / 1000
         }
     }
-    fun activityFor(sessionId: String?): ChatRowActivity = resolveChatRowActivity(
-        sessionId = sessionId,
-        localWaitingSessions = localWaitingSessions,
-        localActiveSessions = localActiveSessions,
-        localSessionTools = localSessionTools,
-        remoteWorking = remoteWorking,
-        nowSeconds = nowSeconds,
-    )
-    val mainActivity = remember(mainSessionId, localWaitingSessions, localActiveSessions, localSessionTools, remoteWorking, nowSeconds) {
-        activityFor(mainSessionId)
+    val activities = remember(
+        protectedSessions, localWaitingSessions, localActiveSessions, localSessionTools, remoteWorking, nowSeconds,
+    ) {
+        (localWaitingSessions + localActiveSessions + remoteWorking.keys).associateWith { id ->
+            resolveChatRowActivity(
+                sessionId = id,
+                protectedSessions = protectedSessions,
+                localWaitingSessions = localWaitingSessions,
+                localActiveSessions = localActiveSessions,
+                localSessionTools = localSessionTools,
+                remoteWorking = remoteWorking,
+                nowSeconds = nowSeconds,
+            )
+        }
     }
+    fun activityFor(id: String?): ChatRowActivity = activities[id] ?: ChatRowActivity.Idle
+    val mainActivity = activityFor(mainSessionId)
     // nanoMuse: a chat from another device of the account is the same chat here (contract C8) — no
     // badge per chat; the turns written elsewhere carry "From Pixel 8" in the bubble instead
-    val sideChats = remember(sessions, mainSessionId, query, localWaitingSessions, localActiveSessions, localSessionTools, remoteWorking, nowSeconds) {
+    val sideChats = remember(sessions, mainSessionId, query, activities) {
         sortSideChatsByActivity(
             items = sessions
                 .filter { it.id != mainSessionId }

@@ -819,9 +819,13 @@ Remote tasks use the same foreground-service tracking as local replies. A succes
 
 ## Unread replies {#unread-replies}
 
-A successful reply completed while its chat is not visible is marked unread in the Muse drawer and classic session list. Collapsed classic groups retain the unread signal. Opening the conversation clears it. Failed, cancelled and duplicate completions do not create unread indicators. This state is local, kept only for the current process, and independent of running and paused badges. The Muse drawer aggregates live status for main and side chats from local approval waits (`RiskGate.waitingSessions`), local active turns and per-session tool steps (`SessionActivityTracker`), and live presence from other synced devices (`ConversationSync.working`). Chats waiting for approval show an attention icon with an approval subtitle and float to the top of the side-chat list; active chats show a small progress ring and a single-line step or device status under the title. All indicators disappear when the run ends or presence expires, independently of unread replies.
+A successful reply completed while its chat is not visible is marked unread in the Muse drawer and classic session list. Collapsed classic groups retain the unread signal. Opening the conversation clears it. Failed, cancelled and duplicate completions do not create unread indicators. This state is local, kept only for the current process, and independent of running and paused badges.
 
 Visibility follows the resumed chat in both layouts, including a draft after its first message. Switching to another tab, covering the chat with another page, or putting the app in the background makes subsequent replies unread.
+
+In the Muse drawer, a progress ring marks a main or side chat that is working. When available, a line under the title shows the current step or the synced device doing the work. An approval request, even one still in the queue, replaces the ring with an alert. Side chats waiting for approval move to the top of the list. These indicators clear when the work ends or the other device's status expires.
+
+For protected chats and goals created from them, the drawer shows only the activity status. It hides step details and device names even while the chat is temporarily unlocked.
 
 ## Picking a device with @
 

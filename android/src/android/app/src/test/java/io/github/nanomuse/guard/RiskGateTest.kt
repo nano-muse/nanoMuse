@@ -194,4 +194,21 @@ class RiskGateTest {
         assertEquals(RiskDecision.DENY, a3.await())
         assertTrue(RiskGate.waitingSessions.value.isEmpty())
     }
+
+    @Test fun `two approvals in one chat keep its marker until the last card times out`() = runTest(dispatcher) {
+        val first = request("rm first")
+        val second = request("rm second").copy(timeoutMs = 1_000)
+        val front = async { RiskGate.ask(first) }
+        val queued = async { RiskGate.ask(second) }
+        runCurrent()
+        assertEquals(setOf(first.sessionId), RiskGate.waitingSessions.value)
+
+        RiskGate.decide(first.id, RiskDecision.DENY)
+        runCurrent()
+        assertEquals(RiskDecision.DENY, front.await())
+        assertEquals(second.id, RiskGate.pending.value?.id)
+        assertEquals(setOf(second.sessionId), RiskGate.waitingSessions.value)
+        assertEquals(RiskDecision.TIMEOUT, queued.await())
+        assertTrue(RiskGate.waitingSessions.value.isEmpty())
+    }
 }
