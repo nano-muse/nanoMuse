@@ -54,6 +54,8 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ Новости
 
+- `2026-12-16` 🎉 Статьи [MemGUI-Agent](https://memgui-agent.github.io/) и [KMB-DF](https://arxiv.org/abs/2602.00717v2) приняты на ICLR 2027.
+- `2026-12-16` 🎤 На [AgenticAICon 2026](https://agenticaicon.zhidx.com/2026beijing/) в Пекине мы представили nanoMuse и приняли участие в дискуссии о персональных агентах.
 - `2026-12-06` 💬 Присоединяйтесь к [сообществу nanoMuse](https://nanomuse.cn/community/) в WeChat, Xiaohongshu, Feishu и Discord.
 - `2026-12-01` 🎉 [MobileForge](https://mobile-forge.github.io/), наша работа по адаптации мобильных GUI-агентов без разметки, принята на AAAI 2027!
 - `2026-11-28` 🎤 Мы представили архитектуру и алгоритмы nanoMuse на [SEE Conf 2026](https://seeconf.antgroup.com/) ([слайды](https://github.com/antgroup/SEEConf/blob/main/2026/%E5%8D%93%E8%B6%8A%20AI%20%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/3.%E5%88%98%E5%B9%BF%E4%B9%89%EF%BC%9AnanoMuse-%20Personal%20Agent%20%E7%9A%84%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E7%AE%97%E6%B3%95%E5%AE%9E%E8%B7%B5.pdf)).
