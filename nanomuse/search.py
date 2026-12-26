@@ -2,7 +2,7 @@
 
 DuckDuckGo needs no key and is the default, but it is scraped, not served: it rate-limits
 and breaks now and then. When that matters, pick a provider with an API — Brave, Tavily or
-Serply, SpecStream or AI/ML API with a key, You.com with or without one (keyless, 100 searches a day), Keenable
+Serply, SpecStream, AI/ML API or SearchApi with a key, You.com with or without one (keyless, 100 searches a day), Keenable
 with or without one (keyless, 1,000 searches an hour), Parallel's
 Search MCP with or without one, or a SearXNG instance you run yourself — in ``[connectors.search]`` or from *Connections →
 Web search*. Whatever is picked, a failed search falls back to DuckDuckGo once, with a
@@ -90,6 +90,14 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "host": "tools.aimlapi.com",
         "keys_url": "https://aimlapi.com/app/keys",
     },
+    # SearchApi: Google's web results as JSON, one page per search. A key from
+    # searchapi.io, sent as a Bearer token.
+    "searchapi": {
+        "label": "SearchApi",
+        "needs_key": True,
+        "host": "www.searchapi.io",
+        "keys_url": "https://www.searchapi.io/",
+    },
     # WebRouter: a library, in the `webrouter` extra, that tries the keyless services of
     # WEBROUTER_CHAIN in order until one answers. `host` lists all of them, since any may be
     # reached; the note on the results names the one that answered.
@@ -119,6 +127,24 @@ MCP_PROTOCOL_VERSION = "2025-06-18"
 AIMLAPI_RUN_URL = "https://tools.aimlapi.com/v1/tools/run"
 # The most one search may cost; `web/search` quotes less than this for up to 20 results.
 AIMLAPI_MAX_COST_USD = 0.05
+SEARCHAPI_URL = "https://www.searchapi.io/api/v1/search"
+# What SearchApi answers, with HTTP 200, when Google has nothing for the query.
+SEARCHAPI_NO_RESULTS = "Google didn't return any results."
+# The interface languages SearchApi accepts as `hl` (its OpenAPI document for the google
+# engine); any other value is refused, so a language outside this set is not sent.
+SEARCHAPI_HL = frozenset(
+    """ach af ak am ar az ban be bem bg bn br bs ca ceb chr ckb co crs cs cy da de ee el en eo es
+    es-419 et eu fa fi fil fo fr fy ga gaa gd gl gn gu ha haw hi hr ht hu hy ia id ig is it iw ja
+    jw ka kg kk km kn ko kri ku ky la lg ln lo loz lt lua lv mfe mg mi mk ml mn mo mr ms mt my ne
+    nl nn no nso ny nyn oc om or pa pcm pl ps pt pt-br pt-pt qu rm rn ro ru rw sd sh si sk sl sn
+    so sq sr sr-latn sr-me st su sv sw ta te tg th ti tk tl tn to tr tt tum tw ug uk ur uz vi wo
+    xh yi yo zh-cn zh-tw zu""".split()
+)
+# DuckDuckGo's region codes, which the tool's `region` uses, name a few languages differently
+# from Google: these take Google's code, and Chinese and Portuguese pick theirs by country below.
+SEARCHAPI_LANGUAGES = {"jp": "ja", "kr": "ko", "he": "iw", "tzh": "zh-tw"}
+# DuckDuckGo's regions that are not a country: SearchApi refuses them as `gl`.
+SEARCHAPI_NOT_A_COUNTRY = frozenset({"XA", "XL"})
 
 
 def _client() -> httpx.AsyncClient:
@@ -161,6 +187,19 @@ def _region(region: str) -> tuple[str, str]:
         return "", ""
     country, lang = region.split("-", 1)
     return country.upper(), lang.lower()
+
+
+def _searchapi_locale(region: str) -> tuple[str, str]:
+    """``'cn-zh'`` → (``gl`` ``cn``, ``hl`` ``zh-cn``) in SearchApi's terms: the country in
+    lower case, and the language mapped to a code it accepts, or ``''`` when there is none."""
+    country, lang = _region(region)
+    gl = country.lower() if country and country not in SEARCHAPI_NOT_A_COUNTRY else ""
+    lang = SEARCHAPI_LANGUAGES.get(lang, lang)
+    if lang == "zh":
+        lang = "zh-tw" if country in ("TW", "HK", "MO") else "zh-cn"
+    elif lang == "pt":
+        lang = "pt-pt" if country == "PT" else "pt-br"
+    return gl, lang if lang in SEARCHAPI_HL else ""
 
 
 class WebSearchProvider:
@@ -330,6 +369,8 @@ class WebSearchProvider:
             return await self._specstream(query, max_results, region)
         if self.name == "aimlapi":
             return await self._aimlapi(query, max_results)
+        if self.name == "searchapi":
+            return await self._searchapi(query, max_results, region)
         if self.name == "webrouter":
             return (await self._webrouter(query, max_results))[0]
         if self.name == "searxng":
@@ -677,6 +718,67 @@ class WebSearchProvider:
                     snippet=" ".join((r.get("snippet") or "").split())[:400],
                 )
             )
+            if len(results) >= max_results:
+                break
+        return results
+
+    async def _searchapi(self, query: str, max_results: int, region: str) -> list[SearchResult]:
+        """SearchApi: Google's web results, ``GET /api/v1/search?engine=google`` at
+        ``www.searchapi.io`` with a Bearer key. One page of up to ten results comes back
+        (Google no longer takes a count), trimmed here to ``max_results``. The ``region`` goes
+        as ``gl`` and ``hl`` in Google's codes. Only each result's title, link, snippet, date
+        and domain are read; the favicons and thumbnails in the reply never reach the model."""
+        gl, hl = _searchapi_locale(region)
+        params: dict[str, Any] = {"engine": "google", "q": query}
+        if gl:
+            params["gl"] = gl
+        if hl:
+            params["hl"] = hl
+        async with _client() as client:
+            resp = await client.get(
+                SEARCHAPI_URL,
+                params=params,
+                headers={
+                    "Accept": "application/json",
+                    "Authorization": f"Bearer {self.api_key()}",
+                    "User-Agent": "nanoMuse",
+                },
+            )
+        if resp.status_code == 400:
+            # a refused parameter; the message names it ("Unsupported value `x` in gl parameter.")
+            try:
+                detail = resp.json()
+            except ValueError:
+                detail = None
+            if isinstance(detail, dict) and isinstance(detail.get("error"), str):
+                raise SearchError(f"{detail['error'][:160]} (HTTP 400)")
+        _raise_for(resp)
+        data = resp.json()
+        if not isinstance(data, dict):
+            raise SearchError("the reply was not a search result")
+        rows = data.get("organic_results")
+        if not isinstance(rows, list):
+            # No results is HTTP 200 with Google's sentence instead of the list (or, now and then,
+            # a successful reply with neither); anything else said on a 200 is a failure.
+            error = data.get("error")
+            if error and error != SEARCHAPI_NO_RESULTS:
+                raise SearchError(str(error)[:160])
+            if not error and (data.get("search_metadata") or {}).get("status") != "Success":
+                raise SearchError("the reply had no results and no status")
+            return []
+        results = []
+        for r in rows:
+            if not isinstance(r, dict) or not isinstance(r.get("link"), str) or not r["link"]:
+                continue
+            url = r["link"]
+            # Some links are Google's own `google.com/goto` redirect rather than the page's
+            # address; `domain` still names the site, so it goes in the snippet.
+            domain = r.get("domain") if "google.com/goto" in url else ""
+            text = " ".join(str(r.get("snippet") or "").split())[:400]
+            notes = [str(n) for n in (r.get("date"), domain) if isinstance(n, str) and n]
+            if notes:
+                text = f"{text} ({', '.join(notes)})" if text else ", ".join(notes)
+            results.append(SearchResult(title=str(r.get("title") or url), url=url, snippet=text))
             if len(results) >= max_results:
                 break
         return results

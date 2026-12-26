@@ -385,14 +385,14 @@ url  = "{{vault:CONTACTS_NEXTCLOUD}}"   # a link, kept in the vault: nanomuse va
 
 ### 网页搜索 {#web-search}
 
-此处设置 `web_search` 使用的服务商。默认 DuckDuckGo 无需配置，但通过抓取网页获取结果，可能限流或偶尔失效。需要 API 服务时，可选带 key 的 [Brave Search](https://brave.com/search/api/)、[Tavily](https://app.tavily.com/)、[Serply](https://serply.io/)（Google 结果）、[SpecStream](https://specstream.ai/docs/search-api)、[AI/ML API](https://docs.aimlapi.com/quickstart/toolbox)；也可选支持无 key 使用的 [You.com](https://you.com/platform/api-keys)、[Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp)、[Keenable](https://docs.keenable.ai/api-reference)；或选不需要 key 的 [WebRouter](https://docs.webrouter.net/)，需另装可选依赖，会依次尝试多家免 key 服务；或自己部署 [SearXNG](https://docs.searxng.org/)，并在 `search.formats` 中启用 `json`。
+此处设置 `web_search` 使用的服务商。默认 DuckDuckGo 无需配置，但通过抓取网页获取结果，可能限流或偶尔失效。需要 API 服务时，可选带 key 的 [Brave Search](https://brave.com/search/api/)、[Tavily](https://app.tavily.com/)、[Serply](https://serply.io/)（Google 结果）、[SpecStream](https://specstream.ai/docs/search-api)、[AI/ML API](https://docs.aimlapi.com/quickstart/toolbox)、[SearchApi](https://www.searchapi.io/docs/google)（Google 结果）；也可选支持无 key 使用的 [You.com](https://you.com/platform/api-keys)、[Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp)、[Keenable](https://docs.keenable.ai/api-reference)；或选不需要 key 的 [WebRouter](https://docs.webrouter.net/)，需另装可选依赖，会依次尝试多家免 key 服务；或自己部署 [SearXNG](https://docs.searxng.org/)，并在 `search.formats` 中启用 `json`。
 
 手机的连接 → 网页搜索提供相同选择，key 以 `SEARCH_API_KEY` 存入保险库，点击「测试」会实际搜索一次。
 
 ```toml
 [connectors.search]
-provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | webrouter | searxng
-api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi，以及有 key 的 you、parallel 或 keenable：nanomuse vault set SEARCH_API_KEY
+provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | searchapi | webrouter | searxng
+api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi / searchapi，以及有 key 的 you、parallel 或 keenable：nanomuse vault set SEARCH_API_KEY
 base_url = ""                    # searxng: your instance, e.g. "http://127.0.0.1:8080"
 fallback = true                  # false：搜索失败就失败，不再转去 DuckDuckGo
 ```
@@ -410,6 +410,8 @@ SpecStream 把查询发到 `api.specstream.ai/v1/web-search`，在 [specstream.a
 AI/ML API 通过 `POST tools.aimlapi.com/v1/tools/run` 运行其 [Toolbox](https://docs.aimlapi.com/quickstart/toolbox) 的 `web/search` 工具，[aimlapi.com/app/keys](https://aimlapi.com/app/keys) 的 key（与自有 key 目录里它的模型用同一把）以 Bearer token 发送。只发送查询、结果数和每次 $0.05 的费用上限；每次搜索计入该 AI/ML API 账户。运行失败、等待结束时仍未完成或余额不足时，会说明原因并由 DuckDuckGo 补查一次。key 只发往 `tools.aimlapi.com`：遇到重定向视为失败，不会跟随。
 
 AI/ML API 的成功响应必须明确表示运行已完成，并包含结果列表。空列表是有效结果；缺少状态或结果格式错误都按失败处理，连接测试也遵循这一规则。关闭回退后，会直接报告失败，不再查询 DuckDuckGo。服务返回明确的 `insufficient_funds` 错误码时，会提示余额不足，不会误报为 key 被拒绝。
+
+SearchApi 把查询以 Google 网页搜索（`engine=google`）发到 `www.searchapi.io/api/v1/search`，在 [searchapi.io](https://www.searchapi.io/) 拿到的 key 以 Bearer token 发送。每次返回一页 Google 结果，最多十条，工具只保留需要的条数。`region` 转换为 Google 的 `gl` 和 `hl`（`cn-zh` 对应 `gl=cn`、`hl=zh-cn`）；Google 没有对应代码的语言不会发送，国家照常生效。每条结果的摘要取自 Google，整理为一行，Google 显示日期时一并附上。部分链接是 Google 自己的 `google.com/goto` 跳转地址，而不是页面地址；这类结果保留该链接，并在摘要里补上站点域名。只读取每条结果的标题、链接、摘要、日期和域名：返回内容里的图标和缩略图不会到达模型。key 被拒绝、限流或参数不被接受时会说明原因；Google 没有结果的查询返回空结果，不算失败。开启回退时，由 DuckDuckGo 补查一次。
 
 审批卡会列出可能收到查询的所有主机。默认开启回退（`fallback = true`），其他服务搜索失败时，DuckDuckGo 会再查一次，结果上方会注明。如果缺少必要的 key、实例地址，或选了 WebRouter 但没有安装，查询只发给 DuckDuckGo。设置 `fallback = false` 后，遇到上述情况会直接报错。`nanomuse doctor` 会指出缺少的配置。
 

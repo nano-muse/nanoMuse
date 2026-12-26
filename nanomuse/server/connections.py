@@ -901,8 +901,8 @@ class Connections:
 
     def set_search(self, body: dict[str, Any]) -> dict[str, Any]:
         """Who answers web searches: DuckDuckGo (nothing to set), Brave, Tavily, Serply,
-        SpecStream or AI/ML API with a key, You.com, Parallel or Keenable with or without one, WebRouter
-        with its extra installed, or a SearXNG instance by URL."""
+        SpecStream, AI/ML API or SearchApi with a key, You.com, Parallel or Keenable with or without
+        one, WebRouter with its extra installed, or a SearXNG instance by URL."""
         from nanomuse.search import PROVIDERS as SEARCH_PROVIDERS
 
         web = dict(self.data.get("search") or {})
