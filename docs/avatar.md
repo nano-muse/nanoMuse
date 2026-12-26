@@ -111,21 +111,23 @@ place. Pick the new clip again to retry.
 Use a clip up to 15 seconds and 30 MB. An MP4 or MOV with H.264 video works across
 [devices](every-device.md). iPhone and desktop also accept HEVC when the device can play it.
 Android 1.0.12 added WebM files and recognizes HEVC, MPEG-4 Visual and VP9 video too.
+Android and iPhone also accept animated GIFs for both the default clip and per-mood clips;
+single-frame static GIFs and corrupted files are refused.
 Playback depends on the phone's decoder. Check the preview before tapping **Use**.
 The app does not trim or convert the file.
 
 The clip stays on the device that chose it. It is not uploaded to nanoMuse Cloud and does not
 sync to your other devices, unlike the stills of a studio face; each device chooses its own.
-On Android it lives under `minis-global/nanomuse/avatar/own-clip.mp4` with its first frame
-beside it as `own-clip.png`, filed with the signed-in account's other files; on iOS under the
-app's `Application Support/nanomuse/avatar/own-clip.mp4`; on the desktop under
-`$DSH_HOME/nanomuse/avatar/own-clip.mp4`. It survives a new studio face and a reset to the
-built-in one.
+On Android it lives under `minis-global/nanomuse/avatar/own-clip.mp4` (or `own-clip.gif` for
+an animated GIF) with its first frame beside it as `own-clip.png`, filed with the signed-in
+account's other files; on iOS under the app's `Application Support/nanomuse/avatar/own-clip.mp4`
+(or `own-clip.gif`); on the desktop under `$DSH_HOME/nanomuse/avatar/own-clip.mp4`. It survives
+a new studio face and a reset to the built-in one.
 
 On Android that folder is inside the app's own storage, which no file manager or shell can
 open, so the workbench's menu has *Save to gallery*: it copies the base picture, the mood stills,
 the four candidates of the last generation, the animated moods and your own clips to
-`Pictures/nanoMuse/avatar` and `Movies/nanoMuse/avatar`, each batch named by the minute it
+`Pictures/nanoMuse/avatar` (including animated GIF clips) and `Movies/nanoMuse/avatar`, each batch named by the minute it
 was saved, and says how many pictures and clips landed. Nothing goes anywhere but the gallery
 of the same phone; it is the way to keep a face or a clip before clearing the app's data or
 moving to a new phone. ([#664](https://github.com/nano-muse/nanoMuse/issues/664))

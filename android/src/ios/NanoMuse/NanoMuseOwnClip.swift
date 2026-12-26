@@ -18,6 +18,7 @@
 //
 
 import AVFoundation
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -42,6 +43,13 @@ final class NanoMuseOwnClip: ObservableObject {
         return set
     }()
 
+    /// The uniform type identifier for animated GIF clips.
+    nonisolated static let gifType = UTType.gif.identifier
+
+    enum Kind: Equatable {
+        case video, gif
+    }
+
     enum Refusal: Equatable {
         case format, tooLong, tooLarge
     }
@@ -61,6 +69,7 @@ final class NanoMuseOwnClip: ObservableObject {
         let poster: UIImage?
         let durationMs: Int64
         let bytes: Int64
+        var kind: Kind = .video
         var mood: NanoMuseMood? = nil
     }
 
@@ -74,8 +83,13 @@ final class NanoMuseOwnClip: ObservableObject {
     /// whatever its size), then the length, then the size. Nil means the clip is taken.
     nonisolated static func check(_ p: Probe) -> Refusal? {
         guard let codec = p.codec, let duration = p.durationMs else { return .format }
-        if !codecs.contains(codec) { return .format }
-        if let container = p.container, !containers.contains(container) { return .format }
+        if codec == gifType {
+            if let container = p.container, container != gifType { return .format }
+        } else {
+            if !codecs.contains(codec) { return .format }
+            if let container = p.container, !containers.contains(container) { return .format }
+        }
+        if duration <= 0 { return .format }
         if duration >= Int64(maxSeconds + 1) * 1000 { return .tooLong }
         if let bytes = p.bytes, bytes > maxBytes { return .tooLarge }
         return nil
@@ -98,24 +112,63 @@ final class NanoMuseOwnClip: ObservableObject {
 
     private init() {
         // a copy that was never used or cancelled (the app died in between) is of no use now
-        try? FileManager.default.removeItem(at: Self.pendingFile)
+        Self.clearPending()
         rescan()
     }
 
     // MARK: Paths
 
     nonisolated static var clipFile: URL { NanoMuseFaceStore.directory.appendingPathComponent("own-clip.mp4") }
+    nonisolated static var gifClipFile: URL { NanoMuseFaceStore.directory.appendingPathComponent("own-clip.gif") }
     nonisolated static var posterFile: URL { NanoMuseFaceStore.directory.appendingPathComponent("own-clip.png") }
     nonisolated static var pendingFile: URL { NanoMuseFaceStore.directory.appendingPathComponent("own-clip.pending.mp4") }
+    nonisolated static func pendingFile(for kind: Kind) -> URL {
+        let ext = kind == .gif ? "gif" : "mp4"
+        return NanoMuseFaceStore.directory.appendingPathComponent("own-clip.pending.\(UUID().uuidString).\(ext)")
+    }
     nonisolated static func moodClipFile(_ mood: NanoMuseMood) -> URL {
         NanoMuseFaceStore.directory.appendingPathComponent("own-clip-\(mood.rawValue).mp4")
+    }
+    nonisolated static func moodGifClipFile(_ mood: NanoMuseMood) -> URL {
+        NanoMuseFaceStore.directory.appendingPathComponent("own-clip-\(mood.rawValue).gif")
     }
     nonisolated static func moodPosterFile(_ mood: NanoMuseMood) -> URL {
         NanoMuseFaceStore.directory.appendingPathComponent("own-clip-\(mood.rawValue).png")
     }
+    nonisolated static func isGifURL(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "gif"
+    }
+
+    nonisolated private static func clearPending() {
+        let fm = FileManager.default
+        if let names = try? fm.contentsOfDirectory(atPath: NanoMuseFaceStore.directory.path) {
+            for name in names where name.hasPrefix("own-clip.pending.") {
+                try? fm.removeItem(at: NanoMuseFaceStore.directory.appendingPathComponent(name))
+            }
+        }
+    }
 
     nonisolated private static func size(of url: URL) -> Int64? {
         ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value
+    }
+
+    nonisolated private static func modified(of url: URL) -> Date {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date) ?? .distantPast
+    }
+
+    nonisolated private static func resolveClip(video: URL, gif: URL) -> URL? {
+        let hasVideo = (size(of: video) ?? 0) > 0
+        let hasGif = (size(of: gif) ?? 0) > 0
+        switch (hasVideo, hasGif) {
+        case (true, true):
+            return modified(of: gif) >= modified(of: video) ? gif : video
+        case (false, true):
+            return gif
+        case (true, false):
+            return video
+        case (false, false):
+            return nil
+        }
     }
 
     /// The clip is up to 30 MB the person can pick again: it stays out of the iCloud and
@@ -130,8 +183,7 @@ final class NanoMuseOwnClip: ObservableObject {
 
     /// Reads the folder again: after an import, "Default face", or an account change (C12).
     func rescan() {
-        let url = Self.clipFile
-        if let size = Self.size(of: url), size > 0 {
+        if let url = Self.resolveClip(video: Self.clipFile, gif: Self.gifClipFile) {
             clip = url
             poster = (try? Data(contentsOf: Self.posterFile)).flatMap { UIImage(data: $0) }
         } else {
@@ -141,8 +193,7 @@ final class NanoMuseOwnClip: ObservableObject {
         var next: [NanoMuseMood: URL] = [:]
         var stills: [NanoMuseMood: UIImage] = [:]
         for mood in NanoMuseMood.allCases {
-            let url = Self.moodClipFile(mood)
-            if let size = Self.size(of: url), size > 0 {
+            if let url = Self.resolveClip(video: Self.moodClipFile(mood), gif: Self.moodGifClipFile(mood)) {
                 next[mood] = url
                 if let data = try? Data(contentsOf: Self.moodPosterFile(mood)),
                    let image = UIImage(data: data) {
@@ -157,16 +208,40 @@ final class NanoMuseOwnClip: ObservableObject {
     /// "Use": the pending copy becomes the clip, its first frame the still.
     func adopt(_ pending: Pending, mood: NanoMuseMood? = nil) {
         let fm = FileManager.default
+        guard fm.fileExists(atPath: pending.url.path) else { return }
         try? fm.createDirectory(at: NanoMuseFaceStore.directory, withIntermediateDirectories: true)
-        let destination = mood.map(Self.moodClipFile) ?? Self.clipFile
-        let still = mood.map(Self.moodPosterFile) ?? Self.posterFile
-        try? fm.removeItem(at: destination)
-        do {
-            try fm.moveItem(at: pending.url, to: destination)
-        } catch {
-            try? fm.copyItem(at: pending.url, to: destination)
-            try? fm.removeItem(at: pending.url)
+        let destination: URL
+        let alternate: URL
+        if pending.kind == .gif {
+            destination = mood.map(Self.moodGifClipFile) ?? Self.gifClipFile
+            alternate = mood.map(Self.moodClipFile) ?? Self.clipFile
+        } else {
+            destination = mood.map(Self.moodClipFile) ?? Self.clipFile
+            alternate = mood.map(Self.moodGifClipFile) ?? Self.gifClipFile
         }
+        let still = mood.map(Self.moodPosterFile) ?? Self.posterFile
+        var saved = false
+        if fm.fileExists(atPath: destination.path) {
+            if (try? fm.replaceItemAt(destination, withItemAt: pending.url)) != nil {
+                saved = true
+            }
+        }
+        if !saved {
+            do {
+                if fm.fileExists(atPath: destination.path) {
+                    try fm.removeItem(at: destination)
+                }
+                try fm.moveItem(at: pending.url, to: destination)
+                saved = true
+            } catch {
+                if (try? fm.copyItem(at: pending.url, to: destination)) != nil {
+                    try? fm.removeItem(at: pending.url)
+                    saved = true
+                }
+            }
+        }
+        guard saved else { return }
+        try? fm.removeItem(at: alternate)
         Self.keepOutOfBackup(destination)
         if let poster = pending.poster, let png = poster.pngData() {
             try? png.write(to: still, options: .atomic)
@@ -187,6 +262,7 @@ final class NanoMuseOwnClip: ObservableObject {
     func clearDefaultOnly() {
         let fm = FileManager.default
         try? fm.removeItem(at: Self.clipFile)
+        try? fm.removeItem(at: Self.gifClipFile)
         try? fm.removeItem(at: Self.posterFile)
         version += 1
         rescan()
@@ -197,16 +273,19 @@ final class NanoMuseOwnClip: ObservableObject {
         let fm = FileManager.default
         if let mood {
             try? fm.removeItem(at: Self.moodClipFile(mood))
+            try? fm.removeItem(at: Self.moodGifClipFile(mood))
             try? fm.removeItem(at: Self.moodPosterFile(mood))
         } else {
             try? fm.removeItem(at: Self.clipFile)
+            try? fm.removeItem(at: Self.gifClipFile)
             try? fm.removeItem(at: Self.posterFile)
             for state in NanoMuseMood.allCases {
                 try? fm.removeItem(at: Self.moodClipFile(state))
+                try? fm.removeItem(at: Self.moodGifClipFile(state))
                 try? fm.removeItem(at: Self.moodPosterFile(state))
             }
         }
-        try? fm.removeItem(at: Self.pendingFile)
+        Self.clearPending()
         version += 1
         rescan()
     }
@@ -220,10 +299,21 @@ final class NanoMuseOwnClip: ObservableObject {
         return String(bytes: bytes, encoding: .ascii) ?? String(code)
     }
 
-    /// Looks at the file without copying it: the size from the file system, the container from
-    /// its type, the length and the codec of the first video track from AVFoundation.
+    /// Looks at the file without copying it: the size from the file system, animated GIF blocks
+    /// via NanoMuseGifInspector when the file carries a GIF header, otherwise the container, length
+    /// and first video track codec from AVFoundation.
     nonisolated static func probe(_ url: URL) async -> Probe {
         let bytes = size(of: url)
+        if let gif = NanoMuseGifInspector.inspect(url: url, maxBytes: maxBytes) {
+            switch gif {
+            case .animated(_, _, _, let durationMs, let inspectedBytes):
+                return Probe(container: gifType, codec: gifType, durationMs: durationMs, bytes: bytes ?? inspectedBytes)
+            case .tooLarge:
+                return Probe(container: gifType, codec: gifType, durationMs: 1_000, bytes: bytes ?? (maxBytes + 1))
+            case .staticGif, .invalid:
+                return Probe(container: gifType, codec: nil, durationMs: nil, bytes: bytes)
+            }
+        }
         let container = UTType(filenameExtension: url.pathExtension)?.identifier
         let asset = AVURLAsset(url: url)
         var durationMs: Int64?
@@ -247,6 +337,45 @@ final class NanoMuseOwnClip: ObservableObject {
         return UIImage(cgImage: result.image)
     }
 
+    /// Verifies ImageIO can decode at least the first two frames of a GIF and returns the
+    /// first frame scaled down to at most 512 px on a side.
+    nonisolated static func gifFirstFrame(_ url: URL) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              CGImageSourceGetCount(source) >= 2 else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let first = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary),
+              CGImageSourceCreateImageAtIndex(source, 1, options as CFDictionary) != nil else {
+            return nil
+        }
+        return scaledImage(first, maxSide: 512)
+    }
+
+    nonisolated private static func scaledImage(_ cgImage: CGImage, maxSide: Int) -> UIImage {
+        let w = cgImage.width
+        let h = cgImage.height
+        guard w > 0, h > 0 else { return UIImage(cgImage: cgImage) }
+        let longest = max(w, h)
+        guard longest > maxSide else { return UIImage(cgImage: cgImage) }
+        let scale = Double(maxSide) / Double(longest)
+        let outW = max(1, Int((Double(w) * scale).rounded()))
+        let outH = max(1, Int((Double(h) * scale).rounded()))
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: bitmapInfo
+        ) else {
+            return UIImage(cgImage: cgImage)
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: outW, height: outH))
+        return UIImage(cgImage: ctx.makeImage() ?? cgImage)
+    }
+
     /// The whole import: a look first, and a clip the rule refuses never reaches the avatar
     /// folder; one it takes is moved there as a pending file, its first frame decoded, and
     /// handed back for the preview. `url` is the picker's temporary copy; it is gone afterwards.
@@ -256,8 +385,9 @@ final class NanoMuseOwnClip: ObservableObject {
             try? FileManager.default.removeItem(at: url)
             return .refused(why, probe)
         }
+        let kind: Kind = probe.codec == gifType ? .gif : .video
         let fm = FileManager.default
-        let dst = pendingFile
+        let dst = pendingFile(for: kind)
         do {
             try fm.createDirectory(at: NanoMuseFaceStore.directory, withIntermediateDirectories: true)
             try? fm.removeItem(at: dst)
@@ -272,29 +402,47 @@ final class NanoMuseOwnClip: ObservableObject {
             return .failed(error.localizedDescription)
         }
         keepOutOfBackup(dst)
-        let poster = await firstFrame(dst)
-        return .ready(Pending(url: dst, poster: poster, durationMs: probe.durationMs ?? 0, bytes: probe.bytes ?? size(of: dst) ?? 0))
+        let poster: UIImage?
+        if kind == .gif {
+            guard let decoded = gifFirstFrame(dst) else {
+                try? fm.removeItem(at: dst)
+                return .failed("cannot decode gif")
+            }
+            poster = decoded
+        } else {
+            poster = await firstFrame(dst)
+        }
+        return .ready(Pending(url: dst, poster: poster, durationMs: probe.durationMs ?? 0, bytes: probe.bytes ?? size(of: dst) ?? 0, kind: kind))
     }
 }
 
 // MARK: - Picking
 
-/// The picked video as a file: the photo library hands over a copy, kept in the temporary
-/// folder with its own extension until the import has looked at it.
+/// The picked video or animated GIF as a file: the photo library hands over a copy, kept in the
+/// temporary folder with its own extension until the import has looked at it.
 struct NanoMuseOwnClipFile: Transferable {
     let url: URL
 
+    nonisolated private static func copyIncoming(_ received: ReceivedTransferredFile, defaultExtension: String) throws -> URL {
+        let name = "own-clip-" + String(UUID().uuidString.prefix(8))
+        let ext = received.file.pathExtension.isEmpty ? defaultExtension : received.file.pathExtension
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent(ext.isEmpty ? name : name + "." + ext)
+        try? FileManager.default.removeItem(at: tmp)
+        try FileManager.default.copyItem(at: received.file, to: tmp)
+        return tmp
+    }
+
     static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .gif) { file in
+            SentTransferredFile(file.url)
+        } importing: { received in
+            Self(url: try copyIncoming(received, defaultExtension: "gif"))
+        }
         FileRepresentation(contentType: .movie) { file in
             SentTransferredFile(file.url)
         } importing: { received in
-            let name = "own-clip-" + String(UUID().uuidString.prefix(8))
-            let ext = received.file.pathExtension
-            let tmp = FileManager.default.temporaryDirectory
-                .appendingPathComponent(ext.isEmpty ? name : name + "." + ext)
-            try? FileManager.default.removeItem(at: tmp)
-            try FileManager.default.copyItem(at: received.file, to: tmp)
-            return Self(url: tmp)
+            Self(url: try copyIncoming(received, defaultExtension: ""))
         }
     }
 }
@@ -352,6 +500,11 @@ final class NanoMuseOwnClipPicker: ObservableObject {
     func handle(_ picked: PhotosPickerItem?) {
         guard let picked else { return }
         item = nil
+        let types = picked.supportedContentTypes
+        if !types.isEmpty && !types.contains(where: { $0.conforms(to: .gif) || $0.conforms(to: .movie) }) {
+            self.message = Self.refusalText(.format, NanoMuseOwnClip.Probe())
+            return
+        }
         busy = true
         let targetMood = mood
         Task { @MainActor [weak self] in
@@ -413,7 +566,7 @@ final class NanoMuseOwnClipPicker: ObservableObject {
     nonisolated static func refusalText(_ why: NanoMuseOwnClip.Refusal, _ probe: NanoMuseOwnClip.Probe) -> String {
         switch why {
         case .format:
-            return AppLocalized("That file cannot be used here. Pick an MP4 or MOV with H.264 or HEVC video, up to 15 seconds and 30 MB.")
+            return AppLocalized("That file cannot be used here. Pick an MP4 or MOV with H.264 or HEVC video, or an animated GIF, up to 15 seconds and 30 MB.")
         case .tooLong:
             return String(format: AppLocalized("That clip runs %d seconds. The limit is 15 seconds, and 30 MB."), Int((probe.durationMs ?? 0) / 1000))
         case .tooLarge:
@@ -429,10 +582,10 @@ struct NanoMuseOwnClipHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .photosPicker(isPresented: $picker.presented, selection: $picker.item, matching: .videos)
+            .photosPicker(isPresented: $picker.presented, selection: $picker.item, matching: .any(of: [.videos, .images]))
             .fileImporter(
                 isPresented: $picker.filesPresented,
-                allowedContentTypes: [.mpeg4Movie, .quickTimeMovie, .movie]
+                allowedContentTypes: [.mpeg4Movie, .quickTimeMovie, .movie, .gif]
             ) { result in
                 picker.handleFileImport(result)
             }
@@ -509,7 +662,7 @@ struct NanoMuseOwnClipPreview: View {
             .padding(.top, 8)
             .accessibilityLabel(Text(AppLocalized("Preview of your clip")))
             Text(String(format: AppLocalized("%d s · %@"),
-                        Int((pending.durationMs + 500) / 1000),
+                        max(1, Int((pending.durationMs + 500) / 1000)),
                         ByteCountFormatter.string(fromByteCount: pending.bytes, countStyle: .file)))
                 .font(.footnote)
                 .foregroundStyle(.secondary)

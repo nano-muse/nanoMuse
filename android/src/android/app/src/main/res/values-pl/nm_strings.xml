@@ -384,7 +384,7 @@
     <string name="nm_own_photo_local">Zdjęcie pozostaje na tym telefonie. Pojawia się zamiast awatara konta, chyba że odtwarzany jest jeden z Twoich klipów.</string>
     <string name="nm_own_photo_failed">Nie udało się zmienić zdjęcia. Sprawdź plik obrazu i ilość wolnego miejsca w telefonie.</string>
     <string name="nm_own_clip_title">Twój własny klip</string>
-    <string name="nm_own_clip_body">Film odtwarza się w pętli bez dźwięku w spoczynku i przy nastrojach bez własnego filmu. Maksymalnie 15 sekund i 30 MB. Zalecamy MP4 lub MOV z kodekiem H.264.</string>
+    <string name="nm_own_clip_body">Klip odtwarza się w pętli bez dźwięku w spoczynku i przy nastrojach bez własnego klipu. Użyj pliku MP4 lub MOV (zalecamy H.264) albo animowanego GIF-a, maksymalnie 15 sekund i 30 MB.</string>
     <string name="nm_own_clip_on">Twój klip jest włączony i gra w każdym nastroju; tam, gdzie pokazywany jest nieruchomy obraz, nadal używane są narysowane obrazy. „Domyślna twarz” go usuwa.</string>
     <string name="nm_own_clip_local">Klip zostaje na tym telefonie. Nie jest wysyłany do nanoMuse Cloud ani synchronizowany z Twoimi innymi urządzeniami.</string>
     <string name="nm_own_clip_choose">Wybierz klip</string>
@@ -397,7 +397,7 @@
     <string name="nm_own_clip_preview_body">Tak gra jako twarz: bez dźwięku, w pętli, przycięty do koła.</string>
     <string name="nm_own_clip_details">%1$d s · %2$s</string>
     <string name="nm_own_clip_use">Użyj</string>
-    <string name="nm_own_clip_refused_format">Tego pliku nie da się tu użyć. Wybierz MP4 lub MOV z wideo H.264, najwyżej 15 sekund i 30 MB.</string>
+    <string name="nm_own_clip_refused_format">Tego pliku nie da się tu użyć. Wybierz MP4 lub MOV z wideo H.264 albo animowany GIF, najwyżej 15 sekund i 30 MB.</string>
     <string name="nm_own_clip_refused_long">Ten klip trwa %1$d sekund. Limit to 15 sekund i 30 MB.</string>
     <string name="nm_own_clip_refused_large">Ten klip ma %1$s. Limit to 30 MB i 15 sekund.</string>
     <string name="nm_own_clip_unreadable">Nie udało się odczytać klipu. Spróbuj innego.</string>

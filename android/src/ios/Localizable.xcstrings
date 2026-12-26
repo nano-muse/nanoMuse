@@ -17369,61 +17369,61 @@
         }
       }
     },
-    "A short video of yours plays as the face at rest, and the other moods fall back to it. MP4 or MOV with H.264 or HEVC video, up to 15 seconds and 30 MB; it plays muted in a loop." : {
+    "A short video or animated GIF of yours plays as the face at rest, and the other moods fall back to it. MP4 or MOV with H.264 or HEVC video, or an animated GIF, up to 15 seconds and 30 MB; it plays muted in a loop." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein kurzes Video von dir läuft als Gesicht im Ruhezustand, und die anderen Stimmungen greifen darauf zurück. MP4 oder MOV mit H.264- oder HEVC-Video, höchstens 15 Sekunden und 30 MB; es läuft stumm in einer Schleife."
+            "value" : "Ein kurzes Video oder ein animiertes GIF von dir läuft als Gesicht im Ruhezustand, und die anderen Stimmungen greifen darauf zurück. MP4 oder MOV mit H.264- oder HEVC-Video oder ein animiertes GIF, höchstens 15 Sekunden und 30 MB; es läuft stumm in einer Schleife."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A short video of yours plays as the face at rest, and the other moods fall back to it. MP4 or MOV with H.264 or HEVC video, up to 15 seconds and 30 MB; it plays muted in a loop."
+            "value" : "A short video or animated GIF of yours plays as the face at rest, and the other moods fall back to it. MP4 or MOV with H.264 or HEVC video, or an animated GIF, up to 15 seconds and 30 MB; it plays muted in a loop."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un vídeo corto tuyo se reproduce como la cara en reposo, y los demás estados recurren a él. MP4 o MOV con vídeo H.264 o HEVC, de hasta 15 segundos y 30 MB; se reproduce sin sonido en bucle."
+            "value" : "Un vídeo corto o un GIF animado tuyo se reproduce como la cara en reposo, y los demás estados recurren a él. MP4 o MOV con vídeo H.264 o HEVC, o un GIF animado, de hasta 15 segundos y 30 MB; se reproduce sin sonido en bucle."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une courte vidéo à vous s'affiche comme visage au repos, et les autres humeurs s'y rabattent. MP4 ou MOV en vidéo H.264 ou HEVC, 15 secondes et 30 Mo au plus ; elle tourne en boucle, sans le son."
+            "value" : "Une courte vidéo ou un GIF animé à vous s'affiche comme visage au repos, et les autres humeurs s'y rabattent. MP4 ou MOV en vidéo H.264 ou HEVC, ou GIF animé, 15 secondes et 30 Mo au plus ; il tourne en boucle, sans le son."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自分の短い動画が待機中の顔として再生され、他の状態でも同じ動画が使われます。H.264 または HEVC の MP4 または MOV、最長 15 秒、最大 30 MB。無音でループ再生されます。"
+            "value" : "自分の短い動画やアニメーション GIF が待機中の顔として再生され、他の状態でも同じものが使われます。H.264 または HEVC の MP4、MOV、またはアニメーション GIF、最長 15 秒、最大 30 MB。無音でループ再生されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내 짧은 동영상이 대기 중 얼굴로 재생되고, 다른 상태에서도 같은 동영상을 씁니다. H.264 또는 HEVC 영상의 MP4 또는 MOV, 최대 15초, 30 MB까지. 음소거로 반복 재생됩니다."
+            "value" : "내 짧은 동영상이나 애니메이션 GIF가 대기 중 얼굴로 재생되고, 다른 상태에서도 같은 클립을 씁니다. H.264 또는 HEVC 영상의 MP4, MOV 또는 애니메이션 GIF, 최대 15초, 30 MB까지. 음소거로 반복 재생됩니다."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Короткое видео из вашей галереи играет как лицо в покое, а остальные состояния тоже используют его. MP4 или MOV с видео H.264 или HEVC, не длиннее 15 секунд и не больше 30 МБ; играет без звука, по кругу."
+            "value" : "Короткое видео или анимированный GIF из вашей галереи играет как лицо в покое, а остальные состояния тоже используют его. MP4 или MOV с видео H.264 или HEVC, либо анимированный GIF, не длиннее 15 секунд и не больше 30 МБ; играет без звука, по кругу."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一段你自己的短视频会作为待机时的形象播放，其他状态也沿用它。MP4 或 MOV，H.264 或 HEVC 视频，最长 15 秒、最大 30 MB；静音循环播放。"
+            "value" : "一段你自己的短视频或动态 GIF 会作为待机时的形象播放，其他状态也沿用它。支持 H.264 或 HEVC 编码的 MP4、MOV，或动态 GIF，最长 15 秒、最大 30 MB；静音循环播放。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一段你自己的短影片會作為待機時的形象播放，其他狀態也沿用它。MP4 或 MOV，H.264 或 HEVC 影片，最長 15 秒、最大 30 MB；靜音循環播放。"
+            "value" : "一段你自己的短影片或動態 GIF 會作為待機時的形象播放，其他狀態也沿用它。支援 H.264 或 HEVC 編碼的 MP4、MOV，或動態 GIF，最長 15 秒、最大 30 MB；靜音循環播放。"
           }
         }
       }
@@ -141162,61 +141162,61 @@
         }
       }
     },
-    "That file cannot be used here. Pick an MP4 or MOV with H.264 or HEVC video, up to 15 seconds and 30 MB." : {
+    "That file cannot be used here. Pick an MP4 or MOV with H.264 or HEVC video, or an animated GIF, up to 15 seconds and 30 MB." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Datei kann hier nicht verwendet werden. Wähle ein MP4 oder MOV mit H.264- oder HEVC-Video, höchstens 15 Sekunden und 30 MB."
+            "value" : "Diese Datei kann hier nicht verwendet werden. Wähle ein MP4 oder MOV mit H.264- oder HEVC-Video oder ein animiertes GIF, höchstens 15 Sekunden und 30 MB."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That file cannot be used here. Pick an MP4 or MOV with H.264 or HEVC video, up to 15 seconds and 30 MB."
+            "value" : "That file cannot be used here. Pick an MP4 or MOV with H.264 or HEVC video, or an animated GIF, up to 15 seconds and 30 MB."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ese archivo no se puede usar aquí. Elige un MP4 o MOV con vídeo H.264 o HEVC, de hasta 15 segundos y 30 MB."
+            "value" : "Ese archivo no se puede usar aquí. Elige un MP4 o MOV con vídeo H.264 o HEVC, o un GIF animado, de hasta 15 segundos y 30 MB."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce fichier ne peut pas être utilisé ici. Choisissez un MP4 ou MOV en vidéo H.264 ou HEVC, 15 secondes et 30 Mo au plus."
+            "value" : "Ce fichier ne peut pas être utilisé ici. Choisissez un MP4 ou MOV en vidéo H.264 ou HEVC, ou un GIF animé, 15 secondes et 30 Mo au plus."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このファイルはここでは使えません。H.264 または HEVC の MP4 または MOV で、15 秒以内かつ 30 MB 以内のものを選んでください。"
+            "value" : "このファイルはここでは使えません。H.264 または HEVC の MP4、MOV、またはアニメーション GIF で、15 秒以内かつ 30 MB 以内のものを選んでください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 파일은 여기서 쓸 수 없습니다. H.264 또는 HEVC 영상의 MP4 또는 MOV로, 15초 이하이고 30 MB 이하인 것을 고르세요."
+            "value" : "이 파일은 여기서 쓸 수 없습니다. H.264 또는 HEVC 영상의 MP4, MOV 또는 애니메이션 GIF로, 15초 이하이고 30 MB 이하인 것을 고르세요."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Этот файл здесь не подходит. Выберите MP4 или MOV с видео H.264 или HEVC, не длиннее 15 секунд и не больше 30 МБ."
+            "value" : "Этот файл здесь не подходит. Выберите MP4 или MOV с видео H.264 или HEVC, либо анимированный GIF, не длиннее 15 секунд и не больше 30 МБ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这个文件无法在这里使用。请选择 MP4 或 MOV（H.264 或 HEVC 视频），最长 15 秒、最大 30 MB。"
+            "value" : "这个文件无法在这里使用。请选择 H.264 或 HEVC 编码的 MP4、MOV，或动态 GIF，最长 15 秒、最大 30 MB。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這個檔案無法在這裡使用。請選擇 MP4 或 MOV（H.264 或 HEVC 影片），最長 15 秒、最大 30 MB。"
+            "value" : "這個檔案無法在這裡使用。請選擇 H.264 或 HEVC 編碼的 MP4、MOV，或動態 GIF，最長 15 秒、最大 30 MB。"
           }
         }
       }

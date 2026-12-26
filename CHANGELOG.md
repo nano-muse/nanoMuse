@@ -33,8 +33,11 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 - Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
 - Kept the previous avatar clip if saving its replacement failed and explained how to retry. For #1100.
+- Added animated GIF support for custom avatar clips (default and per-mood) in the avatar studio and profile menu, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
 
 ### iOS
+
+- Added animated GIF support for custom avatar clips (default and per-mood) from Photos and Files, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
 
 - Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
 - Fixed the sign-in screen keeping the previous server's settings, code and resend timer after switching servers. For #1109.

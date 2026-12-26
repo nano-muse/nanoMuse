@@ -40,8 +40,8 @@ Android 可以直接导入第一段自选视频，无需先生成工作室形象
 
 凡是会播放形象动画的位置，都会静音循环播放这段视频。待命及其他所有状态共用这一段。需要静态图的位置，例如视频首帧出现前的底图、分享卡片和磁贴，仍使用工作室生成的静态图；如果没有工作室形象，就使用视频的第一帧。正式替换前，你会在形象的圆形边框内看到视频预览，可以选择「使用」或「取消」。选择「默认形象」会移除这段视频，重新显示工作室形象或内置小龙。
 
-视频最长 15 秒，最大 30 MB。推荐使用 H.264 编码的 MP4 或 MOV，各[设备](every-device.md)都支持。iPhone 和桌面版也接受设备能播放的 HEVC 视频。Android 从 1.0.12 起可以导入 WebM 文件，也能识别 HEVC、MPEG-4 Visual 和 VP9 编码。能否播放取决于手机的解码能力，请确认预览正常后再点「使用」。应用不会裁剪或转码。
+视频最长 15 秒，最大 30 MB。推荐使用 H.264 编码的 MP4 或 MOV，各[设备](every-device.md)都支持。iPhone 和桌面版也接受设备能播放的 HEVC 视频。Android 从 1.0.12 起可以导入 WebM 文件，也能识别 HEVC、MPEG-4 Visual 和 VP9 编码。Android 和 iPhone 的默认自选视频和各状态单独设置也都支持动态 GIF，但会拒绝只有一帧的静态 GIF 和损坏文件。能否播放取决于手机的解码能力，请确认预览正常后再点「使用」。应用不会裁剪或转码。
 
-自选视频只保存在选择它的设备上，不会上传到 nanoMuse Cloud，也不会像工作室的静态图那样同步到其他设备。每台设备可以各自选择视频。Android 将它保存在 `minis-global/nanomuse/avatar/own-clip.mp4`，第一帧保存在旁边的 `own-clip.png`，与当前账号的其他文件放在一起。iOS 的路径是应用内的 `Application Support/nanomuse/avatar/own-clip.mp4`，桌面版是 `$DSH_HOME/nanomuse/avatar/own-clip.mp4`。更换工作室形象或恢复内置形象后，自选视频仍会保留。
+自选视频只保存在选择它的设备上，不会上传到 nanoMuse Cloud，也不会像工作室的静态图那样同步到其他设备。每台设备可以各自选择视频。Android 将它保存在 `minis-global/nanomuse/avatar/own-clip.mp4`（动态 GIF 保存为 `own-clip.gif`），第一帧保存在旁边的 `own-clip.png`，与当前账号的其他文件放在一起。iOS 的路径是应用内的 `Application Support/nanomuse/avatar/own-clip.mp4`（动态 GIF 为 `own-clip.gif`），桌面版是 `$DSH_HOME/nanomuse/avatar/own-clip.mp4`。更换工作室形象或恢复内置形象后，自选视频仍会保留。
 
-Android 的这个目录位于应用私有存储中，文件管理器和 shell（执行命令的终端环境）无法访问。因此，工作台菜单提供「保存到相册」：它会将底图、各状态静态图、上次生成的四张候选图、状态视频和自选视频复制到 `Pictures/nanoMuse/avatar` 和 `Movies/nanoMuse/avatar`。每批文件按保存时的分钟命名，完成后显示图片和视频数量。文件只会复制到这台手机的相册。清除应用数据或换手机前，可以用它保留形象和视频。([#664](https://github.com/nano-muse/nanoMuse/issues/664))
+Android 的这个目录位于应用私有存储中，文件管理器和 shell（执行命令的终端环境）无法访问。因此，工作台菜单提供「保存到相册」：它会将底图、各状态静态图、上次生成的四张候选图、状态视频和自选视频复制到 `Pictures/nanoMuse/avatar`（包含自选的动态 GIF）和 `Movies/nanoMuse/avatar`。每批文件按保存时的分钟命名，完成后显示图片和视频数量。文件只会复制到这台手机的相册。清除应用数据或换手机前，可以用它保留形象和视频。([#664](https://github.com/nano-muse/nanoMuse/issues/664))

@@ -378,7 +378,7 @@
     <string name="nm_own_photo_local">La foto se guarda solo en este teléfono. Aparece en lugar del avatar de tu cuenta, salvo cuando se reproduce uno de tus clips.</string>
     <string name="nm_own_photo_failed">No se pudo actualizar la foto. Comprueba el archivo de imagen y el espacio disponible en tu teléfono.</string>
     <string name="nm_own_clip_title">Tu propio clip</string>
-    <string name="nm_own_clip_body">El vídeo se repite sin sonido en reposo y en los estados que no tienen vídeo propio. Máximo 15 segundos y 30 MB. Recomendamos MP4 o MOV con H.264.</string>
+    <string name="nm_own_clip_body">El clip se repite sin sonido en reposo y en los estados que no tienen clip propio. Usa un MP4 o MOV (se recomienda H.264) o un GIF animado, de hasta 15 segundos y 30 MB.</string>
     <string name="nm_own_clip_on">Tu clip está activo y se reproduce en todos los estados; donde se muestra una imagen fija siguen usándose las dibujadas. «Cara predeterminada» lo quita.</string>
     <string name="nm_own_clip_local">El clip se queda en este teléfono. No se sube a nanoMuse Cloud ni se sincroniza con tus otros dispositivos.</string>
     <string name="nm_own_clip_choose">Elegir un clip</string>
@@ -391,7 +391,7 @@
     <string name="nm_own_clip_preview_body">Así se reproduce como cara: sin sonido, en bucle, recortado al círculo.</string>
     <string name="nm_own_clip_details">%1$d s · %2$s</string>
     <string name="nm_own_clip_use">Usar</string>
-    <string name="nm_own_clip_refused_format">Ese archivo no se puede usar aquí. Elige un MP4 o MOV con vídeo H.264, de hasta 15 segundos y 30 MB.</string>
+    <string name="nm_own_clip_refused_format">Ese archivo no se puede usar aquí. Elige un MP4 o MOV con vídeo H.264, o un GIF animado, de hasta 15 segundos y 30 MB.</string>
     <string name="nm_own_clip_refused_long">Ese clip dura %1$d segundos. El límite es 15 segundos, y 30 MB.</string>
     <string name="nm_own_clip_refused_large">Ese clip ocupa %1$s. El límite es 30 MB, y 15 segundos.</string>
     <string name="nm_own_clip_unreadable">No se pudo leer el clip. Prueba con otro.</string>
