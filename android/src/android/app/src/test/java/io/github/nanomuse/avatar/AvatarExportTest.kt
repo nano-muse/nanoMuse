@@ -48,4 +48,19 @@ class AvatarExportTest {
         val stamp = AvatarExport.stamp()
         assertTrue(stamp, Regex("""\d{8}-\d{4}""").matches(stamp))
     }
+
+    @Test fun `animated GIF own clips are exported as image gif`() {
+        val root = tmp.newFolder("avatar-gif")
+        put(root, "own-clip.gif")
+        put(root, "own-clip-happy.gif")
+        put(root, "own-clip.pending.gif")
+
+        val items = AvatarExport.collect(root, "20261226-1900")
+        assertEquals(
+            listOf("20261226-1900-own-clip.gif", "20261226-1900-own-clip-happy.gif"),
+            items.map { it.name },
+        )
+        assertEquals(listOf(false, false), items.map { it.video })
+        assertEquals(listOf("image/gif", "image/gif"), items.map { it.mime })
+    }
 }

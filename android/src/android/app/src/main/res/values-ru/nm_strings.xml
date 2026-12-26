@@ -384,7 +384,7 @@
     <string name="nm_own_photo_local">Фото останется только на этом телефоне. Оно заменяет аватар аккаунта, кроме тех случаев, когда воспроизводится ваш клип.</string>
     <string name="nm_own_photo_failed">Не удалось обновить фото. Проверьте файл изображения и свободное место на телефоне.</string>
     <string name="nm_own_clip_title">Ваш собственный клип</string>
-    <string name="nm_own_clip_body">Видео повторяется без звука в покое и для настроений без своего ролика. Не более 15 секунд и 30 МБ. Рекомендуем MP4 или MOV с кодеком H.264.</string>
+    <string name="nm_own_clip_body">Клип повторяется без звука в покое и для настроений без своего ролика. Подходят MP4 или MOV (рекомендуем H.264) и анимированный GIF, не более 15 секунд и 30 МБ.</string>
     <string name="nm_own_clip_on">Ваш клип включён и играет в каждом состоянии; там, где показывается неподвижная картинка, по-прежнему используются нарисованные. «Лицо по умолчанию» убирает его.</string>
     <string name="nm_own_clip_local">Клип остаётся на этом телефоне. Он не загружается в nanoMuse Cloud и не синхронизируется с другими вашими устройствами.</string>
     <string name="nm_own_clip_choose">Выбрать клип</string>
@@ -397,7 +397,7 @@
     <string name="nm_own_clip_preview_body">Так он играет как лицо: без звука, по кругу, обрезанный до круга.</string>
     <string name="nm_own_clip_details">%1$d с · %2$s</string>
     <string name="nm_own_clip_use">Использовать</string>
-    <string name="nm_own_clip_refused_format">Этот файл здесь не подходит. Выберите MP4 или MOV с видео H.264, не длиннее 15 секунд и не больше 30 МБ.</string>
+    <string name="nm_own_clip_refused_format">Этот файл здесь не подходит. Выберите MP4 или MOV с видео H.264 либо анимированный GIF, не длиннее 15 секунд и не больше 30 МБ.</string>
     <string name="nm_own_clip_refused_long">Этот клип длится %1$d с. Предел 15 секунд, и 30 МБ.</string>
     <string name="nm_own_clip_refused_large">Этот клип весит %1$s. Предел 30 МБ, и 15 секунд.</string>
     <string name="nm_own_clip_unreadable">Не удалось прочитать клип. Попробуйте другой.</string>

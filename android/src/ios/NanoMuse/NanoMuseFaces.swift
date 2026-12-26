@@ -580,11 +580,247 @@ final class NanoMuseClipPlayers {
 
     /// Background → pause every loop; foreground → resume.
     func setSuspended(_ suspend: Bool) {
+        NanoMuseGifPlayers.shared.setSuspended(suspend)
         guard suspend != suspended else { return }
         suspended = suspend
         for entry in entries.values {
             if suspend { entry.player.pause() } else { start(entry.player) }
         }
+    }
+}
+
+/// Decodes one GIF frame at a time off the main thread so memory stays bounded to a single frame.
+private actor NanoMuseGifDecoder {
+    private let url: URL
+    private let maxSide: Int
+    private var source: CGImageSource?
+    private var loaded = false
+
+    init(url: URL, maxSide: Int = 448) {
+        self.url = url
+        self.maxSide = maxSide
+    }
+
+    func loadDelays() -> [Double] {
+        if !loaded {
+            loaded = true
+            source = CGImageSourceCreateWithURL(url as CFURL, nil)
+        }
+        guard let source else { return [] }
+        let count = CGImageSourceGetCount(source)
+        guard count >= 2 else { return [] }
+        var delays: [Double] = []
+        delays.reserveCapacity(count)
+        for i in 0..<count {
+            delays.append(Self.frameDelaySeconds(source: source, index: i))
+        }
+        return delays
+    }
+
+    func frame(at index: Int) -> CGImage? {
+        guard let source else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let image = CGImageSourceCreateImageAtIndex(source, index, options as CFDictionary) else {
+            return nil
+        }
+        return Self.downscale(image, maxSide: maxSide)
+    }
+
+    private static func frameDelaySeconds(source: CGImageSource, index: Int) -> Double {
+        let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+        let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+        let raw = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber)?.doubleValue
+            ?? (gif?[kCGImagePropertyGIFDelayTime] as? NSNumber)?.doubleValue
+            ?? 0
+        return NanoMuseGifInspector.normalizedDelaySeconds(raw)
+    }
+
+    private static func downscale(_ image: CGImage, maxSide: Int) -> CGImage {
+        let w = image.width
+        let h = image.height
+        guard w > 0, h > 0 else { return image }
+        let longest = max(w, h)
+        guard longest > maxSide else { return image }
+        let scale = Double(maxSide) / Double(longest)
+        let outW = max(1, Int((Double(w) * scale).rounded()))
+        let outH = max(1, Int((Double(h) * scale).rounded()))
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: bitmapInfo
+        ) else {
+            return image
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: outW, height: outH))
+        return ctx.makeImage() ?? image
+    }
+}
+
+/// One animated GIF decoder per clip, shared by every face view that shows it.
+@MainActor
+final class NanoMuseGifPlayers {
+    static let shared = NanoMuseGifPlayers()
+
+    private final class WeakView {
+        weak var view: NanoMuseGifLayerView?
+        init(_ view: NanoMuseGifLayerView) { self.view = view }
+    }
+
+    private final class Entry {
+        let decoder: NanoMuseGifDecoder
+        var delays: [Double] = []
+        var frameIndex = 0
+        var currentImage: CGImage?
+        var views: [WeakView] = []
+        var task: Task<Void, Never>?
+
+        init(url: URL) {
+            self.decoder = NanoMuseGifDecoder(url: url)
+        }
+    }
+
+    private var entries: [String: Entry] = [:]
+    private var suspended = false
+
+    private init() {}
+
+    private static func key(_ url: URL, _ version: Int) -> String { "\(version):\(url.path)" }
+
+    func attach(_ view: NanoMuseGifLayerView, url: URL, version: Int) {
+        let key = Self.key(url, version)
+        let entry: Entry
+        if let existing = entries[key] {
+            entry = existing
+        } else {
+            entry = Entry(url: url)
+            entries[key] = entry
+        }
+        entry.views.removeAll { $0.view == nil || $0.view === view }
+        entry.views.append(WeakView(view))
+        if let image = entry.currentImage {
+            view.display(image)
+        }
+        if !suspended {
+            startIfNeeded(key: key, entry: entry)
+        }
+    }
+
+    func detach(_ view: NanoMuseGifLayerView, url: URL, version: Int) {
+        let key = Self.key(url, version)
+        guard let entry = entries[key] else { return }
+        entry.views.removeAll { $0.view == nil || $0.view === view }
+        if entry.views.isEmpty {
+            entry.task?.cancel()
+            entry.task = nil
+            entries[key] = nil
+        }
+    }
+
+    func setSuspended(_ suspend: Bool) {
+        guard suspend != suspended else { return }
+        suspended = suspend
+        for (key, entry) in entries {
+            if suspend {
+                entry.task?.cancel()
+                entry.task = nil
+            } else {
+                startIfNeeded(key: key, entry: entry)
+            }
+        }
+    }
+
+    private func startIfNeeded(key: String, entry: Entry) {
+        guard entry.task == nil else { return }
+        entry.task = Task { @MainActor [weak self, weak entry] in
+            guard let entry else { return }
+            if entry.delays.isEmpty {
+                let loaded = await entry.decoder.loadDelays()
+                guard !Task.isCancelled, let self, self.entries[key] === entry, !loaded.isEmpty else {
+                    entry.task = nil
+                    return
+                }
+                entry.delays = loaded
+            }
+            if entry.currentImage == nil {
+                if let first = await entry.decoder.frame(at: entry.frameIndex) {
+                    guard !Task.isCancelled, let self, self.entries[key] === entry else {
+                        entry.task = nil
+                        return
+                    }
+                    entry.currentImage = first
+                    self.broadcast(first, to: entry)
+                }
+            }
+            while !Task.isCancelled {
+                guard let self, self.entries[key] === entry, !self.suspended else { break }
+                let count = entry.delays.count
+                guard count >= 2 else { break }
+                let delay = entry.delays[entry.frameIndex]
+                let nextIndex = (entry.frameIndex + 1) % count
+                let start = CACurrentMediaTime()
+                let nextImage = await entry.decoder.frame(at: nextIndex)
+                if Task.isCancelled { break }
+                let elapsed = CACurrentMediaTime() - start
+                let remaining = max(0.0, delay - elapsed)
+                if remaining > 0.001 {
+                    do {
+                        try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                    } catch {
+                        break
+                    }
+                }
+                if Task.isCancelled { break }
+                guard self.entries[key] === entry, !self.suspended else { break }
+                if let nextImage {
+                    entry.currentImage = nextImage
+                    self.broadcast(nextImage, to: entry)
+                }
+                entry.frameIndex = nextIndex
+            }
+            entry.task = nil
+        }
+    }
+
+    private func broadcast(_ image: CGImage, to entry: Entry) {
+        entry.views.removeAll { $0.view == nil }
+        for holder in entry.views {
+            holder.view?.display(image)
+        }
+    }
+}
+
+/// A `UIView` that paints decoded GIF frames onto its layer with aspect-fill cropping.
+final class NanoMuseGifLayerView: UIView {
+    private var hasFrame = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        layer.contentsGravity = .resizeAspectFill
+        layer.masksToBounds = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func display(_ image: CGImage) {
+        if !hasFrame {
+            hasFrame = true
+            backgroundColor = UIColor(NanoMuseTones.disc)
+        }
+        layer.contents = image
+    }
+
+    func clear() {
+        hasFrame = false
+        backgroundColor = .clear
+        layer.contents = nil
     }
 }
 
@@ -594,9 +830,59 @@ final class NanoMusePlayerLayerView: UIView {
     var playerLayer: AVPlayerLayer? { layer as? AVPlayerLayer }
 }
 
-/// The muted looping clip behind a face. `version` changes when the file at `url` was rewritten
+/// The muted looping clip behind a face: video via AVFoundation or animated GIF via ImageIO.
+struct NanoMuseLoopingClipView: View {
+    var url: URL
+    var version: Int
+
+    var body: some View {
+        if NanoMuseOwnClip.isGifURL(url) {
+            NanoMuseLoopingGifView(url: url, version: version)
+        } else {
+            NanoMuseLoopingVideoView(url: url, version: version)
+        }
+    }
+}
+
+struct NanoMuseLoopingGifView: UIViewRepresentable {
+    var url: URL
+    var version: Int
+
+    final class Coordinator {
+        var url: URL?
+        var version = -1
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> NanoMuseGifLayerView {
+        NanoMuseGifLayerView()
+    }
+
+    func updateUIView(_ view: NanoMuseGifLayerView, context: Context) {
+        let coordinator = context.coordinator
+        guard coordinator.url != url || coordinator.version != version else { return }
+        if let old = coordinator.url {
+            NanoMuseGifPlayers.shared.detach(view, url: old, version: coordinator.version)
+            view.clear()
+        }
+        coordinator.url = url
+        coordinator.version = version
+        NanoMuseGifPlayers.shared.attach(view, url: url, version: version)
+    }
+
+    static func dismantleUIView(_ view: NanoMuseGifLayerView, coordinator: Coordinator) {
+        if let old = coordinator.url {
+            NanoMuseGifPlayers.shared.detach(view, url: old, version: coordinator.version)
+        }
+        coordinator.url = nil
+        view.clear()
+    }
+}
+
+/// The muted looping video clip behind a face. `version` changes when the file at `url` was rewritten
 /// (a redone clip), so the player is rebuilt instead of showing the old frames.
-struct NanoMuseLoopingClipView: UIViewRepresentable {
+struct NanoMuseLoopingVideoView: UIViewRepresentable {
     var url: URL
     var version: Int
 
