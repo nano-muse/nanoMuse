@@ -846,9 +846,13 @@ Remote tasks use the same foreground-service tracking as local replies. A succes
 
 ## Unread replies {#unread-replies}
 
-A successful reply completed while its chat is not visible is marked unread in the Muse drawer and classic session list. Collapsed classic groups retain the unread signal. Opening the conversation clears it. Failed, cancelled and duplicate completions do not create unread indicators. This state is local, kept only for the current process, and independent of running and paused badges. The Muse drawer also shows a small progress ring for a main or side chat with an active turn tracked on this phone, including direct `@device` tasks started here. It disappears when that turn ends, independently of unread replies. It does not distinguish approval waits, show each chat's current step, or represent work started on another device. Those parts of issue #531 remain separate work.
+A successful reply completed while its chat is not visible is marked unread in the Muse drawer and classic session list. Collapsed classic groups retain the unread signal. Opening the conversation clears it. Failed, cancelled and duplicate completions do not create unread indicators. This state is local, kept only for the current process, and independent of running and paused badges.
 
 Visibility follows the resumed chat in both layouts, including a draft after its first message. Switching to another tab, covering the chat with another page, or putting the app in the background makes subsequent replies unread.
+
+In the Muse drawer, a progress ring marks a main or side chat that is working. When available, a line under the title shows the current step or the synced device doing the work. An approval request, even one still in the queue, replaces the ring with an alert. Side chats waiting for approval move to the top of the list. These indicators clear when the work ends or the other device's status expires.
+
+For protected chats and goals created from them, the drawer shows only the activity status. It hides step details and device names even while the chat is temporarily unlocked.
 
 ## Picking a device with @
 
