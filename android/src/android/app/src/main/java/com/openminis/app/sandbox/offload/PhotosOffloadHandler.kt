@@ -16,6 +16,7 @@ import com.openminis.app.offload.OffloadPermissionManager
 import com.openminis.app.sandbox.NativeOffloadHandler
 import com.openminis.app.sandbox.NativeOffloadRequest
 import com.openminis.app.sandbox.NativeOffloadResult
+import io.github.nanomuse.sandbox.PermissionDiagnostics // nanoMuse: read-only OS permission checks
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -61,6 +62,13 @@ class PhotosOffloadHandler(private val context: Context) : NativeOffloadHandler 
         if (args.hasFlag("h", "help") || args.positional.isEmpty()) {
             return NativeOffloadResult(if (args.positional.isEmpty()) 2 else 0, HELP)
         }
+        // nanoMuse: no media query. Report location metadata access separately from photo access.
+        if (args.positional.first() == "status") return PermissionDiagnostics.status(
+            context, args, hasMediaPermission(), buildList {
+                addAll(mediaPermissions())
+                if (Build.VERSION.SDK_INT >= 29) add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+            },
+        )
         // T330: tri-state agent gate before requesting media permissions.
         OffloadGate.enforce("photos", "android-photos", args, request)?.let { return it }
 
@@ -190,19 +198,15 @@ class PhotosOffloadHandler(private val context: Context) : NativeOffloadHandler 
         return NativeOffloadResult(0, OffloadOutput.formatBody(nearPhotos(lat, lon, radius, max), args) + "\n")
     }
 
-    private fun hasMediaPermission(): Boolean {
-        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_IMAGES
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-        if (ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED) return true
-        // A14+ partial access counts
-        if (Build.VERSION.SDK_INT >= 34) {
-            val partial = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
-            if (ContextCompat.checkSelfPermission(context, partial) == PackageManager.PERMISSION_GRANTED) return true
-        }
-        return false
+    // nanoMuse: diagnostics and requests agree on storage, full access and Android 14 selected photos.
+    private fun mediaPermissions() = buildList {
+        if (Build.VERSION.SDK_INT < 33) add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        else add(Manifest.permission.READ_MEDIA_IMAGES)
+        if (Build.VERSION.SDK_INT >= 34) add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+    }
+
+    private fun hasMediaPermission() = mediaPermissions().any {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun permissionHint(): String {
@@ -221,14 +225,7 @@ class PhotosOffloadHandler(private val context: Context) : NativeOffloadHandler 
     private fun ensureMediaPermission(args: OffloadArgs): NativeOffloadResult? {
         if (hasMediaPermission()) return null
         AppLogger.warning(TAG, "media permission not granted — routing through permission flow")
-        val requestList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            buildList {
-                add(Manifest.permission.READ_MEDIA_IMAGES)
-                if (Build.VERSION.SDK_INT >= 34) add("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
-            }
-        } else {
-            listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
+        val requestList = mediaPermissions() // nanoMuse: same permissions as status.
         val result = runBlocking {
             var r = OffloadPermissionManager.requestAndroidPermission(requestList)
             if (r == OffloadPermissionManager.AndroidPermissionResult.DENIED &&
@@ -254,15 +251,8 @@ class PhotosOffloadHandler(private val context: Context) : NativeOffloadHandler 
         }
         return when (result) {
             OffloadPermissionManager.AndroidPermissionResult.GRANTED -> null
-            OffloadPermissionManager.AndroidPermissionResult.DENIED -> NativeOffloadResult(
-                77,
-                OffloadOutput.formatBody(
-                    JSONObject().put("error", "permission_denied")
-                        .put("message", "The user declined the photos/media permission.")
-                        .toString(),
-                    args,
-                ) + "\n",
-            )
+            // nanoMuse: a missing grant does not prove the person declined a dialog.
+            OffloadPermissionManager.AndroidPermissionResult.DENIED -> PermissionDiagnostics.denied(context, args, requestList)
             OffloadPermissionManager.AndroidPermissionResult.TIMEOUT -> NativeOffloadResult(
                 77,
                 OffloadOutput.formatBody(
@@ -317,14 +307,9 @@ class PhotosOffloadHandler(private val context: Context) : NativeOffloadHandler 
         }
         return when (result) {
             OffloadPermissionManager.AndroidPermissionResult.GRANTED -> null
-            OffloadPermissionManager.AndroidPermissionResult.DENIED -> NativeOffloadResult(
-                77,
-                OffloadOutput.formatBody(
-                    JSONObject().put("error", "permission_denied")
-                        .put("message", "The user declined the photo-location permission. Without it, GPS EXIF is redacted and `near` cannot match any photos.")
-                        .toString(),
-                    args,
-                ) + "\n",
+            // nanoMuse: the additional location grant is independent of the selected photos.
+            OffloadPermissionManager.AndroidPermissionResult.DENIED -> PermissionDiagnostics.denied(
+                context, args, listOf(Manifest.permission.ACCESS_MEDIA_LOCATION),
             )
             OffloadPermissionManager.AndroidPermissionResult.TIMEOUT -> NativeOffloadResult(
                 77,
@@ -1018,10 +1003,12 @@ class PhotosOffloadHandler(private val context: Context) : NativeOffloadHandler 
 
     companion object {
         private const val TAG = "PhotosOffload"
+        // nanoMuse: document the read-only status command.
         private const val HELP = """android-photos — query and manage device photos & videos
                               (mirrors apple-photos)
 
 Usage:
+  android-photos status              Check photo access and location metadata permissions without asking
   android-photos list [--type photo|video|all]
                       [--start ISO --end ISO | --days N] [--limit N]
   android-photos stats
