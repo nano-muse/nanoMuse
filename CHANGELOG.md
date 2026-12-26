@@ -4,6 +4,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Added Claude-Mem to the connector catalogue for desktop and phones, with OAuth sign-in, so the agent can search and save project notes and coding memory.
+
 ### Cloud
 
 ### Runtime

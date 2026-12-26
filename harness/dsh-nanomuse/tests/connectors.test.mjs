@@ -143,3 +143,17 @@ test('the catalogue lists AI/ML API as an OAuth connector at its exact MCP endpo
   assert.match(entry.about.en, /billed/)
   assert.ok(entry.about.zh)
 })
+
+test('the catalogue lists Claude-Mem as an OAuth connector at its exact MCP endpoint', async () => {
+  const { CATALOGUE } = await import('../src/connectors-catalogue.ts')
+  const entry = CATALOGUE.find((c) => c.id === 'claude-mem')
+  assert.ok(entry)
+  assert.equal(entry.name, 'Claude-Mem')
+  assert.equal(entry.category, 'dev')
+  assert.equal(new URL(entry.url).host, 'cmem.ai')
+  assert.equal(entry.url, 'https://cmem.ai/api/mcp')
+  assert.deepEqual(entry.auth, { kind: 'oauth' })
+  assert.equal(entry.docs, 'https://cmem.ai/docs/claude')
+  assert.ok(entry.about.en)
+  assert.ok(entry.about.zh)
+})
