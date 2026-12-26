@@ -375,6 +375,10 @@
     <string name="nm_avatar_use_this">Folosește-o pe aceasta</string>
     <string name="nm_avatar_use_this_hint">Stările (lucrează, așteaptă, gata, ups) se desenează din ea în continuare, în fundal.</string>
     <string name="nm_avatar_footer">Imaginile stau în spațiul propriu al aplicației pe acest telefon, pe care niciun manager de fișiere nu îl poate deschide. „Salvează în galerie” din meniu copiază fața, stările ei și clipurile în Pictures și Movies sub nanoMuse/avatar. Fiecare față costă cinci imagini de la furnizorul tău: una aleasă de tine plus patru stări.</string>
+    <string name="nm_own_photo_choose">Alege o fotografie</string>
+    <string name="nm_own_photo_remove">Elimină fotografia</string>
+    <string name="nm_own_photo_local">Fotografia rămâne pe acest telefon. Apare în locul avatarului contului tău, cu excepția momentelor în care se redă unul dintre clipurile tale.</string>
+    <string name="nm_own_photo_failed">Fotografia nu a putut fi actualizată. Verifică fișierul imagine și spațiul disponibil pe telefon.</string>
     <string name="nm_own_clip_title">Clipul tău</string>
     <string name="nm_own_clip_body">Un videoclip scurt al tău rulează ca față în repaus, iar celelalte stări îl folosesc și ele. MP4 sau MOV cu video H.264, cel mult 15 secunde și 30 MB; rulează fără sunet, în buclă.</string>
     <string name="nm_own_clip_on">Clipul tău este activ și rulează pentru fiecare stare; acolo unde se arată o imagine statică rămân imaginile desenate. „Fața implicită” îl elimină.</string>

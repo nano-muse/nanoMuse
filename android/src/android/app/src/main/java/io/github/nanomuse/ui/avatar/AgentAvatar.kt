@@ -41,6 +41,7 @@ import com.openminis.app.offload.OffloadPermissionManager
 import com.openminis.app.service.SessionActivityTracker
 import com.openminis.app.service.ToolOutcome
 import io.github.nanomuse.avatar.AvatarStore
+import io.github.nanomuse.avatar.OwnPhoto
 import kotlinx.coroutines.delay
 
 /**
@@ -149,6 +150,7 @@ fun AgentAvatar(
 ) {
     val custom by AvatarStore.current.collectAsState()
     val emoji by AvatarStore.emoji.collectAsState()
+    val ownPhoto by OwnPhoto.current.collectAsState()
     val clips by io.github.nanomuse.avatar.AvatarMotion.clips.collectAsState()
     val ownClip by io.github.nanomuse.avatar.OwnClip.current.collectAsState()
     val ownPoster by io.github.nanomuse.avatar.OwnClip.poster.collectAsState()
@@ -227,12 +229,13 @@ fun AgentAvatar(
             label = "avatarMood",
             modifier = Modifier.size(size),
         ) { current ->
-            val set = custom
+            val photo = ownPhoto.image
+            val still = photo ?: custom?.forMood(current)
             val moodOwn = ownMoods[current]
             val poster = ownMoodPosters[current] ?: ownPoster
-            if (set != null) {
+            if (still != null) {
                 Image(
-                    bitmap = set.forMood(current),
+                    bitmap = still,
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(size),
@@ -240,7 +243,7 @@ fun AgentAvatar(
                 // The clip for this mood, when the video model has made one: it plays over the
                 // still and shows only once its first frame is on screen, so nothing flickers.
                 // A clip of the person's own stands in for all of them (below, outside the fade).
-                val clip = if (own == null && moodOwn == null) clips[current] else null
+                val clip = if (photo == null && own == null && moodOwn == null) clips[current] else null
                 if (clip != null) {
                     androidx.compose.runtime.key(clip.path) {
                         LoopingClip(key = clip.path, modifier = Modifier.size(size)) { it.setDataSource(clip.path) }
