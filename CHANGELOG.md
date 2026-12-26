@@ -8,6 +8,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added Xindu (`星渡`) to the own-key catalogue: a prepaid OpenAI-compatible gateway at `https://xindu.xyz/v1`, a key from [xindu.xyz](https://xindu.xyz); one key reaches GPT, Claude, Gemini, DeepSeek, Qwen, GLM and other models, and requests go through Xindu rather than directly to the model labs. Model ids come from `/v1/models`; the default model is `deepseek-v3.2`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape; picture input, image generation and video are not claimed.
+
 ### Web
 
 ### Desktop
