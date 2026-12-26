@@ -845,7 +845,6 @@ class MuseAgent:
                 wrap_up = Message.user(prompts.MAX_STEPS_PROMPT)
                 wrap_up.meta["wrap_up"] = True
                 context = self._request_context(system_prompt, None, wrap_up)
-                self.messages.append(wrap_up)
                 response = await task_budget.ask(
                     self.llm,
                     context,
@@ -853,9 +852,17 @@ class MuseAgent:
                     on_delta=self.ui.on_text_delta,
                     on_reasoning_delta=self.ui.on_reasoning_delta,
                 )
-                self.messages.append(response.to_message())
-                self.ui.on_assistant_message(response.content, response.reasoning)
                 final = response.content or "(step limit reached)"
+                reply = response.to_message()
+                if reply.tool_calls:
+                    # No tools were offered, so nothing will answer these calls. Without
+                    # them the reply needs text: some providers reject an empty one.
+                    reply.tool_calls = None
+                    reply.content = final
+                # The prompt joins the history with its reply: left behind by a failed
+                # request, it would tell the next turn not to call tools.
+                self.messages += [wrap_up, reply]
+                self.ui.on_assistant_message(response.content, response.reasoning)
                 self.last_stop_reason = "step_limit"
             self.state = AgentState.FINISHED
         except asyncio.CancelledError:
