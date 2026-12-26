@@ -238,12 +238,8 @@ class GeminiProvider(
     ): JSONObject {
         val body = JSONObject()
 
-        // [T-android-gemini3-thoughtsig / #179] Gemini 3.x REQUIRES a
-        // thoughtSignature on every historical functionCall part; a bare
-        // functionCall 400s ("Function call is missing a thought_signature").
-        // Only gemini-3.x enforces this, so gate the whole special-case on it
-        // to leave 1.x/2.x/flash behaviour byte-for-byte unchanged.
-        // nanoMuse: Gemini 4 and later require signatures too, not only gemini-3.x (#1097).
+        // nanoMuse: the model id only controls the fallback for unsigned history.
+        // Replay a signature whenever the provider supplied one, including aliases (#1097).
         val requiresSig = (Regex("""gemini-(\d+)""").find(model.id.lowercase())
             ?.groupValues?.get(1)?.toIntOrNull() ?: 0) >= 3
         // Tool-call ids we CANNOT safely replay as a functionCall because their
