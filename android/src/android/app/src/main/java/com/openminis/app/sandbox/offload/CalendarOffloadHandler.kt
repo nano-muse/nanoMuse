@@ -11,6 +11,7 @@ import com.openminis.app.offload.OffloadPermissionManager
 import com.openminis.app.sandbox.NativeOffloadHandler
 import com.openminis.app.sandbox.NativeOffloadRequest
 import com.openminis.app.sandbox.NativeOffloadResult
+import io.github.nanomuse.sandbox.PermissionDiagnostics // nanoMuse: read-only OS permission checks
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,6 +50,10 @@ class CalendarOffloadHandler(private val context: Context) : NativeOffloadHandle
         if (args.hasFlag("h", "help")) {
             return NativeOffloadResult(0, HELP)
         }
+        // nanoMuse: report the Android grants without asking or touching the calendar.
+        if (args.positional.firstOrNull() == "status") return PermissionDiagnostics.status(
+            context, args, hasRead(), listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
+        )
         // T330: tri-state agent gate before any work.
         OffloadGate.enforce("calendar", "android-calendar", args, request)?.let { return it }
 
@@ -117,16 +122,8 @@ class CalendarOffloadHandler(private val context: Context) : NativeOffloadHandle
         }
         return when (result) {
             OffloadPermissionManager.AndroidPermissionResult.GRANTED -> null
-            OffloadPermissionManager.AndroidPermissionResult.DENIED -> NativeOffloadResult(
-                77,
-                OffloadOutput.formatBody(
-                    JSONObject()
-                        .put("error", "permission_denied")
-                        .put("message", "The user declined the $humanLabel permission.")
-                        .toString(),
-                    args,
-                ) + "\n",
-            )
+            // nanoMuse: a missing grant does not prove the person declined a dialog.
+            OffloadPermissionManager.AndroidPermissionResult.DENIED -> PermissionDiagnostics.denied(context, args, permissions)
             OffloadPermissionManager.AndroidPermissionResult.TIMEOUT -> NativeOffloadResult(
                 77,
                 OffloadOutput.formatBody(
@@ -736,10 +733,12 @@ class CalendarOffloadHandler(private val context: Context) : NativeOffloadHandle
     companion object {
         private const val TAG = "CalendarOffload"
         private const val DEFAULT_LIMIT = 50
+        // nanoMuse: document the read-only status command.
         private const val HELP = """android-calendar — list, create, update, delete events; query free/busy
                                     (mirrors apple-calendar)
 
 Usage:
+  android-calendar status           Check read and write permissions without asking
   android-calendar                  Same as `list` (default subcommand)
   android-calendar list [--today | --days N | --start S --end E]
                         [--limit N] [--calendar NAME]

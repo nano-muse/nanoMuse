@@ -516,7 +516,10 @@ Ours, in `NanoMuse/`:
   *Text-message codes reach mainland-China numbers only. Use an e-mail address instead.* before
   the code is requested, and the relay's `phone_region` error reads the same. *Use a different
   server* on the sign-in page opens a sheet: the address, *Check* (`GET /healthz`), *Use this
-  server*; https is required unless the host is on one's own network, judged by the one rule
+  server*. The check requires a healthy JSON response with the relay version. It does not
+  test sign-in. If the check passes but the sign-in sheet reports HTTP 404 or 405, check the
+  displayed host and port and whether the server accepts POST requests under `/v1/auth/`.
+  HTTPS is required unless the host is on one's own network, judged by the one rule
   the proxy's bypass uses too (`NanoMuseProxy.isLocal`, Android's `LanOnly`): the address is
   parsed first, so `10.foo.example.com` is a public name; the private ranges, the carrier-grade
   `100.64/10` Tailscale hands out, loopback, link-local, IPv6 ULA, `localhost`, a name without a

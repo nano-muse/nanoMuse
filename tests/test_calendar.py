@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -280,7 +281,10 @@ async def test_calendar_tool(tmp_path: Path):
     out = (await tool.execute(action="free", day="2026-09-25", minutes=60)).output
     assert "All-day that day: 公司团建" in out
 
-    out = (await tool.execute(action="search", query="团建")).output
+    # Search uses a rolling window. Keep today in the week covered by the fixture.
+    with patch("nanomuse.tools.calendar_tool.datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2026, 9, 23, tzinfo=TZ)
+        out = (await tool.execute(action="search", query="团建")).output
     assert "公司团建" in out and "all day" in out
 
     result = await tool.execute(

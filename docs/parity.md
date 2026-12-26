@@ -10,7 +10,16 @@ has, what is platform-specific by design, and what is still open for a decision.
 Legend: **✓** done · **◐** partial (what is missing is in the note) · **—** not on this client ·
 **n/a** platform-specific, not meant to be.
 
+A check mark without a version means the feature is available, but this table does
+not record when it first shipped. Numbered notes describe both past gaps and their
+outcomes. See the [release notes](https://github.com/nano-muse/nanoMuse/releases)
+and [changelog](https://github.com/nano-muse/nanoMuse/blob/main/CHANGELOG.md) for dates.
+
 ## Account (nanoMuse Cloud)
+
+The 80% warning and the spent notice apply to accounts with a finite allowance.
+`allowance_cny: 0` in `/v1/config` means there is no default limit. The account's
+actual allowance comes from `spend` in `/v1/me`. A pause is a separate relay setting.
 
 | Feature | Android | iOS | Desktop | Web |
 |---|---|---|---|---|
@@ -115,7 +124,7 @@ Legend: **✓** done · **◐** partial (what is missing is in the note) · **�
 | Quick chat (global shortcut) | n/a | n/a | ✓ | n/a |
 | Widgets | ✓ upstream | ✓ upstream | n/a | n/a |
 | Voice in: dictate into the composer | ✓ upstream | ✓ upstream | ◐ Web Speech where the shell has it; otherwise the Dictation page says what to use *(36)* | ◐ the browser's Web Speech *(36)* |
-| Voice out: the reply read aloud | ✓ upstream TTS, sentence by sentence | ✓ upstream | — *(36)* | — *(36)* |
+| Voice out: the reply read aloud | ✓ system voice requires an Android TTS engine, or choose a provider voice | ✓ upstream | — *(36)* | — *(36)* |
 | Export: the chats and the agent's data as a file; the face card shared | ✓ `ChatExporter`, the share sheet | ✓ backup export, the share sheet | ✓ *Download your agent data* on the Memory page (a zip in Downloads) | ✓ the face card, and *Download your agent data* under Data controls, a zip from `GET /api/data/export` *(37)* |
 | UI language | ✓ follows the system, 17 locales | ✓ follows the system, 9 locales | ◐ en · zh, the harness's General → Language row *(38)* | ✓ auto · en · zh-CN under Settings *(38)* |
 
@@ -290,7 +299,7 @@ notes above; a settled item keeps its number and says how it went.
     sheet (`docs/tasks/mac-check-0.1.36.md`, F). Wayland stays item 21.
 32. **iOS · the ways card on the catalogue.** 0.1.39 gave the iPhone its account-scoped
     conversations (contract C10, `NanoMuseSync`) and the bundled `providers.json`, but the
-    allowance card still offers the 0.1.34 presets and has no plan sign-in; the Android
+    allowance card still offered the 0.1.34 presets and had no plan sign-in; the Android
     `AllowanceWaysCard` is the model (the region's lead, *more providers*, the plans, the
     one-sentence unavailable lines where a picker is empty). *Settled in 0.1.40:*
     `NanoMuseCatalogue` reads the bundled `providers.json` (or the relay's guidance),
@@ -300,8 +309,8 @@ notes above; a settled item keeps its number and says how it went.
     address. The one-sentence line where a picker (pictures, clips) is empty came in 0.1.41 with
     the Models page: an empty row says what is missing and offers *Add a provider*.
 33. **iOS · the allowance card and the heads-up in the chat.** A turn the relay refuses with
-    `allowance_exhausted` ends on iOS as upstream's error text; the ways live on the account page
-    only, and `spend.warn` colours the bar there without a line in the chat. *Proposal:* a card
+    `allowance_exhausted` used to end on iOS as upstream's error text; the ways were on the account page
+    only, and `spend.warn` coloured the bar there without a line in the chat. *Proposal:* a card
     pinned under the header the way the star card is (3) when the stream ends with that code,
     drawing the ways from `spend.guidance` (with 32); one line above the composer at 80 %, once per
     pool size, as the other three clients show it. *Settled in 0.1.40:* `NanoMuseAllowance`
