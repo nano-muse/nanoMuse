@@ -619,6 +619,23 @@
       "verified": "2026-12"
     },
     {
+      "id": "hopscotch",
+      "name": "Hopscotch",
+      "name_zh": "Hopscotch",
+      "protocol": "openai",
+      "base_url": "https://api.hopscotchlabs.ai/v1",
+      "key_url": "https://platform.hopscotchlabs.ai/keys",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "z-ai/glm-5.3"
+      },
+      "note": "Hopscotch forwards chat requests to the selected model provider. The default is z-ai/glm-5.3. Some models reject the temperature parameter that nanoMuse sends.",
+      "note_zh": "对话请求由 Hopscotch 转发给所选模型的服务商。默认模型是 z-ai/glm-5.3。部分模型不接受 nanoMuse 发送的 temperature 参数。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",
