@@ -6,13 +6,20 @@ import io.github.nanomuse.sync.RemoteDeviceRoute
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
-/** Only send() dispatches a turn. Reopening a chat can query but never dispatch it again. */
+/**
+ * Only send() dispatches a turn. Reopening a chat can query but never dispatch it again.
+ * [invoke] carries the hub's progress callback, so a turn can report that the target took
+ * it without waiting for the whole run to finish.
+ */
 internal class DeviceConversations(
     private val devices: () -> List<Device>,
     private val load: () -> String,
     private val persist: (String) -> Unit,
-    private val invoke: (String, String, JSONObject) -> JSONObject,
+    private val invoke: (String, String, JSONObject, ((JSONObject) -> Unit)?) -> JSONObject,
 ) {
 
     fun list(): List<JSONObject> = synchronized(lock) { deduplicateEmpty(read()) }
@@ -107,12 +114,32 @@ internal class DeviceConversations(
                 }
             }
         }
-        try {
-            val result = call(device, "task", args(remoteConversation, turn).put("text", prompt).put("new_conversation", first).put("stream", true))
-            reconcile(id, turn, result)
-        } catch (error: HubException) {
-            if (error.code in definiteFailures) reconcile(id, turn, JSONObject().put("state", "failed").put("error", error.code), rejectedBeforeAcceptance = true)
+        // The target answers `task` only when the whole turn is over, but it emits an
+        // `accepted` event the moment it takes the prompt. Wait for that here, settle the
+        // rest on a worker, and let the caller (the composer, the Stop button) go on.
+        val accepted = CountDownLatch(1)
+        val args = args(remoteConversation, turn).put("text", prompt).put("new_conversation", first).put("stream", true)
+        senders.execute {
+            try {
+                val result = call(device, "task", args, onEvent = { event ->
+                    if (event.optString("stage") == "accepted") {
+                        runCatching { reconcile(id, turn, JSONObject().put("state", "accepted")) }
+                        accepted.countDown()
+                    }
+                })
+                reconcile(id, turn, result)
+            } catch (error: HubException) {
+                if (error.code in definiteFailures) reconcile(id, turn, JSONObject().put("state", "failed").put("error", error.code), rejectedBeforeAcceptance = true)
+            } catch (_: Exception) {
+                // The account changed or the store refused the write: the turn keeps its state
+                // and refresh() reports whatever the target knows.
+            } finally {
+                accepted.countDown()
+            }
         }
+        // A refusal, a disconnect or a target that never says `accepted` releases the wait in
+        // the worker; the cap only keeps a silent target from holding the composer hostage.
+        accepted.await(ACCEPT_WAIT_MS, TimeUnit.MILLISECONDS)
         return find(id)
     }
 
@@ -139,7 +166,8 @@ internal class DeviceConversations(
         call(target(chat, turn), "approve", JSONObject().put("approval_id", approvalId).put("allow", allow))
     }
 
-    private fun call(device: String, action: String, args: JSONObject): JSONObject = invoke(device, action, args)
+    private fun call(device: String, action: String, args: JSONObject, onEvent: ((JSONObject) -> Unit)? = null): JSONObject =
+        invoke(device, action, args, onEvent)
 
     private fun find(id: String): JSONObject =
         synchronized(lock) { read() }.first { it.getString("id") == id }
@@ -203,13 +231,17 @@ internal class DeviceConversations(
                     checkAccount()
                     check(prefs.edit().putString(account, snapshot).commit()) { "Could not save the conversation" }
                 },
-                invoke = { device, action, args ->
+                invoke = { device, action, args, onEvent ->
                     checkAccount()
-                    Hub.call(device, action, args, timeoutMs = if (action == "task") 15 * 60_000L else 10_000L)
+                    Hub.call(device, action, args, timeoutMs = if (action == "task") 15 * 60_000L else 10_000L, onEvent = onEvent)
                 },
             )
         }
         private val lock = Any()
+        /** Turns settle off the caller's thread: the hub call outlives the send() that started it. */
+        private val senders = Executors.newCachedThreadPool { r -> Thread(r, "device-turn").apply { isDaemon = true } }
+        /** How long send() waits for the target's `accepted` before it returns anyway. */
+        private const val ACCEPT_WAIT_MS = 15_000L
         private val definiteFailures = setOf("not_allowed", "denied", "usage", "no_model", "not_ready", "context_lost", "busy")
         private val states = setOf("unknown", "accepted", "completed", "failed", "cancelled", "interrupted")
         private fun args(id: String, turn: String) = JSONObject().put("conversation", id).put("turn_id", turn)
