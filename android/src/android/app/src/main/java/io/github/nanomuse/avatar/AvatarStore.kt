@@ -47,6 +47,7 @@ object AvatarStore {
         reload()
         AvatarMotion.init()
         OwnClip.init()
+        OwnPhoto.rescan()
     }
 
     /** Tests only: the pictures go under [root]; nothing is reloaded. */

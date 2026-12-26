@@ -373,6 +373,11 @@
     <string name="nm_avatar_use_this">Usar este</string>
     <string name="nm_avatar_use_this_hint">Os humores (trabalhando, esperando, concluído, ops) são desenhados a partir dele em seguida, em segundo plano.</string>
     <string name="nm_avatar_footer">As imagens ficam no armazenamento próprio do app neste celular, que nenhum gerenciador de arquivos abre. “Salvar na galeria”, no menu, copia o rosto, seus humores e seus clipes para Pictures e Movies em nanoMuse/avatar. Cada rosto custa cinco imagens do seu provedor: a que você escolheu mais quatro humores.</string>
+    <string name="nm_own_photo_choose">Escolher foto</string>
+    <string name="nm_own_photo_picker_unavailable">Não foi possível abrir o seletor de fotos neste celular.</string>
+    <string name="nm_own_photo_remove">Remover foto</string>
+    <string name="nm_own_photo_local">Esta foto fica apenas neste celular. Ela aparece no lugar do avatar da sua conta, exceto quando um dos seus clipes está sendo reproduzido.</string>
+    <string name="nm_own_photo_failed">Não foi possível atualizar a foto. Verifique o arquivo de imagem e o espaço disponível no celular.</string>
     <string name="nm_own_clip_title">Seu próprio clipe</string>
     <string name="nm_own_clip_body">Um vídeo curto seu toca como o rosto em repouso, e os outros humores recorrem a ele. MP4 ou MOV com vídeo H.264, de até 15 segundos e 30 MB; toca sem som, em repetição.</string>
     <string name="nm_own_clip_on">Seu clipe está ativo e toca em todos os humores; onde uma imagem parada é mostrada, as desenhadas continuam em uso. “Rosto padrão” o remove.</string>

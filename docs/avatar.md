@@ -79,6 +79,19 @@ the stills go to the relay once, the other devices wear them from `avatar/sync-<
 with the description and style in their `face.json`, and a device keeps the face it drew,
 clips and all, when the account's pictures are the ones it already wears.
 
+## Your own photo on Android
+
+Open **Settings → Avatar → Choose a photo**. Pick a picture on your phone, check
+the circular preview and tap **Use**. **Cancel** leaves the current avatar in place.
+Switching accounts closes the preview without saving the photo. You can choose
+another photo or tap **Remove photo** to show your account avatar again. Your
+original picture stays in the gallery.
+
+The phone keeps a cropped copy with this account's local files. It shows in the
+chat and profile, except when one of your own clips plays. Choosing a photo does
+not upload it to nanoMuse Cloud, send it to a model or make a video. Studio
+generation, share cards and profile sync keep using the account avatar.
+
 ## Your own clip
 
 A short video of your own can take the place of the clips. On the phone, pick one under the

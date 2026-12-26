@@ -357,6 +357,11 @@
     <string name="nm_avatar_use_this">就用這個</string>
     <string name="nm_avatar_use_this_hint">接下來會在背景以它為底畫出各個狀態：工作、等你、搞定、出錯。</string>
     <string name="nm_avatar_footer">圖片放在這台手機上 App 自己的儲存空間裡，檔案管理器打不開。選單裡的「儲存到相簿」會把形象、它的各個狀態和影片複製到相簿的 nanoMuse/avatar 下。每換一次形象會向你的服務商要五張圖：你選的那張加四個狀態。</string>
+    <string name="nm_own_photo_choose">選擇照片</string>
+    <string name="nm_own_photo_picker_unavailable">無法開啟手機上的相片選擇器。</string>
+    <string name="nm_own_photo_remove">移除照片</string>
+    <string name="nm_own_photo_local">照片只儲存在這支手機上，顯示時會取代帳號形象。如果你選了自己的影片，會優先播放影片。</string>
+    <string name="nm_own_photo_failed">無法更新照片，請檢查圖片檔案和手機剩餘儲存空間。</string>
     <string name="nm_own_clip_title">你自己的影片</string>
     <string name="nm_own_clip_body">一段你自己的短影片會作為待機時的形象播放，其他狀態也沿用它。MP4 或 MOV，H.264 影片，最長 15 秒、最大 30 MB；靜音循環播放。</string>
     <string name="nm_own_clip_on">你的影片已啟用，所有狀態都播放它；需要靜態圖的地方仍用畫好的圖片。「預設形象」可移除它。</string>

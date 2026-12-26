@@ -372,6 +372,11 @@
     <string name="nm_avatar_use_this">Bunu kullan</string>
     <string name="nm_avatar_use_this_hint">Ruh halleri (çalışıyor, bekliyor, tamamlandı, hata) bundan sonra arka planda ondan çizilir.</string>
     <string name="nm_avatar_footer">Resimler bu telefonda uygulamanın kendi depolama alanında durur; hiçbir dosya yöneticisi oraya giremez. Menüdeki “Galeriye kaydet”, yüzü, ruh hallerini ve klipleri Pictures ve Movies altındaki nanoMuse/avatar klasörüne kopyalar. Her yüz sağlayıcından beş görsel tutar: seçtiğin bir tane artı dört ruh hali.</string>
+    <string name="nm_own_photo_choose">Fotoğraf seç</string>
+    <string name="nm_own_photo_picker_unavailable">Bu telefonda fotoğraf seçici açılamadı.</string>
+    <string name="nm_own_photo_remove">Fotoğrafı kaldır</string>
+    <string name="nm_own_photo_local">Bu fotoğraf yalnızca bu telefonda saklanır. Kendi kliplerinizden biri oynatılmadığı sürece hesap avatarınızın yerine gösterilir.</string>
+    <string name="nm_own_photo_failed">Fotoğraf güncellenemedi. Görüntü dosyasını ve telefonunuzdaki boş alanı kontrol edin.</string>
     <string name="nm_own_clip_title">Kendi klibiniz</string>
     <string name="nm_own_clip_body">Size ait kısa bir video, beklemedeki yüz olarak oynar ve diğer ruh halleri de ona döner. H.264 videolu MP4 veya MOV, en fazla 15 saniye ve 30 MB; sessiz ve döngüde oynar.</string>
     <string name="nm_own_clip_on">Klibiniz açık ve her ruh halinde oynuyor; sabit bir görüntünün gösterildiği yerlerde çizilen resimler kullanılmaya devam eder. “Varsayılan yüz” onu kaldırır.</string>

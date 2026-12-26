@@ -101,6 +101,7 @@ object AccountData {
      * signed-in key, and inside `ConversationSync.exclusive` so no push sees the chats go.
      */
     suspend fun leave(context: Context, account: String, keep: Boolean) {
+        io.github.nanomuse.avatar.OwnPhoto.accountLeaving()
         io.github.nanomuse.hands.HandsReplayAccess.accountChanging(true)
         io.github.nanomuse.feed.FeedFlow.leave(context)
         io.github.nanomuse.hands.HandsRunMemory.shared.clearAll()
@@ -254,6 +255,7 @@ object AccountData {
         runCatching { io.github.nanomuse.goals.GoalStore.get(ctx).reload() }
         runCatching { io.github.nanomuse.avatar.AvatarStore.reload() }
         runCatching { io.github.nanomuse.avatar.OwnClip.rescan() }
+        runCatching { io.github.nanomuse.avatar.OwnPhoto.rescan() }
         runCatching { com.openminis.app.agent.SoulStore.refreshCache(ctx) }
         runCatching { io.github.nanomuse.home.MainChat.reset() }
     }
