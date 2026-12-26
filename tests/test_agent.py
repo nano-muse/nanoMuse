@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -8,7 +9,7 @@ import pytest
 from nanomuse import prompts
 from nanomuse.agent import MuseAgent
 from nanomuse.agent.core import Incoming
-from nanomuse.config import Settings
+from nanomuse.config import Settings, TaskBudgetSettings
 from nanomuse.goals import GoalStore
 from nanomuse.llm import MockLLM
 from nanomuse.memory import MemoryStore
@@ -469,6 +470,64 @@ async def test_max_steps_wraps_up(settings: Settings):
     final = await agent.run("keep adding")
     assert final == "Summary: I added numbers."
     assert llm.calls[2]["tools"] is None  # wrap-up call is made without tools
+    assert [m.content for m in agent.messages[-2:]] == [prompts.MAX_STEPS_PROMPT, final]
+
+
+@pytest.mark.parametrize("text", ["Paused.", None])
+async def test_wrap_up_drops_tool_calls(settings: Settings, text: str | None):
+    settings.agent.max_steps = 1
+    script = [
+        LLMResponse(tool_calls=[tc("add", a=1, b=1)]),
+        LLMResponse(content=text, tool_calls=[tc("add", a=2, b=2)]),
+        LLMResponse(content="Finished."),
+    ]
+    agent, llm, *_ = make_agent(settings, script)
+
+    final = await agent.run("Add each pair.")
+    assert final == (text or "(step limit reached)")
+    assert await agent.run("Carry on.") == "Finished."
+    follow_up = llm.calls[-1]["messages"]
+    calls = [call.id for m in follow_up for call in m.tool_calls or []]
+    assert calls == [m.tool_call_id for m in follow_up if m.role == Role.TOOL]
+    # The reply keeps some text: there are providers that reject an empty assistant message.
+    assert follow_up[-2].role == Role.ASSISTANT and follow_up[-2].content == final
+
+
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+async def test_failed_wrap_up_leaves_no_prompt_behind(
+    settings: Settings, error: type[BaseException]
+):
+    def fail(_: list[Message]) -> LLMResponse:
+        raise error("no wrap-up")
+
+    settings.agent.max_steps = 1
+    script = [LLMResponse(tool_calls=[tc("add", a=1, b=1)]), fail, LLMResponse(content="Finished.")]
+    agent, llm, *_ = make_agent(settings, script)
+
+    with pytest.raises(error):
+        await agent.run("Add the pair.")
+    assert await agent.run("Carry on.") == "Finished."
+    follow_up = llm.calls[-1]["messages"]
+    assert all(m.content != prompts.MAX_STEPS_PROMPT for m in follow_up)
+    assert any(m.role == Role.TOOL for m in follow_up), "the finished work was lost"
+
+
+async def test_budget_stop_before_wrap_up_leaves_no_prompt_behind(settings: Settings):
+    settings.agent.max_steps = 1
+    settings.agent.budget = TaskBudgetSettings(max_total_tokens=20000)
+    usage = {"prompt_tokens": 19990, "completion_tokens": 1}
+    script = [
+        LLMResponse(tool_calls=[tc("add", a=1, b=1)], usage=usage),
+        LLMResponse(content="Finished."),
+    ]
+    agent, llm, *_ = make_agent(settings, script)
+
+    assert "token budget" in await agent.run("Add the pair.")
+    assert len(llm.calls) == 1  # the budget refused the wrap-up before it was sent
+    settings.agent.budget = TaskBudgetSettings()
+    assert await agent.run("Carry on.") == "Finished."
+    follow_up = llm.calls[-1]["messages"]
+    assert all(m.content != prompts.MAX_STEPS_PROMPT for m in follow_up)
 
 
 async def test_stuck_detection_nudges(settings: Settings):
