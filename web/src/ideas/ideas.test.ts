@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { asIdea, catalogue } from "./index";
 
-// The three copies of the catalogue, as text: ours, the Android asset, the harness asset.
+// The four copies of the catalogue, as text.
 const COPIES = import.meta.glob<string>(
-  ["./ideas.*.json", "../../../android/src/android/app/src/main/assets/nanomuse/ideas.*.json", "../../../harness/dsh-nanomuse/assets/ideas.*.json"],
+  [
+    "./ideas.*.json",
+    "../../../android/src/android/app/src/main/assets/nanomuse/ideas.*.json",
+    "../../../android/src/ios/NanoMuse/Resources/ideas.*.json",
+    "../../../harness/dsh-nanomuse/assets/ideas.*.json",
+  ],
   { query: "?raw", import: "default", eager: true },
 );
 const copy = (suffix: string) => Object.entries(COPIES).find(([k]) => k.endsWith(suffix))?.[1];
@@ -17,14 +22,17 @@ const copy = (suffix: string) => Object.entries(COPIES).find(([k]) => k.endsWith
 const text = (body: string | undefined): string => (body ?? "").replace(/\r\n/g, "\n");
 
 describe("the Ideas catalogue", () => {
-  it.each(["en", "zh", "ja"])("ideas.%s.json is identical to the Android and harness copies (contract C5)", (lang) => {
+  it.each(["en", "zh", "ja"])("ideas.%s.json matches both phones and the harness (contract C5)", (lang) => {
     const ours = copy(`/src/ideas/ideas.${lang}.json`) ?? copy(`./ideas.${lang}.json`);
     const android = copy(`/assets/nanomuse/ideas.${lang}.json`);
+    const ios = copy(`/NanoMuse/Resources/ideas.${lang}.json`);
     const harness = copy(`/dsh-nanomuse/assets/ideas.${lang}.json`);
     expect(ours, "our copy").toBeTruthy();
     expect(android, "the Android asset").toBeTruthy();
+    expect(ios, "the iPhone asset").toBeTruthy();
     expect(harness, "the harness asset").toBeTruthy();
     expect(text(ours) === text(android), `web/src/ideas/ideas.${lang}.json differs from the Android asset`).toBe(true);
+    expect(text(ours) === text(ios), `web/src/ideas/ideas.${lang}.json differs from the iPhone asset`).toBe(true);
     expect(text(ours) === text(harness), `web/src/ideas/ideas.${lang}.json differs from the harness asset`).toBe(true);
   });
 
@@ -32,6 +40,8 @@ describe("the Ideas catalogue", () => {
     const en = catalogue("en");
     const zh = catalogue("zh-CN");
     const ja = catalogue("ja-JP");
+    expect(catalogue("ja")).toBe(ja);
+    expect(ja.sections[0].title).toBe("旅行");
     expect(en.sections.map((s) => s.id)).toEqual(["travel", "work", "life", "learn", "family", "more"]);
     expect(zh.sections.map((s) => s.id)).toEqual(en.sections.map((s) => s.id));
     expect(ja.sections.map((s) => s.id)).toEqual(en.sections.map((s) => s.id));

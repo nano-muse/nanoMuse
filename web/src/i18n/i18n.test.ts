@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { dictionaryKeys, getLocale, setLocaleSetting, t } from "./index";
 import ja from "./ja";
 import zhCN from "./zh-CN";
@@ -10,7 +10,24 @@ const SOURCES = import.meta.glob<string>(["../**/*.ts", "../**/*.tsx", "!../**/*
   eager: true,
 });
 
-afterEach(() => setLocaleSetting("en"));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setLocaleSetting("en");
+});
+
+describe("automatic language", () => {
+  it.each([
+    [["en-US", "ja-JP"], "en"],
+    [["en-GB", "zh-CN"], "en"],
+    [["de-DE", "ja-JP", "en"], "ja"],
+    [["zh-TW", "ja-JP"], "zh-CN"],
+    [["fr"], "en"],
+  ] as const)("uses the first supported browser preference in %j", (languages, expected) => {
+    vi.stubGlobal("navigator", { language: languages[0], languages });
+    setLocaleSetting("auto");
+    expect(getLocale()).toBe(expected);
+  });
+});
 
 describe("t", () => {
   it("returns the English key when there is no translation", () => {
@@ -73,6 +90,10 @@ describe("zh-CN dictionary", () => {
 });
 
 describe("ja dictionary", () => {
+  it("covers the same keys as Chinese, including notices sent by the runtime", () => {
+    expect(dictionaryKeys("ja").sort()).toEqual(dictionaryKeys("zh-CN").sort());
+  });
+
   it("covers every literal string the app translates", () => {
     const missing = [...sourceKeys()].filter((k) => !(k in ja)).sort();
     expect(missing, `strings without a 日本語 translation:\n${missing.join("\n")}`).toEqual([]);

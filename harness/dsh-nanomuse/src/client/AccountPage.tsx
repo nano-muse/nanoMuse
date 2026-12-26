@@ -47,7 +47,7 @@ export function useCloudConfig(): CloudConfig {
   return config
 }
 
-const yuan = (n: number | undefined | null): string => (n === undefined || n === null ? '—' : `¥${n.toFixed(n % 1 === 0 ? 0 : 2)}`)
+export const yuan = (t: Translate, n: number): string => t('acYuan', { amount: n.toFixed(n % 1 === 0 ? 0 : 2) })
 const when = (ts: number | null | undefined, locale: string): string => (ts ? new Date(ts * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '—')
 
 // ---- the star, asked for at the moments the policy names (C1) ----------------------------
@@ -191,7 +191,7 @@ const heading: Record<string, string | number> = { fontSize: 14, fontWeight: 600
 function Allowance({ t, sheet, member }: { t: Translate; sheet: AccountSheet; member: boolean }): ReactNode {
   const s = sheet.spend
   if (!s || member || s.unlimited || s.grant === undefined) {
-    return h('div', { style: muted }, member ? t('acMemberNoLimit') : t('acNoPool', { total: yuan(s?.total ?? 0) }))
+    return h('div', { style: muted }, member ? t('acMemberNoLimit') : t('acNoPool', { total: yuan(t, s?.total ?? 0) }))
   }
   const grant = s.grant
   const left = s.left ?? Math.max(0, grant - (s.total ?? 0))
@@ -201,9 +201,9 @@ function Allowance({ t, sheet, member }: { t: Translate; sheet: AccountSheet; me
   return h('div', { className: 'nm-card nm-usage' },
     h('div', { className: 'nm-usage-row' },
       h('span', { className: 'nm-usage-plan' }, t('gnPlanFree')),
-      h('span', { className: 'nm-usage-pct' }, t('acLeftOf', { left: yuan(left), grant: yuan(grant) }))),
+      h('span', { className: 'nm-usage-pct' }, t('acLeftOf', { left: yuan(t, left), grant: yuan(t, grant) }))),
     h('div', { className: 'nm-usage-bar', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span', { style: { width: `${pct}%` } })),
-    h('div', { className: 'nm-usage-fine' }, s.usd_cny ? t('acSpentUsd', { total: yuan(s.total ?? 0), usd: ((s.total ?? 0) / s.usd_cny).toFixed(2) }) : t('acSpent', { total: yuan(s.total ?? 0) })),
+    h('div', { className: 'nm-usage-fine' }, s.usd_cny ? t('acSpentUsd', { total: yuan(t, s.total ?? 0), usd: ((s.total ?? 0) / s.usd_cny).toFixed(2) }) : t('acSpent', { total: yuan(t, s.total ?? 0) })),
     low ? h(WaysOn, { t, exhausted, sheet }) : null)
 }
 
@@ -258,7 +258,7 @@ function Usage({ t, sheet }: { t: Translate; sheet: AccountSheet }): ReactNode {
       h('div', { className: 'nm-row-main' },
         h('span', { className: 'nm-row-title' }, label),
         h('span', { className: 'nm-row-sub' }, t('acUsageLine', { n: r.requests ?? 0, tokens: ((r.prompt_tokens ?? 0) + (r.completion_tokens ?? 0)).toLocaleString() }))),
-      h('span', { className: 'nm-usage-pct' }, yuan(r.cost_cny ?? 0)))
+      h('span', { className: 'nm-usage-pct' }, yuan(t, r.cost_cny ?? 0)))
   return h(Fragment, null,
     h('div', { className: 'nm-seg', role: 'tablist', style: { alignSelf: 'flex-start' } },
       (['today', 'total'] as const).map((w) => h('button', { key: w, type: 'button', role: 'tab', className: `nm-seg-btn${which === w ? ' nm-active' : ''}`, 'aria-selected': which === w, onClick: () => setWhich(w) }, t(w === 'today' ? 'acToday' : 'acTotal')))),

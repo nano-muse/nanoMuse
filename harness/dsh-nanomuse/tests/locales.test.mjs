@@ -29,6 +29,7 @@ const SAME_ON_PURPOSE = new Set([
   'fsMacTitle',
   'style_muse',
   'abVersionBundle',
+  'acYuan',
   'ownKeyKeyField',
   'ownKeyChatGptRow',
   'nwProxyPlaceholder',

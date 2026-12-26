@@ -60,7 +60,7 @@ import { makeOnboarding, type OnboardingOwnerProps } from './Onboarding.tsx'
 import { DEVICES_PANEL, FEED_PANEL, GOALS_PANEL, IDEAS_PANEL, ISSUES_URL, LIBRARY_PANEL } from './panels.ts'
 import { getPrefs, recordApproval, subscribePrefs, usePrefs } from './prefs.ts'
 import { makeProfileDrawer } from './ProfileDrawer.tsx'
-import { nav as roomsNav, roomsCall } from './rooms.ts'
+import { nav as roomsNav, roomsCall, setIdeasLanguage } from './rooms.ts'
 import { SearchModal } from './SearchModal.tsx'
 import { makeChannelsSection, makeComputerSection, makeHelpSection, makeLegalSection, makeStorageSection, makeWalletSection } from './Sections.tsx'
 import { makeMediaSection } from './MediaSection.tsx'
@@ -85,7 +85,7 @@ interface LocaleTable {
   addLanguage(input: { id: string; label: string; fallback: string }): () => void
   bind(ns: string): (key: string, values?: Record<string, string | number>) => string
   subscribe(listener: () => void): () => void
-  getSnapshot(): { revision: number }
+  getSnapshot(): { revision: number; locales: readonly { id: string }[] }
 }
 interface LayoutService {
   beginNavigation(): AbortSignal
@@ -172,23 +172,26 @@ export function apply(ctx: ClientContext): void {
   const getService = (name: string): unknown => (ctx as unknown as { get(name: string): unknown }).get(name)
   const shell = createShellStore()
 
+  ctx.effect(() => locale.register('nanomuse', { en, zh, ja }), 'nanomuse: dictionaries')
+  // The harness or another language pack may already own the shared entry.
   ctx.effect(() => {
-    // The shared catalog ships zh/en only; without adding 'ja' it can never
-    // become the active locale, and the dictionary below stays unreachable.
-    try {
-      locale.addLanguage({ id: 'ja', label: '日本語', fallback: 'en' })
-    } catch {
-      // Already added (the effect re-ran); the dictionary still applies.
-    }
-    return locale.register('nanomuse', { en, zh, ja })
-  }, 'nanomuse: dictionaries')
+    if (locale.getSnapshot().locales.some(({ id }) => id.toLowerCase() === 'ja')) return () => undefined
+    return locale.addLanguage({ id: 'ja', label: '日本語', fallback: 'en' })
+  }, 'nanomuse: Japanese language')
   const t = locale.bind('nanomuse') as Translate
+  ctx.effect(() => {
+    const sync = () => setIdeasLanguage(t('langTag'))
+    sync()
+    return locale.subscribe(sync)
+  }, 'nanomuse: Ideas language')
   ctx.effect(() => ensureStyles(), 'nanomuse: stylesheet')
   // The Muse composer and column unless the Developer switch asks for the harness's own.
   ctx.effect(() => {
     const apply = () => setMuseMode(!getPrefs().showHarness, t('cpPlaceholder'), getPrefs().showSteps)
     apply()
-    return subscribePrefs(apply)
+    const offPrefs = subscribePrefs(apply)
+    const offLocale = locale.subscribe(apply)
+    return () => { offPrefs(); offLocale() }
   }, 'nanomuse: muse mode')
   // The window's base colour follows the page's theme (no white flash on resize in the dark).
   ctx.effect(() => {

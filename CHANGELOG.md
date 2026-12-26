@@ -10,19 +10,20 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Web
 
-- Added a Japanese (日本語) app language to the web console: every string the app translates now has a Japanese rendering, the language setting offers 日本語 next to English and 简体中文, Auto follows a Japanese browser, and dates and numbers use ja-JP.
-- Added a Japanese Ideas catalogue: the curated Ideas list now has a Japanese rendering alongside English and 简体中文, and every client (web console, desktop, Android, iOS) shows it when the app language is Japanese.
+- Added Japanese (日本語) to the web console and its built-in Ideas list. Auto now picks the first supported language in the browser's list, including English.
 
 ### Desktop
 
-- Added a Japanese (日本語) app language to the desktop plugin: every string in the client dictionary now has a Japanese rendering next to English and 简体中文, and the plugin registers it with the harness locale table.
+- Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
 
 ### Android
 
-- Fixed the last untranslated string in the Android app's Japanese resources: the hands overlay's Enter key label now reads エンター, and the Japanese file matches the English key set, format specifiers and plurals.
+- Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 - Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
 
 ### iOS
+
+- Added a Japanese Ideas list for people using the iPhone app in Japanese.
 
 ### Project
 

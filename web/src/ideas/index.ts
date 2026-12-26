@@ -1,6 +1,6 @@
 /**
  * The curated Ideas catalogue (contract C5): the same `ideas.en.json` / `ideas.zh.json` /
- * `ideas.ja.json` the Android app and the harness ship, byte for byte (a test holds them
+ * `ideas.ja.json` both phone apps and the harness ship, byte for byte (a test holds them
  * identical). It is what the Ideas page shows until the model has written ideas of its own
  * from what it knows.
  */

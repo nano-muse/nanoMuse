@@ -1,7 +1,7 @@
 /**
  * Small gettext-style i18n: the English source text is the key, `t()` looks it up in the
  * dictionary of the current locale and falls back to the key itself. No dependency, no
- * extraction step — a new string is just written in English and added to zh-CN.ts.
+ * extraction step. Write each string in English and add it to zh-CN.ts and ja.ts.
  *
  * The locale is a device setting (localStorage), separate from the agent's reply language
  * in Settings: "auto" follows the browser, otherwise English, 简体中文 or 日本語.
@@ -36,10 +36,11 @@ function load(): LocaleSetting {
 let setting: LocaleSetting = load();
 const listeners = new Set<() => void>();
 
-/** What the browser is set to, reduced to a locale we have. */
+/** Use the first supported language in the browser's order, including English. */
 export function detectLocale(): Locale {
   const langs = typeof navigator === "undefined" ? [] : [navigator.language, ...(navigator.languages ?? [])];
   for (const l of langs) {
+    if (/^en\b/i.test(l ?? "")) return "en";
     if (/^ja\b/i.test(l ?? "")) return "ja";
     if (/^zh\b/i.test(l ?? "")) return "zh-CN";
   }

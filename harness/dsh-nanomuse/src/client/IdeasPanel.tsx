@@ -22,11 +22,12 @@ import { Empty, MoreButton, RoomToggle, Sheet } from './ui.tsx'
 export function makeIdeasPanel(t: Translate) {
   return function IdeasPanel(): ReactNode {
     const rooms = useRooms()
-    const [open, setOpen] = useState<Idea | undefined>()
+    const [openId, setOpenId] = useState<string | undefined>()
     const [error, setError] = useState<string | undefined>()
     const [starting, setStarting] = useState(false)
     const [toast, setToast] = useState<string | undefined>()
     const items = rooms.ideas.items.filter((i) => !i.dismissed)
+    const open = items.find((i) => i.id === openId)
     const groups = useMemo(() => {
       const order: string[] = []
       const byGroup = new Map<string, Idea[]>()
@@ -48,7 +49,7 @@ export function makeIdeasPanel(t: Translate) {
     }
     // Send to chat: the words in the composer of the chat the person is in, for them to finish
     const sendToChat = (idea: Idea) => {
-      setOpen(undefined)
+      setOpenId(undefined)
       if (nav.activePanel() !== null) nav.showChats()
       nav.split(IDEAS_PANEL)
       prefillComposer(idea.prompt)
@@ -59,9 +60,9 @@ export function makeIdeasPanel(t: Translate) {
     const start = (idea: Idea) => {
       setStarting(true)
       setError(undefined)
-      roomsCall<{ sessionId: string; scheduleId?: string }>('ideas/start', { id: idea.id })
+      roomsCall<{ sessionId: string; scheduleId?: string }>('ideas/start', { id: idea.id, lang: t('langTag') })
         .then(({ sessionId, scheduleId }) => {
-          setOpen(undefined)
+          setOpenId(undefined)
           nav.split(IDEAS_PANEL)
           nav.openSession(sessionId)
           if (scheduleId) say(t('ideaRoutineCreated'))
@@ -86,8 +87,8 @@ export function makeIdeasPanel(t: Translate) {
             : groups.map((group, index) => h('section', { key: group.name || `g${index}`, className: 'nm-idea-group' },
                 // the first section goes without a heading, as on the phone
                 group.name && index > 0 ? h('h2', { className: 'nm-room-h2' }, group.name) : null,
-                group.ideas.map((idea) => h(IdeaRow, { key: idea.id, t, idea, onOpen: () => setOpen(idea), onDismiss: () => dismiss(idea), onStart: () => tryIt(idea) })))))),
-      open ? h(IdeaCard, { t, idea: open, starting, onClose: () => setOpen(undefined), onChat: () => sendToChat(open), onStart: () => start(open) }) : null)
+                group.ideas.map((idea) => h(IdeaRow, { key: idea.id, t, idea, onOpen: () => setOpenId(idea.id), onDismiss: () => dismiss(idea), onStart: () => tryIt(idea) })))))),
+      open ? h(IdeaCard, { t, idea: open, starting, onClose: () => setOpenId(undefined), onChat: () => sendToChat(open), onStart: () => start(open) }) : null)
   }
 }
 
