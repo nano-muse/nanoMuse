@@ -525,7 +525,8 @@ System playback needs an Android text-to-speech engine. If none is visible,
 **Settings → Appearance → Conversation** and the system voice picker say so. Search for
 *text-to-speech* in device settings to enable or install an engine, or choose a provider voice.
 `android-speak --status` distinguishes a missing engine (`no_engine`), a failed check (`probe_failed`)
-and an engine that is not ready (`engine_not_ready`).
+and an engine that is not ready (`engine_not_ready`). If a newly installed engine stays
+unavailable, restart nanoMuse and check again.
 
 You can choose voice input and voice output separately from the chat model, including
 models from different providers, using the voice groups and the voice picker.
