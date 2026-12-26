@@ -4,6 +4,8 @@
 
 你从聊天发起的屏幕任务，在 Hands 点到「发送」等按钮时也会沿用这轮聊天的安全等级。「后台屏」用于选择操作在哪块屏幕上进行。任务会汇报已完成的部分，并说明哪一步需要另外授权。
 
+在 `android-calendar`、`android-contacts`、`android-location`、`android-photos`、`android-notification` 或 `android-speech` 后加 `status`，可以查看权限，不会读取个人数据或弹出授权提示。例如，`android-calendar status` 会分别列出日历的读写权限。`granted` 表示基本操作已有 Android 授权，例如读取日程或发送通知。`not_requested` 表示工具没有申请过这项权限的记录，`not_granted` 表示工具申请过、目前没有权限，都不代表永久拒绝。调用因权限不足而失败时，`scope` 会区分 Android 系统权限和智能体权限，`fix` 会指明对应的设置入口。
+
 在 设置 → 技能 中，可以阅读、导出或停用内置技能。它们的名称、内容和文件由 App 维护，因此不能编辑、更新或删除。要自行修改，请先导出，再改名后导入为副本。内置 `skill-creator` 指南不依赖特定模型服务商。
 
 在**设置 → 外观 → 对话**打开「显示消息时间」，就能看到发消息和收到回复的时间。这个选项默认关闭。最近七天显示相对时间，点一下可以查看精确到秒的时间和时区。
@@ -160,11 +162,15 @@ Claude 登录要求每次请求开头包含 Anthropic 规定的标识，该值�
 
 通过 ChatGPT 登录后，模型选择页会读取当前账号的 Codex 模型列表。刷新失败时，页面会提示正在显示已保存或内置的模型。内置列表包含 GPT-6.2 Sol 和 Astra。GPT Image 2、GPT Image 2.5 Sunburst 和 GPT Image 2.5 Flare 使用 Codex 单独的图片生成工具，因此也会出现在列表里，实际可用范围取决于账号。
 
+直连 Gemini 对话时，即使选的是模型别名，Android 也会原样回传工具调用的签名。一组并行调用中只有第一项带签名时，会完整保留整组调用。使用 Gemini 3 及后续版本时，如果历史记录缺少第一项签名，整组调用及其结果会以文本形式发送。
+
 点聊天中红色错误提示里的「详情」，可以查看、选择或复制诊断信息。Gemini 的 HTTP 错误最多保留服务商返回的 32,768 个字符。若消息未能写入本地存储，聊天会显示错误并保留未发送的草稿。
 
 **选项列表的来源**。 中继 0.21 起，`/v1/me` 通过 `spend.guidance` 返回地区服务商顺序、各能力、可登录套餐及适用客户端、本地服务、文档链接和 ChatGPT 条款说明，见 [cloud.md](cloud.md)。`cloud/Guidance.kt` 解析，`Ways.resolve` 优先采用。卡片和 设置 → nanoMuse Cloud 只在旧中继没有返回时使用打包目录，因此中继新增服务商无需等待 App 更新，移除也会当天生效。`429 allowance_exhausted` 会在用量数据旁返回同一结构。
 
 **按能力提供功能**。 `cloud/Capabilities.kt` 决定候选来源：设置 → 模型 → 生成图片、形象工作室及 `nanomuse-media image` 只选支持 `image` 的厂商；视频只选支持 `video` 且 App 已接入其 API 的厂商，目前为百炼；屏幕选择器只列支持 `vision` 的模型。Codex 登录的 ChatGPT 仅支持对话和视觉，不提供图片、视频接口，不列入绘图来源。目录未识别的网关、自建中继、nanoMuse Cloud 继续按模型自己声明的能力判断。没有配置对应能力时，页面说明「画图需要有图像模型的服务商：百炼、OpenAI、Gemini 或 OpenRouter。」，不直接报错。
+
+nanoMuse Cloud 的 WizShot 人物视频通过网页表单制作，需要人像、可选截图和 WAV 语音样本的 HTTPS 链接。`nanomuse-media video` 会返回表单地址和这些要求，不再接受本地路径后只返回笼统的 `video_failed`。
 
 **检查 key 可用的视频模型**。 百炼 `/models` 不列视频模型，App 会用不计费的空任务逐个探测 `VideoGen.KNOWN_DASHSCOPE_MODELS` 中本版本已知模型，先探测万相 2.2 Flash，结果缓存一天。「视频」选择器除探测结果外，也保留你手动列入该服务商的模型：名称含 `t2v`、`i2v` 等视频标识，或详情输出模态包含 `video`，都按原样列出，不以探测成功为前提。手动新增模型或升级后已知模型列表变化，会立即重新探测，无需等满一天。「图像与视频模型」仍允许手填任意模型 ID，见 [#508](https://github.com/nano-muse/nanoMuse/issues/508)。
 
@@ -183,6 +189,10 @@ Claude 登录要求每次请求开头包含 Anthropic 规定的标识，该值�
 ## 语音输入 {#voice-input}
 
 长按一条消息，选择「朗读」即可播放这条消息，关闭自动朗读回复时也可使用。开启静音或正在用麦克风录音时，朗读会暂停。
+
+系统朗读需要 Android 文字转语音引擎。未检测到引擎时，「设置 → 外观 → 对话」和系统语音选择器会提示。可在手机设置中搜索「文字转语音」来启用或安装引擎，也可选择服务商的语音模型。
+
+`android-speak --status` 会区分未找到引擎（`no_engine`）、检测失败（`probe_failed`）和引擎尚未就绪（`engine_not_ready`）。新安装的引擎如果一直不可用，请重启 nanoMuse 后再试。
 
 语音输入、语音输出和聊天模型可以分别选择，也可以来自不同服务商。通过语音模型组或语音选择器设置即可。
 阿里云百炼的 `paraformer-realtime-v2` 使用 DashScope 原生 WebSocket 接口转写录好的语音；
@@ -429,6 +439,8 @@ Android 等待设备任务的上限为十五分钟，与中继期限相同。发
 重启 nanoMuse 后，向指定应用发起新任务时，助手会用原来的配对按同样的本机端口查找顺序自动重连。若未找到端口，可重新打开系统无线调试，在「后台屏幕设置」里输入连接端口。若已从系统的已配对设备中移除 nanoMuse，需要重新配对。要撤销授权，可在系统「无线调试」中取消 nanoMuse 的配对，再回到「后台屏幕设置」忘记此配对。已停止的任务需要重新发起。[Android 无线调试说明](https://developer.android.com/tools/adb?hl=zh-cn#wireless)
 
 如果连续几条屏幕命令都在打开应用前失败，可以让 nanoMuse 执行 `nanomuse-hands status`，再点开聊天里的工具记录。返回 JSON 说明沙箱已连到屏幕工具，可以查看权限状态。已有的 Alpine 沙箱启动时会从 APK 补回内置 shell 缺少的文件，保留已经安装的软件包和工作区文件。
+
+`android-a11y-cli status` 和 `android-a11y-cli service status` 与 `service ping` 检查同一个无障碍服务。如果 `running` 为 `true`、`draw_over_apps` 为 `false`，请查看**设置 → 动手操作屏幕 → 显示在其他应用上层**，无需重启无障碍服务。
 
 用 `nanomuse-hands apps` 查看已安装的应用，再用 `nanomuse-hands run --app "<应用>" --task "<任务>"` 指定完整包名或唯一的应用名称。如果目标应用已显示在主屏或其他屏幕上，助手会拒绝启动。要求复用已有任务，或无法在副屏打开的应用，也无法使用此模式。副屏上的应用沿用手机上原有的账号和数据，你批准的操作也会反映在平时使用的应用里。
 

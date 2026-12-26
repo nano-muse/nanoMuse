@@ -8322,6 +8322,64 @@
         }
       }
     },
+    "This address did not return a nanoMuse relay health check. Check the server address and port." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This address did not return a nanoMuse relay health check. Check the server address and port."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有收到 nanoMuse 中继的健康检查结果。请检查服务器地址和端口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未收到 nanoMuse 中繼的健康檢查結果。請檢查伺服器位址和連接埠。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Adresse hat keinen gültigen Status für ein nanoMuse-Relay geliefert. Prüfe die Serveradresse und den Port."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta dirección no devolvió el estado de un servidor de retransmisión de nanoMuse. Revisa la dirección y el puerto del servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette adresse n’a pas renvoyé l’état d’un relais nanoMuse. Vérifiez l’adresse et le port du serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nanoMuse リレーの稼働状態を確認できませんでした。サーバーのアドレスとポートを確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 주소에서 nanoMuse 릴레이 상태를 확인할 수 없습니다. 서버 주소와 포트를 확인하세요."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось получить сведения о состоянии ретранслятора nanoMuse. Проверьте адрес и порт сервера."
+          }
+        }
+      }
+    },
     "%@ answers as a nanoMuse relay." : {
       "extractionState" : "manual",
       "localizations" : {

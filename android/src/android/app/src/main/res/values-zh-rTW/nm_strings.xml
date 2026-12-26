@@ -1465,6 +1465,8 @@
     <string name="nm_hands_overlay_chat_only_sub">執行時不顯示懸浮視窗，僅在需要審批或人工接管時彈出</string>
     <string name="nm_tts_final_only_title">僅朗讀最終回覆</string>
     <string name="nm_tts_final_only_sub">開啟朗讀回覆時，略過工具播報與中間步驟說明</string>
+    <string name="nm_tts_missing">找不到朗讀引擎。請在手機設定中搜尋「文字轉語音」，安裝或啟用引擎。</string>
+    <string name="nm_tts_not_ready">系統朗讀尚未就緒。請在手機的「文字轉語音」設定中檢查偏好的引擎，然後再試一次。</string>
     <string name="nm_voice_input_button_title">顯示內建語音輸入按鈕</string>
     <string name="nm_voice_input_button_sub">預設關閉，建議直接使用手機輸入法語音轉文字；開啟後可在輸入框右側開啟內建語音面板</string>
     <string name="nm_table_fullscreen_title">表格</string>

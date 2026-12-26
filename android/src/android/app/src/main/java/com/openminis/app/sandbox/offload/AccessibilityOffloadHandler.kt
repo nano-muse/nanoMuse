@@ -16,6 +16,7 @@ import com.openminis.app.logging.AppLogger
 import com.openminis.app.sandbox.NativeOffloadHandler
 import com.openminis.app.sandbox.NativeOffloadRequest
 import com.openminis.app.sandbox.NativeOffloadResult
+import io.github.nanomuse.hands.Hands // nanoMuse: shared screen permission guidance
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -33,9 +34,11 @@ class AccessibilityOffloadHandler(private val context: Context) : NativeOffloadH
         private const val TAG = "A11yOffload"
         private const val TOOL = "android-a11y-cli"
 
+        // nanoMuse: status is a read-only alias for service status.
         private const val TOP_HELP = """android-a11y-cli — UI-layer automation via Android AccessibilityService.
 
 Usage:
+  android-a11y-cli status      Check the service and Display over other apps separately
   android-a11y-cli <group> <subcommand> [flags]
 
 Groups:
@@ -54,7 +57,7 @@ Groups:
 Output: JSON envelope { ok, data | error: { code, message } }.
 Use --compact to emit on a single line; --quiet to strip the envelope.
 
-First-run: enable "nanoMuse" under Settings → Accessibility, then `service ping`.
+For screen tasks, check Settings → Hands or run `nanomuse-hands status`.
 """
         private const val SERVICE_HELP = "service status | ping\n"
         private const val UI_HELP = """ui dump | find | info | node | screenshot
@@ -95,12 +98,14 @@ First-run: enable "nanoMuse" under Settings → Accessibility, then `service pin
             return NativeOffloadResult(if (args.positional.isEmpty()) 2 else 0, TOP_HELP)
         }
         val sub = args.positional[0]
-        io.github.nanomuse.status.KeepAwake.a11yTouched() // nanoMuse: the screen stays on while this runs
+        // nanoMuse: neither spelling of status should request a grant, attempt repair or wake the screen.
+        val diagnostic = sub == "service" || sub == "status" || sub == "--version"
+        if (!diagnostic) io.github.nanomuse.status.KeepAwake.a11yTouched()
         // T330: tri-state agent gate via OffloadPermissionManager. `service`
         // and `--version` are diagnostic and pass through so the agent (or
         // a curious developer) can still verify the service runs even when
         // the agent surface is blocked.
-        if (sub != "service" && sub != "--version") {
+        if (!diagnostic) { // nanoMuse: only real operations need agent permission.
             if (!OffloadGate.allow("a11y_cli", "android-a11y-cli", request)) {
                 return err(
                     args,
@@ -128,7 +133,7 @@ First-run: enable "nanoMuse" under Settings → Accessibility, then `service pin
         // `handle` is not a suspend fun. The prompt self-cancels after
         // AccessibilityRecoveryManager.PROMPT_TIMEOUT_MS so this can never
         // block the worker indefinitely.
-        if (sub != "service" && sub != "--version") {
+        if (!diagnostic) { // nanoMuse: diagnostics must work even when the service is off.
             val usable = kotlinx.coroutines.runBlocking {
                 AccessibilityRecoveryManager.ensureGrantOrPrompt(context)
             }
@@ -163,14 +168,14 @@ First-run: enable "nanoMuse" under Settings → Accessibility, then `service pin
         // SessionActivityTracker.currentToolStatus so the background
         // overlay capsule + FGS notification show what the agent is
         // actually doing — "tap by-text Login" instead of the static
-        // "Running: a11y_cli". Computed before dispatch so even fast
-        // sub-commands (status / ping) get a one-line update before they
-        // return. Does NOT touch the per-message tool name / running
+        // "Running: a11y_cli". Does NOT touch the per-message tool name / running
         // flag — those stay owned by ChatViewModel so the overlay's
         // tool-icon and indeterminate progress are not affected.
-        com.openminis.app.service.SessionActivityTracker.updateToolStatus(
-            statusForSubAction(sub, args.positional.getOrNull(1), args),
-        )
+        if (!diagnostic) { // nanoMuse: read-only checks leave live activity alone.
+            com.openminis.app.service.SessionActivityTracker.updateToolStatus(
+                statusForSubAction(sub, args.positional.getOrNull(1), args),
+            )
+        }
         return try {
             when (sub) {
                 "ui"        -> uiSub(args)
@@ -183,7 +188,7 @@ First-run: enable "nanoMuse" under Settings → Accessibility, then `service pin
                 "notify"    -> notifySub(args)
                 "dialog"    -> dialogSub(args)
                 "extract"   -> extractSub(args)
-                "service"   -> serviceSub(args)
+                "service", "status" -> serviceSub(args) // nanoMuse: a single diagnostic path.
                 "--version" -> NativeOffloadResult(0, "android-a11y-cli 0.1\n")
                 else        -> NativeOffloadResult(2, "$TOOL: unknown subcommand '$sub'\n$TOP_HELP")
             }
@@ -200,12 +205,21 @@ First-run: enable "nanoMuse" under Settings → Accessibility, then `service pin
     // ── service ──────────────────────────────────────────────────────────
 
     private fun serviceSub(args: OffloadArgs): NativeOffloadResult {
-        return when (args.positional.getOrNull(1)) {
+        // nanoMuse: reject extra verbs on the short form; never dispatch an operation here.
+        val action = if (args.positional.first() == "status") {
+            args.positional.singleOrNull()
+        } else args.positional.getOrNull(1)
+        return when (action) {
             null -> NativeOffloadResult(2, SERVICE_HELP)
             "status" -> {
-                val svc = MinisAccessibilityService.getInstance()
+                // nanoMuse: use the same live service check as ping. The overlay is a separate grant.
+                val running = MinisAccessibilityService.getInstance() != null
+                val overlay = android.provider.Settings.canDrawOverlays(context)
                 val data = JSONObject()
-                    .put("running", svc != null)
+                    .put("running", running)
+                    .put("draw_over_apps", overlay)
+                    .put("settings", Hands.DEEP_LINK)
+                    .put("missing", JSONArray(Hands.missingScreenPermissions(running, overlay)))
                     .put("serviceName", MinisAccessibilityService.SERVICE_ID)
                     .put("capabilities", JSONArray().apply {
                         put("retrieveWindowContent"); put("performGestures"); put("watchEvents")
@@ -216,7 +230,7 @@ First-run: enable "nanoMuse" under Settings → Accessibility, then `service pin
                     // so report the OS-level block explicitly — otherwise the
                     // only visible fact is running=false, which looks
                     // identical to "the user never enabled it".
-                    .put("restrictedSettings", RestrictedSettingsManager.isRestricted(context))
+                    .put("restrictedSettings", !running && RestrictedSettingsManager.isRestricted(context)) // nanoMuse: the install source is only a hint.
                 ok(args, data)
             }
             "ping" -> {

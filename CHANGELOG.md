@@ -10,16 +10,31 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed a saved MCP connection staying open after the runtime restarted and you removed or replaced the server.
+- Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
+- Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 
 ### Web
 
 - Added masked request header fields for remote MCP servers in Connections. Values stay in the vault and only header names appear after saving.
+- Added Japanese (日本語) to the web console and its built-in Ideas list. Auto now picks the first supported language in the browser's list, including English.
 
 ### Desktop
 
+- Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
+
 ### Android
 
+- Fixed `android-a11y-cli status` to report the accessibility service and overlay permission separately. For #1106.
+- Standardized read-only permission checks across six phone tools and distinguished missing Android permissions from tool restrictions. For #1111.
+- Added a warning in Appearance and the voice picker when Android has no visible speech engine. `android-speak` now distinguishes missing engines from ones that have not started.
+- Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.
+- Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
+- Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
+
 ### iOS
+
+- Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
+- Added a Japanese Ideas list for people using the iPhone app in Japanese.
 
 ### Project
 

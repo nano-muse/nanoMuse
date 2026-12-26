@@ -10,7 +10,16 @@ has, what is platform-specific by design, and what is still open for a decision.
 Legend: **✓** done · **◐** partial (what is missing is in the note) · **—** not on this client ·
 **n/a** platform-specific, not meant to be.
 
+A check mark without a version means the feature is available, but this table does
+not record when it first shipped. Numbered notes describe both past gaps and their
+outcomes. See the [release notes](https://github.com/nano-muse/nanoMuse/releases)
+and [changelog](https://github.com/nano-muse/nanoMuse/blob/main/CHANGELOG.md) for dates.
+
 ## Account (nanoMuse Cloud)
+
+The 80% warning and the spent notice apply to accounts with a finite allowance.
+`allowance_cny: 0` in `/v1/config` means there is no default limit. The account's
+actual allowance comes from `spend` in `/v1/me`. A pause is a separate relay setting.
 
 | Feature | Android | iOS | Desktop | Web |
 |---|---|---|---|---|
@@ -37,7 +46,7 @@ Legend: **✓** done · **◐** partial (what is missing is in the note) · **�
 | With a key of your own the app works signed out (chat, hands, pictures, clips); the first screen offers *Use your own API key instead* and the sign-in waits for the Cloud models, sync and the devices | ✓ | ✓ | ✓ the sign-in was never a wall | ✓ the sign-in page steps aside once a model is ready or the button was taken |
 | No silent fallback: a failed chat/screen turn on an own model offers *Use nanoMuse Cloud this time* (signed in), that one turn on the account, no row changed; failed media asks for an own provider and has no Cloud retry | ✓ 0.1.41 `CloudRetry` | ✓ 0.1.41 `NanoMuseCloudOnce` | ✓ 0.1.41 | ✓ 1.0.1 under the failed turn (`via: "cloud"` on the send); the rows stay as set |
 | "Ways on" ordered by region (Bailian first on the mainland, OpenRouter first elsewhere) | ✓ 0.1.34 | ✓ 0.1.34 | ✓ 0.1.34 | ✓ 0.1.34 |
-| Own-key catalogue (`providers.json`: 31 providers, what each covers (chat · screen · pictures · clips), key pages, regions; one file, generated for every client) | ✓ 0.1.39 | ✓ 0.1.40 `NanoMuseCatalogue` *(32)* | ✓ 0.1.39 | ✓ 0.1.39 |
+| Own-key catalogue (`providers.json`: 32 providers, what each covers (chat · screen · pictures · clips), key pages, regions; one file, generated for every client) | ✓ 0.1.39 | ✓ 0.1.40 `NanoMuseCatalogue` *(32)* | ✓ 0.1.39 | ✓ 0.1.39 |
 | "Ways on" from the catalogue: the region's lead first, *more providers*, the plans one can sign in with, the key taken inline | ✓ 0.1.39 | ✓ 0.1.40 the pinned card, Settings → nanoMuse Cloud and the own-key sheet, one list (`NanoMuseWaysList`) *(32)* | ✓ 0.1.39 Settings → nanoMuse Cloud, the own-key first-run step | ✓ 0.1.39 |
 | The ways read from the relay's `spend.guidance` (providers for the region, plans, caveats, docs) rather than a list in the app; the bundled catalogue only when the relay sends none | ✓ 0.1.40 `guidance` first, the catalogue when none *(34)* | ✓ 0.1.40 the same (`NanoMuseWays`) *(32)* | ✓ 0.1.40 the chat card and Settings → nanoMuse Cloud, one component | ✓ 0.1.39 |
 | A refused turn (`429 allowance_exhausted`) is a card under it in the chat: one sentence, the three ways on, *Open Settings*, *Try again*; never the relay's reply as text | ✓ 0.1.39 `AllowanceWaysCard` | ✓ 0.1.40 pinned under the header like the star card (`NanoMuseAllowanceCard`) *(33)* | ✓ 0.1.40 *(before: the JSON, after five retries as a rate limit)* | ✓ 0.1.39 notice with the ways |
@@ -105,7 +114,7 @@ Legend: **✓** done · **◐** partial (what is missing is in the note) · **�
 | Ideas by kind: chat · routine (at a time) · goal (a category) | ✓ | ✓ 0.1.34 | ✓ 0.1.34 the phone's list | ✓ 0.1.34 |
 | First run: the phone's pages (sign in · password · which model answers · models · permissions · notifications · meet), then the shell; never skipped on a fresh install | ✓ | ✓ 0.1.34, notifications page 0.1.35 *(4)* | ✓ 0.1.35 kept by the host in `firstrun.json` *(25)* | ✓ onboarding |
 | Feed opens on the intro card (*Write it now*), the first day is written after the first conversation, a daily routine at 08:00 | ✓ | ✓ 0.1.35 | ✓ 0.1.35 | ✓ 0.1.35 |
-| Ideas prefilled with the curated list (`ideas.{en,zh}.json`, byte for byte, with a test) | ✓ | ✓ | ✓ 0.1.34; empty-when-bundled bug fixed 0.1.35 | ✓ 0.1.35 |
+| Ideas prefilled with the curated list (`ideas.{en,zh,ja}.json`, byte for byte, with a test) | ✓ | ✓ | ✓ 0.1.34; empty-when-bundled bug fixed 0.1.35 | ✓ 0.1.35 |
 | Splash: wordmark and the person's own face, never the dragon | ✓ | ✓ system launch screen | ✓ 0.1.35 | n/a |
 | Settings as cards in one order (Models since 0.1.41 · Avatar · Computers · Appearance · … · Version; *Image & video models* kept as a shortcut) | ✓ | ✓ 0.1.35, Models first 0.1.41 | ✓ sections, Models right after General 0.1.41 | ✓ sections |
 | A search in the settings, by a setting's own words | — | — | ✓ the field in the nav | ✓ the field over the sections |
@@ -115,9 +124,9 @@ Legend: **✓** done · **◐** partial (what is missing is in the note) · **�
 | Quick chat (global shortcut) | n/a | n/a | ✓ | n/a |
 | Widgets | ✓ upstream | ✓ upstream | n/a | n/a |
 | Voice in: dictate into the composer | ✓ upstream | ✓ upstream | ◐ Web Speech where the shell has it; otherwise the Dictation page says what to use *(36)* | ◐ the browser's Web Speech *(36)* |
-| Voice out: the reply read aloud | ✓ upstream TTS, sentence by sentence | ✓ upstream | — *(36)* | — *(36)* |
+| Voice out: the reply read aloud | ✓ system voice requires an Android TTS engine, or choose a provider voice | ✓ upstream | — *(36)* | — *(36)* |
 | Export: the chats and the agent's data as a file; the face card shared | ✓ `ChatExporter`, the share sheet | ✓ backup export, the share sheet | ✓ *Download your agent data* on the Memory page (a zip in Downloads) | ✓ the face card, and *Download your agent data* under Data controls, a zip from `GET /api/data/export` *(37)* |
-| UI language | ✓ follows the system, 17 locales | ✓ follows the system, 9 locales | ◐ en · zh, the harness's General → Language row *(38)* | ✓ auto · en · zh-CN under Settings *(38)* |
+| UI language | ✓ 17 locales | ✓ 9 locales, Settings → Appearance → Language | ◐ en · zh · ja, the harness's General → Language row *(38)* | ✓ auto · en · zh-CN · ja under Settings *(38)* |
 
 ## Open for a decision (the "next-next" list)
 
@@ -290,7 +299,7 @@ notes above; a settled item keeps its number and says how it went.
     sheet (`docs/tasks/mac-check-0.1.36.md`, F). Wayland stays item 21.
 32. **iOS · the ways card on the catalogue.** 0.1.39 gave the iPhone its account-scoped
     conversations (contract C10, `NanoMuseSync`) and the bundled `providers.json`, but the
-    allowance card still offers the 0.1.34 presets and has no plan sign-in; the Android
+    allowance card still offered the 0.1.34 presets and had no plan sign-in; the Android
     `AllowanceWaysCard` is the model (the region's lead, *more providers*, the plans, the
     one-sentence unavailable lines where a picker is empty). *Settled in 0.1.40:*
     `NanoMuseCatalogue` reads the bundled `providers.json` (or the relay's guidance),
@@ -300,8 +309,8 @@ notes above; a settled item keeps its number and says how it went.
     address. The one-sentence line where a picker (pictures, clips) is empty came in 0.1.41 with
     the Models page: an empty row says what is missing and offers *Add a provider*.
 33. **iOS · the allowance card and the heads-up in the chat.** A turn the relay refuses with
-    `allowance_exhausted` ends on iOS as upstream's error text; the ways live on the account page
-    only, and `spend.warn` colours the bar there without a line in the chat. *Proposal:* a card
+    `allowance_exhausted` used to end on iOS as upstream's error text; the ways were on the account page
+    only, and `spend.warn` coloured the bar there without a line in the chat. *Proposal:* a card
     pinned under the header the way the star card is (3) when the stream ends with that code,
     drawing the ways from `spend.guidance` (with 32); one line above the composer at 80 %, once per
     pool size, as the other three clients show it. *Settled in 0.1.40:* `NanoMuseAllowance`
@@ -343,10 +352,10 @@ notes above; a settled item keeps its number and says how it went.
     written to the runtime's disk. `vault.enc`, `vault.key`, `server_token`, `push-vapid.json`,
     the settings file, `logs/` and `workspace/` are never inside; a file over 64 MB is skipped,
     as the desktop skips it. The row sits under *Settings → Data controls* in the web console.
-38. **UI language.** The phones follow the system (17 and 9 locales), the web has an in-app switch
-    (auto · en · zh-CN), the desktop has English and Chinese through the harness's language row.
-    *Proposal:* the desktop's `locales.ts` grows the phones' languages as people ask, de and ja
-    first; an in-app override on the phones is upstream's call.
+38. **UI language.** Android has 17 locales and iOS has 9. The web console and the desktop
+    plugin offer English, Simplified Chinese and Japanese. Web *Auto* uses the first supported
+    browser preference. On all four clients the built-in Ideas list follows the app language,
+    with English as the fallback. Harness controls without a Japanese translation use English.
 39. **Web · the first conversation.** Done the phones' way, with the runtime owning the state:
     the phase machine, the prompt addendum and the saving are `nanomuse/server/firstrun.py`
     (state in `firstrun.json` beside the profile), the fence helpers `nanomuse/fences.py`, the
@@ -409,7 +418,7 @@ notes above; a settled item keeps its number and says how it went.
   applies a page's conversations before its messages and moves its cursor only on a pull; every
   client pushes the person's lines and the final answer only (never tool steps, tool results or the
   system prompt) and leaves routines, goals, the feed and work for another device at home.
-- `ideas.en.json` / `ideas.zh.json` are one file four times (Android assets, iOS Resources,
+- `ideas.en.json` / `ideas.zh.json` / `ideas.ja.json` are one file four times (Android assets, iOS Resources,
   `harness/dsh-nanomuse/assets`, `web/src/ideas`); the harness and web tests fail when a copy drifts.
 
 | Feature | Android | iOS |

@@ -88,16 +88,9 @@ class SpeakOffloadHandler(private val context: Context) : NativeOffloadHandler {
             return NativeOffloadResult(2, "android-speak: missing <text>\n$HELP")
         }
         if (!waitForInit(2_000)) {
-            val body = JSONObject()
+            // nanoMuse: an init delay need not mean the device has no engine.
+            val body = speechStatus(false)
                 .put("error", "tts_unavailable")
-                .put(
-                    "message",
-                    "No usable text-to-speech engine is installed on this device " +
-                        "(common on Huawei HMS-only devices and some stripped China ROMs). " +
-                        "Ask the user to install a TTS engine — on most devices " +
-                        "'Google Text-to-speech' from the Play Store or an OEM equivalent works.",
-                )
-                .put("available_engines", JSONArray(probeEngineNames()))
                 .toString()
             return NativeOffloadResult(1, OffloadOutput.formatBody(body, args) + "\n")
         }
@@ -144,7 +137,8 @@ class SpeakOffloadHandler(private val context: Context) : NativeOffloadHandler {
      */
     private fun cmdVoices(args: OffloadArgs): NativeOffloadResult {
         if (!waitForInit(2_000)) {
-            val body = JSONObject()
+            // nanoMuse: provide the same diagnosis as speak and --status.
+            val body = speechStatus(false)
                 .put("error", "tts_unavailable")
                 .put("voices", JSONArray())
                 .put("count", 0)
@@ -196,14 +190,11 @@ class SpeakOffloadHandler(private val context: Context) : NativeOffloadHandler {
     // ── Diagnostics (Android-only, no iOS analogue) ──────────────────────────
 
     private fun buildStatus(args: OffloadArgs): NativeOffloadResult {
-        val engines = probeEngineNames()
-        val ready = waitForInit(500)
-        val body = JSONObject()
-            .put("ready", ready)
+        // nanoMuse: report engine discovery separately from successful initialization.
+        val body = speechStatus(waitForInit(500))
             .put("speaking", tts.isSpeaking.value)
             .put("rate", tts.speechRate.toDouble())
             .put("pitch", tts.speechPitch.toDouble())
-            .put("available_engines", JSONArray(engines))
         return NativeOffloadResult(0, OffloadOutput.formatBody(body.toString(2), args) + "\n")
     }
 
@@ -215,18 +206,9 @@ class SpeakOffloadHandler(private val context: Context) : NativeOffloadHandler {
         return tts.isInitialized
     }
 
-    /** Best-effort: enumerate installed TTS engines via a throw-away TextToSpeech probe. */
-    private fun probeEngineNames(): List<String> {
-        return try {
-            val probe = TextToSpeech(context.applicationContext, null)
-            try {
-                probe.engines.orEmpty().mapNotNull { it.name }
-            } finally {
-                try { probe.shutdown() } catch (_: Throwable) {}
-            }
-        } catch (_: Throwable) {
-            emptyList()
-        }
+    // nanoMuse: inspect the same TTS services as the settings screen.
+    private fun speechStatus(ready: Boolean): JSONObject = io.github.nanomuse.speech.SystemTts.run {
+        status(ready, engines(context)) { context.getString(it) }
     }
 
     @Suppress("unused")

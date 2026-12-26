@@ -17,6 +17,16 @@ Screen tasks started in your chat use its safety level when Hands reaches a
 button such as Send. Background screen selects where Hands operates. The task
 reports what completed and which step needs separate permission, if any.
 
+To check a permission without reading your data or opening a prompt, run
+`status` with `android-calendar`, `android-contacts`, `android-location`,
+`android-photos`, `android-notification` or `android-speech`. For example,
+`android-calendar status` reports read and write access separately. `granted`
+refers to basic Android access, such as reading events or posting notifications.
+`not_requested` means the tools have no record of asking for that permission.
+`not_granted` means they asked and access is currently off. Neither means a
+permanent refusal. If a call fails, `scope` distinguishes Android from the
+agent's own permissions and `fix` points to the relevant settings.
+
 Turn on **Settings → Appearance → Conversation → Show message times** to see when
 you sent a message or received a reply. Times are hidden by default. The last
 seven days use relative times. Tap a time for the date, seconds and time zone.
@@ -401,6 +411,11 @@ If it cannot refresh, it labels the saved or built-in list. The built-in list in
 GPT-6.2 Sol and Astra. GPT Image 2, GPT Image 2.5 Sunburst and GPT Image 2.5 Flare use
 the separate image-generation tool in Codex. The account determines which requests succeed.
 
+For direct Gemini chats, Android sends tool signatures back to Gemini even if you
+chose a model alias. Parallel calls stay together when only the first has a
+signature. For Gemini 3 and later, an older batch missing that first signature
+and its results are included as text.
+
 Tap **Details** on a red chat error banner to read, select or copy the diagnostic. For a
 Gemini HTTP error the viewer retains up to 32,768 characters returned by the service.
 If a local message cannot be saved, chat shows a setup error and restores the unsent draft.
@@ -424,6 +439,11 @@ catalogue does not know (a gateway, a relay of your own, nanoMuse Cloud) is take
 models' word, as before. When no configured provider has a capability, the page says so in one
 sentence (*Pictures need a provider with image models: Bailian, OpenAI, Gemini or
 OpenRouter.*) instead of failing.
+
+nanoMuse Cloud's WizShot character video is made in its web form, which takes HTTPS links
+for a portrait, an optional shot and a WAV voice sample. `nanomuse-media video` returns
+that form and its requirements instead of accepting a local path and ending in a generic
+`video_failed`.
 
 **Which video models a key has.** Bailian's `/models` list names no video models, so the app
 asks the host about each of the models this build knows (`VideoGen.KNOWN_DASHSCOPE_MODELS`,
@@ -500,6 +520,13 @@ A stream that ends before its terminal frame, even after text has arrived, is a 
 
 Long-press a message and tap **Read aloud** to play that message even when automatic
 reply narration is off. Muting speech or recording with the microphone suppresses playback.
+
+System playback needs an Android text-to-speech engine. If none is visible,
+**Settings → Appearance → Conversation** and the system voice picker say so. Search for
+*text-to-speech* in device settings to enable or install an engine, or choose a provider voice.
+`android-speak --status` distinguishes a missing engine (`no_engine`), a failed check (`probe_failed`)
+and an engine that is not ready (`engine_not_ready`). If a newly installed engine stays
+unavailable, restart nanoMuse and check again.
 
 You can choose voice input and voice output separately from the chat model, including
 models from different providers, using the voice groups and the voice picker.
@@ -870,6 +897,11 @@ To connect the built-in helper without installing Shizuku, follow the six-step w
 After an app restart, a new task in the named app reconnects using your saved pairing across the same local port sources. If Android cannot find the port, reopen Wireless debugging and enter its connection port in **Background screen setup**. Pair again if you removed nanoMuse from Android's paired devices. To revoke access, forget nanoMuse in Android's Wireless debugging settings and clear the pairing in Hands. A stopped task needs a new request. See [Android's wireless debugging guide](https://developer.android.com/tools/adb#wireless).
 
 If several screen commands fail before an app opens, ask nanoMuse to run `nanomuse-hands status` and expand its tool result in the chat. A JSON response means the shell reached the screen operator and can report which permissions are ready. On startup, an existing Alpine sandbox can restore missing files for its bundled shell from the APK while preserving installed packages and workspace files.
+
+`android-a11y-cli status` and `android-a11y-cli service status` check the same
+service as `service ping`. If `running` is true but `draw_over_apps` is false,
+check **Settings → Hands → Display over other apps**. You do not need to restart
+the accessibility service.
 
 Choose the target by its exact package name or unique installed label with `nanomuse-hands run --app "<app>" --task "<task>"`. Use `nanomuse-hands apps` to list the choices. nanoMuse declines to open a target already visible on another display, including the main screen. Apps that require a shared task or decline to open on the separate display cannot run in this mode. The installed app shares its account and data with normal use, so changes you approve can appear on your phone.
 

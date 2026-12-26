@@ -1230,6 +1230,7 @@ const zhCN: Record<string, string> = {
   "I already starred": "已经点过了",
   // -- the allowance and the two ways on (relay 0.5 / 0.9) --
   "Free allowance": "免费额度",
+  "¥{amount}": "¥{amount}",
   "left of ¥{grant}": "剩余 / 共 ¥{grant}",
   "¥{spent} used{usd}; the allowance does not reset.": "已用 ¥{spent}{usd}；额度不按天重置。",
   "No limit on this account.": "这个账号不限额度。",

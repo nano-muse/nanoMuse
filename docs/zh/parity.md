@@ -8,7 +8,11 @@ nanoMuse 在手机（Android、iOS）、电脑和浏览器中提供同一个智�
 
 图例：**✓** 已实现；**◐** 部分实现，缺少内容见备注；**—** 当前客户端不提供；**n/a** 不适用于该平台，不计划实现。
 
+只有勾选标记、没有版本号，表示功能可用，但本表未记录首次发布的版本。编号备注保留了早期差异及处理结果。发布时间可查阅[发布说明](https://github.com/nano-muse/nanoMuse/releases)和[更新日志](https://github.com/nano-muse/nanoMuse/blob/main/CHANGELOG.md)。
+
 ## 账号（nanoMuse Cloud） {#account-nanomuse-cloud}
+
+只有设了额度上限的账号才会收到 80% 提醒和额度耗尽提示。`/v1/config` 中的 `allowance_cny: 0` 表示不设默认上限，账号的实际额度以 `/v1/me` 返回的 `spend` 为准。暂停使用额度是中继的另一项设置。
 
 | 功能 | Android | iOS | 桌面 | 网页 |
 |---|---|---|---|---|
@@ -35,7 +39,7 @@ nanoMuse 在手机（Android、iOS）、电脑和浏览器中提供同一个智�
 | 使用自有 key 时，无须登录也能对话、操作屏幕和生成图片或视频。首屏提供「改用自己的 API key」，登录用于 Cloud 模型、同步和设备功能 | ✓ | ✓ | ✓ 始终允许免登录使用 | ✓ 有模型就绪或按过那个按钮后登录页让开 |
 | 自有模型的对话或屏幕操作失败后，已登录用户可选「这次改用 nanoMuse Cloud」，仅该轮使用账号模型，保留原设置。媒体失败则要求修复或更换自有服务商，不提供 Cloud 重试 | ✓ 0.1.41 `CloudRetry` | ✓ 0.1.41 `NanoMuseCloudOnce` | ✓ 0.1.41 | ✓ 1.0.1 失败的那一轮下面（发送时带 `via: "cloud"`）；各行保持原样 |
 | 「继续用的办法」按地区排序：中国大陆优先百炼，其他地区优先 OpenRouter | ✓ 0.1.34 | ✓ 0.1.34 | ✓ 0.1.34 | ✓ 0.1.34 |
-| 共用自有 key 服务商目录 `providers.json`，包含 31 家服务商的对话、屏幕、图片和视频能力、申请 key 页面及地区信息，并生成各客户端副本 | ✓ 0.1.39 | ✓ 0.1.40 `NanoMuseCatalogue` *(32)* | ✓ 0.1.39 | ✓ 0.1.39 |
+| 共用自有 key 服务商目录 `providers.json`，包含 32 家服务商的对话、屏幕、图片和视频能力、申请 key 页面及地区信息，并生成各客户端副本 | ✓ 0.1.39 | ✓ 0.1.40 `NanoMuseCatalogue` *(32)* | ✓ 0.1.39 | ✓ 0.1.39 |
 | 按目录生成「继续用的办法」，依次提供地区首选、「更多服务商」、可登录的付费套餐，并支持直接填写 key | ✓ 0.1.39 | ✓ 0.1.40 置顶卡片、设置 → nanoMuse Cloud 和自己的 key 面板，同一个列表（`NanoMuseWaysList`）*(32)* | ✓ 0.1.39 设置 → nanoMuse Cloud，自己的 key 的首次运行步骤 | ✓ 0.1.39 |
 | 优先从中继的 `spend.guidance` 读取地区服务商、套餐、注意事项和文档；中继未提供时使用内置目录 | ✓ 0.1.40 先用 `guidance`，没有时用目录 *(34)* | ✓ 0.1.40 相同（`NanoMuseWays`）*(32)* | ✓ 0.1.40 聊天卡片和设置 → nanoMuse Cloud，同一个组件 | ✓ 0.1.39 |
 | 额度耗尽（`429 allowance_exhausted`）时，在失败轮次下方显示说明卡片、三种继续使用方式、「打开设置」和「再试一次」，不直接展示中继原始响应 | ✓ 0.1.39 `AllowanceWaysCard` | ✓ 0.1.40 像 Star 卡片一样钉在页眉下（`NanoMuseAllowanceCard`）*(33)* | ✓ 0.1.40 *（之前：显示 JSON，重试五次后当成限流）* | ✓ 0.1.39 带办法的提示 |
@@ -103,7 +107,7 @@ nanoMuse 在手机（Android、iOS）、电脑和浏览器中提供同一个智�
 | 点子按用途分为聊天任务、定时例程和带类别的目标 | ✓ | ✓ 0.1.34 | ✓ 0.1.34 与手机相同的列表 | ✓ 0.1.34 |
 | 新安装先完成登录、密码、回答来源、模型、权限、通知和见面引导，再进入主界面，不跳过首次流程 | ✓ | ✓ 0.1.34，通知页 0.1.35 *(4)* | ✓ 0.1.35 由宿主存在 `firstrun.json` 里 *(25)* | ✓ 引导 |
 | 动态初始显示介绍卡片及「现在写一版」，首次对话后生成首日内容，此后每天 08:00 执行例程 | ✓ | ✓ 0.1.35 | ✓ 0.1.35 | ✓ 0.1.35 |
-| 内置精选点子列表 `ideas.{en,zh}.json`，各副本逐字节一致，由测试检查 | ✓ | ✓ | ✓ 0.1.34；内置时为空的 bug 0.1.35 修好 | ✓ 0.1.35 |
+| 内置精选点子列表 `ideas.{en,zh,ja}.json`，各副本逐字节一致，由测试检查 | ✓ | ✓ | ✓ 0.1.34；内置时为空的 bug 0.1.35 修好 | ✓ 0.1.35 |
 | 启动画面显示产品字标和用户自己的形象，不固定使用小龙 | ✓ | ✓ 系统启动画面 | ✓ 0.1.35 | n/a |
 | 设置采用卡片并统一顺序。从 0.1.41 起以「模型」、形象、电脑、外观等开始，以版本结束；保留「图像与视频模型」快捷入口 | ✓ | ✓ 0.1.35，0.1.41 起「模型」在最前 | ✓ 分节，0.1.41 起「模型」紧跟「通用」 | ✓ 分节 |
 | 按设置项文字搜索设置 | — | — | ✓ 导航里的搜索框 | ✓ 分区上方的搜索框 |
@@ -113,9 +117,9 @@ nanoMuse 在手机（Android、iOS）、电脑和浏览器中提供同一个智�
 | 快速唤起（全局快捷键） | n/a | n/a | ✓ | n/a |
 | 小组件 | ✓ 上游 | ✓ 上游 | n/a | n/a |
 | 将语音听写至输入框 | ✓ 上游 | ✓ 上游 | ◐ 外壳里有 Web Speech 时用它；否则听写页说明该用什么 *(36)* | ◐ 浏览器的 Web Speech *(36)* |
-| 朗读智能体回复 | ✓ 上游 TTS，逐句 | ✓ 上游 | — *(36)* | — *(36)* |
+| 朗读智能体回复 | ✓ 系统朗读需要 Android 语音合成引擎，也可选用服务商的语音模型 | ✓ 上游 | — *(36)* | — *(36)* |
 | 将聊天和智能体数据导出为文件，支持分享形象卡片 | ✓ `ChatExporter`，分享面板 | ✓ 备份导出，分享面板 | ✓ 记忆页上的「下载你的智能体数据」（zip 存到「下载」） | ✓ 形象卡片，以及「数据控制」下的「下载你的智能体数据」（来自 `GET /api/data/export` 的 zip） *(37)* |
-| 界面语言 | ✓ 跟随系统，17 种语言 | ✓ 跟随系统，9 种语言 | ◐ en · zh，harness 的「通用 → 语言」一行 *(38)* | ✓ 设置里的自动 · en · zh-CN *(38)* |
+| 界面语言 | ✓ 17 种语言 | ✓ 9 种语言，设置 → 外观 → 语言 | ◐ en · zh · ja，harness 的「通用 → 语言」一行 *(38)* | ✓ 设置里的自动 · en · zh-CN · ja *(38)* |
 
 ## 平台差异与决策记录 {#open-for-a-decision-the-next-next-list}
 
@@ -158,7 +162,7 @@ nanoMuse 在手机（Android、iOS）、电脑和浏览器中提供同一个智�
 35. **手机拒绝提示与运营开关**。早期 `describe` 能识别额度、每日上限、限流、错误 key、停用账号和上游故障，但缺少 `too_large`（413）、`not_invited`、`too_many_in_flight`、`provider_busy`，以及中继 0.22 的 `service_paused`、`sync_paused`、`hub_paused`、`signup_closed` 和 `paused: true` 的 `allowance_exhausted`。结果是用户看见原始英文，或将暂停误当耗尽。网页和桌面 0.1.40 的参考实现在 `nanomuse/server/failures.py` 和 `harness/dsh-nanomuse/src/refusals.ts`，提供中英文句子。手机也已于 0.1.40 补齐九种代码：`RelayRefusal` / `NanoMuseRelayRefusal` 分类，`describe` 转换，各语言均有文案。iOS 拒绝轮次也走同一路径，卡片分别提供「新对话」「登录」「打开设置」「再试一次」，暂停额度与耗尽使用不同说明。
 36. **桌面和网页语音**。听写依赖 Web Speech API，它是 Chrome 内的 Google 服务，Electron 不自带，因此桌面打开听写说明页，网页仅在支持它的浏览器中可用。两端目前均不朗读回复。提议经运行时 `/api/speech` 统一处理语音输入输出，使用自有 key 或中继的模型，例如百炼 `paraformer` / `cosyvoice`、OpenAI `whisper` / `tts`；手机继续用系统语音引擎。
 37. **网页数据导出**。桌面通过 `/data/export` 把智能体数据 zip 写入「下载」，网页早期只有形象分享和数据控制。该缺口现已解决：`nanomuse/server/data_export.py` 在内存中打包 `profile.json`、各功能页、通讯录、授权、`threads/`、`sessions/` 及说明各部分的 README。`GET /api/data/export` 直接返回文件，带 `Cache-Control: private, no-store`，异机浏览器也可下载，运行时磁盘不落文件。压缩包不包含 `vault.enc`、`vault.key`、`server_token`、`push-vapid.json`、设置、`logs/`、`workspace/`，单文件超过 64 MB 时跳过，与桌面一致。入口为「设置 → 数据控制 → 下载你的智能体数据」。
-38. **界面语言**。手机跟随系统，Android 为 17 种、iOS 为 9 种；网页可在 App 中选择自动、en、zh-CN；桌面通过 harness 语言设置支持英文、中文。提议按用户需求扩展桌面 `locales.ts`，先考虑 de（德语）和 ja（日语）；手机应用内语言覆盖由上游决定。
+38. **界面语言**。Android 支持 17 种语言，iOS 支持 9 种。网页控制台和桌面插件支持英语、简体中文和日语。网页版的「自动」按浏览器偏好顺序选择第一种支持的语言。四端的内置点子列表都跟随应用语言，没有对应版本时显示英文。harness 原生控件缺少日语翻译时显示英文。
 39. **网页首次对话**。已与手机交互一致，由运行时保存状态。`nanomuse/server/firstrun.py` 管理阶段、附加提示词和存储，状态在资料旁的 `firstrun.json`；`nanomuse/fences.py` 解析代码块；路由为 `/api/firstrun*`，WebSocket 消息为 `firstrun`。`web/src/components/FirstConversation.tsx` 显示三句开场和起名卡片，引导清单已移除单独的「认识你的 nanoMuse」页。称呼同时写入资料和「Call them: …」记忆，运行时不使用 USER.md。身份表单仍在设置中供后续修改。约定补充保存点击「开始」时的 `lang`，保证模型附加提示中的开场与用户看到的一致。完整流程见 [web.md](web.md#the-first-run-and-the-chat-s-opening)。
 40. **四项模型用途设置，0.1.41**。Android、iOS 和桌面使用统一模型页，保存 key 后提供「用它来做什么」，自有模型对话或屏幕失败后提供「这次改用 nanoMuse Cloud」。网页在「连接」中提供同样四项，由 `PUT /api/connections/gui`、`/image`、`/video` 配置，均支持「自动」，1.0.1 起也支持失败轮次改用 Cloud。网页暂未提供用途卡片，自有 key 表单设置对话来源，图片和视频在各自行配置。1.0.10 可在 [Cloud 网页](cloud.md)使用托管文生图和人物视频。iOS 图片和视频目前仅支持 DashScope API，因此只列阿里云百炼等 DashScope 地址上的自有服务商。后续可按需求补网页用途卡片和 iPhone 的 OpenAI 图片接口。
 41. **在其他设备上开始对话（#815）**。Android、桌面版和 iPhone 均可在「新建对话」中选择目标设备，iPhone 的 Muse 聊天抽屉也提供「电脑」入口。每个对话按设备 ID 记住目标，即使目标离线也能保留独立草稿。Android 和桌面版可作为持久任务的执行设备，iPhone 可向支持此功能的设备发起任务。
@@ -172,7 +176,7 @@ nanoMuse 在手机（Android、iOS）、电脑和浏览器中提供同一个智�
 - 各端按中继 `/v1/nudges` 的同一策略请求 Star，见 `docs/cloud.md` 约定 C1，内置默认值也相同。「任务」仅指用户发起并获得回复的一轮，不计首次对话、例程、动态和目标检查。每个时机请求一次，请求间隔为 `cooldown_days`，每台设备最多 `max_asks` 次。点击「去 GitHub 点亮 Star」或「已经点过了」均保存 `nm.star.*` / `nanomuse.star.*` 标记，无论冷却时间和剩余次数如何，本机都不再请求。设置与关于页的 Star 入口也设置相同标记。此标记不随账号同步，其他设备需各告知一次。实现在 `nanomuse/nudges.py`、`harness/dsh-nanomuse/src/nudges.ts`、`web/src/nudges.ts`、`io.github.nanomuse.community.Nudges`、`NanoMuse/NanoMuseNudges.swift`。
 - 各端版本检查统一先读取 `https://nanomuse.cn/dl/index.json`，再查询 GitHub `releases/latest`，缓存一天。检查行始终同时显示已安装版本。
 - 对话同步遵守 `docs/cloud.md` 约定 C7，四端与中继使用相同数据格式。代码分别为 `cloud/nanomuse_cloud/sync.py`、运行时和网页的 `nanomuse/sync/`、桌面的 `harness/dsh-nanomuse/src/sync.ts`、Android 的 `io.github.nanomuse.sync`、iOS 的 `NanoMuse/NanoMuseSync.swift`。每批数据先应用对话信息，再应用消息；仅在拉取时推进游标，即记录已读取的位置。只上传用户消息和最终答复，不上传工具步骤、工具结果或系统提示。例程、目标、动态和受托执行留在本机。
-- `ideas.en.json` / `ideas.zh.json` 在 Android 资源、iOS Resources、`harness/dsh-nanomuse/assets` 和 `web/src/ideas` 中各存一份相同副本。任一副本不一致时，harness 和网页测试都会失败。
+- `ideas.en.json` / `ideas.zh.json` / `ideas.ja.json` 在 Android 资源、iOS Resources、`harness/dsh-nanomuse/assets` 和 `web/src/ideas` 中各存一份相同副本。harness 和网页测试会检查副本是否一致。
 
 | 功能 | Android | iOS |
 |---|---|---|
