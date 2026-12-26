@@ -64,6 +64,7 @@ import com.openminis.app.provider.LLMProvider
 import com.openminis.app.provider.ProviderFactory
 import com.openminis.app.provider.catalogMaxThinkingLevel
 import com.openminis.app.provider.effectiveMaxThinkingLevel
+import com.openminis.app.provider.safeOptString // nanoMuse: preserve JSON null on Gemini replay.
 import com.openminis.app.agent.shell.BashismDetector
 import com.openminis.app.agent.shell.BashismReminder
 import com.openminis.app.agent.shell.OnDemandBash
@@ -12549,7 +12550,8 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                                 imageFilePath = imgPath,
                                 // [T-android-gemini3-thoughtsig / #179] Restore the
                                 // persisted signature onto the rebuilt block.
-                                thoughtSignature = value.optString("thoughtSignature", "").ifEmpty { null },
+                                // nanoMuse: Android optString turns JSON null into a literal signature.
+                                thoughtSignature = value.safeOptString("thoughtSignature").ifEmpty { null },
                             ))
                         }
                         "mediaRef" -> {
@@ -12748,7 +12750,8 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                             // [T-android-gemini3-thoughtsig / #179] Restore the
                             // persisted Gemini 3.x signature so a reloaded session
                             // replays it (else the next gemini-3 turn 400s).
-                            thoughtSignature = v.optString("thoughtSignature", "").ifEmpty { null },
+                            // nanoMuse: keep a missing signature absent when restoring old history.
+                            thoughtSignature = v.safeOptString("thoughtSignature").ifEmpty { null },
                         ))
                     }
                     "toolResult" -> {

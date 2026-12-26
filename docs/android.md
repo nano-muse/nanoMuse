@@ -401,6 +401,11 @@ If it cannot refresh, it labels the saved or built-in list. The built-in list in
 GPT-6.2 Sol and Astra. GPT Image 2, GPT Image 2.5 Sunburst and GPT Image 2.5 Flare use
 the separate image-generation tool in Codex. The account determines which requests succeed.
 
+For direct Gemini chats, Android sends tool signatures back to Gemini even if you
+chose a model alias. Parallel calls stay together when only the first has a
+signature. For Gemini 3 and later, an older batch missing that first signature
+and its results are included as text.
+
 Tap **Details** on a red chat error banner to read, select or copy the diagnostic. For a
 Gemini HTTP error the viewer retains up to 32,768 characters returned by the service.
 If a local message cannot be saved, chat shows a setup error and restores the unsent draft.
