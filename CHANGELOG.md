@@ -19,6 +19,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added a warning in Appearance and the voice picker when Android has no visible speech engine. `android-speak` now distinguishes missing engines from ones that have not started.
 - Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.
 - Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
+- Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
 
 ### iOS
 

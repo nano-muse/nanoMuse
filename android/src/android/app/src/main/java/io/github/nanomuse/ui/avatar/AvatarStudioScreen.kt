@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +86,7 @@ import io.github.nanomuse.avatar.AvatarExport
 import io.github.nanomuse.avatar.AvatarStore
 import io.github.nanomuse.avatar.AvatarStudio
 import io.github.nanomuse.avatar.ImageGen
+import io.github.nanomuse.avatar.OwnPhoto
 import io.github.nanomuse.ui.home.MuseTones
 import io.github.nanomuse.ui.home.avatarDiscColor
 import io.github.nanomuse.ui.sysfiles.MuseTopBar
@@ -118,6 +120,7 @@ fun AvatarStudioScreen(onBack: () -> Unit, onOpenSoul: () -> Unit, onOpenMediaMo
     val context = LocalContext.current
     val current by AvatarStore.current.collectAsState()
     val emoji by AvatarStore.emoji.collectAsState()
+    val ownPhoto by OwnPhoto.current.collectAsState()
     val slots by AvatarStudio.slots.collectAsState()
     val selected by AvatarStudio.selected.collectAsState()
     val progress by AvatarStudio.moodProgress.collectAsState()
@@ -205,13 +208,13 @@ fun AvatarStudioScreen(onBack: () -> Unit, onOpenSoul: () -> Unit, onOpenMediaMo
                                 onClick = { menu = false; exportToGallery() },
                             )
                         }
-                        if (current != null) {
+                        if (current != null && ownPhoto.image == null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.nm_avatar_menu_regenerate_moods)) },
                                 onClick = { menu = false; priced(io.github.nanomuse.cloud.FaceCost.poses()) { AvatarStudio.generateMoods(context, force = true) } },
                             )
                         }
-                        if (current != null || emoji != null) {
+                        if ((current != null || emoji != null) && ownPhoto.image == null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.nm_avatar_menu_reset), color = MaterialTheme.colorScheme.error) },
                                 onClick = { menu = false; AvatarStudio.reset(context) },
@@ -252,6 +255,8 @@ fun AvatarStudioScreen(onBack: () -> Unit, onOpenSoul: () -> Unit, onOpenMediaMo
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // Drop the picker and any unconfirmed preview when the account changes.
+                    key(ownPhoto) { OwnPhotoChooser(ownPhoto) }
                     val p = progress
                     if (p != null) {
                         Spacer(Modifier.height(10.dp))
