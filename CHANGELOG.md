@@ -33,6 +33,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 - Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
 - Kept the previous avatar clip if saving its replacement failed and explained how to retry. For #1100.
+- Opened a device chat as a full-screen conversation instead of a dialog. Sending a message now clears the composer and shows the prompt, progress and Stop button at once, and the reply settles through the progress poll instead of waiting for the whole turn.
+- Kept a saved device-chat draft from being overwritten before it loaded.
 
 ### iOS
 

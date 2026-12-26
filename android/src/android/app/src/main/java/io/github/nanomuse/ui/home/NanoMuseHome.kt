@@ -78,7 +78,7 @@ import io.github.nanomuse.home.MainChat
 import io.github.nanomuse.hub.Device
 import io.github.nanomuse.hub.DeviceConversations
 import io.github.nanomuse.hub.Hub
-import io.github.nanomuse.ui.cloud.DeviceConversationPanel
+import io.github.nanomuse.ui.cloud.DeviceChatOverlay
 import io.github.nanomuse.ideas.Idea
 import io.github.nanomuse.ui.avatar.rememberAgentMood
 import io.github.nanomuse.ui.feed.FeedTab
@@ -629,11 +629,10 @@ fun NanoMuseHome(
         }
     }
     if (deviceChatId != null && phase == HomePhase.HOME) {
-        DeviceConversationPanel(
+        DeviceChatOverlay(
             devices = deviceChatTargets,
-            initialChatId = deviceChatId,
-            routeOnly = true,
-            onClose = { deviceChatId = null },
+            chatId = deviceChatId.orEmpty(),
+            onBack = { deviceChatId = null },
         )
     }
     if (newChatPickerOpen && phase == HomePhase.HOME) {

@@ -13,7 +13,7 @@ class DeviceConversationsTest {
         lateinit var chat: String
         fun reopen() = DeviceConversations(
             devices = { listOf(desk) }, load = { disk }, persist = { disk = it },
-            invoke = { _, _, _ ->
+            invoke = { _, _, _, _ ->
                 service.saveDraft(chat, "A follow-up written while waiting")
                 JSONObject().put("state", "completed").put("text", "Done")
             },
@@ -31,7 +31,7 @@ class DeviceConversationsTest {
         val desk = Device("desk", "Desk", "computer", "", "", true, listOf("task.status"), 0)
         val service = DeviceConversations(
             devices = { listOf(desk) }, load = { disk }, persist = { disk = it },
-            invoke = { _, _, _ -> error("Saving a draft must not dispatch") },
+            invoke = { _, _, _, _ -> error("Saving a draft must not dispatch") },
         )
         val first = service.create(desk).getString("id")
         val second = service.create(desk).getString("id")
@@ -52,7 +52,7 @@ class DeviceConversationsTest {
             devices = { listOf(desk) },
             load = { disk },
             persist = { disk = it },
-            invoke = { target, action, args ->
+            invoke = { target, action, args, _ ->
                 assertEquals(desk.id, target)
                 actions.add(action)
                 if (action == "task") {
@@ -83,7 +83,7 @@ class DeviceConversationsTest {
             val desk = Device("desk", "Desk", "computer", "", "", true, listOf("task.status"), 0)
             fun reopen() = DeviceConversations(
                 devices = { listOf(desk) }, load = { disk }, persist = { disk = it },
-                invoke = { _, _, args ->
+                invoke = { _, _, args, _ ->
                     calls.add(args)
                     if (calls.size == 1) throw HubException(rejection, "correct the setup first")
                     assertTrue(args.getBoolean("new_conversation"))
@@ -107,7 +107,7 @@ class DeviceConversationsTest {
             val desk = Device("desk", "Desk", "computer", "", "", true, listOf("task.status"), 0)
             val service = DeviceConversations(
                 devices = { listOf(desk) }, load = { disk }, persist = { disk = it },
-                invoke = { _, _, args ->
+                invoke = { _, _, args, _ ->
                     calls.add(args)
                     if (calls.size == 1) JSONObject().put("state", state).put("error", "no_model")
                     else {
@@ -135,7 +135,7 @@ class DeviceConversationsTest {
         val actions = mutableListOf<String>()
         fun reopen() = DeviceConversations(
             devices = { listOf(desk) }, load = { disk }, persist = { disk = it },
-            invoke = { _, action, _ -> actions += action; JSONObject().put("state", "completed") },
+            invoke = { _, action, _, _ -> actions += action; JSONObject().put("state", "completed") },
         )
         val id = reopen().create(desk).getString("id")
         reopen().saveDraft(id, "keep this while the desktop is offline")
@@ -153,7 +153,7 @@ class DeviceConversationsTest {
         val sent = mutableListOf<Pair<String, JSONObject>>()
         val service = DeviceConversations(
             devices = { listOf(desk) }, load = { disk }, persist = { disk = it },
-            invoke = { target, action, args ->
+            invoke = { target, action, args, _ ->
                 assertEquals("desk-stable", target)
                 assertEquals("task", action)
                 sent += target to args
@@ -170,6 +170,33 @@ class DeviceConversationsTest {
         assertEquals("desk-stable", service.list().first { it.getString("id") == a }.getString("device"))
         assertEquals(setOf(a, b), sent.map { it.second.getString("conversation") }.toSet())
         assertNotEquals(sent[0].second.getString("conversation"), sent[1].second.getString("conversation"))
+    }
+
+    @Test fun sendingReturnsOnAcceptanceAndTheAnswerSettlesInTheBackground() {
+        val disk = java.util.concurrent.atomic.AtomicReference("[]")
+        val desk = Device("desk", "Desk", "computer", "", "", true, listOf("task", "task.status"), 0)
+        val finish = java.util.concurrent.CountDownLatch(1)
+        val service = DeviceConversations(
+            devices = { listOf(desk) }, load = { disk.get() }, persist = { disk.set(it) },
+            invoke = { _, action, args, onEvent ->
+                assertEquals("task", action)
+                onEvent?.invoke(JSONObject().put("stage", "accepted").put("turn_id", args.getString("turn_id")))
+                assertTrue(finish.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                JSONObject().put("state", "completed").put("text", "Done")
+            },
+        )
+        val chat = service.create(desk).getString("id")
+
+        val accepted = service.send(chat, "hello")
+        assertEquals("accepted", DeviceConversations.pending(accepted)?.getString("state"))
+        assertEquals("hello", DeviceConversations.turns(accepted).single().getString("text"))
+
+        finish.countDown()
+        val deadline = System.currentTimeMillis() + 5_000
+        fun settled() = DeviceConversations.turns(service.list().single()).single()
+        while (settled().optString("answer") != "Done" && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertEquals("completed", settled().getString("state"))
+        assertEquals("Done", settled().getString("answer"))
     }
 
 }
