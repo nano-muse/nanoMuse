@@ -1500,6 +1500,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Sem janela flutuante durante o trabalho; aparece apenas para aprovação ou retomada</string>
     <string name="nm_tts_final_only_title">Ler apenas a resposta final</string>
     <string name="nm_tts_final_only_sub">Ignora anúncios de ferramentas e notas intermediárias ao ler respostas</string>
+    <string name="nm_tts_missing">Nenhum mecanismo de voz encontrado. Instale ou ative um nas configurações de conversão de texto em voz do dispositivo.</string>
+    <string name="nm_tts_not_ready">A voz do sistema não está pronta. Confira o mecanismo de voz preferido nas configurações do dispositivo e tente novamente.</string>
     <string name="nm_table_fullscreen_title">Tabela</string>
     <string name="nm_table_fullscreen_open">Ver tabela em tela cheia</string>
     <string name="nm_table_landscape">Mudar para paisagem</string>

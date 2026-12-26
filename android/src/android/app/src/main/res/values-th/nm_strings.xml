@@ -1495,6 +1495,8 @@
     <string name="nm_hands_overlay_chat_only_sub">ไม่แสดงหน้าต่างลอยขณะทำงาน จะแสดงเฉพาะเมื่อต้องอนุมัติหรือให้ผู้ใช้รับช่วงต่อ</string>
     <string name="nm_tts_final_only_title">อ่านเฉพาะคำตอบสุดท้าย</string>
     <string name="nm_tts_final_only_sub">ข้ามการประกาศเครื่องมือและข้อความระหว่างขั้นตอนเมื่อเปิดอ่านคำตอบ</string>
+    <string name="nm_tts_missing">ไม่พบเครื่องมืออ่านออกเสียง โปรดติดตั้งหรือเปิดใช้งานในการตั้งค่าแปลงข้อความเป็นเสียงของอุปกรณ์</string>
+    <string name="nm_tts_not_ready">เสียงของระบบยังไม่พร้อม ตรวจสอบเครื่องมืออ่านออกเสียงที่เลือกในการตั้งค่าอุปกรณ์แล้วลองอีกครั้ง</string>
     <string name="nm_table_fullscreen_title">ตาราง</string>
     <string name="nm_table_fullscreen_open">ดูตารางแบบเต็มหน้าจอ</string>
     <string name="nm_table_landscape">สลับเป็นแนวนอน</string>

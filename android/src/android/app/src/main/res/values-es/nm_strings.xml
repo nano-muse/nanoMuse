@@ -1499,6 +1499,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Sin ventana flotante al trabajar; aparece solo para aprobar o tomar el control</string>
     <string name="nm_tts_final_only_title">Leer solo la respuesta final</string>
     <string name="nm_tts_final_only_sub">Omite avisos de herramientas y notas intermedias al leer respuestas</string>
+    <string name="nm_tts_missing">No se encontró un motor de voz. Instala o activa uno en los ajustes de texto a voz del dispositivo.</string>
+    <string name="nm_tts_not_ready">La voz del sistema no está lista. Comprueba el motor de voz preferido en los ajustes del dispositivo y vuelve a intentarlo.</string>
     <string name="nm_table_fullscreen_title">Tabla</string>
     <string name="nm_table_fullscreen_open">Ver tabla en pantalla completa</string>
     <string name="nm_table_landscape">Cambiar a horizontal</string>

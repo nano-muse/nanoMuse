@@ -1499,6 +1499,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Kein schwebendes Fenster während der Arbeit; erscheint nur bei Freigabe oder Übernahme</string>
     <string name="nm_tts_final_only_title">Nur endgültige Antwort vorlesen</string>
     <string name="nm_tts_final_only_sub">Überspringt Tool-Ansagen und Zwischenhinweise beim Vorlesen</string>
+    <string name="nm_tts_missing">Keine Sprachengine gefunden. Installiere oder aktiviere eine in den Einstellungen zur Text-in-Sprache-Ausgabe.</string>
+    <string name="nm_tts_not_ready">Die Systemstimme ist noch nicht bereit. Prüfe die bevorzugte Sprachengine in den Geräteeinstellungen und versuche es erneut.</string>
     <string name="nm_table_fullscreen_title">Tabelle</string>
     <string name="nm_table_fullscreen_open">Tabelle im Vollbild anzeigen</string>
     <string name="nm_table_landscape">Ins Querformat wechseln</string>
