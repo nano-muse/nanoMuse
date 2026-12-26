@@ -1,5 +1,6 @@
 package com.openminis.app.provider
 
+import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.LLMError
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
@@ -356,6 +357,90 @@ class GeminiProviderTest {
         assertEquals(1, usageChunks.size)
         assertEquals(10, usageChunks[0].usage.inputTokens)
         assertEquals(3, usageChunks[0].usage.outputTokens)
+    }
+
+    // -- Thought signatures --
+
+    private fun replayedParts(modelId: String, signature: String?): List<JSONObject> = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}"""))
+        provider.model = LLMModel(modelId, modelId, "Google")
+
+        provider.sendMessage(
+            listOf(
+                LLMMessage(LLMMessage.Role.USER, "list files"),
+                LLMMessage(
+                    LLMMessage.Role.ASSISTANT,
+                    "",
+                    contentParts = listOf(
+                        AgentContentPart.ToolUse("call-1", "shell_execute", JSONObject(), signature),
+                    ),
+                ),
+                LLMMessage(
+                    LLMMessage.Role.USER,
+                    "",
+                    contentParts = listOf(AgentContentPart.ToolResult("call-1", "shell_execute", "done")),
+                ),
+            ),
+            null, 100,
+        )
+
+        val contents = JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("contents")
+        listOf(1, 2).map { contents.getJSONObject(it).getJSONArray("parts").getJSONObject(0) }
+    }
+
+    @Test
+    fun `replays a stored thought signature whatever the model id`() {
+        listOf("gemini-4-neon", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3-pro-preview").forEach { id ->
+            val call = replayedParts(id, "signed-step").first()
+            assertTrue(id, call.has("functionCall"))
+            assertEquals(id, "signed-step", call.optString("thoughtSignature"))
+        }
+    }
+
+    @Test
+    fun `sends an unsigned tool call as text to Gemini 3 and later`() {
+        listOf("gemini-3-pro-preview", "gemini-4-neon").forEach { id ->
+            val (call, result) = replayedParts(id, null)
+            assertTrue(id, !call.has("functionCall") && call.has("text"))
+            assertTrue(id, !result.has("functionResponse") && result.has("text"))
+        }
+    }
+
+    @Test
+    fun `keeps an unsigned tool call on Gemini 2`() {
+        val (call, result) = replayedParts("gemini-2.5-flash", null)
+        assertTrue(call.has("functionCall"))
+        assertNull(call.opt("thoughtSignature"))
+        assertTrue(result.has("functionResponse"))
+    }
+
+    @Test
+    fun `streamed parallel calls keep their order with the signature only on the first call`() = runBlocking {
+        val input = LLMMessage(LLMMessage.Role.USER, "compare both files")
+        provider.model = LLMModel("gemini-4-neon", "Neon", "Google")
+        val stream = """data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"read_a","args":{}},"thoughtSignature":"signed-step"},{"functionCall":{"name":"read_b","args":{}}}]}}]}"""
+        server.enqueue(MockResponse().setBody("$stream\n\n").setHeader("Content-Type", "text/event-stream"))
+        val calls = provider.streamMessage(listOf(input), null, 100).toList()
+            .filterIsInstance<LLMStreamChunk.ToolCallComplete>()
+        server.takeRequest()
+        assertEquals(2, calls.size)
+        server.enqueue(MockResponse().setBody("""{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}"""))
+        val assistant = LLMMessage(LLMMessage.Role.ASSISTANT, "", contentParts = calls.map {
+            AgentContentPart.ToolUse(it.id, it.name, it.args, it.thoughtSignature)
+        })
+        val results = LLMMessage(LLMMessage.Role.USER, "", contentParts = calls.map {
+            AgentContentPart.ToolResult(it.id, it.name, "done")
+        })
+        provider.sendMessage(listOf(input, assistant, results), null, 100)
+        val contents = JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("contents")
+        val sent = contents.getJSONObject(1).getJSONArray("parts")
+        val returned = contents.getJSONObject(2).getJSONArray("parts")
+        assertEquals("signed-step", sent.getJSONObject(0).getString("thoughtSignature"))
+        assertNull(sent.getJSONObject(1).opt("thoughtSignature"))
+        listOf("read_a", "read_b").forEachIndexed { index, name ->
+            assertEquals(name, sent.getJSONObject(index).getJSONObject("functionCall").getString("name"))
+            assertEquals(name, returned.getJSONObject(index).getJSONObject("functionResponse").getString("name"))
+        }
     }
 
     // -- Error handling --

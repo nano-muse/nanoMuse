@@ -18,11 +18,13 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
-- Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
+- Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.
 - Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
+- Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 
 ### iOS
 
+- Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
 - Added a Japanese Ideas list for people using the iPhone app in Japanese.
 
 ### Project

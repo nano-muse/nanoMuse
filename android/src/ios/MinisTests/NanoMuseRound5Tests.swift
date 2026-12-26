@@ -216,6 +216,27 @@ final class NanoMuseRound5Tests: XCTestCase {
         XCTAssertNil(NanoMuseCloud.normalizedRelay("https://"))
     }
 
+    func testRelayCheckNeedsAHealthyVersionedResponse() {
+        let health = Data(#"{"ok":true,"version":"0.35.0","paused":[],"models":[]}"#.utf8)
+        XCTAssertTrue(NanoMuseCloud.isRelayHealth(health))
+        for body in ["", "<html>Welcome</html>", #"{"ok":false,"version":"0.35.0"}"#,
+                     #"{"ok":true}"#, #"{"ok":true,"version":" "}"#] {
+            XCTAssertFalse(NanoMuseCloud.isRelayHealth(Data(body.utf8)))
+        }
+    }
+
+    func testRelayLabelIncludesOnlyHostAndPort() {
+        XCTAssertEqual(NanoMuseCloud.serverLabel("https://relay.example.org/path"), "relay.example.org")
+        XCTAssertEqual(NanoMuseCloud.serverLabel("https://relay.example.org:8787/v1"), "relay.example.org:8787")
+    }
+
+    func testBareHTTPRefusalKeepsItsStatusButNotTheResponseBody() {
+        let error = NanoMuseCloudError(code: "http_405", message: "HTTP 405", status: 405)
+        XCTAssertTrue(NanoMuseCloud.describe(error).contains("405"))
+        let known = NanoMuseCloudError(code: "bad_credentials", message: "HTTP 401", status: 401)
+        XCTAssertEqual(NanoMuseCloud.describe(known), AppLocalized("Wrong phone number, e-mail or password."))
+    }
+
     func testPrivateHosts() {
         for host in ["10.0.0.5", "192.168.1.20", "172.16.0.1", "172.31.255.1", "localhost", "mac.local", "studio.tail1234.ts.net"] {
             XCTAssertTrue(NanoMuseCloud.isPrivateHost(host), host)

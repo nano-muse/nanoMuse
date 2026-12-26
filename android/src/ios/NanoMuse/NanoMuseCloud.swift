@@ -169,8 +169,15 @@ enum NanoMuseCloud {
     /// Whether the relay is one of the person's own rather than the default.
     static var usesOwnRelay: Bool { baseURL != defaultBase }
 
-    /// The host of the relay in use, for "Server: …" rows.
-    static var relayHost: String { URL(string: baseURL)?.host ?? baseURL }
+    /// Include the port so a different service on the same host is distinguishable.
+    static var relayHost: String { serverLabel(baseURL) }
+
+    nonisolated static func serverLabel(_ base: String) -> String {
+        guard let url = URL(string: base), let host = url.host else { return "" }
+        guard let port = url.port else { return host }
+        let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(name):\(port)"
+    }
 
     static func setBaseURL(_ url: String?) {
         let trimmed = url?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -217,23 +224,38 @@ enum NanoMuseCloud {
         return AppLocalized("Enter the server's address, for example https://relay.example.org.")
     }
 
-    /// Whether `base` answers as a relay: `GET /healthz` with a 2xx. Throws the cloud error otherwise.
+    /// A reverse proxy can return its home page with HTTP 200 for an unknown route.
+    static func isRelayHealth(_ data: Data) -> Bool {
+        struct Health: Decodable {
+            let ok: Bool
+            let version: String
+        }
+        guard let health = try? JSONDecoder().decode(Health.self, from: data) else { return false }
+        return health.ok && !trimmed(health.version).isEmpty
+    }
+
     static func checkRelay(_ base: String) async throws {
         guard let url = URL(string: base + "/healthz") else {
             throw CloudError(code: "bad_base", message: "Bad relay address", status: 0)
         }
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 10
+        let data: Data
         let response: URLResponse
         do {
-            (_, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             throw CloudError(code: "unreachable", message: error.localizedDescription, status: 0)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             throw CloudError(code: "http_\(status)", message: "HTTP \(status)", status: status)
+        }
+        guard isRelayHealth(data) else {
+            throw CloudError(code: "not_relay", message: "", status: status)
         }
     }
 
@@ -553,6 +575,8 @@ enum NanoMuseCloud {
             return error.localizedDescription
         }
         switch cloud.code {
+        case "not_relay":
+            return AppLocalized("This address did not return a nanoMuse relay health check. Check the server address and port.")
         case "bad_identifier":
             return AppLocalized("Enter a phone number or an e-mail address.")
         case "phone_region":
@@ -650,6 +674,9 @@ enum NanoMuseCloud {
             default: break
             }
             let bare = cloud.message.isEmpty || cloud.message.hasPrefix("HTTP ")
+            if bare, (400...499).contains(cloud.status) {
+                return String(format: AppLocalized("Request failed (HTTP %lld)"), Int64(cloud.status))
+            }
             return bare ? AppLocalized("nanoMuse Cloud could not complete the request.") : cloud.message
         }
     }
