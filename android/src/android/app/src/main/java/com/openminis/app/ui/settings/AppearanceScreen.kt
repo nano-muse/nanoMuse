@@ -372,6 +372,10 @@ fun AppearanceScreen(
                 },
                 showDivider = true,
             )
+            // nanoMuse: flag a missing system voice before the first playback attempt.
+            io.github.nanomuse.speech.missingSystemVoiceHint()?.let { hint ->
+                SettingsRow(title = stringResource(R.string.tts_capsule_system_engine), subtitle = hint)
+            }
             SettingsSwitchRow(
                 icon = Icons.Outlined.Mic,
                 iconColor = tileOrange,
