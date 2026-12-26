@@ -254,6 +254,7 @@ let source: EventSource | undefined
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 let retryDelay = 1000
 let langSent = false
+let ideasLanguage = ''
 const listeners = new Set<() => void>()
 
 function publish(next: Rooms): void {
@@ -268,10 +269,20 @@ function clearRetry(): void {
   }
 }
 
+/** Each window chooses its Ideas catalogue without changing the host's writing language. */
+export function setIdeasLanguage(lang: string): void {
+  if (lang === ideasLanguage) return
+  ideasLanguage = lang
+  if (!source) return
+  source.close()
+  source = undefined
+  open()
+}
+
 function open(): void {
   if (source || typeof EventSource === 'undefined') return
   clearRetry()
-  const es = new EventSource(EVENTS_URL)
+  const es = new EventSource(ideasLanguage ? `${EVENTS_URL}?ideasLang=${encodeURIComponent(ideasLanguage)}` : EVENTS_URL)
   source = es
   es.onopen = () => {
     if (source !== es) return

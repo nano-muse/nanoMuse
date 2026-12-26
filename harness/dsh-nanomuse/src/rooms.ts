@@ -71,6 +71,12 @@ export const API_PREFIX = '/nanomuse/rooms'
 const RUN_TIMEOUT_MS = 8 * 60_000
 /** The package's `assets/` (the curated ideas), found whichever file of `lib/` this code landed in. */
 export const ASSETS_DIR = packageAssetsDir(import.meta.url)
+
+function ideaLanguage(tag: string): 'en' | 'zh' | 'ja' {
+  const lang = tag.toLowerCase().split('-')[0]
+  return lang === 'ja' || lang === 'zh' ? lang : 'en'
+}
+
 /** A new feed batch is due this long after the last one. */
 const FEED_EVERY_MS = 20 * 3600_000
 /** A failed batch is not retried before this. */
@@ -559,7 +565,7 @@ export default class NanomuseRooms extends Service {
   static inject = ['nanomuseCloud']
 
   private store: Store = structuredClone(EMPTY)
-  private readonly streams = new Set<ServerResponse>()
+  private readonly streams = new Map<ServerResponse, string | undefined>()
   private readonly docListeners = new Set<(doc: DocName, text: string) => void>()
 
   /** Subscribe to local edits of IDENTITY.md, SOUL.md, USER.md or MEMORY.md (used by Cloud docs sync). */
@@ -580,7 +586,7 @@ export default class NanomuseRooms extends Service {
   /** The agent's last message in every chat, read for app fences when the turn ends. */
   private readonly fenceWords = new Map<string, string>()
   /** The phone's curated Ideas list, by language file. */
-  private ideasCache: { file: string; items: StaticIdea[] } | undefined
+  private readonly ideasCache = new Map<string, StaticIdea[]>()
   /** When the current turn's first words arrived, per goal session. */
   private readonly turnMarks = new Map<string, number>()
   private automations: Record<string, GoalAutomation[]> = {}
@@ -664,7 +670,7 @@ export default class NanomuseRooms extends Service {
       this.resourceChoiceAbort?.abort()
       if (this.pendingFrame) clearTimeout(this.pendingFrame)
       if (this.pendingSave) clearTimeout(this.pendingSave)
-      for (const res of this.streams) res.end()
+      for (const res of this.streams.keys()) res.end()
       this.prepAbort?.abort()
       this.streams.clear()
       for (const run of this.runs.values()) run.reject(new Error('nanomuse rooms: shutting down'))
@@ -677,7 +683,7 @@ export default class NanomuseRooms extends Service {
 
   // ---- the view --------------------------------------------------------------------
 
-  view(): RoomsView {
+  view(ideasLang = this.lang): RoomsView {
     // the records travel without their steps' texts; `/activity?session=` has one in full
     const activity = this.store.activity.filter((r) => !this.ctx.nanomuseCloud.isClearedSession(r.sessionId)).map(({ commitments: _private, requestOwner: _owner, ...r }) => ({ ...r, steps: r.steps.map((s) => ({ ...s, detail: '', result: '' })) }))
     const goals = this.goals
@@ -697,7 +703,7 @@ export default class NanomuseRooms extends Service {
       goals,
       checkIns: this.checkInMessages().map(({ id, sessionId, at, unread }) => ({ id, sessionId, at, unread })),
       feed: { ...publicFeed, posts, routine: { ...publicFeed.routine, chatCheckIns: Boolean(this.ctx.nanomuseCloud.feedOwner && box?.enabledSince !== 0), newResourceOffer: this.newResourceOffer(), ...(contextResource ? { contextResource } : {}), checkInScope: this.checkInScope() } },
-      ideas: { ...this.store.ideas, items: this.ideaItems() },
+      ideas: { ...this.store.ideas, items: this.ideaItems(ideasLang) },
       activity,
       busy: { ...this.busy },
       batches: [...this.runs.keys()],
@@ -1406,8 +1412,15 @@ export default class NanomuseRooms extends Service {
   }
 
   private broadcast(): void {
-    const frame = `data: ${JSON.stringify(this.view())}\n\n`
-    for (const res of this.streams) {
+    // Different windows can display different languages. Older clients omit the tag.
+    const frames = new Map<string, string>()
+    for (const [res, requested] of this.streams) {
+      const lang = requested ?? ideaLanguage(this.lang)
+      let frame = frames.get(lang)
+      if (!frame) {
+        frame = `data: ${JSON.stringify(this.view(lang))}\n\n`
+        frames.set(lang, frame)
+      }
       try {
         res.write(frame)
       } catch {
@@ -1661,24 +1674,25 @@ export default class NanomuseRooms extends Service {
 
   // ---- ideas -----------------------------------------------------------------------
 
-  /** The curated list for the person's language (the phone's `Ideas.load`); zh-* reads the zh file. */
-  private staticIdeas(): StaticIdea[] {
-    const file = this.lang.toLowerCase().startsWith('zh') ? 'ideas.zh.json' : 'ideas.en.json'
-    if (this.ideasCache?.file === file) return this.ideasCache.items
+  /** The curated list for the window's UI language, as on the phones. */
+  private staticIdeas(lang = this.lang): StaticIdea[] {
+    const file = `ideas.${ideaLanguage(lang)}.json`
+    const cached = this.ideasCache.get(file)
+    if (cached) return cached
     let items: StaticIdea[] = []
     try {
       items = parseIdeas(readFileSync(join(ASSETS_DIR, file), 'utf8'))
     } catch (error: unknown) {
       this.warn('ideas list', error)
     }
-    this.ideasCache = { file, items }
+    this.ideasCache.set(file, items)
     return items
   }
 
   /** The list with the person's marks on it, as the room shows it. */
-  private ideaItems(): Idea[] {
+  private ideaItems(lang = this.lang): Idea[] {
     const marks = this.store.ideas.marks
-    return this.staticIdeas().map((idea) => {
+    return this.staticIdeas(lang).map((idea) => {
       const mark = marks[idea.id]
       return {
         id: idea.id,
@@ -1713,12 +1727,12 @@ export default class NanomuseRooms extends Service {
    * with the idea's words as the seed. Chat ideas are the browser's: it puts the words in
    * the composer. Answers with the chat to open.
    */
-  async startIdea(id: string): Promise<{ sessionId: string; scheduleId?: string }> {
-    const idea = this.staticIdeas().find((i) => i.id === id)
+  async startIdea(id: string, lang = this.lang): Promise<{ sessionId: string; scheduleId?: string }> {
+    const idea = this.staticIdeas(lang).find((i) => i.id === id)
     if (!idea) throw new RelayError(404, 'not_found', 'No such idea')
     const mark = this.store.ideas.marks[id]
     if (mark?.started && (await this.alive(mark.started))) return { sessionId: mark.started }
-    const zh = this.lang.startsWith('zh')
+    const zh = ideaLanguage(lang) === 'zh'
     let result: { sessionId: string; scheduleId?: string }
     if (idea.kind === 'goal') {
       result = await this.beginGoal(goalCategory(idea.category), idea.prompt)
@@ -2893,7 +2907,8 @@ You planned this for today. Would you like help preparing the next step?`
         // a window opened: a day of use, and the policy's daily read, off the request's path
         void this.nudgeDay().catch((error: unknown) => this.warn('nudges day', error))
         void this.refreshNudges().catch(() => undefined)
-        return this.stream(req, res)
+        const lang = url.searchParams.get('ideasLang')
+        return this.stream(req, res, lang ? ideaLanguage(lang) : undefined)
       }
       if (req.method === 'GET' && route === '/connectors') return send(res, 200, this.connectors())
       if (req.method === 'GET' && route === '/activity') {
@@ -2965,7 +2980,7 @@ You planned this for today. Would you like help preparing the next step?`
           // the list is the phone's curated one now; older windows may still ask
           return send(res, 204)
         case '/ideas/start':
-          return send(res, 200, await this.startIdea(String(body.id ?? '')))
+          return send(res, 200, await this.startIdea(String(body.id ?? ''), typeof body.lang === 'string' ? body.lang : undefined))
         case '/ideas/mark':
           await this.markIdea(String(body.id ?? ''), String(body.sessionId ?? ''))
           return send(res, 204)
@@ -3106,10 +3121,10 @@ You planned this for today. Would you like help preparing the next step?`
     }
   }
 
-  private stream(req: IncomingMessage, res: ServerResponse): void {
+  private stream(req: IncomingMessage, res: ServerResponse, ideasLang?: string): void {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
-    res.write(`retry: 2000\ndata: ${JSON.stringify(this.view())}\n\n`)
-    this.streams.add(res)
+    res.write(`retry: 2000\ndata: ${JSON.stringify(this.view(ideasLang))}\n\n`)
+    this.streams.set(res, ideasLang)
     const beat = setInterval(() => {
       try {
         res.write(': beat\n\n')

@@ -114,7 +114,7 @@ actual allowance comes from `spend` in `/v1/me`. A pause is a separate relay set
 | Ideas by kind: chat · routine (at a time) · goal (a category) | ✓ | ✓ 0.1.34 | ✓ 0.1.34 the phone's list | ✓ 0.1.34 |
 | First run: the phone's pages (sign in · password · which model answers · models · permissions · notifications · meet), then the shell; never skipped on a fresh install | ✓ | ✓ 0.1.34, notifications page 0.1.35 *(4)* | ✓ 0.1.35 kept by the host in `firstrun.json` *(25)* | ✓ onboarding |
 | Feed opens on the intro card (*Write it now*), the first day is written after the first conversation, a daily routine at 08:00 | ✓ | ✓ 0.1.35 | ✓ 0.1.35 | ✓ 0.1.35 |
-| Ideas prefilled with the curated list (`ideas.{en,zh}.json`, byte for byte, with a test) | ✓ | ✓ | ✓ 0.1.34; empty-when-bundled bug fixed 0.1.35 | ✓ 0.1.35 |
+| Ideas prefilled with the curated list (`ideas.{en,zh,ja}.json`, byte for byte, with a test) | ✓ | ✓ | ✓ 0.1.34; empty-when-bundled bug fixed 0.1.35 | ✓ 0.1.35 |
 | Splash: wordmark and the person's own face, never the dragon | ✓ | ✓ system launch screen | ✓ 0.1.35 | n/a |
 | Settings as cards in one order (Models since 0.1.41 · Avatar · Computers · Appearance · … · Version; *Image & video models* kept as a shortcut) | ✓ | ✓ 0.1.35, Models first 0.1.41 | ✓ sections, Models right after General 0.1.41 | ✓ sections |
 | A search in the settings, by a setting's own words | — | — | ✓ the field in the nav | ✓ the field over the sections |
@@ -126,7 +126,7 @@ actual allowance comes from `spend` in `/v1/me`. A pause is a separate relay set
 | Voice in: dictate into the composer | ✓ upstream | ✓ upstream | ◐ Web Speech where the shell has it; otherwise the Dictation page says what to use *(36)* | ◐ the browser's Web Speech *(36)* |
 | Voice out: the reply read aloud | ✓ system voice requires an Android TTS engine, or choose a provider voice | ✓ upstream | — *(36)* | — *(36)* |
 | Export: the chats and the agent's data as a file; the face card shared | ✓ `ChatExporter`, the share sheet | ✓ backup export, the share sheet | ✓ *Download your agent data* on the Memory page (a zip in Downloads) | ✓ the face card, and *Download your agent data* under Data controls, a zip from `GET /api/data/export` *(37)* |
-| UI language | ✓ follows the system, 17 locales | ✓ follows the system, 9 locales | ◐ en · zh, the harness's General → Language row *(38)* | ✓ auto · en · zh-CN under Settings *(38)* |
+| UI language | ✓ 17 locales | ✓ 9 locales, Settings → Appearance → Language | ◐ en · zh · ja, the harness's General → Language row *(38)* | ✓ auto · en · zh-CN · ja under Settings *(38)* |
 
 ## Open for a decision (the "next-next" list)
 
@@ -352,10 +352,10 @@ notes above; a settled item keeps its number and says how it went.
     written to the runtime's disk. `vault.enc`, `vault.key`, `server_token`, `push-vapid.json`,
     the settings file, `logs/` and `workspace/` are never inside; a file over 64 MB is skipped,
     as the desktop skips it. The row sits under *Settings → Data controls* in the web console.
-38. **UI language.** The phones follow the system (17 and 9 locales), the web has an in-app switch
-    (auto · en · zh-CN), the desktop has English and Chinese through the harness's language row.
-    *Proposal:* the desktop's `locales.ts` grows the phones' languages as people ask, de and ja
-    first; an in-app override on the phones is upstream's call.
+38. **UI language.** Android has 17 locales and iOS has 9. The web console and the desktop
+    plugin offer English, Simplified Chinese and Japanese. Web *Auto* uses the first supported
+    browser preference. On all four clients the built-in Ideas list follows the app language,
+    with English as the fallback. Harness controls without a Japanese translation use English.
 39. **Web · the first conversation.** Done the phones' way, with the runtime owning the state:
     the phase machine, the prompt addendum and the saving are `nanomuse/server/firstrun.py`
     (state in `firstrun.json` beside the profile), the fence helpers `nanomuse/fences.py`, the
@@ -418,7 +418,7 @@ notes above; a settled item keeps its number and says how it went.
   applies a page's conversations before its messages and moves its cursor only on a pull; every
   client pushes the person's lines and the final answer only (never tool steps, tool results or the
   system prompt) and leaves routines, goals, the feed and work for another device at home.
-- `ideas.en.json` / `ideas.zh.json` are one file four times (Android assets, iOS Resources,
+- `ideas.en.json` / `ideas.zh.json` / `ideas.ja.json` are one file four times (Android assets, iOS Resources,
   `harness/dsh-nanomuse/assets`, `web/src/ideas`); the harness and web tests fail when a copy drifts.
 
 | Feature | Android | iOS |
