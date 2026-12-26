@@ -381,7 +381,7 @@
     <string name="nm_own_photo_local">Fotografia rămâne pe acest telefon. Apare în locul avatarului contului tău, cu excepția momentelor în care se redă unul dintre clipurile tale.</string>
     <string name="nm_own_photo_failed">Fotografia nu a putut fi actualizată. Verifică fișierul imagine și spațiul disponibil pe telefon.</string>
     <string name="nm_own_clip_title">Clipul tău</string>
-    <string name="nm_own_clip_body">Un videoclip scurt al tău rulează ca față în repaus, iar celelalte stări îl folosesc și ele. MP4 sau MOV cu video H.264, cel mult 15 secunde și 30 MB; rulează fără sunet, în buclă.</string>
+    <string name="nm_own_clip_body">Videoclipul se repetă fără sunet în repaus și pentru stările fără un clip propriu. Cel mult 15 secunde și 30 MB. Recomandăm MP4 sau MOV cu H.264.</string>
     <string name="nm_own_clip_on">Clipul tău este activ și rulează pentru fiecare stare; acolo unde se arată o imagine statică rămân imaginile desenate. „Fața implicită” îl elimină.</string>
     <string name="nm_own_clip_local">Clipul rămâne pe acest telefon. Nu este încărcat în nanoMuse Cloud și nu este sincronizat cu celelalte dispozitive ale tale.</string>
     <string name="nm_own_clip_choose">Alege un clip</string>
@@ -398,6 +398,7 @@
     <string name="nm_own_clip_refused_long">Clipul acela durează %1$d secunde. Limita este de 15 secunde, și 30 MB.</string>
     <string name="nm_own_clip_refused_large">Clipul acela are %1$s. Limita este de 30 MB, și 15 secunde.</string>
     <string name="nm_own_clip_unreadable">Clipul nu a putut fi citit. Încearcă altul.</string>
+    <string name="nm_own_clip_save_failed">Videoclipul nu a putut fi salvat. Alege-l din nou pentru a reîncerca.</string>
     <string name="nm_a11y_own_clip_preview">Previzualizarea clipului tău</string>
 
     <!-- First run (Muse-style welcome; the steps are OpenMinis' provider and model screens) -->

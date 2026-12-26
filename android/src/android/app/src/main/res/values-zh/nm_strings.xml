@@ -368,7 +368,7 @@
     <string name="nm_own_photo_local">照片只保存在这台手机上，显示时会替代账号形象。如果你选了自己的视频，会优先播放视频。</string>
     <string name="nm_own_photo_failed">无法更新照片，请检查图片文件和手机剩余存储空间。</string>
     <string name="nm_own_clip_title">你自己的视频</string>
-    <string name="nm_own_clip_body">一段你自己的短视频会作为待机时的形象播放，其他状态也沿用它。MP4 或 MOV，H.264 视频，最长 15 秒、最大 30 MB；静音循环播放。</string>
+    <string name="nm_own_clip_body">待机时静音循环播放。其他状态没有单独设置视频时，也会播放这段。最长 15 秒，最大 30 MB，推荐 H.264 编码的 MP4 或 MOV。</string>
     <string name="nm_own_clip_on">你的视频已启用，所有状态都播放它；需要静态图的地方仍用画好的图片。「默认形象」可移除它。</string>
     <string name="nm_own_clip_local">视频只保存在这台手机上，不会上传到 nanoMuse Cloud，也不会同步到你的其他设备。</string>
     <string name="nm_own_clip_choose">选择视频</string>
@@ -385,6 +385,7 @@
     <string name="nm_own_clip_refused_long">这段视频长 %1$d 秒。上限是 15 秒，以及 30 MB。</string>
     <string name="nm_own_clip_refused_large">这段视频有 %1$s。上限是 30 MB，以及 15 秒。</string>
     <string name="nm_own_clip_unreadable">无法读取这段视频，请换一段试试。</string>
+    <string name="nm_own_clip_save_failed">视频未能保存。请重新选择视频再试。</string>
     <string name="nm_a11y_own_clip_preview">你的视频预览</string>
 
     <!-- 首次运行 -->

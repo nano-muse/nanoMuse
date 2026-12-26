@@ -378,7 +378,7 @@
     <string name="nm_own_photo_local">Sa teleponong ito lang naka-save ang larawan. Ito ang lalabas sa halip na ang avatar ng account mo, maliban kung nagpe-play ang sarili mong clip.</string>
     <string name="nm_own_photo_failed">Hindi ma-update ang larawan. Tingnan ang file ng larawan at ang bakanteng espasyo sa telepono mo.</string>
     <string name="nm_own_clip_title">Ang sarili mong clip</string>
-    <string name="nm_own_clip_body">Isang maikling video mo ang tumutugtog bilang mukha kapag nakapahinga, at ginagamit din ito ng ibang mood. MP4 o MOV na may H.264 na video, hanggang 15 segundo at 30 MB; naka-mute at paulit-ulit itong tumutugtog.</string>
+    <string name="nm_own_clip_body">Paulit-ulit na ipe-play ang video nang walang tunog kapag nagpapahinga at sa mga mood na walang sariling video. Hanggang 15 segundo at 30 MB. Inirerekomenda ang MP4 o MOV na may H.264.</string>
     <string name="nm_own_clip_on">Naka-on ang clip mo at tumutugtog ito sa bawat mood; kung saan ipinapakita ang isang still, ginagamit pa rin ang mga iginuhit na larawan. Inaalis ito ng “Default na mukha”.</string>
     <string name="nm_own_clip_local">Nananatili ang clip sa teleponong ito. Hindi ito ina-upload sa nanoMuse Cloud o sini-sync sa iba mong device.</string>
     <string name="nm_own_clip_choose">Pumili ng clip</string>
@@ -395,6 +395,7 @@
     <string name="nm_own_clip_refused_long">%1$d segundo ang clip na iyon. Ang limitasyon ay 15 segundo, at 30 MB.</string>
     <string name="nm_own_clip_refused_large">%1$s ang clip na iyon. Ang limitasyon ay 30 MB, at 15 segundo.</string>
     <string name="nm_own_clip_unreadable">Hindi mabasa ang clip. Sumubok ng iba.</string>
+    <string name="nm_own_clip_save_failed">Hindi ma-save ang video. Piliin ulit ang video para subukang muli.</string>
     <string name="nm_a11y_own_clip_preview">Preview ng clip mo</string>
 
     <!-- First run (Muse-style welcome; the steps are OpenMinis' provider and model screens) -->

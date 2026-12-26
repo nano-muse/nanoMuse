@@ -104,14 +104,15 @@ and with no studio face the clip's first frame is the still. Before anything cha
 preview plays the clip in the face's own round frame, with *Use* and *Cancel*; *Default face*
 removes the clip, and the studio face or the dragon shows again.
 
-On Android, you can import your first clip without generating a studio avatar first.
-The app creates its local avatar folder when it copies the clip for preview.
+On Android, you can import a clip without generating a studio avatar first. The app creates
+its local folder for the preview. If saving a replacement fails, the previous clip stays in
+place. Pick the new clip again to retry.
 
-The limits, the same on every device ([every-device.md](every-device.md)): MP4 or MOV, at most
-15 seconds and 30 MB, with H.264 video; HEVC too where the device can play it (iOS always; the
-desktop where the system has the decoder, and its preview refuses a clip it cannot play; Android
-takes H.264 only today). A longer or larger clip, or another format, is refused with a sentence
-that states the limits; nothing is trimmed or re-encoded, and the sound is never played.
+Use a clip up to 15 seconds and 30 MB. An MP4 or MOV with H.264 video works across
+[devices](every-device.md). iPhone and desktop also accept HEVC when the device can play it.
+Android 1.0.12 added WebM files and recognizes HEVC, MPEG-4 Visual and VP9 video too.
+Playback depends on the phone's decoder. Check the preview before tapping **Use**.
+The app does not trim or convert the file.
 
 The clip stays on the device that chose it. It is not uploaded to nanoMuse Cloud and does not
 sync to your other devices, unlike the stills of a studio face; each device chooses its own.

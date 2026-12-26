@@ -372,7 +372,7 @@
     <string name="nm_own_photo_local">This photo stays on this phone. It appears instead of your account avatar unless one of your own clips is playing.</string>
     <string name="nm_own_photo_failed">Could not update the photo. Check the image file and the available space on your phone.</string>
     <string name="nm_own_clip_title">Your own clip</string>
-    <string name="nm_own_clip_body">A short video of yours plays as the face at rest, and the other moods fall back to it. MP4 or MOV with H.264 video, up to 15 seconds and 30 MB; it plays muted in a loop.</string>
+    <string name="nm_own_clip_body">Your clip loops silently at rest and for any mood without its own clip. Use up to 15 seconds and 30 MB. We recommend MP4 or MOV with H.264 video.</string>
     <string name="nm_own_clip_on">Your clip is on and plays for every mood; the drawn stills still show where a still is used. Default face removes it.</string>
     <string name="nm_own_clip_local">The clip stays on this phone. It is not uploaded to nanoMuse Cloud or synced to your other devices.</string>
     <string name="nm_own_clip_choose">Choose a clip</string>
@@ -389,6 +389,7 @@
     <string name="nm_own_clip_refused_long">That clip runs %1$d seconds. The limit is 15 seconds, and 30 MB.</string>
     <string name="nm_own_clip_refused_large">That clip is %1$s. The limit is 30 MB, and 15 seconds.</string>
     <string name="nm_own_clip_unreadable">The clip could not be read. Try another one.</string>
+    <string name="nm_own_clip_save_failed">Could not save the clip. Select the video again to retry.</string>
     <string name="nm_a11y_own_clip_preview">Preview of your clip</string>
 
     <!-- First run (Muse-style welcome; the steps are OpenMinis' provider and model screens) -->
