@@ -243,6 +243,7 @@ object HandsWireless {
             }
             _status.value = WirelessStatus.Running
         } catch (cancelled: CancellationException) {
+            _status.value = statusAfterCancelledConnection(_status.value, HandsDisplayBridge.isReady())
             throw cancelled
         } catch (e: AdbConnectionException) {
             val failure = mapConnectionFailure(e.reason, DeveloperSettings.wifiConnected(app))

@@ -165,6 +165,21 @@ class WirelessSetupFlowTest {
     }
 
     @Test
+    fun cancelledConnectionAttemptBecomesFailedInsteadOfStayingConnecting() {
+        val failed = statusAfterCancelledConnection(WirelessStatus.Connecting, bridgeReady = false)
+        assertEquals(WirelessStatus.Failed(WirelessFailure.ConnectFailed), failed)
+        val view = WirelessSetupFlow.view(base(status = failed))
+        assertEquals(SetupPhase.Failed, view.phase)
+        assertEquals(SetupStep.Connect, view.current)
+
+        // A cancelled attempt whose bridge is ready after all is not turned into a failure, and other states stay.
+        assertEquals(WirelessStatus.Running, statusAfterCancelledConnection(WirelessStatus.Connecting, bridgeReady = true))
+        assertEquals(WirelessStatus.NotPaired, statusAfterCancelledConnection(WirelessStatus.NotPaired, bridgeReady = false))
+        val revoked = WirelessStatus.Failed(WirelessFailure.AuthorizationRevoked)
+        assertEquals(revoked, statusAfterCancelledConnection(revoked, bridgeReady = false))
+    }
+
+    @Test
     fun unavailableWhenBothDeveloperPageAndWirelessSettingMissing() {
         val v = WirelessSetupFlow.view(base(wirelessMissing = true, devPageMissing = true))
         assertEquals(SetupPhase.Unavailable, v.phase)

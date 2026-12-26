@@ -485,7 +485,7 @@ internal fun HandsWirelessSetupContent(
                     )
                 }
 
-                if (paired && view.phase != SetupPhase.Working) {
+                if (paired) {
                     SettingsSection {
                         SettingsRow(
                             title = stringResource(R.string.nm_hands_wireless_repair),

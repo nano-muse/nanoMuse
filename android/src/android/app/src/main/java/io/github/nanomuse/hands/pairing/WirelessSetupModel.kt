@@ -363,3 +363,15 @@ internal object WirelessSetupFlow {
     fun effectiveStatus(status: WirelessStatus, repair: Boolean): WirelessStatus =
         if (repair && status !is WirelessStatus.Connecting) WirelessStatus.NotPaired else status
 }
+
+/**
+ * Status to keep when a connection attempt is cancelled, for example by the reconnect timeout or by leaving the
+ * setup page. A [WirelessStatus.Connecting] that is no longer backed by a running attempt must become a visible
+ * failure instead of sticking, so the setup page can offer recovery. When the bridge is already ready the attempt
+ * succeeded after all, and any other status is left as it is.
+ */
+internal fun statusAfterCancelledConnection(status: WirelessStatus, bridgeReady: Boolean): WirelessStatus = when {
+    status != WirelessStatus.Connecting -> status
+    bridgeReady -> WirelessStatus.Running
+    else -> WirelessStatus.Failed(WirelessFailure.ConnectFailed)
+}
