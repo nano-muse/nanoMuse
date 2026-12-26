@@ -529,9 +529,9 @@
       "defaults": {
         "chat": "deepseek/deepseek-v4.1-flash"
       },
-      "note": "A prepaid, pay-as-you-go OpenAI-compatible gateway with one key for models from several labs (DeepSeek, Gemini, Kimi, Qwen, GLM and others). Model ids carry the vendor's name, as its /v1/models list names them. Chat only here, on the OpenAI shape: the default model is deepseek/deepseek-v4.1-flash, and any id from that list can be set instead.",
-      "note_zh": "预付费、按用量计费的 OpenAI 兼容网关，一把 key 用多个厂商的模型（DeepSeek、Gemini、Kimi、Qwen、GLM 等）。模型 id 带厂商名，以它的 /v1/models 列表为准。这里只有对话，走 OpenAI 格式：默认模型是 deepseek/deepseek-v4.1-flash，也可以改填这个列表里的任意模型 id。",
-      "verified": "2026-11"
+      "note": "Prepaid chat through MartLLM. The default is deepseek/deepseek-v4.1-flash. To switch models, use a chat id from /v1/models, including the vendor prefix.",
+      "note_zh": "对话请求通过 MartLLM 转发，按用量从预付余额扣费。默认模型为 deepseek/deepseek-v4.1-flash。切换时请填写 /v1/models 里的对话模型 id，保留厂商前缀。",
+      "verified": "2026-12"
     },
     {
       "id": "trustedrouter",

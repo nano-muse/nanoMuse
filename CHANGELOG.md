@@ -8,7 +8,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- Changed the MartLLM own-key default chat model from `openai/gpt-5.4-mini` to `deepseek/deepseek-v4.1-flash`: MartLLM no longer serves OpenAI GPT chat or Claude models, so the old default answered model-not-found. The provider id `uberllm`, its base URL and saved keys are unchanged.
+- Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 
 ### Web
 
