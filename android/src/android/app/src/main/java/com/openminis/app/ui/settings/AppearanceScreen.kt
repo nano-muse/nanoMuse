@@ -256,6 +256,10 @@ private val languageOptions = listOf(
     // purpose \u2014 the resources live in values-pt-rBR and the wording is
     // Brazilian, so the tag should say so rather than claim generic "pt".
     LanguageOption("pt-BR", "\uD83C\uDDE7\uD83C\uDDF7", "Portugu\u00EAs (Brasil)"),
+    // ar: self-name العربية. A right-to-left language spoken across many
+    // countries, so the row uses the globe rather than one country's flag.
+    // values-ar serves both "ar" and region tags such as "ar-IQ".
+    LanguageOption("ar", "\uD83C\uDF10", "العربية"),
 )
 
 fun getAppearancePrefs(context: Context): SharedPreferences =
