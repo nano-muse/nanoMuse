@@ -141,6 +141,7 @@ function KeyForm({ t, entry, region, configured, onSaved, onCancel }: { t: Trans
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const needsKey = !entry.auth.includes('none')
+  const keyField = t(needsKey ? 'ownKeyKeyField' : 'ownKeyOptionalKey')
   const editable = entry.user_capabilities || isLocal(entry) || !entry.base_url
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -168,7 +169,7 @@ function KeyForm({ t, entry, region, configured, onSaved, onCancel }: { t: Trans
     entry.user_capabilities
       ? h('input', { className: 'nm-field', value: label, placeholder: t('ownKeyLabelField'), 'aria-label': t('ownKeyLabelField'), onChange: (e: FormEvent<HTMLInputElement>) => setLabel(e.currentTarget.value) })
       : null,
-    h('input', { className: 'nm-field', type: 'password', value: apiKey, placeholder: entry.key_hint || t('ownKeyKeyField'), 'aria-label': t('ownKeyKeyField'), autoComplete: 'off', spellCheck: false, autoFocus: true, onChange: (e: FormEvent<HTMLInputElement>) => setApiKey(e.currentTarget.value) }),
+    h('input', { className: 'nm-field', type: 'password', value: apiKey, placeholder: entry.key_hint || keyField, 'aria-label': keyField, autoComplete: 'off', spellCheck: false, autoFocus: needsKey, onChange: (e: FormEvent<HTMLInputElement>) => setApiKey(e.currentTarget.value) }),
     entry.user_capabilities && (configured || askModels || models)
       ? h('input', { className: 'nm-field', value: models, placeholder: t('ownKeyModelsField'), 'aria-label': t('ownKeyModelsField'), autoComplete: 'off', spellCheck: false, 'data-testid': 'nm-ownkey-models', onChange: (e: FormEvent<HTMLInputElement>) => setModels(e.currentTarget.value) })
       : null,

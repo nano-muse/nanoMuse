@@ -402,6 +402,44 @@ test('signing out releases the account’s route the same way: to an own row whe
   }
 })
 
+test('Ollama discovers installed models at /v1, preserves proxy paths and rejects a failed or empty refresh', async (t) => {
+  const out = await cloud()
+  t.after(out.done)
+  let data = null
+  const server = createServer((req, res) => {
+    if (!['/v1/models', '/proxy/models'].includes(req.url)) return res.writeHead(404).end()
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ object: 'list', data }))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const save = (baseURL, extra = {}) => out.api('POST', '/providers/save', { id: 'ollama', baseURL, ...extra })
+  const empty = await save(origin)
+  assert.equal(empty.status, 400)
+  assert.equal(empty.body.error.code, 'ollama_empty')
+  assert.equal(out.settings[LLM_ROW].providers.ollama, undefined)
+  data = [{ id: 'qwen3:0.6b' }]
+  const saved = await save(`${origin}/`)
+  assert.equal(saved.status, 200)
+  assert.equal(saved.body.baseURL, `${origin}/v1`)
+  assert.deepEqual(saved.body.models.map((m) => m.id), ['qwen3:0.6b'])
+  assert.equal(saved.body.keyRef, '')
+  assert.equal(out.settings[LLM_ROW].providers.ollama.baseURL, `${origin}/v1`)
+  const before = (await out.state()).providers.ollama
+  const failed = await save(`${origin}/wrong-path`, { apiKey: 'fixture' })
+  assert.equal(failed.body.error.code, 'ollama_unavailable')
+  assert.equal(out.credentials.has('NANOMUSE_KEY_OLLAMA'), false)
+  data = []
+  assert.equal((await save(`${origin}/v1`, { row: 'ollama' })).body.error.code, 'ollama_empty')
+  assert.deepEqual((await out.state()).providers.ollama, before)
+  assert.deepEqual(out.selection.current, { provider: 'ollama', model: 'qwen3:0.6b' })
+  data = [{ id: 'llama3.2:3b' }]
+  const proxy = await save(`${origin}/proxy`, { row: 'ollama' })
+  assert.equal(proxy.body.baseURL, `${origin}/proxy`)
+  assert.deepEqual(proxy.body.models.map((m) => m.id), ['llama3.2:3b'])
+})
+
 test('an endpoint that lists no models: `no_models` with the key not stored, or the ids the person typed', async () => {
   const out = await cloud()
   const silent = await modelsServer([])

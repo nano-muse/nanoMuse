@@ -378,6 +378,17 @@ locally (Ollama's `qwen3-vl`, say) and pick it under *Operating the screen*
 serves; pick it there). Pictures and clips need
 one of the providers in the table.
 
+**Ollama on the desktop.** Start Ollama and run `ollama list` on the computer
+running nanoMuse. If the list is empty, download a chat model with `ollama pull`
+followed by its name. Select *Ollama*, leave the key blank for the default local
+server and connect. Both `http://127.0.0.1:11434` and
+`http://127.0.0.1:11434/v1` work. Pick the installed model, including its tag.
+On a phone, `127.0.0.1` refers to the phone itself.
+
+If replies ignore part of the conversation, run `ollama ps` during a chat and
+check `CONTEXT`. Tool descriptions also use this window. If the model and
+available memory allow it, try a larger context in Ollama, for example 32K.
+
 ## Any other OpenAI-compatible endpoint
 
 The Python runtime reads model IDs from `data` or `models` lists. Some gateways

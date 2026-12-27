@@ -72,7 +72,7 @@ import { DEFAULT_VIDEO_MODEL, hostOf, KNOWN_DASHSCOPE_MODELS, looksLikeVideoMode
 import { PHONE_CARD_SECONDS, PhoneApprovals, type CardStatus } from './phone-approvals.ts'
 import { editImage as ownEditImage, generateImage as ownGenerateImage, imageShapeOf, type ImageEndpoint } from './images.ts'
 import { checkMove, checkScreenshot, displayInfo, isBlack, macHandsContext, runtimeInfo, screenHead, type MoveCheck, type RuntimeInfo, type ScreenshotCheck } from './hands-check.ts'
-import { apiOf, baseUrlFor, CAPABILITIES, capabilitiesForAuth, capabilitiesOf, CHATGPT_KEY_REF, CHATGPT_PROVIDER, ChatGptDesk, hasUserinfo, keyRefFor, kindOf, listModelRows, listModels, loadCatalogue, modelsOf, ownProviderRow, parseModelReasoning, regionOf, sighted, typedModelIds, USERINFO_TEXT, type Capability, type ChatGptState, type LoginView, type OwnModel, type OwnProvider, type ProviderEntry, type Region } from './providers.ts'
+import { apiOf, baseUrlFor, CAPABILITIES, capabilitiesForAuth, capabilitiesOf, CHATGPT_KEY_REF, CHATGPT_PROVIDER, ChatGptDesk, discoverModelRows, hasUserinfo, keyRefFor, kindOf, listModelRows, listModels, loadCatalogue, modelsOf, ownProviderRow, parseModelReasoning, providerBaseURL, regionOf, sighted, typedModelIds, USERINFO_TEXT, type Capability, type ChatGptState, type LoginView, type OwnModel, type OwnProvider, type ProviderEntry, type Region } from './providers.ts'
 import { inheritCloudCapacity, type CapacityProviders } from './cloud-llm.ts'
 import { fetchAnnouncements } from './announcements.ts'
 
@@ -575,13 +575,14 @@ function ownProvidersOf(raw: Record<string, unknown>): Record<string, OwnProvide
     if (!value || typeof value !== 'object') continue
     const p = value as Partial<OwnProvider>
     if (typeof p.baseURL !== 'string' || !Array.isArray(p.capabilities)) continue
+    const provider = typeof p.provider === 'string' && p.provider ? p.provider : id
     out[id] = {
       // the key is the id; a row written before the endpoint list (#294) carries none of its own
       id,
-      provider: typeof p.provider === 'string' && p.provider ? p.provider : id,
+      provider,
       label: typeof p.label === 'string' && p.label ? p.label : id,
       protocol: p.protocol === 'anthropic' || p.protocol === 'gemini' || p.protocol === 'openai-responses' ? p.protocol : 'openai',
-      baseURL: p.baseURL,
+      baseURL: providerBaseURL(provider, p.baseURL),
       keyRef: typeof p.keyRef === 'string' ? p.keyRef : '',
       capabilities: p.capabilities.filter((c): c is Capability => (CAPABILITIES as readonly string[]).includes(c)),
       models: Array.isArray(p.models) ? p.models.filter((m): m is OwnModel => Boolean(m) && typeof m.id === 'string').map((m) => {
@@ -2379,7 +2380,7 @@ export default class NanomuseCloud extends Service {
     const rowId = wantedRow || (entry.id === 'custom' ? this.freeCustomRowId() : id)
     const region = this.region(input.lang ?? '')
     const rawBaseURL = (input.baseURL ?? '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
-    const baseURL = rawBaseURL || (wantedRow ? existing?.baseURL : undefined) || baseUrlFor(entry, region)
+    const baseURL = providerBaseURL(id, rawBaseURL || (wantedRow ? existing?.baseURL : undefined) || baseUrlFor(entry, region))
     if (!/^https?:\/\//.test(baseURL)) throw new RelayError(400, 'bad_url', 'The address must start with http:// or https://')
     // `user:pass@` would be kept in cloud.json and the model adapter's row and shown back as typed
     if (hasUserinfo(baseURL)) throw new RelayError(400, 'url_userinfo', USERINFO_TEXT)
@@ -2400,7 +2401,8 @@ export default class NanomuseCloud extends Service {
     // route serves, and a typed id it does not know is left out (the adapter would refuse the row).
     const catalogRoute = Boolean(entry.session_header)
     const served = catalogRoute ? await this.catalogRouteModels(id) : []
-    const listed = catalogRoute ? served.map((m) => ({ id: m })) : await listModelRows(entry.protocol, baseURL, apiKey)
+    const discovered = catalogRoute ? served.map((m) => ({ id: m })) : await discoverModelRows(entry.protocol, baseURL, apiKey)
+    const listed = discovered ?? []
     // The ids the person typed (a gateway that does not answer `GET /models`, or one model
     // wanted out of hundreds): first in the list, the endpoint's own after them; a typed id the
     // list also has keeps what the list said about it (OpenRouter's thinking levels). A row
@@ -2408,7 +2410,8 @@ export default class NanomuseCloud extends Service {
     // catalog (or asked for `catalogOnly`), only the kept chat models stay (#525).
     const keepCatalogOnly = input.catalogOnly === true || (input.models === undefined && existing?.customModels === true)
     const existingChatIds = existing?.models.filter((m) => m.kind === 'chat').map((m) => m.id)
-    const typedInput = input.models ?? (wantedRow || existing?.customModels ? existingChatIds : undefined)
+    // On reconnect refresh Ollama's installed models, not the old automatic list.
+    const typedInput = input.models ?? ((wantedRow && id !== 'ollama') || existing?.customModels ? existingChatIds : undefined)
     const typed = typedModelIds(typedInput).filter((m) => !catalogRoute || served.includes(m))
     const typedRows = typed.map((mId) => listed.find((m) => m.id === mId) ?? existing?.models.find((m) => m.id === mId) ?? { id: mId })
     const restRows = keepCatalogOnly
@@ -2420,6 +2423,10 @@ export default class NanomuseCloud extends Service {
     // A row with no chat model cannot be served (the model adapter refuses a route that resolves
     // no models) and nothing could pick from it: a plain sentence, before anything is written.
     const keptEmptyCatalog = input.models === undefined && existing?.customModels === true && existingChatIds?.length === 0
+    if (id === 'ollama' && !typed.length && !keptEmptyCatalog && !models.some((m) => m.kind === 'chat')) {
+      if (!discovered) throw new RelayError(400, 'ollama_unavailable', 'Could not read the Ollama model list. Check the server address and make sure Ollama is running.')
+      throw new RelayError(400, 'ollama_empty', 'Ollama listed no chat models. Check ollama list and download a chat model with ollama pull before connecting again.')
+    }
     if (!models.some((m) => m.kind === 'chat') && !keptEmptyCatalog) throw new RelayError(400, 'no_models', 'The endpoint did not list its models (GET /models). Type the ids of the models it serves, separated by commas.')
     const keyRef = keptKeyRef || (apiKey ? keyRefFor(rowId) : '')
     if (keyRef && !keptKeyRef) await this.ctx.credentials.set(credentialRef(keyRef), apiKey)
@@ -2852,7 +2859,7 @@ export default class NanomuseCloud extends Service {
       const catEntry = this.catalogue.find((p) => p.id === providerSlug) ?? this.catalogue.find((p) => p.id === 'custom')
       const resolvedProvider = catEntry && catEntry.id === providerSlug ? providerSlug : 'custom'
       const protocol = record.protocol === 'anthropic' || record.protocol === 'gemini' || record.protocol === 'openai-responses' ? record.protocol : 'openai'
-      let baseURL = record.baseUrl.trim().replace(/\/+$/, '')
+      let baseURL = providerBaseURL(resolvedProvider, record.baseUrl.trim().replace(/\/+$/, ''))
       if ((protocol === 'openai' || protocol === 'openai-responses') && record.appendV1 && !/\/v\d+(?:beta)?$/i.test(baseURL)) {
         baseURL = `${baseURL}/v1`
       }

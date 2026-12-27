@@ -104,6 +104,8 @@ export function failureText(t: Translate, err: unknown): string {
   // the host's own refusals of a form, said in the person's language
   if (code === 'url_userinfo') return t('errUrlUserinfo')
   if (code === 'no_key') return t('errNoKey')
+  if (code === 'ollama_unavailable') return t('errOllamaUnavailable')
+  if (code === 'ollama_empty') return t('errOllamaEmpty')
   if (code === 'key_shape') return t('errKeySpaces')
   if (code === 'bad_provider') return t('errSignInRow')
   if (code === 'domain_limited') return t('errDomainLimited')

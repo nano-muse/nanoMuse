@@ -227,6 +227,12 @@ export interface ListedModel {
   reasoning?: ModelReasoning
 }
 
+/** Ollama's server address alone is not its OpenAI base. Preserve explicit proxy paths. */
+export function providerBaseURL(provider: string, url: string): string {
+  if (provider === 'ollama' && /^https?:\/\/[^/?#@]+\/?$/i.test(url)) return `${url.replace(/\/$/, '')}/v1`
+  return url
+}
+
 /**
  * The model adapter's `api` for a catalogue protocol (pi-ai's names). Gemini's catalogue row points
  * at Google's OpenAI-compatible layer (`…/v1beta/openai`), which is spoken as OpenAI; the native
@@ -262,8 +268,9 @@ export function kindOf(modelId: string): OwnModel['kind'] {
   return 'chat'
 }
 
-/** The models of an entry as the pickers show them: the endpoint's list when it answered, else the catalogue's defaults. */
+/** An Ollama recommendation is not evidence that the model is installed. */
 export function modelsOf(entry: ProviderEntry, listed: (string | ListedModel)[]): OwnModel[] {
+  if (!listed.length && entry.id === 'ollama') return []
   const rows: ListedModel[] = listed.length ? listed.map((m) => (typeof m === 'string' ? { id: m } : m)) : Object.values(entry.defaults).filter((id): id is string => Boolean(id)).map((id) => ({ id }))
   const seen = new Set<string>()
   const out: OwnModel[] = []
@@ -340,7 +347,7 @@ export function ownProviderRow(p: OwnProvider, hint?: ReasoningHint): Record<str
   const api = apiOf(p.protocol, p.baseURL)
   // Custom / local OpenAI-compatible relays frequently drop idle HTTP keep-alive sockets;
   // requesting connection: close avoids Node undici `UND_ERR_SOCKET` bursts on reused sockets.
-  const isCustomOrLocal = p.provider === 'custom' || p.provider === 'ollama' || p.provider === 'lmstudio' || p.provider === 'vllm'
+  const isCustomOrLocal = p.provider === 'custom' || p.provider === 'ollama' || p.provider === 'lm-studio' || p.provider === 'vllm'
   return {
     displayName: p.label,
     api,
@@ -441,8 +448,13 @@ export async function listModels(protocol: Protocol, baseURL: string, apiKey: st
 
 /** `listModels` with what the list said about each model's thinking levels (OpenRouter's `reasoning` object), sorted by id. */
 export async function listModelRows(protocol: Protocol, baseURL: string, apiKey: string, fetchImpl: typeof fetch = fetch, timeoutMs = 8000): Promise<ListedModel[]> {
+  return await discoverModelRows(protocol, baseURL, apiKey, fetchImpl, timeoutMs) ?? []
+}
+
+/** Distinguish an empty model list from a failed request or an unrecognised response. */
+export async function discoverModelRows(protocol: Protocol, baseURL: string, apiKey: string, fetchImpl: typeof fetch = fetch, timeoutMs = 8000): Promise<ListedModel[] | undefined> {
   const base = baseURL.replace(/\/+$/, '')
-  if (hasUserinfo(base)) return []
+  if (hasUserinfo(base)) return undefined
   const signal = AbortSignal.timeout(timeoutMs)
   let timer: ReturnType<typeof setTimeout> | undefined
   // the timer stays referenced: it is cleared in `finally`, and an unreferenced one lets Node 22
@@ -460,9 +472,11 @@ export async function listModelRows(protocol: Protocol, baseURL: string, apiKey:
       request = fetchSameOrigin(fetchImpl, `${base}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal }, Boolean(apiKey))
     }
     const res = await Promise.race([request, late])
-    if (!res.ok) return []
-    const body = (await Promise.race([res.json(), late])) as { data?: unknown; models?: unknown }
-    const rows = Array.isArray(body.data) ? body.data : Array.isArray(body.models) ? body.models : []
+    if (!res.ok) return undefined
+    const body = (await Promise.race([res.json(), late])) as { object?: unknown; data?: unknown; models?: unknown }
+    const rows = Array.isArray(body.data) ? body.data : Array.isArray(body.models) ? body.models : undefined
+    // Ollama returns {"object":"list","data":null} before the first pull.
+    if (!rows) return body.object === 'list' && body.data === null ? [] : undefined
     const out: ListedModel[] = []
     for (const row of rows) {
       if (!row || typeof row !== 'object') continue
@@ -472,9 +486,10 @@ export async function listModelRows(protocol: Protocol, baseURL: string, apiKey:
       const reasoning = parseListedReasoning(r.reasoning)
       out.push(reasoning ? { id, reasoning } : { id })
     }
+    if (rows.length && !out.length) return undefined
     return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   } catch {
-    return []
+    return undefined
   } finally {
     if (timer) clearTimeout(timer)
   }
