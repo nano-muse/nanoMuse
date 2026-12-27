@@ -58,23 +58,37 @@ internal object GifClip {
         return Screen(width, height)
     }
 
+    /** Android 8's Movie expands indexed frames in memory. Bound that work before decoding,
+     * including when a previously installed clip is opened again. */
+    fun inspectForMovie(input: InputStream): Inspection.Animated? {
+        val info = inspect(input) as? Inspection.Animated ?: return null
+        if (info.frameCount > MAX_FRAMES || maxOf(info.width, info.height) > 2048) return null
+        val pixels = info.width.toLong() * info.height * info.frameCount
+        return info.takeIf { pixels <= 32L * 1024 * 1024 }
+    }
+
     /**
      * Inspects a GIF stream up to [maxBytes]. Stops immediately once the byte limit is
      * exceeded or the frame count exceeds [MAX_FRAMES].
      */
     fun inspect(input: InputStream, maxBytes: Long = OwnClip.MAX_BYTES): Inspection {
         val reader = BoundedReader(input, maxBytes)
-        val head = ByteArray(13)
-        if (!reader.readExact(head, 13)) {
+        // A non-GIF is a format error even if the byte limit cuts off the screen descriptor.
+        val signature = ByteArray(6)
+        if (!reader.readExact(signature, signature.size)) {
             return if (reader.tooLarge) Inspection.TooLarge else Inspection.Invalid
         }
-        if (!isGifMagic(head, 6)) return Inspection.Invalid
+        if (!isGifMagic(signature)) return Inspection.Invalid
 
-        val width = u16le(head[6], head[7])
-        val height = u16le(head[8], head[9])
+        val screen = ByteArray(7)
+        if (!reader.readExact(screen, screen.size)) {
+            return if (reader.tooLarge) Inspection.TooLarge else Inspection.Invalid
+        }
+        val width = u16le(screen[0], screen[1])
+        val height = u16le(screen[2], screen[3])
         if (width !in 1..MAX_DIMENSION || height !in 1..MAX_DIMENSION) return Inspection.Invalid
 
-        val screenPacked = head[10].toInt() and 0xFF
+        val screenPacked = screen[4].toInt() and 0xFF
         if ((screenPacked and 0x80) != 0) {
             val gctBytes = 3 * (1 shl ((screenPacked and 0x07) + 1))
             if (!reader.skipExact(gctBytes)) {
@@ -129,7 +143,7 @@ internal object GifClip {
                     }
                     val imgW = u16le(imgDesc[4], imgDesc[5])
                     val imgH = u16le(imgDesc[6], imgDesc[7])
-                    if (imgW !in 1..MAX_DIMENSION || imgH !in 1..MAX_DIMENSION) return Inspection.Invalid
+                    if (imgW !in 1..width || imgH !in 1..height) return Inspection.Invalid
 
                     val imgPacked = imgDesc[8].toInt() and 0xFF
                     if ((imgPacked and 0x80) != 0) {

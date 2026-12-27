@@ -519,12 +519,10 @@ private fun LegacyGifBox(key: String, file: File, modifier: Modifier) {
     val loaded by produceState<Pair<Movie, Int>?>(initialValue = null, key) {
         value = withContext(Dispatchers.IO) {
             runCatching {
+                val info = file.inputStream().use(GifClip::inspectForMovie) ?: return@runCatching null
                 val movie = Movie.decodeFile(file.path) ?: return@runCatching null
                 if (movie.width() <= 0 || movie.height() <= 0) return@runCatching null
-                val fallback = file.inputStream().use {
-                    (GifClip.inspect(it, OwnClip.MAX_BYTES) as? GifClip.Inspection.Animated)?.durationMs?.toInt()
-                }
-                val duration = movie.duration().takeIf { it > 0 } ?: fallback?.takeIf { it > 0 } ?: 1_000
+                val duration = movie.duration().takeIf { it > 0 } ?: info.durationMs.toInt()
                 movie to duration
             }.getOrNull()
         }

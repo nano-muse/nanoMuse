@@ -96,9 +96,10 @@ generation, share cards and profile sync keep using the account avatar.
 
 A short video of your own can take the place of the clips. On the phone, pick one under the
 pen on the face in the profile (*Your own clip…*) or in the *Your own clip* section of the
-avatar studio; on the desktop, in the avatar studio or the profile drawer. The clip plays
-muted in a loop wherever the face moves: for the mood at rest, and for every other mood too,
-since there is only the one clip. Where a still is shown (under the clip until its first frame
+avatar studio. On the desktop, use the avatar studio or the profile drawer. The main picker
+sets the default clip. It loops silently for any mood without a separate clip. Pick a clip
+beside a mood to change just that mood.
+Where a still is shown (under the clip until its first frame
 is on screen, in the share cards, in the tiles) the stills of a studio face keep their place,
 and with no studio face the clip's first frame is the still. Before anything changes, a
 preview plays the clip in the face's own round frame, with *Use* and *Cancel*; *Default face*
@@ -111,8 +112,10 @@ place. Pick the new clip again to retry.
 Use a clip up to 15 seconds and 30 MB. An MP4 or MOV with H.264 video works across
 [devices](every-device.md). iPhone and desktop also accept HEVC when the device can play it.
 Android 1.0.12 added WebM files and recognizes HEVC, MPEG-4 Visual and VP9 video too.
-Android and iPhone also accept animated GIFs for both the default clip and per-mood clips;
-single-frame static GIFs and corrupted files are refused.
+Android and iPhone also accept animated GIFs for the default clip and individual moods.
+The time limit applies to one loop. Single-frame GIFs and damaged files are refused.
+Android 8 keeps all frames in memory, so use a GIF no wider or taller than 2048 pixels
+with at most 33,554,432 pixels across all frames (width times height times frame count).
 Playback depends on the phone's decoder. Check the preview before tapping **Use**.
 The app does not trim or convert the file.
 

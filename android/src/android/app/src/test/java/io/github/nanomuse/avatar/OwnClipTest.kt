@@ -383,9 +383,21 @@ class OwnClipTest {
 
         val notGif = "not a gif at all".toByteArray()
         assertEquals(GifClip.Inspection.Invalid, GifClip.inspect(notGif.inputStream(), maxBytes = 8))
+        assertEquals(GifClip.Inspection.TooLarge, GifClip.inspect(gifBytes().inputStream(), maxBytes = 8))
+        assertEquals(GifClip.Inspection.Invalid, GifClip.inspect(gifBytes().copyOf(8).inputStream(), maxBytes = 8))
 
         val large = gifBytes(extraImageDataBytes = 400)
         assertEquals(GifClip.Inspection.TooLarge, GifClip.inspect(large.inputStream(), maxBytes = 100))
+    }
+
+    @Test fun `Android 8 limits decoded pixels even when a GIF compresses well`() {
+        val limit = gifBytes(2048, 2048, List(8) { 10 })
+        assertEquals(8, GifClip.inspectForMovie(limit.inputStream())?.frameCount)
+        val large = gifBytes(2048, 2048, List(9) { 10 })
+        assertTrue(GifClip.inspect(large.inputStream()) is GifClip.Inspection.Animated)
+        assertNull(GifClip.inspectForMovie(large.inputStream()))
+        assertNull(GifClip.inspectForMovie(gifBytes(2049, 32).inputStream()))
+        assertNull(GifClip.inspectForMovie(gifBytes(1, 1, List(GifClip.MAX_FRAMES + 1) { 2 }).inputStream()))
     }
 
     @Test fun `adopting a GIF stores own-clip gif and cleanly swaps with mp4`() {

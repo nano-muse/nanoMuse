@@ -362,6 +362,7 @@ object OwnClip {
                 }
             }
         } else {
+            file.inputStream().use(GifClip::inspectForMovie) ?: return@runCatching null
             val movie = Movie.decodeFile(file.path)
             if (movie == null || movie.width() <= 0 || movie.height() <= 0) return@runCatching null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
