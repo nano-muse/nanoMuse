@@ -1,6 +1,8 @@
 package com.openminis.app.sandbox
 
 import android.content.Context
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -442,6 +444,36 @@ class PersistentShell(
         }
     }
 
+    /**
+     * Kill every descendant of the persistent shell process.
+     *
+     * PRoot does not virtualise the pid namespace, so /proc holds real pids and
+     * the guest shell is a child of the tracer. Called only on timeout: nothing
+     * else can stop a command the app has already abandoned.
+     */
+    private fun killShellDescendants() {
+        val tracer: Long = try {
+            java.lang.Process::class.java.getMethod("pid").invoke(process) as? Long ?: return
+        } catch (_: Throwable) {
+            return
+        }
+        fun childrenOf(pid: Long): List<Long> = try {
+            File("/proc/$pid/task/$pid/children").readText()
+                .trim().split(' ').filter { it.isNotEmpty() }.map { it.toLong() }
+        } catch (_: Throwable) { emptyList() }
+
+        val shells = childrenOf(tracer)
+        if (shells.isEmpty()) return
+        val stack = ArrayList<Long>()
+        shells.forEach { stack.addAll(childrenOf(it)) }
+        var steps = 0
+        while (stack.isNotEmpty() && steps++ < 512) {
+            val pid = stack.removeAt(stack.size - 1)
+            stack.addAll(childrenOf(pid))
+            try { android.system.Os.kill(pid.toInt(), android.system.OsConstants.SIGKILL) } catch (_: Throwable) {}
+        }
+    }
+
     private fun parseExitCode(text: String, marker: String): Int {
         // Pattern: __MINIS_DONE_{marker}_EXIT_{code}__
         val regex = Regex("__MINIS_DONE_${Regex.escape(marker)}_EXIT_(\\d+)__")
@@ -516,8 +548,12 @@ class PersistentShell(
             }
 
             if (result == null) {
-                // Timeout — cancel pending, but don't kill the shell
+                // Timeout. Cancelling the wait alone leaves the command running in
+                // the long-lived shell, so every later call in this session queues
+                // behind it and hangs. Kill the shell's descendants so the channel
+                // returns to its prompt immediately.
                 pendingCallback = null
+                killShellDescendants()
                 Pair("[Command timed out after ${timeout / 1000}s]", 124)
             } else {
                 result
