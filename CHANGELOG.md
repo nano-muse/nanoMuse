@@ -24,6 +24,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Added Arabic (العربية) under Settings, Appearance, Language, with a right-to-left layout and both string files translated.
 - Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.
 - Fixed `android-a11y-cli status` to report the accessibility service and overlay permission separately. For #1106.
 - Standardized read-only permission checks across six phone tools and distinguished missing Android permissions from tool restrictions. For #1111.

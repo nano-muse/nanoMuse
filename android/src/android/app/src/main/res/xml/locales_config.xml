@@ -51,4 +51,7 @@
          file (verified on Android 13 and 17), so the wording avoids
          Brazil-only slang where a neutral choice reads naturally in both. -->
     <locale android:name="pt-BR"/>
+    <!-- Arabic. Right-to-left; the app already declares supportsRtl, and
+         values-ar carries both strings.xml and nm_strings.xml. -->
+    <locale android:name="ar"/>
 </locale-config>
