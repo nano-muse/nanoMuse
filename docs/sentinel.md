@@ -31,7 +31,7 @@ Directory removal through `Path(...).rmdir()` carries the same deletion warning 
 Meta Muse gives each user's agent a VM of its own. nanoMuse runs on your machine, so it does the next best thing on Linux: every `shell` and `python_execute` call runs in its own namespace, made with [bubblewrap](https://github.com/containers/bubblewrap) (the tool behind Flatpak; unprivileged, `apt install bubblewrap` / `dnf install bubblewrap`). Inside the box:
 
 - the workspace (and `agent.extra_roots`) are the only writable places: `/usr`, `/etc`, `/opt`, `/var` are read-only, `/tmp` is private to the call, `/proc` and `/dev` are fresh;
-- your home directory does not exist, and with it the vault, the data directory, ssh keys, cloud credentials and browser profiles. The only exceptions are the directory the running Python lives in (a venv or a `uv`-managed interpreter is often under home), read-only, so `python_execute` runs with the same interpreter and packages as nanoMuse; the skill folders (built-in and yours), read-only, so a skill's scripts and reference files can be run and read from inside; and what you share on purpose: `[sandbox] share_read_only` for programs (`~/.nvm` with node and the Feishu CLI in it), `share` for the state a tool must also write (its login, `~/.lark-cli` and `~/.local/share/lark-cli`). Shared directories under your home are also visible at the same place under the box's own home, so a tool that looks in `$HOME` finds them; the rest of home stays out. A data directory that sits inside the workspace is masked;
+- your home directory does not exist, and with it the vault, the data directory, ssh keys, cloud credentials and browser profiles. The only exceptions are the directory the running Python lives in (a venv or a `uv`-managed interpreter is often under home), read-only, so `python_execute` runs with the same interpreter and packages as nanoMuse, even when you start it with `../venv/bin/python`; the skill folders (built-in and yours), read-only, so a skill's scripts and reference files can be run and read from inside; and what you share on purpose: `[sandbox] share_read_only` for programs (`~/.nvm` with node and the Feishu CLI in it), `share` for the state a tool must also write (its login, `~/.lark-cli` and `~/.local/share/lark-cli`). Shared directories under your home are also visible at the same place under the box's own home, so a tool that looks in `$HOME` finds them; the rest of home stays out. A data directory that sits inside the workspace is masked;
 - there is **no network** unless the call was assessed as needing it: a `shell` command that runs a network program (`curl`, `wget`, `pip`, `git`, `ssh`, `npm`, `docker` …) or contains a URL or hostname, or says `network=true`; a `python_execute` script that imports a network module (`requests`, `httpx`, `socket`, `urllib` …) or starts other programs. Everything else runs with only the loopback interface. A command that fails for want of the network gets a note in its result saying so, and the model can run it again with `network=true`, which is then an egress call and goes through the same review as any other;
 - the process tree, IPC, UTS and cgroup namespaces are separate; `HOME` and `TMPDIR` point into the private `/tmp`; `NANOMUSE_SANDBOX=bwrap` is set so a script can tell.
 
@@ -85,16 +85,14 @@ after loading a conversation, but do not restore these approval fingerprints.
 ### Unattended mode
 
 In the web app, open **Settings → Safety · Sentinel** and choose **Unattended**.
-Tasks started here can use tools and interact with an application for the first
-time without a routine approval card. Screen input needs a verified application
-window. Protected steps, such as writing outside the workspace, sending private
-data to an unapproved destination or changing a saved skill, still need explicit
-permission and stop with a reason in the chat. Device and background tasks use
-their own authorization. Essential user cooperation, such as handing over the
-browser or screen for account sign-in, 2FA, or CAPTCHA, and questions for
-missing required information still reach you in a local chat; if you already
-provided non-payment login credentials upfront in that chat, the agent can use
-them directly without interrupting.
+A task you start here can use eligible tools for the first time and perform
+ordinary input in a verified app window. Permission and question cards stay off.
+The agent chooses routine details, continues authorized work and reports any
+steps it skipped. A blocked action never gains permission from this setting.
+
+Only a local chat can ask you to take over for a required sign-in or
+verification code. Enter this information directly in the target window.
+Background, scheduled and remote tasks cannot interrupt you, even for login.
 
 If you enabled Unattended in an earlier build, select it again to enable
 first-use actions. Switching modes closes pending approval cards.

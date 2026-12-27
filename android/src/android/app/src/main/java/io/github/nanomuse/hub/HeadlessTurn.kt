@@ -1,6 +1,7 @@
 package io.github.nanomuse.hub
 
 import com.openminis.app.data.db.MessageEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -20,23 +21,45 @@ internal object HeadlessTurn {
         data object Cancelled : End
     }
 
-    class Receipt(val turnId: String) {
+    class Receipt(
+        val turnId: String,
+        val routineLabel: String? = null,
+        val rerunMessageId: String? = null,
+    ) {
         var started = false
             private set
         var userId: String? = null
             private set
-        private var stopRequested = false
+        @Volatile private var stopRequested = false
+        private var finalId: String? = null
         private val end = CompletableDeferred<End>()
         val pending: Boolean get() = started && !end.isCompleted
         fun start() { started = true }
         fun saved(id: String) { userId = id }
+        /** Only a clean, tool-free model step can supply a final reply. */
+        fun finalReply(id: String?, reason: String?) {
+            finalId = when (reason) {
+                "stop", "end_turn", "stop_sequence" -> id
+                else -> null
+            }
+        }
+
+        suspend fun finish(readPair: suspend (String, String) -> List<MessageEntity>) {
+            if (!pending || stopRequested) return
+            val user = userId ?: return fail()
+            val answer = finalId ?: return fail()
+            complete(readPair(user, answer))
+        }
+
         @Synchronized fun complete(rows: List<MessageEntity>) {
             if (end.isCompleted || stopRequested) return
-            val start = rows.indexOfFirst { it.id == userId && it.role == "user" }
-            val reply = if (start < 0) null else rows.drop(start + 1).takeWhile { it.role != "user" }
-                .lastOrNull { it.role == "assistant" }
-            if (reply == null || !reply.errorInfo.isNullOrBlank()) fail()
-            else end.complete(End.Completed(reply.partsJson))
+            if (rows.size != 2) return fail()
+            val (user, reply) = rows
+            if (user.id != userId || (rerunMessageId != null && user.id != rerunMessageId) ||
+                user.role != "user" || reply.id != finalId ||
+                reply.role != "assistant" || user.sessionId != reply.sessionId ||
+                !reply.errorInfo.isNullOrBlank()) return fail()
+            end.complete(End.Completed(reply.partsJson))
         }
         @Synchronized fun fail() { if (!stopRequested) end.complete(End.Failed) }
         @Synchronized fun requestStop(): Boolean {
@@ -64,11 +87,20 @@ internal object HeadlessTurn {
         send: (Receipt) -> Unit,
         stop: (Receipt) -> Unit,
         text: (String) -> String?,
+        routineLabel: String? = null,
+        rerunMessageId: String? = null,
     ): Outcome {
-        val receipt = Receipt(turnId)
+        if (rerunMessageId != null && (routineLabel == null || rerunMessageId.isBlank())) return Outcome.NotStarted
+        val receipt = Receipt(turnId, routineLabel, rerunMessageId)
         send(receipt)
         if (!receipt.started) return Outcome.NotStarted
-        val partsJson = when (val end = withTimeoutOrNull(timeoutMs) { receipt.awaitEnd() }) {
+        val terminal = try {
+            withTimeoutOrNull(timeoutMs) { receipt.awaitEnd() }
+        } catch (e: CancellationException) {
+            stop(receipt)
+            throw e
+        }
+        val partsJson = when (val end = terminal) {
             null -> { stop(receipt); return Outcome.TimedOut }
             End.Cancelled -> return Outcome.Cancelled
             End.Failed -> return Outcome.Failed

@@ -43,7 +43,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalOutcome, ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
 import z from '@deepseek-ai/schemastery'
 import { mountGuarded } from './admit.ts'
-import { isSafetyLevel, UNATTENDED_APPROVAL, UNATTENDED_HANDS_CAPABILITY, UNATTENDED_HANDS_PREFIX, UNATTENDED_POLICY_REVISION, unattendedScreenInput, type SafetyLevel } from './safety-level.ts'
+import { isLoginHandOver, isSafetyLevel, UNATTENDED_QUESTION, UNATTENDED_APPROVAL, UNATTENDED_HANDS_CAPABILITY, UNATTENDED_HANDS_PREFIX, UNATTENDED_POLICY_REVISION, unattendedScreenInput, type SafetyLevel } from './safety-level.ts'
 import { grantTarget } from './approval-grants.ts'
 import { brief, REMOTE_ACTIONS, run as runAction, type RemoteAction } from './actions.ts'
 import { CODING_ACTIONS, CodingService, codingBrief, GATED_CODING_ACTIONS } from './coding.ts'
@@ -54,7 +54,7 @@ import { canonicalSyncId, isLoopbackUrl, ProviderSync, type LocalProviderEntry }
 import { cloudOffFailure, relayFailure, transportFailure, type RelayRefusal } from './refusals.ts'
 import { Relay, RelayError, type Account, type Estimate, type Invite, type ProfileWrite, type RelayModel, type RelayProviderRecord, type SignIn } from './relay.ts'
 import { homeWorkspace } from './home.ts'
-import { TaskRunner, textOf } from './task.ts'
+import { parseAskedFrom, TaskRunner, textOf } from './task.ts'
 import { PersistentTaskEndpoint } from './persistent-task-endpoint.ts'
 import { PersistentTurns } from './persistent-turns.ts'
 import { DeviceConversations, type DeviceConversation } from './device-conversations.ts'
@@ -71,7 +71,7 @@ import { ClientEvents } from './events.ts'
 import { DEFAULT_VIDEO_MODEL, hostOf, KNOWN_DASHSCOPE_MODELS, looksLikeVideoModel, probe as probeVideoModel, speaksDashScope, wizshotStudio, type VideoEndpoint } from './video.ts'
 import { PHONE_CARD_SECONDS, PhoneApprovals, type CardStatus } from './phone-approvals.ts'
 import { editImage as ownEditImage, generateImage as ownGenerateImage, imageShapeOf, type ImageEndpoint } from './images.ts'
-import { checkMove, checkScreenshot, displayInfo, isBlack, runtimeInfo, screenHead, type MoveCheck, type RuntimeInfo, type ScreenshotCheck } from './hands-check.ts'
+import { checkMove, checkScreenshot, displayInfo, isBlack, macHandsContext, runtimeInfo, screenHead, type MoveCheck, type RuntimeInfo, type ScreenshotCheck } from './hands-check.ts'
 import { apiOf, baseUrlFor, CAPABILITIES, capabilitiesForAuth, capabilitiesOf, CHATGPT_KEY_REF, CHATGPT_PROVIDER, ChatGptDesk, hasUserinfo, keyRefFor, kindOf, listModelRows, listModels, loadCatalogue, modelsOf, ownProviderRow, parseModelReasoning, regionOf, sighted, typedModelIds, USERINFO_TEXT, type Capability, type ChatGptState, type LoginView, type OwnModel, type OwnProvider, type ProviderEntry, type Region } from './providers.ts'
 import { inheritCloudCapacity, type CapacityProviders } from './cloud-llm.ts'
 import { fetchAnnouncements } from './announcements.ts'
@@ -327,7 +327,7 @@ export interface LiveState {
   /** When the hands last saw an all-black screen (macOS: Screen Recording missing, or granted after the app started); 0 when they have not. */
   blackScreenAt: number
   /** Conversation sync (C8): `rev` moves with every change pulled or pushed; the session that is the account's main conversation. */
-  sync: { rev: number; mainSession: string }
+  sync: { rev: number; mainSession: string; enabled: boolean }
   /** Own keys and the ChatGPT sign-in (C11): how many rows, what the sign-in is doing, whether its proxy is up. */
   ownKeys: { count: number; capabilities: Capability[]; chatgpt: { signedIn: boolean; label: string; proxy: boolean; login: LoginView } }
   /** The hands' trajectory (0.1.40): `rev` moves with every step; the sessions that have a run to look back at. The runs themselves are `GET /trajectory?session=`. */
@@ -878,6 +878,8 @@ export default class NanomuseCloud extends Service {
   private updateCheck: Promise<UpdateInfo> | undefined
   /** The hourly retry after a check that read nothing; one at a time, dropped at shutdown. */
   private updateRetry: ReturnType<typeof setTimeout> | undefined
+  private initialUpdateTimer: ReturnType<typeof setTimeout> | undefined
+  private ownRowsTimer: ReturnType<typeof setTimeout> | undefined
   private lastSharedConnectors = ''
   /** The face's clips (desk-b). */
   readonly motion: AvatarMotion
@@ -1068,9 +1070,7 @@ export default class NanomuseCloud extends Service {
     await this.ownClip.init().catch((error: unknown) => this.ctx.logger.warn('nanomuse: own clip not read: %s', message(error)))
     this.profile.onChange(() => void this.animateNewFace().catch((error: unknown) => this.ctx.logger.warn('nanomuse: avatar motion: %s', message(error))))
     this.hub.onState(() => {
-      if (this.hub.connected) {
-        void this.providerSync.pull(false).catch((error: unknown) => this.ctx.logger.warn('nanomuse: provider sync pull failed: %s', message(error)))
-      }
+      if (this.hub.connected) void this.catchUpAccount().catch((error: unknown) => this.ctx.logger.warn('nanomuse: reconnect failed: %s', message(error)))
       this.broadcast()
     })
     this.hub.onDevices(() => this.broadcast())
@@ -1103,7 +1103,7 @@ export default class NanomuseCloud extends Service {
     for (const action of CODING_ACTIONS) {
       this.hub.handle(action, async (args, call) => {
         if (GATED_CODING_ACTIONS.has(action)) {
-          if (action === 'coding.send' && !this.noNewApprovals() && !this.remoteControl && !this.state.trusted?.[call.from.id]) call.event({ kind: 'authorization' })
+          if (action === 'coding.send' && !this.isUnattended() && !this.remoteControl && !this.state.trusted?.[call.from.id]) call.event({ kind: 'authorization' })
           await this.permit(call.from, action, codingBrief(action, args))
         }
         return this.coding.handle(action, args, call)
@@ -1144,6 +1144,27 @@ export default class NanomuseCloud extends Service {
         },
         closed: () => this.gateClosed,
         began: (sessionId) => this.provenance.setRun(sessionId, 'hub'),
+        prepareSession: async (sessionId, { bound }) => {
+          const slot = this.defaultModelService()?.currentSelection()
+          const current = await this.sessionSelection(String(sessionId)).catch(() => undefined)
+          const knownProviders = new Set(this.providers().map((p) => p.id))
+          const currentMissing = Boolean(current?.provider && !knownProviders.has(current.provider))
+          // Reused non-bound Reach task sessions follow the desktop default chat model just like
+          // the main chat does (#1046), so changing default provider (e.g. DeepSeek -> ChatGPT)
+          // never leaves `nanomuse-pc task` stuck calling a stale provider. Bound device chats
+          // keep their explicit model unless that provider no longer exists.
+          if (slot?.provider && slot.model && (!bound || currentMissing)) {
+            if (!current || current.provider !== slot.provider || current.model !== slot.model) {
+              await ctx.sessionController.selectModel({ sessionId, provider: slot.provider, model: slot.model }).catch((error: unknown) => {
+                this.ctx.logger.warn('nanomuse task: could not align session %s to %s/%s: %s', String(sessionId), slot.provider, slot.model, message(error))
+              })
+              // dsh's selectModel updates the default slot in the background; keep it pinned to `slot`.
+              await this.defaultModelService()?.saveSelection(slot).catch(() => undefined)
+              return { provider: slot.provider, model: slot.model }
+            }
+          }
+          return current?.provider && current.model ? { provider: current.provider, model: current.model } : slot
+        },
         approvalSettled: (sessionId, toolName, callId, status, waitedMs) => {
           if (status === 'cancelled') return
           this.decided.set(`${sessionId}\n${callId || toolName}`, { decision: status === 'approved' ? 'allow' : 'deny', by: status === 'expired' ? 'timeout' : 'other_device', waitedMs })
@@ -1211,6 +1232,7 @@ export default class NanomuseCloud extends Service {
       ctx.effect(() => this.hub.handle('approve', (args, call) => this.phoneApprove(args, call) ?? runner.approve(args, call)), 'nanomuse cloud: approve')
       ctx.effect(() => () => {
         this.tasks = undefined
+        this.hub.restartIfRunning()
       }, 'nanomuse cloud: tasks off')
       // The account's conversations, the same on every device (C7, C8): the person's words go up as
       // they are sent and the model's when the turn ends; the other devices' conversations are chats
@@ -1245,6 +1267,7 @@ export default class NanomuseCloud extends Service {
           },
           keep: async (sessionId, line) => kept.add(sessionId, line),
           forget: async (sessionId, mid) => kept.remove(sessionId, mid),
+          flush: () => kept.flush(),
           // another account signed in (C10): the last account's turns from elsewhere go; its mapping stays
           forgetAll: async () => {
             kept.clear()
@@ -1298,9 +1321,9 @@ export default class NanomuseCloud extends Service {
         sync.stop()
         this.sync = undefined
         this.kept = undefined
-        void kept.flush()
+        void kept.flush().catch(() => undefined) // RemoteStore already logged the failure.
       }, 'nanomuse cloud: sync off')
-      if (this.hub.connected) this.hub.restart()
+      this.hub.restartIfRunning()
     })
 
     mountGuarded(this.ctx, API_PREFIX, this.handle, 'nanomuse cloud: api')
@@ -1310,16 +1333,31 @@ export default class NanomuseCloud extends Service {
       void this.publishConnectors().catch((error: unknown) => this.ctx.logger.warn('nanomuse cloud: connectors not shared: %s', message(error)))
     })
     this.ctx.inject(['systemPrompt'], (ctx) => {
+      // A restored conversation can contain an old permission failure. Include the
+      // current operator verdict only where this chat actually has the screen tool.
+      if (process.platform === 'darwin' && process.env.NANOMUSE_OPERATOR_URL) {
+        ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+          const assembled = await next()
+          if (assembled.tools.some((tool) => tool.name === 'mcp__nanomuse__computer_screen')) {
+            const text = await macHandsContext()
+            if (text) assembled.contexts.push({ name: 'nanomuse-computer-status', text })
+          }
+          return assembled
+        })
+      }
       ctx.effect(() => ctx.systemPrompt.context({
         name: 'nanomuse-safety-level',
         order: 56,
         text: (context) => {
           const sessionId = context.agent?.session.id
-          const lines = this.noNewApprovals()
-            ? [this.allowsUnattendedFirstUse(String(sessionId ?? ''))
-              ? 'Unattended mode skips routine approval cards for eligible first-use actions in this local chat, so handle routine decisions yourself without interrupting. Do not be rigid when the user is genuinely required: still use hand_over when a screen or browser needs account sign-in, 2FA, or CAPTCHA, and use ask_user_question for missing required information they have not given you. If the user already provided non-payment account credentials or choices upfront in this chat, proceed directly without interrupting (never save credentials, and keep payment and protected-action boundaries intact). For screen input, select the intended application with computer_target and inspect it before acting. Report steps the protection rules block. Do not retry a blocked action through another tool.'
-              : 'Unattended mode runs steps that already have permission and skips routine approval requests. In a local chat you may still use hand_over or ask_user_question when required user input or sign-in is missing. Report any skipped work. Do not retry a blocked action through another tool.']
-            : []
+          const id = String(sessionId ?? '')
+          const lines = this.isUnattended() ? [
+            'Unattended mode: no approvals, permission requests or question cards. Never ask the user to change safety settings. Decide routine details yourself. If an action lacks permission or requires confirmation, skip it, continue other authorized work and report the limitation in the final response. Do not switch tools to bypass it.',
+            this.localUserTurn(id)
+              ? 'Only use computer_act hand_over for a required sign-in or verification code the user has not provided. State that login need in the reason. Do not ask for credentials or codes in chat. Never hand over for approval, payment, deletion or missing preferences. Use non-payment login information already provided for this task without storing it.'
+              : 'This background or remote task cannot interrupt the user, including for login.',
+            ...(this.allowsUnattendedFirstUse(id) ? ['Eligible routine first-use actions can proceed. Select and inspect the intended app window with computer_target before screen input.'] : []),
+          ] : []
           if (sessionId) {
             const feedback = this.currentApprovalRefusals().filter((entry) => entry.sessionId === sessionId).slice(-8)
             if (feedback.length) lines.push('The user gave this feedback on previously refused actions in this conversation. Use it when planning similar actions. Their current instructions and the approval policy still apply.', JSON.stringify(feedback.map(({ tool, reason }) => ({ tool, reason }))))
@@ -1328,6 +1366,11 @@ export default class NanomuseCloud extends Service {
         },
       }), 'nanomuse cloud: safety level context')
     })
+    // Other plugins may also call the question service directly, without a
+    // tool dispatch. Reject before any responder creates a card or timed wait.
+    // The optional question plugin is supplied by the host, like schedule/changed.
+    const questions = (_request: unknown, next: () => Promise<unknown>) => this.questionForLevel(next)
+    this.ctx.effect(() => this.ctx.on('user-questions/request' as never, questions as never, true), 'nanomuse cloud: quiet questions')
     this.ctx.inject(['tools'], (ctx) => {
       ctx.on('tools/execute', async (exec, next) => {
         const sessionId = String(exec.agent?.session.id ?? '')
@@ -1344,15 +1387,24 @@ export default class NanomuseCloud extends Service {
         }
       }, true)
       ctx.on('tools/execute', async (exec, next) => {
+        if (exec.name === 'ask_user_question' && this.isUnattended()) return unattendedRefusal(UNATTENDED_QUESTION)
         if (!isHandsTool(exec.name)) {
           const result = await next()
-          if (result.isError && this.decided.get(`${exec.agent?.session.id ?? ''}\n${exec.callId || exec.name}`)?.by === 'policy') {
-            return unattendedRefusal(UNATTENDED_APPROVAL)
+          if (result.isError) {
+            const errMsg = errorText(result)
+            if (/no sandbox backend is usable|SANDBOX_UNAVAILABLE/i.test(errMsg)) {
+              return unattendedRefusal(
+                `${errMsg}\n\n[nanoMuse] Shell sandbox is unavailable on this machine (for example, Linux kernel < 5.13 without bubblewrap, or restricted OS sandbox). Install bubblewrap (Linux) or adjust Settings -> Permissions to run shell commands without a sandbox, and explain this clearly to the user.`,
+              )
+            }
+            if (this.decided.get(`${exec.agent?.session.id ?? ''}\n${exec.callId || exec.name}`)?.by === 'policy') {
+              return unattendedRefusal(UNATTENDED_APPROVAL)
+            }
           }
           return result
         }
         // Our own re-dispatch of a step the person just agreed to: the stage already follows the outer call.
-        if (!this.noNewApprovals() && exec.parent !== undefined && confirmationOf(exec.arguments) !== undefined) return next()
+        if (!this.isUnattended() && exec.parent !== undefined && confirmationOf(exec.arguments) !== undefined) return next()
         const sessionId = exec.agent?.session.id ?? ''
         // The agent hands the screen to the person (C1): a hold until they say Done, then a fresh look.
         if (exec.name === 'mcp__nanomuse__computer_act' && handOverOf(exec.arguments)) {
@@ -1365,11 +1417,12 @@ export default class NanomuseCloud extends Service {
         else if (exec.name === 'mcp__nanomuse__computer_screen') this.acted({ kind: 'look', label: '', text: '', x: -1, y: -1, x2: -1, y2: -1, dy: 0, at: Date.now() }, sessionId, exec.callId)
         const startedAt = Date.now()
         try {
+          const unattended = this.isUnattended()
           let result = await (exec.name === 'mcp__nanomuse__computer_act'
             ? this.dispatchScreenStep(ctx, exec, next)
             : next())
           let outcome: 'ok' | 'failed' | 'refused' = result.isError ? 'failed' : 'ok'
-          if (exec.name === 'mcp__nanomuse__computer_act' && result.isError) {
+          if (!unattended && exec.name === 'mcp__nanomuse__computer_act' && result.isError) {
             const refused = refusalOf(result)
             if (refused) {
               result = await this.confirmStep(ctx, exec, refused, next)
@@ -1441,9 +1494,12 @@ export default class NanomuseCloud extends Service {
     const cloud = this
     this.ctx.inject(['llm'], (ctx) => {
       ctx.on('llm/stream', function (options, next) {
-        // a key of the person's own: the turn is let through as it is and, when the account is signed
-        // in and the relay keeps a record, sent up afterwards so the record is whole (docs/cloud.md)
-        if (options.provider !== PROVIDER_ID) return cloud.recordOwnTurns() ? cloud.ownTurns.watch(options, next()) : next()
+        // a key of the person's own: surface reasoning-only turns (e.g. local Qwen thinking mode
+        // returning reasoning_content with empty content) and record to the relay when enabled.
+        if (options.provider !== PROVIDER_ID) {
+          const ownStream = cloud.watchOwnStream(next())
+          return cloud.recordOwnTurns() ? cloud.ownTurns.watch(options, ownStream) : ownStream
+        }
         if (!cloud.cloudModels() && !(options.sessionId && cloud.cloudOnce.has(String(options.sessionId)))) {
           const own = options.purpose ? cloud.ownChatChoice() : undefined
           if (own) {
@@ -1464,6 +1520,10 @@ export default class NanomuseCloud extends Service {
       this.chatgpt.stop()
       if (this.updateRetry) clearTimeout(this.updateRetry)
       this.updateRetry = undefined
+      if (this.initialUpdateTimer) clearTimeout(this.initialUpdateTimer)
+      this.initialUpdateTimer = undefined
+      if (this.ownRowsTimer) clearTimeout(this.ownRowsTimer)
+      this.ownRowsTimer = undefined
       for (const res of this.streams) res.end()
       this.streams.clear()
     }, 'nanomuse cloud: hub')
@@ -1488,7 +1548,11 @@ export default class NanomuseCloud extends Service {
     // Once a day, quietly: a newer release puts a badge on Settings and a row in the ••• menu.
     // A check that read nothing (the network down at start) counts for an hour, not a day.
     if (!updateCacheFresh(this.state.update, BUNDLE_VERSION)) {
-      setTimeout(() => void this.update(false).catch(() => undefined), 15_000).unref?.()
+      this.initialUpdateTimer = setTimeout(() => {
+        this.initialUpdateTimer = undefined
+        void this.update(false).catch(() => undefined)
+      }, 15_000)
+      this.initialUpdateTimer.unref?.()
     }
   }
 
@@ -1572,6 +1636,37 @@ export default class NanomuseCloud extends Service {
     } finally {
       release()
       if (this.waits.delete(id)) this.broadcast()
+    }
+  }
+
+  /**
+   * Guard own-key / local OpenAI-compatible streams (e.g. Ollama/vLLM Qwen thinking models)
+   * that finish with non-empty `reasoning-delta` but zero visible text and zero tool calls:
+   * synthesize a visible text block before `finish` so the user does not see a blank reply.
+   */
+  private async *watchOwnStream(stream: AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk> {
+    let reasoning = ''
+    let hasVisibleText = false
+    let hasToolCall = false
+    let maxIndex = -1
+    for await (const chunk of stream) {
+      if ('index' in chunk && typeof chunk.index === 'number' && chunk.index > maxIndex) maxIndex = chunk.index
+      if (chunk.type === 'text-delta' && chunk.text.trim()) hasVisibleText = true
+      else if (chunk.type === 'reasoning-delta') reasoning += chunk.text
+      else if (chunk.type === 'tool-call-delta') hasToolCall = true
+      else if (chunk.type === 'block-end') {
+        if (chunk.block.type === 'text' && chunk.block.text.trim()) hasVisibleText = true
+        else if (chunk.block.type === 'tool-call') hasToolCall = true
+      } else if (chunk.type === 'finish' && chunk.reason.kind !== 'error' && chunk.reason.kind !== 'aborted') {
+        const fallback = reasoning.trim()
+        if (!hasVisibleText && !hasToolCall && fallback) {
+          const idx = maxIndex + 1
+          yield { type: 'block-start', index: idx, blockType: 'text' }
+          yield { type: 'text-delta', index: idx, text: fallback }
+          yield { type: 'block-end', index: idx, block: { type: 'text', text: fallback } }
+        }
+      }
+      yield chunk
     }
   }
 
@@ -1740,6 +1835,12 @@ export default class NanomuseCloud extends Service {
   }
 
   private approvalTarget(sessionId: string, tool: string, args: unknown): string | undefined {
+    // Live dsh tool/call events carry the original JSON string. Replayed records can
+    // already contain a decoded object. Both must find the same prior decline.
+    if (typeof args === 'string') {
+      if (args.length > 32_768) return undefined
+      try { args = JSON.parse(args) } catch { return undefined }
+    }
     if (!sessionId || !args || typeof args !== 'object' || Array.isArray(args)) return undefined
     const app = tool === 'mcp__nanomuse__computer_act'
       ? this.stage.source === 'computer' && this.stage.sessionId === sessionId ? this.handsApp(tool) : ''
@@ -2016,8 +2117,9 @@ export default class NanomuseCloud extends Service {
     if (wanted && row.models.some((m) => m.id === wanted && fits(m))) return wanted
     const first = row.models.find(fits)
     if (first) return first.id
-    // a video row lists no video models by name (Model Studio's `/models` leaves Wan out): the catalogue's default, else the known one
-    if (slot === 'video') return wanted ?? DEFAULT_VIDEO_MODEL
+    // a video row lists no video models by name (Model Studio's `/models` leaves Wan out):
+    // only fall back to DashScope's Wan model when the endpoint actually speaks DashScope.
+    if (slot === 'video') return wanted ?? (speaksDashScope(row.baseURL) ? DEFAULT_VIDEO_MODEL : '')
     return ''
   }
 
@@ -2276,7 +2378,8 @@ export default class NanomuseCloud extends Service {
     if (wantedRow && (!existing || existing.provider !== id)) throw new RelayError(404, 'not_found', 'No such row')
     const rowId = wantedRow || (entry.id === 'custom' ? this.freeCustomRowId() : id)
     const region = this.region(input.lang ?? '')
-    const baseURL = (input.baseURL ?? '').trim().replace(/\/+$/, '') || (wantedRow ? existing?.baseURL : undefined) || baseUrlFor(entry, region)
+    const rawBaseURL = (input.baseURL ?? '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
+    const baseURL = rawBaseURL || (wantedRow ? existing?.baseURL : undefined) || baseUrlFor(entry, region)
     if (!/^https?:\/\//.test(baseURL)) throw new RelayError(400, 'bad_url', 'The address must start with http:// or https://')
     // `user:pass@` would be kept in cloud.json and the model adapter's row and shown back as typed
     if (hasUserinfo(baseURL)) throw new RelayError(400, 'url_userinfo', USERINFO_TEXT)
@@ -2339,6 +2442,7 @@ export default class NanomuseCloud extends Service {
     }
     await this.writeOwnAdapterRow(row, ownProviderRow(row, entry.reasoning))
     this.state = { ...this.state, providers: { ...this.state.providers, [rowId]: row } }
+    this.reconcileOwnRows()
     await this.writeState()
     await this.adoptOwnDefault(rowId, row)
     await this.alignTrimmedChatSelection(this.state.providers ?? {})
@@ -2368,6 +2472,7 @@ export default class NanomuseCloud extends Service {
     const renamed: OwnProvider = { ...row, label: name, at: Date.now() }
     await this.writeOwnAdapterRow(renamed, ownProviderRow(renamed, entry?.reasoning))
     this.state = { ...this.state, providers: { ...this.state.providers, [id]: renamed } }
+    this.reconcileOwnRows()
     await this.writeState()
     this.broadcast()
     if (!this.providerSync.isApplying) this.providerSync.schedulePush(id)
@@ -2526,7 +2631,14 @@ export default class NanomuseCloud extends Service {
       current = undefined
     }
     if (!current) {
-      if (attempt < 4) setTimeout(() => this.refreshOwnRows(attempt + 1), 3000 * (attempt + 1)).unref?.()
+      if (attempt < 4) {
+        if (this.ownRowsTimer) clearTimeout(this.ownRowsTimer)
+        this.ownRowsTimer = setTimeout(() => {
+          this.ownRowsTimer = undefined
+          this.refreshOwnRows(attempt + 1)
+        }, 3000 * (attempt + 1))
+        this.ownRowsTimer.unref?.()
+      }
       return
     }
     const written = (current.value as { providers?: Record<string, unknown> } | undefined)?.providers ?? {}
@@ -2724,7 +2836,9 @@ export default class NanomuseCloud extends Service {
   }
 
   private applyRemoteProvider(record: RelayProviderRecord): Promise<void> {
+    const epoch = this.accountEpoch
     return this.serialize(async () => {
+      if (epoch !== this.accountEpoch || !this.providerSync.view().enabled) return
       if (record.deleted || !record.baseUrl || isLoopbackUrl(record.baseUrl) || hasUserinfo(record.baseUrl)) return
       const existingEntry = Object.entries(this.state.providers ?? {}).find(
         ([id, row]) =>
@@ -2809,6 +2923,7 @@ export default class NanomuseCloud extends Service {
       }
       await this.writeOwnAdapterRow(row, ownProviderRow(row, catEntry?.reasoning))
       this.state = { ...this.state, providers: { ...this.state.providers, [rowId]: row } }
+      this.reconcileOwnRows()
       await this.writeState()
       await this.adoptOwnDefault(rowId, row)
       await this.alignTrimmedChatSelection(this.state.providers ?? {})
@@ -2818,7 +2933,9 @@ export default class NanomuseCloud extends Service {
   }
 
   private removeRemoteProvider(syncId: string): Promise<void> {
+    const epoch = this.accountEpoch
     return this.serialize(async () => {
+      if (epoch !== this.accountEpoch || !this.providerSync.view().enabled) return
       const match = Object.entries(this.state.providers ?? {}).find(
         ([id, row]) =>
           id !== CHATGPT_PROVIDER &&
@@ -3226,7 +3343,7 @@ export default class NanomuseCloud extends Service {
       notices: this.notices,
       approvals: this.approvalDesk.list(),
       safetyLevel: this.safetyLevel,
-      safetyUnattendedNeedsOptIn: this.noNewApprovals() && !this.unattendedFirstUse,
+      safetyUnattendedNeedsOptIn: this.isUnattended() && !this.unattendedFirstUse,
       approvalRefusals: this.currentApprovalRefusals().map(({ id, tool, reason, at }) => ({ id, tool, reason, at })),
       holds: this.holdDesk.list(),
       grants: this.state.grants ?? [],
@@ -3238,7 +3355,7 @@ export default class NanomuseCloud extends Service {
       ownClip: this.ownClip.view(),
       ownClips: this.ownClip.moods(),
       blackScreenAt: this.blackScreenAt,
-      sync: this.sync ? { rev: this.sync.view().rev, mainSession: this.sync.state.mainSession } : { rev: 0, mainSession: '' },
+      sync: this.sync ? { rev: this.sync.view().rev, mainSession: this.sync.state.mainSession, enabled: this.sync.state.enabled } : { rev: 0, mainSession: '', enabled: true },
       ownKeys: {
         count: Object.keys(this.state.providers ?? {}).length,
         capabilities: this.capabilities(),
@@ -3289,6 +3406,18 @@ export default class NanomuseCloud extends Service {
       if (this.stage.sessionId === id) this.clearStage()
       this.sessionCtx?.emit('api-session/removed', id as SessionId)
       this.logCache.delete(id)
+    }
+    if (this.state.taskSessions) {
+      let pruned = false
+      const nextTasks: Record<string, string> = {}
+      for (const [key, sid] of Object.entries(this.state.taskSessions)) {
+        if (blocked.has(sid)) pruned = true
+        else nextTasks[key] = sid
+      }
+      if (pruned) {
+        this.state.taskSessions = nextTasks
+        await this.writeState().catch(() => undefined)
+      }
     }
     const rooms = this.ctx.get('nanomuseRooms') as { clearActivity?(ids: string[]): Promise<void> } | undefined
     await rooms?.clearActivity?.([...blocked])
@@ -3371,6 +3500,8 @@ export default class NanomuseCloud extends Service {
   /** Invalidate work before changing credentials, including a sync service injected mid-transition. */
   private async beginAccountChange(): Promise<void> {
     this.accountEpoch += 1
+    this.docsSync.invalidate()
+    this.providerSync.invalidate()
     this.changingAccount = true
     this.state.accountTransition = true
     this.sync?.signedOut()
@@ -3776,7 +3907,7 @@ export default class NanomuseCloud extends Service {
       let model = wanted && (!models.length || models.includes(wanted)) ? wanted : ''
       if (!model) {
         const ours = this.state.providers?.[row.id]
-        model = models[0] || (ours ? this.ownModelFor(ours, 'video') : '') || DEFAULT_VIDEO_MODEL
+        model = models[0] || (ours ? this.ownModelFor(ours, 'video') : '') || (speaksDashScope(row.host) ? DEFAULT_VIDEO_MODEL : '')
       }
       return { host: row.host, apiKey: row.apiKey, model, label: row.label, instanceId: row.id }
     }
@@ -4075,11 +4206,30 @@ export default class NanomuseCloud extends Service {
     })
   }
 
-  /** Fetch the account's look now (a `profile` frame, or the person asked). */
-  async pullProfile(force = false): Promise<Profile> {
+  /** Hub frames missed while asleep are not replayed. Only read on welcome,
+   *  so a stale desktop snapshot cannot replace a change made on the phone. */
+  private async catchUpAccount(): Promise<void> {
+    if (!this.hub.connected || !this.state.account) return
+    const epoch = this.accountEpoch
     const token = await this.token()
-    if (token) await this.profile.pull(token, force)
-    return this.profile.current()
+    if (!token || epoch !== this.accountEpoch || !this.hub.connected) return
+    await Promise.all([
+      this.pullProfile().catch((error: unknown) => this.ctx.logger.warn('nanomuse: profile pull failed: %s', message(error))),
+      this.docsSync.pull(false, token).catch((error: unknown) => this.ctx.logger.warn('nanomuse: docs sync pull failed: %s', message(error))),
+      // Disabling providers deletes all rows. A re-enabled account can reuse the same revision.
+      this.providerSync.pull(true, token).catch((error: unknown) => this.ctx.logger.warn('nanomuse: provider sync pull failed: %s', message(error))),
+    ])
+  }
+
+  /** Serialize the profile write with sign-out, account replacement and local edits. */
+  pullProfile(force = false): Promise<Profile> {
+    const epoch = this.accountEpoch
+    return this.serialize(async () => {
+      if (epoch !== this.accountEpoch || !this.state.account) return this.profile.current()
+      const token = await this.token()
+      if (token && epoch === this.accountEpoch) await this.profile.pull(token, force)
+      return this.profile.current()
+    })
   }
 
   /** Rename this computer on the account's list (kept locally too, for the next hello). */
@@ -4101,7 +4251,7 @@ export default class NanomuseCloud extends Service {
     return this.state.safetyLevel ?? 'balanced'
   }
 
-  private noNewApprovals(): boolean {
+  private isUnattended(): boolean {
     return this.safetyLevel === 'unattended'
   }
 
@@ -4109,8 +4259,21 @@ export default class NanomuseCloud extends Service {
     return this.state.unattendedPolicyRevision === UNATTENDED_POLICY_REVISION
   }
 
+  private async questionForLevel<T>(next: () => Promise<T>): Promise<T> {
+    if (this.isUnattended()) throw new Error(UNATTENDED_QUESTION)
+    return next()
+  }
+
+  private canInterrupt(exec: ToolDispatchExecution): boolean {
+    return !!exec.agent && !exec.signal.aborted && exec.parent === undefined && this.localUserTurn(String(exec.agent.session.id))
+  }
+
   private allowsUnattendedFirstUse(sessionId: string): boolean {
-    return this.noNewApprovals() && this.unattendedFirstUse && this.provenance.directUserTurn(sessionId)
+    return this.isUnattended() && this.unattendedFirstUse && this.localUserTurn(sessionId)
+  }
+
+  private localUserTurn(sessionId: string): boolean {
+    return this.provenance.directUserTurn(sessionId)
       && !this.changingAccount && !this.state.accountTransition && !this.gateClosed && !this.isClearedSession(sessionId)
       && this.sessionCtx?.sessions.get(sessionId as SessionId)?.header.origin !== 'subagent'
   }
@@ -4131,8 +4294,11 @@ export default class NanomuseCloud extends Service {
         else this.state.unattendedPolicyRevision = previousRevision
         throw error
       }
-      if (level === 'unattended') {
+      if (level === 'unattended' || previous === 'unattended') {
         for (const row of this.approvalDesk.list()) this.approvalDesk.decide(row.id, false)
+      }
+      if (level === 'unattended') {
+        this.stops.clear()
         for (const ask of this.asks.list) this.asks.answer(ask.id, 'deny')
         this.tasks?.rejectPendingApprovals()
       }
@@ -4173,7 +4339,7 @@ export default class NanomuseCloud extends Service {
    */
   private async permit(from: Caller, action: string, text: string): Promise<void> {
     if (this.remoteControl || this.state.trusted?.[from.id]) return
-    if (this.noNewApprovals()) throw new HubError('not_allowed', UNATTENDED_APPROVAL)
+    if (this.isUnattended()) throw new HubError('not_allowed', UNATTENDED_APPROVAL)
     this.ctx.logger.info('nanomuse: %s asks to %s here%s', from.name || 'a device', action, text ? `: ${text}` : '')
     const answer = await this.asks.ask(from, action, text)
     if (answer === 'always') await this.setTrusted(from.id, from.name, true)
@@ -4475,21 +4641,32 @@ export default class NanomuseCloud extends Service {
     this.broadcast()
   }
 
-  /** Hand the screen over to the user; allowed in local unattended chats, refused in unattended background/remote runs. */
+  /** Unattended mode reserves hand-over for a missing login or verification code in a direct local chat. */
   private async handleScreenHandOver(sessionId: string, exec: ToolDispatchExecution, reason: string): Promise<ToolExecutionResult> {
-    if (this.noNewApprovals() && !this.provenance.directUserTurn(sessionId)) {
+    if (this.isUnattended() && !this.canInterrupt(exec)) {
       return unattendedRefusal('This background or remote run cannot hand over the screen while unattended. Report what the user needs to sign in to or complete on the screen.')
+    }
+    if (this.isUnattended()) {
+      const args = exec.arguments as { reason?: unknown } | undefined
+      if (!isLoginHandOver(args?.reason)) return unattendedRefusal(UNATTENDED_QUESTION)
+      // Do not display arbitrary model-written instructions, credentials or codes on the card.
+      reason = /[\u3400-\u9fff]/u.test(args.reason)
+        ? '请在目标窗口登录或输入验证码，完成后交回操作。'
+        : 'Please sign in or enter the verification code in the target window, then hand it back.'
     }
     this.began(exec.callId, exec.name, exec.arguments, sessionId)
     this.acted({ kind: 'hold', label: reason, text: reason, x: -1, y: -1, x2: -1, y2: -1, dy: 0, at: Date.now() }, sessionId, exec.callId)
     const startedAt = Date.now()
     try {
       const hold = this.holdDesk.begin(sessionId, 'computer', 'agent', reason)
-      const how = await this.holdDesk.wait(sessionId)
+      const how = await this.holdDesk.wait(sessionId, exec.signal)
       if (how !== 'done') this.holdDesk.done(hold.id)
       this.noteHandsStep(sessionId, 'hand_over', how === 'done' ? 'handed_over' : 'stopped', Date.now() - startedAt)
-      const text = how === 'done' ? 'The person finished and handed the screen back.' : how === 'timeout' ? 'Nobody came back within ten minutes; the screen is yours again.' : 'The hand-over was cancelled.'
-      return { isError: false, value: text, content: [{ type: 'text', text }] }
+      if (how !== 'done' || exec.signal.aborted) return declined('screen hand-over', how === 'timeout' ? 'timed out' : 'cancelled')
+      // The MCP adapter validates the native value and renders from its content.
+      // A bare string fails validation after the person presses Done.
+      const content = [{ type: 'text' as const, text: 'The person finished and handed the screen back. Inspect the screen again before acting.' }]
+      return { isError: false, value: { content }, content }
     } finally {
       this.ended(exec.callId)
     }
@@ -4497,7 +4674,7 @@ export default class NanomuseCloud extends Service {
 
   /** Pass the local no-prompt mode to a runtime that can check the input's destination. */
   private async dispatchScreenStep(ctx: Context, exec: ToolDispatchExecution, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult> {
-    if (!this.noNewApprovals() || !unattendedScreenInput(exec.arguments)) return next()
+    if (!this.isUnattended() || !unattendedScreenInput(exec.arguments)) return next()
     const sessionId = String(exec.agent?.session.id ?? '')
     const callId = String(exec.callId)
     const block = (reason: string) => {
@@ -4518,7 +4695,10 @@ export default class NanomuseCloud extends Service {
     if (!secret || schema?.[UNATTENDED_HANDS_CAPABILITY] !== 1 || !args || typeof args !== 'object' || Array.isArray(args)) {
       return block('Unattended screen input needs a nanoMuse runtime that can verify the target. Screen inspection is still available.')
     }
-    return this.dispatchWithTicket(exec, confirmTicket(secret, args as Record<string, unknown>, UNATTENDED_HANDS_PREFIX), next)
+    const result = await this.dispatchWithTicket(exec, confirmTicket(secret, args as Record<string, unknown>, UNATTENDED_HANDS_PREFIX), next)
+    // Older bridges may invite the model to obtain confirmation. Do not turn that
+    // into a card, a second dispatch or a suggestion to change the safety level.
+    return result.isError && refusalOf(result) ? block(UNATTENDED_APPROVAL) : result
   }
 
   /**
@@ -4537,7 +4717,7 @@ export default class NanomuseCloud extends Service {
    * through" after every approved step). The arguments the model wrote are put back after.
    */
   private async confirmStep(ctx: Context, exec: ToolDispatchExecution, refused: string, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult> {
-    if (this.noNewApprovals()) return unattendedRefusal(UNATTENDED_APPROVAL)
+    if (this.isUnattended()) return unattendedRefusal(UNATTENDED_APPROVAL)
     const approval = ctx.get('approval')
     if (!approval || !exec.agent) return declined(refused, 'approval is not available here')
     const step = refused.replace(/\.\s+(The person has to agree|Ask the person)[\s\S]*$/, '').trim()
@@ -4549,7 +4729,7 @@ export default class NanomuseCloud extends Service {
       displayReason: { en: `On this computer's screen: ${step}`, zh: `在这台电脑的屏幕上：${step}` },
       signal: exec.signal,
     })
-    if (this.noNewApprovals()) return unattendedRefusal(UNATTENDED_APPROVAL)
+    if (this.isUnattended()) return unattendedRefusal(UNATTENDED_APPROVAL)
     if (outcome !== 'allowed-once') return declined(step, outcome)
     const args = exec.arguments && typeof exec.arguments === 'object' && !Array.isArray(exec.arguments) ? (exec.arguments as Record<string, unknown>) : {}
     const secret = process.env.NANOMUSE_MCP_CONFIRM?.trim()
@@ -4580,7 +4760,8 @@ export default class NanomuseCloud extends Service {
       if (b.type === 'image' && typeof b.data === 'string' && !image) image = { data: b.data, mime: typeof b.mimeType === 'string' ? b.mimeType : 'image/png' }
       else if (b.type === 'text' && typeof b.text === 'string') text += (text ? '\n' : '') + b.text
     }
-    if (!image) return
+    if (!image?.data) return
+    this.blackScreenAt = 0
     const head = screenHead(text)
     this.stageFrame(Buffer.from(image.data, 'base64'), image.mime, { ...head, sessionId, callId })
   }
@@ -4710,7 +4891,7 @@ export default class NanomuseCloud extends Service {
       let first = ''
       for (const event of inspection.events as ReadonlyArray<{ type: string; data: unknown }>) {
         if (event.type === 'session/title') title = String((event.data as { title?: string }).title ?? '')
-        else if (!first && event.type === 'user/message' && (event.data as { source?: { kind?: string } }).source?.kind === 'user') first = textOf((event.data as { content?: readonly ContentBlock[] }).content)
+        else if (!first && event.type === 'user/message' && (event.data as { source?: { kind?: string } }).source?.kind === 'user') first = parseAskedFrom(textOf((event.data as { content?: readonly ContentBlock[] }).content)).text
       }
       const out = (title || first).replace(/\s+/g, ' ').trim().slice(0, 120)
       entry.title = { at: updatedAt, title: out }
@@ -4974,8 +5155,8 @@ export default class NanomuseCloud extends Service {
   }
 
   private async approvalForLevel(req: ApprovalRequestEvent, next: () => Promise<ApprovalOutcome>): Promise<ApprovalOutcome> {
-    if (!this.noNewApprovals()) return next()
     if (req.signal?.aborted) return 'cancelled'
+    if (!this.isUnattended()) return next()
     const sessionId = String(req.agent.session.id)
     const callId = String(req.callId ?? '')
     const remembered = this.matchingRefusal(req)
@@ -5037,7 +5218,7 @@ export default class NanomuseCloud extends Service {
       if (stopped) {
         this.events.add('turn.ended', { ended: 'aborted', turn_no: event.data.turn }, where)
         // the question above the composer, while an account is signed in to take the answer
-        if (this.signedInCache && this.state.account) {
+        if (!this.isUnattended() && this.signedInCache && this.state.account) {
           this.stops.set(sessionId, { turn: event.data.turn, at: Date.now() })
           this.broadcast()
         }
@@ -5265,7 +5446,7 @@ export default class NanomuseCloud extends Service {
         const sync = this.sync
         if (!sync) return send(res, 503, { error: { code: 'not_ready', message: 'The session API is not up yet' } })
         if (req.method === 'GET' && route === '/sync/state') {
-          await sync.relayStatus()
+          if (url.searchParams.get('refresh') === '1') await sync.relayStatus()
           return send(res, 200, sync.view())
         }
         if (req.method === 'POST' && route === '/sync/state') {
@@ -5302,6 +5483,10 @@ export default class NanomuseCloud extends Service {
           return
         }
         if (req.method === 'POST' && route === '/sync/delete') return send(res, 200, await sync.deleteRemote())
+        if (req.method === 'POST' && route === '/sync/delete-conversation') {
+          const body = await json(req)
+          return send(res, 200, await sync.deleteSession(String(body.sessionId ?? '')))
+        }
         if (req.method === 'POST' && route === '/sync/pull') return send(res, 200, { applied: await sync.pull(), ...sync.view() })
         if (req.method === 'POST' && route === '/sync/access') {
           const body = await json(req)
@@ -5334,7 +5519,8 @@ export default class NanomuseCloud extends Service {
         const body = await json(req)
         const chats = this.deviceConversations()
         const id = String(body.id ?? '')
-        if (body.action === 'create') return send(res, 200, await chats.create(String(body.device ?? '')))
+        if (body.action === 'create') return send(res, 200, await chats.openOrCreate(String(body.device ?? ''), body.force_new === true))
+        if (body.action === 'delete') return send(res, 200, await chats.remove(id))
         if (body.action === 'draft') return send(res, 200, await chats.saveDraft(id, String(body.text ?? '')))
         if (body.action === 'send') return send(res, 200, await chats.send(id, String(body.text ?? '')))
         if (body.action === 'refresh') return send(res, 200, await chats.refresh(id))

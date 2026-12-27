@@ -146,6 +146,8 @@ nanomuse phone trace pt-20260923-230710-5be7
 nanomuse phone trace pt-20260923-230710-5be7 -o trace.html
 ```
 
+如果某一行不是有效的 JSON 对象，`phone traces` 和 `phone trace` 都会跳过这一行，继续读取后面的记录。
+
 生成的 HTML 会内嵌全部截图，在模型当时看到的图片上用圆环标点击、用线标滑动，因此可以作为单个文件分享或附到 issue。
 
 ## 设备通信协议 {#the-device-protocol}

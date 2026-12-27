@@ -191,3 +191,15 @@ for (const result of [
     assert.equal(calls.length, 2)
   })
 }
+
+test('openOrCreate reuses existing usable conversation and remove deletes it', async () => {
+  let rows = []
+  const device = { id: 'desk-1', name: 'Desk', online: true, actions: ['task.status'] }
+  const service = new DeviceConversations(() => rows, async (next) => { rows = next }, () => [device], async () => ({ state: 'completed', text: 'ok' }))
+  const a = await service.openOrCreate(device.id)
+  const b = await service.openOrCreate(device.id)
+  assert.equal(b.id, a.id, 'repeated opens reuse the existing device conversation')
+  assert.equal(service.list().length, 1)
+  await service.remove(a.id)
+  assert.equal(service.list().length, 0)
+})

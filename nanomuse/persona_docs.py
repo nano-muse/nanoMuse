@@ -16,7 +16,9 @@ rendering ``SOUL.md`` into the system prompt, and never silently drop a long
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,11 +35,11 @@ DOC_FILENAMES: dict[str, str] = {
 
 # Byte limits matching nanoMuse Cloud `/v1/me/docs` caps.
 DOC_MAX_BYTES: dict[str, int] = {
-    "soul": 65_536,
-    "user": 16_384,
-    "identity": 16_384,
-    "memory": 32_768,
-    "agents": 32_768,
+    "soul": 262_144,
+    "user": 65_536,
+    "identity": 65_536,
+    "memory": 262_144,
+    "agents": 131_072,
 }
 
 # Prompt injection ceilings per document (characters) so synced docs never blow context.
@@ -196,8 +198,13 @@ class PersonaDocStore:
             )
         self.root.mkdir(parents=True, exist_ok=True)
         if p.is_file() and existing.strip() and existing != next_text:
-            p.with_suffix(p.suffix + ".bak").write_text(existing, encoding="utf-8")
-        p.write_text(next_text, encoding="utf-8")
+            bak = p.with_suffix(p.suffix + ".bak")
+            bak_tmp = p.with_name(f".{bak.name}.{uuid.uuid4().hex[:8]}.tmp")
+            bak_tmp.write_text(existing, encoding="utf-8")
+            os.replace(bak_tmp, bak)
+        tmp = p.with_name(f".{p.name}.{uuid.uuid4().hex[:8]}.tmp")
+        tmp.write_text(next_text, encoding="utf-8")
+        os.replace(tmp, p)
         doc = self.get(key)
         if notify:
             for cb in list(self._listeners):

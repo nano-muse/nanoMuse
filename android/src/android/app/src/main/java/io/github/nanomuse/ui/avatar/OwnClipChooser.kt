@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,18 +92,30 @@ fun OwnClipChooserHost(state: OwnClipChooserState) {
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
+    DisposableEffect(Unit) {
+        onDispose { pending?.let(OwnClip::discard) }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || busy || pending != null) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) { OwnClip.import(context, uri) }
-            busy = false
-            when (outcome) {
-                // Every pending copy lives at the same path, and the import just replaced it:
-                // discarding the old one here would delete the new file.
-                is OwnClip.Outcome.Ready -> pending = outcome.pending
-                is OwnClip.Outcome.Refused -> message = refusalText(context, outcome.why, outcome.probe)
-                is OwnClip.Outcome.Failed -> message = context.getString(R.string.nm_own_clip_unreadable)
+            // Cancellation can occur after the file was copied but before the UI gets it.
+            var unclaimed: OwnClip.Pending? = null
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    OwnClip.import(context, uri).also { if (it is OwnClip.Outcome.Ready) unclaimed = it.pending }
+                }
+                when (outcome) {
+                    is OwnClip.Outcome.Ready -> {
+                        pending = outcome.pending
+                        unclaimed = null
+                    }
+                    is OwnClip.Outcome.Refused -> message = refusalText(context, outcome.why, outcome.probe)
+                    is OwnClip.Outcome.Failed -> message = context.getString(R.string.nm_own_clip_unreadable)
+                }
+            } finally {
+                unclaimed?.let(OwnClip::discard)
+                busy = false
             }
         }
     }
@@ -121,7 +134,12 @@ fun OwnClipChooserHost(state: OwnClipChooserState) {
     val p = pending
     if (p != null) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val cancel = { OwnClip.discard(p); pending = null }
+        val cancel: () -> Unit = {
+            if (pending === p && !busy) {
+                pending = null
+                OwnClip.discard(p)
+            }
+        }
         ModalBottomSheet(onDismissRequest = cancel, sheetState = sheet, containerColor = MuseTones.canvas) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.nm_own_clip_preview_title), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
@@ -159,16 +177,21 @@ fun OwnClipChooserHost(state: OwnClipChooserState) {
                 )
                 Spacer(Modifier.height(20.dp))
                 Button(
-                    onClick = {
-                        // Two renames and the poster write: off the main thread, with the busy
-                        // disc up so Cancel cannot delete the file half-way through.
+                    onClick = useClip@{
+                        // Claim this preview before launching so a second tap or dismissal
+                        // cannot save or discard the same copy while the disk work runs.
+                        if (busy || pending !== p) return@useClip
                         val selectedMood = state.mood
                         busy = true
+                        pending = null
                         scope.launch {
-                            withContext(Dispatchers.IO) { OwnClip.adopt(p, selectedMood) }
-                            busy = false
-                            pending = null
-                        }
+                            try {
+                                val saved = withContext(Dispatchers.IO) { OwnClip.adopt(p, selectedMood) }
+                                if (!saved) message = context.getString(R.string.nm_own_clip_save_failed)
+                            } finally {
+                                busy = false
+                            }
+                        }.invokeOnCompletion { OwnClip.discard(p) }
                     },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = CircleShape,

@@ -45,7 +45,7 @@ class ShareViewController: UIViewController {
                 NSLog("[ShareExt] WARNING: sharedDefaults is nil — App Group not configured?")
             }
 
-            redirectToHostApp()
+            await redirectToHostApp()
 
             // Mark done and dismiss — if viewDidAppear already ran, dismiss now
             processingDone = true
@@ -68,7 +68,8 @@ class ShareViewController: UIViewController {
 
     // MARK: - Redirect to main app
 
-    private func redirectToHostApp() {
+    @MainActor
+    private func redirectToHostApp() async {
         // nanoMuse: the scheme the system knows the app by (Info.plist); inside, the app reads it as its minis:// form
         guard let url = URL(string: "nanomuse://share") else {
             NSLog("[ShareExt] ERROR: Failed to create nanomuse://share URL")
@@ -81,12 +82,24 @@ class ShareViewController: UIViewController {
         while responder != nil {
             if let application = responder as? UIApplication {
                 NSLog("[ShareExt] Found UIApplication in responder chain, opening URL")
+                found = true
                 if #available(iOS 18.0, *) {
-                    application.open(url, options: [:], completionHandler: nil)
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        var resumed = false
+                        let finish: () -> Void = {
+                            guard !resumed else { return }
+                            resumed = true
+                            continuation.resume()
+                        }
+                        application.open(url, options: [:]) { _ in
+                            DispatchQueue.main.async { finish() }
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { finish() }
+                    }
                 } else {
                     application.perform(selectorOpenURL, with: url)
+                    try? await Task.sleep(nanoseconds: 150_000_000)
                 }
-                found = true
                 break
             }
             responder = responder?.next

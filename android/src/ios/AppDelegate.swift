@@ -15,7 +15,6 @@
 //  shortcut events to `QuickActionRouter`.
 //
 
-import CoreLocation
 import UIKit
 
 private let logger = AppLogger(category: "AppDelegate")
@@ -26,9 +25,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        if #available(iOS 17.0, *) {
-            CLBackgroundActivitySession().invalidate()
-        }
+        // [T-ios-scene-create-watchdog-corelocation] Never perform synchronous
+        // CLBackgroundActivitySession XPC during didFinishLaunching; orphan
+        // retraction is handled post-launch in BackgroundKeepAliveManager.
 
         // [T-notification-tap-vs-launch-session] The UNUserNotificationCenter
         // delegate must be in place BEFORE didFinishLaunching returns, or iOS
@@ -76,6 +75,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
         NanoMuseOrientationLock.mask ?? .allButUpsideDown
+    }
+
+    func applicationWillTerminate(_ application: UIApplication) {
+        CrashReporter.shared.onWillTerminate()
+        // [T-ios-bgactivitysession-leak] Retract the background location session
+        // + Live Activity on a clean exit so the system location indicator
+        // doesn't stay pinned to the Dynamic Island after the app is gone.
+        MainActor.assumeIsolated {
+            BackgroundKeepAliveManager.shared.prepareForTermination()
+        }
     }
 }
 
@@ -172,16 +181,6 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
                     DeepLinkRouter.handle(url: url, shareCoordinator: coordinator)
                 }
             }
-        }
-    }
-
-    func applicationWillTerminate(_ application: UIApplication) {
-        CrashReporter.shared.onWillTerminate()
-        // [T-ios-bgactivitysession-leak] Retract the background location session
-        // + Live Activity on a clean exit so the system location indicator
-        // doesn't stay pinned to the Dynamic Island after the app is gone.
-        MainActor.assumeIsolated {
-            BackgroundKeepAliveManager.shared.prepareForTermination()
         }
     }
 }

@@ -13,6 +13,7 @@
         <!-- the proxy for own providers (Settings → Network); its password in the encrypted file beside it -->
         <exclude domain="sharedpref" path="nanomuse_proxy.xml" />
         <exclude domain="sharedpref" path="nanomuse_proxy_secrets.xml" />
+        <exclude domain="sharedpref" path="nanomuse_gateway_sessions.xml" />
         <exclude domain="file" path="minis-global/nanomuse/grants.json" />
     </cloud-backup>
     <device-transfer>
@@ -25,6 +26,7 @@
         <!-- the proxy for own providers (Settings → Network); its password in the encrypted file beside it -->
         <exclude domain="sharedpref" path="nanomuse_proxy.xml" />
         <exclude domain="sharedpref" path="nanomuse_proxy_secrets.xml" />
+        <exclude domain="sharedpref" path="nanomuse_gateway_sessions.xml" />
         <exclude domain="file" path="minis-global/nanomuse/grants.json" />
     </device-transfer>
 </data-extraction-rules>

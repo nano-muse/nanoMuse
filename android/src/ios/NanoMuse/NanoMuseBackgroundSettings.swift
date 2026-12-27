@@ -121,18 +121,80 @@ struct NanoMuseBackgroundView: View {
 // MARK: - Hands
 
 struct NanoMuseHandsView: View {
+    @ObservedObject private var iosHands = NanoMuseIOSHands.shared
+    @State private var testing = false
+
     var body: some View {
         NanoMusePage(title: AppLocalized("Hands")) {
             NanoMuseCard {
                 paragraph(AppLocalized("Hands are the agent's way of operating a device itself: tapping through apps, filling forms, reading what is on screen. On Android and on your computers the agent can take the controls when you let it."))
             }
             NanoMuseCard {
-                NanoMuseRowLabel(title: AppLocalized("On this iPhone"), value: AppLocalized("Not on iPhone"), chevron: false)
+                Toggle(isOn: $iosHands.isEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AppLocalized("iPhone Hands (Experimental)"))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Text(AppLocalized("Operate other apps on this iPhone through a local WebDriverAgent runner"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
                 NanoMuseRowDivider()
-                paragraph(AppLocalized("iOS does not let one app operate another, so there is no switch here: the agent can only act inside nanoMuse. It can open pages in the in-app browser, keep its files and run its routines; other apps on this phone are out of its reach by design."))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(AppLocalized("WebDriverAgent endpoint"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    TextField(NanoMuseIOSHands.defaultEndpoint, text: $iosHands.endpoint)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                        .keyboardType(.URL)
+                        .font(.subheadline.monospaced())
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
                 NanoMuseRowDivider()
-                paragraph(AppLocalized("Your other devices can hand this iPhone a task while nanoMuse is open here: start a message there with @ and this iPhone's name."))
+                HStack(spacing: 12) {
+                    Button {
+                        guard !testing else { return }
+                        testing = true
+                        Task { @MainActor in
+                            _ = await iosHands.probe()
+                            testing = false
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if testing {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text(testing ? AppLocalized("Checking connection") : AppLocalized("Test connection"))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(NanoMuseTones.action)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                    if let probe = iosHands.lastProbe {
+                        Text(probe.reachable ? AppLocalized("Connected") : AppLocalized("Unreachable"))
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(probe.reachable ? Color.green : Color.orange)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                if let probe = iosHands.lastProbe {
+                    NanoMuseRowDivider()
+                    Text(probe.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                }
             }
+            NanoMuseCaption(text: AppLocalized("Requires Developer Mode, Automation Mode, a local loopback VPN routing 10.7.0.1 (such as LocalDevVPN), and WebDriverAgent started once over USB. Payment, checkout, and delete actions always ask for your confirmation."))
             NanoMuseCard {
                 NanoMuseLinkRow(title: AppLocalized("Hands on your computers")) { NanoMuseComputersView() }
             }

@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.openminis.app.R
 import io.github.nanomuse.hub.Hub
+import io.github.nanomuse.hub.HubStatus
 import io.github.nanomuse.ui.home.MuseTones
 import io.github.nanomuse.ui.muse.MuseCaption
 import io.github.nanomuse.ui.muse.MuseCard
@@ -67,17 +68,15 @@ fun DevicesSection(
     onAsk: ((io.github.nanomuse.hub.Device) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val connected by Hub.connected.collectAsState()
-    val detail by Hub.detail.collectAsState()
+    val status by Hub.status.collectAsState()
     val devices by Hub.devices.collectAsState()
-    var enabled by remember { mutableStateOf(Hub.enabled(context)) }
+    val enabled = status != HubStatus.DISABLED
     // Android 13+: the background hub is a foreground service with a notification; without
     // the permission the service cannot stay up, so it is asked for when the switch turns on.
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) Toast.makeText(context, R.string.nm_devices_notifications_hint, Toast.LENGTH_LONG).show()
     }
     val turnOn = { on: Boolean ->
-        enabled = on
         Hub.setEnabled(context, on)
         if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -104,13 +103,7 @@ fun DevicesSection(
         MuseRowDivider(inset = 16.dp)
         MuseRow(
             title = stringResource(R.string.nm_devices_join),
-            value = when {
-                !enabled -> stringResource(R.string.nm_devices_off)
-                connected -> stringResource(R.string.nm_devices_connected)
-                detail == "bad_key" || detail == "bad_device" -> stringResource(R.string.nm_devices_refused)
-                detail == "hub_paused" -> stringResource(R.string.nm_devices_paused)
-                else -> stringResource(R.string.nm_devices_connecting)
-            },
+            value = stringResource(status.label),
             chevron = false,
             onClick = { turnOn(!enabled) },
             trailing = { Switch(checked = enabled, onCheckedChange = { turnOn(it) }) },
@@ -127,8 +120,13 @@ fun DevicesSection(
         MuseRowDivider(inset = 16.dp)
         NameRow(label = stringResource(R.string.nm_devices_name), name = name, onClick = { editName = true })
     }
+    if (status == HubStatus.RETRYING) {
+        TextButton(onClick = { Hub.onForeground(context) }) {
+            Text(stringResource(R.string.nm_hands_wireless_fix_retry))
+        }
+    }
     MuseGap()
-    MuseCard {
+    if (status == HubStatus.CONNECTED) MuseCard {
         if (others.isEmpty()) {
             Text(
                 text = stringResource(R.string.nm_devices_none),

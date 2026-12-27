@@ -207,6 +207,8 @@ and that the same address signing up again is a new, empty account. See
 
 ## Data controls
 
+For oversized samples, the relay reserves space for the opening message and final exchange, then fits recent messages within the remaining limit.
+
 *Settings → Data controls → Help improve nanoMuse's AI models* is a switch each
 person owns, the same on the phone, the web app, the desktop and the console.
 Off, the relay forwards a chat request and keeps nothing of it. On, each turn
@@ -354,7 +356,9 @@ it is gone. `/v1/me.contribute.record` tells the apps what is held:
 /v1/me/contribute` carries the same `record`. The account page at `/app`
 shows the record (turns, own-key turns, files, how long the relay keeps
 them) above the *Help improve* switch, and offers the one delete whenever
-either holds anything.
+either holds anything. Each file counts once per account, even when several
+conversations reference it. The relay looks up the account’s calls and file
+references without reading conversation bodies.
 
 **Questions and calls (0.31).** A person's one message often takes the
 agent several model calls: it asks for a screenshot, taps, reads the screen
@@ -515,23 +519,34 @@ turning the switch on sends the device's whole eligible history, oldest first,
 rename on any device, including the first conversation's naming, reaches the
 others on the next pull.
 
-**Main first** (0.1.38, relay 0.20). By default only the main conversation
-travels: side chats stay on the device that made them, and a device pulls with
-`scope=main` so other devices' side chats never arrive. *Also sync side chats*
-(a second switch under *Data controls*, off by default, **per device**; the
-relay has no account-wide setting for it) turns that around for the device it is
-flipped on: its side chats go up, the other devices' side chats come down, and
-the first pull after the flip starts over from zero. Two kinds of chat never
+**Side chats** (C9, relay 0.20). With conversation sync on, version 1.0.12
+includes side chats by default (`scope=all`). *Settings → Data controls → Also
+sync side chats* applies to this device. The relay has no account-wide switch
+for side chats. Both devices must have the setting on. A saved off setting
+survives upgrades and limits this device to the main chat (`scope=main`).
+When the scope expands, the first pull requests recent messages from zero
+and the client catches up from the saved cursor. If the first request fails,
+the device retries after a restart. When you turn it back on, the device also checks for
+deletions since it last synced side chats.
+
+Two kinds of chat never
 travel, switch or no switch: a chat the desktop runs for another device's task
 (*From Pixel 8*, that device's conversation) and a chat the desktop's rooms run
 for themselves, the feed's daily batch among them (*Feed · <date>*, archived
 when it is done) — those are the agent's workbench, not conversations of the
 person's, and through 1.0.9 the batches did reach the phones as side chats
-once a day ([#713](https://github.com/nano-muse/nanoMuse/issues/713)). The first pull of a fresh
-sign-in asks for the **tail**, the newest 300 messages with the conversations
-they belong to, so a long history opens at once instead of paging from the
-start; the older messages it skipped stay on the relay and are not pulled. While a
-device is answering, the others show *kwai is working…* under the last message:
+once a day ([#713](https://github.com/nano-muse/nanoMuse/issues/713)).
+
+A new device starts with the most recent 300 messages in the selected scope.
+If side chats fill that page and older messages exist, it also requests the
+latest 300 messages from the main chat. Older history stays on the relay.
+After a disconnect, clients check for missed changes when the hub reconnects.
+A reconnect also checks for changes to the profile and shared documents.
+Clients that sync providers check their catalogues as well.
+
+A message that reaches the web runtime during a reply appears in the chat right away. The model reads it after the current turn finishes.
+
+While a device is answering, the others show *kwai is working…* under the last message:
 a `working` note that goes through the relay's memory and the hub, is never
 stored, and dies after ten minutes if the device never says it is done.
 
@@ -621,6 +636,14 @@ tombstone keeps its row for 30 days and is then swept. After an accepted push
 or a deletion the hub tells the account's other devices with a `sync` frame
 (`DELETE` from the console carries the deleting device in `X-Nanomuse-Device`
 so it can skip its own echo).
+
+If another device clears the synced copy while the Python runtime is offline,
+the relay may answer `unknown_cid` for a new message in an existing chat.
+The runtime retries once with the chat ID and the same message ID, without
+restoring the cleared title. It
+does not resend earlier messages or recreate a chat marked `conversation_deleted`.
+If another device has already started a new main chat, only pending and new
+messages go into it. Previously synced messages stay on this device.
 
 ## Allowance
 
@@ -795,6 +818,8 @@ nothing about any person). The state of the switches and the next threshold
 are the first line of the admin dashboard.
 
 ## Running your own
+
+Keep the existing SQLite layout when upgrading. Leave `CLOUD_RECORDS_DB` unset for a single database. Split installations need both `CLOUD_DB` and `CLOUD_RECORDS_DB` from the same snapshot. Back up the media and the original `CLOUD_SECRET` as well. The relay stops if the configured databases overlap or a paired file is missing.
 
 If a hosted runtime starts with an empty vault, it can take its account key from `NANOMUSE_CLOUD_KEY`. A saved Cloud chat model on that relay uses the new key on its first request.
 An account key already in the vault takes precedence over this environment variable. Own-key models and saved models pointing to another relay are left unchanged.

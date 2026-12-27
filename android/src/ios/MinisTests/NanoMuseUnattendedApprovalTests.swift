@@ -22,6 +22,19 @@ final class NanoMuseUnattendedApprovalTests: XCTestCase {
         XCTAssertFalse(NanoMuseSafetyLevel.allowsNewLocalActions(in: defaults))
     }
 
+    func testQueuedLocalTurnRequiresEveryPromptToComeFromTheComposer() throws {
+        func turn(_ origins: [Bool], _ source: String? = nil, remote: Bool = false) -> UUID? {
+            NanoMuseSafetyLevel.queuedLocalTurn(origins, sessionSource: source, remote: remote)
+        }
+        let first = try XCTUnwrap(turn([true, true]))
+        XCTAssertNotEqual(first, try XCTUnwrap(turn([true, true])))
+        XCTAssertNil(turn([]))
+        XCTAssertNil(turn([false]))
+        XCTAssertNil(turn([true, false]))
+        XCTAssertNil(turn([true], remote: true))
+        for source in ["hub", "shortcut", "cron"] { XCTAssertNil(turn([true], source)) }
+    }
+
     func testNewLocalBrowserActionsContinueWithoutAStoredGrant() {
         let level = NanoMuseSafetyLevel.unattended
         XCTAssertFalse(level.stopsBrowserAction(.navigate, allowsNewLocalActions: false))

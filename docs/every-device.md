@@ -26,7 +26,7 @@ Android app is the reference; the others follow its shape, not its pixels:
 | Devices: the account's other devices, online dots, *Remote control*, rename, forget, *ask this device* | `DevicesSection`, `ComputersScreen` | Devices page |
 | The stage while the hands work: a ring where the next tap lands, a capsule with the step and **Stop** | `HandsStage`, capsule | a live *Hands* card in the chat; the window adds an overlay |
 | First run: what it is, sign in with a phone number or an e-mail (free) or your own key, the Hands permissions, meet | `FirstRunSetup` | the same four pages |
-| A clip of your own as the face: MP4 or MOV, up to 15 seconds and 30 MB, H.264 video on every device and HEVC where the device can play it (tried, not assumed); nothing is transcoded, a refusal states the limits, the clip stays on that device | `OwnClip.kt` (H.264 only today) | `own-clip.ts` and the preview: an HEVC clip the computer cannot decode is refused there |
+| [Use your own clip](avatar.md#your-own-clip): up to 15 seconds and 30 MB, saved locally without conversion. H.264 in MP4 or MOV works across devices | `OwnClip.kt` also recognizes WebM files and HEVC, MPEG-4 Visual and VP9 video. Check playback in the preview | `own-clip.ts` and the preview: an HEVC clip the computer cannot decode is refused there |
 
 Each device can also set a separate local clip for idle, working, waiting, happy and error in the avatar studio. These are optional: a mood without a clip uses the existing single clip when present, otherwise its built-in or studio animation. Each chosen clip keeps the same format, duration and size limits. Removing a mood override leaves the others unchanged. Neither the clips nor their preview images sync through nanoMuse Cloud.
 
@@ -128,13 +128,12 @@ change, on a phone that wears no face of its own says nothing about the look:
 the relay keeps the face the account has, and only a reset in the avatar
 studio takes it off every device.
 
-Since 0.1.38 it is **main first**. Only the main conversation travels unless a
-device asks for more: side chats stay on the device that made them, and no other
-device's side chats arrive. *Also sync side chats* (同时同步旁聊), under the sync
-switch in *Data controls*, is per device and off by default. *Off: side chats
-stay on this device. On: this device's side chats go to the account and the
-other devices' side chats come here.* Turning it on sends this device's side
-chats up and pulls the others' down once from the start. A fresh sign-in pulls
+With conversation sync on, your main chat and side chats sync by default.
+Each device saves its own *Settings → Data controls → Also sync side chats*
+choice. If a side chat is missing, check this switch on both devices.
+Turning it off stops this device from sending and receiving side chats.
+Existing copies stay in place. Turning it back on uploads eligible local
+side chats and fetches recent chats from your account. A fresh sign-in pulls
 the newest 300 messages first so a long history is readable at once instead of
 arriving oldest-first. While another device is answering, the chat shows *kwai
 is working…* (kwai 正在处理…) under the last message, a presence note the relay
@@ -167,12 +166,11 @@ when the account already has one. Its saved conversation mapping remains enough
 to accept a final reply if the cached conversation row has been cleared, before
 the pull cursor moves past that reply. The harness has no delete and a log forgets
 nothing: a message deleted elsewhere is hidden here, a chat deleted elsewhere
-is archived here. Since 0.1.38 the plugin keeps *Also sync side chats* with its
-own state (off by default; off, a side chat here is neither listed nor read for
-the push, and a side row that still arrives makes no session), asks the relay
-for `scope=main` and, on the first pull and when the side switch goes on, for
-the tail; the other device's *kwai is working…* line is drawn under its last
-bubble from the hub's `working` frame (with the step's words or *waiting for
+is archived here. The plugin saves *Also sync side chats* on this computer.
+When it is off, the plugin requests `scope=main`, skips local side chats on
+upload and ignores incoming side chats. It fetches recent messages on the
+first pull and when you turn the switch back on. The other device's
+*kwai is working…* line is drawn under its last bubble from the hub's `working` frame (with the step's words or *waiting for
 you* when the frame carries `state` and `detail`, relay 0.31) and cleared by
 its reply, by `working: false` or after ten minutes; the remote rows are never in the
 session log, so the harness cannot take one for an unfinished turn. The host

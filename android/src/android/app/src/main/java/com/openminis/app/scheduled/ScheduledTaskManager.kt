@@ -50,7 +50,9 @@ class ScheduledTaskManager(private val context: Context) {
         val t = store.get(taskId) ?: return
         val updated = t.copy(enabled = enabled)
         store.upsert(updated)
-        if (enabled) registerAlarm(updated) else cancelAlarm(taskId)
+        // nanoMuse: re-enabling a one-shot replaces any delayed retry from its previous run.
+        cancelAlarm(taskId)
+        if (enabled) registerAlarm(updated)
     }
 
     fun delete(taskId: String) {
@@ -127,6 +129,31 @@ class ScheduledTaskManager(private val context: Context) {
         )
     }
 
+    /** Schedule a short delayed retry after a transient post-Doze network failure. */
+    fun scheduleRetry(taskId: String, scheduledForMs: Long?, retryAttempt: Int, delayMs: Long) {
+        val triggerAt = System.currentTimeMillis() + delayMs
+        val intent = Intent(context, ScheduledTaskAlarmReceiver::class.java).apply {
+            action = ACTION_FIRE
+            putExtra(EXTRA_TASK_ID, taskId)
+            putExtra(EXTRA_RETRY_ATTEMPT, retryAttempt)
+            if (scheduledForMs != null && scheduledForMs > 0L) {
+                putExtra(EXTRA_TRIGGER_AT_MS, scheduledForMs)
+            }
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            ("retry:$taskId").hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        try {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            AppLogger.info(TAG, "scheduled retry #$retryAttempt for task=$taskId in ${delayMs / 1000}s")
+        } catch (_: Throwable) {
+            runCatching { alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi) }
+        }
+    }
+
     private fun registerAlarm(task: ScheduledTask) {
         val triggerAt = task.nextTriggerMs() ?: run {
             AppLogger.warning(TAG, "task ${task.id} has no next trigger — skipping register")
@@ -135,9 +162,28 @@ class ScheduledTaskManager(private val context: Context) {
         // nanoMuse: [GH#557] the armed instant rides the intent so the
         // receiver can attribute the run to one of the task's times.
         val pi = buildPendingIntent(task.id, triggerAt)
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
         try {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-            AppLogger.info(TAG, "registered task=${task.id} label=\"${task.label}\" triggerAt=$triggerAt")
+            if (canExact) {
+                // setAlarmClock breaks OEM overnight deep Doze (vivo/MIUI/ColorOS) where
+                // setExactAndAllowWhileIdle is frequently deferred or dropped until screen-on.
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                val showPi = if (launchIntent != null) {
+                    PendingIntent.getActivity(
+                        context,
+                        ("show:${task.id}").hashCode(),
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                } else {
+                    pi
+                }
+                alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showPi), pi)
+                AppLogger.info(TAG, "registered alarmClock task=${task.id} label=\"${task.label}\" triggerAt=$triggerAt")
+            } else {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                AppLogger.info(TAG, "registered exactIdle task=${task.id} label=\"${task.label}\" triggerAt=$triggerAt")
+            }
         } catch (e: SecurityException) {
             // S+ users may have revoked SCHEDULE_EXACT_ALARM — fall back
             // to inexact so we still fire eventually rather than dropping.
@@ -157,6 +203,15 @@ class ScheduledTaskManager(private val context: Context) {
         val pi = buildPendingIntent(taskId)
         alarmManager.cancel(pi)
         pi.cancel()
+        // nanoMuse: edits, disabling, deletion and sign-out also invalidate a pending Doze retry.
+        val retry = Intent(context, ScheduledTaskAlarmReceiver::class.java).apply { action = ACTION_FIRE }
+        PendingIntent.getBroadcast(
+            context, ("retry:$taskId").hashCode(), retry,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )?.let {
+            alarmManager.cancel(it)
+            it.cancel()
+        }
     }
 
     // nanoMuse: [GH#557] triggerAtMs is an intent extra only: extras do
@@ -193,6 +248,7 @@ class ScheduledTaskManager(private val context: Context) {
         const val EXTRA_TASK_ID = "task_id"
         // nanoMuse: [GH#557]
         const val EXTRA_TRIGGER_AT_MS = "trigger_at_ms"
+        const val EXTRA_RETRY_ATTEMPT = "retry_attempt"
         const val CHANNEL_ID = "minis_scheduled_tasks"
         private const val CHANNEL_NAME = "Scheduled Tasks"
     }

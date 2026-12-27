@@ -2,6 +2,7 @@ package io.github.nanomuse.ui.feedback
 
 import io.github.nanomuse.cloud.ClientEvents
 import io.github.nanomuse.cloud.Provenance
+import io.github.nanomuse.guard.SafetyLevels
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,7 +45,9 @@ object TurnFeedback {
         if (sessionId.isEmpty()) return
         synchronized(lock) { stoppedSessions += sessionId }
         ClientEvents.turnEnded(sessionId, "aborted")
-        if (Provenance.runOf(sessionId) == Provenance.RUN_PERSON) {
+        if (SafetyLevels.unattended) {
+            _stopAsk.value = null
+        } else if (Provenance.runOf(sessionId) == Provenance.RUN_PERSON) {
             _stopAsk.value = StopAsk(sessionId, Provenance.turnNo(sessionId), System.currentTimeMillis())
         }
     }
@@ -62,7 +65,7 @@ object TurnFeedback {
 
     /** Whether the question after a Stop is still worth showing in [sessionId]. */
     fun asking(sessionId: String, now: Long = System.currentTimeMillis()): StopAsk? =
-        _stopAsk.value?.takeIf { it.sessionId == sessionId && now - it.at <= STOP_ASK_MS }
+        _stopAsk.value?.takeIf { !SafetyLevels.unattended && it.sessionId == sessionId && now - it.at <= STOP_ASK_MS }
 
     /** The person answered why they stopped (one of [STOP_REASONS]), or skipped the question. */
     fun answerStop(ask: StopAsk, reason: String?) {

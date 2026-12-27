@@ -41,7 +41,7 @@ final class NanoMuseProviderSync: ObservableObject {
     private static let maxModels = 200
 
     private var applying = false
-    private var syncing = false
+    private var pulls = NanoMusePullQueue()
     private var pendingPushes: [String: Task<Void, Never>] = [:]
 
     private var who: String { NanoMuseAccountData.shared.current }
@@ -59,6 +59,7 @@ final class NanoMuseProviderSync: ObservableObject {
     }
 
     func forget() {
+        pulls.forget()
         for (_, task) in pendingPushes { task.cancel() }
         pendingPushes.removeAll()
         unsupported = false
@@ -104,12 +105,13 @@ final class NanoMuseProviderSync: ObservableObject {
     }
 
     func pull() {
-        guard !unsupported, NanoMuseCloud.isSignedIn, !syncing else { return }
+        guard !unsupported, NanoMuseCloud.isSignedIn else { return }
         let accountKey = who
-        syncing = true
-        Task { @MainActor in
-            defer { self.syncing = false }
-            await self.syncAll(expectedAccount: accountKey)
+        guard pulls.begin(for: accountKey) else { return }
+        Task { @MainActor [self] in
+            defer { if pulls.finish(for: who) { pull() } }
+            guard who == accountKey, NanoMuseCloud.isSignedIn else { return }
+            await syncAll(expectedAccount: accountKey)
         }
     }
 
@@ -171,8 +173,10 @@ final class NanoMuseProviderSync: ObservableObject {
                 await syncAll(expectedAccount: accountKey)
             }
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
+            guard who == accountKey else { return }
             unsupported = true
         } catch {
+            guard who == accountKey else { return }
             lastError = NanoMuseCloud.describe(error)
         }
     }
@@ -203,8 +207,10 @@ final class NanoMuseProviderSync: ObservableObject {
             enabled = nextEnabled
             count = 0
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
+            guard who == accountKey else { return }
             unsupported = true
         } catch {
+            guard who == accountKey else { return }
             lastError = NanoMuseCloud.describe(error)
         }
     }
@@ -216,7 +222,7 @@ final class NanoMuseProviderSync: ObservableObject {
         let pulled = await pullProviders(force: true, expectedAccount: expectedAccount)
         guard pulled, enabled, who == expectedAccount else { return }
         for entry in collectSyncable() {
-            guard who == expectedAccount else { return }
+            guard enabled, who == expectedAccount else { return }
             await pushEntry(entry, expectedAccount: expectedAccount)
         }
     }
@@ -224,24 +230,28 @@ final class NanoMuseProviderSync: ObservableObject {
     private func pullProviders(force: Bool, expectedAccount: String) async -> Bool {
         let defaults = UserDefaults.standard
         let since = force ? 0 : defaults.integer(forKey: Keys.sinceRev)
+        let enabledAtStart = enabled
         let reply: [String: Any]
         do {
             reply = try await NanoMuseCloud.providers(sinceRev: since)
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
+            guard who == expectedAccount else { return false }
             unsupported = true
             return false
         } catch {
+            guard who == expectedAccount else { return false }
             lastError = NanoMuseCloud.describe(error)
             return false
         }
-        guard who == expectedAccount else { return false }
+        // A hub notification may have switched sync off in flight. Rev can reset on disable.
+        guard who == expectedAccount, enabled == enabledAtStart else { return false }
         unsupported = false
         let remoteEnabled = (reply["enabled"] as? Bool) ?? true
         let remoteRev = Self.intValue(reply["rev"])
         let remoteCount = Self.intValue(reply["count"])
         defaults.set(remoteEnabled, forKey: Keys.enabled)
         defaults.set(remoteCount, forKey: Keys.count)
-        if remoteRev > defaults.integer(forKey: Keys.sinceRev) {
+        if force || !remoteEnabled || remoteRev > since {
             defaults.set(remoteRev, forKey: Keys.sinceRev)
         }
         if !remoteEnabled { clearTrackingKeys() }
@@ -377,6 +387,11 @@ final class NanoMuseProviderSync: ObservableObject {
                 _ = store.addEntry(entry)
             }
             applying = false
+        } else if target.isEnabled && store.entries(for: target.id).isEmpty {
+            let instanceToRefresh = target
+            Task { @MainActor in
+                await store.refreshModels(for: instanceToRefresh)
+            }
         }
 
         rememberLink(syncId: syncId, instanceId: target.id)
@@ -391,11 +406,12 @@ final class NanoMuseProviderSync: ObservableObject {
     }
 
     private func pushEntry(_ entry: LocalSyncEntry, expectedAccount: String) async {
+        guard !unsupported, enabled, NanoMuseCloud.isSignedIn, who == expectedAccount else { return }
         let defaults = UserDefaults.standard
         if defaults.string(forKey: Keys.hash(entry.syncId)) == entry.fingerprint { return }
         do {
             let saved = try await NanoMuseCloud.putProvider(entry.syncId, payload: entry.payload, device: NanoMuseHub.shared.deviceId)
-            guard who == expectedAccount else { return }
+            guard who == expectedAccount, enabled else { return }
             let rev = Self.intValue(saved["rev"])
             let changed = (saved["changed"] as? Bool) ?? false
             let wasTracked = defaults.integer(forKey: Keys.rev(entry.syncId)) > 0
@@ -410,8 +426,10 @@ final class NanoMuseProviderSync: ObservableObject {
             }
             count = nextCount
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
+            guard who == expectedAccount else { return }
             unsupported = true
         } catch let error as NanoMuseCloudError where error.status == 409 && error.code == "providers_sync_off" {
+            guard who == expectedAccount else { return }
             enabled = false
             count = 0
             defaults.set(false, forKey: Keys.enabled)
@@ -428,7 +446,7 @@ final class NanoMuseProviderSync: ObservableObject {
         let defaults = UserDefaults.standard
         do {
             let saved = try await NanoMuseCloud.deleteSyncedProvider(syncId, device: NanoMuseHub.shared.deviceId)
-            guard who == expectedAccount else { return }
+            guard who == expectedAccount, enabled else { return }
             let rev = Self.intValue(saved["rev"])
             let changed = (saved["changed"] as? Bool) ?? false
             let nextCount = (changed && count > 0) ? count - 1 : count
@@ -442,8 +460,10 @@ final class NanoMuseProviderSync: ObservableObject {
             }
             count = nextCount
         } catch let error as NanoMuseCloudError where error.status == 404 || error.status == 405 {
+            guard who == expectedAccount else { return }
             unsupported = true
         } catch let error as NanoMuseCloudError where error.status == 409 && error.code == "providers_sync_off" {
+            guard who == expectedAccount else { return }
             enabled = false
             count = 0
             defaults.set(false, forKey: Keys.enabled)

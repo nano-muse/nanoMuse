@@ -72,6 +72,11 @@ class FakeHands:
 @pytest.fixture()
 def fake_screen(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """`capture` answers from this list (the last entry repeats)."""
+    # Keep FakeHands screen-mode tests isolated from a developer Mac's live WindowServer.
+    monkeypatch.setattr(
+        "nanomuse.computer.mac_window.available",
+        lambda: (False, "window mode disabled in fake_screen tests"),
+    )
     screens = [dict(SCREEN_RAW)]
 
     def capture(max_width: int = 1600) -> dict[str, Any]:
@@ -412,6 +417,36 @@ async def test_a_screen_without_elements_requires_conservative_approval(
         assert any("no element" in warning for warning in assessment.warnings)
 
 
+@pytest.mark.parametrize("run", ["person", "hub", "schedule"])
+async def test_local_unattended_does_not_offer_or_run_unverified_input(
+    settings: Settings, fake_screen, run: str
+) -> None:
+    link = make_link(settings)
+    link.last_screen = Screen.from_device(SCREEN_RAW)
+    hands: FakeHands = link._backend  # type: ignore[assignment]
+    settings.sentinel.mode = "unattended_local"
+    settings.sentinel.always_allow_tools = ["computer_act"]
+    ui = AutoApproveUI()
+    gate = Sentinel(settings.sentinel, AuditLog(settings.data_dir / "audit.jsonl"), ui)
+    act = ComputerAct(
+        link=link, gui=GUISettings(), app_gate=gate.allow_app, unattended=lambda: True
+    )
+    token = gate.begin_task("Read the screen", run=run)
+    try:
+        for args in (
+            '{"action":"click","x":20,"y":20,"label":"Harmless"}',
+            '{"action":"key","keys":["enter"]}',
+            '{"action":"type","text":"draft","submit":true}',
+        ):
+            result = await gate.guard(
+                ToolCall(function=Function(name=act.name, arguments=args)), act
+            )
+            assert result.blocked
+    finally:
+        gate.end_task(token)
+    assert not hands.calls and not ui.requests
+
+
 async def test_local_unattended_opens_new_application_without_a_card(
     settings: Settings, fake_screen
 ) -> None:
@@ -463,6 +498,9 @@ async def test_local_unattended_allows_screen_hand_over_for_interactive_person_t
 
     token = sentinel.begin_task("Sign in and export report", run="person")
     try:
+        for reason in ("", "Confirm access", "Sign in and grant permission", "请输入支付验证码"):
+            assert not (await act.execute(action="hand_over", reason=reason)).ok
+        assert not events
 
         async def finish_hold() -> None:
             while not holds.active("t1"):

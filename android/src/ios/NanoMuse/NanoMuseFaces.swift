@@ -666,4 +666,8 @@ enum NanoMuseLocale {
     static var isChinese: Bool {
         tag.lowercased().hasPrefix("zh")
     }
+
+    static var isJapanese: Bool {
+        tag.lowercased().hasPrefix("ja")
+    }
 }

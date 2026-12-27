@@ -32,7 +32,7 @@ const cell = (v: unknown, kind: string): string => {
   }
 };
 
-function MetricPanel({ m }: { m: Metric }) {
+function MetricPanel({ m, days }: { m: Metric; days: number }) {
   const T = useT();
   const zh = useZh();
   const toast = useToast();
@@ -57,7 +57,7 @@ function MetricPanel({ m }: { m: Metric }) {
       right={
         <>
           {m.shape === "series" && <Seg options={[{ id: "chart", label: T.st.chart }, { id: "table", label: T.st.table }]} value={mode} onChange={setMode} />}
-          <Btn size="sm" onClick={() => download(`/v1/admin/stats/${m.id}.csv`, `${m.id}.csv`, true).catch((e) => toast(String(e.message || e), "bad"))}>
+          <Btn size="sm" onClick={() => download(`/v1/admin/stats/${m.id}.csv?days=${days}`, `${m.id}.csv`, true).catch((e) => toast(String(e.message || e), "bad"))}>
             {T.st.csv}
           </Btn>
         </>
@@ -94,7 +94,7 @@ export function StatsPage({ days }: PageProps) {
             <span className="hint ml-auto">{T.st.title(days)} · {dateOf(d.since)} →</span>
           </div>
           {d.metrics.map((m) => (
-            <MetricPanel key={m.id} m={m} />
+            <MetricPanel key={m.id} m={m} days={days} />
           ))}
         </>
       )}

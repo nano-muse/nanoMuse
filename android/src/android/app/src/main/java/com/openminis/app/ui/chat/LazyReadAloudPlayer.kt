@@ -13,21 +13,42 @@ import com.openminis.app.speech.ReadAloudPlayer
  * selection toolbar's Read Aloud action. [shutdown] is safe to call when
  * nothing was ever created.
  */
-internal class LazyReadAloudPlayer(context: Context) {
+internal class LazyReadAloudPlayer(
+    context: Context,
+    private val manualSelection: Boolean = true,
+) {
 
     private val appContext = context.applicationContext
 
     @Volatile
     private var player: ReadAloudPlayer? = null
 
+    private fun ensurePlayer(): ReadAloudPlayer =
+        player ?: synchronized(this) {
+            player ?: ReadAloudPlayer(appContext, manualSelection = manualSelection).also { player = it }
+        }
+
     /** Speak [text] as one utterance, stopping anything already in flight. */
     fun speak(text: String) {
         if (text.isBlank()) return
-        // nanoMuse: an explicit selection uses its own playback gate.
-        val p = player ?: synchronized(this) {
-            player ?: ReadAloudPlayer(appContext, manualSelection = true).also { player = it }
-        }
-        p.speak(text)
+        ensurePlayer().speak(text)
+    }
+
+    /** Feed a streaming chunk without binding TTS until non-empty text arrives. */
+    fun appendText(chunk: String) {
+        if (chunk.isEmpty()) return
+        ensurePlayer().appendText(chunk)
+    }
+
+    /** Flush any buffered tail; no-op when no player has been bound yet. */
+    fun flush() {
+        player?.flush()
+    }
+
+    /** Queue [text] after pending speech without interrupting it. */
+    fun speakQueued(text: String) {
+        if (text.isBlank()) return
+        ensurePlayer().speakQueued(text)
     }
 
     /**

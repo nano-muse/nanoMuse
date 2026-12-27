@@ -1,5 +1,7 @@
 # The web console: your model, your key, your plan
 
+If you send a message just after pressing **Stop**, it runs when the previous task finishes stopping. Messages queued before you pressed Stop are discarded.
+
 After signing in, signing out or changing a model, the provider catalogue is fetched again. An earlier request cannot repopulate the cache or be reused by a new reader after invalidation.
 
 Memory refreshes keep the latest list and recent changes together. A slow older response cannot restore a forgotten item, and a failed refresh keeps the last loaded view. Leaving the page dismisses pending refresh errors.

@@ -66,6 +66,9 @@ object Provenance {
         companion object Key : CoroutineContext.Key<Session>
 
         @Volatile var turns: (() -> Int)? = null
+
+        // A draft becomes a saved chat before its first call. A reopened chat uses the saved id.
+        @Volatile var cacheSessionId: String = sessionId
     }
 
     /** A screen task under way on this thread: its id and the step the model is asked about. */
@@ -110,6 +113,7 @@ object Provenance {
     private class Row {
         var run: String = RUN_PERSON
         var pinned = false
+        var owner: Any? = null
         var turn = 0
         var step = 0
         var conversation: String? = null
@@ -139,12 +143,13 @@ object Provenance {
     }
 
     /** The next turn in [sessionId] is [run]'s (a routine's, the feed's, a goal's, another device's), until it ends. */
-    fun arm(sessionId: String, run: String) {
+    fun arm(sessionId: String, run: String, owner: Any? = null) {
         val word = run.lowercase().takeIf { runRx.matches(it) } ?: return
         synchronized(lock) {
             val row = row(sessionId)
             row.run = word
             row.pinned = true
+            row.owner = owner
         }
     }
 
@@ -155,9 +160,11 @@ object Provenance {
     fun runOf(sessionId: String): String = synchronized(lock) { rows[sessionId]?.run ?: RUN_PERSON }
 
     /** The turn in [sessionId] is over: the next one is the person's unless someone says otherwise, and its calls count from one. */
-    fun turnEnded(sessionId: String) {
+    fun turnEnded(sessionId: String, owner: Any? = null) {
         synchronized(lock) {
             val row = rows[sessionId] ?: return
+            if (owner != null && row.owner !== owner) return
+            row.owner = null
             row.run = RUN_PERSON
             row.pinned = false
             row.step = 0

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import re
 import time
 from collections.abc import Coroutine
@@ -82,11 +83,46 @@ _TOOL_LABELS = {
 }
 
 
-def thread_id_for(channel: str, chat_id: str) -> str:
-    """The conversation a chat maps to. Letters, digits, ``_ . -`` only: the id names a file
-    in the threads folder, and a colon in a file name breaks on Windows."""
+_USERID_FOLDED_CHANNELS = frozenset({"wecom"})
+"""Channels whose member user ids are case-insensitive by their own documentation, so one
+1:1 chat can arrive in more than one spelling: WeCom's admin-typed user ids: "userid ...
+不区分大小写" (https://developer.work.weixin.qq.com/document/path/96255). The promise
+covers the member user id only: a WeCom group is named by its chatid, a different id for
+which the message contract (https://developer.work.weixin.qq.com/document/path/100719)
+gives no such rule, and other channels' ids merely tend to be lower case. Only an id known
+to be a covered user id folds; everything else keeps the case it arrives in, because its
+case may be the only difference between two genuinely different chats."""
+
+
+def thread_id_for(channel: str, chat_id: str, *, fold_user_id: bool = False) -> str:
+    """Keep WeCom members, rooms and untyped legacy histories in disjoint namespaces."""
+    if channel in _USERID_FOLDED_CHANNELS:
+        # A legacy channel-wecom-<id> file has no evidence of its kind. Leave it
+        # available locally. Never adopt it on the strength of a matching name.
+        # Hash before sanitisation so even a case-insensitive filesystem preserves
+        # case-sensitive room ids, punctuation and significant suffixes.
+        kind = "dm" if fold_user_id else "room"
+        identity = chat_id.lower() if fold_user_id else chat_id
+        digest = hashlib.sha256(identity.encode()).hexdigest()
+        return f"{THREAD_PREFIX}{channel}.{kind}-{digest}"
     safe = _SAFE.sub("_", chat_id).strip("._") or "chat"
     return f"{THREAD_PREFIX}{channel}-{safe[:80]}"
+
+
+def _message_key(msg: InboundMessage) -> str:
+    if msg.channel in _USERID_FOLDED_CHANNELS:
+        return thread_id_for(
+            msg.channel,
+            msg.chat_id if msg.is_group else msg.sender_id,
+            fold_user_id=not msg.is_group,
+        )
+    return f"{msg.channel}:{msg.chat_id}"
+
+
+def _delivery_key(channel: str, chat_id: str) -> str:
+    if channel in _USERID_FOLDED_CHANNELS:
+        return thread_id_for(channel, chat_id, fold_user_id=True)
+    return f"{channel}:{chat_id}"
 
 
 @dataclass
@@ -268,7 +304,7 @@ class ChannelManager(ChannelBus):
         channel = self.channels.get(msg.channel)
         if channel is None:
             return
-        key = f"{msg.channel}:{msg.chat_id}"
+        key = _message_key(msg)
         if not self._allowed(msg):
             if msg.is_group:
                 logger.debug(
@@ -293,7 +329,7 @@ class ChannelManager(ChannelBus):
         # a word for an approval this chat was asked about
         if self._asks.get(key) and (word in ALLOW_WORDS or word in DENY_WORDS):
             approval_id = self._asks[key][-1]
-            await self._decide(msg.channel, msg.chat_id, approval_id, word in ALLOW_WORDS)
+            await self._decide(msg.channel, msg.chat_id, approval_id, word in ALLOW_WORDS, key=key)
             return
         # the answer to a question delivered here from another conversation
         delivered = self._questions.get(key)
@@ -321,7 +357,11 @@ class ChannelManager(ChannelBus):
             await self._send(msg.channel, msg.chat_id, _short(exc))
 
     def _thread_for(self, msg: InboundMessage) -> str:
-        thread_id = thread_id_for(msg.channel, msg.chat_id)
+        thread_id = (
+            _message_key(msg)
+            if msg.channel in _USERID_FOLDED_CHANNELS
+            else thread_id_for(msg.channel, msg.chat_id)
+        )
         self.routes[thread_id] = (msg.channel, msg.chat_id)
         if thread_id not in self.svc.threads:
             self.svc.timeline(thread_id)
@@ -344,8 +384,16 @@ class ChannelManager(ChannelBus):
             return
         await self._decide(channel, chat_id, approval_id, decision == "allow")
 
-    async def _decide(self, channel: str, chat_id: str, approval_id: str, approved: bool) -> None:
-        key = f"{channel}:{chat_id}"
+    async def _decide(
+        self,
+        channel: str,
+        chat_id: str,
+        approval_id: str,
+        approved: bool,
+        *,
+        key: str | None = None,
+    ) -> None:
+        key = key or _delivery_key(channel, chat_id)
         label = self.types[channel].label
         ok = self.svc.decide(approval_id, approved, "once", f"from {label}")
         asks = self._asks.get(key)
@@ -536,7 +584,14 @@ class ChannelManager(ChannelBus):
             text = self.approval_text(event)
             approval_id = str(event.get("id") or "")
             if ours:
-                await self._ask(*self.routes[thread], approval_id, text)
+                channel, chat_id = self.routes[thread]
+                await self._ask(
+                    channel,
+                    chat_id,
+                    approval_id,
+                    text,
+                    key=thread if channel in _USERID_FOLDED_CHANNELS else None,
+                )
             else:
                 for channel, chat_id in self._targets(exclude_thread=thread):
                     await self._ask(channel, chat_id, approval_id, text)
@@ -548,7 +603,7 @@ class ChannelManager(ChannelBus):
                 await self._finish(thread, question)
             else:
                 for channel, chat_id in self._targets(exclude_thread=thread):
-                    self._questions[f"{channel}:{chat_id}"] = thread
+                    self._questions[_delivery_key(channel, chat_id)] = thread
                     await self._send(
                         channel,
                         chat_id,
@@ -597,11 +652,13 @@ class ChannelManager(ChannelBus):
             f"{self.muse_name} 需要你确认：{summary}{why}\n回复「允许」或「拒绝」。",
         )
 
-    async def _ask(self, channel: str, chat_id: str, approval_id: str, text: str) -> None:
+    async def _ask(
+        self, channel: str, chat_id: str, approval_id: str, text: str, *, key: str | None = None
+    ) -> None:
         ch = self.channels.get(channel)
         if ch is None or not approval_id:
             return
-        self._asks.setdefault(f"{channel}:{chat_id}", []).append(approval_id)
+        self._asks.setdefault(key or _delivery_key(channel, chat_id), []).append(approval_id)
         try:
             await ch.ask(chat_id, approval_id, text)
         except Exception as exc:  # noqa: BLE001
@@ -659,7 +716,15 @@ class ChannelManager(ChannelBus):
                     "chat_id": entry.get("chat_id", sender_id),
                     "deliver": bool(entry.get("deliver")),
                     "approved_at": entry.get("approved_at"),
-                    "thread": thread_id_for(name, str(entry.get("chat_id") or sender_id)),
+                    "thread": thread_id_for(
+                        name,
+                        sender_id
+                        if name in _USERID_FOLDED_CHANNELS
+                        else str(entry.get("chat_id") or sender_id),
+                        # a pairing names a sender's 1:1 chat, which a folded channel
+                        # names by the member user id
+                        fold_user_id=name in _USERID_FOLDED_CHANNELS,
+                    ),
                 }
                 for sender_id, entry in self.pairing.approved(name).items()
             ]

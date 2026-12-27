@@ -32,7 +32,10 @@ class MCPResource:
 class MCPResourceReader:
     def __init__(self, cfg: MCPServerSettings, session: Any, redact: Callable[[str], str]):
         # Bind the consent to the actual connected endpoint/account, not just its display name.
-        identity = json.dumps([cfg.name, cfg.url, cfg.command, cfg.args, cfg.env], sort_keys=True)
+        parts = [cfg.name, cfg.url, cfg.command, cfg.args, cfg.env]
+        if cfg.headers:  # Keep existing resource IDs for servers without headers.
+            parts.append(cfg.headers)
+        identity = json.dumps(parts, sort_keys=True)
         self.prefix = hashlib.sha256(identity.encode()).hexdigest()[:32] + "."
         self.name = cfg.name
         self.session = session

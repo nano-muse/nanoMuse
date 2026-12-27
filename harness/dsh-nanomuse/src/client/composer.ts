@@ -23,6 +23,10 @@ export function prefillComposer(text: string, tries = 30): void {
     if (tries > 0) window.setTimeout(() => prefillComposer(text, tries - 1), 150)
     return
   }
+  insertDraft(editable, text)
+}
+
+function insertDraft(editable: HTMLElement, text: string): void {
   editable.focus()
   const selection = window.getSelection()
   if (selection) {
@@ -48,12 +52,13 @@ export function focusComposer(tries = 8): void {
 }
 
 /** A first-run task waits for its chat and never replaces an existing draft. */
-export function prefillEmptyComposer(text: string, isTarget: () => boolean, tries = 30): void {
-  const editable = isTarget() ? composerEditable() : null
-  if (!editable) {
+export function prefillEmptyComposer(text: string, isTarget: (sessionId: string) => boolean, tries = 30): void {
+  const editable = composerEditable()
+  const sessionId = editable?.closest<HTMLElement>('[data-conversation-content]')?.dataset.conversationSession
+  if (!editable || !sessionId || !isTarget(sessionId)) {
     if (tries > 0) window.setTimeout(() => prefillEmptyComposer(text, isTarget, tries - 1), 150)
     return
   }
   if (editable.textContent?.trim()) return
-  prefillComposer(text, 0)
+  insertDraft(editable, text)
 }

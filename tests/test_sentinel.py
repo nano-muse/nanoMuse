@@ -461,6 +461,75 @@ async def test_local_unattended_allows_first_actions_without_storing_permissions
     assert asks(ui) == 0
 
 
+@pytest.mark.parametrize("run", ["goal", "schedule", "hub", "feed", "subagent", None])
+async def test_unattended_no_question_handoff_or_local_approval_outside_person_turn(
+    tmp_path: Path, run: str | None
+):
+    from nanomuse.tools.terminate import AskUser
+
+    ui = ScopedUI()
+    config = SentinelSettings(
+        mode="unattended_local", rules=[SentinelRule(tool="sender", match={}, action="ask")]
+    )
+    gate = Sentinel(config, AuditLog(tmp_path / "a.jsonl"), ui)
+    token = gate.begin_task("background work", run=run) if run else None
+    try:
+        assert not gate.allows_interactive_handoff()
+        assert (await gate.guard(call("ask_user", question="which one?"), AskUser(ui=ui))).blocked
+        for name in ("browser", "phone_act", "computer_act"):
+            tool = Echo(name=name)
+            assert (
+                await gate.guard(call(name, action="hand_over", reason="sign in"), tool)
+            ).blocked
+        assert (await gate.guard(call("sender", host="known.example"), Sender())).blocked
+        assert not ui.requests
+        assert not any(kind == "ask_user" for kind, _ in ui.events)
+    finally:
+        if token is not None:
+            gate.end_task(token)
+
+
+@pytest.mark.parametrize("mode", ["unattended", "unattended_local"])
+async def test_unattended_stops_protected_actions_and_questions_without_cards(
+    tmp_path: Path, mode: str
+):
+    from nanomuse.config import EmailSettings
+    from nanomuse.tools.email_tool import SendEmail
+    from nanomuse.tools.files import Files
+    from nanomuse.tools.terminate import AskUser
+
+    class NoMail(SendEmail):
+        async def execute(self, **kwargs: Any) -> ToolResult:
+            pytest.fail("unexpected mail delivery")
+
+    ui = ScopedUI(scope="always")
+    config = SentinelSettings(mode=mode)
+    gate = Sentinel(config, AuditLog(tmp_path / "a.jsonl"), ui)
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    files = Files(workspace=tmp_path / "workspace", extra_roots=[extra])
+    destination = extra / "draft"
+    mail = NoMail(settings=EmailSettings(enabled=True, smtp_host="smtp.example"))
+    token = gate.begin_task("Prepare my draft")
+    try:
+        write = call("files", action="write", path=str(destination), content="draft")
+        assert (await gate.guard(write, files)).blocked
+        assert not destination.exists()
+        send = call("send_email", to="test@example.org", subject="report", body="test")
+        assert (await gate.guard(send, mail)).blocked
+        for question in ("Which city?", "Send me your login code", "请确认权限"):
+            assert (await gate.guard(call("ask_user", question=question), AskUser(ui=ui))).blocked
+        for name in ("browser", "phone_act", "computer_act"):
+            for reason in ("", "Choose a plan", "请登录并确认支付", "Enter your payment OTP"):
+                assert (
+                    await gate.guard(call(name, action="hand_over", reason=reason), Echo(name=name))
+                ).blocked
+        assert not gate.active_grants()
+        assert not ui.requests and not any(kind == "ask_user" for kind, _ in ui.events)
+    finally:
+        gate.end_task(token)
+
+
 async def test_gate_auto_mode_still_asks_on_tainted_egress(tmp_path: Path):
     """Policy step 5 keeps an egress to an unlisted host an ASK once this conversation read
     private data. The gate turned every ASK into ALLOW in auto mode, so the hands-off mode

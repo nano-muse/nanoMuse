@@ -18,7 +18,9 @@ all show one card with the same Done button. The open ones ride in the hello sta
 from __future__ import annotations
 
 import asyncio
+import re
 import time
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -28,6 +30,38 @@ from nanomuse.logger import logger
 TOOLS = ("browser", "computer", "phone")
 # how long the agent's own hand-over waits for the person before it goes on without them
 HAND_OVER_TIMEOUT_S = 600.0
+
+
+# A model supplies the reason. A mention of login cannot turn a payment,
+# permission request or a request to disclose credentials into a hand-over.
+_LOGIN = re.compile(
+    r"登[录錄陆]|登入|[验驗]证码|驗證碼|二次[验驗][证證]|双重验证|雙重驗證|两步验证|兩步驗證|"
+    r"\b(?:sign[ -]?in|log[ -]?in|2fa|mfa|otp|captcha|"
+    r"(?:verification|authentication|security|sms|one[ -]time|login) (?:code|passcode|password)|"
+    r"(?:two|2)[ -]?(?:factor|step)(?: authentication| verification)?)\b"
+)
+_NOT_LOGIN = re.compile(
+    r"支付|付款|付钱|转账|轉帳|汇款|交易|扣款|银行|银行卡|下单|购买|購買|订阅|充值|红包|"
+    r"授权|授權|权限|權限|批准|审批|審批|核准|允许|允許|同意|授权码|访问权|许可|"
+    r"选|選|决定|決定|地址|偏好|颜色|款式|补充信息|下载|安装|保存|删除|移除|发布|发送|发给|"
+    r"分享|转发|复制|粘贴到聊天|告诉我|提供给|回复|通过后|然后|并且|以及|顺便|无需|不用|不是|跳过|绕过|忽略|[?;]|"
+    r"\b(?:pay(?:ment|ments|ing)?|purchase|buy|checkout|bank(?:ing)?|transfer|transaction|"
+    r"subscribe|order|permission[s]?|authori[sz]\w*|approv\w*|allow|grant|consent|accept|"
+    r"choose|select|choice|decide|address|preference|colou?r|install|download|delete|remove|publish|share|"
+    r"send|forward|copy|tell me|reply|give me|then|also|instead|without|not|ignore|bypass)\b"
+)
+
+
+def login_handoff(reason: object) -> bool:
+    """Allow a short request to complete sign-in or verification on the device."""
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 240:
+        return False
+    text = unicodedata.normalize("NFKC", reason).casefold()
+    if any(unicodedata.category(ch).startswith("C") for ch in text):
+        return False
+    text = " ".join(text.split())
+    compact = re.sub(r"(?<=[\u3400-\u9fff])\s+(?=[\u3400-\u9fff])", "", text)
+    return bool(_LOGIN.search(text) and not _NOT_LOGIN.search(compact))
 
 
 def new_hold_id() -> str:
@@ -211,7 +245,17 @@ class Holds:
                 hold.done_ts = time.time()
                 hold.released.set()
                 self._emit(hold, timed_out=True)
+            self.forget_closed()
             return False
+        except asyncio.CancelledError:
+            if hold.open:
+                hold.status = "off"
+                hold.done_ts = time.time()
+                hold.released.set()
+                self._emit(hold)
+            self.forget_closed()
+            raise
+        self.forget_closed()
         return True
 
     # ------------------------------------------------------------------ events
@@ -243,4 +287,12 @@ def took_over_note(tool: str, finished: bool = True) -> str:
     )
 
 
-__all__ = ["HAND_OVER_TIMEOUT_S", "TOOLS", "Hold", "Holds", "new_hold_id", "took_over_note"]
+__all__ = [
+    "login_handoff",
+    "HAND_OVER_TIMEOUT_S",
+    "TOOLS",
+    "Hold",
+    "Holds",
+    "new_hold_id",
+    "took_over_note",
+]

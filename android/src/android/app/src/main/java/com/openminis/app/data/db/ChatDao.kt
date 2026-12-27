@@ -75,6 +75,16 @@ interface ChatDao {
     @Query("UPDATE sessions SET title = :title, category = COALESCE(:category, category), updated_at = :updatedAt WHERE id = :id")
     suspend fun updateSessionTitleAndCategory(id: String, title: String, category: String?, updatedAt: Long)
 
+    // nanoMuse: a rename or a sync arriving during title generation must win.
+    @Query("""
+        UPDATE sessions SET title = :title, category = COALESCE(:category, category),
+            updated_at = COALESCE(:updatedAt, updated_at)
+        WHERE id = :id AND title IS :expected
+    """)
+    suspend fun suggestSessionTitle(
+        id: String, expected: String?, title: String, category: String?, updatedAt: Long?,
+    ): Int
+
     @Query("UPDATE sessions SET updated_at = :updatedAt WHERE id = :id")
     suspend fun touchSession(id: String, updatedAt: Long)
 
@@ -196,6 +206,34 @@ interface ChatDao {
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC")
     suspend fun loadMessages(sessionId: String): List<MessageEntity>
 
+    // nanoMuse: confirm both rows still exist without loading the history or tool outputs.
+    @Query("SELECT * FROM messages WHERE session_id = :sessionId AND id IN (:userId, :replyId) ORDER BY sort_order ASC")
+    suspend fun headlessPair(sessionId: String, userId: String, replyId: String): List<MessageEntity>
+
+    // nanoMuse: a scheduled rewind must not fall back to the position of a vanished row.
+    @Query("SELECT sort_order FROM messages WHERE session_id = :sessionId AND id = :userId AND role = 'user'")
+    suspend fun userOrder(sessionId: String, userId: String): Int?
+
+    // nanoMuse: a sync pull may have appended a new user row after the UI loaded.
+    @Query("SELECT parts_json FROM messages WHERE session_id = :sessionId AND role = 'user' " +
+        "AND sort_order >= :position AND id != :userId ORDER BY sort_order DESC, id DESC LIMIT 8 OFFSET :offset")
+    suspend fun laterUserParts(sessionId: String, userId: String, position: Int, offset: Int): List<String>
+
+    @Transaction
+    suspend fun rewindForRoutine(sessionId: String, userId: String): Boolean {
+        val position = userOrder(sessionId, userId) ?: return false
+        if (position !in 0 until Int.MAX_VALUE) return false
+        var offset = 0
+        while (true) {
+            val parts = laterUserParts(sessionId, userId, position, offset)
+            if (parts.isEmpty()) break
+            if (parts.any { !io.github.nanomuse.scheduled.AlarmWork.onlyToolResults(it) }) return false
+            offset += parts.size
+        }
+        deleteMessagesAfter(sessionId, position + 1)
+        return true
+    }
+
     @Query("SELECT * FROM messages WHERE session_id = :sessionId ORDER BY sort_order ASC")
     fun observeMessages(sessionId: String): Flow<List<MessageEntity>>
 
@@ -230,6 +268,22 @@ interface ChatDao {
 
     @Query("SELECT token_usage FROM messages WHERE session_id = :sessionId AND token_usage IS NOT NULL")
     suspend fun tokenUsages(sessionId: String): List<String>
+
+    // nanoMuse: report saved assistant usage without reading text, tools or reasoning.
+    @Query("""
+        SELECT created_at AS createdAt,
+               CASE WHEN length(model_id) <= 192 THEN model_id END AS modelId,
+               CASE WHEN length(token_usage) <= 1024 THEN token_usage END AS tokenUsage
+        FROM messages
+        WHERE session_id = :sessionId AND role = 'assistant'
+          AND (:startMs IS NULL OR created_at >= :startMs)
+          AND (:endMs IS NULL OR created_at <= :endMs)
+        ORDER BY sort_order ASC, created_at ASC, id ASC
+        LIMIT :limit OFFSET :offset
+    """)
+    suspend fun assistantUsagePage(
+        sessionId: String, offset: Int, limit: Int, startMs: Long?, endMs: Long?,
+    ): List<io.github.nanomuse.models.SessionUsageRow>
 
     /**
      * Fetch all token usage records joined with session model_id for aggregation.

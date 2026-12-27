@@ -19,3 +19,6 @@
 
 "Voice prompt to ${applicationName}" = "语音输入到${applicationName}";
 "Talk to ${applicationName} by voice" = "用语音跟${applicationName}说话";
+
+"Send to ${applicationName}" = "发送到${applicationName}";
+"Send screenshot to ${applicationName}" = "发送截图到${applicationName}";

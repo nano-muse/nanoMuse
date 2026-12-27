@@ -129,7 +129,42 @@ def test_thread_ids_are_file_safe():
     assert thread_id_for("feishu", "oc_abc:123") == "channel-feishu-oc_abc_123"
     assert thread_id_for("dingtalk", "group:cid+x/y") == "channel-dingtalk-group_cid_x_y"
     assert thread_id_for("telegram", "-100123") == "channel-telegram--100123"
-    assert thread_id_for("wecom", "") == "channel-wecom-chat"
+
+
+def test_wecom_distinct_on_case_insensitive_filesystems():
+    for a, b in (("RoomKey", "roomkey"), ("a:b", "a/b"), ("x" * 80 + "a", "x" * 80 + "b")):
+        assert thread_id_for("wecom", a).lower() != thread_id_for("wecom", b).lower()
+    assert thread_id_for("feishu", "Ou_CaseSensitive") == "channel-feishu-Ou_CaseSensitive"
+    assert thread_id_for("dingtalk", "AbC123") == "channel-dingtalk-AbC123"
+
+
+@pytest.mark.parametrize("room_first", [True, False])
+@pytest.mark.parametrize("room", ["RoomKey", "roomkey"])
+def test_wecom_member_and_room_cannot_adopt_each_others_history(chan, room, room_first):
+    _, service, _, manager, _ = chan
+    legacy = "channel-wecom-roomkey"
+    service.timeline(legacy).add({"kind": "user", "text": "untyped"})
+
+    def receive(name, group):
+        return manager._thread_for(
+            InboundMessage(
+                channel="wecom",
+                chat_id=name,
+                sender_id="other" if group else name,
+                text="",
+                is_group=group,
+            )
+        )
+
+    first = receive(room, True) if room_first else receive("roomkey", False)
+    service.timeline(first).add({"kind": "user", "text": "private for first"})
+    second = receive("roomkey", False) if room_first else receive(room, True)
+    assert first.lower() != second.lower()
+    assert service.timeline(second).events == []
+    assert [e["text"] for e in service.timeline(first).events] == ["private for first"]
+    assert [e["text"] for e in service.timeline(legacy).events] == ["untyped"]
+    assert receive("ROOMKEY", False) == receive("roomkey", False)
+    assert receive(room, True) == (first if room_first else second)
 
 
 def test_first_message_gets_a_pairing_code_and_approval_pairs(chan):

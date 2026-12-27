@@ -189,7 +189,9 @@ object ContextTrimming {
         if (options.allowOversizedLatestResult && size > target) {
             val latest = iterations.takeLast(options.keepRecentIterations.coerceAtLeast(1))
                 .lastOrNull { it.complete }
-            val threshold = maxOf(target / 2, 4_096)
+            // Offload any large latest tool output >= 4K tokens (not just > target/2) so
+            // multiple parallel medium-large outputs cannot collectively blow context_window (#1054).
+            val threshold = 4_096
             for (index in latest?.carriers.orEmpty()) {
                 coroutine.ensureActive()
                 if (size <= target) break

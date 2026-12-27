@@ -131,7 +131,9 @@ object ProviderSync {
         val ctx = context.applicationContext
         app = ctx
         if (_unsupported.value || !NanoMuseCloud.isSignedIn(ctx)) return
+        val expected = NanoMuseCloud.account(ctx)?.accountId ?: return
         worker.execute {
+            if (NanoMuseCloud.signedIn.value == false || NanoMuseCloud.account(ctx)?.accountId != expected) return@execute
             runCatching { syncAllBlocking(ctx) }
                 .onFailure { AppLogger.warning(TAG, "syncAll failed: ${it.message}") }
         }
@@ -252,22 +254,28 @@ object ProviderSync {
     }
 
     private fun syncAllBlocking(context: Context) {
+        val expectedAccount = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() } ?: return
         if (_unsupported.value || !NanoMuseCloud.isSignedIn(context)) return
         val pulled = pullBlocking(context, force = true)
         if (!pulled || !_enabled.value) return
+        if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return
         val r = repo(context) ?: return
         runBlocking { r.awaitConfigLoaded() }
         for (entry in collectSyncable(context, r)) {
+            if (!_enabled.value || NanoMuseCloud.account(context)?.accountId != expectedAccount) return
             pushEntryBlocking(context, entry)
         }
     }
 
     private fun pullBlocking(context: Context, force: Boolean): Boolean {
+        val expectedAccount = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() } ?: return false
         val p = prefs(context)
         val since = if (force) 0 else p.getInt(KEY_SINCE_REV, 0)
+        val enabledAtStart = _enabled.value
         val reply = try {
             NanoMuseCloud.providers(context, sinceRev = since)
         } catch (e: NanoMuseCloud.CloudException) {
+            if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return false
             if (e.status == 404 || e.status == 405) {
                 _unsupported.value = true
                 AppLogger.info(TAG, "relay does not expose /v1/me/providers yet; skipping")
@@ -275,14 +283,18 @@ object ProviderSync {
             }
             throw e
         }
+        // Guard against account switch or sign-out while the network call was in flight.
+        if (NanoMuseCloud.account(context)?.accountId != expectedAccount) return false
         _unsupported.value = false
         val remoteEnabled = reply.optBoolean("enabled", true)
         val remoteRev = reply.optInt("rev", 0)
+        // A hub notification may have switched sync off in flight. Rev can reset on disable.
+        if (_enabled.value != enabledAtStart) return false
         val remoteCount = reply.optInt("count", 0)
         val edit = p.edit()
             .putBoolean(KEY_ENABLED, remoteEnabled)
             .putInt(KEY_COUNT, remoteCount)
-        if (remoteRev > p.getInt(KEY_SINCE_REV, 0)) edit.putInt(KEY_SINCE_REV, remoteRev)
+        if (force || !remoteEnabled || remoteRev > since) edit.putInt(KEY_SINCE_REV, remoteRev)
         if (!remoteEnabled) clearTrackingKeys(p, edit)
         edit.apply()
         _enabled.value = remoteEnabled
@@ -295,6 +307,7 @@ object ProviderSync {
 
         val arr = reply.optJSONArray("providers") ?: return true
         for (i in 0 until arr.length()) {
+            if (!_enabled.value || NanoMuseCloud.account(context)?.accountId != expectedAccount) return false
             val item = arr.optJSONObject(i) ?: continue
             val syncId = item.optString("id", "").trim()
             if (syncId.isEmpty()) continue
@@ -310,7 +323,9 @@ object ProviderSync {
                 p.edit().remove("hash_$syncId").apply()
                 val localInstId = p.getString("inst_$syncId", null) ?: localBySyncId[syncId]?.instance?.id
                 val existing = localInstId?.let { r.instance(it) }
-                if (existing != null && (since > 0 || knownRev > 0 || existing.createdAt <= remoteMs)) {
+                // On first sign-in (`since == 0 && knownRev == 0`), never let an old remote tombstone
+                // delete an existing local own-key provider the user configured before signing in.
+                if (existing != null && (since > 0 || knownRev > 0)) {
                     applying = true
                     try {
                         r.removeInstance(existing.id)
@@ -336,8 +351,9 @@ object ProviderSync {
                     continue
                 }
                 val lastHash = p.getString("hash_$syncId", null)
-                if (knownRev == 0 && lastHash.isNullOrEmpty() && existingLocal.instance.createdAt > remoteMs + 5_000L) {
-                    // First sync with a clearly newer local config: keep local so syncAll uploads it.
+                if (knownRev == 0 && lastHash.isNullOrEmpty()) {
+                    // First sync with a pre-existing local provider: preserve local credentials
+                    // and configuration instead of overwriting them on first sign-in.
                     continue
                 }
             }
@@ -405,8 +421,9 @@ object ProviderSync {
                     useResponsesAPI = mapping.useResponsesAPI,
                     azureMode = azureMode,
                 )
-                r.addInstance(created)
+                // Save the credential before publishing the instance so observers see a ready provider.
                 if (apiKey.isNotEmpty()) r.saveApiKey(created.id, apiKey)
+                r.addInstance(created)
                 created
             }
         } finally {

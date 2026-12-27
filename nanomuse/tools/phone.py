@@ -18,6 +18,7 @@ finger. If there is no such element, the Sentinel asks conservatively.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ConfigDict
@@ -142,6 +143,7 @@ class PhoneAct(BaseTool):
     gui: GUISettings
     holds: Any = None
     hand_over_timeout: float = HAND_OVER_TIMEOUT_S
+    can_hand_over: Callable[[object], bool] | None = None
 
     # ------------------------------------------------------------------ risk
     def assess(self, args: dict[str, Any]) -> CallAssessment:
@@ -239,6 +241,10 @@ class PhoneAct(BaseTool):
     async def execute(self, **kwargs: Any) -> ToolResult:
         action = str(kwargs.get("action") or "")
         if action == "hand_over":
+            if self.can_hand_over is not None and not self.can_hand_over(kwargs.get("reason")):
+                return ToolResult.fail(
+                    "Only local sign-in or verification can interrupt unattended work."
+                )
             return await hand_over(
                 self.holds,
                 self.link,

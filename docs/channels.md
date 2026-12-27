@@ -97,6 +97,8 @@ A robot in a DingTalk group only hears messages that @ it.
 
 ### WeCom
 
+WeCom group chats and direct messages have separate histories. Earlier versions did not record the chat type. Those conversations remain available locally and are not merged into incoming chats. If WeCom reports the same destination for a group and a direct chat, the channel withholds replies to that destination to prevent a mix-up.
+
 In the WeCom admin console (企业微信管理后台) → *Security & management* → **Intelligent
 robot** (智能机器人):
 

@@ -15,6 +15,14 @@ from nanomuse.memory.store import MemoryStore, tokenize
 from nanomuse.server.followups import fresh_busy_events
 from nanomuse.server.waiting import personal_message, waiting_for
 
+PREFERENCE_PROMPT = """The person asked for one short Feed post now. Use only the supplied
+instructions and language. Choose one concrete idea they can try, or write a short checklist
+with specific steps and a useful example. Match the topic and format they asked for.
+You have no tools, browsing, personal records or live updates. If they want current news,
+offer a practical way to assess developments in their topic instead. Never claim to have
+found news, checked a source or taken an action. Do not invent events, links or citations.
+Return only one JSON item in an array: [{"title":"short heading","body":"ready to use text"}]."""
+
 PROMPT = """You are a personal assistant preparing something genuinely useful before it is asked for.
 Answer in the requested language. Return either [] or one JSON object inside an array.
 For each suggested pair, read the outstanding commitment and its supporting record.

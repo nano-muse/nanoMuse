@@ -430,7 +430,7 @@ private struct InstanceRow: View {
     }
 
     private var modelCount: Int {
-        store.visibleEntries(for: instance.id).count
+        store.visibleEntryCount(for: instance.id)
     }
 
     var body: some View {

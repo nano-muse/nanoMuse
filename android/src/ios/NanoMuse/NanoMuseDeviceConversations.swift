@@ -143,10 +143,19 @@ final class NanoMuseDeviceConversations: ObservableObject {
                     storageError = true
                     return
                 }
-                chats = archive.chats
+                chats = Self.deduplicateEmpty(archive.chats)
             }
         } catch {
             storageError = true
+        }
+    }
+
+    private static func deduplicateEmpty(_ list: [Chat]) -> [Chat] {
+        var seenEmptyDevices: Set<String> = []
+        return list.filter { chat in
+            let isEmpty = chat.turns.isEmpty && chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard isEmpty else { return true }
+            return seenEmptyDevices.insert(chat.destination.id).inserted
         }
     }
 
@@ -179,6 +188,17 @@ final class NanoMuseDeviceConversations: ObservableObject {
         let chat = Chat(destination: Destination(device))
         try save([chat] + chats)
         return chat.id
+    }
+
+    /// Reuse an existing usable conversation for `device` unless `forceNew` is set, preventing duplicate empty shells.
+    func openOrCreate(_ device: HubDevice, forceNew: Bool = false) throws -> String {
+        guard hub.others.contains(where: { $0.id == device.id }) else {
+            throw HubError(code: "no_device", message: "")
+        }
+        if !forceNew, let existing = chats.first(where: { $0.destination.id == device.id && !$0.contextLost }) {
+            return existing.id
+        }
+        return try create(device)
     }
 
     func draft(_ text: String, in id: String) throws {

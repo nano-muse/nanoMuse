@@ -209,6 +209,43 @@ function placeAfter(target: HTMLElement, node: HTMLElement): void {
   if (target.nextElementSibling !== node) target.insertAdjacentElement('afterend', node)
 }
 
+const ASKED_DONE = 'data-nm-asked'
+const ASKED_FROM_RE = /^\[Asked from ([^,\]]+), another device on this account\.[^\]]*\]\r?\n?/
+
+function parseAskedFrom(text: string): { from?: string; text: string } {
+  const m = ASKED_FROM_RE.exec(text)
+  if (!m?.[1]) return { text }
+  return { from: m[1].trim(), text: text.slice(m[0].length) }
+}
+
+/** Strip the internal `[Asked from <device>...]` routing preamble from desktop user bubbles and render a clean origin badge. */
+function dressAskedFromRows(content: HTMLElement, t: Translate): void {
+  for (const row of content.querySelectorAll<HTMLElement>(`[data-chat-flow-kind="user"]:not([${ASKED_DONE}])`)) {
+    const raw = row.textContent ?? ''
+    if (!raw.startsWith('[Asked from ')) continue
+    const parsed = parseAskedFrom(raw)
+    if (!parsed.from) continue
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    let firstNode: Text | null = null
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text
+      if ((node.nodeValue ?? '').includes('[Asked from ')) {
+        firstNode = node
+        break
+      }
+    }
+    if (!firstNode) continue
+    const stripped = parseAskedFrom(firstNode.nodeValue ?? '')
+    if (!stripped.from) continue
+    firstNode.nodeValue = stripped.text
+    row.setAttribute(ASKED_DONE, stripped.from)
+    if (!row.querySelector('.nm-remote-asked')) {
+      const badge = el('div', 'nm-remote-from nm-remote nm-remote-asked', t('chFrom', { device: stripped.from }))
+      row.append(badge)
+    }
+  }
+}
+
 /** Watch the document for the other devices' turns and show them as bubbles; returns the stop function. */
 export function renderRemoteBubbles(t: Translate): () => void {
   const cache = new Map<string, Remote>()
@@ -365,9 +402,13 @@ export function renderRemoteBubbles(t: Translate): () => void {
     }
   }
 
+  let rafId: number | undefined
   const sweep = () => {
     scheduled = undefined
+    rafId = undefined
+    if (stopped) return
     for (const content of document.querySelectorAll<HTMLElement>('[data-conversation-content][data-conversation-session]')) {
+      dressAskedFromRows(content, t)
       const sessionId = content.getAttribute('data-conversation-session') ?? ''
       if (!sessionId) continue
       const remote = cache.get(sessionId)
@@ -394,8 +435,12 @@ export function renderRemoteBubbles(t: Translate): () => void {
     }
   }
   const schedule = () => {
-    if (scheduled || stopped) return
-    scheduled = setTimeout(() => window.requestAnimationFrame(sweep), SWEEP_DELAY_MS)
+    if (scheduled || rafId !== undefined || stopped) return
+    scheduled = setTimeout(() => {
+      scheduled = undefined
+      if (stopped) return
+      rafId = window.requestAnimationFrame(sweep)
+    }, SWEEP_DELAY_MS)
   }
   /** Whether a mutation is one the bubbles made themselves: no sweep for those. */
   const ours = (m: MutationRecord): boolean => {
@@ -475,6 +520,7 @@ export function renderRemoteBubbles(t: Translate): () => void {
     window.removeEventListener('focus', pullOnFocus)
     document.removeEventListener('visibilitychange', pullOnFocus)
     if (scheduled) clearTimeout(scheduled)
+    if (rafId !== undefined) window.cancelAnimationFrame(rafId)
     if (expiry) clearTimeout(expiry)
     for (const root of markdownRoots.values()) root.unmount()
     markdownRoots.clear()

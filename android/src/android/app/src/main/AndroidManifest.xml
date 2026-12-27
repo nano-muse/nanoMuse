@@ -120,6 +120,10 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- #951: package visibility for Android 11+ system/OEM TextToSpeech engines -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- nanoMuse: the hands (0.1.12) list the apps with a launcher icon, so the
              screen model can open one by name. Android 11+ package visibility. -->
         <intent>
@@ -544,7 +548,15 @@
              which drives the agent loop headlessly. -->
         <receiver
             android:name=".scheduled.ScheduledTaskAlarmReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- nanoMuse: reply only to a pairing prompt opened in screen settings. -->
         <receiver android:name="io.github.nanomuse.ui.hands.HandsPairingReplyReceiver" android:exported="false" />

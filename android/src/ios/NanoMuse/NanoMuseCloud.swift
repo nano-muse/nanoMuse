@@ -128,10 +128,10 @@ struct NanoMuseCloudError: LocalizedError, Sendable {
 @MainActor
 enum NanoMuseCloud {
     nonisolated static let defaultBase = "https://cloud.nanomuse.cn"
+    nonisolated static let relayPreference = "nanomuse.cloud.base"
     static let label = "nanoMuse Cloud"
 
     private enum Keys {
-        static let base = "nanomuse.cloud.base"
         static let instance = "nanomuse.cloud.instance_id"
         static let account = "nanomuse.cloud.account"
         static let fresh = "nanomuse.cloud.fresh_account"
@@ -159,7 +159,7 @@ enum NanoMuseCloud {
     /// The relay this build talks to.
     static var baseURL: String {
         if canOverrideBase,
-           let custom = UserDefaults.standard.string(forKey: Keys.base)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let custom = UserDefaults.standard.string(forKey: relayPreference)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !custom.isEmpty {
             return trimSlash(custom)
         }
@@ -169,15 +169,22 @@ enum NanoMuseCloud {
     /// Whether the relay is one of the person's own rather than the default.
     static var usesOwnRelay: Bool { baseURL != defaultBase }
 
-    /// The host of the relay in use, for "Server: …" rows.
-    static var relayHost: String { URL(string: baseURL)?.host ?? baseURL }
+    /// Include the port so a different service on the same host is distinguishable.
+    static var relayHost: String { serverLabel(baseURL) }
+
+    nonisolated static func serverLabel(_ base: String) -> String {
+        guard let url = URL(string: base), let host = url.host else { return "" }
+        guard let port = url.port else { return host }
+        let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(name):\(port)"
+    }
 
     static func setBaseURL(_ url: String?) {
         let trimmed = url?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if trimmed.isEmpty {
-            UserDefaults.standard.removeObject(forKey: Keys.base)
+            UserDefaults.standard.removeObject(forKey: relayPreference)
         } else {
-            UserDefaults.standard.set(trimSlash(trimmed), forKey: Keys.base)
+            UserDefaults.standard.set(trimSlash(trimmed), forKey: relayPreference)
         }
     }
 
@@ -217,23 +224,38 @@ enum NanoMuseCloud {
         return AppLocalized("Enter the server's address, for example https://relay.example.org.")
     }
 
-    /// Whether `base` answers as a relay: `GET /healthz` with a 2xx. Throws the cloud error otherwise.
+    /// A reverse proxy can return its home page with HTTP 200 for an unknown route.
+    static func isRelayHealth(_ data: Data) -> Bool {
+        struct Health: Decodable {
+            let ok: Bool
+            let version: String
+        }
+        guard let health = try? JSONDecoder().decode(Health.self, from: data) else { return false }
+        return health.ok && !trimmed(health.version).isEmpty
+    }
+
     static func checkRelay(_ base: String) async throws {
         guard let url = URL(string: base + "/healthz") else {
             throw CloudError(code: "bad_base", message: "Bad relay address", status: 0)
         }
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 10
+        let data: Data
         let response: URLResponse
         do {
-            (_, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             throw CloudError(code: "unreachable", message: error.localizedDescription, status: 0)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             throw CloudError(code: "http_\(status)", message: "HTTP \(status)", status: status)
+        }
+        guard isRelayHealth(data) else {
+            throw CloudError(code: "not_relay", message: "", status: status)
         }
     }
 
@@ -286,8 +308,21 @@ enum NanoMuseCloud {
     nonisolated static func streamStallTimeout(for provider: any AgentProvider) -> TimeInterval {
         guard let openAI = provider as? OpenAIAgentProvider,
               let base = openAI.provider.customBaseURL.flatMap(normalizedRelay) else { return 120 }
-        let custom = UserDefaults.standard.string(forKey: Keys.base).flatMap(normalizedRelay)
+        let custom = UserDefaults.standard.string(forKey: relayPreference).flatMap(normalizedRelay)
         return base == (custom ?? defaultBase) ? 300 : 120
+    }
+
+    /// Memoized Keychain sign-in probe keyed by `(instanceId, authRevision)` so SwiftUI
+    /// body passes never perform synchronous Keychain XPC repeatedly.
+    private static var signedInCache: (instanceId: String, authRevision: UInt, value: Bool)?
+    /// Memoized decoded account metadata so `NanoMuseCloud.account` avoids JSON decoding every render.
+    private static var cachedAccountLoaded = false
+    private static var cachedAccountValue: Account?
+
+    static func invalidateSessionCaches() {
+        signedInCache = nil
+        cachedAccountLoaded = false
+        cachedAccountValue = nil
     }
 
     /// The provider instance the relay is signed in as, if it still exists.
@@ -297,8 +332,17 @@ enum NanoMuseCloud {
     }
 
     static var isSignedIn: Bool {
-        guard let inst = instance else { return false }
-        return !(ProviderKeychainHelper.loadAPIKey(instanceId: inst.id) ?? "").isEmpty
+        guard let inst = instance else {
+            signedInCache = nil
+            return false
+        }
+        let rev = ProviderConfigStore.shared.authRevision
+        if let cached = signedInCache, cached.instanceId == inst.id, cached.authRevision == rev {
+            return cached.value
+        }
+        let value = !(ProviderKeychainHelper.loadAPIKey(instanceId: inst.id) ?? "").isEmpty
+        signedInCache = (inst.id, rev, value)
+        return value
     }
 
     /// *Use nanoMuse Cloud models*: the account's models as a source. Signed in and the Cloud
@@ -330,10 +374,18 @@ enum NanoMuseCloud {
 
     static var account: Account? {
         get {
-            guard let data = UserDefaults.standard.data(forKey: Keys.account) else { return nil }
-            return try? JSONDecoder().decode(Account.self, from: data)
+            if cachedAccountLoaded { return cachedAccountValue }
+            cachedAccountLoaded = true
+            guard let data = UserDefaults.standard.data(forKey: Keys.account) else {
+                cachedAccountValue = nil
+                return nil
+            }
+            cachedAccountValue = try? JSONDecoder().decode(Account.self, from: data)
+            return cachedAccountValue
         }
         set {
+            cachedAccountLoaded = true
+            cachedAccountValue = newValue
             if let newValue, let data = try? JSONEncoder().encode(newValue) {
                 UserDefaults.standard.set(data, forKey: Keys.account)
             } else {
@@ -353,6 +405,7 @@ enum NanoMuseCloud {
     /// and a default group with the recommended chat model (only if the user has none yet).
     /// Returns the account as the relay sees it.
     static func verify(identifier: String, code: String, invite: String = "") async throws -> Account {
+        let base = baseURL
         var body: [String: Any] = [
             "identifier": sanitizeIdentifier(identifier),
             "code": sanitizeCode(code),
@@ -362,17 +415,18 @@ enum NanoMuseCloud {
         let cleanInvite = sanitizeIdentifier(invite)
         if !cleanInvite.isEmpty { body["invite"] = cleanInvite.uppercased() }
         let reply = try await call("POST", "/v1/auth/verify", body: body, token: nil)
-        return try await adopt(reply)
+        return try await adopt(reply, from: base)
     }
 
     /// The other way in: the account's password instead of a code (relay 0.12+).
     static func login(identifier: String, password: String) async throws -> Account {
+        let base = baseURL
         let reply = try await call(
             "POST", "/v1/auth/login",
             body: ["identifier": sanitizeIdentifier(identifier), "password": password, "device": deviceName],
             token: nil
         )
-        return try await adopt(reply)
+        return try await adopt(reply, from: base)
     }
 
     /// "iPhone iOS 18.1", what the relay lists under signed-in devices.
@@ -388,13 +442,13 @@ enum NanoMuseCloud {
     }
 
     /// A sign-in reply → the provider instance, its models, a default group, the cached account.
-    private static func adopt(_ reply: [String: Any]) async throws -> Account {
+    private static func adopt(_ reply: [String: Any], from base: String) async throws -> Account {
+        guard !Task.isCancelled, base == baseURL else { throw CancellationError() }
         guard let apiKey = reply["api_key"] as? String, !apiKey.isEmpty else {
             throw CloudError(code: "bad_reply", message: "The relay sent no key", status: 0)
         }
         // The host the code was sent to is the host the key is for; the relay's own idea of
         // its public address (`base_url`) is informational.
-        let base = baseURL
         let store = ProviderConfigStore.shared
         // C12: who was here before the key is written — the phone's own set (signed out), or
         // an account a sign-in reached without a sign-out (nothing of it is deleted without
@@ -430,6 +484,7 @@ enum NanoMuseCloud {
             inst = fresh
         }
         UserDefaults.standard.set(inst.id, forKey: Keys.instance)
+        signedInCache = nil
         UserDefaults.standard.removeObject(forKey: Keys.ended) // a sign-in answers the sentence (C12)
         // A sign-in that created the account owes the first run a password page (NanoMuseFirstRun).
         if (reply["created"] as? Bool) == true { UserDefaults.standard.set(true, forKey: Keys.fresh) }
@@ -522,6 +577,8 @@ enum NanoMuseCloud {
             return error.localizedDescription
         }
         switch cloud.code {
+        case "not_relay":
+            return AppLocalized("This address did not return a nanoMuse relay health check. Check the server address and port.")
         case "bad_identifier":
             return AppLocalized("Enter a phone number or an e-mail address.")
         case "phone_region":
@@ -598,6 +655,10 @@ enum NanoMuseCloud {
             return AppLocalized("Sign-ups are paused on this relay for now. An account that already exists can still sign in.")
         case "domain_limited":
             return AppLocalized("Today's sign-up limit for addresses at that domain is reached on this relay. Try again tomorrow, or use another address.")
+        case "ip_limited":
+            return AppLocalized("Too many sign-ups from this network today. Try again tomorrow or switch networks.")
+        case "client_not_supported":
+            return AppLocalized("Please update nanoMuse to the latest version to sign in.")
         case "channel_unsupported":
             return AppLocalized("This relay does not send codes to that kind of address. Use the other kind (e-mail or phone number), or sign in with a password.")
         case "daily_cap":
@@ -615,6 +676,9 @@ enum NanoMuseCloud {
             default: break
             }
             let bare = cloud.message.isEmpty || cloud.message.hasPrefix("HTTP ")
+            if bare, (400...499).contains(cloud.status) {
+                return String(format: AppLocalized("Request failed (HTTP %lld)"), Int64(cloud.status))
+            }
             return bare ? AppLocalized("nanoMuse Cloud could not complete the request.") : cloud.message
         }
     }
@@ -700,6 +764,7 @@ enum NanoMuseCloud {
     }
 
     static func clear() {
+        invalidateSessionCaches()
         UserDefaults.standard.removeObject(forKey: Keys.instance)
         UserDefaults.standard.removeObject(forKey: Keys.account)
         UserDefaults.standard.removeObject(forKey: Keys.fresh)

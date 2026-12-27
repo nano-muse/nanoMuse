@@ -366,19 +366,12 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         configureLocationManager()
         logger.info("[BackgroundKeepAlive] Setup: enabled=\(self.enhancedBackgroundEnabled), locationTracking=\(self.locationTrackingEnabled)")
 
-        if #available(iOS 17.0, *) {
-            let probe = CLBackgroundActivitySession()
-            probe.invalidate()
-            logger.info("[BKA] unconditional orphan-session retract on setup")
-        }
-
         // [T-ios-bgactivitysession-leak] A CLBackgroundActivitySession outlives
         // app termination by design: if the previous process was force-killed
         // without invalidating it, iOS keeps the system location indicator
         // pinned to the Dynamic Island and relaunches us when the user taps it.
-        // On cold start, before deciding whether keep-alive should run, clear
-        // any orphaned session + stale Live Activity so a leaked session from a
-        // prior run doesn't keep the indicator (and a dead Live Activity) up.
+        // Retract only when a persisted flag shows a prior run left a session active,
+        // avoiding unconditional blocking locationd XPC on every cold launch (#911).
         retractOrphanedLocationSession(caller: "setup")
         AgentLiveActivityManager.shared.cleanupStaleActivities(source: "BKA.setup")
 
@@ -871,7 +864,9 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         guard isBackground else { return }
 
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        if NanoMuseSafetyLevel.current != .unattended { // nanoMuse: no background permission prompts.
+            center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        }
 
         let category = UNNotificationCategory(
             identifier: Self.bgTaskCategoryId,
@@ -1051,10 +1046,13 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         }
     }
 
+    private static let activeLocationSessionKey = "bka.hasActiveLocationSession"
+
     private func startBackgroundActivitySession() {
         guard liveUpdatesTask == nil else { return }
 
         if #available(iOS 17.0, *) {
+            UserDefaults.standard.set(true, forKey: Self.activeLocationSessionKey)
             let session = CLBackgroundActivitySession()
             bgActivitySession = session
             logger.info("[BKA][LocationLA] CLBackgroundActivitySession created")
@@ -1094,6 +1092,7 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
             (bgActivitySession as? CLBackgroundActivitySession)?.invalidate()
         }
         bgActivitySession = nil
+        UserDefaults.standard.set(false, forKey: Self.activeLocationSessionKey)
         if hadSomething {
             logger.info("[BKA][LocationLA] stopped")
         }
@@ -1122,8 +1121,11 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     private func retractOrphanedLocationSession(caller: String) {
         guard #available(iOS 17.0, *) else { return }
         guard liveUpdatesTask == nil, bgActivitySession == nil else { return }
+        // #911: only touch locationd when a prior process actually left a location session armed.
+        guard UserDefaults.standard.bool(forKey: Self.activeLocationSessionKey) else { return }
         let probe = CLBackgroundActivitySession()
         probe.invalidate()
+        UserDefaults.standard.set(false, forKey: Self.activeLocationSessionKey)
         logger.info("[BKA][LocationLA] retracted orphaned CLBackgroundActivitySession (caller=\(caller))")
     }
 

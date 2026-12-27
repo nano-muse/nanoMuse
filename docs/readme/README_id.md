@@ -41,7 +41,7 @@
 
 **nanoMuse adalah agen pribadi sumber terbuka untuk setiap perangkat yang kamu miliki.** Satu agen dengan nama dan rupa sendiri, seperti [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) dari Meta: ia mengerjakan sesuatu alih-alih sekadar menjawab pertanyaan, terus bekerja saat aplikasinya ditutup, mengingatmu, dan berhenti untuk bertanya sebelum melakukan apa pun yang tidak bisa kamu batalkan.
 
-*nano* berarti satu paket lengkap yang cukup kecil untuk kamu jalankan dan pasang sendiri: aplikasi ponsel, aplikasi desktop, konsol web, dan relay yang menghubungkan semuanya ada di repositori ini, di bawah GPL-3.0-or-later. **[Gratis, sumber terbuka, nirlaba. Mari bangun bersama.](../../CONTRIBUTING.md)** Masuk dan kamu mendapat jatah gratis pemakaian model di relay komunitas (pengembang yang membayarnya); kalau habis, [pakai kunci sendiri](../own-key.md). Relay yang sama bisa berjalan di servermu, jadi tidak ada data yang harus keluar dari rumahmu. Versi terbaru: **1.0.11 Lantern**, [catatan rilis](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.11) · [coba di browser](https://demo.nanomuse.dev/).
+*nano* berarti satu paket lengkap yang cukup kecil untuk kamu jalankan dan pasang sendiri: aplikasi ponsel, aplikasi desktop, konsol web, dan relay yang menghubungkan semuanya ada di repositori ini, di bawah GPL-3.0-or-later. **[Gratis, sumber terbuka, nirlaba. Mari bangun bersama.](../../CONTRIBUTING.md)** Masuk dan kamu mendapat jatah gratis pemakaian model di relay komunitas (pengembang yang membayarnya); kalau habis, [pakai kunci sendiri](../own-key.md). Relay yang sama bisa berjalan di servermu, jadi tidak ada data yang harus keluar dari rumahmu. Versi terbaru: **1.0.12 Anchor**, [catatan rilis](https://github.com/nano-muse/nanoMuse/releases/tag/v1.0.12) · [coba di browser](https://demo.nanomuse.dev/).
 
 > [!NOTE]
 > **nanoMuse terus berkembang**
@@ -54,6 +54,8 @@ https://github.com/user-attachments/assets/c7694d5a-9450-4f99-9254-5d70560d7565
 
 ## 🗞️ Kabar
 
+- `2026-12-16` 🎉 [MemGUI-Agent](https://memgui-agent.github.io/), agen GUI seluler kami untuk tugas panjang, diterima di ICLR 2027!
+- `2026-12-16` 🎤 Kami mempresentasikan nanoMuse dan mengikuti diskusi panel tentang agen pribadi di [AgenticAICon 2026](https://agenticaicon.zhidx.com/2026beijing/) di Beijing.
 - `2026-12-06` 💬 Bergabunglah dengan [komunitas nanoMuse](https://nanomuse.cn/community/) di WeChat, Xiaohongshu, Feishu dan Discord.
 - `2026-12-01` 🎉 [MobileForge](https://mobile-forge.github.io/), riset kami tentang adaptasi agen GUI seluler tanpa anotasi, diterima di AAAI 2027!
 - `2026-11-28` 🎤 Kami membagikan arsitektur dan algoritma nanoMuse di [SEE Conf 2026](https://seeconf.antgroup.com/) ([materi presentasi](https://github.com/antgroup/SEEConf/blob/main/2026/%E5%8D%93%E8%B6%8A%20AI%20%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/3.%E5%88%98%E5%B9%BF%E4%B9%89%EF%BC%9AnanoMuse-%20Personal%20Agent%20%E7%9A%84%E7%B3%BB%E7%BB%9F%E6%9E%B6%E6%9E%84%E4%B8%8E%E7%AE%97%E6%B3%95%E5%AE%9E%E8%B7%B5.pdf)).
@@ -71,11 +73,11 @@ Semua versi: [releases](https://github.com/nano-muse/nanoMuse/releases).
 | | |
 |---|---|
 | **Browser** | [demo.nanomuse.dev](https://demo.nanomuse.dev/): sebuah nanoMuse di ponsel simulasi, setelah masuk. Ini demo; aplikasi di bawah inilah yang sebenarnya |
-| **Android** 8.0+, arm64 | [nanoMuse-1.0.11-arm64.apk](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.11/nanoMuse-1.0.11-arm64.apk): setiap versi ditandatangani dengan kunci yang sama dan dipasang menimpa versi sebelumnya |
+| **Android** 8.0+, arm64 | [nanoMuse-1.0.12-arm64.apk](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-1.0.12-arm64.apk): setiap versi ditandatangani dengan kunci yang sama dan dipasang menimpa versi sebelumnya |
 | **iPhone / iPad** | [TestFlight](https://testflight.apple.com/join/ZHexbDqc): versi beta yang sudah lolos tinjauan beta Apple; pasang dari tautan ini · [iOS](../ios.md) |
-| **macOS** 12+ | [Apple Silicon](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.11/nanoMuse-Desktop-1.0.11-mac-arm64.dmg) · [Intel](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.11/nanoMuse-Desktop-1.0.11-mac-x64.dmg). Belum dinotarisasi: klik kanan → *Open* saat pertama kali |
-| **Windows** 10+ | [nanoMuse-Desktop-1.0.11-win-x64.exe](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.11/nanoMuse-Desktop-1.0.11-win-x64.exe): klik *Run anyway* sekali |
-| **Linux** | [AppImage (x64)](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.11/nanoMuse-Desktop-1.0.11-linux-x64.AppImage) · [.deb (x64)](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.11/nanoMuse-Desktop-1.0.11-linux-x64.deb) · [.deb (arm64)](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.11/nanoMuse-Desktop-1.0.11-linux-arm64.deb) · [tar.gz (x64)](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.11/nanoMuse-Desktop-1.0.11-linux-x64.tar.gz) |
+| **macOS** 12+ | [Apple Silicon](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-Desktop-1.0.12-mac-arm64.dmg) · [Intel](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-Desktop-1.0.12-mac-x64.dmg). Belum dinotarisasi: klik kanan → *Open* saat pertama kali |
+| **Windows** 10+ | [nanoMuse-Desktop-1.0.12-win-x64.exe](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-Desktop-1.0.12-win-x64.exe): klik *Run anyway* sekali |
+| **Linux** | [AppImage (x64)](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-Desktop-1.0.12-linux-x64.AppImage) · [.deb (x64)](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-Desktop-1.0.12-linux-x64.deb) · [.deb (arm64)](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-Desktop-1.0.12-linux-arm64.deb) · [tar.gz (x64)](https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-Desktop-1.0.12-linux-x64.tar.gz) |
 | **Docker** | `bash scripts/self-host.sh --local` untuk relay sendiri; `docker compose up -d app` untuk aplikasi web di servermu; lihat [self-hosting](../self-hosting.md) |
 
 Semua unduhan berasal dari [rilis terbaru](https://github.com/nano-muse/nanoMuse/releases/latest); berkas yang sama ada di [nanomuse.cn/dl](https://nanomuse.cn/dl/) kalau GitHub lambat di tempatmu. Buka aplikasinya, masuk dengan e-mail atau nomor ponsel Tiongkok daratan, dan agen langsung punya model untuk berpikir. Ponsel, desktop, dan web memakai satu akun dan menampilkan percakapan yang sama.
@@ -149,14 +151,16 @@ Semua orang yang perubahannya sudah masuk ke `main`, dari daftar kontributor Git
 <p>
 <a href="https://github.com/Yicheng-Mark"><img src="https://avatars.githubusercontent.com/u/250364610?v=4&s=48" width="48" height="48" alt="Yicheng-Mark"></a>
 <a href="https://github.com/cutey-none"><img src="https://avatars.githubusercontent.com/u/47075002?v=4&s=48" width="48" height="48" alt="cutey-none"></a>
-<a href="https://github.com/blap"><img src="https://avatars.githubusercontent.com/u/913963?v=4&s=48" width="48" height="48" alt="blap"></a>
 <a href="https://github.com/Longfellow1"><img src="https://avatars.githubusercontent.com/u/53395614?v=4&s=48" width="48" height="48" alt="Longfellow1"></a>
+<a href="https://github.com/blap"><img src="https://avatars.githubusercontent.com/u/913963?v=4&s=48" width="48" height="48" alt="blap"></a>
 <a href="https://github.com/Mola-maker"><img src="https://avatars.githubusercontent.com/u/229602071?v=4&s=48" width="48" height="48" alt="Mola-maker"></a>
 <a href="https://github.com/wsvn53"><img src="https://avatars.githubusercontent.com/u/912204?v=4&s=48" width="48" height="48" alt="wsvn53"></a>
 <a href="https://github.com/hobostay"><img src="https://avatars.githubusercontent.com/u/110803307?v=4&s=48" width="48" height="48" alt="hobostay"></a>
 <a href="https://github.com/z1010223zero-pixel"><img src="https://avatars.githubusercontent.com/u/228320705?v=4&s=48" width="48" height="48" alt="z1010223zero-pixel"></a>
 <a href="https://github.com/cugbtang"><img src="https://avatars.githubusercontent.com/u/34121664?v=4&s=48" width="48" height="48" alt="cugbtang"></a>
 <a href="https://github.com/jiangkaiqi2005"><img src="https://avatars.githubusercontent.com/u/184961141?v=4&s=48" width="48" height="48" alt="jiangkaiqi2005"></a>
+<a href="https://github.com/chuiwenwei"><img src="https://avatars.githubusercontent.com/u/11819572?v=4&s=48" width="48" height="48" alt="chuiwenwei"></a>
+<a href="https://github.com/maebahesioru"><img src="https://avatars.githubusercontent.com/u/250837564?v=4&s=48" width="48" height="48" alt="maebahesioru"></a>
 <a href="https://github.com/Battleplus"><img src="https://avatars.githubusercontent.com/u/121445871?v=4&s=48" width="48" height="48" alt="Battleplus"></a>
 <a href="https://github.com/PovedaAqui"><img src="https://avatars.githubusercontent.com/u/9494679?v=4&s=48" width="48" height="48" alt="PovedaAqui"></a>
 <a href="https://github.com/Lookoff-AIMLAPI"><img src="https://avatars.githubusercontent.com/u/227839683?v=4&s=48" width="48" height="48" alt="Lookoff-AIMLAPI"></a>
@@ -165,12 +169,14 @@ Semua orang yang perubahannya sudah masuk ke `main`, dari daftar kontributor Git
 <a href="https://github.com/takiAA"><img src="https://avatars.githubusercontent.com/u/119551932?v=4&s=48" width="48" height="48" alt="takiAA"></a>
 <a href="https://github.com/al-global-tech"><img src="https://avatars.githubusercontent.com/u/155616440?v=4&s=48" width="48" height="48" alt="al-global-tech"></a>
 <a href="https://github.com/zzpzz009"><img src="https://avatars.githubusercontent.com/u/167040014?v=4&s=48" width="48" height="48" alt="zzpzz009"></a>
+<a href="https://github.com/yogev-nimble"><img src="https://avatars.githubusercontent.com/u/312068962?v=4&s=48" width="48" height="48" alt="yogev-nimble"></a>
 <a href="https://github.com/weare-linkrra"><img src="https://avatars.githubusercontent.com/u/355012752?v=4&s=48" width="48" height="48" alt="weare-linkrra"></a>
 <a href="https://github.com/DennyHo0917"><img src="https://avatars.githubusercontent.com/u/149746199?v=4&s=48" width="48" height="48" alt="DennyHo0917"></a>
-<a href="https://github.com/Ichiro786"><img src="https://avatars.githubusercontent.com/u/158778170?v=4&s=48" width="48" height="48" alt="Ichiro786"></a>
-<a href="https://github.com/yatping"><img src="https://avatars.githubusercontent.com/u/15101928?v=4&s=48" width="48" height="48" alt="yatping"></a>
-<a href="https://github.com/ZxlDragonDoctor"><img src="https://avatars.githubusercontent.com/u/152901610?v=4&s=48" width="48" height="48" alt="ZxlDragonDoctor"></a>
 <a href="https://github.com/aliabbas6622"><img src="https://avatars.githubusercontent.com/u/193962983?v=4&s=48" width="48" height="48" alt="aliabbas6622"></a>
+<a href="https://github.com/ZxlDragonDoctor"><img src="https://avatars.githubusercontent.com/u/152901610?v=4&s=48" width="48" height="48" alt="ZxlDragonDoctor"></a>
+<a href="https://github.com/yatping"><img src="https://avatars.githubusercontent.com/u/15101928?v=4&s=48" width="48" height="48" alt="yatping"></a>
+<a href="https://github.com/Ichiro786"><img src="https://avatars.githubusercontent.com/u/158778170?v=4&s=48" width="48" height="48" alt="Ichiro786"></a>
+<a href="https://github.com/songdaochuanshu"><img src="https://avatars.githubusercontent.com/u/81367559?v=4&s=48" width="48" height="48" alt="songdaochuanshu"></a>
 <a href="https://github.com/Fortune3th"><img src="https://avatars.githubusercontent.com/u/162728596?v=4&s=48" width="48" height="48" alt="Fortune3th"></a>
 <a href="https://github.com/maidivh"><img src="https://avatars.githubusercontent.com/u/22905321?v=4&s=48" width="48" height="48" alt="maidivh"></a>
 <a href="https://github.com/knowhycodata"><img src="https://avatars.githubusercontent.com/u/194148385?v=4&s=48" width="48" height="48" alt="knowhycodata"></a>
@@ -180,7 +186,10 @@ Semua orang yang perubahannya sudah masuk ke `main`, dari daftar kontributor Git
 <a href="https://github.com/brajendrak00068"><img src="https://avatars.githubusercontent.com/u/56827534?v=4&s=48" width="48" height="48" alt="brajendrak00068"></a>
 <a href="https://github.com/aiapienthusiast"><img src="https://avatars.githubusercontent.com/u/327629069?v=4&s=48" width="48" height="48" alt="aiapienthusiast"></a>
 <a href="https://github.com/Specstreamai"><img src="https://avatars.githubusercontent.com/u/333137486?v=4&s=48" width="48" height="48" alt="Specstreamai"></a>
+<a href="https://github.com/robpalumbowow"><img src="https://avatars.githubusercontent.com/u/288336356?v=4&s=48" width="48" height="48" alt="robpalumbowow"></a>
+<a href="https://github.com/RanjithRagavan"><img src="https://avatars.githubusercontent.com/u/43761047?v=4&s=48" width="48" height="48" alt="RanjithRagavan"></a>
 <a href="https://github.com/mongo027"><img src="https://avatars.githubusercontent.com/u/275146281?v=4&s=48" width="48" height="48" alt="mongo027"></a>
+<a href="https://github.com/Opgeek-1"><img src="https://avatars.githubusercontent.com/u/173865771?v=4&s=48" width="48" height="48" alt="Opgeek-1"></a>
 <a href="https://github.com/jasontospas"><img src="https://avatars.githubusercontent.com/u/79001000?v=4&s=48" width="48" height="48" alt="jasontospas"></a>
 <a href="https://github.com/kvlshah"><img src="https://avatars.githubusercontent.com/u/41369518?v=4&s=48" width="48" height="48" alt="kvlshah"></a>
 <a href="https://github.com/jperla"><img src="https://avatars.githubusercontent.com/u/3724?v=4&s=48" width="48" height="48" alt="jperla"></a>
@@ -188,7 +197,9 @@ Semua orang yang perubahannya sudah masuk ke `main`, dari daftar kontributor Git
 <a href="https://github.com/henrikdukefoss"><img src="https://avatars.githubusercontent.com/u/76407537?v=4&s=48" width="48" height="48" alt="henrikdukefoss"></a>
 <a href="https://github.com/furkanerday"><img src="https://avatars.githubusercontent.com/u/20997165?v=4&s=48" width="48" height="48" alt="furkanerday"></a>
 <a href="https://github.com/Felixkw12"><img src="https://avatars.githubusercontent.com/u/151852644?v=4&s=48" width="48" height="48" alt="Felixkw12"></a>
+<a href="https://github.com/Ayodeji97"><img src="https://avatars.githubusercontent.com/u/52072871?v=4&s=48" width="48" height="48" alt="Ayodeji97"></a>
 <a href="https://github.com/isHeSatoshi"><img src="https://avatars.githubusercontent.com/u/83160620?v=4&s=48" width="48" height="48" alt="isHeSatoshi"></a>
+<a href="https://github.com/AbdAlrahmanAlQaroot"><img src="https://avatars.githubusercontent.com/u/80766136?v=4&s=48" width="48" height="48" alt="AbdAlrahmanAlQaroot"></a>
 </p>
 <!-- contributors:end -->
 

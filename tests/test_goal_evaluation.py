@@ -1043,6 +1043,24 @@ class GoalEvaluationTests(unittest.TestCase):
                 ledger.record(contract, run_two, ev_two, now=NOW + 2, previous=bad_prev)
             ledger.close()
 
+    def test_self_report_cannot_mask_independent_rejection(self) -> None:
+        contract = replace(self.contract, criteria=(replace(self.criterion, tier=1),))
+        claim = self.evidence(True, id="claim", call_id="self", collector="llm.self_report")
+        verdict = self.evidence(False, id="verify", call_id="verify")
+        result = evaluate(contract, self.goal_run, [claim, verdict], now=NOW)
+        self.assertEqual(result["status"], "contradicted")
+        self.assertEqual(result["tier1_failed"], ["accepted"])
+        self.assertEqual(result["evidence"], {"accepted": ["verify"]})
+        self.assertIn("claim", result["rejected"])
+        self.assertEqual(decide(result), ("replan", "review_plan"))
+        self.assertNotEqual(decide(result, approved_result_id=result["id"])[0], "stop")
+
+    def test_unverified_result_cannot_stop_with_approval(self) -> None:
+        claim = self.evidence(collector="llm.self_report")
+        result = evaluate(self.contract, self.goal_run, [claim], now=NOW)
+        self.assertEqual(result["evidence"], {"accepted": []})
+        self.assertNotEqual(decide(result, approved_result_id=result["id"])[0], "stop")
+
 
 class UpstreamCharacterizationTests(unittest.TestCase):
     """Load the actual stdlib-only upstream store, with no application initialization."""

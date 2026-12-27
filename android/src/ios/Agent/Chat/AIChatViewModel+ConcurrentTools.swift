@@ -88,6 +88,8 @@ extension AIChatViewModel {
         batchBudget: BatchImageBudget
     ) async -> ToolExecOutcome {
         let blockIdx = tu.blockIdx
+        // nanoMuse: a waiting iPhone tool must not inherit a later turn's authority.
+        let handsTurn = tu.name == "iphone_hands" ? directLocalAgentTurn : nil
 
         // Graceful cancel pre-check: any task that begins after the user
         // tapped Stop short-circuits with a synthetic cancellation result
@@ -641,6 +643,36 @@ extension AIChatViewModel {
                 }
             }
 
+        case "iphone_hands":
+            // nanoMuse: pass the native turn receipt separately from model-controlled arguments.
+            let handsResult = await NanoMuseIOSHands.shared.execute(
+                args: toolArgs, sessionId: sessionId, expectedTurn: handsTurn
+            )
+            toolOutput = handsResult.text
+            toolSuccess = handsResult.success
+            var handsImagePath: String? = nil
+            if let data = handsResult.imageData {
+                toolImageData = Self.resizedImageData(data, maxLongEdge: 2000) ?? data
+                toolImageMimeType = handsResult.imageMimeType ?? "image/jpeg"
+                let timestamp = Int(Date().timeIntervalSince1970)
+                let filename = "ios_hands_\(timestamp).jpg"
+                let sid = sessionId ?? "unknown"
+                let persistDir = Self.minisBrowserPersistentDir(for: sid)
+                try? FileManager.default.createDirectory(at: persistDir, withIntermediateDirectories: true)
+                let persistPath = persistDir.appendingPathComponent(filename)
+                try? data.write(to: persistPath)
+                handsImagePath = persistPath.path
+                let linuxPath = "\(Self.minisBrowserLinuxDir)/\(filename)"
+                toolImageLinuxPath = linuxPath
+                if let minisURL = linuxPathToMinisURL(linuxPath) {
+                    toolOutput += "\nminis_url: \(minisURL)"
+                }
+            }
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = toolOutput
+                messages[msgIdx].blocks[blockIdx].imageFilePath = handsImagePath
+            }
+
         case "read_image":
             let pathArg = toolArgs["path"] as? String ?? ""
             let resolvedURL = await resolveMinisPath(pathArg)
@@ -844,14 +876,15 @@ extension AIChatViewModel {
         // Create snapshot from tool output.
         let snapshot: ToolSnapshot
         switch tu.name {
-        case "browser_use":
+        case "browser_use", "iphone_hands":
             if let imagePath = (msgIdx < messages.count && blockIdx < messages[msgIdx].blocks.count)
                 ? messages[msgIdx].blocks[blockIdx].imageFilePath : nil,
                let imageData = try? Data(contentsOf: URL(fileURLWithPath: imagePath)),
                let sid = sessionId {
                 let ref = await ChatStore.shared.saveMedia(
                     data: imageData, mimeType: "image/jpeg", sessionId: sid,
-                    originalFileName: "browser_snapshot.jpg", subdir: "browser",
+                    originalFileName: tu.name == "iphone_hands" ? "ios_hands_snapshot.jpg" : "browser_snapshot.jpg",
+                    subdir: "browser",
                     linuxPath: toolImageLinuxPath
                 )
                 snapshot = ToolSnapshot(type: .image, text: nil, mediaRef: ref, duration: toolDuration)
@@ -928,7 +961,7 @@ extension AIChatViewModel {
             let offloadResult = offloadToolOutput(toolOutput, toolName: tu.name, toolId: tu.id)
             let offloadMinisURL = linuxPathToMinisURL(offloadResult.linuxPath)
             let truncatedBody: String
-            if tu.name == "shell_execute" || tu.name == "browser_use" {
+            if tu.name == "shell_execute" || tu.name == "browser_use" || tu.name == "iphone_hands" {
                 let halfLen = maxToolResultLength / 2
                 truncatedBody = String(toolOutput.prefix(halfLen))
                     + "\n\n...\n\n"

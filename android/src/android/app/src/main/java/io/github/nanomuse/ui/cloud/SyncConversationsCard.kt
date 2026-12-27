@@ -110,7 +110,7 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
             )
         }
         MuseCaption(text = stringResource(R.string.nm_sync_media_sub))
-        // contract C9: main first — side chats stay on this phone unless asked for (per device, off by default)
+        // C9: this device includes side chats by default while conversation sync is on.
         val sideChats by ConversationSync.sideChats.collectAsState()
         MuseGap()
         MuseCard {

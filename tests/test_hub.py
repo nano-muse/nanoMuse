@@ -1534,13 +1534,13 @@ def test_device_chat_abandonment_stops_target_and_clears_working_state(
     assert not relay.drain("call")
 
 
-@pytest.mark.parametrize("unattended", [False, True])
+@pytest.mark.parametrize("unattended", [None, "unattended", "unattended_local"])
 def test_device_chat_relays_its_approval_card_back(hub_server, unattended) -> None:
     client, service, _llm, relay = hub_server
     sign_in(client)
     wait_for(lambda: client.get("/api/hub").json()["state"] == "connected")
     if unattended:
-        client.put("/api/settings", json={"sentinel_mode": "unattended"}).raise_for_status()
+        client.put("/api/settings", json={"sentinel_mode": unattended}).raise_for_status()
     approved: list[dict[str, Any]] = []
     approved_task: list[str] = []
 

@@ -41,6 +41,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -51,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -69,12 +71,25 @@ import androidx.compose.ui.unit.sp
 import com.openminis.app.R
 import com.openminis.app.data.db.ChatSessionEntity
 import com.openminis.app.data.repository.ChatRepository
+import com.openminis.app.service.SessionActivityTracker
 import com.openminis.app.ui.theme.ChatColors
+import io.github.nanomuse.chat.ChatRowActivity
+import io.github.nanomuse.chat.protectedDrawerSessions
+import io.github.nanomuse.chat.resolveChatRowActivity
+import io.github.nanomuse.chat.sortSideChatsByActivity
 import io.github.nanomuse.cloud.NanoMuseCloud
+import io.github.nanomuse.guard.RiskGate
+import io.github.nanomuse.guard.SessionAccess
 import io.github.nanomuse.hub.DeviceConversations
+import io.github.nanomuse.hub.Hub
+import io.github.nanomuse.hub.HubStatus
+import io.github.nanomuse.sync.ConversationSync
+import io.github.nanomuse.ui.chat.ChatActivityMark
+import io.github.nanomuse.ui.chat.ChatActivitySubtitle
 import io.github.nanomuse.ui.cloud.deviceConversationColor
 import io.github.nanomuse.ui.cloud.deviceConversationLabel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -103,6 +118,7 @@ fun SideChatDrawer(
     onSettings: () -> Unit,
     onSetMain: (String) -> Unit,
     onDeleteSession: ((String) -> Unit)? = null,
+    onDeleteAllSideChats: ((List<String>) -> Unit)? = null,
     onSystemFiles: (() -> Unit)? = null,
     onDevices: (() -> Unit)? = null,
     onCoding: (() -> Unit)? = null,
@@ -111,10 +127,11 @@ fun SideChatDrawer(
     var renameTarget by remember { mutableStateOf<ChatSessionEntity?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ChatSessionEntity?>(null) }
+    var deleteAllConfirm by remember { mutableStateOf(false) }
     val sessions by chatRepository.observeSessions().collectAsState(initial = emptyList())
     // nanoMuse: the account's other devices, for the row under the main chat
-    val hubConnected by io.github.nanomuse.hub.Hub.connected.collectAsState()
-    val hubDevices by io.github.nanomuse.hub.Hub.devices.collectAsState()
+    val hubStatus by Hub.status.collectAsState()
+    val hubDevices by Hub.devices.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     var query by remember { mutableStateOf("") }
     val accountId = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() }
@@ -124,24 +141,72 @@ fun SideChatDrawer(
             withContext(Dispatchers.IO) { DeviceConversations.open(context, accountId).list() }
         }.getOrDefault(emptyList())
     }
-    val visibleDeviceChats = remember(deviceChats, hubDevices, query) {
+    val drawerScope = rememberCoroutineScope()
+    val visibleDeviceChats = remember(deviceChats, hubDevices, query, currentDeviceChatId) {
         deviceChats.filter { row ->
+            val id = row.optString("id")
+            val hasTurnsOrDraft = DeviceConversations.turns(row).isNotEmpty() || row.optString("draft").isNotBlank()
+            if (!hasTurnsOrDraft && id != currentDeviceChatId) return@filter false
             val target = hubDevices.find { it.id == row.optString("device") }
             query.isBlank() || (target?.name ?: row.optString("name")).contains(query, ignoreCase = true)
         }
     }
-    val othersOnline = remember(hubDevices) { hubDevices.count { it.online && it.kind != "web" && it.id != io.github.nanomuse.hub.Hub.deviceId(context) } }
+    val othersOnline = remember(hubDevices) { hubDevices.count { it.online && it.kind != "web" && it.id != Hub.deviceId(context) } }
     // nanoMuse: computers whose runtime can show and steer coding agents (Cursor, Codex, Claude Code)
     val codingComputers = remember(hubDevices) {
-        hubDevices.count { it.online && it.actions.contains("coding.sessions") && it.id != io.github.nanomuse.hub.Hub.deviceId(context) }
+        hubDevices.count { it.online && it.actions.contains("coding.sessions") && it.id != Hub.deviceId(context) }
     }
+    val trackedGoals by remember(context) { io.github.nanomuse.goals.GoalStore.get(context).goals }.collectAsState()
+    val goalSessionIds = remember(trackedGoals) { trackedGoals.mapNotNull { it.sessionId }.toSet() }
+    val protected by SessionAccess.protected.collectAsState()
+    val protectedSessions = remember(protected, trackedGoals) { protectedDrawerSessions(protected, trackedGoals) }
+    // nanoMuse: live drawer activity aggregated once for all rows (local approvals, active turns,
+    // per-session tool steps, and remote device presence from ConversationSync).
+    val localWaitingSessions by RiskGate.waitingSessions.collectAsState()
+    val localActiveSessions by SessionActivityTracker.activeSessions.collectAsState()
+    val localSessionTools by SessionActivityTracker.sessionTools.collectAsState()
+    val remoteWorking by ConversationSync.working.collectAsState()
+    val nowSeconds by produceState(System.currentTimeMillis() / 1000, remoteWorking) {
+        value = System.currentTimeMillis() / 1000
+        if (remoteWorking.isEmpty()) return@produceState
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis() / 1000
+        }
+    }
+    val activities = remember(
+        protectedSessions, localWaitingSessions, localActiveSessions, localSessionTools, remoteWorking, nowSeconds,
+    ) {
+        (localWaitingSessions + localActiveSessions + remoteWorking.keys).associateWith { id ->
+            resolveChatRowActivity(
+                sessionId = id,
+                protectedSessions = protectedSessions,
+                localWaitingSessions = localWaitingSessions,
+                localActiveSessions = localActiveSessions,
+                localSessionTools = localSessionTools,
+                remoteWorking = remoteWorking,
+                nowSeconds = nowSeconds,
+            )
+        }
+    }
+    fun activityFor(id: String?): ChatRowActivity = activities[id] ?: ChatRowActivity.Idle
+    val mainActivity = activityFor(mainSessionId)
     // nanoMuse: a chat from another device of the account is the same chat here (contract C8) — no
     // badge per chat; the turns written elsewhere carry "From Pixel 8" in the bubble instead
-    val sideChats = remember(sessions, mainSessionId, query) {
-        sessions
-            .filter { it.id != mainSessionId }
-            .filter { query.isBlank() || (it.title ?: "").contains(query, ignoreCase = true) }
-            .sortedWith(compareByDescending<ChatSessionEntity> { it.pinnedAt ?: 0L }.thenByDescending { it.updatedAt })
+    val sideChats = remember(sessions, mainSessionId, query, activities) {
+        sortSideChatsByActivity(
+            items = sessions
+                .filter { it.id != mainSessionId }
+                .filter { query.isBlank() || (it.title ?: "").contains(query, ignoreCase = true) },
+            idOf = { it.id },
+            pinnedAtOf = { it.pinnedAt },
+            updatedAtOf = { it.updatedAt },
+            activityOf = ::activityFor,
+        )
+    }
+    // #959: bulk "Delete all side chats" must never wipe tracked goal sessions.
+    val deletableSideChatIds = remember(sideChats, goalSessionIds) {
+        sideChats.map { it.id }.filterNot { it in goalSessionIds }
     }
 
     Column(
@@ -179,17 +244,27 @@ fun SideChatDrawer(
         ) {
             Icon(Icons.Outlined.Home, contentDescription = null, modifier = Modifier.size(22.dp), tint = nmInk)
             Spacer(Modifier.size(14.dp))
-            Text(
-                text = stringResource(R.string.nm_drawer_main_chat),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = nmInk,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.nm_drawer_main_chat),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = nmInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                ChatActivitySubtitle(
+                    activity = mainActivity,
+                    workingColor = nmMuted,
+                    approvalColor = MaterialTheme.colorScheme.error,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                io.github.nanomuse.ui.chat.ChatRunningIndicator(mainSessionId, nmMuted)
+                ChatActivityMark(
+                    activity = mainActivity,
+                    workingColor = nmMuted,
+                    approvalColor = MaterialTheme.colorScheme.error,
+                )
                 io.github.nanomuse.ui.chat.UnreadReplyDot(mainSessionId)
             }
         }
@@ -216,10 +291,12 @@ fun SideChatDrawer(
                 )
                 Text(
                     text = when {
-                        !hubConnected -> stringResource(R.string.nm_devices_off)
+                        hubStatus != HubStatus.CONNECTED -> stringResource(hubStatus.label)
                         othersOnline == 0 -> stringResource(R.string.nm_hub_service_alone_short)
                         else -> pluralStringResource(R.plurals.nm_hub_service_devices, othersOnline, othersOnline)
                     },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     fontSize = 13.sp,
                     color = nmMuted,
                 )
@@ -288,6 +365,8 @@ fun SideChatDrawer(
                             tint = deviceConversationColor(deviceId),
                             modifier = Modifier.padding(end = 10.dp).size(18.dp),
                         )
+                        val firstSnippet = DeviceConversations.turns(row).firstOrNull()?.optString("text")?.trim()?.take(40).orEmpty()
+                        val statusLabel = stringResource(hubStatus.peerLabel(target?.online == true))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = "${target?.name ?: row.getString("name")} · ${deviceId.takeLast(6)}",
@@ -297,10 +376,34 @@ fun SideChatDrawer(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = stringResource(if (target?.online == true) R.string.nm_devices_online else R.string.nm_devices_offline),
+                                text = if (firstSnippet.isNotEmpty()) "$statusLabel · $firstSnippet" else statusLabel,
                                 fontSize = 12.sp,
                                 color = nmMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                        if (accountId != null) {
+                            IconButton(
+                                onClick = {
+                                    drawerScope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                DeviceConversations.open(context, accountId).delete(id)
+                                            }
+                                            deviceChats = deviceChats.filterNot { it.optString("id") == id }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Delete,
+                                    contentDescription = stringResource(R.string.common_delete),
+                                    tint = nmMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -319,6 +422,17 @@ fun SideChatDrawer(
                 color = nmMuted,
                 modifier = Modifier.weight(1f),
             )
+            if (deletableSideChatIds.size >= 2 && query.isBlank()) {
+                Text(
+                    text = stringResource(R.string.nm_drawer_delete_all_side),
+                    fontSize = 12.sp,
+                    color = nmMuted,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { deleteAllConfirm = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
 
         if (sideChats.isEmpty() && visibleDeviceChats.isEmpty()) {
@@ -353,6 +467,7 @@ fun SideChatDrawer(
                 items(sideChats, key = { it.id }) { session ->
                     SideChatRow(
                         session = session,
+                        activity = activityFor(session.id),
                         selected = session.id == currentSessionId,
                         selectedFill = nmRowSelected,
                         ink = nmInk,
@@ -501,12 +616,40 @@ fun SideChatDrawer(
             },
         )
     }
+
+    if (deleteAllConfirm) {
+        val ids = deletableSideChatIds
+        AlertDialog(
+            onDismissRequest = { deleteAllConfirm = false },
+            title = { Text(stringResource(R.string.nm_drawer_delete_all_side_title)) },
+            text = { Text(stringResource(R.string.nm_drawer_delete_all_side_confirm, ids.size)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteAllConfirm = false
+                        if (ids.isEmpty()) return@TextButton
+                        if (onDeleteAllSideChats != null) {
+                            onDeleteAllSideChats(ids)
+                        } else {
+                            scope.launch(Dispatchers.IO) {
+                                for (id in ids) chatRepository.deleteSession(id)
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteAllConfirm = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SideChatRow(
     session: ChatSessionEntity,
+    activity: ChatRowActivity,
     selected: Boolean,
     selectedFill: androidx.compose.ui.graphics.Color,
     ink: androidx.compose.ui.graphics.Color,
@@ -529,7 +672,6 @@ private fun SideChatRow(
                 .padding(horizontal = 14.dp, vertical = 11.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-
                 Text(
                     text = session.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.nm_drawer_untitled),
                     fontSize = 15.sp,
@@ -537,9 +679,18 @@ private fun SideChatRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                ChatActivitySubtitle(
+                    activity = activity,
+                    workingColor = muted,
+                    approvalColor = MaterialTheme.colorScheme.error,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                io.github.nanomuse.ui.chat.ChatRunningIndicator(session.id, muted)
+                ChatActivityMark(
+                    activity = activity,
+                    workingColor = muted,
+                    approvalColor = MaterialTheme.colorScheme.error,
+                )
                 io.github.nanomuse.ui.chat.UnreadReplyDot(session.id)
             }
             Spacer(Modifier.size(10.dp))

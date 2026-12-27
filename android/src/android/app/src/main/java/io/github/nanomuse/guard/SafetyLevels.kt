@@ -21,10 +21,12 @@ enum class SafetyLevel(internal val storedValue: String) {
         if (!assessment.needsApproval && assessment.riskClass != RiskClass.INSTALL) return ApprovalAction.ALLOW
         if (this == CAUTIOUS) return ApprovalAction.ASK
         if (this == BALANCED && !assessment.needsApproval) return ApprovalAction.ALLOW
-        if (this == UNATTENDED && localTurn && assessment.warnings.isEmpty() &&
-            assessment.riskClass != RiskClass.MONEY && assessment.riskClass != RiskClass.REMOTE &&
-            (kind == GuardKind.SHELL || kind == GuardKind.BROWSER || kind == GuardKind.SCREEN)
-        ) return ApprovalAction.ALLOW
+        if (this == UNATTENDED && (kind == GuardKind.SHELL || kind == GuardKind.BROWSER || kind == GuardKind.SCREEN)) {
+            if (assessment.warnings.isNotEmpty() || assessment.riskClass == RiskClass.REMOTE) return ApprovalAction.STOP
+            // A sensitive step is never promoted to an automatic approval or a hand-over.
+            if (assessment.riskClass == RiskClass.MONEY || assessment.deletesData) return ApprovalAction.STOP
+            if (localTurn) return ApprovalAction.ALLOW
+        }
         val canUseGrant = assessment.rememberable && assessment.warnings.isEmpty() &&
             (!quiet || (!assessment.target.isNullOrBlank() && assessment.riskClass != RiskClass.MONEY))
         if (canUseGrant && scopedGrant) return ApprovalAction.GRANTED
@@ -102,5 +104,27 @@ object SafetyLevels {
         userMessages().any { it.contains(candidate) }
     }
 
-    const val NEEDS_PERMISSION = "This step stopped because it needs separate permission. Unattended (免打扰) is under Settings → Permissions → Safety level. Explain which step stopped and any confirmed progress. Do not retry or work around it."
+    const val NEEDS_PERMISSION = "Unattended mode stopped this step. Report the blocked step and confirmed progress. Do not ask for permission, ask a question, hand it over, retry, or work around it."
+
+    // Only the currently displayed DOM can establish a missing credential. Return no field data.
+    const val MISSING_LOGIN_JS = """
+(() => {
+  const blocked = /支付|付款|下单|订单|转账|红包|银行卡|信用卡|交易密码|删除|授权|结算|checkout|payment|pay now|card number|credit card|cvv|cvc|purchase|place order|delete|authorize|permission/i;
+  const login = /登录|登陆|账号|验证码|动态码|校验码|密码|登入|驗證碼|密碼|sign[ -]?in|log[ -]?in|username|password|one[- ]time|verification[ -]?code|\botp\b|\b2fa\b/i;
+  const page = [document.title, location.pathname, document.body?.innerText?.slice(0, 3000)].join(' ');
+  if (blocked.test(page)) return false;
+  return Array.from(document.querySelectorAll('input')).some(el => {
+    if (el.disabled || el.readOnly || el.value || el.type === 'hidden' || !el.getClientRects().length) return false;
+    const style = getComputedStyle(el);
+    if (style.visibility !== 'visible' || style.opacity === '0') return false;
+    const label = [el.type, el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' ');
+    if (blocked.test(label) || /cc-|new-password/i.test(label)) return false;
+    return login.test(label) || (login.test(page) && /^(email|tel)$/.test(el.type));
+  });
+})()
+"""
+
+    /** A model's reason alone must never open the device or browser for approval. */
+    fun mayInterruptForLogin(local: Boolean, verifiedMissingLogin: Boolean, protectedSurface: Boolean): Boolean =
+        local && verifiedMissingLogin && !protectedSurface
 }

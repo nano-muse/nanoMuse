@@ -142,6 +142,94 @@ async def test_hand_over_waits_for_done_or_times_out():
     assert "did not come back within 10 minutes" in took_over_note("phone", finished=False)
 
 
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "Sign in to account",
+        "Please log in to your account",
+        "Complete 2FA",
+        "Enter the verification code",
+        "请输入登录验证码",
+        "请扫码登录微信",
+        "请做两步验证",
+    ],
+)
+def test_unattended_admits_sign_in_and_verification(reason):
+    from nanomuse.agent.holds import login_handoff
+
+    assert login_handoff(reason)
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        None,
+        "",
+        "   ",
+        ["login"],
+        "What should I do?",
+        "Choose",
+        "Confirm",
+        "Enter your payment OTP",
+        "Login to approve a transfer",
+        "Grant login permission",
+        "Please send me your verification code",
+        "Select one of these login accounts",
+        "登录并授 权",
+        "请确认支付验证码",
+        "也请登录并选择地址",
+        "请输入付款密码",
+        "无需登录，请更改账号",
+        "验证码发给我",
+        "Sign in\nApprove",
+        "登录支\u200b付",
+        "sign in" * 40,
+    ],
+)
+def test_unattended_rejects_other_or_mixed_reasons(reason):
+    from nanomuse.agent.holds import login_handoff
+
+    assert not login_handoff(reason)
+
+
+@pytest.mark.parametrize("mode", ["unattended", "unattended_local"])
+async def test_unattended_browser_and_phone_only_hand_over_for_local_login(
+    settings, mode, tmp_path
+):
+    settings.sentinel.mode = mode
+    gate = make_sentinel(settings, AutoApproveUI())
+    link = PhoneLink(shots_dir=settings.agent.workspace / "screenshots")
+    FakePhone(link, [HOME_SCREEN])
+    holds, events = make_holds()
+    phone = PhoneAct(
+        link=link,
+        gui=GUISettings(),
+        holds=holds,
+        can_hand_over=gate.allows_handoff_reason,
+        hand_over_timeout=0.01,
+    )
+    browser, frames = tool_with(FakeBackend(), tmp_path)
+    browser.holds = holds
+    browser.can_hand_over = gate.allows_handoff_reason
+    browser.hand_over_timeout = 0.01
+    for run in ("hub", "goal", "person"):
+        token = gate.begin_task("Check my account", run=run)
+        try:
+            for tool in (browser, phone):
+                for reason in ("", "Grant permission", "输入支付验证码", "选择登录选项"):
+                    assert not (await tool.execute(action="hand_over", reason=reason)).ok
+                if run != "person":
+                    assert not (await tool.execute(action="hand_over", reason="请登录")).ok
+            assert not events and not frames
+            if run == "person":
+                for tool in (browser, phone):
+                    result = await tool.execute(action="hand_over", reason="请输入登录验证码")
+                    assert result.ok
+                assert [ev["tool"] for ev in events if ev["status"] == "on"] == ["browser", "phone"]
+        finally:
+            gate.end_task(token)
+
+
 # ----------------------------------------------------------------------------- the tools
 async def test_browser_tool_waits_for_the_user_and_hands_over(tmp_path: Path):
     tool, frames = tool_with(FakeBackend(), tmp_path)

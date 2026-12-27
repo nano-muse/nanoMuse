@@ -542,7 +542,7 @@ export default class NanomuseConnectors extends Service {
     const server = createServer((req, res) => void this.loopback(req, res).catch((error: unknown) => {
       this.warn('loopback', error)
       if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' })
-      res.end('nanoMuse: ' + message(error))
+      if (!res.writableEnded) res.end('nanoMuse: ' + message(error))
     }))
     server.on('error', (error) => this.warn('server', error))
     const tryPort = (port: number) => new Promise<boolean>((resolve) => {
@@ -617,8 +617,9 @@ export default class NanomuseConnectors extends Service {
 
   /** One MCP request on to the service, with the credential; `tools/list` and `tools/call` see the switches. */
   private async proxy(id: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const given = String(req.headers['x-nanomuse-proxy'] ?? '')
-    if (given.length !== this.secret.length || !timingSafeEqual(Buffer.from(given), Buffer.from(this.secret))) {
+    const givenBuf = Buffer.from(String(req.headers['x-nanomuse-proxy'] ?? ''), 'utf8')
+    const secretBuf = Buffer.from(this.secret, 'utf8')
+    if (givenBuf.length !== secretBuf.length || !timingSafeEqual(givenBuf, secretBuf)) {
       res.writeHead(403, { 'content-type': 'text/plain' }).end('nanoMuse: not for you')
       return
     }
@@ -651,6 +652,9 @@ export default class NanomuseConnectors extends Service {
       res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `${c.label} needs signing in again (Settings → Connectors)` }))
       return
     }
+    const clientAbort = new AbortController()
+    const onClose = () => clientAbort.abort()
+    res.on('close', onClose)
     const forward = async (retry: boolean): Promise<Response> => {
       const headers: Record<string, string> = {}
       for (const name of ['content-type', 'accept', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id']) {
@@ -659,7 +663,8 @@ export default class NanomuseConnectors extends Service {
       }
       Object.assign(headers, await this.authorization(c))
       // a GET is the server's notification stream and may stay open; a POST is one call, two minutes at most
-      const upstream = await fetch(this.upstream(c), { method, headers, ...(body ? { body: new Uint8Array(body) } : {}), redirect: 'manual', ...(method === 'GET' ? {} : { signal: AbortSignal.timeout(130_000) }) })
+      const signal = method === 'GET' ? clientAbort.signal : AbortSignal.any([clientAbort.signal, AbortSignal.timeout(130_000)])
+      const upstream = await fetch(this.upstream(c), { method, headers, ...(body ? { body: new Uint8Array(body) } : {}), redirect: 'manual', signal })
       if (upstream.status === 401 && c.auth.kind === 'oauth' && !retry && c.auth.refreshToken) {
         await this.refresh(c).catch(() => undefined)
         if (stateNow() !== 'reauth') return forward(true)
@@ -670,7 +675,9 @@ export default class NanomuseConnectors extends Service {
     try {
       upstream = await forward(false)
     } catch (error) {
-      res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: message(error) }))
+      res.off('close', onClose)
+      if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' })
+      if (!res.writableEnded) res.end(JSON.stringify({ error: message(error) }))
       return
     }
     if (upstream.status === 401 && c.auth.kind === 'oauth' && stateNow() !== 'reauth') {
@@ -765,14 +772,16 @@ export default class NanomuseConnectors extends Service {
   }
 
   private save(): Promise<void> {
-    this.writing = this.writing.then(async () => {
+    const next = this.writing.then(async () => {
       await mkdir(join(dshHome(), 'nanomuse'), { recursive: true })
       const tmp = `${this.file}.${process.pid}.tmp`
       await writeFile(tmp, JSON.stringify(this.store, null, 2), { mode: 0o600 })
       await rename(tmp, this.file)
       await chmod(this.file, 0o600).catch(() => undefined)
     })
-    return this.writing
+    // Recover queue after transient rename/disk failure so future saves don't stay permanently poisoned.
+    this.writing = next.catch(() => undefined)
+    return next
   }
 
   private warn(what: string, error: unknown): void {

@@ -1407,6 +1407,15 @@ final class ProviderConfigStore: ObservableObject {
             .sorted(by: Self.releaseRankOrder)
     }
 
+    /// O(M) visible model count with zero sorting or models.dev registry access — safe in SwiftUI row bodies.
+    func visibleEntryCount(for instanceId: String) -> Int {
+        var count = 0
+        for entry in config.modelEntries where entry.providerInstanceId == instanceId && !entry.isHidden {
+            count += 1
+        }
+        return count
+    }
+
     /// [T-model-release-ranking] The shared comparator. Falls back to the model
     /// id so the order is total and stable when two entries rank identically
     /// (both undated, same price, same context) — otherwise `sorted` could

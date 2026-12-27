@@ -1321,26 +1321,34 @@ final class OpenAIAgentProvider: AgentProvider {
             }
 
             if !toolResults.isEmpty {
+                // #1039: emit ALL role:"tool" messages consecutively before attaching any
+                // tool-returned images in a single trailing role:"user" message, so parallel
+                // tool batches never interleave user messages between tool replies.
+                var deferredImages: [[String: Any]] = []
                 for tr in toolResults {
                     result.append([
                         "role": "tool",
                         "tool_call_id": Self.capChatId(tr.id),
                         "content": tr.content,
                     ])
-                    // Attach the image (if any) as a synthetic user message
-                    // right after the tool reply. Skipped for non-vision
-                    // models so we don't 400 on text-only endpoints.
                     if let data = tr.imageData, supportsImages {
                         let mime = tr.imageMime ?? "image/jpeg"
                         let base64 = data.base64EncodedString()
-                        result.append([
-                            "role": "user",
-                            "content": [[
-                                "type": "image_url",
-                                "image_url": ["url": "data:\(mime);base64,\(base64)"],
-                            ]] as [[String: Any]],
+                        deferredImages.append([
+                            "type": "text",
+                            "text": "[Image returned by \(tr.name)]",
+                        ])
+                        deferredImages.append([
+                            "type": "image_url",
+                            "image_url": ["url": "data:\(mime);base64,\(base64)"],
                         ])
                     }
+                }
+                if !deferredImages.isEmpty {
+                    result.append([
+                        "role": "user",
+                        "content": deferredImages,
+                    ])
                 }
             } else {
                 // Defensive: drop assistant messages that carry no echoable
@@ -1689,6 +1697,7 @@ final class OpenAIAgentProvider: AgentProvider {
                     }
                 }
             }
+            var deferredResponsesImages: [[String: Any]] = []
             for part in msg.parts {
                 switch part {
                 case .text(let text):
@@ -1705,17 +1714,6 @@ final class OpenAIAgentProvider: AgentProvider {
                         "name": name,
                         "arguments": argsStr,
                     ]
-                    // Responses API requires `function_call.id` to begin with
-                    // `fc_`. gpt-5.5 enforces the prefix strictly and returns
-                    // 400 Invalid 'input[N].id': 'item_xxx'. Expected an ID
-                    // that begins with 'fc' when given anything else. History
-                    // may carry non-`fc_` item ids from model switches, proxy /
-                    // Responses-compatible forward layers, or earlier turns;
-                    // the `call_id` itself remains valid because it is how
-                    // `function_call_output` links back. Sanitize: reuse the
-                    // captured fcId only when it has the `fc_` prefix,
-                    // otherwise synthesize a deterministic `fc_syn_` id from
-                    // the call_id so the API accepts the replay.
                     let safeFcId = fcId.map { Self.capResponsesId($0) }
                     if let safeFcId, safeFcId.hasPrefix("fc_") {
                         entry["id"] = safeFcId
@@ -1727,28 +1725,26 @@ final class OpenAIAgentProvider: AgentProvider {
                     }
                     result.append(entry)
 
-                case .toolResult(let id, _, let content, _, let imageData, let imageMime, _, _):
+                case .toolResult(let id, let name, let content, _, let imageData, let imageMime, _, _):
                     let (callId, _) = Self.splitResponsesAPIIds(id)
                     result.append([
                         "type": "function_call_output",
                         "call_id": Self.capResponsesId(callId),
                         "output": content,
                     ])
-                    // Same trick as Chat Completions: Responses API's
-                    // function_call_output items don't carry images either,
-                    // so attach any tool-emitted image as a synthetic
-                    // role:"user" item with input_image. Gated on vision
-                    // support so we don't poison text-only o-mini variants.
-                    // [T-openai-tool-result-image]
+                    // #1039: defer tool-emitted images until after ALL function_call_output
+                    // items in this message so parallel tool calls never interleave a user item.
                     if let data = imageData,
                        model.capabilities.supportedModalities.contains(.imageInput) {
                         let mime = imageMime ?? "image/jpeg"
                         let base64 = data.base64EncodedString()
-                        result.append([
-                            "role": "user",
-                            "content": [
-                                ["type": "input_image", "image_url": "data:\(mime);base64,\(base64)"],
-                            ],
+                        deferredResponsesImages.append([
+                            "type": "input_text",
+                            "text": "[Image returned by \(name)]",
+                        ])
+                        deferredResponsesImages.append([
+                            "type": "input_image",
+                            "image_url": "data:\(mime);base64,\(base64)",
                         ])
                     }
 
@@ -1763,6 +1759,12 @@ final class OpenAIAgentProvider: AgentProvider {
                         ])
                     }
                 }
+            }
+            if !deferredResponsesImages.isEmpty {
+                result.append([
+                    "role": "user",
+                    "content": deferredResponsesImages,
+                ])
             }
         }
         return Self.dedupeResponsesCallIds(result)

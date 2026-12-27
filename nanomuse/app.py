@@ -489,6 +489,7 @@ class NanoMuseApp:
             default_profile=s.browser.profile,
             link=self.phone,
             holds=self.holds,
+            can_hand_over=self.sentinel.allows_handoff_reason,
         )
         if not playwright_available() and s.browser.backend != "device" and self.device is None:
             logger.warning(
@@ -501,7 +502,12 @@ class NanoMuseApp:
         """The three phone tools, sharing one link and one operator."""
         assert self.phone is not None
         gui = self.settings.gui
-        act = PhoneAct(link=self.phone, gui=gui, holds=self.holds)
+        act = PhoneAct(
+            link=self.phone,
+            gui=gui,
+            holds=self.holds,
+            can_hand_over=self.sentinel.allows_handoff_reason,
+        )
 
         def language() -> str:
             lang = self.settings.agent.language

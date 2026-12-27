@@ -11,7 +11,7 @@ import { createElement as h, Fragment, useCallback, useEffect, useState, type Re
 import { call, type Translate } from './api.ts'
 import { acceleratorOf, bridge, gatedPermissions, keyLabel, openLink, type DesktopPrefs, type PermissionKind } from './bridge.ts'
 import { RelaunchNotice } from './Onboarding.tsx'
-import { BlackScreenNotice, DisplayRows, HandsTryRows, RuntimeRow, type ScreenshotResult } from './HandsCheck.tsx'
+import { BlackScreenNotice, DisplayRows, HandsTryRows, HelperRecoveryNotice, RuntimeRow, type ScreenshotResult } from './HandsCheck.tsx'
 import { usePermissions } from './permissions.ts'
 import { settingsBus } from './bus.ts'
 import { IconBug, IconCheck, IconChevronRight, IconFile, IconHeart, IconLink, IconList, IconPlay, IconScale, IconShield } from './icons.tsx'
@@ -55,8 +55,9 @@ export function makeComputerSection(t: Translate) {
     }, [])
     const row = (kind: PermissionKind, title: string, sub: string) => {
       const granted = perms.granted(kind)
+      const restarting = !granted && perms.restartingHelper
       // live: re-read every second and a half, on focus and when the page comes back
-      const status = perms.lastCheck ? h('span', { className: `nm-hc-live${granted ? ' nm-hc-live-ok' : ''}` }, granted ? t('pmLiveOn') : t('pmLiveOff')) : null
+      const status = perms.lastCheck ? h('span', { className: `nm-hc-live${granted ? ' nm-hc-live-ok' : ''}` }, granted ? t('pmLiveOn') : restarting ? t('pmRelaunchRunning') : t('pmLiveOff')) : null
       return h('div', { key: kind, className: 'nm-row' },
         h('div', { className: 'nm-row-main' },
           h('span', { className: 'nm-row-title' }, title, status),
@@ -73,11 +74,16 @@ export function makeComputerSection(t: Translate) {
       h('h2', null, t('cuPermissions')),
       gated
         ? h('div', { className: 'nm-card' },
-            row('accessibility', t('obAccessibility'), t('obAccessibilitySub')),
-            row('screen', t('obScreen'), t('obScreenSub')),
+            row('accessibility', t('obAccessibility'), t('obAccessibilitySub', { name: perms.helper ? 'nanoMuse Computer Use' : name })),
+            row('screen', t('obScreen'), t('obScreenSub', { name: perms.helper ? 'nanoMuse Computer Use' : name })),
             h(RelaunchNotice, { t, perms }),
             h('div', { className: 'nm-row' },
               h('span', { className: 'nm-row-sub nm-wrap' }, t(perms.helper ? 'pmOnlyHelper' : 'pmOnlyDesktop'), ' ', t('pmMonthly'))),
+            perms.responsibleApp?.name && perms.responsibleApp.name !== 'nanoMuse Computer Use'
+              ? h('div', { className: 'nm-row' },
+                  h('span', { className: 'nm-row-sub nm-wrap' }, t('pmResponsibleApp', { app: perms.responsibleApp.name })))
+              : null,
+            h(HelperRecoveryNotice, { t, perms }),
             h('div', { className: 'nm-row' },
               h('div', { className: 'nm-row-main' },
                 h('span', { className: 'nm-row-title' }, t('pmWindowMode')),

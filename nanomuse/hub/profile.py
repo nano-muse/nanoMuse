@@ -311,7 +311,7 @@ class ProfileSync:
             raw = (server.url or "").strip()
             parts = urlsplit(raw)
             signs_in = bool(parts.query or parts.username or parts.password or "{{vault:" in raw)
-            auth = "key" if signs_in or server.env else "open"
+            auth = "key" if signs_in or server.env or server.headers else "open"
             out.append(
                 {
                     "id": server.name[:64],

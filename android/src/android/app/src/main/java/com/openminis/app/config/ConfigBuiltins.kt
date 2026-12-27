@@ -118,9 +118,9 @@ internal object ConfigBuiltins {
             ClosureField(
                 path = "session.thinkingLevel",
                 displayName = "Thinking level (current session)",
-                description = "off / low / medium / high / xhigh. Applied to the active chat.",
+                description = "off / low / medium / high / xhigh / max. Applied to the active chat.",
                 valueSchema = ConfigSchema.StrEnum(
-                    listOf("off", "low", "medium", "high", "xhigh")
+                    listOf("off", "low", "medium", "high", "xhigh", "max")
                 ),
                 risk = ConfigRisk.NORMAL,
                 revertable = true,
@@ -144,6 +144,7 @@ internal object ConfigBuiltins {
                     val sid = ChatViewModelStore.activeSessionId
                         ?: throw ConfigError.InvalidValue("No active session — open a chat first")
                     runBlocking { chatRepo.dao.updateThinkingOverride(sid, level.name) }
+                    ChatViewModelStore.notifyThinkingUpdated(sid, level)
                 },
             )
         )

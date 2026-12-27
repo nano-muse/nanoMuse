@@ -10,6 +10,8 @@ enum NanoMuseFeedWriter {
     private static var switching = false
     private static var pending: Task<Bool, Error>?
 
+    static var accountEpoch: UUID? { switching ? nil : generation }
+
     static func accountChanging(_ changing: Bool) {
         switching = changing
         NanoMuseFeedChatIndex.invalidate()
@@ -131,13 +133,15 @@ enum NanoMuseFeedWriter {
         let epoch: UUID
         let owner: String
         let preferences: String
+        let preferenceRevision: UUID
 
         var allowed: Bool {
             guard !switching, generation == epoch, owner == NanoMuseAccountData.shared.current,
                   let session = routine.sessionId, NanoMuseFeedFlow.isFeedSession(session), NanoMuseAccountData.shared.shows(session),
                   !SessionLockStore.shared.isLocked(session), !SessionLockStore.shared.appIsLocked,
                   let current = NanoMuseFeedFlow.routine, current.id == routine.id,
-                  current.sessionId == session, (manual || current.enabled), NanoMuseFeedStore.shared.preferences == preferences else { return false }
+                  current.sessionId == session, (manual || current.enabled),
+                  NanoMuseFeedStore.shared.preferenceRevision == preferenceRevision else { return false }
             return !Task.isCancelled
         }
 
@@ -146,29 +150,47 @@ enum NanoMuseFeedWriter {
         }
     }
 
-    /// Read the Feed session's configured model. This automatic computation makes no chat
+    /// Read the Feed session's configured model. This computation makes no chat
     /// turn, including in the optional own-key chat transcript recorder.
-    static func run(_ routine: NanoMuseRoutine, manual: Bool) async -> NanoMuseHeadless.Outcome {
-        let run = Run(routine: routine, manual: manual, epoch: generation,
-                      owner: NanoMuseAccountData.shared.current, preferences: NanoMuseFeedStore.shared.preferences)
+    static func run(_ routine: NanoMuseRoutine, manual: Bool, topic: String?) async -> NanoMuseHeadless.Outcome {
+        let store = NanoMuseFeedStore.shared
+        let run = Run(routine: routine, manual: manual, epoch: generation, owner: NanoMuseAccountData.shared.current,
+                      preferences: store.preferences, preferenceRevision: store.preferenceRevision)
         guard run.allowed, let session = routine.sessionId,
-              await ChatStore.shared.getMemoryEnabled(sessionId: session), run.allowed,
-              !(await pairs(at: Date())).isEmpty, run.allowed else { return run.outcome() }
+              topic == store.topicForRequest(manual: manual) else { return run.outcome() }
+        if let topic {
+            guard store.hasCapacityToday, !topic.contains("{{vault:") else { return run.outcome(false) }
+        } else {
+            guard await ChatStore.shared.getMemoryEnabled(sessionId: session), run.allowed,
+                  !(await pairs(at: Date())).isEmpty, run.allowed else { return run.outcome() }
+        }
         let cached = ViewModelCache.shared.getOrCreate(for: session)
         if cached.isNew { await cached.vm.loadSession() }
-        guard run.allowed, cached.vm.memoryEnabled else { return run.outcome() }
+        guard run.allowed, topic != nil || cached.vm.memoryEnabled else { return run.outcome() }
         guard let entry = cached.vm.resolveCurrentEntry() else { return run.outcome(false, AppLocalized("Add a model first; routines are run by your agent.")) }
         let provider = await AIChatViewModel.makeBareAgentProvider(for: entry)
-        guard run.allowed, cached.vm.memoryEnabled else { return run.outcome() }
+        guard run.allowed, topic != nil || cached.vm.memoryEnabled else { return run.outcome() }
         do {
             let call = Task { @MainActor in
-                guard run.allowed, cached.vm.memoryEnabled else { return true }
+                guard run.allowed else { return true }
+                let language = AppBundle.current.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en"
+                if let topic {
+                    // A direct request needs no private records. Do not fall back to reading
+                    // them if the model fails, sends a duplicate, or returns invalid JSON.
+                    guard cached.vm.resolveCurrentEntry() == entry, store.hasCapacityToday else { return false }
+                    let prompt = try NanoMuseFeedPreparation.preferencePrompt(topic, language: language)
+                    let text = try await complete(prompt: prompt, provider: provider, session: session,
+                                                  instructions: NanoMuseFeedPreparation.preferenceInstructions)
+                    guard run.allowed, cached.vm.resolveCurrentEntry() == entry, store.hasCapacityToday,
+                          let card = NanoMuseFeedPreparation.verifyPreference(text, preferences: topic) else { return false }
+                    return save(card)
+                }
+                guard cached.vm.memoryEnabled else { return true }
                 let chatEpoch = NanoMuseFeedChatIndex.epoch
                 let candidates = await pairs(at: Date())
                 guard run.allowed, cached.vm.memoryEnabled, !candidates.isEmpty,
                       candidates.allSatisfy({ $0.primary.role != .chat || NanoMuseFeedChatIndex.allows($0.primary.id) }) else { return true }
                 let recent = NanoMuseFeedStore.shared.recentVisibleTitles(limit: 10)
-                let language = AppBundle.current.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en"
                 let prompt = NanoMuseFeedPreparation.prompt(pairs: candidates, preferences: run.preferences, today: NanoMuseDay.key(),
                                                             recent: recent, language: language)
                 let text = try await complete(prompt: prompt, provider: provider, session: session)
@@ -182,6 +204,22 @@ enum NanoMuseFeedWriter {
         } catch {
             return run.outcome(false)
         }
+    }
+
+    private static func save(_ card: NanoMuseFeedPreparation.Checklist) -> Bool {
+        let store = NanoMuseFeedStore.shared
+        let body = NanoMuseFeedPreparation.bodyKey(card.body)
+        let key = "topic." + digest(body)
+        if store.seenPreparations.contains(key) || store.posts.contains(where: {
+            NanoMuseFeedPreparation.bodyKey($0.body) == body
+        }) {
+            store.manualNotice = AppLocalized("That checklist has already been suggested. Try a different topic.")
+            return true
+        }
+        let block: [String: Any] = ["title": card.title, "body": card.body, "type": "idea", "source": [AppLocalized("Feed settings")]]
+        guard var draft = NanoMusePost.Draft(block: block) else { return false }
+        draft.preparationKey = key
+        return !store.append([draft]).isEmpty
     }
 
     private static func save(_ choice: NanoMuseFeedPreparation.Result) -> Bool {

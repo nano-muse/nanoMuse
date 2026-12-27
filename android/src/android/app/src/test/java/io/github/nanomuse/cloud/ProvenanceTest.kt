@@ -79,6 +79,17 @@ class ProvenanceTest {
         assertEquals(Provenance.RUN_PERSON, Provenance.runOf("s2"))
     }
 
+    @Test fun `late routine cleanup does not unpin another turn even of the same kind`() {
+        val first = Any()
+        val second = Any()
+        Provenance.arm("scheduled", Provenance.RUN_SCHEDULE, first)
+        Provenance.arm("scheduled", Provenance.RUN_SCHEDULE, second)
+        Provenance.turnEnded("scheduled", first)
+        assertEquals(Provenance.RUN_SCHEDULE, Provenance.runOf("scheduled"))
+        Provenance.turnEnded("scheduled", second)
+        assertEquals(Provenance.RUN_PERSON, Provenance.runOf("scheduled"))
+    }
+
     @Test fun `a screen task's calls carry the trajectory, the step and the chat's turn`() {
         val chat = Provenance.Session("s3").also { it.turns = { 4 } }
         Provenance.fields(chat, "minis-h", listOf(user("book a table"))) // the chat's call said turn 4

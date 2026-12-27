@@ -2,7 +2,7 @@ import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocaleSetting } from "../i18n";
-import { clearStopAsk, noteStopped, resetStopAsk, STOP_ASK_MS, StopAskCard, stopAskFor, Thumbs } from "./Feedback";
+import { clearStopAsk, noteStopped, onStopRequested, resetStopAsk, setStopAskMode, STOP_ASK_MS, StopAskCard, stopAskFor, Thumbs } from "./Feedback";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -71,6 +71,33 @@ describe("the question after a Stop", () => {
     resetStopAsk();
   });
   afterEach(() => vi.useRealTimers());
+
+  it.each(["unattended", "unattended_local"] as const)("clears and silences Stop questions in %s", async (mode) => {
+    noteStopped("main");
+    const pending = onStopRequested("main");
+    setStopAskMode(mode);
+    expect(stopAskFor("main")).toBeNull();
+    const mutedStop = onStopRequested("side");
+    noteStopped("side");
+    expect(stopAskFor("side")).toBeNull();
+    expect(feedback).not.toHaveBeenCalled();
+    let r!: ReactTestRenderer;
+    act(() => { r = create(<Thumbs thread="main" eventId="ev1" vote="" newest />); });
+    await act(async () => byLabel(r, "Good reply").props.onClick());
+    expect(feedback).toHaveBeenCalledWith("main", { event: "ev1", vote: "up", reason: "" });
+    setStopAskMode("ask");
+    pending();
+    mutedStop();
+    expect(stopAskFor("main")).toBeNull();
+    expect(stopAskFor("side")).toBeNull();
+    act(() => r.unmount());
+  });
+
+  it.each(["ask", "strict", "auto"] as const)("keeps Stop questions in %s", (mode) => {
+    setStopAskMode(mode);
+    onStopRequested("main")();
+    expect(stopAskFor("main")?.thread).toBe("main");
+  });
 
   it("is asked in the chat that was stopped, while it is fresh", () => {
     noteStopped("side", 1_000);

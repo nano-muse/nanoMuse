@@ -30,6 +30,17 @@ def test_old_english_and_chinese_memories_remain_searchable(tmp_path: Path):
     assert store.relevant("landlord", limit=0) == []
 
 
+def test_forget_matches_unicode_and_literal_punctuation_beyond_listing_limit(tmp_path: Path):
+    store, old = large_store(tmp_path)
+    store.update(old, r"Straße\100%_A")
+    kept = store.add(r"Straße\1000BA")
+    query = r"STRASSE\100%_a"
+    assert [m.id for m in store.matching(query)] == [old]
+    assert store.forget_matching(query) == 1
+    assert store.get(old) is None and store.get(kept.id) is not None
+    store.close()
+
+
 def test_search_cache_tracks_edits_forgets_restores_and_external_writes(tmp_path: Path):
     store, old = large_store(tmp_path)
     assert store.search("landlord")[0].id == old
@@ -73,6 +84,12 @@ async def test_semantic_recall_keeps_old_vectors_and_reuses_them(tmp_path: Path)
     index = MemoryIndex(store, LocalEmbedder())  # type: ignore[arg-type]
     assert (await index.search("房东", limit=1))[0].id == old
     assert len(store.vectors("fixture")) == 1501
+    store._conn.execute("INSERT INTO memory_vectors VALUES ('orphan', 'fixture', '', X'')")
+    store._conn.commit()
+    # Indexing a limited listing can clean up legacy orphans but must keep older memories.
+    assert await index.ensure(store.all())
+    stored = store.vectors("fixture")
+    assert old in stored and "orphan" not in stored
     store.add("One more unrelated memory")
     assert (await index.closest("房东", limit=1))[0][1].id == old
     assert old in store.vectors("fixture")

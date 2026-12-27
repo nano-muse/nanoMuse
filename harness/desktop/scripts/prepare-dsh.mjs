@@ -21,6 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { patchClearedSessionAccess } from "./cleared-session-access.mjs";
 import { patchCapacityDefaults } from "./capacity-defaults.mjs";
+import { patchLocalConnection } from "./local-connection.mjs";
 import { shellArgs } from "./shell-args.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -83,6 +84,7 @@ run(
 );
 patchCapacityDefaults(out);
 patchClearedSessionAccess(out);
+patchLocalConnection(out);
 // what @deepseek-ai/dsh-subprocess-local's postinstall does: the executable bit the tarball
 // stripped from node-pty's prebuilt spawn-helper (macOS and Linux)
 if (process.platform !== "win32") {

@@ -14,8 +14,10 @@ configured provider covers is simply not offered, with one sentence saying
 which providers would; nothing breaks.
 
 Your sign-in, your invite code and your devices are not affected: the account
-stays, only the model provider changes. Nothing you say passes through nanoMuse
-Cloud once your own key or plan is in use.
+stays, only the model provider changes. With your own key or plan, the model request goes
+to your provider. While you are signed in, nanoMuse Cloud can still receive a
+[record of the request and reply](privacy.md) and sync conversations according
+to your settings.
 
 ## Where you are decides who comes first
 
@@ -74,6 +76,7 @@ short videos.
 | LLMTR | ● | | | | outside mainland China | [llmtr.com](https://llmtr.com/dashboard/keys) |
 | WorldRouter | ● | | | | outside mainland China | [worldrouter.ai](https://www.worldrouter.ai/dashboard/api-keys) |
 | AI/ML API | ● | | | | outside mainland China | [aimlapi.com](https://aimlapi.com/app/keys) |
+| Hopscotch | ● | | | | outside mainland China | [hopscotchlabs.ai](https://platform.hopscotchlabs.ai/keys) |
 | Fluence Inference | ● | | | | outside mainland China | [inference.fluence.cloud](https://inference.fluence.cloud/app/keys) |
 | Ollama / LM Studio / vLLM (on your machine) | ● | | | | both | no key |
 
@@ -113,13 +116,14 @@ or paste it into a chat.**
 - **API Route.** Sign in and open [API keys](https://www.api-route.com/api-keys), then add balance. Base URL `https://global.api-route.com/v1`; the default model is `gpt-6.1-sol`, verified in `/v1/models` and with a chat request. Other model ids must come from the list available to your key. Usage is deducted from your prepaid API Route balance at the selected model's [current rates](https://www.api-route.com/pricing), separately from nanoMuse Cloud. Chat only here; picture input, image generation and video have not been verified. See the [provider documentation](https://www.api-route.com/docs/overview).
 - **Opper.** A key from *API Keys* at [platform.opper.ai](https://platform.opper.ai); one key reaches 700+ models from 50+ providers at the providers' rates, with no markup, and the gateway is hosted in the EU. Base URL `https://api.opper.ai/v3/compat`. The default model is `claude-sonnet-4-6`; any id from `https://api.opper.ai/v3/compat/models` can be set instead, and a `provider/model` id such as `anthropic/claude-sonnet-4-6` pins one route. Chat only here, on the OpenAI shape.
 - **AtmoRouter.** A key from [atmorouter.dev/dashboard/keys](https://atmorouter.dev/dashboard/keys); pay as you go, and one key reaches models from several labs. Base URL `https://atmorouter.dev/v1`. Model ids carry a route prefix, as `https://atmorouter.dev/v1/models` lists them; the default model is `cc/claude-sonnet-4-6`, and any id from that list can be set instead. Chat only here, on the OpenAI shape.
-- **MartLLM (formerly UberLLM).** Get a prepaid key from [MartLLM](https://martllm.com/signup). The built-in entry uses `https://api.uberllm.dev/v1`, which MartLLM continues to serve, so keys saved under `uberllm` keep their original destination. To use `https://api.martllm.com/v1`, add an OpenAI-compatible endpoint with that address and enter the key for it. Chat defaults to `openai/gpt-5.4-mini`. See the [model list](https://martllm.com/models) and [rename announcement](https://martllm.com/docs/changelog).
+- **MartLLM (formerly UberLLM).** Get a prepaid key from [MartLLM](https://martllm.com/signup). The built-in entry uses `https://api.uberllm.dev/v1`, which MartLLM continues to serve, so keys saved under `uberllm` keep their original destination. To use `https://api.martllm.com/v1`, add an OpenAI-compatible endpoint with that address and enter the key for it. Chat defaults to `deepseek/deepseek-v4.1-flash`. If your settings still specify `openai/gpt-5.4-mini`, select the new default or another chat model from the [model list](https://martllm.com/models). See the [rename announcement](https://martllm.com/docs/changelog).
 - **TrustedRouter.** A key from [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys); pay as you go, and one key reaches models from several labs ([docs](https://trustedrouter.com/docs)). Base URL `https://api.trustedrouter.com/v1`. Model ids carry the vendor's name, as `https://api.trustedrouter.com/v1/models` lists them (public, no key needed); the default model is `deepseek/deepseek-v4-flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape.
 
 - **Synap.** A key from [synap402.com/account.html#keys](https://synap402.com/account.html#keys); pay as you go, for open-weight models (Qwen3 Coder, Qwen3.5, GLM, DeepSeek V4, gpt-oss, Gemma and others), with per-token prices in the public `https://synap402.com/v1/models` list ([current prices](https://synap402.com/pricing.html)). Base URL `https://synap402.com/v1`. The default model is `qwen3-coder-30b`; any id from that list can be set instead. Chat only here, on the OpenAI shape.
 - **LLMTR.** A key from [llmtr.com/dashboard/keys](https://llmtr.com/dashboard/keys); prepaid, and one key reaches models from several labs. Base URL `https://llmtr.com/v1`. Model ids carry the vendor's name, as `https://llmtr.com/v1/models` lists them (public, no key needed); the default model is `qwen/qwen3.8-flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape.
 - **WorldRouter.** A key from [worldrouter.ai/dashboard/api-keys](https://www.worldrouter.ai/dashboard/api-keys); prepaid, and one key reaches GPT, Claude, Gemini, DeepSeek, GLM and other models ([docs](https://www.worldrouter.ai/docs)). Base URL `https://inference-api.worldrouter.ai/v1`. Model ids are listed at [worldrouter.ai/models](https://www.worldrouter.ai/models); the default model is `deepseek-v4-flash`, and any id from that list can be set instead. Chat only here, on the OpenAI shape.
 - **AI/ML API.** A key from [aimlapi.com/app/keys](https://aimlapi.com/app/keys); pay as you go, and one key reaches GPT, Claude, Gemini, DeepSeek, Qwen, GLM and other models ([docs](https://docs.aimlapi.com)). Base URL `https://api.aimlapi.com/v1`. Model ids carry the vendor's name, as `https://api.aimlapi.com/v1/models` lists them (public, no key needed; the chat models are the rows with `type` `openai/chat-completions`); the default model is `deepseek/deepseek-v4-flash`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape.
+- **Hopscotch.** Get a [key](https://platform.hopscotchlabs.ai/keys) for chat. Hopscotch forwards your requests from `https://api.hopscotchlabs.ai/v1` to the selected model provider. The default is `z-ai/glm-5.3`. Use your key to list models at `https://api.hopscotchlabs.ai/v1/models` and enter the full `provider/model` id. Some models reject the `temperature` parameter nanoMuse sends. If you get that error, switch back to the default. See the [integration guide](https://docs.hopscotchlabs.ai/integrations/overview).
 - **Fluence Inference.** A key from [inference.fluence.cloud/app/keys](https://inference.fluence.cloud/app/keys); prepaid, and one key reaches Claude, GPT, Gemini, DeepSeek, Qwen, GLM and other models ([docs](https://inference.fluence.cloud/docs)). Base URL `https://api.fluence.cloud/v1`. Model ids carry the vendor's name, as `https://api.fluence.cloud/v1/models` lists them (public, no key needed); the default model is `deepseek/deepseek-v4.1-flash`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape.
 
 **Paste it into nanoMuse.**
@@ -185,8 +189,8 @@ the job (its catalogue default), else a signed-in relay while switched on only
 when its live menu offers that job, else the first provider of yours that can.
 Version 1.0.10 uses the [Cloud web tools](cloud.md) for hosted pictures and character video.
 A choice you made always wins; nanoMuse Cloud
-never steps in front of a provider you chose. Each device keeps its own choice,
-because keys never leave the device where they were entered.
+never steps in front of a provider you chose. Each device keeps its own model choice. Under *Settings → Data controls*
+you can manage API provider sync separately.
 
 **The Cloud retry button needs your action.** After a failed turn, the error card
 offers *Use nanoMuse Cloud this time* while signed in. Clicking it runs that one
@@ -277,6 +281,13 @@ console: *Connections → Or sign in with a ChatGPT plan*; desktop: the ChatGPT
 row under *Settings → nanoMuse Cloud*; phone: *Settings → Providers → OpenAI →
 Sign in*). Signed in, it covers chat and the hands only: the Codex backend has
 no image or video endpoints, so pictures and clips still want a key.
+
+With ChatGPT sign-in, Android and the Python runtime use a cache key derived
+from the chat ID. It stays stable when Android compacts the chat. Cache reuse
+depends on the provider. Android counts a reported zero as a cache miss and
+leaves requests with no cache data out of the hit rate. Reasoning tokens are
+part of the output total. A single turn can make several model calls, so
+the input total can exceed the context window for one call.
 
 From a terminal it is the same flow: `nanomuse chatgpt login` opens the page
 and waits for the browser to come back, `nanomuse chatgpt status` says who is
@@ -372,6 +383,10 @@ serves; pick it there). Pictures and clips need
 one of the providers in the table.
 
 ## Any other OpenAI-compatible endpoint
+
+The Python runtime reads model IDs from `data` or `models` lists. Some gateways
+return an error inside an HTTP 200 response. A quota refusal stops the request.
+If the provider is busy, nanoMuse can retry until it has shown part of the reply.
 
 Anything that speaks the OpenAI API works; choose *Custom*:
 

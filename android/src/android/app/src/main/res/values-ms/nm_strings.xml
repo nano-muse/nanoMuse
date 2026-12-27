@@ -41,7 +41,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Hai, saya nanoMuse, pembantu yang tinggal di telefon anda. Biar saya ambil alih beberapa perkara daripada anda.</string>
-    <string name="nm_intro_how_i_work">Sedikit tentang cara saya bekerja:\n\n- Saya ada komputer sendiri (kotak pasir Linux dan pelayar), jadi saya boleh menjalankan perintah, membuka laman web dan mengisi borang.\n- Saya boleh membaca dan menyusun fail serta foto yang anda lekapkan untuk saya, dan menguruskan peringatan serta tugas berjadual.\n- Sebelum sebarang langkah yang penting, saya tanya anda dahulu.\n- Semuanya berjalan di telefon ini. Mesej anda pergi ke model yang anda tetapkan; dengan nanoMuse Cloud, perbualan ini turut mengikut anda ke peranti lain; boleh dimatikan di Kawalan data.</string>
+    <string name="nm_intro_how_i_work">Sedikit tentang cara saya bekerja:\n\n- Saya ada komputer sendiri (kotak pasir Linux dan pelayar), jadi saya boleh menjalankan perintah, membuka laman web dan mengisi borang.\n- Saya boleh membaca dan menyusun fail serta foto yang anda lekapkan untuk saya, dan menguruskan peringatan serta tugas berjadual.\n- Tetapan kebenaran anda menentukan bila saya meminta pengesahan.\n- Mesej anda dihantar kepada model yang anda gunakan. Jika penyegerakan dihidupkan, nanoMuse Cloud menyegerakkan perbualan antara peranti anda. Anda boleh mematikannya dalam “Kawalan data”.</string>
     <string name="nm_intro_ask_name">Sebelum kita mula, apa patut saya panggil anda?</string>
 
     <!-- First conversation: the name chooser -->
@@ -218,7 +218,7 @@
     <string name="nm_feed_prompt">Tulis suapan hari ini.</string>
     <string name="nm_feed_default_preferences">Buatkan saya suapan tentang perkara yang saya pedulikan. Ringkas dan terus, mudah diimbas, tiada umpan klik.</string>
     <string name="nm_feed_intro_title">Tentang suapan</string>
-    <string name="nm_feed_intro_desc">Catatan pendek yang ejen anda tulis untuk anda daripada apa yang diingatinya: fail memori anda, diari seminggu lepas, matlamat anda. Ayat di bawah mengemudi setiap catatan mulai sekarang; sunting bila-bila masa.</string>
+    <string name="nm_feed_intro_desc">Masukkan topik seperti persiapan berbasikal dan ketik “Tulis sekarang” untuk mendapatkan senarai semak. Rutin harian merujuk matlamat dan nota terkini.</string>
     <string name="nm_feed_edit">Sunting</string>
     <string name="nm_feed_got_it">Faham</string>
     <string name="nm_feed_save">Simpan</string>
@@ -243,7 +243,9 @@
     <string name="nm_feed_type_note">Nota</string>
     <string name="nm_feed_empty_title">Belum ada apa-apa dalam suapan</string>
     <string name="nm_feed_empty_body">Pada pukul %1$s, suapan mencari kaitan antara matlamat dan nota terbaharu anda. Jika ada kaitan yang berguna, draf, senarai semak atau soalan akan dipaparkan di sini.</string>
-    <string name="nm_feed_nothing_new">Tiada perkara baharu untuk disediakan buat masa ini.</string>
+    <string name="nm_feed_nothing_new">Tiada yang baharu daripada nota anda. Masukkan topik dalam tetapan suapan dan cuba tulis semula.</string>
+    <string name="nm_feed_manual_failed">Siaran tidak dapat ditulis. Semak model atau cuba topik yang lebih khusus.</string>
+    <string name="nm_feed_duplicate">Senarai ini sudah ada dalam suapan anda. Cuba topik lain.</string>
     <string name="nm_feed_empty_how_title">Kemudikan dengan satu ayat</string>
     <string name="nm_feed_empty_how_body">Ketik penggelongsor di penjuru kanan atas untuk memberitahu saya apa yang anda mahu lebih, mematikan rutin harian, atau minta saya tulis hari pertama sekarang.</string>
     <string name="nm_feed_card_posted">Ditambah ke suapan anda</string>
@@ -367,8 +369,13 @@
     <string name="nm_avatar_use_this">Guna yang ini</string>
     <string name="nm_avatar_use_this_hint">Ekspresi (bekerja, menunggu, selesai, alamak) dilukis daripadanya selepas ini, di latar belakang.</string>
     <string name="nm_avatar_footer">Gambar berada dalam storan milik aplikasi pada telefon ini, yang tidak dapat dibuka oleh pengurus fail. “Simpan ke galeri” dalam menu menyalin wajah, ekspresinya dan klipnya ke Pictures dan Movies di bawah nanoMuse/avatar. Setiap wajah memerlukan lima imej daripada penyedia anda: satu yang anda pilih dan empat ekspresi.</string>
+    <string name="nm_own_photo_choose">Pilih foto</string>
+    <string name="nm_own_photo_picker_unavailable">Pemilih foto tidak dapat dibuka pada telefon ini.</string>
+    <string name="nm_own_photo_remove">Alih keluar foto</string>
+    <string name="nm_own_photo_local">Foto ini hanya disimpan pada telefon ini. Foto ini dipaparkan menggantikan avatar akaun anda kecuali semasa klip anda sendiri dimainkan.</string>
+    <string name="nm_own_photo_failed">Foto tidak dapat dikemas kini. Semak fail imej dan ruang storan yang tersedia pada telefon anda.</string>
     <string name="nm_own_clip_title">Klip anda sendiri</string>
-    <string name="nm_own_clip_body">Video pendek milik anda dimainkan sebagai wajah semasa rehat, dan mood lain turut menggunakannya. MP4 atau MOV dengan video H.264, paling lama 15 saat dan 30 MB; dimainkan tanpa bunyi, berulang.</string>
+    <string name="nm_own_clip_body">Video ini dimainkan berulang kali tanpa bunyi semasa rehat dan untuk mood tanpa video sendiri. Hadnya 15 saat dan 30 MB. Kami syorkan MP4 atau MOV dengan H.264.</string>
     <string name="nm_own_clip_on">Klip anda aktif dan dimainkan untuk setiap mood; di tempat imej pegun ditunjukkan, gambar yang dilukis kekal digunakan. “Wajah lalai” membuangnya.</string>
     <string name="nm_own_clip_local">Klip kekal di telefon ini. Ia tidak dimuat naik ke nanoMuse Cloud dan tidak disegerakkan ke peranti anda yang lain.</string>
     <string name="nm_own_clip_choose">Pilih klip</string>
@@ -385,6 +392,7 @@
     <string name="nm_own_clip_refused_long">Klip itu berdurasi %1$d saat. Hadnya 15 saat, dan 30 MB.</string>
     <string name="nm_own_clip_refused_large">Klip itu bersaiz %1$s. Hadnya 30 MB, dan 15 saat.</string>
     <string name="nm_own_clip_unreadable">Klip tidak dapat dibaca. Cuba yang lain.</string>
+    <string name="nm_own_clip_save_failed">Video tidak dapat disimpan. Pilih semula video untuk mencuba lagi.</string>
     <string name="nm_a11y_own_clip_preview">Pratonton klip anda</string>
 
     <!-- First run (Muse-style welcome; the steps are OpenMinis' provider and model screens) -->
@@ -416,6 +424,7 @@
     <string name="nm_appearance_header_model_title">Tunjukkan model di bawah nama</string>
     <string name="nm_appearance_header_model_footer">Muse hanya menunjukkan nama. Hidupkan ini untuk melihat kumpulan model dan penyedia · model di bawahnya; ketik untuk bertukar. Jika mati, model ada di bawah ••• → Model dan dalam Tetapan.</string>
     <string name="nm_appearance_section_chat">Perbualan</string>
+    <string name="nm_appearance_message_times">Tunjukkan masa mesej</string>
     <string name="nm_appearance_steps_title">Tunjukkan langkah ejen</string>
     <string name="nm_appearance_steps_footer">Jika mati, sembang hanya menyimpan balasan, dan baris di bawah wajah menyatakan apa yang ejen sedang lakukan. Jika hidup, setiap langkah dipaparkan dalam sembang: setiap alat yang digunakannya, penaakulannya, dan satu bar di atas ruang mesej yang membuka butiran langkah itu.</string>
     <string name="nm_chat_menu_model">Model</string>
@@ -1476,7 +1485,7 @@
     <string name="nm_safety_unattended">Tanpa pengawasan</string>
     <string name="nm_safety_cautious_detail">Sahkan tindakan sensitif dan pemasangan perisian.</string>
     <string name="nm_safety_balanced_detail">Gunakan peraturan biasa dan kebenaran yang disimpan.</string>
-    <string name="nm_safety_unattended_detail">Jalankan tindakan setempat tanpa pengesahan rutin, termasuk kali pertama. Langkah penting seperti log masuk pelayar dan butiran yang tiada masih akan meminta anda. Keizinan sistem dan tindakan terlindung masih memerlukan kelulusan berasingan.</string>
+    <string name="nm_safety_unattended_detail">Tiada kad kelulusan. Anda hanya diminta mengambil alih jika tugas setempat kekurangan butiran log masuk atau kod pengesahan. Langkah tanpa kebenaran akan berhenti.</string>
     <string name="nm_safety_unattended_upgrade">Tetapan lama masih berkuat kuasa. Pilih Tanpa pengawasan untuk menjalankan tindakan setempat yang baharu tanpa pengesahan.</string>
     <string name="nm_risk_decline_reason">Sebab penolakan (pilihan)</string>
     <string name="nm_risk_previous_decline">Sebab sebelumnya: %1$s</string>
@@ -1492,6 +1501,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Tiada tetingkap terapung semasa bekerja; muncul hanya untuk kelulusan atau serah tugas</string>
     <string name="nm_tts_final_only_title">Baca jawapan akhir sahaja</string>
     <string name="nm_tts_final_only_sub">Langkau pengumuman alat dan nota perantaraan apabila Baca balasan dihidupkan</string>
+    <string name="nm_tts_missing">Tiada enjin suara ditemui. Pasang atau aktifkan enjin dalam tetapan teks kepada pertuturan peranti.</string>
+    <string name="nm_tts_not_ready">Suara sistem belum sedia. Semak enjin suara pilihan dalam tetapan peranti dan cuba lagi.</string>
     <string name="nm_table_fullscreen_title">Jadual</string>
     <string name="nm_table_fullscreen_open">Lihat jadual skrin penuh</string>
     <string name="nm_table_landscape">Tukar ke landskap</string>
@@ -1528,4 +1539,26 @@
     <string name="nm_wait_relay_retrying">Model sibuk, cuba semula secara automatik (%1$d s)…</string>
     <string name="nm_wait_retrying">Model sibuk, cuba semula secara automatik (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model sibuk, cuba semula dalam %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Memuat turun kemas kini (%1$d%%)…</string>
+    <string name="nm_version_verifying">Mengesahkan pakej…</string>
+    <string name="nm_version_ready">%1$s dimuat turun, ketik untuk memasang</string>
+    <string name="nm_version_install">Pasang</string>
+    <string name="nm_version_download_failed">Kemas kini gagal. Ketik untuk menyemak semula</string>
+    <string name="nm_drawer_delete_all_side">Padam semua</string>
+    <string name="nm_drawer_delete_all_side_title">Padam semua sembang sampingan?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Padam %1$d sembang sampingan? Sembang utama anda akan dikekalkan.</string>
+    <string name="nm_cloud_code_email_hint">Kod dihantar. Jika tidak diterima dalam seminit, semak folder spam atau mel remeh anda.</string>
+    <string name="nm_menu_item_session_lock">Kunci sembang</string>
+    <string name="nm_chat_menu_compact_now">Padatkan mesej</string>
+    <string name="nm_chat_menu_customize">Sesuaikan susunan menu</string>
+    <string name="nm_chat_menu_customize_title">Sesuaikan susunan menu</string>
+    <string name="nm_chat_menu_customize_hint">Seret pemegang atau ketik anak panah untuk menyusun semula menu sembang.</string>
+    <string name="nm_chat_menu_customize_reset">Tetapkan semula</string>
+    <string name="nm_core_export_section">Eksport teras tempatan</string>
+    <string name="nm_core_export_button">Eksport Fail Teras (ZIP)</string>
+    <string name="nm_core_export_footer">Mengeksport SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, nota harian, kemahiran, dan tetapan bukan rahsia ke ZIP tempatan. Kunci API dan token tidak disertakan.</string>
+    <string name="nm_core_export_done">%1$d fail dieksport (%2$s).</string>
+    <string name="nm_core_export_failed">Eksport gagal: %1$s</string>
+    <string name="nm_gateway_chat_label">Hantar ID sembang ke gerbang ini</string>
+    <string name="nm_gateway_chat_label_note">X-Session-Id membolehkan gerbang mengumpulkan permintaan mengikut sembang. ID ini khusus untuk penyedia ini dan kekal selepas mula semula.</string>
 </resources>

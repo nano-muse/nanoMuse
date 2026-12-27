@@ -15,7 +15,7 @@ internal class DeviceConversations(
     private val invoke: (String, String, JSONObject) -> JSONObject,
 ) {
 
-    fun list(): List<JSONObject> = synchronized(lock) { read() }
+    fun list(): List<JSONObject> = synchronized(lock) { deduplicateEmpty(read()) }
 
     fun draft(id: String): String = find(id).optString("draft")
 
@@ -32,6 +32,42 @@ internal class DeviceConversations(
                 if (chat.getString("id") == id && chat.optString("draft") == submitted) chat.put("draft", "")
             }
         }
+    }
+
+    /**
+     * Open an existing usable conversation for [device] instead of minting duplicate empty entries
+     * every time the user taps a device. Pass [forceNew] = true to explicitly mint a new chat.
+     */
+    fun openOrCreate(device: Device, forceNew: Boolean = false): JSONObject {
+        if (devices().none { it.id == device.id }) throw HubException("not_found", "The device is no longer on this account")
+        if (!forceNew) {
+            val current = synchronized(lock) { deduplicateEmpty(read()) }
+            val reusable = current.lastOrNull { row ->
+                row.optString("device") == device.id &&
+                    turns(row).none { !it.has("destination") && it.optString("error") == "context_lost" }
+            }
+            if (reusable != null) {
+                reusable.put("name", device.name)
+                reusable.put("kind", device.kind)
+                update { rows ->
+                    deduplicateEmpty(rows).onEach { row ->
+                        if (row.optString("id") == reusable.optString("id")) {
+                            row.put("name", device.name)
+                            row.put("kind", device.kind)
+                        }
+                    }
+                }
+                return reusable
+            }
+        }
+        val chat = JSONObject().put("id", UUID.randomUUID().toString()).put("device", device.id)
+            .put("name", device.name).put("kind", device.kind).put("turns", JSONArray())
+        update { deduplicateEmpty(it) + chat }
+        return chat
+    }
+
+    fun delete(id: String) {
+        update { rows -> rows.filterNot { it.optString("id") == id } }
     }
 
     fun create(device: Device): JSONObject {
@@ -105,7 +141,8 @@ internal class DeviceConversations(
 
     private fun call(device: String, action: String, args: JSONObject): JSONObject = invoke(device, action, args)
 
-    private fun find(id: String): JSONObject = list().first { it.getString("id") == id }
+    private fun find(id: String): JSONObject =
+        synchronized(lock) { read() }.first { it.getString("id") == id }
 
     private fun requireDevice(id: String) {
         val target = devices().find { it.id == id }
@@ -114,6 +151,23 @@ internal class DeviceConversations(
     }
 
     private fun read(): List<JSONObject> = objects(JSONArray(load()))
+
+    /** Collapse duplicate empty shells per device so repeated taps never clutter the sidebar. */
+    private fun deduplicateEmpty(rows: List<JSONObject>): List<JSONObject> {
+        val seenEmpty = HashSet<String>()
+        val kept = ArrayList<JSONObject>(rows.size)
+        for (i in rows.indices.reversed()) {
+            val row = rows[i]
+            val isEmpty = turns(row).isEmpty() && row.optString("draft").isBlank()
+            if (isEmpty) {
+                val dev = row.optString("device")
+                if (!seenEmpty.add(dev)) continue
+            }
+            kept.add(row)
+        }
+        kept.reverse()
+        return kept
+    }
 
     private fun update(change: (List<JSONObject>) -> List<JSONObject>) = synchronized(lock) {
         val next = change(read())

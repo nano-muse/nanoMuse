@@ -413,13 +413,12 @@ class MuseAgent:
             extra += (
                 "\n## Unattended safety level\n"
                 "Unattended mode skips routine permission cards for eligible local actions, so "
-                "handle routine choices yourself without interrupting. Do not be rigid when you "
-                "genuinely need the user: in a local chat, still use `hand_over` for account "
-                "sign-in, 2FA, or CAPTCHA on a browser or screen, and use `ask_user` for "
-                "missing required information they have not given you. If the user already "
-                "provided non-payment account credentials or choices upfront in this chat, "
-                "proceed directly without interrupting (never save credentials, and keep "
-                "payment and protected-action boundaries intact).\n"
+                "make routine choices without interrupting. Never use `ask_user` or request "
+                "approval. Skip blocked steps and explain what could not be completed. "
+                "Only a local person can take over the screen, and only for missing sign-in "
+                "details or a verification code. Use `hand_over` with a short, explicit login "
+                "reason. Never request a password or code in chat, or use a hand-over to ask "
+                "for payment, permissions or ordinary choices. Never save credentials.\n"
             )
         has_profile_doc = any(t.name == "profile_doc" for t in self.tools)
         docs_text = PersonaDocStore(self.settings.data_dir).render_prompt_sections(
@@ -569,7 +568,7 @@ class MuseAgent:
         # A long turn pushes the request out of the message window; without it the model
         # forgets what it was asked and guesses, so it stays in view whatever the limits,
         # and so do the previous turn's.
-        present = {m.meta.get("request_id") for m in window}
+        present = {rid for m in window if (rid := m.meta.get("request_id")) is not None}
         window = [m for m in protected if m.meta.get("request_id") not in present] + window
         if tail:
             window.append(tail)
@@ -748,14 +747,19 @@ class MuseAgent:
                         break
                     empty_replies += 1
                     if empty_replies >= 2:
-                        final = ""
+                        if response.reasoning and response.reasoning.strip():
+                            final = response.reasoning.strip()
+                            self.ui.on_text_delta(final)
+                        else:
+                            final = ""
                         self.last_stop_reason = "normal"
                         break
-                    self.messages.append(
-                        Message.user(
-                            "(Your reply was empty. Continue the task, or call `terminate` if it is done.)"
-                        )
+                    nudge = (
+                        "(Your reply contained only internal thinking with no visible answer. Write your final response directly outside thinking tags.)"
+                        if response.reasoning and response.reasoning.strip()
+                        else "(Your reply was empty. Continue the task, or call `terminate` if it is done.)"
                     )
+                    self.messages.append(Message.user(nudge))
                     continue
 
                 stop = False
@@ -813,7 +817,10 @@ class MuseAgent:
                             else "normal"
                         )
                         stop = True
+                        break
                 if stop:
+                    # Keep tool_calls/tool-result parity if the model bundled another call after terminate.
+                    self._repair_dangling_tool_calls(reason="Skipped after terminate.")
                     break
                 if (
                     pictures
@@ -855,7 +862,12 @@ class MuseAgent:
             self._repair_dangling_tool_calls(reason="Cancelled before this tool finished.")
             self.state = AgentState.IDLE
             raise
-        except Exception:
+        except task_budget.BudgetExceeded:
+            raise
+        except Exception as exc:
+            self._repair_dangling_tool_calls(
+                reason=f"Tool failed unexpectedly: {type(exc).__name__}"
+            )
             self.state = AgentState.ERROR
             raise
         finally:

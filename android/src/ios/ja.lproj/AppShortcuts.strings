@@ -22,3 +22,6 @@
 
 "Voice prompt to ${applicationName}" = "${applicationName}に音声で入力";
 "Talk to ${applicationName} by voice" = "${applicationName}に声で話しかける";
+
+"Send to ${applicationName}" = "${applicationName}に送信";
+"Send screenshot to ${applicationName}" = "スクリーンショットを${applicationName}に送信";

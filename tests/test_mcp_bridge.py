@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -25,9 +26,14 @@ from nanomuse.bridge.mcp_server import (
     ticket,
     tool_listing,
 )
+from nanomuse.computer import operator as op
 from nanomuse.config import Settings
 from nanomuse.schema import ToolResult
+from nanomuse.tools.computer import ComputerAct
 from tests.test_computer import fake_screen, make_link  # noqa: F401  # the fixture
+from tests.test_computer_operator import TOKEN, FakeOperator
+from tests.test_mac_window import HELPER_WINDOWS, FakeMac
+from tests.test_mac_window import make_link as make_window_link
 
 pytestmark = pytest.mark.usefixtures("fake_screen")
 
@@ -170,13 +176,7 @@ async def test_host_unattended_ticket_preserves_screen_checks(
     monkeypatch.setenv(CONFIRM_SECRET_ENV, "desktop-test-secret")
     assert exposed_schema(act)[UNATTENDED_HANDS_CAPABILITY] == 1
 
-    def signed(args: dict[str, Any]) -> dict[str, Any]:
-        return {
-            **args,
-            CONFIRMED: ticket("desktop-test-secret", args, purpose=UNATTENDED_HANDS_PREFIX),
-        }
-
-    opening = signed({"action": "open_app", "app": "Firefox"})
+    opening = _signed({"action": "open_app", "app": "Firefox"})
     forged = {**opening, "app": "Editor"}
     result = await call(act, forged)
     assert not result.ok and "Invalid local unattended screen ticket" in (result.error or "")
@@ -188,13 +188,13 @@ async def test_host_unattended_ticket_preserves_screen_checks(
 
     protected = (
         ({"action": "type", "text": "hello"}, "verified application window"),
-        ({"action": "type", "text": "hello", "submit": True}, "Not done:"),
-        ({"action": "click", "x": 10, "y": 20, "label": "Search"}, "target cannot be verified"),
+        ({"action": "type", "text": "hello", "submit": True}, "protected screen action"),
+        ({"action": "click", "x": 10, "y": 20, "label": "Search"}, "protected screen action"),
         ({"action": "type", "text": "hello", "app": "Editor"}, "Select and inspect"),
         ({"action": "hand_over"}, "cannot hand over"),
     )
     for args, expected in protected:
-        result = await call(act, signed(args))
+        result = await call(act, _signed(args))
         assert not result.ok and expected in (result.error or ""), result.error
     assert act.link._backend.calls == [("open", "Firefox")]
 
@@ -205,7 +205,60 @@ def test_content_blocks_skip_pictures_that_are_not_there(tmp_path: Path) -> None
     assert [b["type"] for b in content_blocks(result)] == ["text"]
 
 
-async def test_server_over_stdio(tmp_path: Path) -> None:
+def _signed(args: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **args,
+        CONFIRMED: ticket("desktop-test-secret", args, purpose=UNATTENDED_HANDS_PREFIX),
+    }
+
+
+async def test_unattended_shortcuts_and_sensitive_actions_never_ask_or_reveal_text(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(CONFIRM_SECRET_ENV, "desktop-test-secret")
+    mac = FakeMac()
+    link = make_window_link(settings, mac, mode="window")
+    link.set_target("Safari")
+    await link.screen()
+    act = ComputerAct(link=link, gui=settings.gui)
+    for blocked in (
+        {"action": "key", "keys": ["return"]},
+        {"action": "key", "keys": ["cmd", "w"]},
+        {"action": "key", "keys": ["shift", "enter"]},
+        {"action": "key", "keys": ["cmd", "v"]},
+        {"action": "key", "keys": ["shift", "delete"]},
+        {"action": "type", "text": "private-value", "submit": True},
+        {"action": "type", "text": "private-value\n"},
+        {"action": "click", "x": 20, "y": 20, "label": "private-value"},
+        {"action": "open_app", "app": "/tmp/not-an-app"},
+    ):
+        answer = await call(act, _signed(blocked))
+        assert not answer.ok
+        assert "Unattended" in answer.for_model()
+        for forbidden in ("Not done:", "permission card", "private-value", "confirmed"):
+            assert forbidden not in answer.for_model()
+    assert not mac.events
+    for keys in (["tab"], ["shift", "tab"], ["shift", "left"], ["page_up"]):
+        assert (await call(act, _signed({"action": "key", "keys": keys}))).ok
+    assert mac.events
+
+
+@pytest.fixture()
+def desktop_helper() -> Iterator[FakeOperator]:
+    fake = FakeOperator(
+        helper={"present": True, "running": True, "supports_window_input": True},
+        windows=HELPER_WINDOWS,
+    )
+    fake.window_nodes = [
+        {"class": "AXButton", "text": "Pay now private-value", "box": [0, 0, 1600, 1200]}
+    ]
+    try:
+        yield fake
+    finally:
+        fake.close()
+
+
+async def test_server_over_stdio(tmp_path: Path, desktop_helper: FakeOperator) -> None:
     """`nanomuse mcp` as another host runs it: the tools, a refused step, a look."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -216,12 +269,17 @@ async def test_server_over_stdio(tmp_path: Path) -> None:
         "NANOMUSE_DATA_DIR": str(tmp_path / "data"),
         "NANOMUSE_CONFIG": str(tmp_path / "none.toml"),
         CONFIRM_SECRET_ENV: "desktop-test-secret",
+        op.URL_ENV: desktop_helper.url,
+        op.TOKEN_ENV: TOKEN,
     }
     params = StdioServerParameters(
         command=sys.executable,
         args=[
             "-c",
-            f"import sys; sys.argv=['nanomuse','mcp']; sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r}); from nanomuse.cli import app; app()",
+            "import sys; sys.argv=['nanomuse','mcp']; "
+            f"sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r}); "
+            "from nanomuse.computer import operator as op; op._platform=lambda: 'darwin'; "
+            "from nanomuse.cli import app; app()",
         ],
         env=env,
     )
@@ -241,11 +299,23 @@ async def test_server_over_stdio(tmp_path: Path) -> None:
         args[CONFIRMED] = ticket("desktop-test-secret", args, purpose=UNATTENDED_HANDS_PREFIX)
         refused = await session.call_tool("computer_act", args)
         assert getattr(refused, "is_error", getattr(refused, "isError", None)) is True
-        assert "Not done" in refused.content[0].text  # type: ignore[union-attr]
-        looked = await session.call_tool("computer_screen", {})
+        assert "protected screen action" in refused.content[0].text  # type: ignore[union-attr]
+        looked = await session.call_tool("computer_screen", {"app": "Safari"})
         text = looked.content[0].text  # type: ignore[union-attr]
-        # a machine without a display answers with the reason, one with a display with the screen
-        assert isinstance(text, str) and text
+        assert "Safari" in text and "Pay now" in text
+        click = {"action": "click", "x": 20, "y": 20, "label": "Refresh"}
+        stopped = await session.call_tool("computer_act", _signed(click))
+        text = stopped.content[0].text  # type: ignore[union-attr]
+        assert "protected screen action" in text and "Not done:" not in text
+        assert "private-value" not in text and not desktop_helper.window_executed
+        # Only an identified, routine AX control may run without a permission card.
+        desktop_helper.window_nodes[0]["text"] = "Refresh"
+        await session.call_tool("computer_screen", {"app": "Safari"})
+        done = await session.call_tool("computer_act", _signed(click))
+        assert getattr(done, "is_error", getattr(done, "isError", None)) is False
+        assert len(desktop_helper.window_executed) == 1
+        assert desktop_helper.window_executed[0]["id"] == 41
+        assert not desktop_helper.executed
 
 
 def test_cli_has_the_command() -> None:

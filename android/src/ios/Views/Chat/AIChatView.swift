@@ -977,7 +977,14 @@ struct AIChatView: View {
         }
         .sheet(isPresented: $showModelPicker) {
             NavigationStack {
-                SessionModelPicker(sessionId: vm.sessionId) {
+                SessionModelPicker(
+                    sessionId: vm.sessionId,
+                    currentThinkingLevel: vm.currentThinkingLevel,
+                    availableThinkingLevels: vm.availableThinkingLevels,
+                    onSelectThinkingLevel: { level in
+                        vm.setThinkingLevel(level)
+                    }
+                ) {
                     await vm.ensureSessionReturningId()
                 }
             }
@@ -1931,6 +1938,7 @@ struct AIChatView: View {
         case .newChat: requestNewChatFromMenu() // nanoMuse:
         case .model: showModelPicker = true // nanoMuse:
         case .thinking: break // nanoMuse: NanoMuseChatHooks presents the session picker
+        case .compactNow: vm.compactAll() // nanoMuse:
         case .clearChat: showClearChatConfirm = true // nanoMuse:
         case .terminal: showTerminal = true // nanoMuse:
         case .browser: nmPresentBrowserForHandOver() // nanoMuse:
@@ -3651,6 +3659,8 @@ struct AIChatView: View {
                     isProcessing: vm.isProcessing,
                     canSend: canSend,
                     canEnqueue: canEnqueue,
+                    attachments: vm.attachments,
+                    onRemoveAttachment: { att in vm.removeAttachment(att) },
                     onSend: { performSend() },
                     onEnqueue: { performEnqueue() }
                 )
@@ -4753,7 +4763,9 @@ struct AIChatView: View {
     }
 
     private var canEnqueue: Bool {
-        vm.isProcessing && !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasText = !vm.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasReadyAttachment = vm.attachments.contains { $0.loadState == .ready }
+        return vm.isProcessing && !vm.hasLoadingAttachments && (hasText || hasReadyAttachment)
     }
 
     /// Whether the composer actually holds something worth moving to another

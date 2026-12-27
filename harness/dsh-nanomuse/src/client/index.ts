@@ -14,7 +14,7 @@ import { ANNOUNCEMENTS_SECTION, AnnouncementBanner, AnnouncementRuntime, Announc
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
 import { closeTopModal } from '@deepseek-ai/dsh-client-ui-primitives'
-import { createElement as h, useEffect, useRef, type ReactNode } from 'react'
+import { createElement as h, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Translate } from './api.ts'
 import { Avatar, BrandName, type Mood } from './Avatar.tsx'
 import { makeAvatarStudio } from './AvatarStudio.tsx'
@@ -25,13 +25,14 @@ import { renderApprovalScopes } from './ApprovalScopes.ts'
 import { syncOverlay } from './overlay.ts'
 import { renderFenceCards } from './FenceCards.ts'
 import { renderRemoteBubbles } from './RemoteBubbles.ts'
+import { createDeviceMentionSource } from './DeviceMentionTrigger.ts'
 import { makeFirstRunIntro } from './FirstRun.tsx'
 import { AllowanceHeadsUp } from './AllowanceWays.tsx'
 import { WaitLine } from './WaitLine.tsx'
 import { StopAsk, makeThumbs } from './Feedback.tsx'
 import { interceptComposer, makeAvatarChat } from './AvatarChat.tsx'
 import { makeCapsule } from './Capsule.tsx'
-import { prefillComposer } from './composer.ts'
+import { composerEditable, prefillEmptyComposer } from './composer.ts'
 import { makeMicButton, makeQuoteAction } from './ComposerExtras.tsx'
 import { makeDocEditor } from './DocEditor.tsx'
 import { renderTrajectory } from './Trajectory.tsx'
@@ -45,8 +46,9 @@ import { makeLibraryPanel } from './LibraryPanel.tsx'
 import { IconPanelLeft, IconPlus } from './icons.tsx'
 import { makeInviteButton } from './Invite.tsx'
 import { useLive } from './live.ts'
-import { en, zh } from './locales.ts'
-import type { ChatActions } from './MuseChats.tsx'
+import { en, zh, ja } from './locales.ts'
+import { mainChatId, type ChatActions, type ChatListState, type UseSessionList } from './MuseChats.tsx'
+import { chatNavigation, chatWorkspace, type ChatWorkspaces } from './new-chat.ts'
 import { MuseHeader, type UseSessionStatus } from './MuseHeader.tsx'
 import { CONNECTORS_SECTION, makeConnectorsSection } from './Connectors.tsx'
 import { SKILLS_SECTION, makeSkillsSection } from './Skills.tsx'
@@ -58,13 +60,13 @@ import { makeOnboarding, type OnboardingOwnerProps } from './Onboarding.tsx'
 import { DEVICES_PANEL, FEED_PANEL, GOALS_PANEL, IDEAS_PANEL, ISSUES_URL, LIBRARY_PANEL } from './panels.ts'
 import { getPrefs, recordApproval, subscribePrefs, usePrefs } from './prefs.ts'
 import { makeProfileDrawer } from './ProfileDrawer.tsx'
-import { nav as roomsNav, roomsCall } from './rooms.ts'
+import { nav as roomsNav, roomsCall, setIdeasLanguage } from './rooms.ts'
 import { SearchModal } from './SearchModal.tsx'
 import { makeChannelsSection, makeComputerSection, makeHelpSection, makeLegalSection, makeStorageSection, makeWalletSection } from './Sections.tsx'
 import { makeMediaSection } from './MediaSection.tsx'
 import { makeModelsSection, MODELS_SECTION } from './ModelsSection.tsx'
 import { ensureStyles, setAccent, setMuseMode } from './styles.ts'
-import { useWin, win } from './win.ts'
+import { peekWin, useWin, win } from './win.ts'
 
 export const name = 'nanomuse-client'
 /** Required services: slots, the locale table, the frame, the workspace UI's session actions, shortcuts. */
@@ -80,16 +82,17 @@ interface SlotRegistrar {
 }
 interface LocaleTable {
   register(ns: string, dicts: Record<string, Record<string, string>>): () => void
+  addLanguage(input: { id: string; label: string; fallback: string }): () => void
   bind(ns: string): (key: string, values?: Record<string, string | number>) => string
   subscribe(listener: () => void): () => void
-  getSnapshot(): { revision: number }
+  getSnapshot(): { revision: number; locales: readonly { id: string }[] }
 }
 interface LayoutService {
+  beginNavigation(): AbortSignal
   toggleSidebar(): void
   selectPanel(id: string | null): void
 }
 interface WorkspaceNavigation {
-  startSession(workspaceId?: string): void
   openSession(target: string): void
   openWorkspace(workspaceId: string): Promise<void>
   archiveSession(sessionId: string, options?: { stopActivity?: boolean }): Promise<void>
@@ -99,6 +102,7 @@ interface WorkspaceNavigation {
   pickDirectory(): Promise<string | null>
 }
 interface WorkspacesService {
+  list: { getSnapshot(): ChatWorkspaces }
   create(input: { path: string }): Promise<{ workspaceId: string }>
 }
 interface ShortcutsService {
@@ -113,6 +117,8 @@ interface SessionFace {
   prompt(blocks: { type: 'text'; text: string }[], mode: 'queue' | 'steer'): Promise<{ ok: boolean; error?: { message: string } } | undefined>
 }
 interface SessionsService {
+  list: { getSnapshot(): ChatListState }
+  create(input: { workspaceId: string }): Promise<string>
   using<T>(target: string, options: { source: string }, operation: (reference: { ready: Promise<unknown>; binding: { session: SessionFace } }) => Promise<T>): Promise<T>
 }
 
@@ -166,14 +172,26 @@ export function apply(ctx: ClientContext): void {
   const getService = (name: string): unknown => (ctx as unknown as { get(name: string): unknown }).get(name)
   const shell = createShellStore()
 
-  ctx.effect(() => locale.register('nanomuse', { en, zh }), 'nanomuse: dictionaries')
+  ctx.effect(() => locale.register('nanomuse', { en, zh, ja }), 'nanomuse: dictionaries')
+  // The harness or another language pack may already own the shared entry.
+  ctx.effect(() => {
+    if (locale.getSnapshot().locales.some(({ id }) => id.toLowerCase() === 'ja')) return () => undefined
+    return locale.addLanguage({ id: 'ja', label: '日本語', fallback: 'en' })
+  }, 'nanomuse: Japanese language')
   const t = locale.bind('nanomuse') as Translate
+  ctx.effect(() => {
+    const sync = () => setIdeasLanguage(t('langTag'))
+    sync()
+    return locale.subscribe(sync)
+  }, 'nanomuse: Ideas language')
   ctx.effect(() => ensureStyles(), 'nanomuse: stylesheet')
   // The Muse composer and column unless the Developer switch asks for the harness's own.
   ctx.effect(() => {
     const apply = () => setMuseMode(!getPrefs().showHarness, t('cpPlaceholder'), getPrefs().showSteps)
     apply()
-    return subscribePrefs(apply)
+    const offPrefs = subscribePrefs(apply)
+    const offLocale = locale.subscribe(apply)
+    return () => { offPrefs(); offLocale() }
   }, 'nanomuse: muse mode')
   // The window's base colour follows the page's theme (no white flash on resize in the dark).
   ctx.effect(() => {
@@ -276,13 +294,22 @@ export function apply(ctx: ClientContext): void {
     })
     if (!result.ok) throw new Error(result.error?.message ?? 'rename failed')
   }
-  const openChat = (id: string): void => {
-    void call('sync/access', { sessionId: id }).then(() => workspaces.openSession(id))
-      .catch((error: unknown) => { window.alert(failureText(t, error)) })
-  }
+  const { start: newChat, open: openChat } = chatNavigation({
+    begin: () => layout.beginNavigation(),
+    create: () => {
+      const sessions = getService('sessions') as SessionsService
+      const folders = getService('workspaces') as WorkspacesService
+      const workspaceId = chatWorkspace(folders.list.getSnapshot(), sessions.list.getSnapshot(), mainChatId())
+      if (!workspaceId) throw new Error(t('chNotReady'))
+      return sessions.create({ workspaceId })
+    },
+    access: (id) => call('sync/access', { sessionId: id }),
+    open: (id) => workspaces.openSession(id),
+    error: (error) => window.alert(failureText(t, error)),
+  })
   const chatActions: ChatActions = {
     openSession: openChat,
-    startSession: () => { workspaces.startSession() },
+    startSession: newChat,
     archiveSession: (id) => workspaces.archiveSession(id, { stopActivity: true }),
     pinSession: (id) => workspaces.pinSession(id),
     unpinSession: (id) => workspaces.unpinSession(id),
@@ -332,11 +359,14 @@ export function apply(ctx: ClientContext): void {
   // The rooms behind the rail's icons — Feed, Ideas, Goals, Library — and the
   // Devices page. The rooms send the person to chats through `nav`.
   let activePanel: string | null = null
-  roomsNav.openSession = openChat
+  roomsNav.openSession = (target, draft) => {
+    void openChat(target).then((id) => {
+      if (id && draft) prefillEmptyComposer(draft, (editor) => editor === id && peekWin().current === id)
+    })
+  }
   roomsNav.showChats = () => { selectPanel(null) }
-  roomsNav.startSession = () => { workspaces.startSession() }
+  roomsNav.startSession = newChat
   roomsNav.activePanel = () => activePanel
-  roomsNav.prefill = prefillComposer
   // The split: the chat takes the main area, the room docks at the right.
   roomsNav.split = (panel) => {
     if (panel) {
@@ -385,8 +415,16 @@ export function apply(ctx: ClientContext): void {
     })
   }
   slots.inject('conversation.header.leading', () =>
-    slots.register({ name: 'conversation.header.leading', locale: 'nanomuse' }, ({ useSessionStatus }: { useSessionStatus?: UseSessionStatus }) =>
-      h(MuseHeader, { t, stop, openProfile: () => { profileBus.toggle() }, useSessionStatus })))
+    slots.register({ name: 'conversation.header.leading', locale: 'nanomuse' }, ({ useSessionStatus, useSessions }: { useSessionStatus?: UseSessionStatus; useSessions: UseSessionList }) => {
+      // The header utilities are hidden in blank chats, including the first
+      // one. Track the visible session from the persistent header instead.
+      const current = useSessions((s) => Object.values(s.byId).find((row) => (row.retainedBy.mainView ?? 0) > 0)?.id ?? null)
+      useLayoutEffect(() => {
+        win.current(current)
+        return () => win.current(null)
+      }, [current])
+      return h(MuseHeader, { t, stop, openProfile: () => { profileBus.toggle() }, useSessionStatus })
+    }))
 
   // Invite, at the top right of a chat; the profile drawer over the frame.
   const InviteButton = makeInviteButton(t)
@@ -430,7 +468,7 @@ export function apply(ctx: ClientContext): void {
       if (result && result.ok === false) throw new Error(result.error?.message ?? 'prompt refused')
     })
   }
-  const TurnError = makeTurnError(t, { retry: resend, newChat: () => { workspaces.startSession() } })
+  const TurnError = makeTurnError(t, { retry: resend, newChat })
   slots.inject('conversation.chat.node', () =>
     slots.register({ name: 'conversation.chat.node', key: 'turn-error', priority: -1, locale: 'nanomuse' }, TurnError))
   // The 80 % heads-up above the composer, once per pool size (the phones' one-line heads-up in the chat).
@@ -654,9 +692,12 @@ export function apply(ctx: ClientContext): void {
     slots.register({ name: 'shell.overlay', id: 'nanomuse.capsule' }, Capsule))
   // The quick-chat key (the shell's ⌥ Space): a fresh chat with the composer focused.
   const quickChatOff = bridge()?.onQuickChat?.(() => {
-    layout.selectPanel(null)
-    workspaces.startSession()
-    window.setTimeout(() => (document.querySelector('[contenteditable="true"]') as HTMLElement | null)?.focus(), 200)
+    void newChat().then((id) => {
+      if (id) window.setTimeout(() => {
+        const editor = composerEditable()
+        if (peekWin().current === id && editor?.closest<HTMLElement>('[data-conversation-content]')?.dataset.conversationSession === id) editor.focus()
+      }, 200)
+    })
   })
   if (quickChatOff) ctx.effect(() => quickChatOff, 'nanomuse: quick chat')
   // The shell's overlays while the hands work: the glow and the capsule outside this window.
@@ -674,4 +715,9 @@ export function apply(ctx: ClientContext): void {
 
   // The trajectory of a hands run, as a card in the chat (0.1.40; the picture-in-picture Live stage is gone).
   ctx.effect(() => renderTrajectory(t, stop), 'nanomuse: trajectory')
+  // `@` mention autocomplete for online devices linked on nanoMuse Cloud.
+  const inputTriggers = (ctx as unknown as { get?(name: string): { registerSource?(source: unknown): () => void } | undefined }).get?.('inputTriggers')
+  if (inputTriggers?.registerSource) {
+    ctx.effect(() => inputTriggers.registerSource!(createDeviceMentionSource(t)), 'nanomuse: @ device mentions')
+  }
 }

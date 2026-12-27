@@ -9,41 +9,53 @@ extension AIChatViewModel {
 
     // MARK: - Kernel Boot
 
+    private static var defaultMountOverlayApplied = false
+
     func ensureKernelBooted() {
         guard kernelStatus == .notBooted else { return }
+        if ISHKernel.shared.isBooted && Self.defaultMountOverlayApplied {
+            kernelStatus = .booted
+            return
+        }
         kernelStatus = .booting
 
+        let shouldApplyOverlay = !Self.defaultMountOverlayApplied
         Task {
             let bootStart = CFAbsoluteTimeGetCurrent()
             do {
-                if !ISHKernel.shared.isBooted {
-                    let installStart = CFAbsoluteTimeGetCurrent()
-                    try RootfsManager.shared.installIfNeeded()
-                    let installElapsed = (CFAbsoluteTimeGetCurrent() - installStart) * 1000
-                    logger.info("[KernelBoot] installIfNeeded: \(String(format: "%.1f", installElapsed))ms")
+                let bootErr: Int32 = try await Task.detached(priority: .userInitiated) {
+                    if !ISHKernel.shared.isBooted {
+                        let installStart = CFAbsoluteTimeGetCurrent()
+                        try RootfsManager.shared.installIfNeeded()
+                        let installElapsed = (CFAbsoluteTimeGetCurrent() - installStart) * 1000
+                        logger.info("[KernelBoot] installIfNeeded: \(String(format: "%.1f", installElapsed))ms")
 
-                    let kernelStart = CFAbsoluteTimeGetCurrent()
-                    let rootPath = RootfsManager.shared.rootfsPath.path
-                    let err = ISHKernel.shared.boot(withRootPath: rootPath)
-                    let kernelElapsed = (CFAbsoluteTimeGetCurrent() - kernelStart) * 1000
-                    logger.info("[KernelBoot] kernel boot call: \(String(format: "%.1f", kernelElapsed))ms")
-                    if err < 0 {
-                        kernelStatus = .failed("Kernel boot failed: \(err)")
-                        return
+                        let kernelStart = CFAbsoluteTimeGetCurrent()
+                        let rootPath = RootfsManager.shared.rootfsPath.path
+                        let err = ISHKernel.shared.boot(withRootPath: rootPath)
+                        let kernelElapsed = (CFAbsoluteTimeGetCurrent() - kernelStart) * 1000
+                        logger.info("[KernelBoot] kernel boot call: \(String(format: "%.1f", kernelElapsed))ms")
+                        if err < 0 {
+                            return err
+                        }
+                        // Wire fakefs change events into the iCloud Sync v2
+                        // SessionFile dirty pipeline.
+                        installSessionFileChangeTracker(kernel: ISHKernel.shared)
+                        // Install per-session path-translate hook.
+                        MinisFsRouter.shared.installHook()
                     }
-                    // Wire fakefs change events into the iCloud Sync v2
-                    // SessionFile dirty pipeline. Must be done after boot
-                    // (the C-side dispatch source is created by this call)
-                    // and before any bind mount, so the first realfs op
-                    // already has a consumer registered.
-                    installSessionFileChangeTracker(kernel: ISHKernel.shared)
-
-                    // Install per-session path-translate hook. Must run
-                    // before any session task is spawned so the first
-                    // /var/minis/* access already routes correctly.
-                    MinisFsRouter.shared.installHook()
+                    if shouldApplyOverlay {
+                        RootfsManager.shared.applyDefaultMountOverlay()
+                    }
+                    return 0
+                }.value
+                if bootErr < 0 {
+                    kernelStatus = .failed("Kernel boot failed: \(bootErr)")
+                    return
                 }
-                RootfsManager.shared.applyDefaultMountOverlay()
+                if shouldApplyOverlay {
+                    Self.defaultMountOverlayApplied = true
+                }
                 Task { @MainActor in MirrorSpeedTestViewModel.shared.autoDetectOnceIfNeeded() }
                 kernelStatus = .booted
                 let totalElapsed = (CFAbsoluteTimeGetCurrent() - bootStart) * 1000
@@ -64,7 +76,7 @@ extension AIChatViewModel {
         guard !text.isEmpty || !attachments.isEmpty, isProcessing else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let pendingAttachments = attachments
-        let prompt = QueuedPrompt(text: text, attachments: pendingAttachments)
+        let prompt = QueuedPrompt(text: text, attachments: pendingAttachments, directComposer: true) // nanoMuse: local input bar only.
         promptQueue.append(prompt)
         // Show in chat immediately with queued styling
         let chatMsg = ChatMessage(role: .user, content: text, isQueued: true)
@@ -181,7 +193,7 @@ extension AIChatViewModel {
 
     /// Resize image so its longest edge is at most `maxLongEdge` pixels.
     /// Returns nil if the image is already within bounds.
-    static func resizedImageData(_ data: Data, maxLongEdge: CGFloat = 2000) -> Data? {
+    nonisolated static func resizedImageData(_ data: Data, maxLongEdge: CGFloat = 2000) -> Data? {
         guard let image = UIImage(data: data), image.cgImage != nil else { return nil }
         let pixelW = image.size.width * image.scale
         let pixelH = image.size.height * image.scale
@@ -198,19 +210,11 @@ extension AIChatViewModel {
 
     /// Encode an image into a JPEG that fits under `targetMaxBytes`, falling
     /// back through progressively smaller max-edges and lower JPEG qualities.
-    /// Returns the smallest acceptable encoding plus the mime type ("image/jpeg").
-    /// When the input is already under target, returns the input data verbatim.
-    /// When even the most aggressive pass still exceeds target, returns the
-    /// best (smallest) encoding we managed — caller decides whether to drop
-    /// the image or send it anyway. T-imgsize-13b7d81c.
-    static func compressedImageDataUnderBudget(
+    nonisolated static func compressedImageDataUnderBudget(
         _ data: Data,
         targetMaxBytes: Int
     ) -> (data: Data, didCompress: Bool) {
         guard data.count > targetMaxBytes else { return (data, false) }
-        // Re-encode passes ordered most-permissive → most-aggressive. Each
-        // pass starts from the ORIGINAL bytes so we never compound JPEG
-        // artifacts by re-encoding an already-encoded encoding.
         let passes: [(maxEdge: CGFloat, quality: CGFloat)] = [
             (2000, 0.80),
             (1600, 0.75),
@@ -218,6 +222,7 @@ extension AIChatViewModel {
             (1024, 0.65),
             (800,  0.55),
             (640,  0.45),
+            (512,  0.40),
         ]
         var best: Data = data
         for (edge, q) in passes {
@@ -226,6 +231,45 @@ extension AIChatViewModel {
             if encoded.count <= targetMaxBytes { return (encoded, true) }
         }
         return (best, true)
+    }
+
+    /// Unified off-main-thread image upload preparation: always transcodes HEIC/HEIF and
+    /// oversized lossless PNGs (>1 MB) to JPEG, resizes to 2000px max edge, and runs the
+    /// progressive quality ladder until under `targetMaxBytes`.
+    nonisolated static func prepareImageForUpload(
+        _ data: Data,
+        fileExtension: String,
+        targetMaxBytes: Int
+    ) -> (data: Data, mimeType: String) {
+        let ext = fileExtension.lowercased()
+        let isHeic = ext == "heic" || ext == "heif"
+        let isOversizedPng = ext == "png" && data.count > 1024 * 1024
+        let working: Data
+        var reencodedToJpeg = false
+
+        if let resized = resizedImageData(data, maxLongEdge: 2000) {
+            working = resized
+            reencodedToJpeg = true
+        } else if isHeic || isOversizedPng,
+                  let encoded = jpegEncode(data, maxLongEdge: 2000, quality: 0.82) {
+            working = encoded
+            reencodedToJpeg = true
+        } else {
+            working = data
+        }
+
+        let compressed = compressedImageDataUnderBudget(working, targetMaxBytes: targetMaxBytes)
+        if reencodedToJpeg || compressed.didCompress {
+            return (compressed.data, "image/jpeg")
+        }
+        let mime: String
+        switch ext {
+        case "png":  mime = "image/png"
+        case "gif":  mime = "image/gif"
+        case "webp": mime = "image/webp"
+        default:     mime = "image/jpeg"
+        }
+        return (compressed.data, mime)
     }
 
     // MARK: - Dynamic Max Tokens

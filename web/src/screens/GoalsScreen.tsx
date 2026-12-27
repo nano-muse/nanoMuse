@@ -48,6 +48,9 @@ const STEP_NEXT: Record<GoalStep["status"], GoalStep["status"]> = {
 export function GoalsScreen() {
   const { state, refreshGoals, send, openThread, toast } = useStore();
   const [selected, setSelected] = useState<string | null>(state.focusedGoalId);
+  useEffect(() => {
+    if (state.focusedGoalId) setSelected(state.focusedGoalId);
+  }, [state.focusedGoalId]);
   const [creating, setCreating] = useState(false);
   const [sheetCategory, setSheetCategory] = useState<(typeof CATEGORIES)[number] | null>(null);
   const [allFinished, setAllFinished] = useState(false);
@@ -187,12 +190,13 @@ export function GoalsScreen() {
 
 /** Muse's section header: an optional dot, the label, a "+" at the end. */
 function SectionHeader({ label, dot = false, onAdd }: { label: string; dot?: boolean; onAdd?: () => void }) {
+  const t = useT();
   return (
     <div className="flex items-center pl-5 pr-2 pt-1">
       {dot && <span className="mr-2.5 h-2 w-2 rounded-full bg-emerald-500" />}
       <span className={cx("flex-1 text-[15px] font-semibold", dot && "text-emerald-600 dark:text-emerald-400")}>{label}</span>
       {onAdd ? (
-        <button type="button" onClick={onAdd} aria-label={label} className="flex h-10 w-10 items-center justify-center text-muted">
+        <button type="button" onClick={onAdd} aria-label={t("Create a goal")} className="flex h-10 w-10 items-center justify-center text-muted">
           <Plus size={22} />
         </button>
       ) : (
@@ -548,7 +552,9 @@ function GoalDetail({
               <input
                 value={newStep}
                 onChange={(e) => setNewStep(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && void addStep()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) void addStep();
+                }}
                 placeholder={t("Add a step")}
                 aria-label={t("Add a step")}
                 className="flex-1 rounded-2xl bg-surface-2 px-3.5 py-2 text-[14px] outline-none focus:ring-2 focus:ring-accent/40"

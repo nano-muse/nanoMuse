@@ -11,13 +11,19 @@ const store = vi.hoisted(() => ({
   state: {
     profile: null, status: { state: "idle", detail: "", thread: "main" }, settings: null,
     feedVersion: 0, remindersVersion: 0, calendarVersion: 0, connectionsVersion: 0,
+    hub: null as null | { account: { account_id: string } },
     feedSeenAt: "", pendingApprovals: [], loaded: true, connected: true,
     mishapAt: 0, finishedAt: 0, holds: [], working: {},
   },
-  markFeedSeen: () => {}, toast: () => {}, setTab: () => {}, setDrawer: () => {},
+  markFeedSeen: () => {}, toast: vi.fn(), setTab: () => {}, setDrawer: () => {},
   draft: vi.fn(), openGoal: vi.fn(), send: async () => {}, openThread: vi.fn(), openFile: () => {},
 }));
 vi.mock("../store", () => ({ useStore: () => store }));
+vi.mock("../components/Sheet", () => ({
+  Sheet: ({ open, children }: { open: boolean; children: unknown }) => open ? children : null,
+}));
+vi.mock("../components/ConnectedContextSettings", () => ({ ConnectedContextSettings: () => null }));
+vi.mock("../components/PublicWatchSettings", () => ({ PublicWatchSettings: () => null }));
 
 const activity: FeedItem[] = [{
   id: "activity", ts: "2026-10-14T08:00:00Z", kind: "background",
@@ -41,6 +47,8 @@ let screen: ReactTestRenderer;
 beforeEach(() => {
   setLocaleSetting("en");
   store.state.feedVersion = 0;
+  store.state.hub = null;
+  store.toast.mockClear();
   store.state.calendarVersion = 0;
   vi.spyOn(api, "feed").mockResolvedValue(activity);
   vi.spyOn(api, "feedPosts").mockResolvedValue(posts);
@@ -196,4 +204,71 @@ it("uses the expected reply to open an unsent follow-up and shows the correction
   await click("Dismiss");
   expect(api.hideFeedFollowup).toHaveBeenCalledWith(waiting.id, "dismiss");
   expect(screen.root.findAllByProps({ "aria-label": "You were waiting for a reply" })).toHaveLength(0);
+});
+
+describe("Manual Feed preparation", () => {
+  async function edit(text: string) {
+    vi.mocked(api.feedPosts).mockResolvedValue({ ...posts, revision: "initial" });
+    await mount();
+    const settings = screen.root.findAllByType("button").find((b) => b.props["aria-label"] === "Feed settings")!;
+    await act(async () => { settings.props.onClick(); });
+    await act(async () => { screen.root.findByType("textarea").props.onChange({ target: { value: text } }); });
+  }
+
+  function prepare() {
+    return screen.root.findAllByType("button").find((b) => b.children.includes("Prepare now"))!;
+  }
+
+  it.each(["Grow herbs", ""])("saves %j before requesting a post, never the placeholder", async (instructions) => {
+    const saved = { ...posts, instructions, revision: "saved" };
+    const save = vi.spyOn(api, "setFeedInstructions").mockResolvedValue(saved);
+    const write = vi.spyOn(api, "refreshFeedPosts").mockResolvedValue(saved);
+    await edit(instructions);
+    await act(async () => { prepare().props.onClick(); });
+    expect(save).toHaveBeenCalledWith({ instructions, revision: "initial" });
+    expect(write).toHaveBeenCalledWith("saved");
+    expect(save.mock.invocationCallOrder[0]).toBeLessThan(write.mock.invocationCallOrder[0]);
+    expect(screen.root.findAllByType("textarea")).toHaveLength(0);
+  });
+
+  it("distinguishes a busy writer from an empty result", async () => {
+    vi.spyOn(api, "setFeedInstructions").mockResolvedValue({ ...posts, instructions: "Grow herbs" });
+    vi.spyOn(api, "refreshFeedPosts").mockResolvedValue({ ...posts, busy: true });
+    await edit("Grow herbs");
+    await act(async () => { prepare().props.onClick(); });
+    expect(store.toast).toHaveBeenCalledExactlyOnceWith("A post is already being prepared. Try again in a moment.");
+  });
+
+  it("keeps the draft on save failure and across a background refresh", async () => {
+    vi.spyOn(api, "setFeedInstructions").mockRejectedValue(new Error("offline"));
+    const write = vi.spyOn(api, "refreshFeedPosts").mockResolvedValue(posts);
+    await edit("Grow herbs");
+    await act(async () => { prepare().props.onClick(); });
+    vi.mocked(api.feedPosts).mockResolvedValue({ ...posts, daily: true });
+    await act(async () => {
+      store.state.hub = { account: { account_id: "" } }; // Initial signed-out metadata arrived.
+      store.state.feedVersion += 1;
+      screen.update(createElement(FeedScreen));
+    });
+    expect(screen.root.findByType("textarea").props.value).toBe("Grow herbs");
+    expect(prepare().props.disabled).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("does not start a write in another account while the save is pending", async () => {
+    let finish!: (value: FeedPostsData) => void;
+    vi.spyOn(api, "setFeedInstructions").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const write = vi.spyOn(api, "refreshFeedPosts").mockResolvedValue(posts);
+    await edit("Grow herbs");
+    await act(async () => { prepare().props.onClick(); });
+    expect(prepare().props.disabled).toBe(true);
+    await act(async () => {
+      store.state.hub = { account: { account_id: "next" } };
+      screen.update(createElement(FeedScreen));
+    });
+    await act(async () => { finish({ ...posts, instructions: "Grow herbs", revision: "old" }); });
+    expect(write).not.toHaveBeenCalled();
+    expect(screen.root.findAllByType("textarea")).toHaveLength(0);
+    expect(JSON.stringify(screen.toJSON())).not.toContain("Grow herbs");
+  });
 });

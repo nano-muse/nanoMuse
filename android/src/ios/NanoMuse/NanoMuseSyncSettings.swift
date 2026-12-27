@@ -4,7 +4,7 @@
 //
 //  Contract C7, rule 6: the switch and the delete action for synced
 //  conversations, as a section of Data controls; C9: the per-device
-//  "Also sync side chats" switch under it, default off. Android: the same
+//  "Also sync side chats" switch under it, default on. Android: the same
 //  rows in DataControlsScreen.kt.
 //
 
@@ -14,7 +14,6 @@ struct NanoMuseSyncSection: View {
     @ObservedObject private var sync = NanoMuseSync.shared
     @State private var on = true
     @State private var mediaOn = true
-    @State private var sideChats = false
     @State private var busy = false
     @State private var confirmDelete = false
     @State private var message: String?
@@ -75,8 +74,8 @@ struct NanoMuseSyncSection: View {
             .nmOnChange(of: sync.serverMediaEnabled) { _ in
                 mediaOn = sync.mediaEnabled
             }
-            // C9: per device, default off. Only meaningful while the account's switch is on.
-            Toggle(isOn: $sideChats) {
+            // Show the saved device preference, even when the account switch is off.
+            Toggle(isOn: Binding(get: { sync.sideChats }, set: { sync.setSideChats($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(AppLocalized("Also sync side chats"))
                     Text(AppLocalized("Off: side chats stay on this device. On: this device's side chats go to the account and the other devices' side chats come here."))
@@ -85,11 +84,6 @@ struct NanoMuseSyncSection: View {
                 }
             }
             .disabled(!signedIn || !on || busy)
-            .onAppear { sideChats = sync.sideChats }
-            .nmOnChange(of: sideChats) { value in
-                guard value != sync.sideChats else { return }
-                sync.setSideChats(value)
-            }
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 Text(AppLocalized("Your chat history is synced through nanoMuse Cloud so every device shows the same conversations."))

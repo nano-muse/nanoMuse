@@ -77,6 +77,7 @@ import io.github.nanomuse.coding.CodingBridge.Message
 import io.github.nanomuse.coding.CodingBridge.Session
 import io.github.nanomuse.hub.Device
 import io.github.nanomuse.hub.Hub
+import io.github.nanomuse.hub.HubStatus
 import io.github.nanomuse.hub.HubErrors
 import io.github.nanomuse.sysfiles.SystemFiles
 import io.github.nanomuse.ui.home.MuseTones
@@ -103,7 +104,8 @@ fun CodingScreen(onBack: () -> Unit, onOpenDevices: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val devices by Hub.devices.collectAsState()
-    val connected by Hub.connected.collectAsState()
+    val hubStatus by Hub.status.collectAsState()
+    val connected = hubStatus == HubStatus.CONNECTED
     val me = remember { Hub.deviceId(context) }
     val computers = devices.filter { it.id != me && it.online && it.actions.contains("coding.sessions") }
     var chosenId by remember { mutableStateOf<String?>(null) }
@@ -192,7 +194,7 @@ fun CodingScreen(onBack: () -> Unit, onOpenDevices: () -> Unit) {
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = stringResource(if (connected) R.string.nm_coding_no_computer else R.string.nm_devices_off),
+                            text = stringResource(if (connected) R.string.nm_coding_no_computer else hubStatus.label),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )

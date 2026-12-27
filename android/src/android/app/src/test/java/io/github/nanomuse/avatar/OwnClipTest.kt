@@ -2,6 +2,7 @@ package io.github.nanomuse.avatar
 
 import io.github.nanomuse.avatar.OwnClip.Probe
 import io.github.nanomuse.avatar.OwnClip.Refusal
+import io.github.nanomuse.ui.avatar.AgentMood
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,8 +50,10 @@ class OwnClipTest {
         assertEquals(Refusal.FORMAT, OwnClip.check(Probe("video/mp4", null, 8_000L, 300_000L)))
     }
 
-    @Test fun `a HEVC MOV is refused for its codec, not its container`() {
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/quicktime", codec = "video/hevc")))
+    @Test fun `a HEVC MOV and VP9 WebM clip are taken too`() {
+        assertNull(OwnClip.check(ok(container = "video/quicktime", codec = "video/hevc")))
+        assertNull(OwnClip.check(ok(container = "video/mp4", codec = "video/hevc")))
+        assertNull(OwnClip.check(ok(container = "video/webm", codec = "video/x-vnd.on2.vp9")))
     }
 
     @Test fun `30 MB is the largest file taken`() {
@@ -61,9 +64,9 @@ class OwnClipTest {
     }
 
     @Test fun `another codec or container is a format refusal`() {
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/hevc")))
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/x-vnd.on2.vp9")))
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/webm")))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/av01")))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/x-unknown")))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/x-msvideo")))
         assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/x-matroska")))
     }
 
@@ -80,7 +83,7 @@ class OwnClipTest {
     }
 
     @Test fun `the format is checked before the length and the length before the size`() {
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/hevc", durationMs = 60_000L, bytes = OwnClip.MAX_BYTES * 2)))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/av01", durationMs = 60_000L, bytes = OwnClip.MAX_BYTES * 2)))
         assertEquals(Refusal.TOO_LONG, OwnClip.check(ok(durationMs = 60_000L, bytes = OwnClip.MAX_BYTES * 2)))
     }
 
@@ -161,13 +164,48 @@ class OwnClipTest {
         OwnClip.init()
         assertNull(OwnClip.current.value)
         val p = pending(root)
-        OwnClip.adopt(p)
+        assertTrue(OwnClip.adopt(p))
         val clip = OwnClip.current.value
         assertEquals(File(root, "own-clip.mp4"), clip?.file)
         assertEquals("clip", clip?.file?.readText())
         assertFalse("the pending copy is gone", p.file.exists())
         assertNull("no first frame could be decoded here, so no poster", OwnClip.poster.value)
         assertTrue(clip!!.key.startsWith(clip.file.path))
+    }
+
+    @Test fun `a missing or truncated replacement leaves the previous clip and poster intact`() {
+        val root = tmp.newFolder()
+        AvatarStore.useDirForTests(root)
+        OwnClip.init()
+        assertTrue(OwnClip.adopt(pending(root, "original")))
+        val original = OwnClip.current.value
+        OwnClip.posterFile().writeText("poster")
+        val replacement = pending(root, "replacement")
+        replacement.file.writeText("part")
+        assertFalse(OwnClip.adopt(replacement))
+        assertTrue(replacement.file.delete())
+        assertFalse(OwnClip.adopt(replacement))
+        assertEquals("original", OwnClip.clipFile().readText())
+        assertEquals("poster", OwnClip.posterFile().readText())
+        assertEquals(original, OwnClip.current.value)
+        assertTrue(OwnClip.adopt(pending(root, "retry")))
+        assertEquals("retry", OwnClip.clipFile().readText())
+    }
+
+    @Test fun `a failed move and a second confirmation cannot erase a mood clip`() {
+        val root = tmp.newFolder()
+        AvatarStore.useDirForTests(root)
+        OwnClip.init()
+        val mood = AgentMood.IDLE
+        val blocked = File(root, "own-clip-idle.mp4")
+        assertTrue(blocked.mkdir())
+        val clip = pending(root)
+        assertFalse(OwnClip.adopt(clip, mood))
+        assertTrue(blocked.isDirectory)
+        assertTrue(blocked.delete())
+        assertTrue(OwnClip.adopt(clip, mood))
+        assertFalse(OwnClip.adopt(clip, mood))
+        assertEquals("clip", OwnClip.moods.value.getValue(mood).file.readText())
     }
 
     @Test fun `cancel in the preview deletes the copy and changes nothing`() {
@@ -214,8 +252,10 @@ class OwnClipTest {
         val root = tmp.newFolder()
         AvatarStore.useDirForTests(root)
         val stale = File(root, "own-clip.pending.mp4").apply { writeText("stale") }
+        val preview = File(root, "own-clip.pending.choice.mp4").apply { writeText("stale") }
         OwnClip.init()
         assertFalse(stale.exists())
+        assertFalse(preview.exists())
         assertNull(OwnClip.current.value)
     }
 

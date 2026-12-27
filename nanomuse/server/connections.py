@@ -35,6 +35,7 @@ from nanomuse.config import (
 )
 from nanomuse.contacts import OWN
 from nanomuse.llm.chatgpt import DEFAULT_MODEL as CHATGPT_DEFAULT_MODEL
+from nanomuse.llm.retry import inline_error, inline_error_label
 from nanomuse.logger import logger
 from nanomuse.private import keep_private
 from nanomuse.schema import Message
@@ -329,6 +330,28 @@ async def _get_following(client: Any, url: str, headers: dict[str, str]) -> Any:
     return r
 
 
+def _model_ids(payload: Any) -> list[str]:
+    """Read a bare list, OpenAI's data[].id or a models[].name resource list."""
+    rows = payload
+    if isinstance(payload, dict):
+        rows = payload.get("data")
+        if not isinstance(rows, list):
+            rows = payload.get("models")
+    if not isinstance(rows, list):
+        return []
+    ids: set[str] = set()
+    for row in rows:
+        value = row
+        if isinstance(row, dict):
+            value = row.get("id")
+            if not isinstance(value, str) or not value.strip():
+                name = row.get("name")
+                value = name.strip().removeprefix("models/") if isinstance(name, str) else ""
+        if isinstance(value, str) and value.strip():
+            ids.add(value.strip())
+    return sorted(ids)
+
+
 async def fetch_models(
     base_url: str, key: str = "", *, transport: Any | None = None
 ) -> tuple[list[str], str]:
@@ -341,6 +364,9 @@ async def fetch_models(
     in the request, only to the same origin, so a gateway answering with a ``Location``
     elsewhere cannot have the key sent there. An address with ``user:pass@`` is refused
     before any request. ``transport`` is for tests."""
+    base_url = base_url.strip().rstrip("/")
+    if not base_url:
+        return [], "empty URL"
     if has_userinfo(base_url):
         return [], "userinfo in URL"
     headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -378,14 +404,9 @@ async def fetch_models(
                     error = f"HTTP {r.status_code}"
                     break
                 data = r.json()
-                rows = data.get("data") if isinstance(data, dict) else data
-                ids = sorted(
-                    {
-                        str(row.get("id") if isinstance(row, dict) else row)
-                        for row in (rows or [])
-                        if (row.get("id") if isinstance(row, dict) else row)
-                    }
-                )
+                if isinstance(data, dict) and (failure := inline_error(data.get("error"))):
+                    return [], inline_error_label(failure)
+                ids = _model_ids(data)
                 if ids:
                     return ids, ""
                 error = "empty list"
@@ -451,6 +472,10 @@ def mcp_env_vault_name(server: str, key: str) -> str:
     return f"MCP_{stem}_{field}"
 
 
+# Keep the scheme outside the vault so even an error quoting only the key is redacted.
+_MCP_HEADER_SCHEME = re.compile(r"^(?:Bearer|Basic|Token) (?=\S)", re.IGNORECASE)
+
+
 def _link_or_path(url: str) -> bool:
     """An http(s)/file link, or a path: absolute, ``~``, or a Windows drive letter."""
     return url.startswith(("http://", "https://", "file://", "/", "~")) or bool(
@@ -474,8 +499,10 @@ class Connections:
     def __init__(self, svc: MuseService):
         self.svc = svc
         self.data = load_app_settings(svc.data_dir)
-        # MCP servers added from the app, connected on demand: name -> manager
+        # Include pending handshakes so a later request can retire them. Every server
+        # shares one saved list, so serialize edits, but not the network handshakes.
         self._mcp: dict[str, MCPManager] = {}
+        self._mcp_lock = asyncio.Lock()
         # calendar feeds that come from config.toml (the app cannot delete those, only its own)
         app_feeds = {f.get("name") for f in (self.data.get("calendar") or {}).get("feeds") or []}
         self._toml_feeds = [
@@ -633,6 +660,11 @@ class Connections:
                     "env": [
                         {"name": k, "vault": self.vault.has_placeholders(v)}
                         for k, v in m.env.items()
+                    ],
+                    # the same for a `url` server's request headers: names only
+                    "headers": [
+                        {"name": k, "vault": self.vault.has_placeholders(v)}
+                        for k, v in m.headers.items()
                     ],
                 }
                 for m in s.mcp.servers
@@ -793,7 +825,14 @@ class Connections:
             if not t.busy:
                 t.agent.llm = new
         if not any(t.busy and t.agent.llm is old for t in self.svc.threads.values()):
-            keep_task(asyncio.get_running_loop().create_task(old.close()))
+            try:
+                keep_task(asyncio.get_running_loop().create_task(old.close()))
+            except RuntimeError:
+                pass
+        for attr in ("phone_operator", "computer_operator"):
+            op = getattr(self.svc.app, attr, None)
+            if op is not None:
+                op.reset_llm()
         logger.info(
             "model switched to {} @ {}", self.settings.llm.model, self.settings.llm.base_url
         )
@@ -873,8 +912,8 @@ class Connections:
 
     def set_search(self, body: dict[str, Any]) -> dict[str, Any]:
         """Who answers web searches: DuckDuckGo (nothing to set), Brave, Tavily, Serply,
-        SpecStream or AI/ML API with a key, You.com, Parallel or Keenable with or without one, or a SearXNG instance
-        by URL."""
+        SpecStream or AI/ML API with a key, You.com, Parallel or Keenable with or without one, WebRouter
+        with its extra installed, or a SearXNG instance by URL."""
         from nanomuse.search import PROVIDERS as SEARCH_PROVIDERS
 
         web = dict(self.data.get("search") or {})
@@ -905,6 +944,7 @@ class Connections:
     async def test_search(self) -> dict[str, Any]:
         """One search against the configured provider, no fallback."""
         from nanomuse.search import PROVIDERS as SEARCH_PROVIDERS
+        from nanomuse.search import WEBROUTER_INSTALL
 
         provider = self._search_provider() or WebSearchProvider(
             self.settings.connectors.search, vault=self.vault
@@ -912,6 +952,8 @@ class Connections:
         if not provider.configured:
             needs_key = SEARCH_PROVIDERS[provider.name]["needs_key"]
             what = "an API key" if needs_key else "the instance URL"
+            if provider.name == "webrouter":
+                what = f"the webrouter extra ({WEBROUTER_INSTALL})"
             return {"ok": False, "error": f"{provider.label} needs {what} first"}
         return await provider.probe()
 
@@ -1410,6 +1452,7 @@ class Connections:
                 "from_app": False,
                 "builtin": True,
                 "env": [],
+                "headers": [],
             }
         ]
 
@@ -1498,9 +1541,10 @@ class Connections:
         apply_app_settings(self.settings, {"gui": gui})
         if "enabled" in gui:
             self.svc.app.set_gui_enabled(bool(gui["enabled"]))
-        operator = getattr(self.svc.app, "phone_operator", None)
-        if operator is not None:
-            operator.reset_llm()
+        for attr in ("phone_operator", "computer_operator"):
+            operator = getattr(self.svc.app, attr, None)
+            if operator is not None:
+                operator.reset_llm()
         self._publish()
         self.svc.publish_phone()
         return self._gui_view()
@@ -1679,7 +1723,13 @@ class Connections:
             tools.add(self.svc.app.browser_tool())
             self.svc.watch_browser()
         elif not enabled:
+            browser = tools.get("browser")
             tools.remove("browser")
+            if browser is not None and hasattr(browser, "cleanup"):
+                try:
+                    keep_task(asyncio.get_running_loop().create_task(browser.cleanup()))
+                except RuntimeError:
+                    pass
         self._publish()
         return self.view()["browser"]
 
@@ -1772,55 +1822,75 @@ class Connections:
         return [row for group in groups for row in group]
 
     async def add_mcp(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Connect a server and keep it. The values of its ``env`` go into the vault
-        (``MCP_<SERVER>_<KEY>``) and ``app-settings.json`` keeps ``{{vault:NAME}}``
-        references, as it does for every other secret; a value typed as a reference
-        already is kept as written."""
+        """Connect a server and keep it. The values of its ``env`` and ``headers`` go
+        into the vault (``MCP_<SERVER>_<KEY>``, headers under
+        ``MCP_<SERVER>_HEADER_<KEY>``) and ``app-settings.json`` keeps
+        ``{{vault:NAME}}`` references, as it does for every other secret; a value
+        typed as a reference already is kept as written."""
         cfg = MCPServerSettings.model_validate(
             {
                 k: v
                 for k, v in body.items()
                 if k
-                in ("name", "command", "args", "env", "url", "risk", "egress", "reads_private_data")
+                in (
+                    "name",
+                    "command",
+                    "args",
+                    "env",
+                    "url",
+                    "headers",
+                    "risk",
+                    "egress",
+                    "reads_private_data",
+                )
             }
         )
         if not cfg.name.strip():
             raise ValueError("the server needs a name")
         if not (cfg.command or cfg.url):
             raise ValueError("give either a command to run or a URL to connect to")
+        if any(not key.strip() for key in cfg.env):
+            raise ValueError("an environment variable needs a name")
+        cfg.check_headers()
+        if cfg.headers:
+            MCPManager.require_header_support()
+        for value in cfg.headers.values():
+            if PLACEHOLDER_RE.search(value) and not PLACEHOLDER_RE.fullmatch(
+                _MCP_HEADER_SCHEME.sub("", value)
+            ):
+                # A literal alongside a reference could be a second key in app-settings.json.
+                raise ValueError("invalid request header value")
         review = body.get("review")
-        new_connection = not any(s.name == cfg.name for s in self.settings.mcp.servers)
-        env: dict[str, str] = {}
-        for key, value in cfg.env.items():
-            if not key.strip():
-                raise ValueError("an environment variable needs a name")
-            if value and not self.vault.has_placeholders(value):
-                secret = mcp_env_vault_name(cfg.name, key)
-                self.vault.set(secret, value)
-                value = "{{vault:" + secret + "}}"
-            env[key] = value
-        cfg = cfg.model_copy(update={"env": env})
-        await self.remove_mcp(cfg.name, save=False)
-        stored = (self.data.get("mcp") or {}).get("servers") or []
-        servers = [m for m in stored if m.get("name") != cfg.name]
-        # a server replaced under the same name: the vault entries its old `env` made
-        # and the new one does not name go with it
-        keep = set(self._mcp_env_secrets(cfg.name, env))
-        for old in stored:
-            if old.get("name") == cfg.name:
-                for secret in self._mcp_env_secrets(cfg.name, old.get("env") or {}):
-                    if secret not in keep:
-                        self.vault.delete(secret)
-        servers.append(cfg.model_dump(mode="json"))
-        self.data["mcp"] = {"servers": servers}
-        self._save()
-        apply_app_settings(self.settings, {"mcp": {"servers": [cfg.model_dump(mode="json")]}})
-        # placeholders typed in the app resolve like the file's; a refused key is logged masked
-        manager = MCPManager(
-            [cfg], resolve=lambda v: self.vault.resolve(v, strict=False), redact=self.vault.redact
-        )
-        tools = await manager.connect()
+        async with self._mcp_lock:
+            new_connection = not any(s.name == cfg.name for s in self.settings.mcp.servers)
+            await self._disconnect_mcp(cfg.name)
+            stored = (self.data.get("mcp") or {}).get("servers") or []
+            servers = [m for m in stored if m.get("name") != cfg.name]
+            previous: dict[str, Any] = next((m for m in stored if m.get("name") == cfg.name), {})
+            managed = self._store_mcp_secrets(cfg, self._managed_mcp_secrets(previous))
+            servers.append({**cfg.model_dump(mode="json"), "managed_secrets": sorted(managed)})
+            self.data["mcp"] = {"servers": servers}
+            self._save()
+            apply_app_settings(self.settings, {"mcp": {"servers": [cfg.model_dump(mode="json")]}})
+            manager = MCPManager(
+                [cfg],
+                resolve=lambda v: self.vault.resolve(v, strict=False),
+                redact=self.vault.redact,
+            )
+            self._mcp[cfg.name] = manager
+        try:
+            tools = await manager.connect()
+        except BaseException:
+            if self._mcp.get(cfg.name) is manager:
+                del self._mcp[cfg.name]
+            raise
+        if self._mcp.get(cfg.name) is not manager:
+            # Disconnect waits for the session owner, not this request. Let the edit
+            # finish before returning its view, without publishing the old connection.
+            async with self._mcp_lock:
+                return self.view()
         if not tools and cfg.name not in manager.resource_readers:
+            del self._mcp[cfg.name]
             await manager.close()
             self._publish()
             # the server is kept as typed (the Connections page shows it as not connected)
@@ -1829,7 +1899,6 @@ class Connections:
                 f"could not connect to '{cfg.name}' (see the server log); it is saved and will "
                 "be tried again when the runtime starts"
             )
-        self._mcp[cfg.name] = manager
         self.svc.app.tools.add(*tools)
         watch = self.svc.context_watch
         reader = manager.resource_readers.get(cfg.name)
@@ -1843,54 +1912,91 @@ class Connections:
                 if len(candidates) == 1:
                     resource = candidates[0]
                     selected = (resource.id, preview(resource.label, 180))
-            if self._mcp.get(cfg.name) is manager:
-                watch.mcp_connected(review["revision"], review["enabled"], selected)
+            if self._mcp.get(cfg.name) is not manager:
+                async with self._mcp_lock:
+                    return self.view()
+            watch.mcp_connected(review["revision"], review["enabled"], selected)
         self._publish()
         if cfg.url:
             self._share_connectors()
         return self.view()
 
-    async def remove_mcp(self, name: str, save: bool = True) -> bool:
-        servers = (self.data.get("mcp") or {}).get("servers") or []
-        known = any(m.get("name") == name for m in servers)
-        if save and not known:
-            return False
+    async def _disconnect_mcp(self, name: str) -> None:
+        """Retire a session under the edit lock, leaving its saved configuration alone."""
+        manager = self._mcp.pop(name, None)
         for t in [t for t in self.svc.app.tools if getattr(t, "server", None) == name]:
             self.svc.app.tools.remove(t.name)
         if self.svc.app.mcp is not None:
-            self.svc.app.mcp.resource_readers.pop(name, None)
-        manager = self._mcp.pop(name, None)
+            await self.svc.app.mcp.disconnect(name)
         if manager is not None:
             await manager.close()
-        self.settings.mcp.servers = [m for m in self.settings.mcp.servers if m.name != name]
-        if save:
-            # the vault entries `add_mcp` made for this server's env go with it; one the
-            # person set themselves (any other name) stays
+
+    async def remove_mcp(self, name: str, save: bool = True) -> bool:
+        async with self._mcp_lock:
+            servers = (self.data.get("mcp") or {}).get("servers") or []
+            if save and not any(m.get("name") == name for m in servers):
+                return False
+            await self._disconnect_mcp(name)
+            self.settings.mcp.servers = [m for m in self.settings.mcp.servers if m.name != name]
+            if not save:
+                return True
+            # the vault entries `add_mcp` made for this server's env and headers go
+            # with it; one the person set themselves (any other name) stays
             for m in servers:
                 if m.get("name") == name:
-                    for secret in self._mcp_env_secrets(name, m.get("env") or {}):
+                    for secret in self._managed_mcp_secrets(m):
                         self.vault.delete(secret)
             self.data["mcp"] = {"servers": [m for m in servers if m.get("name") != name]}
             self._save()
             self._publish()
             self._share_connectors()
-        return True
+            return True
 
     @staticmethod
-    def _mcp_env_secrets(server: str, env: dict[str, Any]) -> list[str]:
-        """The vault entries an ``env`` block references under this server's own prefix
-        (``MCP_<SERVER>_``), the ones ``add_mcp`` created and ``remove_mcp`` may delete."""
-        prefix = mcp_env_vault_name(server, "x").rsplit("_", 1)[0] + "_"
-        out: list[str] = []
-        for value in env.values():
-            for match in PLACEHOLDER_RE.finditer(str(value)):
-                if match.group(1).startswith(prefix):
-                    out.append(match.group(1))
-        return out
+    def _managed_mcp_secrets(server: dict[str, Any]) -> set[str]:
+        if "managed_secrets" in server:
+            return set(server["managed_secrets"])
+        # Older app settings only created env entries with this exact name.
+        return {
+            mcp_env_vault_name(server["name"], key)
+            for key, value in (server.get("env") or {}).items()
+            if value == "{{vault:" + mcp_env_vault_name(server["name"], key) + "}}"
+        }
+
+    def _store_mcp_secrets(self, cfg: MCPServerSettings, previous: set[str]) -> set[str]:
+        """Replace typed values with references. Names can coincide after normalization,
+        or an env called HEADER_X can share a name with a header called X."""
+        references = {
+            match.group(1)
+            for value in [cfg.url or "", *cfg.args, *cfg.env.values(), *cfg.headers.values()]
+            for match in PLACEHOLDER_RE.finditer(value)
+        }
+        reserved = (set(self.vault.names()) - previous) | references
+        managed = previous & references
+        for fields, prefix in ((cfg.env, ""), (cfg.headers, "HEADER_")):
+            for key, value in fields.items():
+                if not value or PLACEHOLDER_RE.search(value):
+                    continue
+                base = mcp_env_vault_name(cfg.name, prefix + key)
+                secret = base
+                suffix = 2
+                while secret in reserved:
+                    secret = f"{base}.{suffix}"
+                    suffix += 1
+                reserved.add(secret)
+                managed.add(secret)
+                auth = _MCP_HEADER_SCHEME.match(value) if prefix else None
+                scheme = auth.group() if auth else ""
+                self.vault.set(secret, value.removeprefix(scheme))
+                fields[key] = scheme + "{{vault:" + secret + "}}"
+        for secret in previous - managed:
+            self.vault.delete(secret)
+        return managed
 
     async def close(self) -> None:
-        for manager in self._mcp.values():
-            await manager.close()
+        async with self._mcp_lock:
+            for name in list(self._mcp):
+                await self._disconnect_mcp(name)
 
     # ------------------------------------------------------------------ vault / onboarding
     def set_secret(self, name: str, value: str) -> list[str]:

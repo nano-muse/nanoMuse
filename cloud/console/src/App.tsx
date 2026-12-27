@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { actor as actorStore, ApiError, get, post, setLockedHandler, token } from "./lib/api";
 import { AdminContext, ALL_PERMS, hasPageAccess } from "./lib/admin";
 import { clearCache, useData, useStored } from "./lib/hooks";
-import { LANG_KEY, LangContext, initialLang, tableOf } from "./lib/i18n";
+import { LANG_KEY, LangContext, initialLang, tableOf, useT } from "./lib/i18n";
 import type { Lang } from "./lib/locales";
 import { GROUPS, useRoute, type Page } from "./lib/router";
 import type { AdminMeResponse, AdminPerm, AdminPrincipalView, Health, Live } from "./lib/types";
@@ -117,7 +117,7 @@ function ChangePasswordModal({
   onChanged: (admin: AdminPrincipalView) => void;
   onSignOut: () => void;
 }) {
-  const T = tableOf(initialLang());
+  const T = useT();
   const toast = useToast();
   const [cur, setCur] = useState("");
   const [nextPw, setNextPw] = useState("");
@@ -253,7 +253,7 @@ export default function App() {
   const T = tableOf(lang);
   const ctx = useMemo(() => ({ lang, setLang }), [lang, setLang]);
 
-  const permSet = useMemo(() => new Set<string>(adminMe ? adminMe.permissions : ALL_PERMS), [adminMe]);
+  const permSet = useMemo(() => new Set<string>(adminMe ? adminMe.permissions : []), [adminMe]);
   const can = useCallback((p: AdminPerm) => permSet.has(p), [permSet]);
   const canPage = useCallback((p: Page) => hasPageAccess(permSet, p), [permSet]);
   const adminCtx = useMemo(() => ({ admin: adminMe, can, canPage }), [adminMe, can, canPage]);
@@ -264,8 +264,9 @@ export default function App() {
     [canPage],
   );
   const firstAllowedPage = visibleGroups[0]?.pages[0] ?? "health";
+  const adminReady = Boolean(adminMe);
   const mustChangePw = Boolean(adminMe?.must_change_password);
-  const canPoll = unlocked && !mustChangePw;
+  const canPoll = unlocked && adminReady && !mustChangePw;
 
   useEffect(() => {
     if (unlocked && adminMe && !canPage(route.page) && firstAllowedPage !== route.page) {
@@ -369,7 +370,13 @@ export default function App() {
                 </header>
                 <main className="mx-auto w-full max-w-[1560px] flex-1 px-4 py-4 md:px-6">
                   <div key={route.page} className="fade-in flex flex-col gap-3">
-                    {mustChangePw ? null : allowedNow ? PAGE_VIEWS[route.page]({ days }) : <div className="panel p-6 text-ink-2">{T.top.noPermission}</div>}
+                    {!adminReady ? (
+                      <div className="hint py-10 text-center">{T.g.loading}</div>
+                    ) : mustChangePw ? null : allowedNow ? (
+                      PAGE_VIEWS[route.page]({ days })
+                    ) : (
+                      <div className="panel p-6 text-ink-2">{T.top.noPermission}</div>
+                    )}
                   </div>
                 </main>
               </div>

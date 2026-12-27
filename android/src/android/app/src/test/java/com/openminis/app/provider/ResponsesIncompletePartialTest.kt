@@ -93,6 +93,8 @@ class ResponsesIncompletePartialTest {
         val text = chunks.filterIsInstance<LLMStreamChunk.Text>()
             .joinToString("") { it.text }
         assertEquals("Here is the first half of the ans", text)
+        // nanoMuse: the retained reply also retains its input usage.
+        assertEquals(171671, chunks.filterIsInstance<LLMStreamChunk.Usage>().single().usage.inputTokens)
 
         val finished = chunks.filterIsInstance<LLMStreamChunk.Finished>()
         assertEquals("expected exactly one Finished, got $chunks", 1, finished.size)

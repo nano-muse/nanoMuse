@@ -34,6 +34,7 @@ enum Screenshot {
         /// The capture layer failed in a way of its own, in words (ScreenCapture).
         case capture(String)
         case noWindow(UInt32)
+        case sessionLocked
 
         var description: String {
             switch self {
@@ -42,6 +43,7 @@ enum Screenshot {
             case .encoding: return "the picture could not be encoded"
             case .capture(let text): return text
             case .noWindow(let id): return "no window with id \(id) is on screen"
+            case .sessionLocked: return "macOS screen is locked; unlock the Mac before taking a screenshot"
             }
         }
     }

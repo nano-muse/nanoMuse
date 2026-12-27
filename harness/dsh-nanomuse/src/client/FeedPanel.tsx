@@ -6,7 +6,7 @@
  * the person wants to read here) and a "write a batch now".
  */
 import { failureText } from './api.ts'
-import { createElement as h, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { createElement as h, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Translate } from './api.ts'
 import { IconComment, IconCopy, IconFeed, IconHeart, IconRefresh, IconSliders } from './icons.tsx'
 import { PublicWatchSettings } from './PublicWatchSettings.tsx'
@@ -46,16 +46,21 @@ export function makeFeedPanel(t: Translate) {
       setError(undefined)
       roomsCall<{ status: string }>('feed/prepare', {}).then(result => setQuiet(result.status === 'quiet')).catch(fail)
     }
-    const refresh = () => { setError(undefined); roomsCall('feed/refresh', {}).catch(fail) }
+    const write = async (mode: 'write' | 'refresh', text: string) => {
+      setQuiet(false)
+      setError(undefined)
+      const result = await roomsCall<{ status: string }>(`feed/${mode}`, { text, scope: routine.checkInScope })
+      if (result.status !== 'written') throw new Error(t(result.status === 'busy' ? 'feedBusy' : result.status === 'changed' ? 'feedChanged' : 'feedNoNewPost'))
+    }
     const discuss = (post: FeedPost) => {
       setError(undefined)
       // the chat opens beside the feed, the post's words already in it (Muse's 讨论)
-      roomsCall<{ sessionId: string }>('feed/discuss', { id: post.id }).then(({ sessionId }) => { nav.openSession(sessionId); nav.split(FEED_PANEL) }).catch(fail)
+      roomsCall<{ sessionId: string }>('feed/discuss', { id: post.id }).then(({ sessionId }) => { nav.split(FEED_PANEL); nav.openSession(sessionId) }).catch(fail)
     }
 
     return h('div', { className: 'nm-room' },
       h('div', { className: 'nm-room-top', 'data-window-drag': true }),
-      h('div', { className: 'nm-room-head' },
+      h('div', { className: 'nm-room-head', 'data-window-drag': true },
         h(RoomToggle, { t, panel: FEED_PANEL }),
         h('h1', { className: 'nm-room-title' }, t('railFeed')),
         h('div', { className: 'nm-room-actions' },
@@ -83,9 +88,11 @@ export function makeFeedPanel(t: Translate) {
                       h('div', { className: 'nm-feed-how-title' }, t('feedEmptyHowTitle')),
                       h('p', null, t('feedEmptyHowBody')))
                   : null,
-                rooms.ready && !rooms.busy.feed ? h('button', { type: 'button', className: 'nm-pill nm-pill-sm', onClick: prepare }, t('feedPrepare')) : null)
+                rooms.ready && !rooms.busy.feed && rooms.feed.instructions.trim()
+                  ? h('button', { type: 'button', className: 'nm-pill nm-pill-sm', onClick: () => write('write', rooms.feed.instructions).catch(fail) }, t('feedWriteNow')) : null,
+                rooms.ready && !rooms.busy.feed ? h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', onClick: prepare }, t('feedPrepare')) : null)
             : displayPosts.map((post) => h(PostCard, { key: post.id, t, post, lang: rooms.lang, onDiscuss: () => discuss(post), onFail: fail })))),
-      settings ? h(FeedSettings, { key: routine.checkInScope, t, instructions: rooms.feed.instructions, routine, busy: rooms.busy.feed, ready: rooms.ready, onClose: () => setSettings(false), onRefresh: refresh }) : null)
+      settings ? h(FeedSettings, { key: routine.checkInScope, t, instructions: rooms.feed.instructions, routine, busy: rooms.busy.feed, ready: rooms.ready, onClose: () => setSettings(false), onWrite: write }) : null)
   }
 }
 
@@ -132,9 +139,11 @@ function PostCard({ t, post, lang, onDiscuss, onFail }: { t: Translate; post: Fe
         h('span', { className: 'nm-post-time-full' }, new Date(post.at).toLocaleString(lang || undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })))))
 }
 
-function FeedSettings({ t, instructions, routine, busy, ready, onClose, onRefresh }: { t: Translate; instructions: string; routine: FeedRoutine; busy: boolean; ready: boolean; onClose(): void; onRefresh(): void }): ReactNode {
+function FeedSettings({ t, instructions, routine, busy, ready, onClose, onWrite }: { t: Translate; instructions: string; routine: FeedRoutine; busy: boolean; ready: boolean; onClose(): void; onWrite(mode: 'write' | 'refresh', text: string): Promise<void> }): ReactNode {
   const [watchSettings, setWatchSettings] = useState(false)
   const [text, setText] = useState(instructions)
+  const previous = useRef(instructions)
+  const [written, setWritten] = useState(false)
   const [on, setOn] = useState(routine.on)
   const [reading, setReading] = useState(routine.reading === true)
   const [checkIns, setCheckIns] = useState(routine.chatCheckIns === true)
@@ -168,31 +177,52 @@ function FeedSettings({ t, instructions, routine, busy, ready, onClose, onRefres
   }, [selected, routine.checkInScope])
   const watchChanged = watchEdited && (connection !== (saved?.connection ?? '') || resource !== (saved?.key ?? '') ||
     Boolean(selected && saved && selected.generation !== saved.generation))
-  const save = (event: FormEvent) => {
-    event.preventDefault()
+  const checksChanged = checkIns !== (routine.chatCheckIns === true)
+  const routineChanged = checksChanged || on !== routine.on || time !== routine.time || reading !== (routine.reading === true)
+  const submit = async (mode: 'save' | 'write' | 'refresh') => {
+    if (saving) return
     setSaving(true)
-    const checksChanged = checkIns !== (routine.chatCheckIns === true)
-    if (((checksChanged && checkIns) || (watchChanged && resource)) && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+    setError(undefined)
+    setWritten(false)
+    if (mode === 'save' && ((checksChanged && checkIns) || (watchChanged && resource)) && typeof Notification !== 'undefined' && Notification.permission === 'default') {
       void Notification.requestPermission().catch(() => undefined)
     }
-    const routineChanged = checksChanged || on !== routine.on || time !== routine.time || reading !== (routine.reading === true)
-    Promise.all([
-      roomsCall('feed/instructions', { text }),
-      watchChanged ? roomsCall('feed/resource-watch', { scope: routine.checkInScope, connection, generation: selected?.generation ?? 0, key: resource }) : Promise.resolve(undefined),
-      routineChanged ? roomsCall('feed/routine', { on, time, reading, ...(checksChanged ? { chatCheckIns: checkIns, checkInScope: routine.checkInScope } : {}) }) : Promise.resolve(undefined),
-    ]).then(onClose).catch((err: unknown) => setError(failureText(t, err))).finally(() => setSaving(false))
+    try {
+      const draft = text.trim()
+      if (draft !== previous.current) {
+        await roomsCall('feed/instructions', { text: draft, previous: previous.current, scope: routine.checkInScope })
+        previous.current = draft
+      }
+      if (mode === 'save') {
+        if (watchChanged) await roomsCall('feed/resource-watch', { scope: routine.checkInScope, connection, generation: selected?.generation ?? 0, key: resource })
+        if (routineChanged) await roomsCall('feed/routine', { on, time, reading, ...(checksChanged ? { chatCheckIns: checkIns, checkInScope: routine.checkInScope } : {}) })
+      } else {
+        await onWrite(mode, draft)
+        // Writing saves only the topics. Never enable or discard pending background settings.
+        if (watchChanged || routineChanged) { setWritten(true); return }
+      }
+      onClose()
+    } catch (err) {
+      setError(failureText(t, err))
+    } finally {
+      setSaving(false)
+    }
   }
   if (watchSettings && routine.checkInScope) return h(PublicWatchSettings, { key: routine.checkInScope, t, scope: routine.checkInScope, checksOn: routine.on && routine.chatCheckIns === true, onClose: () => setWatchSettings(false) })
   return h(Sheet, { title: t('feedSettingsTitle'), closeLabel: t('close'), onClose,
     footer: h('div', { className: 'nm-sheet-actions' },
-      h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', disabled: busy || !ready, onClick: () => { onRefresh(); onClose() } }, h(IconRefresh, { size: 14 }), ' ', t('feedWriteNow')),
+      h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', disabled: saving || busy || !ready || !text.trim(), onClick: () => submit('write') }, h(IconRefresh, { size: 14 }), ' ', t(busy ? 'feedWriting' : 'feedWriteNow')),
       h('span', { style: { flex: 1 } }),
       h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', onClick: onClose }, t('cancel')),
       h('button', { type: 'submit', form: 'nm-feed-settings', className: 'nm-pill nm-pill-sm', disabled: saving || Boolean(watchChanged && connection && (!resource || !selected || loading)) }, t('save'))) },
-    h('form', { id: 'nm-feed-settings', onSubmit: save, className: 'nm-sheet-form' },
+    h('form', { id: 'nm-feed-settings', onSubmit: (event: FormEvent) => { event.preventDefault(); void submit('save') }, className: 'nm-sheet-form' },
+      h('fieldset', { disabled: saving, style: { display: 'contents' } },
       h('p', { className: 'nm-sheet-lead' }, t('feedSettingsLead')),
       h('textarea', { className: 'nm-textarea', rows: 6, value: text, placeholder: t('feedSettingsPlaceholder'), maxLength: 2000, onChange: (e: FormEvent<HTMLTextAreaElement>) => setText(e.currentTarget.value), 'data-modal-autofocus': true }),
       h('p', { className: 'nm-sheet-fine' }, t('feedSettingsFine')),
+      h('div', null, h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', disabled: busy || !ready, onClick: () => submit('refresh') }, t('feedResearchNow'))),
+      written ? h('p', { role: 'status', className: 'nm-sheet-fine' }, t('feedWrittenSettingsPending')) : null,
+      error ? h('div', { role: 'alert', className: 'nm-room-error' }, error) : null,
       // the daily routine (C5): on or off, and when
       h('label', { className: 'nm-feed-routine' },
         h('input', { type: 'checkbox', checked: on, onChange: (e: FormEvent<HTMLInputElement>) => setOn(e.currentTarget.checked) }),
@@ -221,6 +251,5 @@ function FeedSettings({ t, instructions, routine, busy, ready, onClose, onRefres
       h('p', { className: 'nm-sheet-fine' }, t('feedContextAbout')),
       h('div', null, h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', disabled: !routine.checkInScope,
         onClick: () => setWatchSettings(true) }, t('watchTitle'))),
-      !ready ? h('p', { className: 'nm-sheet-fine' }, t('feedRoutineNeedsModel')) : null,
-      error ? h('div', { className: 'nm-room-error' }, error) : null))
+      !ready ? h('p', { className: 'nm-sheet-fine' }, t('feedRoutineNeedsModel')) : null)))
 }

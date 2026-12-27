@@ -141,4 +141,21 @@ class MediaTest {
         listOf("status", "image", "video", "--prompt", "--from", "--seconds").forEach { assertTrue(it, MediaOffloadHandler.HELP.contains(it)) }
         assertTrue(MediaOffloadHandler.HELP.contains(MediaModels.DEEP_LINK))
     }
+
+    @Test fun `hosted WizShot answers with its web form instead of taking a local path`() {
+        val url = "https://cloud.nanomuse.cn/app/?video=wizshot"
+        val result = MediaOffloadHandler.videoFormRequired(url)
+        assertEquals(2, result.exitCode)
+        val body = JSONObject(result.output)
+        assertFalse(body.getBoolean("ok"))
+        assertEquals("video_form_required", body.getString("error"))
+        assertEquals(url, body.getString("open"))
+        val message = body.getString("message")
+        assertEquals(VideoGen.hostedFormMessage(url), message)
+        assertTrue(message.contains(url))
+        assertTrue(message.contains("HTTPS"))
+        assertTrue(message.contains("portrait"))
+        assertTrue(message.contains("WAV"))
+        assertTrue(message.contains("local path"))
+    }
 }

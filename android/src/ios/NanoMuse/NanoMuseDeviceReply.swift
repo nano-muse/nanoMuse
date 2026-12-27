@@ -22,6 +22,7 @@ final class NanoMuseDeviceReply {
     }
 
     let device: HubDevice
+    let connection = NanoMuseHub.shared.connectionScope()
     /// The `task` call's frame id: what `stop {call}` names.
     let callId = NanoMuseHub.newCallId()
     /// The person pressed stop here.
@@ -55,8 +56,9 @@ final class NanoMuseDeviceReply {
         guard let reply = running[ObjectIdentifier(vm)], !reply.finished else { return }
         reply.stopped = true
         let to = reply.device.id, call = reply.callId
-        Task { @MainActor in _ = try? await NanoMuseHub.shared.call(to: to, action: "stop", args: ["call": call], timeout: 30) }
-        NanoMuseHub.shared.abandon(call)
+        let connection = reply.connection
+        Task { @MainActor in _ = try? await connection()?.call(to: to, action: "stop", args: ["call": call], timeout: 30) }
+        connection()?.abandon(call)
     }
 
     /// One `event` of the task: a step starting (`tool`), a step done (`tool_result`), what that

@@ -352,6 +352,28 @@ fun ProviderDetailScreen(
             }
         }
 
+        // nanoMuse: consent applies only to a saved gateway, never a pending URL edit.
+        if (customBaseURL == instance.customBaseURL && appendV1Suffix == instance.appendV1Suffix &&
+            io.github.nanomuse.cloud.NanoMuseCloud.instance(exportContext)?.id != instanceId
+        ) {
+            val gateway = remember(instanceId, instance.effectiveBaseURL, instance.azureMode, instance.credentialType) {
+                io.github.nanomuse.net.GatewaySessions.forProvider(exportContext, instance)
+            }
+            if (gateway != null) {
+                var sendLabel by remember(gateway) { mutableStateOf(gateway.enabled) }
+                SettingsSection(footer = stringResource(R.string.nm_gateway_chat_label_note)) {
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.nm_gateway_chat_label),
+                        checked = sendLabel,
+                        onCheckedChange = {
+                            gateway.enabled = it
+                            sendLabel = gateway.enabled
+                        },
+                    )
+                }
+            }
+        }
+
         // ─── API Format (OpenAI API-key only) ───────────────────────
         if (instance.providerType == ProviderType.openAI &&
             instance.credentialType != com.openminis.app.data.model.ProviderCredential.oauth

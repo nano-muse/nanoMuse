@@ -15,4 +15,8 @@ data class LLMUsage(
      * Mirrors iOS's latestContextTokens.
      */
     val latestContextTokens: Int = 0,
+    // nanoMuse: a subset of outputTokens, null when the provider did not report it.
+    val reasoningTokens: Int? = null,
+    // nanoMuse: some providers represent even an explicit zero as null in cacheReadInputTokens.
+    val cacheReadReported: Boolean = cacheReadInputTokens != null,
 )

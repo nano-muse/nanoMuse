@@ -286,8 +286,8 @@ export function ApprovalCard({
             </div>
             <div className="mt-0.5 break-words text-[17px] font-semibold leading-[22px]">{event.summary}</div>
             {host ? (
-              <div className="mt-1 flex items-center gap-1 text-[13px] text-muted">
-                <Globe size={12} /> <span className="truncate">{t("at {host}", { host })}</span>
+              <div className="mt-1 flex items-start gap-1 text-[13px] text-muted">
+                <Globe size={12} className="mt-1 shrink-0" /> <span className="min-w-0 wrap-anywhere">{t("at {host}", { host })}</span>
               </div>
             ) : recipient ? (
               <div className="mt-1 flex items-center gap-1 text-[13px] text-muted">
@@ -349,7 +349,7 @@ export function ApprovalCard({
                   type="button"
                   onClick={() => decide(true, scope)}
                   disabled={deciding}
-                  className="h-11 w-full truncate rounded-full bg-surface-2 px-4 text-[15px] font-medium transition active:scale-[0.98] disabled:opacity-60"
+                  className="min-h-11 w-full wrap-anywhere rounded-[22px] bg-surface-2 px-4 py-2 text-[15px] font-medium transition active:scale-[0.98] disabled:opacity-60"
                 >
                   {scopeLabel(scope, event.tool, event.target, event.args)}
                 </button>

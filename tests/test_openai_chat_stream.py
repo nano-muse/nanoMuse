@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock
+
+import httpx
+import openai
+import pytest
 
 from nanomuse.config import LLMSettings
-from nanomuse.llm.openai_chat import OpenAIChatLLM
+from nanomuse.llm.openai_chat import OpenAIChatLLM, PartialStreamError
 
 
 def _chunk(content=None, tool_calls=None, finish=None, reasoning=None, usage=None):
@@ -19,7 +25,6 @@ def _tc(index, id=None, name=None, arguments=None):
 
 def _connection_error():
     import httpx
-    import openai
 
     return openai.APIConnectionError(
         request=httpx.Request("POST", "http://localhost/chat/completions")
@@ -104,8 +109,6 @@ async def test_reasoning_content_streams_live():
 
 async def test_tools_rejection_becomes_tools_unsupported():
     import httpx
-    import openai
-    import pytest
 
     from nanomuse.llm.base import ToolsUnsupported
     from nanomuse.schema import Message
@@ -145,7 +148,6 @@ async def test_tools_rejection_becomes_tools_unsupported():
 async def test_a_completion_with_no_choices_is_a_provider_failure():
     """Some gateways answer a filter or an overload with a 200 and `choices: []`; that is
     retried like a 5xx and, when it stays, told as the provider having trouble."""
-    import pytest
 
     from nanomuse.llm.openai_chat import EmptyCompletion
     from nanomuse.server.failures import describe_failure
@@ -163,10 +165,6 @@ async def test_a_completion_with_no_choices_is_a_provider_failure():
 
 
 async def test_visible_partial_stream_is_not_retried():
-    import pytest
-
-    from nanomuse.llm.openai_chat import PartialStreamError
-
     llm = OpenAIChatLLM(
         LLMSettings(api_key="x", base_url="http://localhost", stream=True, max_retries=2)
     )
@@ -187,10 +185,6 @@ async def test_visible_partial_stream_is_not_retried():
 async def test_thinking_shown_live_is_not_retried_but_a_hidden_tool_fragment_is():
     """What the person saw is not shown twice: a stream that broke after live reasoning
     is not retried either. A tool-call fragment nobody saw is: the retry is invisible."""
-    import pytest
-
-    from nanomuse.llm.openai_chat import PartialStreamError
-
     llm = OpenAIChatLLM(
         LLMSettings(api_key="x", base_url="http://localhost", stream=True, max_retries=2)
     )
@@ -226,3 +220,87 @@ async def test_thinking_shown_live_is_not_retried_but_a_hidden_tool_fragment_is(
     llm.client.chat.completions.create = fail_once_then_answer  # type: ignore[method-assign]
     resp = await llm._send({"model": "m", "messages": []}, None, None)
     assert calls == 2 and resp.content == "done"
+
+
+@pytest.mark.parametrize("stream", [True, False])
+async def test_quota_error_inside_success_stops_before_a_retry(stream: bool) -> None:
+    llm = OpenAIChatLLM(LLMSettings(api_key="x", stream=stream, max_retries=2))
+    refusal = NS(error={"code": "insufficient_quota", "message": "private detail"}, choices=[])
+    create = AsyncMock(return_value=_FakeStream([refusal]) if stream else refusal)
+    llm.client.chat.completions.create = create  # type: ignore[method-assign]
+    with pytest.raises(openai.APIError, match="^insufficient_quota$"):
+        await llm._send({}, None)
+    create.assert_awaited_once()
+    await llm.close()
+
+
+async def test_busy_frame_retries_only_before_visible_output() -> None:
+    from nanomuse.llm.retry import extract_retry_after_seconds
+
+    busy = NS(error={"code": "upstream_busy", "retry_after": 1})
+    ok = _chunk(content="finished", finish="stop")
+    ok.error = {"message": "  ", "code": None}
+    llm = OpenAIChatLLM(LLMSettings(api_key="x", stream=True, max_retries=1))
+    create = AsyncMock(
+        side_effect=[
+            _FakeStream([busy]),
+            _FakeStream([ok]),
+            _FakeStream([_chunk("partial"), busy]),
+        ]
+    )
+    llm.client.chat.completions.create = create  # type: ignore[method-assign]
+    shown: list[str] = []
+    assert (await llm._send({}, shown.append)).content == "finished"
+    with pytest.raises(PartialStreamError) as failure:
+        await llm._send({}, shown.append)
+    assert failure.value.__cause__ is not None
+    assert extract_retry_after_seconds(failure.value.__cause__) == 1
+    assert shown == ["finished", "partial"] and create.await_count == 3
+    await llm.close()
+
+
+@pytest.mark.parametrize(
+    ("stream", "sse", "error", "attempts"),
+    [
+        (False, False, {"message": "The provider is busy"}, 2),
+        (
+            False,
+            False,
+            {"code": "rate_limit_exceeded", "message": "You exceeded your current quota"},
+            1,
+        ),
+        (True, False, {"code": "insufficient_quota"}, 1),
+        (True, False, {"code": "unrecognized"}, 1),
+        (True, True, {"code": "429", "type": "insufficient_quota", "status": 429}, 1),
+        (True, True, {"code": "provider_busy"}, 2),
+    ],
+)
+async def test_sdk_handles_json_and_stream_errors_without_echoing_input(
+    monkeypatch: pytest.MonkeyPatch, stream: bool, sse: bool, error: dict, attempts: int
+) -> None:
+    """The real SDK raises before yielding an SSE error, and skips non-SSE JSON entirely."""
+    from nanomuse.llm import openai_chat
+
+    calls = 0
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        body = {"error": {**error, "message": error.get("message", "") + " private detail"}}
+        if not sse:
+            return httpx.Response(200, json=body)
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, text=f"data: {json.dumps(body)}\n\n"
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(openai_chat, "proxied_http", lambda *_: client)
+    monkeypatch.setattr(openai_chat, "wait_with_retry_after", lambda **_: lambda _: 0)
+    llm = OpenAIChatLLM(LLMSettings(api_key="x", stream=stream, max_retries=1))
+    try:
+        with pytest.raises(openai.APIError) as failure:
+            await llm._send({"model": "m", "messages": []}, None)
+        assert calls == attempts
+        assert "private detail" not in str(failure.value)
+    finally:
+        await llm.close()

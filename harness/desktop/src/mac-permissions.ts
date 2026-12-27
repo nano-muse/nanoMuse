@@ -19,13 +19,12 @@
  * probes, as before 0.1.37. Nothing here runs off macOS.
  *
  * Since 0.1.38 the grants belong to the helper app, "nanoMuse Computer Use" (mac-helper.ts),
- * when it is running: `useHelper()` puts it first, and `status()`, `askScreen()` and
+ * when it is bundled: `useHelper()` puts it first, and `status()`, `askScreen()` and
  * `askAccessibility()` then report and ask for *its* grants — the app's own, read by the
- * modules above, are what the panes show only in a build without the helper, or when it
- * could not start. The helper's status is the last one it gave (it is re-read every two
+ * modules above, are what the panes show only in a build without the helper. The helper's status is the last one it gave (it is re-read every two
  * seconds while it runs), because the readers here are synchronous.
  */
-import type { MacHelper } from "./mac-helper";
+import type { HelperStatus, MacHelper } from "./mac-helper";
 
 export type AuthStatus = "authorized" | "denied" | "restricted" | "not determined";
 export type MacPermissionKind = "accessibility" | "screen";
@@ -43,13 +42,18 @@ export function useHelper(next: MacHelper | null): void {
  * thing whose rows the panes name, not the app.
  */
 export function helperInUse(): boolean {
-  return helper?.running() === true || helper?.busy() === true;
+  return helper?.present() === true || helper?.running() === true || helper?.busy() === true;
+}
+
+/** The helper's cached or last-known structured status, or null when not in use. */
+export function helperDiagnostics(): HelperStatus | null {
+  return helper?.cachedStatus() ?? (helper?.busy() ? helper.lastKnownStatus() : null);
 }
 
 /** The helper's last status as TCC words (the last one it ever gave while it restarts), or null when it is not in use. */
 function helperStatus(kind: MacPermissionKind): AuthStatus | null {
-  const status = helper?.cachedStatus() ?? (helper?.busy() ? helper.lastKnownStatus() : null);
-  if (!status) return null;
+  const status = helperDiagnostics();
+  if (!status) return helperInUse() ? "not determined" : null;
   if (kind === "accessibility") return status.accessibility ? "authorized" : "denied";
   return status.screen === "granted" ? "authorized" : status.screen === "denied" ? "denied" : "not determined";
 }
@@ -146,6 +150,7 @@ export function askScreen(): boolean {
     void helper.request("screen").catch(() => undefined);
     return true;
   }
+  if (helperInUse()) return false;
   load();
   if (!permissions) return false;
   try {
@@ -162,6 +167,7 @@ export function askAccessibility(): boolean {
     void helper.request("accessibility").catch(() => undefined);
     return true;
   }
+  if (helperInUse()) return false;
   load();
   if (!permissions) return false;
   try {

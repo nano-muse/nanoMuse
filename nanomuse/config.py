@@ -413,7 +413,7 @@ class ContactsSettings(BaseModel):
 class SearchSettings(BaseModel):
     """Who answers ``web_search``. DuckDuckGo needs nothing and is the default; Brave,
     Tavily, Serply, SpecStream and AI/ML API want a key, You.com, Parallel and Keenable take one or go without,
-    SearXNG wants the URL of an instance. A failed search falls back to DuckDuckGo once,
+    WebRouter wants its extra installed and no key, SearXNG wants the URL of an instance. A failed search falls back to DuckDuckGo once,
     with a note, so a lapsed key does not stop a task."""
 
     provider: Literal[
@@ -426,6 +426,7 @@ class SearchSettings(BaseModel):
         "keenable",
         "specstream",
         "aimlapi",
+        "webrouter",
         "searxng",
     ] = "duckduckgo"
     # Brave / Tavily / Serply / SpecStream / AI/ML API, You.com, Parallel and Keenable optionally.
@@ -548,11 +549,28 @@ class GUISettings(BaseModel):
             "立即支付",
             "确认付款",
             "立即付款",
+            "去付款",
             "付款",
+            "免密支付",
+            "极速支付",
+            "先用后付",
+            "一键购",
             "转账",
             "确认订单",
             "提交订单",
             "立即购买",
+            "现在买",
+            "立即抢",
+            "马上抢",
+            "抢购",
+            "去结算",
+            "立即结算",
+            "拼单",
+            "发起拼单",
+            "去拼单",
+            "立即拼单",
+            "立即开团",
+            "参团",
             "确认下单",
             "发送",
             "删除",
@@ -591,6 +609,10 @@ class MCPServerSettings(BaseModel):
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
     url: str | None = None  # Streamable-HTTP / SSE endpoint
+    # request headers for a `url` server, sent on both HTTP transports; a value may be a
+    # vault placeholder (``Authorization = "Bearer {{vault:BOX_KEY}}"``), resolved when
+    # the server is connected, like ``env``
+    headers: dict[str, str] = Field(default_factory=dict, repr=False)
     risk: RiskLevel = RiskLevel.MODERATE
     # Whether a call sends data off this machine. Unset, it is read from the address: a
     # `url` on another host does (every argument travels there), a command or a loopback
@@ -604,6 +626,36 @@ class MCPServerSettings(BaseModel):
     # holding the runtime
     connect_timeout_s: float = 30.0
     call_timeout_s: float = 120.0
+
+    def check_headers(self) -> None:
+        """Check both submitted and vault-resolved headers without quoting their values."""
+        if not self.headers:
+            return
+        url = urlsplit(self.url or "")
+        if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
+            raise ValueError("request headers need an HTTP or HTTPS URL without user info")
+        reserved = {
+            "host",
+            "connection",
+            "transfer-encoding",
+            "content-length",
+            "proxy-authorization",
+            # The transport supplies these per request, including on reconnect.
+            "accept",
+            "content-type",
+            "last-event-id",
+            "mcp-protocol-version",
+            "mcp-session-id",
+        }
+        seen: set[str] = set()
+        for name, value in self.headers.items():
+            if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or name.lower() in reserved:
+                raise ValueError("invalid or reserved request header name")
+            if name.lower() in seen:
+                raise ValueError("request header names must be unique")
+            seen.add(name.lower())
+            if not re.fullmatch(r"[ -~]+", value) or value != value.strip():
+                raise ValueError("invalid request header value")
 
     @property
     def remote_host(self) -> str | None:
@@ -682,13 +734,9 @@ class SyncSettings(BaseModel):
     """Conversation sync, what this device sends and takes (contract C9). The account-wide
     switch is ``[cloud] sync``; these are per device."""
 
-    # Off: only the main conversation is pushed and pulled (``scope=main``); side chats stay
-    # on the device that wrote them — they are often device-bound work, a run on this
-    # computer's screen, and most people do not want every one of them on every device.
-    # On: this device's side chats go to the account and the other devices' come here.
-    # *Settings → Data controls → Also sync side chats*; the person's switch, once set, is
-    # kept in ``sync.json`` and this is only its default.
-    side_chats: bool = False
+    # Main and side chats sync by default. A saved choice in sync.json takes
+    # precedence over this setting. Set it to false for main-only sync.
+    side_chats: bool = True
 
 
 class HubSettings(BaseModel):
@@ -1062,6 +1110,7 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
             "keenable",
             "specstream",
             "aimlapi",
+            "webrouter",
             "searxng",
         ):
             if web.provider != search["provider"]:
@@ -1204,7 +1253,7 @@ def unknown_keys(
 
     Pydantic drops unknown keys without a word, so a misspelt ``[llm] modle`` or a key from
     another version is read as "not set" and the default applies. Free-form tables
-    (``llm.extra_headers``, an MCP server's ``env``) take any key, and so do the top-level
+    (``llm.extra_headers``, an MCP server's ``env`` and ``headers``) take any key, and so do the top-level
     tables other modules read from the same file (``[channels.<name>]``).
     """
     fields = model.model_fields

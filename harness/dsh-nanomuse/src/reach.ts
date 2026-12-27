@@ -388,7 +388,7 @@ export function apply(ctx: Context): void {
               const others = hub.devices.filter((d) => d.id !== hub.deviceId && d.kind !== 'web')
               lines.push(
                 others.length
-                  ? `The person's other devices on nanoMuse Cloud, reachable with the devices/device_*/delegate tools: ${others.map((d) => `${d.name} (${d.kind}, ${d.online ? 'online' : 'offline'})`).join('; ')}.`
+                  ? `The person's other devices on nanoMuse Cloud, reachable with the devices/device_*/delegate tools: ${others.map((d) => `${d.name} (${d.kind}, ${d.online ? 'online' : 'offline'})`).join('; ')}. When the user prefixes a request with @<device name> (or @<device name> [<device id>]), address that linked device and delegate or run the requested work on it.`
                   : 'No other device of the person is signed in to nanoMuse Cloud right now.',
               )
             }

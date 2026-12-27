@@ -5,9 +5,11 @@ import { passwordMinLength } from "../cloud-config";
 import { AllowanceWays } from "../components/AllowanceWays";
 import { PageBar } from "../components/BackBar";
 import { inputCls, primaryBtn, secondaryBtn } from "../components/Form";
+import { LoadError } from "../components/LoadError";
 import { SignIn } from "../components/SignIn";
 import { StarNudgeOnce, useCloudConfig } from "../components/StarNudge";
 import { useT, intlLocale } from "../i18n";
+import { invalidateProviders } from "../providers";
 import { useStore } from "../store";
 import { ownKeyLine } from "../region";
 import type { CloudAccount, CloudEvent, CloudMe, CloudSession, UsageRow } from "../types";
@@ -21,26 +23,30 @@ import { cx, relativeSeconds } from "../util";
  * Settings → Data controls.
  */
 export function AccountScreen() {
-  const { state, toast, setTab } = useStore();
+  const { state, toast, setTab, refreshHub } = useStore();
   const t = useT();
   const account: CloudAccount | null = state.hub?.account ?? null;
   const [me, setMe] = useState<CloudMe | null>(null);
   const [sessions, setSessions] = useState<CloudSession[] | null>(null);
   const [events, setEvents] = useState<CloudEvent[] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const signedIn = !!account?.signed_in;
   const cfg = useCloudConfig();
 
   const load = async () => {
     if (!signedIn) return;
     setLoading(true);
+    setLoadError(null);
     try {
       const [m, s, e] = await Promise.all([api.cloudMe(), api.cloudSessions(), api.cloudEvents(40)]);
       setMe(m);
       setSessions(s.sessions);
       setEvents(e.events);
     } catch (e) {
-      toast((e as Error).message);
+      const msg = (e as Error).message || "Could not load.";
+      setLoadError(msg);
+      toast(msg);
     } finally {
       setLoading(false);
     }
@@ -67,6 +73,7 @@ export function AccountScreen() {
         ) : (
           <>
             <Identity account={account} me={me} />
+            {me === null && loadError && <LoadError message={loadError} onRetry={() => void load()} />}
             {me && (
               <StarNudgeOnce moment="signed_in" />
             )}
@@ -77,7 +84,14 @@ export function AccountScreen() {
             <Password account={account} minimum={passwordMinLength(cfg)} onChanged={() => void load()} />
             <Sessions sessions={sessions} loading={loading} onChanged={() => void load()} />
             {events && events.length > 0 && <Timeline events={events} />}
-            <SignOut account={account} onDone={() => setTab("chat")} />
+            <SignOut
+              account={account}
+              onDone={() => {
+                invalidateProviders();
+                void refreshHub();
+                setTab("chat");
+              }}
+            />
           </>
         )}
       </div>
@@ -158,11 +172,11 @@ function Allowance({ me, onChanged }: { me: CloudMe; onChanged: () => void }) {
           <div className="text-[28px] font-bold tracking-tight leading-none">
             {limited ? (
               <>
-                ¥{(left ?? 0).toFixed(2)}
+                {t("¥{amount}", { amount: (left ?? 0).toFixed(2) })}
                 <span className="text-[14px] font-medium text-muted"> {t("left of ¥{grant}", { grant: grant.toFixed(0) })}</span>
               </>
             ) : (
-              <>¥{spent.toFixed(2)}</>
+              t("¥{amount}", { amount: spent.toFixed(2) })
             )}
           </div>
           <div className="mt-1 text-[12.5px] text-muted">
@@ -173,7 +187,7 @@ function Allowance({ me, onChanged }: { me: CloudMe; onChanged: () => void }) {
         </div>
         <div className="text-right text-[12.5px] text-muted">
           <div>{t("All time")}</div>
-          <div className="text-[15px] font-semibold text-fg">¥{spend.total.toFixed(2)}</div>
+          <div className="text-[15px] font-semibold text-fg">{t("¥{amount}", { amount: spend.total.toFixed(2) })}</div>
           {rate > 0 && <div className="text-[11.5px]">≈ ${(spend.total / rate).toFixed(2)}</div>}
         </div>
       </div>
@@ -331,7 +345,7 @@ function Usage({ me }: { me: CloudMe }) {
                 <span className={cx("flex h-5 w-5 items-center justify-center rounded-md text-white", meta?.tone ?? "bg-fg/40")}>{meta?.icon}</span>
                 {t(meta?.label ?? k)}
               </div>
-              <div className="mt-1.5 text-[17px] font-semibold tracking-tight">¥{(r?.cost_cny ?? 0).toFixed(2)}</div>
+              <div className="mt-1.5 text-[17px] font-semibold tracking-tight">{t("¥{amount}", { amount: (r?.cost_cny ?? 0).toFixed(2) })}</div>
               <div className="text-[11.5px] text-muted">
                 {r
                   ? k === "realtime"
@@ -354,7 +368,7 @@ function Usage({ me }: { me: CloudMe }) {
                 <span className={cx("h-2 w-2 shrink-0 rounded-full", KIND_META[m.kind]?.tone ?? "bg-fg/40")} />
                 <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{m.model}</span>
                 <span className="text-muted">{fmtTokens(m.prompt_tokens + m.completion_tokens)}</span>
-                <span className="w-16 text-right font-medium">¥{m.cost_cny.toFixed(2)}</span>
+                <span className="min-w-16 whitespace-nowrap text-right font-medium">{t("¥{amount}", { amount: m.cost_cny.toFixed(2) })}</span>
               </li>
             ))}
           </ul>

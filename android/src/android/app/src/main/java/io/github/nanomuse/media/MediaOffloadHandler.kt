@@ -82,6 +82,7 @@ class MediaOffloadHandler(private val context: Context) : NativeOffloadHandler {
         val prompt = args.get("prompt")?.trim().orEmpty()
         if (prompt.isEmpty()) return NativeOffloadResult(2, "nanomuse-media video: --prompt is required\n")
         val ep = MediaModels.videoEndpoint(context) ?: return missing("video")
+        ep.studioUrl?.let { return videoFormRequired(it) }
         val seconds = args.get("seconds")?.toIntOrNull()?.coerceIn(4, 15) ?: 4
         val ratio = args.get("ratio")?.takeIf { it in RATIOS } ?: "1:1"
         val from = args.get("from")?.let { path ->
@@ -192,6 +193,18 @@ class MediaOffloadHandler(private val context: Context) : NativeOffloadHandler {
     companion object {
         private const val TAG = "nanomuse-media"
         private val RATIOS = setOf("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
+
+        internal fun videoFormRequired(url: String): NativeOffloadResult = NativeOffloadResult(
+            2,
+            JSONObject()
+                .put("ok", false)
+                .put("error", "video_form_required")
+                .put("message", VideoGen.hostedFormMessage(url))
+                .put("open", url)
+                .put("tell_user", "Tell the user this Cloud video is made in the web form; give them the open URL.")
+                .toString(2) + "\n",
+        )
+
         const val HELP = """nanomuse-media — pictures and short clips through the user's image and video models
 
 Usage:

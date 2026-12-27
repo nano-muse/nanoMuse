@@ -149,6 +149,7 @@ struct NanoMuseRoot: View {
             NanoMuseStarWatch.shared.start()
             NanoMuseStar.shared.dayOpened()
             NanoMuseAnnouncements.shared.start()
+            ModelsDevAPI.prewarmInBackground()
         }
         .nmOnChange(of: shellEnabled) { _ in NanoMuseDeadlineNotifications.shared.refresh() }
         .nmOnChange(of: scenePhase) { phase in
@@ -370,6 +371,8 @@ struct NanoMuseHomeView: View {
     @ObservedObject private var star = NanoMuseStar.shared
     @ObservedObject private var allowance = NanoMuseAllowance.shared
     @ObservedObject private var browserHandOver = NanoMuseBrowserHandOver.shared
+    @ObservedObject private var shareCoordinator = ShareCoordinator.shared
+    @ObservedObject private var menuOrderStore = NanoMuseChatMenuOrderStore.shared
     @AppStorage("autoCompactOnThreshold") private var autoCompactEnabled = true
     /// The composer's voice panel stands in for the keyboard: the bottom bar leaves the same way.
     @ObservedObject private var voiceMode = VoiceModePreference.shared
@@ -392,6 +395,7 @@ struct NanoMuseHomeView: View {
     @State private var showSharedFolders = false
     @State private var showChatFiles = false
     @State private var showDevices = false
+    @State private var showChatMenuOrderSheet = false
     @State private var agentName = NanoMuseHomeView.currentAgentName()
     /// Reduce Motion on: the bottom bar fades out for the keyboard instead of sliding down.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -551,12 +555,20 @@ struct NanoMuseHomeView: View {
                 })
             }
         }
+        .sheet(isPresented: $showChatMenuOrderSheet) {
+            NanoMuseChatMenuOrderSheet()
+        }
         .onAppear {
             deviceChats.load()
             if main.chatId == nil { main.resolve() }
             // A notification tap that launched the app cold: the conversation it named.
             if let id = NotificationNavigationStore.shared.takePending() { openSideChat(id) }
             openDeadlineFeedIfNeeded()
+            consumeShareIntoChatIfNeeded()
+        }
+        .nmOnChange(of: shareCoordinator.hasPendingShare) { hasPending in
+            guard hasPending else { return }
+            consumeShareIntoChatIfNeeded()
         }
         .onAppear { outreach.showingMain(visibleMainChat) }
         .onDisappear { outreach.showingMain(nil) }
@@ -655,7 +667,32 @@ struct NanoMuseHomeView: View {
         }
         .onReceive(main.$chatId) { id in
             if let id, NanoMuseVoicePrompt.shared.pending?.session == nil { NanoMuseVoicePrompt.shared.aim(at: id) }
+            if id != nil && (shareCoordinator.hasPendingShare || shareCoordinator.pendingShareBuffer != nil) {
+                consumeShareIntoChatIfNeeded()
+            }
         }
+    }
+
+    /// Route an incoming iOS Share Extension payload into the active chat composer when the Muse shell is frontmost.
+    private func consumeShareIntoChatIfNeeded() {
+        guard !showClassic else { return }
+        guard shareCoordinator.hasPendingShare || SharedContainerStore.loadPendingShare() != nil else { return }
+        drawerOpen = false
+        showNanoMuseSettings = false
+        showCoding = false
+        showRoutines = false
+        editingRoutine = nil
+        showSystemFiles = false
+        showSharedFolders = false
+        showChatFiles = false
+        showDevices = false
+        chooseChatDestination = false
+        tab = .chat
+        if let top = chatPath.last, top.hasPrefix(deviceChatPrefix) {
+            chatPath.removeAll()
+        }
+        let targetId = chatPath.last ?? main.liveId ?? main.chatId
+        shareCoordinator.consumePendingShareFromStore(targetSessionId: targetId)
     }
 
     /// Words in the main chat's composer ("Change your avatar to "), with the chat on screen.
@@ -695,7 +732,7 @@ struct NanoMuseHomeView: View {
 
     private func startDeviceChat(_ device: HubDevice) {
         do {
-            let id = try deviceChats.create(device)
+            let id = try deviceChats.openOrCreate(device)
             chooseChatDestination = false
             showDevices = false
             openSideChat(deviceChatPrefix + id)
@@ -728,13 +765,20 @@ struct NanoMuseHomeView: View {
     }
 
     private func openSideChat(_ id: String) {
+        let closingOverlay = drawerOpen || chooseChatDestination || showDevices || showNanoMuseSettings
         drawerOpen = false
         tab = .chat
         if id == main.chatId {
             chatPath.removeAll()
             return
         }
-        chatPath = [id]
+        if closingOverlay {
+            DispatchQueue.main.async {
+                chatPath = [id]
+            }
+        } else {
+            chatPath = [id]
+        }
     }
 
     // MARK: Chat layer
@@ -842,18 +886,43 @@ struct NanoMuseHomeView: View {
         }
     }
 
-    /// Android: the Chat room's ••• menu — this chat's own entries, then the shared rows.
+    /// Android: the Chat room's ••• menu — user-reorderable entries plus a customize action.
     private var chatMenu: some View {
         Menu {
-            Button { chatAction(.newChat) } label: { Label(AppLocalized("New Chat"), systemImage: "square.and.pencil") }
-            // Android: rename from the room's menu; a chat that has not been sent yet has no row to name.
+            ForEach(menuOrderStore.items) { item in
+                chatMenuItemView(item)
+            }
+            Divider()
+            Button { showChatMenuOrderSheet = true } label: {
+                Label(AppLocalized("Customize menu order"), systemImage: "arrow.up.arrow.down")
+            }
+        } label: {
+            NanoMuseRoundDisc(symbol: "ellipsis")
+        }
+        .contentShape(Rectangle())
+        .accessibilityLabel(Text(AppLocalized("More")))
+    }
+
+    @ViewBuilder
+    private func chatMenuItemView(_ item: NanoMuseChatMenuItem) -> some View {
+        switch item {
+        case .newChat:
+            Button { chatAction(.newChat) } label: { Label(item.label, systemImage: item.systemImage) }
+        case .rename:
             if let id = main.chatId, !main.isDraft {
-                Button { rename.open(id) } label: { Label(AppLocalized("Rename chat"), systemImage: "pencil") }
+                Button { rename.open(id) } label: { Label(item.label, systemImage: item.systemImage) }
             }
+        case .model:
             if !NanoMuseAppearance.shared.headerModel {
-                Button { chatAction(.model) } label: { Label(AppLocalized("Model"), systemImage: "cpu") }
+                Button { chatAction(.model) } label: { Label(item.label, systemImage: item.systemImage) }
             }
-            Button { chatAction(.thinking) } label: { Label(AppLocalized("Thinking Intensity"), systemImage: "lightbulb") }
+        case .thinking:
+            Button { chatAction(.thinking) } label: { Label(item.label, systemImage: item.systemImage) }
+        case .compactNow:
+            if !main.isDraft {
+                Button { chatAction(.compactNow) } label: { Label(item.label, systemImage: item.systemImage) }
+            }
+        case .readReplies:
             Toggle(
                 isOn: Binding(
                     get: { voiceOutput.isEnabled && !voiceOutput.isMuted },
@@ -869,10 +938,11 @@ struct NanoMuseHomeView: View {
                 )
             ) {
                 Label(
-                    AppLocalized("Read replies"),
+                    item.label,
                     systemImage: (voiceOutput.isEnabled && !voiceOutput.isMuted) ? "speaker.wave.2" : "speaker.slash"
                 )
             }
+        case .autoCompact:
             Toggle(
                 isOn: Binding(
                     get: { autoCompactEnabled },
@@ -884,25 +954,27 @@ struct NanoMuseHomeView: View {
                     }
                 )
             ) {
-                Label(AppLocalized("Auto-compact context"), systemImage: "arrow.triangle.2.circlepath")
+                Label(item.label, systemImage: item.systemImage)
             }
-            Button(role: .destructive) { chatAction(.clearChat) } label: { Label(AppLocalized("Clear Chat"), systemImage: "trash") }
-            Divider()
-            Button { chatAction(.terminal) } label: { Label(AppLocalized("Open Terminal"), systemImage: "terminal") }
-            Button { chatAction(.browser) } label: { Label(AppLocalized("Open Browser"), systemImage: "safari") }
-            Button { chatAction(.files) } label: { Label(AppLocalized("Browse Chat Files"), systemImage: "folder") }
-            Button { chatAction(.tokenUsage) } label: { Label(AppLocalized("Token Usage"), systemImage: "chart.bar") }
-            Divider()
-            Button { showCoding = true } label: { Label(AppLocalized("Coding agents"), systemImage: "chevron.left.forwardslash.chevron.right") }
-            Button { showRoutines = true } label: { Label(AppLocalized("All routines"), systemImage: "clock") }
-            Button { showSystemFiles = true } label: { Label(AppLocalized("System files"), systemImage: "doc.text") }
-            Divider()
-            Button { showNanoMuseSettings = true } label: { Label(AppLocalized("Settings"), systemImage: "gearshape") }
-        } label: {
-            NanoMuseRoundDisc(symbol: "ellipsis")
+        case .clearChat:
+            Button(role: .destructive) { chatAction(.clearChat) } label: { Label(item.label, systemImage: item.systemImage) }
+        case .terminal:
+            Button { chatAction(.terminal) } label: { Label(item.label, systemImage: item.systemImage) }
+        case .browser:
+            Button { chatAction(.browser) } label: { Label(item.label, systemImage: item.systemImage) }
+        case .files:
+            Button { chatAction(.files) } label: { Label(item.label, systemImage: item.systemImage) }
+        case .tokenUsage:
+            Button { chatAction(.tokenUsage) } label: { Label(item.label, systemImage: item.systemImage) }
+        case .coding:
+            Button { showCoding = true } label: { Label(item.label, systemImage: item.systemImage) }
+        case .routines:
+            Button { showRoutines = true } label: { Label(item.label, systemImage: item.systemImage) }
+        case .systemFiles:
+            Button { showSystemFiles = true } label: { Label(item.label, systemImage: item.systemImage) }
+        case .settings:
+            Button { showNanoMuseSettings = true } label: { Label(item.label, systemImage: item.systemImage) }
         }
-        .contentShape(Rectangle())
-        .accessibilityLabel(Text(AppLocalized("More")))
     }
 
     /// One of this chat's own menu entries: AIChatView acts on it (see its `// nanoMuse:` hook).
@@ -1391,6 +1463,9 @@ struct NanoMuseDrawer: View {
         guard deviceChats.available else { return [] }
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return deviceChats.chats.filter { chat in
+            let isActive = currentId == deviceChatPrefix + chat.id
+            let hasContent = !chat.turns.isEmpty || !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if !hasContent && !isActive { return false }
             let name = deviceChats.device(for: chat.destination)?.name ?? chat.destination.name
             return q.isEmpty || name.localizedCaseInsensitiveContains(q) || chat.title.localizedCaseInsensitiveContains(q)
         }
@@ -1401,6 +1476,7 @@ struct NanoMuseDrawer: View {
     /// Android: "Off" when the hub is off, "Only this one" when no other device is online, else the count.
     private var devicesLine: String {
         if !hub.enabled { return AppLocalized("Off") }
+        if !hub.connected { return AppLocalized("Unknown") }
         let online = hub.others.filter(\.online).count
         if online == 0 { return AppLocalized("Only this one") }
         return String(format: AppLocalized("%d devices"), online)

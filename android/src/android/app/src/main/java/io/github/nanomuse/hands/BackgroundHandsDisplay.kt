@@ -166,7 +166,7 @@ internal class BackgroundHandsDisplay private constructor(
         }
     }
 
-    private fun targetWindows(): List<AccessibilityWindowInfo> = try {
+    private fun targetWindows(launching: Boolean = false): List<AccessibilityWindowInfo> = try {
         check(!closed && id > Display.DEFAULT_DISPLAY && display.isValid && host.isReady()) {
             "The background screen is unavailable."
         }
@@ -185,6 +185,9 @@ internal class BackgroundHandsDisplay private constructor(
             if (ownership == HandsWindowOwnership.Pending) throw HandsCaptureFailure.WindowPending()
             error("The requested app no longer owns the background screen.")
         }
+        // The launch probe only locates a window to pin. All captures, previews and actions
+        // must also pass the service's fresh check of the pinned task and its top activity.
+        if (!launching && !host.canObserveTask()) throw ProtectedScreen()
         windows.sortedByDescending { it.layer }.also { ordered ->
             val prior = observation
             if (prior != null && prior.frame != frameOf(ordered.first())) observation = null
@@ -194,10 +197,10 @@ internal class BackgroundHandsDisplay private constructor(
         throw failure
     }
 
-    private fun nextWindow(attempts: Int = 17, stableSamples: Int = 1): WindowFrame = try {
+    private fun nextWindow(attempts: Int = 17, stableSamples: Int = 1, launching: Boolean = false): WindowFrame = try {
         awaitHandsObservation(attempts, { Thread.sleep(75) }, stableSamples) {
             checkRunning()
-            frameOf(targetWindows().first())
+            frameOf(targetWindows(launching).first())
         }
     } catch (_: HandsCaptureFailure.WindowPending) {
         throw UnmappedWindow("Android did not identify the background window in time.")
@@ -531,7 +534,7 @@ internal class BackgroundHandsDisplay private constructor(
                 checkUnlocked(context)
                 checkRunning()
                 check(host.launch(app.packageName)) { "Android refused to open the app on the background screen." }
-                session.nextWindow(attempts = 81)
+                session.nextWindow(attempts = 81, launching = true)
                 session.canHandOff = host.rememberTask(app.packageName)
                 check(session.canHandOff) { "Android could not verify the app's task on the background screen." }
                 return session

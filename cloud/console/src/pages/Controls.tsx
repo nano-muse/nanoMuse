@@ -2,6 +2,7 @@
  *  that says who did what. Every action asks first and needs an operator's name. */
 
 import { useState } from "react";
+import { useAdmin } from "../lib/admin";
 import { actor as actorStore, del, post, put } from "../lib/api";
 import { fmt, when } from "../lib/format";
 import { invalidate, useData } from "../lib/hooks";
@@ -16,6 +17,7 @@ const ACTIONS = ["close_signups", "pause_allowance", "pause_sync", "notify"];
 
 export function Controls() {
   const T = useT();
+  const { admin } = useAdmin();
   const dialog = useDialog();
   const toast = useToast();
   const q = useData<ControlsT>("/v1/admin/controls", { poll: 60_000 });
@@ -23,7 +25,7 @@ export function Controls() {
   const [draft, setDraft] = useState({ threshold: "", action: "notify", note: "" });
 
   const needActor = () => {
-    if (actorStore.get()) return true;
+    if (admin?.via === "session" || actorStore.get()) return true;
     toast(T.ct.actorNeeded, "warn");
     return false;
   };

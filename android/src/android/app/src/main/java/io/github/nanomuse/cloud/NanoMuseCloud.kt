@@ -12,14 +12,18 @@ import com.openminis.app.data.model.ProviderCredential
 import com.openminis.app.data.model.ProviderInstance
 import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.repository.ProviderRepository
+import com.openminis.app.logging.AppLogger
 import io.github.nanomuse.avatar.ImageGen
 import io.github.nanomuse.net.await
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -336,13 +340,30 @@ object NanoMuseCloud {
         return true
     }
 
-    private val _signedIn = MutableStateFlow<Boolean?>(null)
+    private val session = CloudSession()
+    val signedIn: StateFlow<Boolean?> = session.signedIn
 
-    /** Whether this phone is signed in, as a flow the home screen can follow. */
-    fun signedIn(context: Context): StateFlow<Boolean?> {
-        if (_signedIn.value == null) _signedIn.value = isSignedIn(context)
-        return _signedIn
+    private var restoreJob: Job? = null
+
+    @Synchronized
+    internal fun restoreSession(app: MinisApp) {
+        if (!session.needsRestore || restoreJob?.isActive == true) return
+        restoreJob = CoroutineScope(Dispatchers.IO).launch {
+            try {
+                session.restore(app.providerRepository.configLoaded) { isSignedIn(app) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.warning("NanoMuseCloud", "account restore failed: ${e.javaClass.simpleName}")
+                session.readFailed()
+            }
+            io.github.nanomuse.hub.Hub.autoStart(app)
+        }
     }
+
+    internal suspend fun awaitSignedIn() = session.awaitSignedIn()
+
+    internal fun canJoinHub(enabled: Boolean) = session.canJoin(enabled)
 
     /** The account key this phone signed in with — the hub authenticates with it too. */
     fun apiKey(context: Context): String? {
@@ -766,6 +787,9 @@ object NanoMuseCloud {
      */
     private suspend fun forgetLocally(context: Context, keep: Boolean) {
         val ctx = context.applicationContext
+        // The key must stay readable during account cleanup. Block foreground and delayed
+        // startup joins before stopping the socket, even if cleanup has to wait on a sync.
+        session.changed(false)
         io.github.nanomuse.hub.Hub.stop(ctx)
         val account = io.github.nanomuse.account.AccountData.key(ctx)
         io.github.nanomuse.sync.ConversationSync.exclusive {
@@ -821,19 +845,21 @@ object NanoMuseCloud {
         if (reply.optBoolean("created", false)) prefs(context).edit().putBoolean(KEY_FRESH, true).apply()
         val after = io.github.nanomuse.account.AccountData.key(context)
         if (after != before) {
+            val inheritLocal = before == io.github.nanomuse.account.AccountScope.LOCAL &&
+                !io.github.nanomuse.account.AccountData.hasKept(context, after)
             io.github.nanomuse.sync.ConversationSync.exclusive {
-                io.github.nanomuse.account.AccountData.leave(context, before, keep = true)
-                io.github.nanomuse.account.AccountData.enter(context, after)
+                if (inheritLocal) {
+                    io.github.nanomuse.account.AccountData.migrateLocalToAccount(context, after)
+                } else {
+                    io.github.nanomuse.account.AccountData.leave(context, before, keep = true)
+                    io.github.nanomuse.account.AccountData.enter(context, after)
+                }
             }
-            // the profile bookkeeping (the rev last worn, the face's hash, the other devices'
-            // connections) was the account before's: with it kept, a new account whose rev is
-            // not past the old one's would be read as "nothing new" and its name and face
-            // never worn here
             ProfileSync.forget(context)
             io.github.nanomuse.sync.DocsSync.forget(context)
             io.github.nanomuse.sync.ProviderSync.forget(context)
         }
-        _signedIn.value = true
+        session.changed(true)
         io.github.nanomuse.hub.Hub.restart(context) // the new key joins the hub
         ProfileSync.pullSoon(context) // the name and look the account's other devices wear
         io.github.nanomuse.sync.DocsSync.pullSoon(context) // living docs (SOUL/USER/MEMORY)
@@ -920,7 +946,8 @@ object NanoMuseCloud {
             "daily_cap" -> context.getString(R.string.nm_cloud_err_daily_cap)
             // relay 0.22: the operator paused the free allowance — not used up, the same card, another lead
             "allowance_exhausted" -> if (e.paused) context.getString(R.string.nm_cloud_err_allowance_paused) else allowanceSentence(context)
-            "rate_limited", "too_many_in_flight" -> context.getString(R.string.nm_cloud_err_rate_limited)
+            "rate_limited", "too_many_in_flight", "ip_limited" -> context.getString(R.string.nm_cloud_err_rate_limited)
+            "client_not_supported" -> context.getString(R.string.nm_cloud_err_generic)
             "provider_busy", "upstream_busy", "overloaded", "overloaded_error" -> e.retryAfterS?.takeIf { it > 0 }
                 ?.let { context.getString(R.string.nm_cloud_err_provider_busy_wait, io.github.nanomuse.ui.chat.duration(context, it)) }
                 ?: context.getString(R.string.nm_cloud_err_provider_busy)
@@ -981,27 +1008,26 @@ object NanoMuseCloud {
         val chatEntry = entries.firstOrNull { it.model.id == recommendedChat }
             ?: entries.firstOrNull { !ImageGen.looksLikeImageModel(it.model.id) && !drawsOrFilms(it.model) }
         if (chatEntry != null) {
-            // Ours already, with the recommended model or with the person's own choice
-            // (a member who swapped the recommended model for another must not get a
-            // second "nanoMuse Cloud" group with the old one back on signing in again).
+            val hasOwnConfiguredProvider = config.instances.any {
+                it.id != inst.id && it.isEnabled && repo.hasAnyCredential(it)
+            }
             val already = config.modelGroups.any { chatEntry.id in it.memberEntryIds || (it.name == LABEL && it.memberEntryIds.isNotEmpty()) }
             if (!already) {
-                // A group of ours left empty by an earlier sign-out is reused rather
-                // than doubled; otherwise a new one.
                 val empty = config.modelGroups.firstOrNull { it.name == LABEL && it.memberEntryIds.isEmpty() }
                 if (empty != null) {
                     repo.updateGroup(empty.copy(memberEntryIds = (empty.memberEntryIds + chatEntry.id).toMutableList()))
-                    if (repo.defaultPrimaryGroupId == null) repo.defaultPrimaryGroupId = empty.id
+                    if (repo.defaultPrimaryGroupId == null && !hasOwnConfiguredProvider) repo.defaultPrimaryGroupId = empty.id
                 } else {
                     val group = ModelGroup(name = LABEL)
                     group.memberEntryIds.add(chatEntry.id)
                     repo.addGroup(group)
-                    if (repo.defaultPrimaryGroupId == null) repo.defaultPrimaryGroupId = group.id
+                    if (repo.defaultPrimaryGroupId == null && !hasOwnConfiguredProvider) repo.defaultPrimaryGroupId = group.id
                 }
             }
-            // The default group must be one that can answer.
+            // Only assign nanoMuse Cloud as default primary if the user hasn't already configured
+            // their own provider before signing in.
             val default = repo.config.value.modelGroups.firstOrNull { it.id == repo.defaultPrimaryGroupId }
-            if (default == null || default.memberEntryIds.isEmpty()) {
+            if (!hasOwnConfiguredProvider && (default == null || default.memberEntryIds.isEmpty())) {
                 val groups = repo.config.value.modelGroups
                 repo.defaultPrimaryGroupId = (groups.firstOrNull { chatEntry.id in it.memberEntryIds } ?: groups.firstOrNull { it.name == LABEL && it.memberEntryIds.isNotEmpty() })?.id
             }
@@ -1282,7 +1308,6 @@ object NanoMuseCloud {
     }
 
     private fun clear(context: Context) {
-        _signedIn.value = false
         prefs(context).edit()
             .remove(KEY_INSTANCE).remove(KEY_CHANNEL).remove(KEY_HINT)
             .remove(KEY_GRANTED).remove(KEY_USED).remove(KEY_USED_TODAY).remove(KEY_DAILY_CAP).remove(KEY_UNLIMITED).remove(KEY_CHECKED_AT)

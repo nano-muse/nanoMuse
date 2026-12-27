@@ -73,7 +73,7 @@ const MODES: Array<{ id: "ask" | "strict" | "unattended_local"; title: string; t
   {
     id: "unattended_local",
     title: "Unattended",
-    text: "Run tools and screen actions for tasks you start here without routine approval cards, even on first use. Essential hand-overs such as browser sign-in and missing details still ask you. Protected steps stop and explain why.",
+    text: "No permission cards or questions. Only sign-in or verification on this device can prompt you to take over. Steps that lack permission are skipped and explained.",
     icon: <ShieldAlert size={18} />,
   },
 ];
@@ -114,8 +114,14 @@ export function SettingsScreen() {
     void checkRelease();
   }, [checkRelease]);
 
+  const lastProfileKey = useRef("");
   useEffect(() => {
-    if (state.profile) setIdentity(identityOf(state.profile, "", AVATAR_COLORS[0]));
+    if (!state.profile) return;
+    const next = identityOf(state.profile, "", AVATAR_COLORS[0]);
+    const key = JSON.stringify(next);
+    if (key === lastProfileKey.current) return;
+    lastProfileKey.current = key;
+    setIdentity(next);
   }, [state.profile]);
 
   const update = async (body: Record<string, unknown>, msg?: string) => {
@@ -224,6 +230,14 @@ export function SettingsScreen() {
     const id = window.location.hash.slice(1);
     return SECTION_IDS.includes(id as SectionId) ? (id as SectionId) : null;
   });
+  useEffect(() => {
+    const onHash = () => {
+      const id = window.location.hash.slice(1);
+      if (SECTION_IDS.includes(id as SectionId)) setWanted(id as SectionId);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   useEffect(() => {
     if (!wanted || !s) return;
     setWanted(null);

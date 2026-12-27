@@ -177,7 +177,13 @@ final class NanoMuseFeedStore: ObservableObject {
 
     /// Newest day first, then by index.
     @Published private(set) var posts: [NanoMusePost] = []
-    @Published private(set) var preferences: String = ""
+    @Published private(set) var preferences: String = "" {
+        didSet {
+            if preferences != oldValue { preferenceRevision = UUID() }
+        }
+    }
+    private(set) var preferenceRevision = UUID()
+    @Published var manualNotice: String?
 
     var root: URL { NanoMuseDirs.root.appendingPathComponent("feed", isDirectory: true) }
     var preferencesFile: URL { NanoMuseDirs.root.appendingPathComponent("feed-preferences.md") }
@@ -189,6 +195,22 @@ final class NanoMuseFeedStore: ObservableObject {
 
     static var defaultPreferences: String {
         AppLocalized("Build me a feed about what I care about. Keep it short and direct, easy to skim, no clickbait.")
+    }
+
+    // A saved copy of the starter text remains a template after switching app languages.
+    static let preferenceTemplates: Set<String> = {
+        let key = "Build me a feed about what I care about. Keep it short and direct, easy to skim, no clickbait."
+        var templates: Set<String> = [key, defaultPreferences]
+        for language in Bundle.main.localizations {
+            if let path = Bundle.main.path(forResource: language, ofType: "lproj"), let bundle = Bundle(path: path) {
+                templates.insert(bundle.localizedString(forKey: key, value: key, table: nil))
+            }
+        }
+        return templates
+    }()
+
+    func topicForRequest(manual: Bool) -> String? {
+        NanoMuseFeedPreparation.manualPreference(preferences, manual: manual, templates: Self.preferenceTemplates)
     }
 
     private static let dayName = try! NSRegularExpression(pattern: "^\\d{4}-\\d{2}-\\d{2}$")
@@ -279,10 +301,13 @@ final class NanoMuseFeedStore: ObservableObject {
         return !goal.usesProtectedSession(in: locks.lockedSessionIds)
     }
 
-    func savePreferences(_ text: String) {
+    @discardableResult
+    func savePreferences(_ text: String) -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        try? (t + "\n").write(to: preferencesFile, atomically: true, encoding: .utf8)
+        do { try (t + "\n").write(to: preferencesFile, atomically: true, encoding: .utf8) }
+        catch { return false }
         preferences = t.isEmpty ? Self.defaultPreferences : t
+        return true
     }
 
     func setLiked(_ post: NanoMusePost, _ liked: Bool) {
@@ -298,12 +323,18 @@ final class NanoMuseFeedStore: ObservableObject {
         posts.removeAll { $0.file == post.file }
     }
 
+    private func nextIndex(day: String) -> Int {
+        (posts.filter { $0.day == day }.map(\.index).max() ?? 0) + 1
+    }
+
+    var hasCapacityToday: Bool { nextIndex(day: NanoMuseDay.key()) <= Self.maxPostsPerDay }
+
     /// Writes a batch for today, continuing today's numbering. Returns what was written.
     @discardableResult
     func append(_ drafts: [NanoMusePost.Draft], now: Date = Date()) -> [NanoMusePost] {
         guard !drafts.isEmpty else { return [] }
         let day = NanoMuseDay.key(now)
-        var next = (posts.filter { $0.day == day }.map(\.index).max() ?? 0) + 1
+        var next = nextIndex(day: day)
         var written: [NanoMusePost] = []
         for d in drafts {
             if next > Self.maxPostsPerDay { break }
@@ -373,14 +404,17 @@ enum NanoMuseFeedFlow {
     /// until then it quietly does nothing and is retried whenever the Feed shows.
     @discardableResult
     static func ensureRoutine() async -> NanoMuseRoutine? {
-        guard hasModel else { return nil }
+        guard hasModel, let epoch = NanoMuseFeedWriter.accountEpoch else { return nil }
         var sid = sessionId
         if let s = sid, !(await ChatStore.shared.sessionExists(id: s)) { sid = nil }
+        guard NanoMuseFeedWriter.accountEpoch == epoch else { return nil }
         if sid == nil {
             let vm = ViewModelCache.shared.createDraft()
             vm.sessionSource = "nanomuse-feed"
             let created = await vm.ensureSessionReturningId()
+            guard NanoMuseFeedWriter.accountEpoch == epoch else { return nil }
             await ChatStore.shared.updateSessionTitle(created, title: AppLocalized("Feed"))
+            guard NanoMuseFeedWriter.accountEpoch == epoch else { return nil }
             ViewModelCache.shared.cacheDraft(vm, sessionId: created)
             UserDefaults.standard.set(created, forKey: Keys.session)
             sid = created
@@ -405,9 +439,26 @@ enum NanoMuseFeedFlow {
 
     /// "Write it now".
     static func generateNow() {
+        let store = NanoMuseFeedStore.shared
+        guard let epoch = NanoMuseFeedWriter.accountEpoch, !generating else { return }
+        let revision = store.preferenceRevision
+        store.manualNotice = nil
         Task { @MainActor in
-            guard let r = await ensureRoutine() else { return }
-            await NanoMuseScheduler.shared.run(r.id, trigger: "feed-now")
+            guard epoch == NanoMuseFeedWriter.accountEpoch, revision == store.preferenceRevision,
+                  let r = await ensureRoutine(), epoch == NanoMuseFeedWriter.accountEpoch,
+                  revision == store.preferenceRevision else { return }
+            let before = store.posts.first?.id
+            let ok = await NanoMuseScheduler.shared.run(r.id, trigger: "feed-now")
+            guard epoch == NanoMuseFeedWriter.accountEpoch, revision == store.preferenceRevision else { return }
+            if store.posts.first?.id == before, store.manualNotice == nil {
+                if !store.hasCapacityToday {
+                    store.manualNotice = AppLocalized("Your feed is full for today. Try again tomorrow.")
+                } else if ok, store.topicForRequest(manual: true) == nil {
+                    store.manualNotice = AppLocalized("Nothing new from your notes. Enter a topic in Feed settings and tap Write it now.")
+                } else {
+                    store.manualNotice = AppLocalized("Could not write a post. Check your model or try a more specific topic.")
+                }
+            }
         }
     }
 
@@ -560,6 +611,9 @@ struct NanoMuseFeedRoom: View {
                     if introShown {
                         introCard
                     }
+                    if let notice = store.manualNotice, !NanoMuseFeedFlow.generating {
+                        Text(notice).font(.footnote).foregroundStyle(.secondary)
+                    }
                     if visiblePosts.isEmpty {
                         emptyState
                     } else {
@@ -603,7 +657,11 @@ struct NanoMuseFeedRoom: View {
         .nmOnChange(of: visiblePosts.map(\.id)) { ids in
             if let post = detail, !ids.contains(post.id) { detail = nil }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .nanoMuseAccountSwitched)) { _ in detail = nil }
+        .onReceive(NotificationCenter.default.publisher(for: .nanoMuseAccountSwitched)) { _ in
+            detail = nil
+            showSettings = false
+            store.manualNotice = nil
+        }
         .sheet(isPresented: $showSettings) { NanoMuseFeedSettingsSheet(onOpenSession: onOpenSession) }
         .sheet(item: $detail) { post in
             if let current = visiblePosts.first(where: { $0.id == post.id && $0.createdAt == post.createdAt && $0.preparationKey == post.preparationKey }) {
@@ -631,7 +689,7 @@ struct NanoMuseFeedRoom: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(AppLocalized("About the feed")).font(.headline)
-                Text(AppLocalized("Short posts your agent writes for you from what it remembers: your memory files, the last week of diary, your goals. The sentence below steers every post from now on; edit it any time."))
+                Text(AppLocalized("Enter a topic, such as getting ready for a bike ride, then tap “Write it now” for a checklist. The daily routine looks for related goals and recent notes."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 16)
@@ -844,6 +902,8 @@ struct NanoMuseFeedSettingsSheet: View {
     @AppStorage(NanoMuseChatOutreach.preference) private var chatOutreach = true
     @State private var useChat = NanoMuseFeedChatIndex.enabled
     @State private var text = ""
+    @State private var editingEpoch: UUID?
+    @State private var saveFailed = false
     @State private var time = Date()
     @ObservedObject private var deadlineAlerts = NanoMuseDeadlineNotifications.shared
     @Environment(\.openURL) private var openURL
@@ -851,6 +911,14 @@ struct NanoMuseFeedSettingsSheet: View {
     @AppStorage(NanoMuseGoalDeadline.preference) private var showDeadlines = true
 
     private var routine: NanoMuseRoutine? { NanoMuseFeedFlow.routine }
+
+    private func save(writeNow: Bool) {
+        guard let editingEpoch, editingEpoch == NanoMuseFeedWriter.accountEpoch else { dismiss(); return }
+        guard store.savePreferences(text) else { saveFailed = true; return }
+        store.manualNotice = nil
+        if writeNow { NanoMuseFeedFlow.generateNow() }
+        dismiss()
+    }
 
     var body: some View {
         NavigationStack {
@@ -899,10 +967,13 @@ struct NanoMuseFeedSettingsSheet: View {
                 }
                 Section {
                     TextEditor(text: $text).frame(minHeight: 90)
+                    if saveFailed {
+                        Text(AppLocalized("Could not save your feed settings.")).font(.footnote).foregroundStyle(.secondary)
+                    }
                 } header: {
                     Text(AppLocalized("What the feed is about"))
                 } footer: {
-                    Text(AppLocalized("One or two sentences. Every post from now on follows it."))
+                    Text(AppLocalized("Enter a topic, such as getting ready for a bike ride, then tap “Write it now” for a checklist. The daily routine looks for related goals and recent notes."))
                 }
                 Section {
                     if let r = routine {
@@ -922,7 +993,7 @@ struct NanoMuseFeedSettingsSheet: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     Button {
-                        NanoMuseFeedFlow.generateNow()
+                        save(writeNow: true)
                     } label: {
                         if NanoMuseFeedFlow.generating {
                             HStack(spacing: 8) { ProgressView().controlSize(.small); Text(AppLocalized("Writing…")) }
@@ -948,13 +1019,12 @@ struct NanoMuseFeedSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(AppLocalized("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(AppLocalized("Save")) {
-                        store.savePreferences(text)
-                        dismiss()
-                    }
+                    Button(AppLocalized("Save")) { save(writeNow: false) }
                 }
             }
             .onAppear {
+                guard editingEpoch == nil else { return }
+                editingEpoch = NanoMuseFeedWriter.accountEpoch
                 text = store.preferences
                 var c = DateComponents()
                 c.hour = routine?.hour ?? NanoMuseFeedFlow.defaultHour

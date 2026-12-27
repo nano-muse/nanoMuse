@@ -152,6 +152,9 @@ export class ProviderSync {
   private state: ProviderSyncState = { enabled: true, count: 0, sinceRev: 0, revs: {}, hashes: {} }
   private unsupported = false
   private applying = 0
+  private epoch = 0
+  /** Write acknowledgements show the latest revision but cannot acknowledge other rows. */
+  private pulledRev = 0
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
   private chain: Promise<void> = Promise.resolve()
 
@@ -177,48 +180,60 @@ export class ProviderSync {
     }
   }
 
-  reset(): void {
+  invalidate(): void {
+    this.epoch += 1
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()
+  }
+
+  reset(): void {
+    this.invalidate()
+    this.pulledRev = 0
     this.state = { enabled: true, count: 0, sinceRev: 0, revs: {}, hashes: {} }
     this.unsupported = false
   }
 
-  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.chain.then(fn, fn)
+  private enqueue<T>(fn: (epoch: number) => Promise<T>): Promise<T> {
+    const mine = this.epoch
+    const next = this.chain.then(
+      () => fn(mine),
+      () => fn(mine),
+    )
     this.chain = next.then(() => undefined, () => undefined)
     return next
   }
 
   /** Pull remote changes and push any local syncable providers missing or modified. */
   syncAll(tokenOverride?: string): Promise<void> {
-    return this.enqueue(async () => {
-      if (this.unsupported) return
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine || this.unsupported) return
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return
+      if (this.epoch !== mine || !tok) return
       const pulled = await this.pullLocked(tok, true)
-      if (!pulled || !this.state.enabled) return
+      if (this.epoch !== mine || !pulled || !this.state.enabled) return
       const rows = await this.local.listSyncable()
       for (const entry of rows) {
+        if (this.epoch !== mine) return
         await this.pushEntryLocked(tok, entry)
       }
     })
   }
 
   pull(force = false, tokenOverride?: string): Promise<void> {
-    return this.enqueue(async () => {
-      if (this.unsupported) return
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine || this.unsupported) return
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return
+      if (this.epoch !== mine || !tok) return
       await this.pullLocked(tok, force)
     })
   }
 
   /** Refresh status from the relay (and apply any delta since `sinceRev`) for Data Controls. */
   refreshState(tokenOverride?: string): Promise<ProviderSyncView> {
-    return this.enqueue(async () => {
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine) return this.view()
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return this.view()
+      if (this.epoch !== mine || !tok) return this.view()
       await this.pullLocked(tok, this.unsupported)
       return this.view()
     })
@@ -226,31 +241,35 @@ export class ProviderSync {
 
   /** Flip the account-wide switch; turning off deletes all encrypted cloud entries immediately. */
   setEnabled(enabled: boolean, tokenOverride?: string): Promise<ProviderSyncView> {
-    return this.enqueue(async () => {
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine) return this.view()
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return this.view()
+      if (this.epoch !== mine || !tok) return this.view()
       try {
         const res = await this.relay.setProvidersSyncEnabled(tok, enabled, this.deviceId())
+        if (this.epoch !== mine) return this.view()
         this.unsupported = false
         this.state.enabled = res.enabled
         this.state.count = res.count
         if (res.rev > this.state.sinceRev) this.state.sinceRev = res.rev
         if (!res.enabled) {
+          this.pulledRev = 0
           this.state.revs = {}
           this.state.hashes = {}
         }
       } catch (error: unknown) {
         if (error instanceof RelayError && (error.status === 404 || error.status === 405)) {
-          this.unsupported = true
+          if (this.epoch === mine) this.unsupported = true
           return this.view()
         }
         throw error
       }
       if (this.state.enabled) {
         const pulled = await this.pullLocked(tok, true)
-        if (pulled && this.state.enabled) {
+        if (this.epoch === mine && pulled && this.state.enabled) {
           const rows = await this.local.listSyncable()
           for (const entry of rows) {
+            if (this.epoch !== mine) return this.view()
             await this.pushEntryLocked(tok, entry)
           }
         }
@@ -262,11 +281,13 @@ export class ProviderSync {
 
   /** Delete all encrypted provider entries on the relay while keeping the switch and local providers intact. */
   deleteRemote(tokenOverride?: string): Promise<ProviderSyncView> {
-    return this.enqueue(async () => {
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine) return this.view()
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return this.view()
+      if (this.epoch !== mine || !tok) return this.view()
       try {
         const res = await this.relay.wipeProvidersSync(tok, this.deviceId())
+        if (this.epoch !== mine) return this.view()
         this.unsupported = false
         this.state.enabled = res.enabled
         this.state.count = 0
@@ -274,11 +295,14 @@ export class ProviderSync {
         // Snapshot current local hashes so a routine refresh does not silently re-upload what was just deleted;
         // any new edit changes the hash and syncs normally.
         const current = await this.local.listSyncable()
+        if (this.epoch !== mine) return this.view()
         const hashes: Record<string, string> = {}
         for (const entry of current) hashes[entry.syncId] = providerPayloadHash(entry.payload)
         this.state.hashes = hashes
         this.state.revs = {}
+        this.pulledRev = res.rev
       } catch (error: unknown) {
+        if (this.epoch !== mine) return this.view()
         if (error instanceof RelayError && (error.status === 404 || error.status === 405)) {
           this.unsupported = true
           return this.view()
@@ -291,12 +315,12 @@ export class ProviderSync {
   }
 
   pushByLocalId(localId: string, tokenOverride?: string): Promise<void> {
-    return this.enqueue(async () => {
-      if (this.unsupported || !this.state.enabled) return
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine || this.unsupported || !this.state.enabled) return
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return
+      if (this.epoch !== mine || !tok) return
       const entry = await this.local.resolveByLocalId(localId)
-      if (!entry) return
+      if (this.epoch !== mine || !entry) return
       await this.pushEntryLocked(tok, entry)
     })
   }
@@ -319,23 +343,28 @@ export class ProviderSync {
   /** Tombstone a locally deleted provider so other devices remove it too. */
   pushDeleted(syncId: string, tokenOverride?: string): Promise<void> {
     if (!syncId || this.applying > 0) return Promise.resolve()
-    return this.enqueue(async () => {
-      if (this.unsupported || !this.state.enabled) return
+    return this.enqueue(async (mine) => {
+      if (this.epoch !== mine || this.unsupported || !this.state.enabled) return
       const tok = tokenOverride ?? (await this.token())
-      if (!tok) return
+      if (this.epoch !== mine || !tok) return
       try {
         const res = await this.relay.deleteProviderSync(tok, syncId, this.deviceId())
+        if (this.epoch !== mine) return
         delete this.state.hashes[syncId]
         this.state.revs[syncId] = res.rev
         if (res.rev > this.state.sinceRev) this.state.sinceRev = res.rev
         if (res.changed && this.state.count > 0) this.state.count -= 1
         this.onChange()
       } catch (error: unknown) {
+        if (this.epoch !== mine) return
         if (error instanceof RelayError && (error.status === 404 || error.status === 405)) {
           this.unsupported = true
           return
         }
         if (error instanceof RelayError && error.status === 409 && error.code === 'providers_sync_off') {
+          this.pulledRev = 0
+          this.state.revs = {}
+          this.state.hashes = {}
           this.state.enabled = false
           this.state.count = 0
           return
@@ -351,6 +380,9 @@ export class ProviderSync {
     if (typeof enabled === 'boolean') {
       this.state.enabled = enabled
       if (!enabled) {
+        this.invalidate()
+        // The disable frame carries the old maximum, before the relay deletes its rows.
+        this.pulledRev = 0
         this.state.count = 0
         this.state.revs = {}
         this.state.hashes = {}
@@ -359,18 +391,20 @@ export class ProviderSync {
         return
       }
     }
-    if (rev > 0 && rev <= this.state.sinceRev) return
-    void this.pull(false).catch((error: unknown) =>
+    if (enabled !== true && rev > 0 && rev <= this.pulledRev) return
+    void this.pull(enabled === true || rev === 0).catch((error: unknown) =>
       this.log('warn', `provider sync pull failed: ${error instanceof Error ? error.message : String(error)}`),
     )
   }
 
   private async pullLocked(tok: string, force: boolean): Promise<boolean> {
-    const since = force ? 0 : this.state.sinceRev
+    const mine = this.epoch
+    const since = force ? 0 : this.pulledRev
     let res
     try {
       res = await this.relay.providers(tok, since)
     } catch (error: unknown) {
+      if (this.epoch !== mine) return false
       if (error instanceof RelayError && (error.status === 404 || error.status === 405)) {
         this.unsupported = true
         this.log('debug', 'provider sync: relay does not implement /v1/me/providers yet; skipping')
@@ -378,14 +412,17 @@ export class ProviderSync {
       }
       throw error
     }
+    if (this.epoch !== mine) return false
+    if (!force && res.enabled && res.rev < since) return this.pullLocked(tok, true)
     const wasUnsupported = this.unsupported
     this.unsupported = false
     const prevEnabled = this.state.enabled
     const prevCount = this.state.count
     this.state.enabled = res.enabled
     this.state.count = res.count
-    if (res.rev > this.state.sinceRev) this.state.sinceRev = res.rev
     if (!res.enabled) {
+      this.pulledRev = 0
+      this.state.sinceRev = res.rev
       this.state.revs = {}
       this.state.hashes = {}
       if (wasUnsupported || prevEnabled !== res.enabled || prevCount !== res.count) this.onChange()
@@ -393,23 +430,26 @@ export class ProviderSync {
     }
 
     const localRows = await this.local.listSyncable()
+    if (this.epoch !== mine) return false
     const localBySyncId = new Map<string, LocalProviderEntry>(localRows.map((e) => [e.syncId, e]))
     let changed = wasUnsupported || prevEnabled !== res.enabled || prevCount !== res.count
 
     for (const remote of res.providers) {
       const knownRev = this.state.revs[remote.id] ?? 0
-      if (remote.rev <= knownRev && knownRev > 0) continue
+      if (!force && remote.rev <= knownRev && knownRev > 0) continue
       const existing = localBySyncId.get(remote.id)
       const remoteMs = remote.updatedAt * 1000
-      this.state.revs[remote.id] = remote.rev
 
       if (remote.deleted) {
+        if (knownRev === remote.rev && !this.state.hashes[remote.id]) continue
         delete this.state.hashes[remote.id]
         // On initial full pull, keep a newer local entry created after the remote deletion.
         if (existing && (since > 0 || knownRev > 0 || existing.updatedAt <= remoteMs)) {
           await this.withApplying(() => this.local.removeRemote(remote.id))
+          if (this.epoch !== mine) return false
           changed = true
         }
+        this.state.revs[remote.id] = remote.rev
         continue
       }
 
@@ -429,34 +469,51 @@ export class ProviderSync {
         enabled: remote.enabled !== false,
       }
       const remoteHash = providerPayloadHash(remotePayload)
+      // An unchanged full-snapshot row may have a pending edit on this device.
+      // A reused revision with different content belongs to the new relay store.
+      if (knownRev === remote.rev && this.state.hashes[remote.id] === remoteHash) continue
 
       if (existing) {
         const localHash = providerPayloadHash(existing.payload)
         if (localHash === remoteHash) {
+          this.state.revs[remote.id] = remote.rev
           this.state.hashes[remote.id] = remoteHash
           continue
         }
         // On first sync for this syncId, preserve a clearly newer local edit so syncAll uploads it.
         if (knownRev === 0 && !this.state.hashes[remote.id] && existing.updatedAt > remoteMs + 5_000) {
+          this.state.revs[remote.id] = remote.rev
           continue
         }
       }
 
       await this.withApplying(() => this.local.applyRemote(remote))
+      if (this.epoch !== mine) return false
+      this.state.revs[remote.id] = remote.rev
       this.state.hashes[remote.id] = remoteHash
       changed = true
     }
 
+    if (force) {
+      // A wipe resets row revisions too. Keep hashes for unchanged local
+      // entries so the next routine refresh does not upload them again.
+      const listed = new Set(res.providers.map(record => record.id))
+      for (const id of Object.keys(this.state.revs)) if (!listed.has(id)) delete this.state.revs[id]
+    }
+    this.pulledRev = res.rev
+    this.state.sinceRev = res.rev
     if (changed) this.onChange()
     return true
   }
 
   private async pushEntryLocked(tok: string, entry: LocalProviderEntry): Promise<void> {
+    const mine = this.epoch
     if (!entry.syncId || !entry.payload.baseUrl || isLoopbackUrl(entry.payload.baseUrl)) return
     const hash = providerPayloadHash(entry.payload)
     if (this.state.hashes[entry.syncId] === hash) return
     try {
       const saved = await this.relay.putProvider(tok, entry.syncId, entry.payload, this.deviceId())
+      if (this.epoch !== mine) return
       const wasTracked = (this.state.revs[entry.syncId] ?? 0) > 0 && Boolean(this.state.hashes[entry.syncId])
       this.state.revs[entry.syncId] = saved.rev
       this.state.hashes[entry.syncId] = hash
@@ -464,11 +521,15 @@ export class ProviderSync {
       if (saved.changed && !wasTracked) this.state.count += 1
       if (saved.changed) this.onChange()
     } catch (error: unknown) {
+      if (this.epoch !== mine) return
       if (error instanceof RelayError && (error.status === 404 || error.status === 405)) {
         this.unsupported = true
         return
       }
       if (error instanceof RelayError && error.status === 409 && error.code === 'providers_sync_off') {
+        this.pulledRev = 0
+        this.state.revs = {}
+        this.state.hashes = {}
         this.state.enabled = false
         this.state.count = 0
         this.onChange()

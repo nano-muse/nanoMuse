@@ -239,8 +239,14 @@ class TokenStore:
     def save(self, token: GeminiToken) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(asdict(token), indent=2) + "\n", encoding="utf-8")
-        keep_private(tmp)
+        payload = json.dumps(asdict(token), indent=2) + "\n"
+        if os.name == "posix":
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+        else:
+            tmp.write_text(payload, encoding="utf-8")
+            keep_private(tmp)
         tmp.replace(self.path)
         keep_private(self.path)
 

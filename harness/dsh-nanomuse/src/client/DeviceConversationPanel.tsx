@@ -21,7 +21,7 @@ type Event = Record<string, unknown>
 const api = <T,>(action: string, fields: Event = {}) =>
   call<T>('devices/conversations', { action, ...fields })
 
-export function DeviceConversationPanel({ t, devices }: { t: Translate; devices: LiveDevice[] }): ReactNode {
+export function DeviceConversationPanel({ t, connected, devices }: { t: Translate; connected: boolean; devices: LiveDevice[] }): ReactNode {
   const [chats, setChats] = useState<DeviceConversation[]>([])
   const [selected, select] = useState('')
   const [destination, choose] = useState('')
@@ -81,7 +81,7 @@ export function DeviceConversationPanel({ t, devices }: { t: Translate; devices:
   }, [])
   useEffect(() => {
     setEvents([])
-    if (!selected || !activeTarget?.online) return
+    if (!connected || !selected || !activeTarget?.online) return
     let active = true
     let busy = false
     const refresh = async () => {
@@ -95,9 +95,13 @@ export function DeviceConversationPanel({ t, devices }: { t: Translate; devices:
       } finally { busy = false }
     }
     void refresh()
-    const timer = setInterval(() => { void refresh() }, 2500)
+    if (!pending) return () => { active = false }
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      void refresh()
+    }, 2500)
     return () => { active = false; clearInterval(timer) }
-  }, [selected, activeTarget?.online, t])
+  }, [connected, selected, activeTarget?.online, pending, t])
 
   const run = (work: Promise<unknown>) => {
     setError('')
@@ -125,20 +129,24 @@ export function DeviceConversationPanel({ t, devices }: { t: Translate; devices:
     h('select', { value: destination, 'aria-label': t('otherDevices'), onChange: (e: ChangeEvent<HTMLSelectElement>) => choose(e.currentTarget.value) },
       h('option', { value: '' }, t('otherDevices')),
       ...devices.filter((device) => device.kind !== 'web').map((device) => h('option', { key: device.id, value: device.id }, label(device.id, device.name)))),
-    h(Button, { disabled: !devices.some((device) => device.id === destination && canStartBoundDeviceChat(device)), onClick: () =>
+    h(Button, { disabled: !connected || !devices.some((device) => device.id === destination && canStartBoundDeviceChat(device)), onClick: () =>
       run(api<DeviceConversation>('create', { device: destination }).then((row) => { save(row); select(row.id) })) }, t('deviceChatStart')),
-    h('ul', null, ...chats.map((row) => h('li', { key: row.id },
-      h('button', { onClick: () => select(row.id), 'aria-pressed': row.id === selected, style: { borderInlineStart: `3px solid ${color(row.device)}` } },
-        `${label(row.device, row.name)} · ${row.turns[0]?.text.slice(0, 48) ?? row.id.slice(0, 8)}`)))),
+    h('ul', null, ...chats.map((row) => h('li', { key: row.id, style: { display: 'flex', alignItems: 'center', gap: 6 } },
+      h('button', { type: 'button', onClick: () => select(row.id), 'aria-pressed': row.id === selected, style: { flex: 1, borderInlineStart: `3px solid ${color(row.device)}` } },
+        `${label(row.device, row.name)} · ${row.turns[0]?.text.slice(0, 48) ?? row.id.slice(0, 8)}`),
+      h(Button, { variant: 'ghost', size: 'sm', onClick: () => run(api<DeviceConversation[]>('delete', { id: row.id }).then((rows) => {
+        setChats(rows)
+        if (selected === row.id) select('')
+      })) }, t('deviceChatDelete'))))),
     chat ? h('article', null,
       h('h3', { style: { borderInlineStart: `3px solid ${color(chat.device)}`, paddingInlineStart: 8 } }, label(chat.device, chat.name)),
-      h('p', null, t(!target?.online ? 'deviceOffline' : canStartBoundDeviceChat(target) ? 'deviceOnline' : 'deviceNotReachable')),
+      h('p', null, t(!connected ? 'devicePresenceUnknown' : !target?.online ? 'deviceOffline' : canStartBoundDeviceChat(target) ? 'deviceOnline' : 'deviceNotReachable')),
       ...chat.turns.map((turn) => h('div', { key: turn.id },
         turn.destination ? h('small', null, label(turn.destination.id, turn.destination.name)) : null,
-        h('p', { style: { whiteSpace: 'pre-wrap' } }, turn.text),
+        h('p', { className: 'nm-device-prompt', style: { whiteSpace: 'pre-wrap' } }, turn.text),
         turn.answer != null ? h(Markdown, { text: turn.answer }) : h('p', null, stateText(turn.state)),
         turn.error ? h('small', null, turn.error) : null)),
-      ...(pending ? events.map((event, index) => event.stage === 'approval'
+      ...(pending && connected && activeTarget?.online ? events.map((event, index) => event.stage === 'approval'
         ? h('div', { key: String(event.approval_id) }, String(event.preview ?? ''),
           ...[true, false].map((allow) => h(Button, { key: String(allow), onClick: () =>
             run(api('approve', { id: chat.id, approval_id: event.approval_id, allow })) }, t(allow ? 'deviceChatAllow' : 'deviceChatDeny'))))
@@ -149,9 +157,9 @@ export function DeviceConversationPanel({ t, devices }: { t: Translate; devices:
           setDrafts(currentDrafts.current.set(chat.id, value))
           queueDraft(chat.id, value)
         } }),
-      h(Button, { disabled: sending || pending || !drafts[chat.id]?.trim()
+      h(Button, { disabled: !connected || sending || pending || !drafts[chat.id]?.trim()
         || (!drafts[chat.id]?.trimStart().startsWith('@') && (!target || !canStartBoundDeviceChat(target)
         || chat.turns.some((turn) => !turn.destination && turn.error === 'context_lost'))), onClick: () => send(chat.id) }, t('deviceChatSend')),
-      pending ? h(Button, { disabled: !activeTarget?.online, onClick: () => run(api('stop', { id: chat.id })) }, t('deviceChatStop')) : null) : null,
+      pending ? h(Button, { disabled: !connected || !activeTarget?.online, onClick: () => run(api('stop', { id: chat.id })) }, t('deviceChatStop')) : null) : null,
     error ? h('p', { role: 'alert' }, error) : null)
 }

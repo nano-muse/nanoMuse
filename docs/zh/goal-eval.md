@@ -55,8 +55,14 @@ NANOMUSE_LIVE=1 NANOMUSE_GOAL_EVAL_OUTPUT=./goal-eval-output \
 `run_id` 与 `attempt`。常驻服务启动时通过 `recover_stale_runs` 将已失活的运行记录记为中断，再重放未完成投递。CLI 目标运行也会在记录新尝试前恢复失活记录，同时保留仍在运行的 CLI 和服务实例。Windows 进程查询失败时保留原运行记录，直到能确认所属进程已经退出。
 覆盖正常完成、执行失败、预算中止、用户停止与停机中断场景，同时排除普通聊天和 `goal_check` 问候提醒；影子观察器本身对 `GoalStore` 保持只读（正常的推进执行仍按原有流程更新目标步骤），遇到冲突时保留首份已提交终态并记录冲突，存储失败时隔离为 `observation_loss` 而不中断主流程；未挂载合约时记为 `contract_missing` 与 `unknown`，已挂载合约但暂无证据采集器时记为 `unknown` 与 `collect_evidence`。连续第三次 `unknown` 会记录为需要人工复核（`escalate`，原因为 `verification_budget_exhausted`），不会自动发起审批或改变目标状态。
 
+开启 `agent.goal_shadow_eval` 后，如果有已确认合约的目标在运行期间变成 `done`，但核验结果不是 `verified`，服务会在本地对话中提示一次。结果为 `contradicted` 或有判据为 `not_met`、`conflict` 时，提示目标与合约不符。其他情况提示证据不足。服务仅比较运行前后的状态，无法判断是谁把目标标记为完成。
+
+提示不改变目标状态，不进入动态、模型历史或跨设备同步。服务将提示与任务完成记录一起保存到 `scheduled-deliveries.db`。重启时若仍开启核验，服务会补发尚未显示的提示。保存提示失败时会重试一次，仍失败则记录错误，任务保持完成。
+
 `nanomuse goals shadow` 以只读方式读取账本，不会创建或修改文件。报告包含运行数与各结论计数、目标状态为完成且建议为 `replan`（排除 `unknown` 结论）的虚假完成数、`unknown` 结论数、`file.sha256.v1` 与 `file.bytes.v1` 证据数、冲突数、账本全局的 `observation_loss`、损坏的快照行数，以及最近未达到 `verified` 的已完成运行。可用 `--goal-id` 将运行与冲突计数限定到单个目标（冲突按首个认领该运行的 goal 统计，`observation_loss` 保持全局口径），用 `--limit` 指定最近记录条数，用 `--json` 输出机器可读结果。`goal-shadow.db` 不存在时报告零值，不创建文件或目录。
 
 `NanoMuseApp` 默认从 `GoalStore`（`goals.db` 的 `goal_contracts` 附表，通过命令行 `nanomuse goals contract show | set | clear` 维护）读取宿主确认的评估合约，并为带合约的目标采集工作区只读文件证据（`file.sha256.v1` 用于校验已知期望的 `sha256`/`digest`，`file.bytes.v1` 用于校验 `size_bytes`/`bytes`；`workspace://` 与 `file://` 对象会在工作区内逐级检查并打开，POSIX 上通过目录描述符逐级锁定并禁止路径中的任何软链接，无目录描述符的平台（如 Windows）退化为逐级尽力检查，在流式读取过程中严格限制 16 MiB 上限，若读取期间文件被修改则丢弃该条证据；正常完成或普通失败路径的证据采集在后台工作线程执行，不阻塞事件循环）。硬链接也会被排除，避免读取工作区外文件的别名。发布证据前会重新打开路径，确认它仍然指向同一份未改变的文件；父目录被替换或移走时，该判据保持未知。工作区采集器核验的是本次运行结束后产物的当前状态，因此 `verified` 只表示工作区当前已满足合约条件，不代表该文件一定由这一次运行创建。对话侧的 `goals` 工具不提供写合约操作（通过 `shell` 执行命令仍受哨兵审批约束）；超出工作区、超过大小上限或通过软链接逃逸的目标不会产生证据，未挂载合约的目标仍按原有逻辑记为 `contract_missing` 与 `unknown`，调用方也可继续自行覆盖 `goal_contract_provider` 或 `goal_evidence_collector`。
+
+如果某个 `file://` 地址无效，对应判据不会获得文件证据，其他文件仍会继续核验。
 
 观察器不结算排队任务，也不改变投递恢复策略。停止聊天后，尚未开始的持久任务仍保持待执行，原有恢复流程可在重启后继续投递。执行中若在回忆检索或工具调用阶段取消，运行时会重置智能体状态，并为未结束的工具调用补上取消结果，使后续轮次能够继续。

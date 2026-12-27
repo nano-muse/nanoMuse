@@ -17,9 +17,25 @@ import android.os.UserHandle
 import android.view.Display
 import android.view.Surface
 import androidx.annotation.Keep
+import io.github.nanomuse.guard.TapWords
+import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
+
+/** Show the platform failure instead of the wrapper thrown by Method.invoke. */
+internal tailrec fun displaySetupCause(error: Throwable): Throwable {
+    val cause = when (error) {
+        is InvocationTargetException -> error.targetException
+        is ExceptionInInitializerError -> error.cause
+        else -> null
+    }
+    return if (cause == null || cause === error) error else displaySetupCause(cause)
+}
+
+/** A checkout can open in the pinned task without changing its package or window ID. */
+internal fun handsActivityAllowsAutomation(pkg: String, activity: String?): Boolean =
+    !activity.isNullOrBlank() && !TapWords.isPaymentSurface(pkg, activity)
 
 /** Check the same exported launcher in the app process and the authorized service. */
 internal fun handsDisplayLauncher(context: Context, pkg: String): ComponentName {
@@ -90,7 +106,9 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
             return intArrayOf(display.displayId, userId)
         } catch (failure: Throwable) {
             releaseDisplay()
-            throw IllegalStateException("Could not create an isolated background screen: ${failure.message ?: failure.javaClass.simpleName}", failure)
+            val cause = displaySetupCause(failure)
+            val reason = cause.message?.takeIf { it.isNotBlank() } ?: cause.javaClass.simpleName
+            throw IllegalStateException("Could not create an isolated background screen: $reason", cause)
         } finally {
             Binder.restoreCallingIdentity(identity)
         }
@@ -101,7 +119,7 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
     private val taskApi get() = Class.forName("android.app.IActivityTaskManager")
     private fun manager() = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
 
-    private fun onlyTask(service: Any?, pkg: String): TargetTask? {
+    private fun onlyTask(service: Any?, pkg: String, forAutomation: Boolean = false): TargetTask? {
         val display = virtual?.display?.takeIf { it.isValid && it.displayId > Display.DEFAULT_DISPLAY } ?: return null
         val roots = taskApi.getMethod("getAllRootTaskInfosOnDisplay", Integer.TYPE)
             .invoke(service, display.displayId) as? List<*> ?: return null
@@ -120,7 +138,10 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
         }
         val base = type.getField("baseActivity").get(root) as? ComponentName
         val top = type.getField("topActivity").get(root) as? ComponentName
-        return if (base?.packageName == pkg && top?.packageName == pkg) TargetTask(taskId, pkg) else null
+        if (base?.packageName != pkg || top?.packageName != pkg) return null
+        // Keep the task available for manual handoff when automation has to stop.
+        if (forAutomation && !handsActivityAllowsAutomation(pkg, top.className)) return null
+        return TargetTask(taskId, pkg)
     }
 
     @Synchronized
@@ -178,8 +199,10 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
     private fun validInput(): Display? {
         val screen = ownDisplay() ?: return null
         val pinned = target ?: return null
-        return screen.takeIf { unlocked() && onlyTask(manager(), pinned.pkg) == pinned }
+        return screen.takeIf { unlocked() && onlyTask(manager(), pinned.pkg, forAutomation = true) == pinned }
     }
+
+    @Synchronized override fun canObserveTask(): Boolean = withOwner { validInput() != null }
 
     private fun contains(screen: Display, x: Int, y: Int): Boolean {
         val size = Point()
@@ -247,7 +270,13 @@ class HandsDisplayUserService(private val context: Context) : IHandsDisplay.Stub
     }
 
     private fun hideKeyboard(id: Int) {
-        val wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)
+        // The standalone app_process bridge has no ApplicationSharedMemory on Android 17.
+        // Only obtain the window service here. Keep the per-display policy readback mandatory.
+        val binder = Class.forName("android.os.ServiceManager")
+            .getMethod("getService", String::class.java).invoke(null, Context.WINDOW_SERVICE) as? IBinder
+            ?: error("Android's window service is unavailable.")
+        val wm = checkNotNull(Class.forName("android.view.IWindowManager\$Stub")
+            .getMethod("asInterface", IBinder::class.java).invoke(null, binder))
         val api = Class.forName("android.view.IWindowManager")
         api.getMethod("setDisplayImePolicy", Integer.TYPE, Integer.TYPE).invoke(wm, id, IME_HIDE)
         check(api.getMethod("getDisplayImePolicy", Integer.TYPE).invoke(wm, id) == IME_HIDE) {

@@ -149,8 +149,18 @@ start, and once more when upgrading from an image that ran as root, whose
 `deploy.sh` do this themselves; a relay that cannot write its data directory
 stops at start with a sentence saying so instead of a traceback.
 
-Back up `data/cloud.db` together with `CLOUD_SECRET`: the hashes are useless
-without the secret, and the secret alone is useless without the database.
+Back up `CLOUD_DB`, the media directory and the matching `CLOUD_SECRET` securely.
+Database files can contain readable message content even without the secret.
+The relay needs the secret to identify accounts and decrypt identifiers.
+
+Optional split storage puts record tables in `CLOUD_RECORDS_DB` (also read as
+`RECORDS_DATABASE`). Set it only on a new installation, to a separate persistent
+file. For upgrades keep the original layout. The relay refuses a split if the
+core file already holds record tables. If an earlier installation has record
+tables in both files, stop the relay, preserve both files and their WALs and
+reconcile the data offline before restarting. A clean split pair gets a shared
+identifier on first open. Confirm both files belong together before that first
+start. Always [back up and restore the pair together](deploy/nanomuse-hk/README.md#restoring).
 
 The visitor's address, what the per-address limits on codes and sign-ins key on
 and what the operator's page shows, is the first hop of `X-Forwarded-For` when

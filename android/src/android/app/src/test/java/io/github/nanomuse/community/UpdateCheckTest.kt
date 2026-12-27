@@ -54,4 +54,55 @@ class UpdateCheckTest {
         assertEquals("0.1.35", UpdateCheck.normalize("V0.1.35"))
         assertEquals("0.1.35", UpdateCheck.normalize("0.1.35"))
     }
+
+    @Test
+    fun `index release picks ABI-matched mirror APK and sha256 sidecar`() {
+        val index = """
+            {"repo":"nano-muse/nanoMuse","releases":[
+              {"tag":"v1.0.12","assets":[
+                {"name":"nanoMuse-Desktop-1.0.12-mac-arm64.dmg","size":500},
+                {"name":"nanoMuse-1.0.12-arm64.apk","size":40745701},
+                {"name":"nanoMuse-1.0.12-arm64.apk.sha256","size":92}
+              ]}
+            ]}
+        """.trimIndent()
+        val rel = UpdateCheck.parseIndexRelease(index, supportedAbis = listOf("arm64-v8a"))!!
+        assertEquals("1.0.12", rel.version)
+        assertEquals("https://nanomuse.cn/dl/v1.0.12/nanoMuse-1.0.12-arm64.apk", rel.apkUrl)
+        assertEquals("https://github.com/nano-muse/nanoMuse/releases/download/v1.0.12/nanoMuse-1.0.12-arm64.apk", rel.fallbackApkUrl)
+        assertEquals("https://nanomuse.cn/dl/v1.0.12/nanoMuse-1.0.12-arm64.apk.sha256", rel.sha256Url)
+        assertEquals(40745701L, rel.apkSize)
+        assertEquals(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            UpdateCheck.parseSha256Text("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  nanoMuse-1.0.12-arm64.apk\n"),
+        )
+        assertNull(UpdateCheck.parseSha256Text("not-a-hash"))
+    }
+
+    @Test
+    fun publisherChecksumMustMatchThisTargetEvenOnResume() {
+        val name = "nanoMuse-1.0.12-arm64.apk"
+        val url = "https://nanomuse.cn/dl/v1.0.12/$name"
+        val backup = "https://example.invalid/$name"
+        val asset = UpdateCheck.ReleaseAsset("1.0.12", url, backup, "$url.sha256", 3L)
+        val file = java.io.File.createTempFile("release", ".apk")
+        try {
+            file.writeText("abc")
+            val hash = com.openminis.app.data.PendingUpdateStore.sha256(file)
+            assertNull(UpdateCheck.expectedDigest(asset) { null })
+            assertNull(UpdateCheck.expectedDigest(asset) { "$hash  other.apk" })
+            assertNull(UpdateCheck.expectedDigest(asset.copy(version = "1.0.13")) { hash })
+            assertNull(UpdateCheck.expectedDigest(asset.copy(sha256Url = null)) { hash })
+            assertNull(UpdateCheck.expectedDigest(asset.copy(sha256Url = "$url.old")) { hash })
+            assertEquals(hash, UpdateCheck.expectedDigest(asset) {
+                if (it == "$backup.sha256") "$hash  $name" else null
+            })
+            assertTrue(UpdateCheck.matchesRelease(file, asset, hash))
+            assertFalse(UpdateCheck.matchesRelease(file, asset.copy(apkSize = 4), hash))
+            file.writeText("xyz")
+            assertFalse(UpdateCheck.matchesRelease(file, asset, hash))
+        } finally {
+            file.delete()
+        }
+    }
 }

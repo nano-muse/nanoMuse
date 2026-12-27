@@ -45,8 +45,8 @@ export interface SyncView {
  * Data controls, the first card (contract C7): *Sync conversations between my devices*, on by
  * default while signed in. Off tells the relay, which deletes what it stores; *Delete synced
  * conversations* empties the store and keeps the switch and the chats on every device. Under
- * it, *Also sync side chats* (C9): this device's own switch, off by default — off, only the
- * main conversation goes up and comes down.
+ * it, *Also sync side chats* (C9) is on by default. Turning it off limits this device to
+ * syncing the main conversation.
  */
 export function SyncControls({ t }: { t: Translate }): ReactNode {
   const [view, setView] = useState<SyncView | undefined>()
@@ -55,7 +55,7 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
   const [error, setError] = useState<string | undefined>()
   useEffect(() => {
     let alive = true
-    call<SyncView>('sync/state').then((v) => { if (alive) setView(v) }).catch(() => { if (alive) setError(t('syncNotReady')) })
+    call<SyncView>('sync/state?refresh=1').then((v) => { if (alive) setView(v) }).catch(() => { if (alive) setError(t('syncNotReady')) })
     return () => { alive = false }
   }, [t])
   const run = async (work: () => Promise<SyncView>, said?: string) => {
@@ -98,7 +98,7 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
     h('div', { style: muted }, t('syncMediaWhy')),
     h('div', { style: { ...row, justifyContent: 'space-between', marginTop: 8 }, 'data-testid': 'nm-sync-side' },
       h('span', null, t('syncSide')),
-      h(Switch, { checked: view?.sideChats === true, onChange: flipSide, disabled: busy || !view || view.enabled !== true, label: t('syncSide') })),
+      h(Switch, { checked: view?.sideChats !== false, onChange: flipSide, disabled: busy || !view || view.enabled !== true, label: t('syncSide') })),
     h('div', { style: muted }, t('syncSideWhy')),
     stored ? h('div', { style: { marginTop: 6 } }, h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: wipe }, t('syncDelete'))) : null,
     notice ? h('div', { style: muted }, notice) : null,
@@ -275,7 +275,7 @@ export function makeCloudSection(t: Translate, part: 'account' | 'data' = 'accou
         h(NetworkRows, { t }),
         // The account as the phone shows it — the pool in yuan, the ways on, invite, usage,
         // password, devices holding a key, the timeline, deletion — read live from the relay.
-        h(AccountPage, { t, status, locale: rooms.lang, onEnded: apply }),
+        h(AccountPage, { key: status.account?.id, t, status, locale: rooms.lang, onEnded: apply }),
         h('h3', { style: heading }, t('lookTitle')),
         h('div', { style: muted }, look.rev > 0 ? t('lookFrom', { name: look.name, look: lookWord }) : t('lookDefault')),
         h('h3', { style: heading }, t('devicesTitle')),
@@ -345,12 +345,12 @@ export function Devices({ t, hub }: DevicesProps): ReactNode {
         h('div', { style: muted }, hub.remoteControl ? t('remoteControlOn') : t('remoteControlOff'))),
       h(Switch, { checked: hub.remoteControl, onChange: setRemote, disabled: switching, label: t('remoteControl') })),
     others.length === 0
-      ? h('div', { style: muted }, t('devicesNone'))
+      ? h('div', { style: muted }, t(hub.connected ? 'devicesNone' : 'devicePresenceUnknown'))
       : others.map((d) =>
           h('div', { key: d.id, style: deviceRow },
             h(StateDot, { state: d.online ? 'done' : 'idle', size: 10 }),
-            h('span', { style: { flex: 1 } }, h('strong', null, d.name), ' · ', t(d.kind === 'phone' ? 'kindPhone' : 'kindComputer'), d.os ? ` · ${d.os}` : '', ' · ', d.online ? t('online') : t('offline')),
-            d.online ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: () => void call('devices/forget', { device_id: d.id }).catch(() => undefined) }, t('forget')))),
+            h('span', { style: { flex: 1 } }, h('strong', null, d.name), ' · ', t(d.kind === 'phone' ? 'kindPhone' : 'kindComputer'), d.os ? ` · ${d.os}` : '', ' · ', !hub.connected ? t('devicePresenceUnknown') : d.online ? t('online') : t('offline')),
+            !hub.connected || d.online ? null : h(Button, { variant: 'ghost', size: 'sm', onClick: () => void call('devices/forget', { device_id: d.id }).catch(() => undefined) }, t('forget')))),
     h('div', { style: { ...muted, marginTop: 6 } }, t('devicesHint')))
 }
 

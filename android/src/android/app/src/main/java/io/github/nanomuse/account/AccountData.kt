@@ -101,6 +101,7 @@ object AccountData {
      * signed-in key, and inside `ConversationSync.exclusive` so no push sees the chats go.
      */
     suspend fun leave(context: Context, account: String, keep: Boolean) {
+        io.github.nanomuse.avatar.OwnPhoto.accountLeaving()
         io.github.nanomuse.hands.HandsReplayAccess.accountChanging(true)
         io.github.nanomuse.feed.FeedFlow.leave(context)
         io.github.nanomuse.hands.HandsRunMemory.shared.clearAll()
@@ -200,6 +201,24 @@ object AccountData {
     fun hasKept(context: Context, account: String): Boolean =
         File(context.filesDir, "$STASH/${AccountScope.dirName(account)}").isDirectory
 
+    /**
+     * Promote pre-login local chats, living docs (SOUL/USER/MEMORY), goals, avatar and routines
+     * into [account] on first sign-in so users who configured nanoMuse locally before logging in
+     * inherit all of their existing setup seamlessly instead of seeing it stashed away.
+     */
+    suspend fun migrateLocalToAccount(context: Context, account: String) {
+        val ctx = context.applicationContext
+        val dao = SyncDatabase.get(ctx).dao()
+        val localIds = dao.sessionsOf(AccountScope.LOCAL)
+        if (localIds.isNotEmpty()) {
+            dao.putOwners(localIds.map { SessionOwner(it, account) })
+        }
+        runCatching { reconcile(ctx, account) }
+        reloadStores(ctx)
+        runCatching { io.github.nanomuse.feed.FeedFlow.refresh(ctx) }
+        AppLogger.info(TAG, "migrated local data (${localIds.size} chat(s)) into signed-in account")
+    }
+
     // -- internals ----------------------------------------------------------------------------
 
     private suspend fun deleteChats(ctx: Context, account: String) {
@@ -236,6 +255,7 @@ object AccountData {
         runCatching { io.github.nanomuse.goals.GoalStore.get(ctx).reload() }
         runCatching { io.github.nanomuse.avatar.AvatarStore.reload() }
         runCatching { io.github.nanomuse.avatar.OwnClip.rescan() }
+        runCatching { io.github.nanomuse.avatar.OwnPhoto.rescan() }
         runCatching { com.openminis.app.agent.SoulStore.refreshCache(ctx) }
         runCatching { io.github.nanomuse.home.MainChat.reset() }
     }

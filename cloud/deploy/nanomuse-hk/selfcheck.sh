@@ -9,7 +9,7 @@
 #                                                      and content-check refusals, the database;
 #                                                      never an account
 #   df on the relay's volume                           free disk
-#   the newest cloud-*.db.gz under BACKUP_DIR          backup.sh ran lately
+#   the newest .db.gz or .tar.gz under BACKUP_DIR          backup.sh ran lately
 #
 # When the public door is down, the relay says `ok: false`, the box is short of disk, or the
 # latest backup is older than BACKUP_MAX_H hours (or there is none), the line is a warning
@@ -81,9 +81,9 @@ if [ "${free_mb:-0}" -lt "$disk_min" ]; then
 	add "only ${free_mb} MB free under $relay"
 fi
 
-# 4. the backups: backup.sh writes cloud-YYYYMMDD-HHMMSS.db.gz once a day; the newest one
+# 4. the backups: backup.sh writes .db.gz or .tar.gz once a day; the newest one
 # must be younger than BACKUP_MAX_H hours (two missed nights), and there must be one at all
-newest=$(ls -t "$backups"/cloud-*.db.gz 2>/dev/null | head -n 1 || true)
+newest=$(ls -t "$backups"/cloud-*.db.gz "$backups"/cloud-*.tar.gz 2>/dev/null | head -n 1 || true)
 if [ -z "$newest" ]; then
 	add "no backup yet under $backups"
 elif [ -n "$(find "$newest" -mmin +$((backup_max_h * 60)) 2>/dev/null)" ]; then

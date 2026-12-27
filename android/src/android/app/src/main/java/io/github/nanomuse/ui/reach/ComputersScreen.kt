@@ -61,7 +61,7 @@ fun ComputersScreen(onBack: () -> Unit, onOpenAccount: () -> Unit = {}) {
     val devices by Hub.devices.collectAsState()
     val me = remember { Hub.deviceId(context) }
     val computers = devices.filter { it.id != me && it.isComputer }
-    val signedIn by NanoMuseCloud.signedIn(context).collectAsState()
+    val signedIn by NanoMuseCloud.signedIn.collectAsState()
     val hint = remember(signedIn) { NanoMuseCloud.account(context)?.hint.orEmpty() }
     val checks = remember { mutableStateMapOf<String, String>() }
 
