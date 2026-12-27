@@ -65,11 +65,17 @@ class ContextWatch:
         svc = self.service
         email = svc.settings.connectors.email
         resolve = svc.app.vault.resolve
-        mail = (
-            fingerprint(email.imap_host, str(email.imap_port), resolve(email.address, strict=False))
-            if email.enabled and email.imap_host
-            else ""
-        )
+        boxes = [box for box in email.mailboxes() if box.imap_host]
+        if email.enabled and boxes:
+            prints = [
+                fingerprint(box.imap_host, str(box.imap_port), resolve(box.address, strict=False))
+                for box in boxes
+            ]
+            # one mailbox keeps the fingerprint it has always had, so an existing
+            # selection stays selected; several are bound as a set
+            mail = prints[0] if len(prints) == 1 else fingerprint(*sorted(prints))
+        else:
+            mail = ""
         cal = svc.app.calendar
         calendar = (
             fingerprint(
@@ -312,11 +318,25 @@ class ContextWatch:
         cursor = old_cursor
         mail_unavailable = False
         if state.get("mail") and state["mail"] == bindings[0]:
+            # one cursor per mailbox, kept under "accounts" by name ("" is the main
+            # mailbox); a cursor saved before accounts existed is the main mailbox's
+            saved = old_cursor.get("accounts")
+            cursors: dict[str, Any] = (
+                dict(saved) if isinstance(saved, dict) else ({"": old_cursor} if old_cursor else {})
+            )
+            collected: list[context_sources.ContextSample] = []
             try:
-                new_mail, cursor = await context_sources.mail_samples(
-                    MailWatcher(svc.settings.connectors.email, vault=svc.app.vault), old_cursor
-                )
-                samples.extend(new_mail)
+                for name, account in svc.settings.connectors.email.named_mailboxes():
+                    watcher = MailWatcher(account, vault=svc.app.vault)
+                    if not watcher.configured:
+                        continue
+                    new_mail, sub = await context_sources.mail_samples(
+                        watcher, cursors.get(name, {})
+                    )
+                    collected.extend(new_mail)
+                    cursors[name] = sub
+                samples.extend(collected)
+                cursor = {**old_cursor, "accounts": cursors}
             except (OSError, RuntimeError, TimeoutError):
                 mail_unavailable = True
         if not current():

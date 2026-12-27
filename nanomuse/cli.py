@@ -1124,7 +1124,9 @@ def triggers_add(
     from nanomuse.triggers import TriggerStore
 
     s = _settings(config)
-    if kind == "mail" and not (s.connectors.email.enabled and s.connectors.email.imap_host):
+    if kind == "mail" and not (
+        s.connectors.email.enabled and any(box.imap_host for box in s.connectors.email.mailboxes())
+    ):
         console.print("[red]the email connector is not set up (connectors.email)[/red]")
         raise typer.Exit(1)
     if kind == "event" and not (s.connectors.calendar.enabled and s.connectors.calendar.feeds):
@@ -1959,10 +1961,16 @@ async def _doctor(settings: Settings, check_model: bool) -> None:
         names = sorted(t.name for t in app_.tools if t.name not in {"terminate", "ask_user"})
         line(True, f"tools ({len(names)}): {', '.join(names)}")
         email = settings.connectors.email
+        hosts = " · ".join(
+            f"{box.imap_host} / {box.smtp_host}"
+            for box in email.mailboxes()
+            if box.imap_host or box.smtp_host
+        )
         line(
             None,
             f"email: {'on' if email.enabled else 'off'}"
-            + (f" · {email.imap_host} / {email.smtp_host}" if email.enabled else ""),
+            + (f" · {hosts}" if email.enabled and hosts else "")
+            + (f" · {len(email.accounts) + 1} accounts" if email.accounts else ""),
         )
         cal = settings.connectors.calendar
         if cal.enabled and cal.feeds:

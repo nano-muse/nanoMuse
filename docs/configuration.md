@@ -307,6 +307,23 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 Store the values with `nanomuse vault set EMAIL_ADDRESS` and `nanomuse vault set EMAIL_PASSWORD`. `read_emails` marks the conversation as tainted; `send_email` is in `always_ask_tools` by default.
 
+One mailbox is not always the only one. `[[connectors.email.accounts]]` adds further mailboxes, each with its own name, servers and credentials:
+
+```toml
+default_account = "work"   # optional: the account a call uses when it names none
+
+[[connectors.email.accounts]]
+name          = "work"
+imap_host     = "imap.example.com"
+imap_port     = 993
+smtp_host     = "smtp.example.com"
+smtp_port     = 587
+smtp_starttls = true
+scrub_secrets = true
+```
+
+An account that leaves `address` or `password` out reads EMAIL_<NAME>_ADDRESS and EMAIL_<NAME>_PASSWORD from the vault, with the name uppercased (so `work` reads EMAIL_WORK_ADDRESS); set the two fields as `{{vault:...}}` placeholders to use other entries. `read_emails` and `send_email` take an `account` argument naming the mailbox; without one they use `default_account`, or the main mailbox when no default is set. Mail triggers and the context watch cover every mailbox, each tracked separately. The Connections screen manages the main mailbox; accounts are set in the file or in `app-settings.json`.
+
 ### Calendar
 
 Any calendar that offers a private iCalendar link (Google (*Settings → Integrate calendar → Secret address in iCal format*), Outlook (*Shared calendars → Publish*), iCloud (*Share Calendar → Public Calendar*), Fastmail, Nextcloud) or an `.ics` file on disk. `webcal://` links are fetched over HTTPS. The feed text is cached in `<data_dir>/calendar-cache.json` (mode 0600) so the agenda is there at startup and between refreshes.

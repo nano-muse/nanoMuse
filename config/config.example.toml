@@ -198,6 +198,23 @@ smtp_starttls = true
 address = "{{vault:EMAIL_ADDRESS}}"
 password = "{{vault:EMAIL_PASSWORD}}"
 scrub_secrets = true     # strip one-time codes / reset links before the model reads mail
+# More mailboxes: the block above is the main one, each [[connectors.email.accounts]]
+# adds another with its own servers. read_emails / send_email take an "account" argument
+# naming one of them; mail triggers and the context watch cover all of them.
+# default_account = "work"   # the account a call uses when it names none
+# [[connectors.email.accounts]]
+# name = "work"
+# imap_host = "imap.example.com"
+# imap_port = 993
+# smtp_host = "smtp.example.com"
+# smtp_port = 587
+# smtp_starttls = true
+# An empty address / password reads EMAIL_WORK_ADDRESS / EMAIL_WORK_PASSWORD from the
+# vault (the name uppercased); set them here as {{vault:...}} placeholders to use
+# other vault entries. Store with: nanomuse vault set EMAIL_WORK_ADDRESS ; ...
+# address = ""
+# password = ""
+# scrub_secrets = true
 
 [connectors.calendar]
 enabled = false

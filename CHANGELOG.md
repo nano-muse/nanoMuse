@@ -32,6 +32,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Clarified that `nanomuse goals shadow` counts runs where a goal was marked done but needed a new plan. The ledger does not show who marked it done. For #1197.
 - Fixed remote tasks returning an older answer when the current task had none. Background notes no longer appear in the other device's progress updates.
 - Fixed an answer being replaced by "Task finished with status" when the model wrote it beside a `terminate` call without a summary.
+- Added multiple mailboxes to the email connector: `[[connectors.email.accounts]]` adds named accounts next to the main mailbox, `read_emails` and `send_email` take an `account` argument, and mail triggers and the context watch cover every mailbox. Existing single-mailbox configuration works unchanged.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
