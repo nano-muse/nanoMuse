@@ -34,8 +34,8 @@ from nanomuse.sentinel.grants import (
     GrantStore,
     grant_key,
     normalize_scope,
-    wire_grant_target,
     policy_fingerprint,
+    wire_grant_target,
 )
 from nanomuse.sentinel.policy import Decision, Policy
 from nanomuse.tools.base import BaseTool, CallAssessment, safe_execute

@@ -261,9 +261,7 @@ class Sender(BaseTool):
 
 def _unattended_gate(tmp_path: Path, name: str, settings: SentinelSettings, path: Path):
     ui = ScopedUI(scope="once")
-    gate = Sentinel(
-        settings, AuditLog(tmp_path / name), ui, persistent_approvals_file=path
-    )
+    gate = Sentinel(settings, AuditLog(tmp_path / name), ui, persistent_approvals_file=path)
     return gate, ui
 
 
@@ -311,9 +309,7 @@ async def test_cross_device_target_grant_binds_one_action_and_pauses_on_policy_c
     # what the answering device validates before remembering an answer.
     wire = wire_grant_target("sender", "example.com", {"host": "example.com", "body": "one"})
     assert normalize_wire_grant_target(wire) == wire
-    different = wire_grant_target(
-        "sender", "example.com", {"host": "example.com", "body": "two"}
-    )
+    different = wire_grant_target("sender", "example.com", {"host": "example.com", "body": "two"})
     assert different["resource"] == wire["resource"]
     assert different["action"] != wire["action"], "same host, another action, another identity"
 
