@@ -33,6 +33,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 - Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
 - Kept the previous avatar clip if saving its replacement failed and explained how to retry. For #1100.
+- Fixed **Background screen setup** staying on the connecting step after a connection timed out or was interrupted, including after the pairing was revoked in Android. **Pair again** and **Forget this pairing** now stay available while it connects. For #1124.
 
 ### iOS
 
