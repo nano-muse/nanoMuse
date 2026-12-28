@@ -26,6 +26,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.
 - Fixed `android-a11y-cli status` to report the accessibility service and overlay permission separately. For #1106.
+- Fixed Storage showing 0 B while scanning the shell. Sessions now appear before size checks finish, sort largest first and show unknown for incomplete measurements. For #1136.
+- Added confirmed folder and multi-item deletion in chat files. Storage can clear several chats' files together without deleting messages. Corrected the Android agent's list of available session commands. For #1135 and #1137.
 - Standardized read-only permission checks across six phone tools and distinguished missing Android permissions from tool restrictions. For #1111.
 - Added a warning in Appearance and the voice picker when Android has no visible speech engine. `android-speak` now distinguishes missing engines from ones that have not started.
 - Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.
@@ -33,8 +35,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 - Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
 - Kept the previous avatar clip if saving its replacement failed and explained how to retry. For #1100.
-- Fixed Storage showing 0 B while scanning the shell. Sessions now appear before size checks finish, sort largest first and show unknown for incomplete measurements. For #1136.
-- Added confirmed folder and multi-item deletion in chat files. Storage can clear several chats' files together without deleting messages. Corrected the Android agent's list of available session commands. For #1135 and #1137.
+- Fixed **Background screen setup** staying on the connecting step after a connection timed out or was interrupted, including after the pairing was revoked in Android. **Pair again** and **Forget this pairing** now stay available while it connects. For #1124.
 
 ### iOS
 
