@@ -8,7 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class LibraryKind { ARTIFACT, MEDIA }
+enum class LibraryKind { ARTIFACT, MEDIA, SPACE }
 
 /** One file the agent produced, with where it came from. */
 data class LibraryEntry(
@@ -19,13 +19,17 @@ data class LibraryEntry(
     val sessionTitle: String?,
     /** `/var/minis/...` path as the agent sees it, for the detail line. */
     val linuxPath: String,
-)
+) {
+    val displayName: String
+        get() = if (kind == LibraryKind.SPACE) item.file.parentFile?.name ?: item.name else item.name
+}
 
 /**
  * The Library tab's content: everything the agent wrote into a session workspace
  * (`minis-sessions/<id>/workspace` = `/var/minis/workspace`) or the shared folder
  * (`minis-global/shared` = `/var/minis/shared`), newest first. Muse splits this into
- * "artifacts" and "media"; so do we, by extension.
+ * "artifacts" and "media"; so do we, by extension. Spaces have their own shallow scan
+ * so an older space cannot be crowded out by recent files or by its own assets.
  *
  * Whose files: the same rule as the chat list (contract C12, [AccountScope]). A workspace is
  * listed when its session is one the lists show, the signed-in account's own (or, signed out,
@@ -41,23 +45,33 @@ object LibraryIndex {
         "mp4", "mov", "avi", "mkv", "webm", "mp3", "wav", "aac", "flac", "ogg", "m4a",
     )
 
-    suspend fun scan(context: Context, chatRepository: ChatRepository): List<LibraryEntry> = withContext(Dispatchers.IO) {
+    suspend fun scan(
+        context: Context, chatRepository: ChatRepository, spacesOnly: Boolean = false,
+    ): List<LibraryEntry> = withContext(Dispatchers.IO) {
         val titles = runCatching { chatRepository.dao.listSessions().associate { it.id to (it.title ?: "") } }
             .getOrDefault(emptyMap())
-        val hidden = runCatching { AccountData.reconcile(context) }.getOrDefault(emptySet())
+        val hidden = runCatching { AccountData.reconcile(context) }.getOrElse {
+            if (spacesOnly) return@withContext emptyList()
+            emptySet()
+        }
         val out = ArrayList<LibraryEntry>()
         val sessionsRoot = File(context.filesDir, "minis-sessions")
         sessionsRoot.listFiles()?.forEach { sessionDir ->
             if (!sessionDir.isDirectory || !shows(sessionDir.name, titles.keys, hidden)) return@forEach
             val ws = File(sessionDir, "workspace")
-            if (ws.isDirectory) {
+            if (spacesOnly) {
+                SpaceIndex.scan(ws).forEach { f ->
+                    out += entry(f, ws, "/var/minis/workspace", sessionDir.name, titles[sessionDir.name])
+                        .copy(kind = LibraryKind.SPACE)
+                }
+            } else if (ws.isDirectory) {
                 walk(ws, 0) { f ->
                     out += entry(f, ws, "/var/minis/workspace", sessionDir.name, titles[sessionDir.name])
                 }
             }
         }
         val shared = File(context.filesDir, "minis-global/shared")
-        if (shared.isDirectory) {
+        if (!spacesOnly && shared.isDirectory) {
             walk(shared, 0) { f -> out += entry(f, shared, "/var/minis/shared", null, null) }
         }
         out.sortByDescending { it.item.modifiedMs }

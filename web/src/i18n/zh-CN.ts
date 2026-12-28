@@ -1874,9 +1874,11 @@ const zhCN: Record<string, string> = {
   "Spending, habits, workouts, reading: I can write a small script or document to track it for you.": "开支、习惯、锻炼、阅读，我可以写一个小脚本或文档帮你记录。",
   "Build me a simple tracker. Ask me what I want to track and how, then create it in the workspace.": "帮我做一个简单的追踪表。先问我想记录什么、怎么记，然后在工作区里建好。",
 
-  // Library, the phone's two-way split
+  // Library
   Artifacts: "构件",
   Media: "影音内容",
+  "Spaces": "空间",
+  "Ask me to create a space for a page you want to reopen.": "想以后再打开某个页面？让我为它建一个空间。",
   "Nothing created yet": "还没有创建任何内容",
   "Documents, tables and pages I write for you will show up here.": "我为你写的文档、表格和页面会显示在这里。",
   "No media yet": "还没有影音内容",

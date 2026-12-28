@@ -152,6 +152,9 @@
     <!-- Library tab -->
     <string name="nm_library_artifacts">Artefacte</string>
     <string name="nm_library_media">Media</string>
+    <string name="nm_library_spaces">Spații</string>
+    <string name="nm_library_empty_spaces_body">Cere-mi să creez un spațiu pentru o pagină pe care vrei să o redeschizi.</string>
+    <string name="nm_library_space_unavailable">Acest spațiu nu mai este disponibil.</string>
     <string name="nm_library_empty_artifacts_title">Nimic creat încă</string>
     <string name="nm_library_empty_artifacts_body">Documentele, tabelele și paginile pe care le scriu pentru tine vor apărea aici.</string>
     <string name="nm_library_empty_media_title">Niciun fișier media încă</string>

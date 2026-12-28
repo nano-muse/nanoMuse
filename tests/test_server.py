@@ -2483,6 +2483,27 @@ def test_a_broken_app_settings_file_is_reported_not_silently_a_first_start(tmp_p
     assert len(lines) == 1 and "app-settings.json" in lines[0], lines
 
 
+def test_spaces_reopen_the_same_sandboxed_workspace_file(server, settings: Settings) -> None:
+    client, _, _ = server
+    page = settings.agent.workspace / "spaces" / "商品 目录" / "index.html"
+    page.parent.mkdir(parents=True)
+    page.write_text("first")
+    assert client.get("/api/spaces", headers={"Authorization": ""}).status_code == 401
+    (entry,) = client.get("/api/spaces").json()
+    assert entry["name"] == "商品 目录"
+    assert entry["path"] == "spaces/商品 目录/index.html"
+    url = "/api/files/" + entry["path"]
+    assert client.get(url).text == "first"
+    page.write_text("updated")
+    reopened = client.get(url)
+    assert reopened.text == "updated"
+    assert "no-store" in reopened.headers["cache-control"]
+    assert "script-src 'none'" in reopened.headers["content-security-policy"]
+    page.unlink()
+    assert client.get(url).status_code == 404
+    assert client.get("/api/spaces").json() == []
+
+
 def test_files_are_scoped_to_workspace(server, settings: Settings):
     client, _, _ = server
     (settings.agent.workspace / "notes").mkdir()

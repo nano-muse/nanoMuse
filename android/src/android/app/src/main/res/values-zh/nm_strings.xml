@@ -145,6 +145,9 @@
     <!-- 资源库 -->
     <string name="nm_library_artifacts">构件</string>
     <string name="nm_library_media">影音内容</string>
+    <string name="nm_library_spaces">空间</string>
+    <string name="nm_library_empty_spaces_body">想以后再打开某个页面？让我为它建一个空间。</string>
+    <string name="nm_library_space_unavailable">这个空间已无法打开。</string>
     <string name="nm_library_empty_artifacts_title">还没有创建任何内容</string>
     <string name="nm_library_empty_artifacts_body">我为你写的文档、表格和页面会显示在这里。</string>
     <string name="nm_library_empty_media_title">还没有影音内容</string>
