@@ -4,6 +4,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Added Magic Hour to the connector catalogue for desktop and phones, with an API key, so the agent can create videos, images and voiceovers.
+
 ### Cloud
 
 ### Runtime
