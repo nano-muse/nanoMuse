@@ -306,9 +306,7 @@ class _FeedbackUI(HeadlessUI):
     async def ask_approval(self, request: ApprovalRequest) -> ApprovalDecision:
         self.requests.append(request)
         if len(self.requests) == 1:
-            return ApprovalDecision(
-                approved=False, reason="not to that host", remember_reason=True
-            )
+            return ApprovalDecision(approved=False, reason="not to that host", remember_reason=True)
         return ApprovalDecision(approved=True)
 
 
@@ -333,20 +331,26 @@ async def _both_ways(tmp_path: Path, settings: SentinelSettings, make_ui, memory
     Each side gets a fresh UI (and its own memory file) so state from the
     gatekeeper-off run cannot leak into the gatekeeper-on run."""
     tmp_path.mkdir(parents=True, exist_ok=True)
-    yield False, Sentinel(
-        settings,
-        AuditLog(tmp_path / "off.jsonl"),
-        make_ui(),
-        memory=memory("off") if memory else None,
+    yield (
+        False,
+        Sentinel(
+            settings,
+            AuditLog(tmp_path / "off.jsonl"),
+            make_ui(),
+            memory=memory("off") if memory else None,
+        ),
     )
     sup = await _started(tmp_path, settings)
     try:
-        yield True, Sentinel(
-            settings,
-            AuditLog(tmp_path / "on.jsonl"),
-            make_ui(),
-            memory=memory("on") if memory else None,
-            gatekeeper=GatekeeperClient(sup.socket_path),
+        yield (
+            True,
+            Sentinel(
+                settings,
+                AuditLog(tmp_path / "on.jsonl"),
+                make_ui(),
+                memory=memory("on") if memory else None,
+                gatekeeper=GatekeeperClient(sup.socket_path),
+            ),
         )
     finally:
         await sup.stop()
@@ -393,8 +397,6 @@ async def test_write_retry_identity_is_enforced_either_way(tmp_path: Path):
         tool = _WriteEcho()
         ok = await gate.guard(call("echo", text="x"), tool, retry_identity="file-identity-1")
         assert ok.ok, on
-        changed = await gate.guard(
-            call("echo", text="x"), tool, retry_identity="file-identity-2"
-        )
+        changed = await gate.guard(call("echo", text="x"), tool, retry_identity="file-identity-2")
         assert not changed.ok, on
         assert "retry" in (changed.error or ""), on
