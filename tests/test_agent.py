@@ -204,6 +204,49 @@ async def test_a_queued_skill_cannot_bypass_availability(settings: Settings, dis
     assert users[-1] == "/trip-plan Kyoto"
 
 
+PLACEHOLDER = "Task finished with status: "
+
+
+@pytest.mark.parametrize("status", ["success", "failure"])
+@pytest.mark.parametrize("summary", [{}, {"summary": ""}, {"summary": " \n"}, {"summary": None}])
+async def test_text_beside_terminate_stands_in_for_a_missing_summary(
+    settings: Settings, status: str, summary: dict[str, Any]
+):
+    end = tc("terminate", status=status, **summary)
+    reply = LLMResponse(content="It is 42.", reasoning="Hm.", tool_calls=[end])
+    agent, llm, *_ = make_agent(settings, [reply])
+    assert await agent.run("What is it?") == "It is 42."
+    assert agent.last_stop_reason == ("normal" if status == "success" else "terminate_failure")
+    assert len(llm.calls) == 1  # no extra request
+
+
+async def test_summary_or_placeholder_is_used_when_there_is_no_text_to_prefer(settings: Settings):
+    script = [
+        LLMResponse(content="One moment.", tool_calls=[tc("terminate", summary="It is 42.")]),
+        LLMResponse(content=" ", reasoning="It is 42.", tool_calls=[tc("terminate", summary=" ")]),
+        # text from an earlier reply is not this reply's answer
+        LLMResponse(content="Let me add.", tool_calls=[tc("add", a=1, b=1)]),
+        LLMResponse(tool_calls=[tc("terminate", status="failure")]),
+    ]
+    agent, *_ = make_agent(settings, script)
+    assert await agent.run("1") == "It is 42."
+    assert await agent.run("2") == PLACEHOLDER + "success"
+    assert await agent.run("3") == PLACEHOLDER + "failure"
+
+
+async def test_another_tool_that_ends_the_turn_keeps_its_output(settings: Settings):
+    class HandOver(BaseTool):
+        name: str = "terminate"
+        description: str = "a replacement with its own result"
+
+        async def execute(self, **_: Any) -> ToolResult:
+            return ToolResult(output="Handed over.", stop=True)
+
+    reply = LLMResponse(content="One moment.", tool_calls=[tc("terminate", status="success")])
+    agent, *_ = make_agent(settings, [reply], extra_tools=[HandOver()])
+    assert await agent.run("go") == "Handed over."
+
+
 async def test_unknown_tool_reports_error(settings: Settings):
     script = [
         LLMResponse(tool_calls=[tc("does_not_exist", x=1)]),

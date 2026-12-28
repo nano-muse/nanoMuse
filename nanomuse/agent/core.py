@@ -38,6 +38,7 @@ from nanomuse.schema import (
 from nanomuse.sentinel import AuditLog, Sentinel
 from nanomuse.skills import SkillLibrary
 from nanomuse.tools.base import BaseTool, CallAssessment, ToolCollection
+from nanomuse.tools.terminate import Terminate
 from nanomuse.ui import UI
 
 MAX_SANDBOX_WRITE_RETRIES = 2
@@ -810,6 +811,15 @@ class MuseAgent:
                         pictures.extend(result.images)
                     if result.stop:
                         final = result.output
+                        given = call.arguments.get("summary")
+                        if (
+                            isinstance(tool, Terminate)
+                            and result.ok
+                            and not (isinstance(given, str) and given.strip())
+                            and (response.content or "").strip()
+                        ):
+                            # the model wrote its answer beside the call and left the summary out
+                            final = response.content
                         self.last_stop_reason = (
                             "terminate_failure"
                             if call.name == "terminate"
