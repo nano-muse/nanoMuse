@@ -210,3 +210,63 @@ def test_nothing_separating_them_keeps_both() -> None:
     second = _item(id="m_2", confidence=0.7)
     winner, reason = resolve_conflict(first, second)
     assert winner is first and reason == "keep-both"
+
+
+# ------------------------------------- approval feedback and stale embeddings
+
+
+def test_approval_feedback_stays_out_of_recall(tmp_path: Path) -> None:
+    store = MemoryStore(tmp_path / "mem.db")
+    store.add("the user lives in Berlin", model="gpt-6", confidence=0.9)
+    store.remember_approval_feedback("scope-1", "sender:example.com: not to that host")
+    # The feedback note is readable through its own door only.
+    assert store.approval_feedback("scope-1") is not None
+    assert [m.content for m in store.all()] == ["the user lives in Berlin"]
+    assert store.search("example.com host") == []
+    assert all(m.category != "approval_feedback" for m in store.relevant("example.com"))
+    assert store.count(include_approval_feedback=False) == 1
+
+
+def test_rewrite_and_restore_discard_stale_embeddings(tmp_path: Path) -> None:
+    from nanomuse.memory.store import content_hash
+
+    store = MemoryStore(tmp_path / "mem.db")
+    old = store.add("lives in Berlin", model="gpt-6", confidence=0.9)
+    store.put_vectors("embed-1", {old.id: (content_hash(old.content), [0.1, 0.2])})
+    assert store.indexed_count("embed-1") == 1
+
+    change = store.replace(
+        [old.id], "lives in Hamburg", action="rewrite", model="gpt-7", confidence=0.8
+    )
+    assert change is not None and change.after is not None
+    # The rewritten line carries its own writer, and the old text's vector
+    # does not follow it (nor linger under the removed id).
+    assert change.after.model == "gpt-7" and change.after.confidence == 0.8
+    assert store.vectors("embed-1") == {}
+
+    store.put_vectors(
+        "embed-1", {change.after.id: (content_hash(change.after.content), [0.3, 0.4])}
+    )
+    assert store.indexed_count("embed-1") == 1
+    restored = store.restore(change.id)
+    assert restored is not None
+    back = store.get(old.id)
+    assert back is not None
+    assert back.model == "gpt-6" and back.confidence == 0.9, "restore keeps provenance"
+    assert store.vectors("embed-1") == {}, "the rewritten line's vector is discarded too"
+
+
+def test_an_edit_discards_the_old_texts_embedding(tmp_path: Path) -> None:
+    from nanomuse.memory.store import content_hash
+
+    store = MemoryStore(tmp_path / "mem.db")
+    item = store.add("likes tea", model="gpt-6", confidence=0.7)
+    store.put_vectors("embed-1", {item.id: (content_hash(item.content), [0.1])})
+    store.update(item.id, "likes coffee")
+    assert store.vectors("embed-1") == {}
+    # A label-only edit keeps the vector: the text it embeds is unchanged.
+    edited = store.get(item.id)
+    assert edited is not None
+    store.put_vectors("embed-1", {item.id: (content_hash(edited.content), [0.2])})
+    store.update(item.id, edited.content, category="preference")
+    assert store.indexed_count("embed-1") == 1
