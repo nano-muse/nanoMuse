@@ -128,11 +128,16 @@ def parse_tool_calls(
     return (visible or None), calls
 
 
-def convert_messages(messages: list[Message], tools: list[dict[str, Any]]) -> list[Message]:
-    """Rewrite a tool-aware conversation into plain user/assistant/system turns."""
+def convert_messages(
+    messages: list[Message], tools: list[dict[str, Any]] | None = None
+) -> list[Message]:
+    """Rewrite a tool-aware conversation into plain user/assistant/system turns.
+
+    Without ``tools`` the calls and results are still rewritten, but the protocol that
+    invites new calls is left out."""
     out: list[Message] = []
-    protocol = PROTOCOL.format(tools=render_tools(tools))
-    injected = False
+    protocol = PROTOCOL.format(tools=render_tools(tools)) if tools else ""
+    injected = not protocol
     for m in messages:
         if m.role == Role.SYSTEM:
             if not injected:
@@ -241,6 +246,10 @@ class PromptToolAdapter(BaseLLM):
         max_tokens: int | None = None,
     ) -> LLMResponse:
         if not tools:
+            if not self.native and any(m.role == Role.TOOL or m.tool_calls for m in messages):
+                # Nothing is offered here, but the endpoint still takes neither the ``tool``
+                # role nor ``tool_calls``, and the conversation has them.
+                messages = convert_messages(messages)
             return await self.inner.ask(
                 messages,
                 None,

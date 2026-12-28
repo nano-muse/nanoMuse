@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from nanomuse.llm.base import ThinkStreamFilter, ToolsUnsupported, says_no_tools, split_think
-from nanomuse.llm.prompt_tools import convert_messages, parse_tool_calls
-from nanomuse.schema import Function, Message, ToolCall
+from nanomuse.llm.mock import MockLLM
+from nanomuse.llm.prompt_tools import PromptToolAdapter, convert_messages, parse_tool_calls
+from nanomuse.schema import Function, LLMResponse, Message, Role, ToolCall
 
 
 def test_think_filter_handles_split_tags():
@@ -188,6 +191,88 @@ def test_says_no_tools_matches_real_endpoint_errors():
         "Unsupported value: 'temperature' does not support 2.5 with this model",
     ):
         assert not says_no_tools(msg), msg
+
+
+def tool_history() -> list[Message]:
+    calls = [
+        ToolCall(id=f"c{n}", function=Function(name="echo", arguments=json.dumps({"x": n})))
+        for n in (1, 2)
+    ]
+    return [
+        Message.system("sys "),
+        Message.user("hi"),
+        Message.assistant(content="On it.", tool_calls=calls),
+        Message.tool("result-1", "c1", "echo"),
+        Message.tool("result-2", "c2", "echo"),
+        Message.user("Sum up."),
+    ]
+
+
+@pytest.mark.parametrize("tools", [None, []])
+async def test_prompt_mode_rewrites_tool_history_without_offering_tools(tools: list | None):
+    history = tool_history()
+    before = [m.model_dump() for m in history]
+    inner = MockLLM([LLMResponse(content="Done.")])
+    await PromptToolAdapter(inner).ask(history, tools, max_tokens=7)
+
+    sent = inner.calls[0]["messages"]
+    assert [m.role.value for m in sent] == ["system", "user", "assistant", "user", "user"]
+    assert not any(m.tool_calls or m.tool_call_id for m in sent)
+    assert sent[0].content == "sys "  # no protocol: nothing may be called
+    # names, arguments and results stay readable and in order, the user's words as they were
+    assert [part in sent[2].content for part in ("On it.", '{"x": 1}', '{"x": 2}')] == [True] * 3
+    assert sent[2].content.index('{"x": 1}') < sent[2].content.index('{"x": 2}')
+    assert sent[3].content.index("result-1") < sent[3].content.index("result-2")
+    assert sent[1].content == "hi" and sent[4].content == "Sum up."
+    assert inner.calls[0]["tools"] is None and inner.calls[0]["max_tokens"] == 7
+    assert [m.model_dump() for m in history] == before, "the saved history was changed"
+
+
+async def test_request_without_tools_is_untouched_when_nothing_needs_rewriting():
+    # native calling keeps the native history
+    history = tool_history()
+    inner = MockLLM([LLMResponse(content="Done.")])
+    await PromptToolAdapter(inner, native_first=True).ask(history)
+    assert inner.calls[0]["messages"] == history
+
+    # a plain conversation stays as it is
+    plain = [Message.system("sys "), Message.user("hi")]
+    inner = MockLLM([LLMResponse(content="ok")])
+    await PromptToolAdapter(inner).ask(plain)
+    assert inner.calls[0]["messages"] == plain
+
+
+@pytest.mark.parametrize(
+    "text",
+    ['{"name": "echo", "arguments": {"x": 1}}', "Write `<tool_call>{...}</tool_call>` to call it."],
+)
+async def test_prompt_mode_answer_without_tools_is_not_read_as_a_call(text: str):
+    class Streaming(MockLLM):
+        async def ask(self, messages, tools=None, *args, on_delta=None, **kwargs):
+            for char in text:
+                on_delta(char)
+            return await super().ask(messages, tools, *args, **kwargs)
+
+    streamed: list[str] = []
+    inner = Streaming([LLMResponse(content=text)])
+    reply = await PromptToolAdapter(inner).ask(tool_history(), on_delta=streamed.append)
+    assert reply.content == text and not reply.tool_calls
+    assert "".join(streamed) == text
+
+
+async def test_auto_mode_rewrites_the_history_after_it_falls_back():
+    class Rejecting(MockLLM):
+        async def ask(self, messages, tools=None, *args, **kwargs):
+            if tools:
+                raise ToolsUnsupported("model x does not support tools")
+            assert not any(m.role == Role.TOOL or m.tool_calls for m in messages)
+            return await super().ask(messages, tools, *args, **kwargs)
+
+    tools = [{"type": "function", "function": {"name": "echo", "parameters": {}}}]
+    inner = Rejecting([LLMResponse(content="one"), LLMResponse(content="two")])
+    llm = PromptToolAdapter(inner, native_first=True)
+    await llm.ask(tool_history(), tools)
+    assert (await llm.ask(tool_history())).content == "two"
 
 
 async def test_auto_mode_switches_to_prompt_tools_when_the_endpoint_rejects_them():
