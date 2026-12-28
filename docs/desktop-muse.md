@@ -493,12 +493,18 @@ page it opened, named for the page you came from; a pick in the sidebar starts f
     *Start over* (a fresh registration, for a server that forgot ours); a server that
     wants a **key** asks for it in a sheet that says where the vendor hands it out. A
     service whose authorization server registers no clients (GitHub, Slack, Discord,
-    HubSpot, Render, Bitrise, PagerDuty, Box; `clientIdRequired` in the catalogue, and
+    Asana, HubSpot, Render, Bitrise, PagerDuty, Box; `clientIdRequired` in the catalogue, and
     any address that turns out that way) gets a sheet of its own: make an OAuth app at
     the vendor's developer page (linked), give it our callback address (shown, copy
     button), paste the client id and, if there is one, the secret; the id is kept like a
-    registration, so the next sign-in there does not ask. The
-    rows under the search field also search the public **MCP Registry**
+    registration, so the next sign-in there does not ask.
+
+    **Asana** requires your own [Asana MCP app](https://developers.asana.com/docs/integrating-with-asanas-mcp-server).
+    Allow your workspace, register the exact callback address shown on this computer,
+    then enter both the client ID and secret. If you used the old connector, choose
+    *Sign in again* to move to `https://mcp.asana.com/v2/mcp`. Custom addresses stay as entered.
+
+    The rows under the search field also search the public **MCP Registry**
     (`registry.modelcontextprotocol.io`) once two characters are typed, and **Connect by
     address** takes any Streamable HTTP URL, with a key or a pre-registered OAuth client
     under *More options*. Credentials live in `$DSH_HOME/nanomuse/connectors.json`,

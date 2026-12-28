@@ -2,6 +2,21 @@ import XCTest
 @testable import Minis
 
 final class NanoMuseMcpOAuthTokensTests: XCTestCase {
+    @MainActor
+    func testAsanaRejectsOldCredentialsAndPreservesCustomServers() async throws {
+        let catalogue = NanoMuseConnectorsCatalogue.shared.connectors
+        let asana = try XCTUnwrap(catalogue.first { $0.id == "asana" })
+        var saved = MCPServerConfig(id: asana.id, enabled: true, url: "https://mcp.asana.com/mcp",
+                                    headers: ["Authorization": "Bearer fixture"])
+        XCTAssertEqual(NanoMuseConnectors.state(asana, servers: [saved]), .needsSignIn)
+        saved.url = "https://example.org/custom"
+        XCTAssertEqual(NanoMuseConnectors.state(asana, servers: [saved]), .custom)
+        saved.url = "https://mcp.asana.com/v2/mcp"
+        XCTAssertEqual(NanoMuseConnectors.state(asana, servers: [saved]), .connected)
+        let result = await NanoMuseConnectors.connect(asana, clientId: "fixture-app", clientSecret: " ")
+        guard case .needsClient = result else { return XCTFail("Missing MCP app secret") }
+    }
+
     func testRequestNegotiatesJSONWithoutChangingFormBody() {
         let body = Data("grant_type=authorization_code&code=a%2Bb".utf8)
         let request = NanoMuseMcpOAuthTokens.request(endpoint: URL(string: "https://example.com/token")!, form: body)

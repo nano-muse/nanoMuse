@@ -289,7 +289,7 @@ Ours, in `NanoMuse/`:
   `connectors.json` (`node scripts/connectors-json.mjs` keeps it current, `--check` in CI), the
   MCP authorization flow (initialize → 401 → protected-resource metadata → authorization-server
   metadata → RFC 7591 registration → upstream's `MCPOAuthController`), key / open / auto services,
-  and the client-id ask with the callback address to copy for the eight services that register no
+  and the client-id ask with the callback address to copy for services that register no
   clients. The Settings row that was *MCP Integrations* is **Connectors**; *Your own servers* at
   its end is upstream's MCP page.
 - **Data controls** (`NanoMuseDataControls.swift`): what the relay's record holds of the account
@@ -1030,6 +1030,8 @@ The runner is `macos-26`; if the label is not available on your GitHub plan, `ma
 `xcode-version: latest-stable` is the fallback, at the cost of the iOS 26 SDK the project asks for.
 
 ## Connector OAuth sign-in {#connector-oauth}
+
+**Asana** uses MCP v2. In **Settings → Connectors → Asana**, sign in again if you used the old connector. Create an [Asana MCP app](https://developers.asana.com/docs/integrating-with-asanas-mcp-server), allow your workspace and register the exact callback address shown on this phone. Enter both its client ID and secret. Custom server addresses stay as entered.
 
 Token exchange and refresh request JSON responses. An OAuth error is treated as a failed sign-in even when the server returns HTTP 200. Failure messages show a fixed error code, without the provider response body or credentials. Invalid refresh responses leave the saved tokens unchanged.
 
