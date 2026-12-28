@@ -124,6 +124,8 @@ A new incoming message supplies a fresh frame.
 3. If `api.telegram.org` is out of reach from the computer, set **Proxy**
    (`socks5://…` or `http://…`).
 
+Telegram shows “typing…” while nanoMuse prepares a reply, even before the first word.
+The indicator pauses while nanoMuse waits for your answer or approval.
 Replies are sent and then edited in place while they stream (Telegram's 4096-character
 limit splits long ones). Approvals are two inline buttons.
 

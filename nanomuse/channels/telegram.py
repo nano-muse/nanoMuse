@@ -47,6 +47,7 @@ class TelegramChannel(Channel):
     sdk_module = ""
     extra = ""
     supports_edit = True
+    typing_during_reply = True
     console_url = "https://t.me/BotFather"
     fields = (
         Field("bot_token", "Bot token", "secret", required=True, help="From @BotFather, /newbot"),

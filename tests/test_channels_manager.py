@@ -205,6 +205,7 @@ def test_first_message_gets_a_pairing_code_and_approval_pairs(chan):
     wait_for(lambda: any("Hi Ann" in t for t in fake.texts()))
     thread = service.threads["channel-fake-chat1"]
     assert thread.title == "Fake · Ann"
+    assert not fake.typing_calls  # other channels can use reactions for tool activity
     assert llm.calls and "hello again" in str(llm.calls[-1]["messages"][-1])
 
 
