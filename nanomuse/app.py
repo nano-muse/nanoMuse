@@ -711,7 +711,7 @@ class NanoMuseApp:
             if budget_stopped:
                 outcome = "failed"
                 stop_reason = f"budget:{budget_stopped}"
-            elif self.agent.last_stop_reason in ("step_limit", "terminate_failure"):
+            elif self.agent.last_stop_reason in ("step_limit", "terminate_failure", "empty_reply"):
                 outcome = "failed"
                 stop_reason = self.agent.last_stop_reason
             else:
