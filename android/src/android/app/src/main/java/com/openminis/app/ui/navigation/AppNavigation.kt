@@ -1278,6 +1278,8 @@ fun AppNavigation(
             arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
         ) { backStackEntry ->
             val sessionId = backStackEntry.arguments?.getString("sessionId") ?: return@composable
+            // nanoMuse: keep the owner and session boundary when browsing from Storage.
+            val context = androidx.compose.ui.platform.LocalContext.current
             SessionStorageDetailScreen(
                 sessionId = sessionId,
                 chatDao = chatRepository.dao,
@@ -1295,7 +1297,10 @@ fun AppNavigation(
                     // the opaque /data/user/0/.../minis-sessions/<sid>/... host path.
                     FilePreviewHolder.fileBrowserViewModel = FileBrowserViewModel(
                         rootPath = java.io.File(rootPath),
-                        rootLabel = "Session Files",
+                        // nanoMuse: use the same file permissions and guards as Chat Files.
+                        sessionId = sessionId,
+                        appContext = context.applicationContext,
+                        rootLabel = context.getString(com.openminis.app.R.string.storage_overview_sessions),
                         displayLinuxPrefix = "/var/minis",
                     )
                     navController.safeNavigate(Routes.FILE_BROWSER)

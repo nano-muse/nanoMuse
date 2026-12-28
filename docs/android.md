@@ -805,6 +805,14 @@ like the Python package's version does.
 | `ui/cloud/` | Sign-in, the Account screen, the Devices section |
 | `res/values*/nm_strings.xml` | Every nanoMuse string in the seventeen languages the app has (English, 简体中文, 繁體中文, German, Spanish, Filipino, French, Indonesian, Japanese, Korean, Malay, Polish, Brazilian Portuguese, Romanian, Russian, Thai, Turkish); every file carries the same keys, apart from the two the English file marks `translatable="false"` (the relay address example and the product name `nanoMuse Cloud`), and a missing one falls back to English |
 
+## Clean up chat files {#chat-files}
+
+Open **Settings → Storage**. The shell, database and chat files are measured separately. The session list appears while sizes are loading and sorts largest first when the scan ends. An unknown size means the scan failed or timed out.
+
+To remove just a render's frames, open the chat in Storage, tap **Browse Files**, open `workspace` and use the trash button beside `frames`. **Select** lets you choose several files or folders in the same directory. Check the selection before confirming. Deleting a folder removes everything in it.
+
+To clear all files and media for several chats, use **Select** on the Storage page. Messages stay, but deleted attachments may no longer open. Open a protected chat separately and unlock it first. Android's `minis-sessions-cli` reads chat history and usage. It cannot send a cleanup task to another chat.
+
 ## Resume interrupted backups {#export-resume}
 
 Backup and restore offers Resume and Discard for an interrupted export. Resume requires the original category, file-limit, chat-file and credential options, preserves its identifier and cut-off, and reuses verified completed categories. An encrypted run requires the password again and cannot resume as plaintext. The password is never written to the journal. Encryption and packaging use a disposable copy, so allow temporary disk space for that copy. Failed runs retain private staging until resumed or discarded. Scheduled runs report the pending recovery choice instead of replacing it. Finished packages keep the existing interoperable .minisbak format.

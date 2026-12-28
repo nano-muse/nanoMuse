@@ -1565,4 +1565,8 @@
     <string name="nm_core_export_failed">Nabigo ang pag-export: %1$s</string>
     <string name="nm_gateway_chat_label">Magpadala ng chat ID sa gateway na ito</string>
     <string name="nm_gateway_chat_label_note">Gamit ang X-Session-Id, mapapangkat ng gateway ang mga kahilingan ayon sa chat. Para lang sa provider na ito ang ID at hindi ito magbabago kapag nag-restart.</string>
+    <string name="nm_storage_delete_items">I-delete ang mga napili at lahat ng laman ng mga folder? Hindi ito mababawi.</string>
+    <string name="nm_storage_clear_chats">I-delete ang lahat ng file at media sa mga napiling chat? Mananatili ang mga mensahe. Hindi ito mababawi.</string>
+    <string name="nm_storage_delete_failed">Hindi na-delete ang ilang item. Suriin ang listahan at subukang muli.</string>
+    <string name="nm_storage_read_failed">Hindi mabasa ang folder na ito.</string>
 </resources>

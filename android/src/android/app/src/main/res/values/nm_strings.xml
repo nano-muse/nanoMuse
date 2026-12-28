@@ -1544,4 +1544,8 @@
     <string name="nm_core_export_failed">Export failed: %1$s</string>
     <string name="nm_gateway_chat_label">Send a chat ID to this gateway</string>
     <string name="nm_gateway_chat_label_note">X-Session-Id lets this gateway group requests by chat. The ID is unique to this provider and stays the same after a restart.</string>
+    <string name="nm_storage_delete_items">Delete these items, including all folder contents? This cannot be undone.</string>
+    <string name="nm_storage_clear_chats">Delete all files and media from the selected chats? Messages stay. This cannot be undone.</string>
+    <string name="nm_storage_delete_failed">Some items could not be deleted. Check the list and try again.</string>
+    <string name="nm_storage_read_failed">This folder could not be read.</string>
 </resources>

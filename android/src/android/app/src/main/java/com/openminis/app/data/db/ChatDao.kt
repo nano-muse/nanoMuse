@@ -63,6 +63,10 @@ interface ChatDao {
     @Query("SELECT * FROM sessions ORDER BY updated_at DESC")
     suspend fun listSessions(): List<ChatSessionEntity>
 
+    // nanoMuse: Storage only needs titles. Don't load message previews or model bindings.
+    @Query("SELECT id, title FROM sessions WHERE :id IS NULL OR id = :id ORDER BY updated_at DESC")
+    suspend fun storageChats(id: String?): List<io.github.nanomuse.storage.StorageChat>
+
     @Query("SELECT * FROM sessions WHERE id = :id")
     suspend fun getSession(id: String): ChatSessionEntity?
 
