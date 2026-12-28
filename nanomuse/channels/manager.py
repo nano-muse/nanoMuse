@@ -228,6 +228,8 @@ class ChannelManager(ChannelBus):
         channel = self.channels.pop(name, None)
         if channel is None:
             return
+        # A run can finish while the channel is off, with no channel to receive "idle".
+        self._typing = {thread for thread in self._typing if self.routes[thread][0] != name}
         try:
             await asyncio.wait_for(channel.stop(), 10)
         except Exception as exc:  # noqa: BLE001
@@ -545,8 +547,14 @@ class ChannelManager(ChannelBus):
         if kind == "status":
             status = msg.get("status") or {}
             thread = str(status.get("thread") or "")
-            if thread in self.routes and status.get("state") == "idle":
+            route = self.routes.get(thread)
+            if route is None:
+                return
+            state = status.get("state")
+            if state == "idle":
                 await self._run_ended(thread)
+            elif state in ("working", "waiting") and self.types[route[0]].typing_during_reply:
+                await self._set_typing(thread, state == "working")
             return
         if kind == "event":
             await self._route_event(msg.get("event") or {})
