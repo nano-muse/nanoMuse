@@ -260,6 +260,19 @@ class Forget(BaseTool):
 
 class ProfileDoc(BaseTool):
     name: str = "profile_doc"
+    purpose: str = (
+        "Read or update the living documents: SOUL, USER, MEMORY, IDENTITY and AGENTS."
+    )
+    keywords: list[str] = [
+        "profile",
+        "soul",
+        "user.md",
+        "memory.md",
+        "identity",
+        "agents.md",
+        "living documents",
+        "preferences",
+    ]
     description: str = (
         "Read or update one of your living Markdown documents: `soul` (SOUL.md: your voice and "
         "habits), `user` (USER.md: durable user profile and preferences), `memory` (MEMORY.md: "

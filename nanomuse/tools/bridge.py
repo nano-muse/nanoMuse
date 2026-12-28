@@ -161,6 +161,7 @@ BRIDGED_NAMES: frozenset[str] = frozenset(
         "phone_act",
         "phone_screen",
         "phone_task",
+        "profile_doc",
         "read_emails",
         "recall",
         "remember",
