@@ -325,20 +325,24 @@ class ContextWatch:
                 dict(saved) if isinstance(saved, dict) else ({"": old_cursor} if old_cursor else {})
             )
             collected: list[context_sources.ContextSample] = []
-            try:
-                for name, account in svc.settings.connectors.email.named_mailboxes():
-                    watcher = MailWatcher(account, vault=svc.app.vault)
-                    if not watcher.configured:
-                        continue
+            for name, account in svc.settings.connectors.email.named_mailboxes():
+                watcher = MailWatcher(account, vault=svc.app.vault)
+                if not watcher.configured:
+                    continue
+                try:
                     new_mail, sub = await context_sources.mail_samples(
                         watcher, cursors.get(name, {})
                     )
-                    collected.extend(new_mail)
-                    cursors[name] = sub
-                samples.extend(collected)
-                cursor = {**old_cursor, "accounts": cursors}
-            except (OSError, RuntimeError, TimeoutError):
-                mail_unavailable = True
+                except (OSError, RuntimeError, TimeoutError):
+                    # one mailbox being unreachable must not throw away what the
+                    # others brought in; its cursor stays where it was, so it is
+                    # simply read again next time
+                    mail_unavailable = True
+                    continue
+                collected.extend(new_mail)
+                cursors[name] = sub
+            samples.extend(collected)
+            cursor = {**old_cursor, "accounts": cursors}
         if not current():
             return
         if state.get("resources"):

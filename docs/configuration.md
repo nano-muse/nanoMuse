@@ -322,7 +322,7 @@ smtp_starttls = true
 scrub_secrets = true
 ```
 
-An account that leaves `address` or `password` out reads EMAIL_<NAME>_ADDRESS and EMAIL_<NAME>_PASSWORD from the vault, with the name uppercased (so `work` reads EMAIL_WORK_ADDRESS); set the two fields as `{{vault:...}}` placeholders to use other entries. `read_emails` and `send_email` take an `account` argument naming the mailbox; without one they use `default_account`, or the main mailbox when no default is set. Mail triggers and the context watch cover every mailbox, each tracked separately. The Connections screen manages the main mailbox; accounts are set in the file or in `app-settings.json`.
+An account that leaves `address` or `password` out reads EMAIL_<NAME>_ADDRESS and EMAIL_<NAME>_PASSWORD from the vault, with the name uppercased (so `work` reads EMAIL_WORK_ADDRESS); a name with characters outside A-Z and 0-9 (a Chinese name, say) gets a short hash of the name added to the entry names, so two such names never read the same entries, and two names that would still land on the same entries are rejected; set the two fields as `{{vault:...}}` placeholders to use other entries. `read_emails` and `send_email` take an `account` argument naming the mailbox; without one they use `default_account`, or the main mailbox when no default is set. Mail triggers and the context watch cover every mailbox, each tracked separately. The Connections screen manages the main mailbox; accounts are set in the file or in `app-settings.json`.
 
 ### Calendar
 

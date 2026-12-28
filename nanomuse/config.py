@@ -18,6 +18,7 @@ top; secrets it refers to live in the vault as ``{{vault:NAME}}``.
 from __future__ import annotations
 
 import codecs
+import hashlib
 import json
 import os
 import re
@@ -367,8 +368,18 @@ class MemorySettings(BaseModel):
 def _email_vault_key(name: str) -> str:
     """The vault key stem for a named email account: the name uppercased, with every run
     of characters that are not letters or digits turned into one underscore, so the
-    account ``work`` reads EMAIL_WORK_ADDRESS and EMAIL_WORK_PASSWORD."""
-    return re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_").upper() or "ACCOUNT"
+    account ``work`` reads EMAIL_WORK_ADDRESS and EMAIL_WORK_PASSWORD.
+
+    A name with characters outside that set (a Chinese name, say) loses them in the
+    slug -- a name written only in such characters slugs to nothing at all -- so two
+    different names could land on the same entries. Those names get a short hash of
+    the name itself appended, which keeps every name on its own entries; plain ASCII
+    names keep the entries they have always used."""
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_").upper()
+    if re.search(r"[^A-Za-z0-9 _.\-]", name):
+        digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8].upper()
+        slug = f"{slug}_{digest}" if slug else f"ACCOUNT_{digest}"
+    return slug or "ACCOUNT"
 
 
 class EmailAccountSettings(BaseModel):
@@ -417,6 +428,16 @@ class EmailSettings(BaseModel):
             raise ValueError("every connectors.email.accounts entry needs a name")
         if len(set(names)) != len(names):
             raise ValueError("connectors.email.accounts names must be unique")
+        stems: dict[str, str] = {}
+        for name in names:
+            stem = _email_vault_key(name)
+            if stem in stems:
+                raise ValueError(
+                    f"connectors.email.accounts names {stems[stem]!r} and {name!r} would "
+                    f"both read the vault entries EMAIL_{stem}_ADDRESS and "
+                    f"EMAIL_{stem}_PASSWORD; rename one of them"
+                )
+            stems[stem] = name
         if self.default_account and self.default_account not in names:
             raise ValueError(
                 f"connectors.email.default_account {self.default_account!r} is not one of "
@@ -1252,17 +1273,41 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
             if key in email and email[key] is not None:
                 setattr(settings.connectors.email, key, email[key])
         if isinstance(email.get("accounts"), list):
-            accounts = []
+            by_name: dict[str, EmailAccountSettings] = {}
             for raw_account in email["accounts"]:
                 try:
-                    accounts.append(EmailAccountSettings.model_validate(raw_account))
+                    account = EmailAccountSettings.model_validate(raw_account)
                 except ValueError:
                     continue
+                # the same name twice in the app settings: the later entry wins
+                by_name[account.name] = account
+            accounts = list(by_name.values())
             # accounts set in the app come after the ones in config.toml; same name → app wins
             names = {a.name for a in accounts}
-            settings.connectors.email.accounts = [
+            merged = [
                 a for a in settings.connectors.email.accounts if a.name not in names
             ] + accounts
+            # two different names can still land on the same vault entries (see
+            # _email_vault_key); the later one would silently share the earlier one's
+            # credentials, so it is dropped and the clash is logged instead
+            seen: dict[str, str] = {}
+            kept: list[EmailAccountSettings] = []
+            for account in merged:
+                stem = _email_vault_key(account.name)
+                if stem in seen:
+                    logger.warning(
+                        "connectors.email.accounts entry {!r} is ignored: it would read "
+                        "the same vault entries as {!r} (EMAIL_{}_ADDRESS and "
+                        "EMAIL_{}_PASSWORD)",
+                        account.name,
+                        seen[stem],
+                        stem,
+                        stem,
+                    )
+                    continue
+                seen[stem] = account.name
+                kept.append(account)
+            settings.connectors.email.accounts = kept
         default = email.get("default_account")
         if default is not None and (
             not default or default in settings.connectors.email.account_names()

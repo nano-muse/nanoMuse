@@ -210,8 +210,10 @@ scrub_secrets = true     # strip one-time codes / reset links before the model r
 # smtp_port = 587
 # smtp_starttls = true
 # An empty address / password reads EMAIL_WORK_ADDRESS / EMAIL_WORK_PASSWORD from the
-# vault (the name uppercased); set them here as {{vault:...}} placeholders to use
-# other vault entries. Store with: nanomuse vault set EMAIL_WORK_ADDRESS ; ...
+# vault (the name uppercased; a name with characters outside A-Z / 0-9 gets a short
+# hash of the name added, so two such names never share entries); set them here as
+# {{vault:...}} placeholders to use other vault entries.
+# Store with: nanomuse vault set EMAIL_WORK_ADDRESS ; ...
 # address = ""
 # password = ""
 # scrub_secrets = true

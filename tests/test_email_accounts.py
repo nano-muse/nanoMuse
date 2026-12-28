@@ -347,3 +347,69 @@ def test_tools_advertise_the_account_argument():
     assert "account" in ReadEmails(settings=_settings()).parameters["properties"]
     assert "account" in SendEmail(settings=_settings()).parameters["properties"]
     assert email_tool.__all__ == ["ReadEmails", "SendEmail", "scrub_email_secrets"]
+
+
+def test_non_ascii_account_names_get_their_own_vault_entries():
+    settings = _settings(
+        accounts=[
+            EmailAccountSettings(name="工作", imap_host="imap.work.example"),
+            EmailAccountSettings(name="个人", imap_host="imap.home.example"),
+        ]
+    )
+    work = settings.resolve("工作")
+    home = settings.resolve("个人")
+    # both names slug to nothing, so before the hash they shared EMAIL_ACCOUNT_*;
+    # each now reads its own entries
+    assert work.address.startswith("{{vault:EMAIL_ACCOUNT_")
+    assert home.address.startswith("{{vault:EMAIL_ACCOUNT_")
+    assert work.address != home.address
+    assert work.password != home.password
+    # a plain ASCII name keeps the entries it has always used
+    plain = EmailSettings(
+        enabled=True, accounts=[EmailAccountSettings(name="work", imap_host="imap.w.example")]
+    )
+    assert plain.resolve("work").address == "{{vault:EMAIL_WORK_ADDRESS}}"
+
+
+def test_names_landing_on_the_same_vault_entries_are_rejected():
+    with pytest.raises(ValidationError):
+        _settings(
+            accounts=[
+                EmailAccountSettings(name="work mail"),
+                EmailAccountSettings(name="work-mail"),
+            ]
+        )
+    with pytest.raises(ValidationError):
+        _settings(
+            accounts=[
+                EmailAccountSettings(name="Work"),
+                EmailAccountSettings(name="WORK"),
+            ]
+        )
+
+
+def test_app_settings_merge_dedupes_names_and_drops_vault_collisions():
+    settings = Settings()
+    settings.connectors.email.accounts = [
+        EmailAccountSettings(name="work mail", imap_host="imap.a.example")
+    ]
+    # the same name twice in one app payload: the later entry wins, and only once
+    apply_app_settings(
+        settings,
+        {
+            "email": {
+                "accounts": [
+                    {"name": "side", "imap_host": "imap.old.example"},
+                    {"name": "side", "imap_host": "imap.new.example"},
+                ]
+            }
+        },
+    )
+    assert settings.connectors.email.account_names() == ["work mail", "side"]
+    assert settings.connectors.email.resolve("side").imap_host == "imap.new.example"
+    # a different name that slugs to the same vault entries as an existing account
+    # would silently share its credentials, so the merge drops it
+    apply_app_settings(
+        settings, {"email": {"accounts": [{"name": "work-mail", "imap_host": "imap.b.example"}]}}
+    )
+    assert settings.connectors.email.account_names() == ["work mail", "side"]

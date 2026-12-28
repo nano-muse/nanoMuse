@@ -355,7 +355,7 @@ smtp_starttls = true
 scrub_secrets = true
 ```
 
-账户省略 `address` 或 `password` 时，从保险库读取 EMAIL_<名称>_ADDRESS 和 EMAIL_<名称>_PASSWORD，名称转为大写（例如 `work` 对应 EMAIL_WORK_ADDRESS）；也可以把这两个字段写成 `{{vault:...}}` 占位符，使用其他条目。`read_emails` 和 `send_email` 都有 `account` 参数，用来指定邮箱；不指定时用 `default_account`，没有设置默认账户时用主邮箱。邮件触发器和上下文监视会覆盖所有邮箱，各自单独记录读取位置。应用的连接界面管理的是主邮箱，其他账户在配置文件或 `app-settings.json` 中设置。
+账户省略 `address` 或 `password` 时，从保险库读取 EMAIL_<名称>_ADDRESS 和 EMAIL_<名称>_PASSWORD，名称转为大写（例如 `work` 对应 EMAIL_WORK_ADDRESS）；名称含有 A-Z、0-9 以外字符时（例如中文名称），条目名会加上名称本身的一段短哈希，两个这样的名称不会读到同一条目，若两个名称最终仍会落到同一条目则会被拒绝；也可以把这两个字段写成 `{{vault:...}}` 占位符，使用其他条目。`read_emails` 和 `send_email` 都有 `account` 参数，用来指定邮箱；不指定时用 `default_account`，没有设置默认账户时用主邮箱。邮件触发器和上下文监视会覆盖所有邮箱，各自单独记录读取位置。应用的连接界面管理的是主邮箱，其他账户在配置文件或 `app-settings.json` 中设置。
 
 ### 日历 {#calendar}
 
