@@ -16,7 +16,8 @@ decider.  The decider never approves or refuses anything; approval
 stays with the Sentinel.
 
 Every call that reaches a model is recorded in the cost ledger
-through ``nanomuse.cost.recording`` under the backend's own model,
+through the app's own cost recorder (the global fallback only when
+the decider was built without one) under the backend's own model,
 the same channel a finished task uses, so a decision costs what the
 ledger says it costs.  One line per question is appended to the
 decision log (``decider-log.jsonl`` in the data directory): seam,
@@ -355,10 +356,12 @@ class Decider:
         *,
         settings: DeciderSettings,
         log_path: Path | None = None,
+        recorder: cost_recording.TaskCostRecorder | None = None,
     ) -> None:
         self._backend = backend
         self._settings = settings
         self._log_path = log_path
+        self._recorder = recorder
 
     @property
     def enabled(self) -> bool:
@@ -415,15 +418,23 @@ class Decider:
     def _record_cost(self, seam: str, usage: dict[str, int]) -> None:
         if self._backend is None:
             return
+        snapshot = {
+            "input_tokens": usage["input_tokens"],
+            "output_tokens": usage["output_tokens"],
+        }
         try:
-            cost_recording.record_finished_task(
-                task_id=f"decider:{seam}",
-                model=self._backend.model,
-                snapshot={
-                    "input_tokens": usage["input_tokens"],
-                    "output_tokens": usage["output_tokens"],
-                },
-            )
+            if self._recorder is not None:
+                self._recorder.record_finished_task(
+                    task_id=f"decider:{seam}",
+                    model=self._backend.model,
+                    snapshot=snapshot,
+                )
+            else:
+                cost_recording.record_finished_task(
+                    task_id=f"decider:{seam}",
+                    model=self._backend.model,
+                    snapshot=snapshot,
+                )
         except Exception:  # noqa: BLE001 - bookkeeping never breaks a run
             logger.exception("decider cost recording failed")
 
@@ -491,7 +502,10 @@ def difficulty_question() -> ScoreQuestion:
     )
 
 
-def build_decider(settings: Settings) -> Decider:
+def build_decider(
+    settings: Settings,
+    recorder: cost_recording.TaskCostRecorder | None = None,
+) -> Decider:
     """The decider for a run, from the [decider] settings.
 
     The backend is the [llm] slot at temperature 0: the slot as
@@ -516,7 +530,7 @@ def build_decider(settings: Settings) -> Decider:
         except Exception:  # noqa: BLE001 - an unbuildable backend is no_key, not a crash
             logger.exception("decider backend could not be built")
             backend = None
-    return Decider(backend, settings=cfg, log_path=settings.decider_log_file)
+    return Decider(backend, settings=cfg, log_path=settings.decider_log_file, recorder=recorder)
 
 
 __all__ = [

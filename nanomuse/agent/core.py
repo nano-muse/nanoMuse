@@ -534,7 +534,7 @@ class MuseAgent:
             return
         try:
             if self._built_decider is None:
-                self._built_decider = build_decider(self.settings)
+                self._built_decider = build_decider(self.settings, recorder=self.cost_recorder)
             threshold = cfg.threshold
 
             def annotate(outcome: DecideOutcome) -> dict[str, Any]:

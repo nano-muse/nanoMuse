@@ -459,7 +459,9 @@ def make_agent(settings: Settings, script: list) -> tuple[MuseAgent, MockLLM]:
 def enable_shadow(settings: Settings, monkeypatch: pytest.MonkeyPatch, decider: Decider) -> None:
     settings.decider.enabled = True
     settings.decider.mode = "shadow"
-    monkeypatch.setattr("nanomuse.agent.core.build_decider", lambda _settings: decider)
+    monkeypatch.setattr(
+        "nanomuse.agent.core.build_decider", lambda _settings, recorder=None: decider
+    )
 
 
 async def test_shadow_hook_logs_the_would_be_tier_and_changes_nothing(
@@ -596,3 +598,66 @@ async def test_disabled_hook_builds_nothing_and_logs_nothing(
     assert result == "plain run"
     assert len(llm.calls) == 1
     assert not (settings.data_dir / "decider-log.jsonl").exists()
+
+
+async def test_classifier_cost_uses_the_app_recorder_not_the_global(
+    tmp_path: Path,
+) -> None:
+    """No global recorder installed: the app recorder still gets the entry."""
+    assert recording.installed() is None
+    books = CostLedger(prices={"mock": PriceEntry("mock", 1.0, 2.0)})
+    recorder = TaskCostRecorder(ledger=books, device_id="app-device")
+    backend = backend_replying({"answers": [{"p_yes": 0.8}]})
+    decider = Decider(
+        backend,
+        settings=DeciderSettings(enabled=True),
+        log_path=tmp_path / "decider-log.jsonl",
+        recorder=recorder,
+    )
+    outcome = await decider.decide(
+        "triage",
+        DecideRequest(state=STATE, questions=[YesNoQuestion(instructions="Urgent?")]),
+    )
+    assert outcome.failure is None
+    (entry,) = books.entries
+    assert entry.task_id == "decider:triage"
+    assert entry.device_id == "app-device"
+    assert recording.installed() is None
+
+
+async def test_normal_startup_without_a_global_recorder(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An agent run with the shadow layer on and no global recorder.
+
+    The app hands its recorder to the agent; the classifier call must
+    land in that ledger, and nothing may require (or install) the
+    process-wide fallback for a normal run to start and finish.
+    """
+    assert recording.installed() is None
+    books = CostLedger(prices={"mock": PriceEntry("mock", 1.0, 2.0)})
+    recorder = TaskCostRecorder(ledger=books, device_id="app-device")
+    backend = backend_replying({"answers": [{"probabilities": [0.0, 0.0, 0.0, 0.2, 0.8]}]})
+    seen: dict[str, object] = {}
+
+    def fake_build(_settings: Settings, recorder: object = None) -> Decider:
+        seen["recorder"] = recorder
+        return Decider(
+            backend,
+            settings=DeciderSettings(enabled=True),
+            log_path=tmp_path / "decider-log.jsonl",
+            recorder=recorder,  # type: ignore[arg-type]
+        )
+
+    settings.decider.enabled = True
+    settings.decider.mode = "shadow"
+    monkeypatch.setattr("nanomuse.agent.core.build_decider", fake_build)
+    agent, _llm = make_agent(settings, [LLMResponse(content="the main answer")])
+    agent.cost_recorder = recorder
+    result = await agent.run("do the hard thing")
+    assert result == "the main answer"
+    assert seen["recorder"] is recorder
+    assert recording.installed() is None
+    classifier = [e for e in books.entries if e.task_id == "decider:task_difficulty"]
+    assert len(classifier) == 1
+    assert classifier[0].device_id == "app-device"
