@@ -96,9 +96,10 @@ generation, share cards and profile sync keep using the account avatar.
 
 A short video of your own can take the place of the clips. On the phone, pick one under the
 pen on the face in the profile (*Your own clip…*) or in the *Your own clip* section of the
-avatar studio; on the desktop, in the avatar studio or the profile drawer. The clip plays
-muted in a loop wherever the face moves: for the mood at rest, and for every other mood too,
-since there is only the one clip. Where a still is shown (under the clip until its first frame
+avatar studio. On the desktop, use the avatar studio or the profile drawer. The main picker
+sets the default clip. It loops silently for any mood without a separate clip. Pick a clip
+beside a mood to change just that mood.
+Where a still is shown (under the clip until its first frame
 is on screen, in the share cards, in the tiles) the stills of a studio face keep their place,
 and with no studio face the clip's first frame is the still. Before anything changes, a
 preview plays the clip in the face's own round frame, with *Use* and *Cancel*; *Default face*
@@ -107,25 +108,31 @@ removes the clip, and the studio face or the dragon shows again.
 On Android, you can import a clip without generating a studio avatar first. The app creates
 its local folder for the preview. If saving a replacement fails, the previous clip stays in
 place. Pick the new clip again to retry.
+On iPhone, the preview stays open if saving fails. Your old clip is still in place.
+Tap **Use** to retry or **Cancel** to discard the preview.
 
 Use a clip up to 15 seconds and 30 MB. An MP4 or MOV with H.264 video works across
 [devices](every-device.md). iPhone and desktop also accept HEVC when the device can play it.
 Android 1.0.12 added WebM files and recognizes HEVC, MPEG-4 Visual and VP9 video too.
+Android and iPhone also accept animated GIFs for the default clip and individual moods.
+The time limit applies to one loop. Single-frame GIFs and damaged files are refused.
+Android 8 keeps all frames in memory, so use a GIF no wider or taller than 2048 pixels
+with at most 33,554,432 pixels across all frames (width times height times frame count).
 Playback depends on the phone's decoder. Check the preview before tapping **Use**.
 The app does not trim or convert the file.
 
 The clip stays on the device that chose it. It is not uploaded to nanoMuse Cloud and does not
 sync to your other devices, unlike the stills of a studio face; each device chooses its own.
-On Android it lives under `minis-global/nanomuse/avatar/own-clip.mp4` with its first frame
-beside it as `own-clip.png`, filed with the signed-in account's other files; on iOS under the
-app's `Application Support/nanomuse/avatar/own-clip.mp4`; on the desktop under
-`$DSH_HOME/nanomuse/avatar/own-clip.mp4`. It survives a new studio face and a reset to the
-built-in one.
+On Android it lives under `minis-global/nanomuse/avatar/own-clip.mp4` (or `own-clip.gif` for
+an animated GIF) with its first frame beside it as `own-clip.png`, filed with the signed-in
+account's other files; on iOS under the app's `Application Support/nanomuse/avatar/own-clip.mp4`
+(or `own-clip.gif`); on the desktop under `$DSH_HOME/nanomuse/avatar/own-clip.mp4`. It survives
+a new studio face and a reset to the built-in one.
 
 On Android that folder is inside the app's own storage, which no file manager or shell can
 open, so the workbench's menu has *Save to gallery*: it copies the base picture, the mood stills,
 the four candidates of the last generation, the animated moods and your own clips to
-`Pictures/nanoMuse/avatar` and `Movies/nanoMuse/avatar`, each batch named by the minute it
+`Pictures/nanoMuse/avatar` (including animated GIF clips) and `Movies/nanoMuse/avatar`, each batch named by the minute it
 was saved, and says how many pictures and clips landed. Nothing goes anywhere but the gallery
 of the same phone; it is the way to keep a face or a clip before clearing the app's data or
 moving to a new phone. ([#664](https://github.com/nano-muse/nanoMuse/issues/664))

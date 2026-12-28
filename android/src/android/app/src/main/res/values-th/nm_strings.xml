@@ -375,7 +375,7 @@
     <string name="nm_own_photo_local">รูปนี้จะเก็บไว้ในโทรศัพท์เครื่องนี้เท่านั้น และจะแสดงแทนอวตารของบัญชี ยกเว้นขณะเล่นคลิปของคุณเอง</string>
     <string name="nm_own_photo_failed">เปลี่ยนรูปภาพไม่ได้ โปรดตรวจสอบไฟล์รูปภาพและพื้นที่ว่างในโทรศัพท์</string>
     <string name="nm_own_clip_title">คลิปของคุณเอง</string>
-    <string name="nm_own_clip_body">วิดีโอจะเล่นวนแบบปิดเสียงเมื่อพักและในอารมณ์ที่ไม่ได้ตั้งวิดีโอไว้ ความยาวไม่เกิน 15 วินาที ขนาดไม่เกิน 30 MB แนะนำไฟล์ MP4 หรือ MOV ที่ใช้ H.264</string>
+    <string name="nm_own_clip_body">คลิปจะเล่นวนแบบปิดเสียงเมื่อพักและในอารมณ์ที่ไม่ได้ตั้งคลิปไว้ ใช้ไฟล์ MP4 หรือ MOV (แนะนำ H.264) หรือ GIF เคลื่อนไหว ความยาวไม่เกิน 15 วินาที ขนาดไม่เกิน 30 MB</string>
     <string name="nm_own_clip_on">คลิปของคุณเปิดอยู่และเล่นในทุกอารมณ์ ตรงที่แสดงภาพนิ่งยังใช้ภาพที่วาดไว้ “ใบหน้าเริ่มต้น” จะลบคลิปออก</string>
     <string name="nm_own_clip_local">คลิปอยู่ในโทรศัพท์เครื่องนี้เท่านั้น ไม่ได้อัปโหลดไป nanoMuse Cloud และไม่ซิงค์ไปยังอุปกรณ์อื่นของคุณ</string>
     <string name="nm_own_clip_choose">เลือกคลิป</string>
@@ -388,7 +388,7 @@
     <string name="nm_own_clip_preview_body">เมื่อเป็นใบหน้าจะเล่นแบบนี้: ปิดเสียง วนซ้ำ ตัดเป็นวงกลม</string>
     <string name="nm_own_clip_details">%1$d วิ · %2$s</string>
     <string name="nm_own_clip_use">ใช้</string>
-    <string name="nm_own_clip_refused_format">ใช้ไฟล์นี้ที่นี่ไม่ได้ เลือก MP4 หรือ MOV ที่เป็นวิดีโอ H.264 ยาวไม่เกิน 15 วินาทีและไม่เกิน 30 MB</string>
+    <string name="nm_own_clip_refused_format">ใช้ไฟล์นี้ที่นี่ไม่ได้ เลือก MP4 หรือ MOV ที่เป็นวิดีโอ H.264 หรือ GIF เคลื่อนไหว ยาวไม่เกิน 15 วินาทีและไม่เกิน 30 MB</string>
     <string name="nm_own_clip_refused_long">คลิปนี้ยาว %1$d วินาที ขีดจำกัดคือ 15 วินาที และ 30 MB</string>
     <string name="nm_own_clip_refused_large">คลิปนี้มีขนาด %1$s ขีดจำกัดคือ 30 MB และ 15 วินาที</string>
     <string name="nm_own_clip_unreadable">อ่านคลิปไม่ได้ ลองคลิปอื่น</string>

@@ -378,7 +378,7 @@
     <string name="nm_own_photo_local">Sa teleponong ito lang naka-save ang larawan. Ito ang lalabas sa halip na ang avatar ng account mo, maliban kung nagpe-play ang sarili mong clip.</string>
     <string name="nm_own_photo_failed">Hindi ma-update ang larawan. Tingnan ang file ng larawan at ang bakanteng espasyo sa telepono mo.</string>
     <string name="nm_own_clip_title">Ang sarili mong clip</string>
-    <string name="nm_own_clip_body">Paulit-ulit na ipe-play ang video nang walang tunog kapag nagpapahinga at sa mga mood na walang sariling video. Hanggang 15 segundo at 30 MB. Inirerekomenda ang MP4 o MOV na may H.264.</string>
+    <string name="nm_own_clip_body">Paulit-ulit na ipe-play ang clip nang walang tunog kapag nagpapahinga at sa mga mood na walang sariling clip. Gumamit ng MP4 o MOV (inirerekomenda ang H.264) o animated GIF, hanggang 15 segundo at 30 MB.</string>
     <string name="nm_own_clip_on">Naka-on ang clip mo at tumutugtog ito sa bawat mood; kung saan ipinapakita ang isang still, ginagamit pa rin ang mga iginuhit na larawan. Inaalis ito ng “Default na mukha”.</string>
     <string name="nm_own_clip_local">Nananatili ang clip sa teleponong ito. Hindi ito ina-upload sa nanoMuse Cloud o sini-sync sa iba mong device.</string>
     <string name="nm_own_clip_choose">Pumili ng clip</string>
@@ -391,7 +391,7 @@
     <string name="nm_own_clip_preview_body">Ganito ito tumutugtog bilang mukha: naka-mute, paulit-ulit, pinutol sa bilog.</string>
     <string name="nm_own_clip_details">%1$d s · %2$s</string>
     <string name="nm_own_clip_use">Gamitin</string>
-    <string name="nm_own_clip_refused_format">Hindi magagamit ang file na iyon dito. Pumili ng MP4 o MOV na may H.264 na video, hanggang 15 segundo at 30 MB.</string>
+    <string name="nm_own_clip_refused_format">Hindi magagamit ang file na iyon dito. Pumili ng MP4 o MOV na may H.264 na video, o isang animated GIF, hanggang 15 segundo at 30 MB.</string>
     <string name="nm_own_clip_refused_long">%1$d segundo ang clip na iyon. Ang limitasyon ay 15 segundo, at 30 MB.</string>
     <string name="nm_own_clip_refused_large">%1$s ang clip na iyon. Ang limitasyon ay 30 MB, at 15 segundo.</string>
     <string name="nm_own_clip_unreadable">Hindi mabasa ang clip. Sumubok ng iba.</string>

@@ -379,7 +379,7 @@
     <string name="nm_own_photo_local">Esta foto fica apenas neste celular. Ela aparece no lugar do avatar da sua conta, exceto quando um dos seus clipes está sendo reproduzido.</string>
     <string name="nm_own_photo_failed">Não foi possível atualizar a foto. Verifique o arquivo de imagem e o espaço disponível no celular.</string>
     <string name="nm_own_clip_title">Seu próprio clipe</string>
-    <string name="nm_own_clip_body">O vídeo se repete sem som em repouso e nos estados sem vídeo próprio. No máximo 15 segundos e 30 MB. Recomendamos MP4 ou MOV com H.264.</string>
+    <string name="nm_own_clip_body">O clipe se repete sem som em repouso e nos estados sem clipe próprio. Use MP4 ou MOV (H.264 recomendado) ou um GIF animado, de até 15 segundos e 30 MB.</string>
     <string name="nm_own_clip_on">Seu clipe está ativo e toca em todos os humores; onde uma imagem parada é mostrada, as desenhadas continuam em uso. “Rosto padrão” o remove.</string>
     <string name="nm_own_clip_local">O clipe fica neste telefone. Não é enviado ao nanoMuse Cloud nem sincronizado com seus outros dispositivos.</string>
     <string name="nm_own_clip_choose">Escolher um clipe</string>
@@ -392,7 +392,7 @@
     <string name="nm_own_clip_preview_body">É assim que ele toca como rosto: sem som, em repetição, recortado no círculo.</string>
     <string name="nm_own_clip_details">%1$d s · %2$s</string>
     <string name="nm_own_clip_use">Usar</string>
-    <string name="nm_own_clip_refused_format">Esse arquivo não pode ser usado aqui. Escolha um MP4 ou MOV com vídeo H.264, de até 15 segundos e 30 MB.</string>
+    <string name="nm_own_clip_refused_format">Esse arquivo não pode ser usado aqui. Escolha um MP4 ou MOV com vídeo H.264, ou um GIF animado, de até 15 segundos e 30 MB.</string>
     <string name="nm_own_clip_refused_long">Esse clipe dura %1$d segundos. O limite é 15 segundos, e 30 MB.</string>
     <string name="nm_own_clip_refused_large">Esse clipe tem %1$s. O limite é 30 MB, e 15 segundos.</string>
     <string name="nm_own_clip_unreadable">Não foi possível ler o clipe. Tente outro.</string>

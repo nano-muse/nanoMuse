@@ -375,7 +375,7 @@
     <string name="nm_own_photo_local">写真はこのスマートフォンにのみ保存されます。自分の動画を再生しているとき以外は、アカウントのアバターの代わりにこの写真が表示されます。</string>
     <string name="nm_own_photo_failed">写真を更新できませんでした。画像ファイルとスマートフォンの空き容量を確認してください。</string>
     <string name="nm_own_clip_title">自分の動画</string>
-    <string name="nm_own_clip_body">待機中と動画を設定していない状態では、この動画を無音で繰り返し再生します。最長 15 秒、最大 30 MB です。H.264 の MP4 または MOV をおすすめします。</string>
+    <string name="nm_own_clip_body">待機中とクリップを設定していない状態では、このクリップを無音で繰り返し再生します。MP4・MOV（H.264 推奨）またはアニメーション GIF に対応、最長 15 秒、最大 30 MB です。</string>
     <string name="nm_own_clip_on">自分の動画が有効で、すべての状態で再生されます。静止画が使われる場所では描かれた画像がそのまま使われます。「標準の顔」で取り除けます。</string>
     <string name="nm_own_clip_local">動画はこの端末にだけ保存されます。nanoMuse Cloud にアップロードされず、他の端末にも同期されません。</string>
     <string name="nm_own_clip_choose">動画を選ぶ</string>
@@ -388,7 +388,7 @@
     <string name="nm_own_clip_preview_body">顔として再生されるとこうなります: 無音、ループ、円形に切り抜き。</string>
     <string name="nm_own_clip_details">%1$d 秒 · %2$s</string>
     <string name="nm_own_clip_use">使う</string>
-    <string name="nm_own_clip_refused_format">このファイルはここでは使えません。H.264 の MP4 または MOV で、15 秒以内かつ 30 MB 以内のものを選んでください。</string>
+    <string name="nm_own_clip_refused_format">このファイルはここでは使えません。H.264 の MP4・MOV、またはアニメーション GIF で、15 秒以内かつ 30 MB 以内のものを選んでください。</string>
     <string name="nm_own_clip_refused_long">この動画は %1$d 秒あります。上限は 15 秒、および 30 MB です。</string>
     <string name="nm_own_clip_refused_large">この動画は %1$s あります。上限は 30 MB、および 15 秒です。</string>
     <string name="nm_own_clip_unreadable">動画を読み込めませんでした。別のものを試してください。</string>

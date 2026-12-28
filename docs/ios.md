@@ -181,8 +181,9 @@ Ours, in `NanoMuse/`:
   the other clients; with Reduce Motion on the still keeps still and only the mood's crossfade
   remains) is tapped into **the agent's page**. A short clip of your own can play as the
   face instead (`NanoMuseOwnClip.swift`: *Your own clip…* under the pen on the agent's page and in
-  the avatar studio; MP4 or MOV with H.264 or HEVC video, up to 15 seconds and 30 MB, previewed
-  before it is used, kept on that phone only under `Application Support/nanomuse/avatar/own-clip.mp4`
+  the avatar studio, from Photos or Files; MP4 or MOV with H.264 or HEVC video, or an animated GIF,
+  up to 15 seconds and 30 MB, previewed before it is used, kept on that phone only under
+  `Application Support/nanomuse/avatar/own-clip.mp4` or `own-clip.gif`
   and left out of the iCloud and computer backups with its still, and *Default face* removes it;
   the section in [avatar.md](avatar.md) has the fallback rule).
   After choosing a video, the photo picker closes before the preview appears. The preview stays

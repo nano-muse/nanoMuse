@@ -375,7 +375,7 @@
     <string name="nm_own_photo_local">Foto ini hanya disimpan pada telefon ini. Foto ini dipaparkan menggantikan avatar akaun anda kecuali semasa klip anda sendiri dimainkan.</string>
     <string name="nm_own_photo_failed">Foto tidak dapat dikemas kini. Semak fail imej dan ruang storan yang tersedia pada telefon anda.</string>
     <string name="nm_own_clip_title">Klip anda sendiri</string>
-    <string name="nm_own_clip_body">Video ini dimainkan berulang kali tanpa bunyi semasa rehat dan untuk mood tanpa video sendiri. Hadnya 15 saat dan 30 MB. Kami syorkan MP4 atau MOV dengan H.264.</string>
+    <string name="nm_own_clip_body">Klip ini dimainkan berulang kali tanpa bunyi semasa rehat dan untuk mood tanpa klip sendiri. Gunakan MP4 atau MOV (H.264 disyorkan) atau GIF animasi, hadnya 15 saat dan 30 MB.</string>
     <string name="nm_own_clip_on">Klip anda aktif dan dimainkan untuk setiap mood; di tempat imej pegun ditunjukkan, gambar yang dilukis kekal digunakan. “Wajah lalai” membuangnya.</string>
     <string name="nm_own_clip_local">Klip kekal di telefon ini. Ia tidak dimuat naik ke nanoMuse Cloud dan tidak disegerakkan ke peranti anda yang lain.</string>
     <string name="nm_own_clip_choose">Pilih klip</string>
@@ -388,7 +388,7 @@
     <string name="nm_own_clip_preview_body">Beginilah ia dimainkan sebagai wajah: tanpa bunyi, berulang, dipotong ke bulatan.</string>
     <string name="nm_own_clip_details">%1$d s · %2$s</string>
     <string name="nm_own_clip_use">Guna</string>
-    <string name="nm_own_clip_refused_format">Fail itu tidak boleh digunakan di sini. Pilih MP4 atau MOV dengan video H.264, paling lama 15 saat dan 30 MB.</string>
+    <string name="nm_own_clip_refused_format">Fail itu tidak boleh digunakan di sini. Pilih MP4 atau MOV dengan video H.264, atau GIF animasi, paling lama 15 saat dan 30 MB.</string>
     <string name="nm_own_clip_refused_long">Klip itu berdurasi %1$d saat. Hadnya 15 saat, dan 30 MB.</string>
     <string name="nm_own_clip_refused_large">Klip itu bersaiz %1$s. Hadnya 30 MB, dan 15 saat.</string>
     <string name="nm_own_clip_unreadable">Klip tidak dapat dibaca. Cuba yang lain.</string>

@@ -375,7 +375,7 @@
     <string name="nm_own_photo_local">이 사진은 이 휴대전화에만 저장됩니다. 내 동영상이 재생될 때를 제외하고 계정 아바타 대신 이 사진이 표시됩니다.</string>
     <string name="nm_own_photo_failed">사진을 변경할 수 없습니다. 이미지 파일과 휴대전화의 여유 저장 공간을 확인하세요.</string>
     <string name="nm_own_clip_title">내 동영상</string>
-    <string name="nm_own_clip_body">대기 중이거나 따로 동영상을 설정하지 않은 상태에서는 이 동영상을 소리 없이 반복 재생합니다. 최대 15초, 30 MB입니다. H.264로 인코딩한 MP4 또는 MOV를 권장합니다.</string>
+    <string name="nm_own_clip_body">대기 중이거나 따로 클립을 설정하지 않은 상태에서는 이 클립을 소리 없이 반복 재생합니다. MP4 또는 MOV(H.264 권장)와 애니메이션 GIF를 지원하며 최대 15초, 30 MB입니다.</string>
     <string name="nm_own_clip_on">내 동영상이 켜져 있고 모든 상태에서 재생됩니다. 정지 화면이 쓰이는 곳에서는 그린 그림이 그대로 쓰입니다. “기본 얼굴”로 제거할 수 있습니다.</string>
     <string name="nm_own_clip_local">동영상은 이 휴대폰에만 남습니다. nanoMuse Cloud에 올라가지 않고 다른 기기와 동기화되지도 않습니다.</string>
     <string name="nm_own_clip_choose">동영상 선택</string>
@@ -388,7 +388,7 @@
     <string name="nm_own_clip_preview_body">얼굴로 재생되면 이렇게 보입니다. 음소거, 반복, 원형으로 잘라서.</string>
     <string name="nm_own_clip_details">%1$d초 · %2$s</string>
     <string name="nm_own_clip_use">사용</string>
-    <string name="nm_own_clip_refused_format">이 파일은 여기서 쓸 수 없습니다. H.264 영상의 MP4 또는 MOV로, 15초 이하이고 30 MB 이하인 것을 고르세요.</string>
+    <string name="nm_own_clip_refused_format">이 파일은 여기서 쓸 수 없습니다. H.264 영상의 MP4, MOV 또는 애니메이션 GIF로, 15초 이하이고 30 MB 이하인 것을 고르세요.</string>
     <string name="nm_own_clip_refused_long">이 동영상은 %1$d초입니다. 제한은 15초, 그리고 30 MB입니다.</string>
     <string name="nm_own_clip_refused_large">이 동영상은 %1$s입니다. 제한은 30 MB, 그리고 15초입니다.</string>
     <string name="nm_own_clip_unreadable">동영상을 읽을 수 없습니다. 다른 것을 시도해 보세요.</string>

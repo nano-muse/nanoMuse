@@ -378,7 +378,7 @@
     <string name="nm_own_photo_local">Bu fotoğraf yalnızca bu telefonda saklanır. Kendi kliplerinizden biri oynatılmadığı sürece hesap avatarınızın yerine gösterilir.</string>
     <string name="nm_own_photo_failed">Fotoğraf güncellenemedi. Görüntü dosyasını ve telefonunuzdaki boş alanı kontrol edin.</string>
     <string name="nm_own_clip_title">Kendi klibiniz</string>
-    <string name="nm_own_clip_body">Bu video beklemede ve ayrı videosu olmayan ruh hâllerinde sessizce tekrarlanır. En fazla 15 saniye ve 30 MB olabilir. H.264 kodlamalı MP4 veya MOV öneririz.</string>
+    <string name="nm_own_clip_body">Bu klip beklemede ve ayrı klibi olmayan ruh hâllerinde sessizce tekrarlanır. H.264 kodlamalı MP4 veya MOV ya da hareketli GIF kullanabilirsiniz, en fazla 15 saniye ve 30 MB.</string>
     <string name="nm_own_clip_on">Klibiniz açık ve her ruh halinde oynuyor; sabit bir görüntünün gösterildiği yerlerde çizilen resimler kullanılmaya devam eder. “Varsayılan yüz” onu kaldırır.</string>
     <string name="nm_own_clip_local">Klip bu telefonda kalır. nanoMuse Cloud\'a yüklenmez ve diğer cihazlarınızla eşitlenmez.</string>
     <string name="nm_own_clip_choose">Klip seç</string>
@@ -391,7 +391,7 @@
     <string name="nm_own_clip_preview_body">Yüz olarak böyle oynar: sessiz, döngüde, daireye kırpılmış.</string>
     <string name="nm_own_clip_details">%1$d sn · %2$s</string>
     <string name="nm_own_clip_use">Kullan</string>
-    <string name="nm_own_clip_refused_format">Bu dosya burada kullanılamaz. H.264 videolu, en fazla 15 saniye ve 30 MB olan bir MP4 veya MOV seçin.</string>
+    <string name="nm_own_clip_refused_format">Bu dosya burada kullanılamaz. H.264 videolu bir MP4 veya MOV ya da hareketli GIF seçin, en fazla 15 saniye ve 30 MB.</string>
     <string name="nm_own_clip_refused_long">Bu klip %1$d saniye sürüyor. Sınır 15 saniye ve 30 MB.</string>
     <string name="nm_own_clip_refused_large">Bu klip %1$s. Sınır 30 MB ve 15 saniye.</string>
     <string name="nm_own_clip_unreadable">Klip okunamadı. Başka birini deneyin.</string>
