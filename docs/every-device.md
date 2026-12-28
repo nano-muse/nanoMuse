@@ -26,7 +26,7 @@ Android app is the reference; the others follow its shape, not its pixels:
 | Devices: the account's other devices, online dots, *Remote control*, rename, forget, *ask this device* | `DevicesSection`, `ComputersScreen` | Devices page |
 | The stage while the hands work: a ring where the next tap lands, a capsule with the step and **Stop** | `HandsStage`, capsule | a live *Hands* card in the chat; the window adds an overlay |
 | First run: what it is, sign in with a phone number or an e-mail (free) or your own key, the Hands permissions, meet | `FirstRunSetup` | the same four pages |
-| [Use your own clip](avatar.md#your-own-clip): up to 15 seconds and 30 MB, saved locally without conversion. H.264 in MP4 or MOV works across devices | `OwnClip.kt` also recognizes WebM files and HEVC, MPEG-4 Visual and VP9 video. Check playback in the preview | `own-clip.ts` and the preview: an HEVC clip the computer cannot decode is refused there |
+| [Use your own clip](avatar.md#your-own-clip): up to 15 seconds and 30 MB, saved locally without conversion. H.264 in MP4 or MOV works across devices; Android and iPhone also accept animated GIFs | `OwnClip.kt` also recognizes animated GIFs, WebM files and HEVC, MPEG-4 Visual and VP9 video. Check playback in the preview | `own-clip.ts` and the preview: an HEVC clip the computer cannot decode is refused there |
 
 Each device can also set a separate local clip for idle, working, waiting, happy and error in the avatar studio. These are optional: a mood without a clip uses the existing single clip when present, otherwise its built-in or studio animation. Each chosen clip keeps the same format, duration and size limits. Removing a mood override leaves the others unchanged. Neither the clips nor their preview images sync through nanoMuse Cloud.
 
@@ -147,7 +147,12 @@ message that arrived from another device is
 never shown as interrupted and never offers *Continue*, since only the device that
 ran the turn knows how it ended.
 
-The switch is *Settings → Data controls → Sync conversations between my
+If a picture sent from the desktop shows up on your phone as just a file name,
+check *Settings → Data controls → Sync images and media*. This applies to the
+main chat and synced side chats. If only the file name synced, send the picture
+again from the computer as a new message.
+
+The main sync switch is *Settings → Data controls → Sync conversations between my
 devices*, on by default; off tells the relay to delete the account's store, and
 every other device's switch follows. *Delete synced conversations* empties the
 store and keeps the switch. The phone and the web app map each local chat to a

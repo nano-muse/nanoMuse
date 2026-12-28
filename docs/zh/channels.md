@@ -82,6 +82,7 @@ Docker 镜像已包含全部 SDK。未安装对应 SDK 时，应用会显示安�
 2. 私聊可以直接使用。群聊需要先添加机器人。BotFather 的「Group Privacy」默认开启，此时机器人只会收到 @ 它的消息和对它自己消息的回复，与 *mention* 策略一致。
 3. 如果运行 nanoMuse 的电脑无法访问 `api.telegram.org`，设置「代理」，格式为 `socks5://…` 或 `http://…`。
 
+nanoMuse 开始准备回复时，Telegram 就会显示「正在输入」。等待你回答或审批时，提示会暂停。
 回复先发送，再随文字生成不断编辑原消息。超过 Telegram 的 4096 字符限制时会拆分为多条。审批消息包含两个可直接点击的按钮。
 
 ## 配对：决定谁能与机器人对话 {#pairing-who-may-talk-to-the-bot}

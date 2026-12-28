@@ -2,9 +2,12 @@
 // answer means (open, a key, the authorization flow), the tool list it gives,
 // and the switches applied to a `tools/list` answer in either framing.
 import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { filterToolsList, listTools, parseChallenge, probeAuth, slug } from '../lib/connectors.js'
+import NanomuseConnectors, { filterToolsList, listTools, parseChallenge, probeAuth, slug } from '../lib/connectors.js'
 
 /** A throwaway MCP server: `mode` says how it lets a client in. */
 async function serve(mode) {
@@ -127,6 +130,89 @@ test('listTools: initialize, initialized, every page of tools/list, and the sess
   } finally {
     await s.close()
   }
+})
+
+test('Asana: only the retired catalogue URL needs a new grant, with a registered MCP app', async (t) => {
+  const previous = 'https://mcp.asana.com/mcp'
+  const current = 'https://mcp.asana.com/v2/mcp'
+  const issuer = 'https://app.asana.com'
+  const redirect = 'http://127.0.0.1:38417/oauth/callback'
+  const legacy = {
+    id: 'old', service: 'asana', url: previous, label: 'Tasks', serverName: 'my_tasks',
+    auth: { kind: 'oauth', accessToken: 'old-grant' }, state: 'ok', version: 2,
+    disabled: ['edit_task'], tools: [{ name: 'retired' }],
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'nm-connector-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'connections.json')
+  await writeFile(file, JSON.stringify({
+    connections: [legacy, { ...legacy, id: 'custom', service: 'custom' }, { ...legacy, id: 'edited', url: `${previous}?own=1` }],
+    registrations: { [`${issuer}|${redirect}`]: { clientId: 'old-registration', clientSecret: 'old-secret' } },
+  }))
+  const host = Object.create(NanomuseConnectors.prototype, { file: { value: file }, ctx: { value: { get: () => undefined } } })
+  Object.assign(host, { port: 38417, flows: new Map(), listeners: new Set(), save: async () => {} })
+  host.store = await host.read()
+  assert.deepEqual(host.live().map(c => c.id), ['custom', 'edited'])
+  assert.deepEqual(host.resourceConnections().map(c => c.id), ['custom', 'edited'])
+
+  const metadata = 'https://mcp.asana.com/.well-known/oauth-protected-resource/v2'
+  let tokenEndpoint = `${issuer}/-/oauth_token`
+  let tokenForm
+  const requests = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === metadata) return Response.json({ resource: current, authorization_servers: [issuer], scopes_supported: ['default'] })
+    if (url === `${issuer}/.well-known/oauth-authorization-server`) return Response.json({
+      issuer, authorization_endpoint: `${issuer}/-/oauth_authorize`, token_endpoint: tokenEndpoint,
+    })
+    if (url === tokenEndpoint) {
+      tokenForm = new URLSearchParams(options.body)
+      assert.equal(options.redirect, 'manual')
+      if (tokenForm.get('code') === 'rejected') {
+        return Response.json({ error: 'invalid_client', error_description: 'app-secret', access_token: 'ignore-me' })
+      }
+      return Response.json({ access_token: 'new-grant' })
+    }
+    assert.equal(url, current)
+    if (!options.headers.authorization) return new Response(null, { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}"` } })
+    assert.equal(options.headers.authorization, 'Bearer new-grant')
+    const { method, id } = JSON.parse(options.body)
+    return Response.json({ jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'new_tool' }] } : {} })
+  })
+  assert.equal((await host.retry('old')).state, 'reauth')
+  assert.equal(requests.mock.callCount(), 0)
+  const prompt = await host.connect({ service: 'asana' })
+  assert.equal(prompt.kind, 'client')
+  assert.equal(prompt.redirectUri, redirect)
+  assert.equal(prompt.developer, `${issuer}/0/my-apps`)
+  assert.deepEqual(await host.connect({ reconnect: 'old', clientId: 'app' }), prompt)
+  const credentials = { reconnect: 'old', clientId: 'app', clientSecret: 'app-secret' }
+  tokenEndpoint = 'https://example.org/token'
+  await assert.rejects(host.connect(credentials), /verify the OAuth endpoints/)
+  tokenEndpoint = `${issuer}/-/oauth_token`
+  const reply = { writeHead(status) { this.status = status; return this }, end() {} }
+  const failed = await host.connect(credentials)
+  const state = new URL(failed.url).searchParams.get('state')
+  await host.callback(new URL(`${redirect}?state=${state}&code=rejected`), reply)
+  assert.equal(reply.status, 502)
+  assert.match(host.flow(failed.flow).error, /invalid_client/)
+  assert.equal(host.view().connections[0].state, 'reauth')
+  assert.deepEqual(await host.connect({ reconnect: 'old' }), prompt)
+  const flow = await host.connect(credentials)
+  const request = new URL(flow.url)
+  assert.equal(request.searchParams.get('resource'), current)
+  assert.equal(request.searchParams.get('code_challenge_method'), 'S256')
+  assert.equal(request.searchParams.has('client_secret'), false)
+  assert.equal(host.view().connections[0].url, previous)
+  await host.callback(new URL(`${redirect}?state=${request.searchParams.get('state')}&code=fixture`), reply)
+  assert.equal(reply.status, 200)
+  assert.equal(tokenForm.get('resource'), current)
+  assert.equal(tokenForm.get('client_secret'), credentials.clientSecret)
+  const saved = host.view().connections[0]
+  assert.equal(saved.url, current)
+  assert.equal(saved.state, 'ok')
+  assert.equal(saved.serverName, 'my_tasks')
+  assert.deepEqual(saved.disabled, ['edit_task'])
+  assert.deepEqual(saved.tools.map(t => t.name), ['new_tool'])
+  assert.doesNotMatch(JSON.stringify(host.view()), /app-secret|old-grant|new-grant/)
 })
 
 test('the catalogue lists AI/ML API as an OAuth connector at its exact MCP endpoint', async () => {

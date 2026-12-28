@@ -129,6 +129,8 @@ class Channel:
     fields: tuple[Field, ...] = ()
     # can a message be edited after it was sent (the reply streams in place)?
     supports_edit: bool = False
+    # Opt in for native typing indicators. Some channels use reactions for tools instead.
+    typing_during_reply: bool = False
     # the vendor's console, for the setup walkthrough
     console_url: str = ""
 

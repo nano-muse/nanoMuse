@@ -375,7 +375,7 @@
     <string name="nm_own_photo_local">รูปนี้จะเก็บไว้ในโทรศัพท์เครื่องนี้เท่านั้น และจะแสดงแทนอวตารของบัญชี ยกเว้นขณะเล่นคลิปของคุณเอง</string>
     <string name="nm_own_photo_failed">เปลี่ยนรูปภาพไม่ได้ โปรดตรวจสอบไฟล์รูปภาพและพื้นที่ว่างในโทรศัพท์</string>
     <string name="nm_own_clip_title">คลิปของคุณเอง</string>
-    <string name="nm_own_clip_body">วิดีโอจะเล่นวนแบบปิดเสียงเมื่อพักและในอารมณ์ที่ไม่ได้ตั้งวิดีโอไว้ ความยาวไม่เกิน 15 วินาที ขนาดไม่เกิน 30 MB แนะนำไฟล์ MP4 หรือ MOV ที่ใช้ H.264</string>
+    <string name="nm_own_clip_body">คลิปจะเล่นวนแบบปิดเสียงเมื่อพักและในอารมณ์ที่ไม่ได้ตั้งคลิปไว้ ใช้ไฟล์ MP4 หรือ MOV (แนะนำ H.264) หรือ GIF เคลื่อนไหว ความยาวไม่เกิน 15 วินาที ขนาดไม่เกิน 30 MB</string>
     <string name="nm_own_clip_on">คลิปของคุณเปิดอยู่และเล่นในทุกอารมณ์ ตรงที่แสดงภาพนิ่งยังใช้ภาพที่วาดไว้ “ใบหน้าเริ่มต้น” จะลบคลิปออก</string>
     <string name="nm_own_clip_local">คลิปอยู่ในโทรศัพท์เครื่องนี้เท่านั้น ไม่ได้อัปโหลดไป nanoMuse Cloud และไม่ซิงค์ไปยังอุปกรณ์อื่นของคุณ</string>
     <string name="nm_own_clip_choose">เลือกคลิป</string>
@@ -388,7 +388,7 @@
     <string name="nm_own_clip_preview_body">เมื่อเป็นใบหน้าจะเล่นแบบนี้: ปิดเสียง วนซ้ำ ตัดเป็นวงกลม</string>
     <string name="nm_own_clip_details">%1$d วิ · %2$s</string>
     <string name="nm_own_clip_use">ใช้</string>
-    <string name="nm_own_clip_refused_format">ใช้ไฟล์นี้ที่นี่ไม่ได้ เลือก MP4 หรือ MOV ที่เป็นวิดีโอ H.264 ยาวไม่เกิน 15 วินาทีและไม่เกิน 30 MB</string>
+    <string name="nm_own_clip_refused_format">ใช้ไฟล์นี้ที่นี่ไม่ได้ เลือก MP4 หรือ MOV ที่เป็นวิดีโอ H.264 หรือ GIF เคลื่อนไหว ยาวไม่เกิน 15 วินาทีและไม่เกิน 30 MB</string>
     <string name="nm_own_clip_refused_long">คลิปนี้ยาว %1$d วินาที ขีดจำกัดคือ 15 วินาที และ 30 MB</string>
     <string name="nm_own_clip_refused_large">คลิปนี้มีขนาด %1$s ขีดจำกัดคือ 30 MB และ 15 วินาที</string>
     <string name="nm_own_clip_unreadable">อ่านคลิปไม่ได้ ลองคลิปอื่น</string>
@@ -1020,6 +1020,7 @@
     <string name="nm_devices_how">ในแชท แค่สั่งว่า: “บน Mac ของฉัน แสดงรายการโฟลเดอร์ดาวน์โหลด”, “บอก PC ของฉันให้บิลด์โปรเจกต์แล้วส่งล็อกมาให้” การอนุมัติแสดงบนโทรศัพท์เครื่องนี้</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">คำสั่งเกินเวลาที่กำหนด %1$d วินาที คำสั่งถัดไปจะใช้เชลล์ใหม่ งานอาจยังทำงานอยู่ โปรดตรวจสอบก่อนลองอีกครั้ง</string>
     <string name="nm_hub_err_disconnected">ตอนนี้ไม่ได้เชื่อมต่อกับฮับ</string>
     <string name="nm_hub_err_timeout">คอมพิวเตอร์ไม่ตอบกลับภายในเวลาที่กำหนด</string>
     <string name="nm_hub_err_device_offline">คอมพิวเตอร์เครื่องนั้นออฟไลน์อยู่</string>
@@ -1561,4 +1562,8 @@
     <string name="nm_core_export_failed">ส่งออกไม่สำเร็จ: %1$s</string>
     <string name="nm_gateway_chat_label">ส่งรหัสแชทไปยังเกตเวย์นี้</string>
     <string name="nm_gateway_chat_label_note">เกตเวย์ใช้ X-Session-Id เพื่อจัดกลุ่มคำขอตามแชทได้ รหัสจะแตกต่างกันสำหรับแต่ละผู้ให้บริการและไม่เปลี่ยนเมื่อเริ่มใหม่</string>
+    <string name="nm_storage_delete_items">ลบรายการที่เลือกและเนื้อหาทั้งหมดในโฟลเดอร์หรือไม่ การลบนี้ย้อนกลับไม่ได้</string>
+    <string name="nm_storage_clear_chats">เมื่อลบไฟล์จากแชทที่เลือกแล้วจะกู้คืนไม่ได้ ข้อความ ข้อความที่วาง และสื่อที่แชทอื่นยังใช้อยู่หรือระบุไม่ได้ว่าเป็นของแชทใดจะยังอยู่</string>
+    <string name="nm_storage_delete_failed">ลบบางรายการไม่ได้ โปรดตรวจสอบรายการแล้วลองอีกครั้ง</string>
+    <string name="nm_storage_read_failed">ไม่สามารถอ่านโฟลเดอร์นี้ได้</string>
 </resources>

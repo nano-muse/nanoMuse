@@ -42,7 +42,7 @@
  * for A (the relay's rows, the kept turns, presence), keeping A's mapping so switching back
  * works. Signed out, everything local is shown and nothing moves.
  *
- * Never a key in a log, never a file: attachments travel as names and sizes.
+ * Attachments carry metadata and, for synced media, the hash of an uploaded blob.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'

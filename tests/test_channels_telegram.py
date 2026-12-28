@@ -5,13 +5,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 import pytest
 
 from nanomuse.channels.base import InboundMessage
+from nanomuse.channels.manager import ChannelManager, thread_id_for
 from nanomuse.channels.telegram import TelegramChannel, TelegramError, _chunks
+from nanomuse.config import Settings
+from nanomuse.llm import MockLLM
+from nanomuse.schema import LLMResponse
+from nanomuse.server.service import MuseService
 
 
 class Bus:
@@ -232,6 +239,88 @@ async def test_replies_stream_by_editing_and_buttons_decide(tg: FakeTelegram):
     await ch.typing("1001", False)
     # files go out as photo or document (multipart)
     await ch.stop()
+
+
+@asynccontextmanager
+async def connected_telegram(
+    settings: Settings, tg: FakeTelegram, llm: MockLLM
+) -> AsyncIterator[ChannelManager]:
+    class OfflineTelegram(TelegramChannel):
+        def __init__(self, settings: dict[str, Any]):
+            super().__init__(settings, transport=httpx.MockTransport(tg.handler))
+
+    service = MuseService(settings, llm=llm)
+    manager = ChannelManager(service)
+    manager.types["telegram"] = OfflineTelegram
+    manager.store.update(
+        OfflineTelegram, enabled=True, values={"bot_token": "123:abc"}, allow_from=["1001"]
+    )
+    await manager.start()
+    try:
+        await until(lambda: manager.status["telegram"].state == "connected")
+        yield manager
+    finally:
+        await manager.stop()
+        await service.stop()
+
+
+@pytest.mark.parametrize("reply", ["stream", "single", "cancel"])
+async def test_typing_before_the_first_word_and_until_idle(
+    settings: Settings, tg: FakeTelegram, reply: str
+) -> None:
+    release = asyncio.Event()
+
+    class SlowReply(MockLLM):
+        async def ask(self, *args: Any, **kwargs: Any) -> LLMResponse:
+            await release.wait()
+            if reply == "stream":
+                kwargs["on_delta"]("Hi")
+                await until(lambda: tg.of("sendMessage"))
+                kwargs["on_delta"](" there.")
+            return LLMResponse(content="Hi there.")
+
+    async with connected_telegram(settings, tg, SlowReply()) as manager:
+        ch = manager.channels["telegram"]
+        assert isinstance(ch, TelegramChannel)
+        manager.inbound(InboundMessage("telegram", "1001", "1001", text="Hello"))
+        await until(lambda: tg.of("sendChatAction"))
+        assert tg.of("sendChatAction") == [{"chat_id": "1001", "action": "typing"}]
+        assert not tg.of("sendMessage")
+        if reply == "cancel":
+            assert manager.svc.stop_thread(thread_id_for("telegram", "1001"))
+        else:
+            release.set()
+        await until(lambda: not ch._typing)
+        if reply != "cancel":
+            assert len(tg.of("sendMessage")) == 1
+            method = "editMessageText" if reply == "stream" else "sendMessage"
+            assert tg.of(method)[-1]["text"] == "Hi there."
+
+
+async def test_typing_pauses_for_input_and_works_after_reconnect(
+    settings: Settings, tg: FakeTelegram
+) -> None:
+    async with connected_telegram(settings, tg, MockLLM()) as manager:
+        ch = manager.channels["telegram"]
+        assert isinstance(ch, TelegramChannel)
+        thread = thread_id_for("telegram", "1001")
+        manager.routes[thread] = ("telegram", "1001")
+
+        async def status(state: str) -> None:
+            await manager._route({"kind": "status", "status": {"thread": thread, "state": state}})
+
+        await status("working")
+        await until(lambda: tg.of("sendChatAction"))
+        await status("waiting")
+        assert not ch._typing
+        await status("working")
+        await until(lambda: len(tg.of("sendChatAction")) == 2)
+        await manager.stop_channel("telegram")
+        assert not ch._typing
+        await status("idle")
+        await manager.start_channel("telegram")
+        await status("working")
+        await until(lambda: len(tg.of("sendChatAction")) == 3)
 
 
 async def test_files_out_and_verify(tg: FakeTelegram, tmp_path):  # noqa: ANN001

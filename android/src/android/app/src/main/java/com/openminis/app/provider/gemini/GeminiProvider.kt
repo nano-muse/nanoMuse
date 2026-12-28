@@ -406,10 +406,11 @@ class GeminiProvider(
         val outputs = model.outputModalities.orEmpty()
         when {
             "audio" in outputs -> config.put("responseModalities", JSONArray().put("AUDIO"))
-            "image" in outputs -> config.put(
-                "responseModalities",
-                JSONArray().put("TEXT").put("IMAGE"),
-            )
+            "image" in outputs -> {
+                // nanoMuse: Gemini image generation can reject even a default text token limit.
+                config.remove("maxOutputTokens")
+                config.put("responseModalities", JSONArray().put("TEXT").put("IMAGE"))
+            }
         }
 
         body.put("generationConfig", config)

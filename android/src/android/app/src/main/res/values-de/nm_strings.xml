@@ -378,7 +378,7 @@
     <string name="nm_own_photo_local">Das Foto bleibt auf diesem Smartphone. Es wird anstelle deines Kontoavatars angezeigt, außer wenn einer deiner eigenen Clips läuft.</string>
     <string name="nm_own_photo_failed">Das Foto konnte nicht aktualisiert werden. Prüfe die Bilddatei und den freien Speicherplatz auf deinem Smartphone.</string>
     <string name="nm_own_clip_title">Dein eigener Clip</string>
-    <string name="nm_own_clip_body">Das Video läuft im Ruhezustand und bei Stimmungen ohne eigenes Video stumm in einer Schleife. Höchstens 15 Sekunden und 30 MB. Wir empfehlen MP4 oder MOV mit H.264.</string>
+    <string name="nm_own_clip_body">Der Clip läuft im Ruhezustand und bei Stimmungen ohne eigenen Clip stumm in einer Schleife. Nutze ein MP4 oder MOV (H.264 empfohlen) oder ein animiertes GIF, höchstens 15 Sekunden und 30 MB.</string>
     <string name="nm_own_clip_on">Dein Clip ist aktiv und läuft für jede Stimmung; wo ein Standbild gezeigt wird, bleiben die gezeichneten Bilder. „Standardgesicht“ entfernt ihn.</string>
     <string name="nm_own_clip_local">Der Clip bleibt auf diesem Telefon. Er wird weder zu nanoMuse Cloud hochgeladen noch mit deinen anderen Geräten synchronisiert.</string>
     <string name="nm_own_clip_choose">Clip auswählen</string>
@@ -391,7 +391,7 @@
     <string name="nm_own_clip_preview_body">So läuft er als Gesicht: stumm, in einer Schleife, auf den Kreis zugeschnitten.</string>
     <string name="nm_own_clip_details">%1$d s · %2$s</string>
     <string name="nm_own_clip_use">Verwenden</string>
-    <string name="nm_own_clip_refused_format">Diese Datei kann hier nicht verwendet werden. Wähle ein MP4 oder MOV mit H.264-Video, höchstens 15 Sekunden und 30 MB.</string>
+    <string name="nm_own_clip_refused_format">Diese Datei kann hier nicht verwendet werden. Wähle ein MP4 oder MOV mit H.264-Video oder ein animiertes GIF, höchstens 15 Sekunden und 30 MB.</string>
     <string name="nm_own_clip_refused_long">Dieser Clip dauert %1$d Sekunden. Die Grenze liegt bei 15 Sekunden und 30 MB.</string>
     <string name="nm_own_clip_refused_large">Dieser Clip hat %1$s. Die Grenze liegt bei 30 MB und 15 Sekunden.</string>
     <string name="nm_own_clip_unreadable">Der Clip konnte nicht gelesen werden. Versuche einen anderen.</string>
@@ -1024,6 +1024,7 @@
     <string name="nm_devices_how">Bitte einfach im Chat: „auf meinem Mac den Downloads-Ordner auflisten“, „sag meinem PC, er soll das Projekt bauen und mir das Log schicken“. Freigaben erscheinen auf diesem Telefon.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">Zeitlimit von %1$d s überschritten. Der nächste Befehl startet in einer neuen Shell. Der Auftrag läuft eventuell noch. Prüfe das vor einem neuen Versuch.</string>
     <string name="nm_hub_err_disconnected">Gerade nicht mit dem Hub verbunden.</string>
     <string name="nm_hub_err_timeout">Der Computer hat nicht rechtzeitig geantwortet.</string>
     <string name="nm_hub_err_device_offline">Dieser Computer ist offline.</string>
@@ -1565,4 +1566,8 @@
     <string name="nm_core_export_failed">Export fehlgeschlagen: %1$s</string>
     <string name="nm_gateway_chat_label">Chat-ID an dieses Gateway senden</string>
     <string name="nm_gateway_chat_label_note">Mit X-Session-Id kann das Gateway Anfragen nach Chat gruppieren. Die ID gilt nur für diesen Anbieter und bleibt nach einem Neustart gleich.</string>
+    <string name="nm_storage_delete_items">Diese Einträge samt Ordnerinhalten unwiderruflich löschen?</string>
+    <string name="nm_storage_clear_chats">Das Löschen von Dateien der ausgewählten Chats lässt sich nicht rückgängig machen. Nachrichten und eingefügter Text bleiben erhalten, ebenso Medien, die andere Chats verwenden oder deren Zuordnung unklar ist.</string>
+    <string name="nm_storage_delete_failed">Einige Einträge konnten nicht gelöscht werden. Prüfe die Liste und versuche es erneut.</string>
+    <string name="nm_storage_read_failed">Dieser Ordner konnte nicht gelesen werden.</string>
 </resources>

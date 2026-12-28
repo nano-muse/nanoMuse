@@ -7,6 +7,22 @@ import XCTest
 /// Gemini 3.5 Flash tool calls (empty assistant/model text after a
 /// thinking-heavy or safety-stripped turn).
 final class GeminiWireFormatTests: XCTestCase {
+    // nanoMuse: the image request still needs its output format and size.
+    func testImageOutputOmitsTextLimit() {
+        let config = GeminiWireFormat.generationConfig([
+            "responseModalities": ["TEXT", "IMAGE"],
+            "imageConfig": ["aspectRatio": "16:9"],
+            "maxOutputTokens": 8192,
+            "max_output_tokens": 4096
+        ])
+        XCTAssertNil(config["maxOutputTokens"])
+        XCTAssertNil(config["max_output_tokens"])
+        XCTAssertEqual(config["responseModalities"] as? [String], ["TEXT", "IMAGE"])
+        XCTAssertEqual(config["imageConfig"] as? [String: String], ["aspectRatio": "16:9"])
+        let chat = GeminiWireFormat.generationConfig(["maxOutputTokens": 1024])
+        XCTAssertEqual(chat["maxOutputTokens"] as? Int, 1024)
+    }
+
 
     // MARK: - nonEmptyText
 

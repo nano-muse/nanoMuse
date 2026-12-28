@@ -4919,7 +4919,9 @@ export default class NanomuseCloud extends Service {
             out.push({
               name: String((att as { name?: string }).name || `image.${ext}`),
               mime,
-              read: async () => (await ctx.attachments.readImage(att)).data,
+              // The attachment store is optional in this session scope. Resolve
+              // it only after sync checks the account, chat and media switches.
+              read: async () => (await ctx.get('attachments')?.readImage(att))?.data,
             })
           }
         }

@@ -102,6 +102,10 @@ fun ConnectorsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit) {
     // what the account's other devices connected (contract C3): names and kinds, no credentials
     val others by SharedConnectors.others(context).collectAsState()
     var open by remember { mutableStateOf<Connector?>(null) }
+    fun select(connector: Connector) {
+        if (Connectors.state(context, connector, servers) == Connectors.State.Custom) onOpenMcp()
+        else open = connector
+    }
 
     // tokens near their end get refreshed on the way in; the entries written by the agent show too
     LaunchedEffect(Unit) {
@@ -155,7 +159,7 @@ fun ConnectorsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit) {
                 MuseCard {
                     group.forEachIndexed { index, connector ->
                         if (index > 0) MuseRowDivider(inset = 64.dp)
-                        ConnectorRow(connector, Connectors.state(context, connector, servers)) { open = connector }
+                        ConnectorRow(connector, Connectors.state(context, connector, servers)) { select(connector) }
                     }
                 }
             }
@@ -175,7 +179,7 @@ fun ConnectorsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .then(if (connector != null) Modifier.clickable { open = connector } else Modifier)
+                                .then(if (connector != null) Modifier.clickable { select(connector) } else Modifier)
                                 .heightIn(min = 60.dp)
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -203,7 +207,7 @@ fun ConnectorsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit) {
             // reached from here only (Settings has one entry for all of this).
             MuseSectionLabel(stringResource(R.string.nm_connectors_own_title))
             MuseCard {
-                val own = servers.count { s -> connectors.none { it.serverId == s.id } }
+                val own = servers.count { s -> connectors.none { it.serverId == s.id && !it.isCustom(s.url) } }
                 Row(
                     Modifier.fillMaxWidth().clickable(onClick = onOpenMcp).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -253,6 +257,7 @@ private fun ConnectorRow(connector: Connector, state: Connectors.State, onClick:
         when (state) {
             Connectors.State.Connected -> Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.nm_connectors_connected), tint = MuseTones.action, modifier = Modifier.size(20.dp))
             Connectors.State.NeedsSignIn -> Text(stringResource(R.string.nm_connectors_needs_sign_in), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Connectors.State.Custom -> Text(stringResource(R.string.nm_connectors_manage), fontSize = 13.sp, color = MuseTones.action)
             Connectors.State.Off -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
         }
     }
@@ -313,7 +318,7 @@ private fun ConnectorSheet(connector: Connector, state: Connectors.State, elsewh
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = ChatColors.background) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LetterMark(connector, 44.dp)
                 Spacer(Modifier.width(14.dp))
@@ -399,7 +404,7 @@ private fun ConnectorSheet(connector: Connector, state: Connectors.State, elsewh
                     onValueChange = { clientSecret = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text(stringResource(R.string.nm_connectors_client_secret)) },
+                    placeholder = { Text(stringResource(if (oauthAuth?.clientSecretRequired == true) R.string.mcp_form_oauth_client_secret else R.string.nm_connectors_client_secret)) },
                     visualTransformation = secretTransformation(showSecrets),
                     trailingIcon = { SecretEye(showSecrets) { showSecrets = !showSecrets } },
                     shape = RoundedCornerShape(14.dp),
@@ -449,7 +454,8 @@ private fun ConnectorSheet(connector: Connector, state: Connectors.State, elsewh
             } else {
                 Button(
                     onClick = { connect() },
-                    enabled = !busy && (!wantsKey || key.isNotBlank()) && (!wantsClient || wantsKey || clientId.isNotBlank()),
+                    enabled = !busy && (!wantsKey || key.isNotBlank()) && (!wantsClient || wantsKey ||
+                        (clientId.isNotBlank() && oauthAuth?.needsClient(clientId, clientSecret) != true)),
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = MuseTones.action),
                     modifier = Modifier.fillMaxWidth().height(48.dp),

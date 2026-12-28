@@ -1,18 +1,22 @@
 package com.openminis.app.ui.settings
 
 import com.openminis.app.R
-import com.openminis.app.ui.components.MinisTextButton
-
-import android.content.Context
-import android.text.format.Formatter
+// nanoMuse: measure chats independently of Alpine and reuse confirmed, account-scoped cleanup.
+import io.github.nanomuse.storage.SessionSpace
+import io.github.nanomuse.storage.SessionStorage
+import io.github.nanomuse.storage.StorageAccess
+import io.github.nanomuse.storage.StorageChat
+import io.github.nanomuse.ui.guard.SessionAccessGate
+import io.github.nanomuse.ui.storage.ClearChats
+import io.github.nanomuse.ui.storage.StorageChatList
+import io.github.nanomuse.ui.storage.storageSize
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,45 +25,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.openminis.app.data.db.ChatDao
-import com.openminis.app.data.db.ChatSessionEntity
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
-private data class SessionStorageInfo(
-    val id: String,
-    val title: String?,
-    val minisSize: Long,
-    val mediaSize: Long,
-) {
-    val totalSize: Long get() = minisSize + mediaSize
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StorageManagementScreen(
     chatDao: ChatDao,
@@ -67,100 +51,32 @@ fun StorageManagementScreen(
     onRootfsClick: () -> Unit,
     onSessionClick: (sessionId: String) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    var isLoading by remember { mutableStateOf(true) }
-    var shellSize by remember { mutableLongStateOf(0L) }
-    var dbSize by remember { mutableLongStateOf(0L) }
-    var sessions by remember { mutableStateOf<List<SessionStorageInfo>>(emptyList()) }
-
-    fun reload() {
-        scope.launch {
-            isLoading = true
-            withContext(Dispatchers.IO) {
-                shellSize = directorySize(File(context.filesDir, "alpine-rootfs"))
-                dbSize = databaseSize(context)
-
-                val allSessions = chatDao.listSessions()
-                val sessionsDir = File(context.filesDir, "minis-sessions")
-                val mediaDir = File(context.filesDir, "media")
-
-                val mediaSizes = mediaSizesBySession(mediaDir, allSessions.map { it.id }.toSet())
-
-                sessions = allSessions.map { session ->
-                    val minisDir = File(sessionsDir, session.id)
-                    SessionStorageInfo(
-                        id = session.id,
-                        title = session.title,
-                        minisSize = directorySize(minisDir),
-                        mediaSize = mediaSizes[session.id] ?: 0L,
-                    )
-                }.sortedByDescending { it.totalSize }
-            }
-            isLoading = false
-        }
-    }
-
-    LaunchedEffect(Unit) { reload() }
-
-    val totalSessionSize = sessions.sumOf { it.totalSize }
-
-    SettingsScaffold(title = stringResource(R.string.storage_title), onBack = onBack) {
+    // nanoMuse: list chats while rootfs, database and file sizes are still being measured.
+    StorageChatList(chatDao, onBack, onSessionClick) { shell, database, sessions ->
         SettingsSection(header = stringResource(R.string.storage_section_overview)) {
             StorageOverviewRow(
                 color = Color(0xFF8E8E93),
                 label = stringResource(R.string.storage_overview_shell),
-                value = Formatter.formatFileSize(context, shellSize),
+                value = shell,
                 onClick = onRootfsClick,
                 showDivider = true,
             )
             StorageOverviewRow(
                 color = Color(0xFF015CFB),
                 label = stringResource(R.string.storage_overview_database),
-                value = Formatter.formatFileSize(context, dbSize),
+                value = database,
                 showDivider = true,
             )
             StorageOverviewRow(
                 color = Color(0xFF5856D6),
                 label = stringResource(R.string.storage_overview_sessions),
-                value = Formatter.formatFileSize(context, totalSessionSize),
+                value = sessions,
                 showDivider = false,
             )
         }
-
-        SettingsSection(header = stringResource(R.string.storage_section_sessions)) {
-            when {
-                isLoading -> Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                }
-                sessions.isEmpty() -> Text(
-                    stringResource(R.string.storage_no_sessions),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
-                )
-                else -> sessions.forEachIndexed { index, session ->
-                    SettingsValueRow(
-                        title = session.title ?: "Untitled",
-                        value = Formatter.formatFileSize(context, session.totalSize),
-                        onClick = { onSessionClick(session.id) },
-                        showDivider = index < sessions.size - 1,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionStorageDetailScreen(
     sessionId: String,
@@ -168,144 +84,57 @@ fun SessionStorageDetailScreen(
     onBack: () -> Unit,
     onBrowseFiles: (rootPath: String) -> Unit = {},
 ) {
+    // nanoMuse: recheck chat ownership and protection before browsing or clearing its files.
+    if (!SessionAccessGate(sessionId)) return
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    var session by remember { mutableStateOf<ChatSessionEntity?>(null) }
-    var minisSize by remember { mutableLongStateOf(0L) }
-    var mediaSize by remember { mutableLongStateOf(0L) }
-    var isClearing by remember { mutableStateOf(false) }
-    var showClearDialog by remember { mutableStateOf(false) }
-
+    val storage = remember(context) { SessionStorage(context.filesDir) }
+    val access = remember(context) { StorageAccess(context.applicationContext) }
+    var revision by remember(sessionId) { mutableIntStateOf(0) }
+    var chat by remember(sessionId, revision) { mutableStateOf<StorageChat?>(null) }
+    var size by remember(sessionId, revision) { mutableStateOf<SessionSpace?>(null) }
+    var confirm by remember(sessionId, revision) { mutableStateOf(false) }
     val sessionsDir = File(context.filesDir, "minis-sessions")
-    val mediaDir = File(context.filesDir, "media")
 
-    fun reload() {
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                session = chatDao.getSession(sessionId)
-                minisSize = directorySize(File(sessionsDir, sessionId))
-                val mediaSizes = mediaSizesBySession(mediaDir, setOf(sessionId))
-                mediaSize = mediaSizes[sessionId] ?: 0L
-            }
-        }
+    LaunchedEffect(sessionId, revision) {
+        chat = access.chats(chatDao, sessionId)?.singleOrNull()
+        if (chat == null) size = SessionSpace(null, null)
+        else storage.scan(setOf(sessionId)) { _, result -> size = result }
     }
 
-    LaunchedEffect(Unit) { reload() }
-
-    val totalSize = minisSize + mediaSize
-    val hasFiles = totalSize > 0
-
-    SettingsScaffold(title = session?.title ?: "Session", onBack = onBack) {
+    SettingsScaffold(title = chat?.title ?: stringResource(R.string.storage_title), onBack = onBack) {
         SettingsSection(header = stringResource(R.string.storage_section_minis_files)) {
-            if (minisSize > 0) {
-                SettingsValueRow(
-                    title = stringResource(R.string.storage_browse_files),
-                    value = Formatter.formatFileSize(context, minisSize),
-                    onClick = {
-                        onBrowseFiles(File(sessionsDir, sessionId).absolutePath)
-                    },
-                    valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    showDivider = false,
-                )
-            } else {
-                Text(
-                    stringResource(R.string.storage_no_minis_files),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
+            SettingsValueRow(
+                title = stringResource(R.string.storage_browse_files),
+                value = storageSize(size?.files, size == null),
+                onClick = if (chat == null || size?.files == 0L) null else ({
+                    onBrowseFiles(File(sessionsDir, sessionId).absolutePath)
+                }),
+                showDivider = false,
+            )
         }
-
-        SettingsSection(header = stringResource(R.string.storage_section_media)) {
-            if (mediaSize > 0) {
-                SettingsValueRow(
-                    title = "Media",
-                    value = Formatter.formatFileSize(context, mediaSize),
-                    showDivider = false,
-                )
-            } else {
-                Text(
-                    stringResource(R.string.storage_no_media_files),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
+        SettingsSection {
+            SettingsValueRow(
+                title = stringResource(R.string.storage_section_media),
+                value = storageSize(size?.media, size == null),
+                showDivider = false,
+            )
         }
-
-        SettingsSection(
-            footer = stringResource(R.string.storage_clear_session_footer),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = hasFiles && !isClearing) { showClearDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isClearing) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        stringResource(R.string.storage_clearing_status),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                } else {
-                    Text(
-                        stringResource(R.string.storage_clear_session_button),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (hasFiles) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (hasFiles) {
-                        Text(
-                            Formatter.formatFileSize(context, totalSize),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+        // nanoMuse: describe retained media before the user starts cleanup.
+        SettingsSection(footer = stringResource(R.string.nm_storage_clear_chats)) {
+            SettingsRow(
+                title = stringResource(R.string.storage_clear_session_button),
+                titleColor = if (chat != null && size?.total != 0L) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = if (chat == null || size?.total == 0L) null else ({ confirm = true }),
+                showChevron = false,
+                showDivider = false,
+                trailing = { Text(storageSize(size?.total, size == null)) },
+            )
         }
-
         Spacer(Modifier.height(24.dp))
     }
-
-    if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = { Text(stringResource(R.string.storage_clear_confirm_title)) },
-            text = {
-                Text("This will delete ${Formatter.formatFileSize(context, totalSize)} of files. This action cannot be undone.")
-            },
-            confirmButton = {
-                MinisTextButton(onClick = {
-                    showClearDialog = false
-                    isClearing = true
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            File(sessionsDir, sessionId).deleteRecursively()
-                            deleteSessionMedia(mediaDir, sessionId)
-                        }
-                        minisSize = 0L
-                        mediaSize = 0L
-                        isClearing = false
-                    }
-                }) {
-                    Text(
-                        "Clear ${Formatter.formatFileSize(context, totalSize)}",
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = {
-                MinisTextButton(onClick = { showClearDialog = false }) { Text(stringResource(R.string.common_cancel)) }
-            },
-        )
+    if (confirm) chat?.let {
+        ClearChats(listOf(it), chatDao, storage, access, cancel = { confirm = false }, reload = { revision++ })
     }
 }
 
@@ -353,49 +182,6 @@ private fun StorageOverviewRow(
                     .height(0.5.dp)
                     .background(divider),
             )
-        }
-    }
-}
-
-private fun directorySize(dir: File): Long {
-    if (!dir.exists()) return 0L
-    var total = 0L
-    dir.walkTopDown().forEach { file ->
-        if (file.isFile) total += file.length()
-    }
-    return total
-}
-
-private fun databaseSize(context: Context): Long {
-    val dbFile = context.getDatabasePath("minis.db")
-    var size = if (dbFile.exists()) dbFile.length() else 0L
-    val wal = File(dbFile.path + "-wal")
-    val shm = File(dbFile.path + "-shm")
-    if (wal.exists()) size += wal.length()
-    if (shm.exists()) size += shm.length()
-    return size
-}
-
-private fun mediaSizesBySession(mediaDir: File, sessionIds: Set<String>): Map<String, Long> {
-    if (!mediaDir.exists()) return emptyMap()
-    val sizes = mutableMapOf<String, Long>()
-    mediaDir.walkTopDown().forEach { file ->
-        if (file.isFile) {
-            val parent = file.parentFile ?: return@forEach
-            val sid = parent.name
-            if (sessionIds.contains(sid)) {
-                sizes[sid] = (sizes[sid] ?: 0L) + file.length()
-            }
-        }
-    }
-    return sizes
-}
-
-private fun deleteSessionMedia(mediaDir: File, sessionId: String) {
-    if (!mediaDir.exists()) return
-    mediaDir.walkTopDown().forEach { dir ->
-        if (dir.isDirectory && dir.name == sessionId) {
-            dir.deleteRecursively()
         }
     }
 }

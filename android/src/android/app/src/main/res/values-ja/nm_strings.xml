@@ -375,7 +375,7 @@
     <string name="nm_own_photo_local">写真はこのスマートフォンにのみ保存されます。自分の動画を再生しているとき以外は、アカウントのアバターの代わりにこの写真が表示されます。</string>
     <string name="nm_own_photo_failed">写真を更新できませんでした。画像ファイルとスマートフォンの空き容量を確認してください。</string>
     <string name="nm_own_clip_title">自分の動画</string>
-    <string name="nm_own_clip_body">待機中と動画を設定していない状態では、この動画を無音で繰り返し再生します。最長 15 秒、最大 30 MB です。H.264 の MP4 または MOV をおすすめします。</string>
+    <string name="nm_own_clip_body">待機中とクリップを設定していない状態では、このクリップを無音で繰り返し再生します。MP4・MOV（H.264 推奨）またはアニメーション GIF に対応、最長 15 秒、最大 30 MB です。</string>
     <string name="nm_own_clip_on">自分の動画が有効で、すべての状態で再生されます。静止画が使われる場所では描かれた画像がそのまま使われます。「標準の顔」で取り除けます。</string>
     <string name="nm_own_clip_local">動画はこの端末にだけ保存されます。nanoMuse Cloud にアップロードされず、他の端末にも同期されません。</string>
     <string name="nm_own_clip_choose">動画を選ぶ</string>
@@ -388,7 +388,7 @@
     <string name="nm_own_clip_preview_body">顔として再生されるとこうなります: 無音、ループ、円形に切り抜き。</string>
     <string name="nm_own_clip_details">%1$d 秒 · %2$s</string>
     <string name="nm_own_clip_use">使う</string>
-    <string name="nm_own_clip_refused_format">このファイルはここでは使えません。H.264 の MP4 または MOV で、15 秒以内かつ 30 MB 以内のものを選んでください。</string>
+    <string name="nm_own_clip_refused_format">このファイルはここでは使えません。H.264 の MP4・MOV、またはアニメーション GIF で、15 秒以内かつ 30 MB 以内のものを選んでください。</string>
     <string name="nm_own_clip_refused_long">この動画は %1$d 秒あります。上限は 15 秒、および 30 MB です。</string>
     <string name="nm_own_clip_refused_large">この動画は %1$s あります。上限は 30 MB、および 15 秒です。</string>
     <string name="nm_own_clip_unreadable">動画を読み込めませんでした。別のものを試してください。</string>
@@ -1020,6 +1020,7 @@
     <string name="nm_devices_how">チャットでこう頼むだけです: 「Mac でダウンロードフォルダの一覧を出して」「PC にプロジェクトをビルドさせてログを送って」。承認はこの端末に表示されます。</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">コマンドが %1$d 秒でタイムアウトしました。次のコマンドは新しいシェルで実行します。処理が続いている可能性があるため、再試行の前に確認してください。</string>
     <string name="nm_hub_err_disconnected">今はハブに接続していません。</string>
     <string name="nm_hub_err_timeout">コンピューターが時間内に応答しませんでした。</string>
     <string name="nm_hub_err_device_offline">そのコンピューターはオフラインです。</string>
@@ -1561,4 +1562,8 @@
     <string name="nm_core_export_failed">エクスポートに失敗しました: %1$s</string>
     <string name="nm_gateway_chat_label">このゲートウェイにチャット ID を送信</string>
     <string name="nm_gateway_chat_label_note">ゲートウェイは X-Session-Id を使ってチャットごとにリクエストをまとめられます。ID はプロバイダーごとに異なり、再起動後も変わりません。</string>
+    <string name="nm_storage_delete_items">選択した項目とフォルダの中身をすべて削除しますか？元に戻せません。</string>
+    <string name="nm_storage_clear_chats">選択したチャットのファイルを削除すると元に戻せません。メッセージ、貼り付けたテキスト、他のチャットで使用中のメディアや所属先が不明なメディアは残ります。</string>
+    <string name="nm_storage_delete_failed">一部の項目を削除できませんでした。一覧を確認してもう一度お試しください。</string>
+    <string name="nm_storage_read_failed">このフォルダを読み取れませんでした。</string>
 </resources>

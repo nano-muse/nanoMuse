@@ -27,7 +27,10 @@ struct NanoMuseConnector: Identifiable, Equatable {
     let name: String
     let category: String
     let url: String
+    let retiredURL: String?
     let auth: Auth
+    let clientSecretRequired: Bool
+    let issuer: String?
     let docs: String?
     let color: Color
     private let aboutEn: String
@@ -36,11 +39,16 @@ struct NanoMuseConnector: Identifiable, Equatable {
     var about: String { NanoMuseLocale.isChinese && !aboutZh.isEmpty ? aboutZh : aboutEn }
     var serverId: String { id }
 
+    func isCustom(_ savedURL: String?) -> Bool {
+        retiredURL != nil && savedURL != retiredURL && savedURL != url
+    }
+
     init?(_ json: [String: Any]) {
         guard let id = json["id"] as? String, let name = json["name"] as? String, let url = json["url"] as? String else { return nil }
         self.id = id
         self.name = name
         self.url = url
+        retiredURL = json["retiredUrl"] as? String
         category = json["category"] as? String ?? "misc"
         docs = (json["docs"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let about = json["about"] as? [String: String] ?? [:]
@@ -48,6 +56,8 @@ struct NanoMuseConnector: Identifiable, Equatable {
         aboutZh = about["zh"] ?? ""
         color = Self.color(hex: json["color"] as? String)
         let a = json["auth"] as? [String: Any] ?? [:]
+        clientSecretRequired = (a["clientSecretRequired"] as? Bool) ?? false
+        issuer = a["issuer"] as? String
         switch a["kind"] as? String ?? "oauth" {
         case "none":
             auth = .none
@@ -116,7 +126,7 @@ enum NanoMuseMcpAuthDiscovery {
     enum Probe {
         case open
         case key(hint: String)
-        case oauth(config: MCPOAuthConfig, clientSecret: String?)
+        case oauth(config: MCPOAuthConfig, clientSecret: String?, resource: String)
         case needsClient
     }
 
@@ -203,7 +213,7 @@ enum NanoMuseMcpAuthDiscovery {
         config.tokenEndpoint = meta["token_endpoint"] as? String ?? ""
         config.scopes = scope
         config.redirectURI = redirectURI
-        return .oauth(config: config, clientSecret: registered.secret)
+        return .oauth(config: config, clientSecret: registered.secret, resource: (prm?["resource"] as? String) ?? url)
     }
 
     private static func authorizationServer(_ base: String) async -> [String: Any]? {
@@ -299,10 +309,12 @@ enum NanoMuseConnectors {
         case failed(String)
     }
 
-    enum State { case off, connected, needsSignIn }
+    enum State { case off, connected, needsSignIn, custom }
 
     static func state(_ connector: NanoMuseConnector, servers: [MCPServerConfig]) -> State {
         guard let server = servers.first(where: { $0.id == connector.serverId }) else { return .off }
+        if connector.isCustom(server.url) { return .custom }
+        if let retired = connector.retiredURL, server.url == retired { return .needsSignIn }
         let wantsToken: Bool = {
             if let o = server.oauth, !o.clientId.isEmpty { return true }
             if case .oauth = connector.auth { return true }
@@ -315,7 +327,7 @@ enum NanoMuseConnectors {
     }
 
     static func connect(_ connector: NanoMuseConnector, key: String? = nil, clientId: String? = nil, clientSecret: String? = nil) async -> Outcome {
-        if let key = key?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+        if connector.issuer == nil, let key = key?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
             return withKey(connector, key: key)
         }
         switch connector.auth {
@@ -325,7 +337,8 @@ enum NanoMuseConnectors {
         case .key(_, _, _, let hint):
             return .needsKey(hint: hint)
         case .oauth(let clientIdRequired, let developer):
-            if clientIdRequired, (clientId ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+            if (clientIdRequired && (clientId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
+                (connector.clientSecretRequired && (clientSecret ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 return .needsClient(developer: developer, redirectURI: MCPOAuthController.defaultRedirectURI)
             }
             return await oauth(connector, clientId: clientId, clientSecret: clientSecret)
@@ -366,6 +379,12 @@ enum NanoMuseConnectors {
         } catch {
             return .failed(error.localizedDescription)
         }
+        if let issuer = connector.issuer {
+            guard case .oauth(let config, _, let resource) = probe, resource == connector.url,
+                  config.authorizationEndpoint.hasPrefix(issuer + "/"), config.tokenEndpoint.hasPrefix(issuer + "/") else {
+                return .failed(String(format: AppLocalized("Connector sign-in failed (%@). Check the connection and OAuth settings, then try again."), "invalid_oauth_metadata"))
+            }
+        }
         switch probe {
         case .open:
             add(connector, server(connector))
@@ -376,8 +395,17 @@ enum NanoMuseConnectors {
             var developer: String?
             if case .oauth(_, let d) = connector.auth { developer = d }
             return .needsClient(developer: developer, redirectURI: redirect)
-        case .oauth(let config, let secret):
+        case .oauth(let config, let secret, _):
             let id = connector.serverId
+            if let previous = MCPStore.shared.servers.first(where: { $0.id == id }) {
+                if connector.isCustom(previous.url) {
+                    return .failed(String(format: AppLocalized("Connector sign-in failed (%@). Check the connection and OAuth settings, then try again."), "custom_server"))
+                }
+                // The Keychain and token bridge use the server id, which survives the move.
+                if let retired = connector.retiredURL, previous.url == retired {
+                    MCPOAuthController.signOut(server: id)
+                }
+            }
             MCPOAuthController.setClientSecret(secret ?? "", server: id)
             var entry = server(connector)
             entry.oauth = config
@@ -598,12 +626,13 @@ struct NanoMuseConnectorsView: View {
     private let catalogue = NanoMuseConnectorsCatalogue.shared
 
     private var connectedCount: Int {
-        catalogue.connectors.filter { NanoMuseConnectors.state($0, servers: mcp.servers) != .off }.count
+        catalogue.connectors.filter { NanoMuseConnectors.state($0, servers: mcp.servers) == .connected }.count
     }
 
     private var ownServers: Int {
-        let ids = Set(catalogue.connectors.map(\.serverId))
-        return mcp.servers.filter { !ids.contains($0.id) }.count
+        mcp.servers.filter { server in
+            !catalogue.connectors.contains { $0.serverId == server.id && !$0.isCustom(server.url) }
+        }.count
     }
 
     private func matches(_ c: NanoMuseConnector) -> Bool {
@@ -715,7 +744,7 @@ struct NanoMuseConnectorsView: View {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             case .needsSignIn:
                 Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-            case .off:
+            case .off, .custom:
                 Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
             }
         }
@@ -759,7 +788,7 @@ private struct NanoMuseConnectorSheet: View {
                         }
                     }
                     .padding(.vertical, 4)
-                    Text(how).font(.footnote).foregroundStyle(.secondary)
+                    if !how.isEmpty { Text(how).font(.footnote).foregroundStyle(.secondary) }
                     if state != .connected, let other = NanoMuseSharedConnectors.shared.elsewhere(connector.serverId).first {
                         // Contract C3: another device of the account has this one; the sign-in is per device.
                         Label(String(format: AppLocalized("Connected on %@. Sign in here to use it on this phone."), other.device.isEmpty ? AppLocalized("another device") : other.device), systemImage: "laptopcomputer.and.iphone")
@@ -814,24 +843,29 @@ private struct NanoMuseConnectorSheet: View {
                         TextField(AppLocalized("OAuth client ID"), text: $clientId)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField(AppLocalized("OAuth client secret (if any)"), text: $clientSecret)
+                        SecureField(connector.clientSecretRequired ? AppLocalized("OAuth client secret") : AppLocalized("OAuth client secret (if any)"), text: $clientSecret)
                         Button(AppLocalized("Sign in")) {
                             run { await NanoMuseConnectors.connect(connector, clientId: clientId, clientSecret: clientSecret) }
                         }
-                        .disabled(clientId.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+                        .disabled(clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy ||
+                                  (connector.clientSecretRequired && clientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                     }
                 }
 
                 Section {
                     switch state {
+                    case .custom:
+                        NavigationLink(AppLocalized("Your own servers")) { MCPIntegrationsView() }
                     case .connected:
                         Label(String(format: AppLocalized("Connected as MCP server “%@”. Its tools are available in every chat."), connector.serverId), systemImage: "checkmark.circle")
                             .font(.footnote)
                         Button(AppLocalized("Disconnect"), role: .destructive) { confirmDisconnect = true }
                     case .needsSignIn:
                         Label(AppLocalized("Sign in needed"), systemImage: "exclamationmark.circle").font(.footnote)
-                        Button(AppLocalized("Sign in")) { run { await NanoMuseConnectors.connect(connector) } }
-                            .disabled(busy)
+                        if ask == nil {
+                            Button(AppLocalized("Sign in")) { run { await NanoMuseConnectors.connect(connector) } }
+                                .disabled(busy)
+                        }
                         Button(AppLocalized("Disconnect"), role: .destructive) { confirmDisconnect = true }
                     case .off:
                         if ask == nil {
@@ -885,6 +919,8 @@ private struct NanoMuseConnectorSheet: View {
             return AppLocalized("Open to everyone, no sign-in needed.")
         case .key(_, _, _, let hint):
             return String(format: AppLocalized("Needs a key from the service: %@. It is kept in the MCP entry on this phone only."), hint)
+        case .oauth(true, _):
+            return ""
         case .oauth:
             return String(format: AppLocalized("Signs in with your %@ account in the browser; nanoMuse registers itself with the service, so there is nothing to type. The token stays on this phone."), connector.name)
         case .auto:

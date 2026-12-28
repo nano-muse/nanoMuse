@@ -381,7 +381,7 @@
     <string name="nm_own_photo_local">Fotografia rămâne pe acest telefon. Apare în locul avatarului contului tău, cu excepția momentelor în care se redă unul dintre clipurile tale.</string>
     <string name="nm_own_photo_failed">Fotografia nu a putut fi actualizată. Verifică fișierul imagine și spațiul disponibil pe telefon.</string>
     <string name="nm_own_clip_title">Clipul tău</string>
-    <string name="nm_own_clip_body">Videoclipul se repetă fără sunet în repaus și pentru stările fără un clip propriu. Cel mult 15 secunde și 30 MB. Recomandăm MP4 sau MOV cu H.264.</string>
+    <string name="nm_own_clip_body">Clipul se repetă fără sunet în repaus și pentru stările fără un clip propriu. Folosește un MP4 sau MOV (H.264 recomandat) ori un GIF animat, cel mult 15 secunde și 30 MB.</string>
     <string name="nm_own_clip_on">Clipul tău este activ și rulează pentru fiecare stare; acolo unde se arată o imagine statică rămân imaginile desenate. „Fața implicită” îl elimină.</string>
     <string name="nm_own_clip_local">Clipul rămâne pe acest telefon. Nu este încărcat în nanoMuse Cloud și nu este sincronizat cu celelalte dispozitive ale tale.</string>
     <string name="nm_own_clip_choose">Alege un clip</string>
@@ -394,7 +394,7 @@
     <string name="nm_own_clip_preview_body">Așa rulează ca față: fără sunet, în buclă, decupat în cerc.</string>
     <string name="nm_own_clip_details">%1$d s · %2$s</string>
     <string name="nm_own_clip_use">Folosește</string>
-    <string name="nm_own_clip_refused_format">Fișierul acela nu poate fi folosit aici. Alege un MP4 sau MOV cu video H.264, cel mult 15 secunde și 30 MB.</string>
+    <string name="nm_own_clip_refused_format">Fișierul acela nu poate fi folosit aici. Alege un MP4 sau MOV cu video H.264, sau un GIF animat, cel mult 15 secunde și 30 MB.</string>
     <string name="nm_own_clip_refused_long">Clipul acela durează %1$d secunde. Limita este de 15 secunde, și 30 MB.</string>
     <string name="nm_own_clip_refused_large">Clipul acela are %1$s. Limita este de 30 MB, și 15 secunde.</string>
     <string name="nm_own_clip_unreadable">Clipul nu a putut fi citit. Încearcă altul.</string>
@@ -1028,6 +1028,7 @@
     <string name="nm_devices_how">Într-o conversație, pur și simplu cere: „pe Mac-ul meu, listează dosarul de descărcări”, „spune-i PC-ului să construiască proiectul și să-mi trimită logul”. Aprobările apar pe acest telefon.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">Comanda a depășit limita de %1$d s. Următoarea comandă va folosi un shell nou. Sarcina poate rula în continuare. Verifică înainte de a reîncerca.</string>
     <string name="nm_hub_err_disconnected">Momentan nu există conexiune la hub.</string>
     <string name="nm_hub_err_timeout">Computerul nu a răspuns la timp.</string>
     <string name="nm_hub_err_device_offline">Acel computer e offline.</string>
@@ -1569,4 +1570,8 @@
     <string name="nm_core_export_failed">Export eșuat: %1$s</string>
     <string name="nm_gateway_chat_label">Trimite un ID de conversație către acest gateway</string>
     <string name="nm_gateway_chat_label_note">X-Session-Id permite gruparea cererilor după conversație. ID-ul este unic pentru acest furnizor și rămâne același după repornire.</string>
+    <string name="nm_storage_delete_items">Ștergi elementele selectate și tot conținutul dosarelor? Acțiunea nu poate fi anulată.</string>
+    <string name="nm_storage_clear_chats">Ștergerea fișierelor din conversațiile selectate este definitivă. Se păstrează mesajele, textul lipit și fișierele media folosite în alte conversații sau a căror origine nu poate fi stabilită.</string>
+    <string name="nm_storage_delete_failed">Unele elemente nu au putut fi șterse. Verifică lista și încearcă din nou.</string>
+    <string name="nm_storage_read_failed">Acest dosar nu a putut fi citit.</string>
 </resources>

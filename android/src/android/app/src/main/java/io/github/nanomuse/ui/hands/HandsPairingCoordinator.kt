@@ -51,8 +51,10 @@ internal object HandsPairingCoordinator {
     @Volatile
     private var submitted = false
 
-    fun startRepair() {
+    /** Leaves any connection attempt behind, so that a new pairing is always possible. */
+    fun startRepair(context: Context) {
         _repairing.value = true
+        HandsWireless.cancelAttempt(context)
     }
 
     fun cancelRepair() {

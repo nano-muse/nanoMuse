@@ -8,11 +8,13 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Added Fluence Inference to the own-key catalogue: a prepaid OpenAI-compatible API at `https://api.fluence.cloud/v1`, a key from [inference.fluence.cloud/app/keys](https://inference.fluence.cloud/app/keys); one key reaches Claude, GPT, Gemini, DeepSeek, Qwen, GLM and other models. Model ids carry the vendor's name as its public `/v1/models` list names them; the default model is `deepseek/deepseek-v4.1-flash`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape; picture input, image generation and video are not claimed.
+- Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 
 ### Web
 
@@ -21,24 +23,35 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Fixed pictures sent from the desktop showing up as file names on phones even with media sync on. For #1144.
 - Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
+- Moved the Asana connector on desktop, Android and iPhone to Asana MCP v2. Old connections now prompt for a new sign-in using your own Asana MCP app's client ID and secret. For #1138.
 
 ### Android
 
+- Fixed native Gemini image requests failing with HTTP 400 when the model rejected the text output limit. For #1131.
 - Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.
 - Fixed `android-a11y-cli status` to report the accessibility service and overlay permission separately. For #1106.
+- Fixed Storage showing 0 B while scanning the shell. Sessions now appear before size checks finish, sort largest first and show unknown for incomplete measurements. For #1136.
+- Added confirmed folder and multi-item deletion in chat files, including right after the first reply. Storage can clear several chats' files together while keeping messages, pasted text and media used by other chats. Corrected the Android agent's list of available session commands. For #1135 and #1137.
 - Standardized read-only permission checks across six phone tools and distinguished missing Android permissions from tool restrictions. For #1111.
+- Fixed a timed-out or cancelled shell command blocking later commands in the same chat or mixing its output into their results. Long scripts no longer keep executing later lines because the input pipe is full. For #1134.
 - Added a warning in Appearance and the voice picker when Android has no visible speech engine. `android-speak` now distinguishes missing engines from ones that have not started.
 - Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.
 - Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
 - Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 - Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
 - Kept the previous avatar clip if saving its replacement failed and explained how to retry. For #1100.
+- Added animated GIF support for custom avatar clips (default and per-mood) in the avatar studio and profile menu, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
+- Fixed **Background screen setup** staying on the connecting step after a connection timed out or was interrupted, including after the pairing was revoked in Android. **Pair again** and **Forget this pairing** now stay available while it connects. For #1124.
 
 ### iOS
 
+- Omitted the text output limit when requesting images through the native Gemini provider. For #1131.
 - Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
 - Fixed the sign-in screen keeping the previous server's settings, code and resend timer after switching servers. For #1109.
+- Added animated GIF support for custom avatar clips (default and per-mood) from Photos and Files, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
+- Kept the previous clip and the preview open when saving failed. Prevented overlapping GIF playback after returning to the app.
 - Added a Japanese Ideas list for people using the iPhone app in Japanese.
 
 ### Project

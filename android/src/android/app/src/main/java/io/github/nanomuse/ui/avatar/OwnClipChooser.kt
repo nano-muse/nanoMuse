@@ -120,7 +120,7 @@ fun OwnClipChooserHost(state: OwnClipChooserState) {
         }
     }
     LaunchedEffect(state.request) {
-        if (state.request > 0) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        if (state.request > 0) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
 
     if (busy) {
@@ -163,13 +163,17 @@ fun OwnClipChooserHost(state: OwnClipChooserState) {
                             modifier = Modifier.size(148.dp),
                         )
                     }
-                    LoopingClip(key = "pending:" + p.file.path, modifier = Modifier.size(148.dp)) { it.setDataSource(p.file.path) }
+                    if (p.kind == OwnClip.Kind.GIF) {
+                        LoopingGif(key = "pending:" + p.file.path, file = p.file, modifier = Modifier.size(148.dp))
+                    } else {
+                        LoopingClip(key = "pending:" + p.file.path, modifier = Modifier.size(148.dp)) { it.setDataSource(p.file.path) }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     stringResource(
                         R.string.nm_own_clip_details,
-                        ((p.durationMs + 500L) / 1000L).toInt(),
+                        maxOf(1, ((p.durationMs + 500L) / 1000L).toInt()),
                         android.text.format.Formatter.formatShortFileSize(context, p.bytes),
                     ),
                     fontSize = 13.sp,

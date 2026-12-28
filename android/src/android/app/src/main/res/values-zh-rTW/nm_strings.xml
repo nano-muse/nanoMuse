@@ -363,7 +363,7 @@
     <string name="nm_own_photo_local">照片只儲存在這支手機上，顯示時會取代帳號形象。如果你選了自己的影片，會優先播放影片。</string>
     <string name="nm_own_photo_failed">無法更新照片，請檢查圖片檔案和手機剩餘儲存空間。</string>
     <string name="nm_own_clip_title">你自己的影片</string>
-    <string name="nm_own_clip_body">待機時會靜音循環播放。其他狀態若未另設影片，也會播放這段。最長 15 秒，最大 30 MB，建議使用 H.264 編碼的 MP4 或 MOV。</string>
+    <string name="nm_own_clip_body">待機時會靜音循環播放。其他狀態若未另設影片，也會播放這段。支援 H.264 編碼的 MP4 或 MOV，以及動態 GIF，最長 15 秒，最大 30 MB。</string>
     <string name="nm_own_clip_on">你的影片已啟用，所有狀態都播放它；需要靜態圖的地方仍用畫好的圖片。「預設形象」可移除它。</string>
     <string name="nm_own_clip_local">影片只保存在這支手機上，不會上傳到 nanoMuse Cloud，也不會同步到你的其他裝置。</string>
     <string name="nm_own_clip_choose">選擇影片</string>
@@ -376,7 +376,7 @@
     <string name="nm_own_clip_preview_body">作為形象時就是這樣播放的：靜音、循環、裁成圓形。</string>
     <string name="nm_own_clip_details">%1$d 秒 · %2$s</string>
     <string name="nm_own_clip_use">使用</string>
-    <string name="nm_own_clip_refused_format">這個檔案無法在這裡使用。請選擇 MP4 或 MOV（H.264 影片），最長 15 秒、最大 30 MB。</string>
+    <string name="nm_own_clip_refused_format">這個檔案無法在這裡使用。請選擇 H.264 編碼的 MP4、MOV 或動態 GIF，最長 15 秒、最大 30 MB。</string>
     <string name="nm_own_clip_refused_long">這段影片長 %1$d 秒。上限是 15 秒，以及 30 MB。</string>
     <string name="nm_own_clip_refused_large">這段影片有 %1$s。上限是 30 MB，以及 15 秒。</string>
     <string name="nm_own_clip_unreadable">無法讀取這段影片，請換一段試試。</string>
@@ -994,6 +994,7 @@
     <string name="nm_devices_forget_sub">把這台裝置從清單中移除。它下次用這個帳號登入時會重新出現。</string>
     <string name="nm_devices_how">在聊天裡直接說就好：「在我的 Mac 上列出下載資料夾」「讓電腦把專案編譯一遍，把日誌傳給我」。需要確認的事會在這支手機上跳出卡片。</string>
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">指令在 %1$d 秒後逾時。下一個指令會使用新的 Shell。原工作可能仍在執行，請先確認再重試。</string>
     <string name="nm_hub_err_disconnected">現在沒有連上中繼。</string>
     <string name="nm_hub_err_timeout">電腦沒有及時回應。</string>
     <string name="nm_hub_err_device_offline">那台電腦不在線上。</string>
@@ -1531,4 +1532,8 @@
     <string name="nm_core_export_failed">匯出失敗：%1$s</string>
     <string name="nm_gateway_chat_label">向此閘道傳送對話識別碼</string>
     <string name="nm_gateway_chat_label_note">閘道可透過 X-Session-Id 依對話彙整請求。每個服務商使用不同的識別碼，重新啟動後仍會保留。</string>
+    <string name="nm_storage_delete_items">刪除所選項目及資料夾中的所有內容？刪除後無法復原。</string>
+    <string name="nm_storage_clear_chats">清除所選對話的檔案後無法復原。聊天記錄和貼上的文字會保留，其他對話仍在使用或歸屬不明的媒體也會保留。</string>
+    <string name="nm_storage_delete_failed">部分項目未能刪除，請檢查清單後重試。</string>
+    <string name="nm_storage_read_failed">無法讀取此資料夾。</string>
 </resources>

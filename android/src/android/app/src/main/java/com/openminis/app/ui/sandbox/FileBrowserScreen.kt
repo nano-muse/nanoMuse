@@ -70,6 +70,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.openminis.app.ui.components.MinisTextButton
+// nanoMuse: explicit selection and confirmation in a session's file browser.
+import android.text.format.Formatter
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
+import io.github.nanomuse.ui.guard.SessionAccessGate
+import io.github.nanomuse.ui.storage.ConfirmStorageDelete
+import io.github.nanomuse.ui.storage.SelectActions
+import io.github.nanomuse.ui.storage.storageSize
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,8 +86,12 @@ fun FileBrowserScreen(
     onBack: () -> Unit,
     onPreviewFile: (FileItem) -> Unit,
 ) {
+    // nanoMuse: a selection always belongs to the folder where it was made.
+    val sid = viewModel.sessionId
+    if (sid != null && !SessionAccessGate(sid)) return
     val state by viewModel.uiState.collectAsState()
-    var deleteTarget by remember { mutableStateOf<FileItem?>(null) }
+    var selected by remember(state.currentPath) { mutableStateOf<Set<FileItem>?>(null) }
+    var pending by remember(state.currentPath) { mutableStateOf<List<FileItem>?>(null) }
     // T-pwa-3: long-press → "Add to Home Screen" sheet, hosted at screen
     // scope so the dropdown can dismiss before the bottom-sheet appears.
     var webAppSheetSource by remember { mutableStateOf<com.openminis.app.webapp.WebAppSource.HostFile?>(null) }
@@ -93,7 +105,9 @@ fun FileBrowserScreen(
     // kept for the same shortcut and to flip the back button into a
     // pure "close" affordance once the user is back at the entry dir.
     val handleBack = {
-        if (!state.canGoBack || !viewModel.goBack()) onBack()
+        // nanoMuse: let Back exit selection mode before leaving the folder.
+        if (selected != null) selected = null
+        else if (!state.canGoBack || !viewModel.goBack()) onBack()
     }
 
     BackHandler(enabled = true, onBack = handleBack)
@@ -101,17 +115,30 @@ fun FileBrowserScreen(
     Scaffold(
         topBar = {
             io.github.nanomuse.ui.muse.MuseTopAppBar( // nanoMuse: Muse's bar (drop-in for TopAppBar)
-                title = { Text(stringResource(R.string.filebrowser_title)) },
+                // nanoMuse: show how many entries would be removed.
+                title = {
+                    Text(selected?.let { stringResource(R.string.sessionlist_n_selected, it.size) }
+                        ?: stringResource(R.string.filebrowser_title))
+                },
                 navigationIcon = {
                     IconButton(onClick = handleBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 actions = {
+                    // nanoMuse: toolbar selection includes files and folders inside a chat section.
+                    if (state.canSelect && !state.isLoading && !state.isClearing && !state.isEmpty) {
+                        SelectActions(
+                            count = selected?.size,
+                            start = { selected = emptySet() },
+                            cancel = { selected = null },
+                            confirm = { pending = selected.orEmpty().toList() },
+                        )
+                    }
                     // T-hidden-files a3e7f1d0: trailing toolbar collapsed
                     // to a single ⋯ menu (was a Sort-only IconButton). All
                     // functional actions now live under one entry point.
-                    MoreMenu(
+                    if (selected == null && !state.isClearing && !state.isLoading) MoreMenu(
                         sortKey = state.sortKey,
                         ascending = state.sortAscending,
                         foldersFirst = state.foldersFirst,
@@ -140,7 +167,7 @@ fun FileBrowserScreen(
 
             // Content
             when {
-                state.isLoading -> {
+                (state.isLoading && state.items.isEmpty()) || state.isClearing -> { // nanoMuse: show a first batch early.
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
@@ -171,6 +198,8 @@ fun FileBrowserScreen(
                 }
 
                 else -> {
+                    // nanoMuse: keep the first entries usable while loading the rest of a large folder.
+                    if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(vertical = 4.dp),
@@ -179,14 +208,26 @@ fun FileBrowserScreen(
                             FileItemRow(
                                 item = item,
                                 currentLinuxPath = state.currentLinuxPath,
+                                // nanoMuse: only enable folder deletion below a session bind root.
+                                canDelete = !state.isLoading && !state.sessionRoot && (state.canSelect || !item.isDirectory),
+                                selected = selected?.contains(item),
+                                sectionSize = if (item.name in state.sectionSizes) {
+                                    storageSize(state.sectionSizes[item.name], false)
+                                } else null,
                                 onClick = {
-                                    if (item.isDirectory) {
+                                    val choice = selected
+                                    if (choice != null) {
+                                        selected = if (item in choice) choice - item else choice + item
+                                    } else if (item.isSymlink && state.canSelect) {
+                                        // nanoMuse: a session link can be unlinked, never opened as its target.
+                                        if (!state.isLoading) selected = setOf(item)
+                                    } else if (item.isDirectory) {
                                         viewModel.navigateTo(item)
                                     } else {
                                         onPreviewFile(item)
                                     }
                                 },
-                                onDelete = { deleteTarget = item },
+                                onDelete = { pending = listOf(item) },
                                 onAddToHome = { source -> webAppSheetSource = source },
                             )
                             HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
@@ -197,24 +238,15 @@ fun FileBrowserScreen(
         }
     }
 
-    // Delete confirmation
-    deleteTarget?.let { item ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text(stringResource(R.string.filebrowser_delete_title, item.name)) },
-            text = { Text(stringResource(R.string.filebrowser_delete_message)) },
-            confirmButton = {
-                MinisTextButton(onClick = {
-                    viewModel.deleteItem(item)
-                    deleteTarget = null
-                }) {
-                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                MinisTextButton(onClick = { deleteTarget = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
+    // nanoMuse: confirm the captured entries once, then refresh once after the batch.
+    pending?.takeIf { it.isNotEmpty() }?.let { targets ->
+        ConfirmStorageDelete(
+            names = targets.map { it.name },
+            onCancel = { pending = null },
+            onConfirm = {
+                pending = null
+                selected = null
+                viewModel.deleteItems(targets)
             },
         )
     }
@@ -230,14 +262,16 @@ fun FileBrowserScreen(
     }
 
     // Error dialog
-    state.errorMessage?.let { msg ->
+    state.errorRes?.let { msg -> // nanoMuse: report failed reads and partial deletions.
         AlertDialog(
             onDismissRequest = { viewModel.dismissError() },
             title = { Text(stringResource(R.string.filebrowser_error_title)) },
-            text = { Text(msg) },
+            text = { Text(stringResource(msg)) },
             confirmButton = {
-                MinisTextButton(onClick = { viewModel.dismissError() }) {
-                    Text("OK")  // OK is locale-neutral
+                if (msg == R.string.nm_storage_read_failed) {
+                    MinisTextButton(onClick = viewModel::retryLoad) { Text(stringResource(R.string.chat_longpress_retry)) }
+                } else {
+                    MinisTextButton(onClick = viewModel::dismissError) { Text(stringResource(R.string.ok)) }
                 }
             },
         )
@@ -281,6 +315,10 @@ private fun BreadcrumbBar(
 private fun FileItemRow(
     item: FileItem,
     currentLinuxPath: String?,
+    // nanoMuse: sizes for the four chat sections, selection within each.
+    canDelete: Boolean,
+    selected: Boolean?,
+    sectionSize: String?,
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onAddToHome: (com.openminis.app.webapp.WebAppSource.HostFile) -> Unit,
@@ -349,9 +387,12 @@ private fun FileItemRow(
             // mtime + size on a single row, mirroring iOS: "size · mtime"
             // (size omitted for directories, mtime omitted when stat = 0).
             val mtime = item.formattedDate
-            if (!item.isDirectory || mtime.isNotEmpty()) {
+            // nanoMuse: format with the actual locale and display measured section sizes.
+            if (!item.isDirectory || sectionSize != null || mtime.isNotEmpty()) {
+                val context = LocalContext.current
                 val parts = buildList {
-                    if (!item.isDirectory) add(item.formattedSize)
+                    if (!item.isDirectory) add(Formatter.formatFileSize(context, item.size))
+                    else if (sectionSize != null) add(sectionSize)
                     if (mtime.isNotEmpty()) add(mtime)
                 }
                 Text(
@@ -362,8 +403,10 @@ private fun FileItemRow(
             }
         }
 
-        // Delete button for non-directory items
-        if (!item.isDirectory) {
+        // nanoMuse: show checkboxes while selecting, otherwise offer confirmed deletion.
+        if (selected != null) {
+            Checkbox(checked = selected, onCheckedChange = null)
+        } else if (canDelete) {
             IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                 Icon(
                     Icons.Filled.Delete,
@@ -375,7 +418,7 @@ private fun FileItemRow(
         }
 
         // Chevron for directories
-        if (item.isDirectory) {
+        if (item.isDirectory && selected == null) { // nanoMuse: a tap now toggles selection.
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
