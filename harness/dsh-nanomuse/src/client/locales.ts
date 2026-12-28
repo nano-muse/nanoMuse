@@ -614,6 +614,8 @@ export const en = {
   dataSignedOut: 'Sign in and this page decides what nanoMuse Cloud keeps.',
   // the composer
   cpPlaceholder: 'Message',
+  cpImageUnreadable: 'Could not read the image. Save a new copy as JPG or PNG and try again.',
+  cpImageMismatch: 'The image format does not match its file type. Export it as JPG or PNG and try again.',
   // app behaviour (the shell's switches) and the bug report
   abTitle: 'App behavior',
   abOpenAtLogin: 'Open at login',
@@ -2373,6 +2375,8 @@ export const zh: typeof en = {
   dataSignedOut: '登录后，这里可以决定 nanoMuse Cloud 保留什么。',
   // the composer
   cpPlaceholder: '消息',
+  cpImageUnreadable: '无法读取图片，请另存为 JPG 或 PNG 后重试。',
+  cpImageMismatch: '图片内容与标注的格式不符，请重新导出为 JPG 或 PNG 后重试。',
   // app behaviour (the shell's switches) and the bug report
   abTitle: '应用行为',
   abOpenAtLogin: '开机启动',
@@ -4114,6 +4118,8 @@ export const ja: typeof en = {
   dataPrivacyText: '会話やメディアをデバイス間でどのように同期するかをあなたが決められます。保存されたクラウドの記録やアカウントはいつでも削除できます。',
   dataSignedOut: 'サインインすると、このページで nanoMuse Cloud が保持するものを決められます。',
   cpPlaceholder: 'メッセージ',
+  cpImageUnreadable: '画像を読み取れません。JPG または PNG で保存し直して、もう一度お試しください。',
+  cpImageMismatch: '画像の形式がファイルの種類と一致しません。JPG または PNG で書き出して、もう一度お試しください。',
   abTitle: 'アプリの動作',
   abOpenAtLogin: 'ログイン時に開く',
   abOpenAtLoginSub: 'nanoMuse はコンピューターとともに起動し、メニューバーで待機します。',

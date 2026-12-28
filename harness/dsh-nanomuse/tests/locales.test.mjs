@@ -151,6 +151,8 @@ test('every key is used somewhere in the client or the host', async () => {
     }
   }
   await walk(src)
+  // The desktop build adds the attachment error messages to the Harness composer.
+  text += await readFile(join(here, '..', '..', 'desktop', 'scripts', 'chat-images.mjs'), 'utf8')
   const dead = Object.keys(en).filter((k) => !COMPUTED_PREFIXES.some((p) => k.startsWith(p)) && !new RegExp(`\\b${k}\\b`).test(text))
   assert.deepEqual(dead, [], 'locale keys nothing reads')
 })

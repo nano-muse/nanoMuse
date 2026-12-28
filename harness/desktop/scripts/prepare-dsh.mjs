@@ -21,6 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { patchClearedSessionAccess } from "./cleared-session-access.mjs";
 import { patchCapacityDefaults } from "./capacity-defaults.mjs";
+import { patchChatImages } from "./chat-images.mjs";
 import { patchLocalConnection } from "./local-connection.mjs";
 import { shellArgs } from "./shell-args.mjs";
 
@@ -83,6 +84,7 @@ run(
   { cwd: out, shell, env: { ...process.env, npm_config_registry: REGISTRY } },
 );
 patchCapacityDefaults(out);
+patchChatImages(out);
 patchClearedSessionAccess(out);
 patchLocalConnection(out);
 // what @deepseek-ai/dsh-subprocess-local's postinstall does: the executable bit the tarball

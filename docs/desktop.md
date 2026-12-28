@@ -10,6 +10,11 @@ runtime for the hands are inside.
 
 Chat paragraphs follow the first letter with a clear writing direction. Persian and Arabic paragraphs can sit alongside English ones. Code blocks stay left to right.
 
+When you send an image attachment in chat, nanoMuse checks the file contents
+to identify PNG, JPEG, GIF and WebP images. For example, it sends a PNG named
+`photo.jpg` as a PNG and leaves the original file unchanged. If nanoMuse
+cannot read the image, save a copy as JPG or PNG and try again.
+
 You can open the first setup screen and load the local chat list while offline.
 If this computer loses its connection to the relay, device chats keep drafts and
 pause sending. The other device's status stays unknown until this computer
