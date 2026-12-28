@@ -18,6 +18,7 @@
 //
 
 import AVFoundation
+import Darwin
 import ImageIO
 import PhotosUI
 import SwiftUI
@@ -205,11 +206,16 @@ final class NanoMuseOwnClip: ObservableObject {
         moodPosters = stills
     }
 
+    /// Previews are staged beside the active file. A failed rename leaves both files intact.
+    nonisolated static func installClip(_ staged: URL, at destination: URL) throws {
+        guard Darwin.rename(staged.path, destination.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+
     /// "Use": the pending copy becomes the clip, its first frame the still.
-    func adopt(_ pending: Pending, mood: NanoMuseMood? = nil) {
+    func adopt(_ pending: Pending, mood: NanoMuseMood? = nil) throws {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: pending.url.path) else { return }
-        try? fm.createDirectory(at: NanoMuseFaceStore.directory, withIntermediateDirectories: true)
         let destination: URL
         let alternate: URL
         if pending.kind == .gif {
@@ -220,31 +226,10 @@ final class NanoMuseOwnClip: ObservableObject {
             alternate = mood.map(Self.moodGifClipFile) ?? Self.gifClipFile
         }
         let still = mood.map(Self.moodPosterFile) ?? Self.posterFile
-        var saved = false
-        if fm.fileExists(atPath: destination.path) {
-            if (try? fm.replaceItemAt(destination, withItemAt: pending.url)) != nil {
-                saved = true
-            }
-        }
-        if !saved {
-            do {
-                if fm.fileExists(atPath: destination.path) {
-                    try fm.removeItem(at: destination)
-                }
-                try fm.moveItem(at: pending.url, to: destination)
-                saved = true
-            } catch {
-                if (try? fm.copyItem(at: pending.url, to: destination)) != nil {
-                    try? fm.removeItem(at: pending.url)
-                    saved = true
-                }
-            }
-        }
-        guard saved else { return }
+        try Self.installClip(pending.url, at: destination)
         try? fm.removeItem(at: alternate)
         Self.keepOutOfBackup(destination)
-        if let poster = pending.poster, let png = poster.pngData() {
-            try? png.write(to: still, options: .atomic)
+        if let png = pending.poster?.pngData(), (try? png.write(to: still, options: .atomic)) != nil {
             Self.keepOutOfBackup(still)
         } else {
             try? fm.removeItem(at: still)
@@ -600,7 +585,7 @@ struct NanoMuseOwnClipHost: ViewModifier {
                 NanoMuseOwnClipPreview(
                     pending: pending,
                     onUse: {
-                        NanoMuseOwnClip.shared.adopt(pending, mood: pending.mood)
+                        try NanoMuseOwnClip.shared.adopt(pending, mood: pending.mood)
                         picker.pending = nil
                     },
                     onCancel: {
@@ -639,8 +624,9 @@ extension View {
 /// "Use" and "Cancel", and the sentence that it stays on this phone.
 struct NanoMuseOwnClipPreview: View {
     let pending: NanoMuseOwnClip.Pending
-    var onUse: () -> Void
+    var onUse: () throws -> Void
     var onCancel: () -> Void
+    @State private var saveError: String?
 
     var body: some View {
         VStack(spacing: 14) {
@@ -667,8 +653,15 @@ struct NanoMuseOwnClipPreview: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
+            if let saveError {
+                Text(saveError).font(.footnote).foregroundStyle(.red)
+            }
             Button {
-                onUse()
+                do {
+                    try onUse()
+                } catch {
+                    saveError = String(format: AppLocalized("Save failed: %@"), error.localizedDescription)
+                }
             } label: {
                 Text(AppLocalized("Use"))
                     .font(.body.weight(.semibold))

@@ -738,11 +738,13 @@ final class NanoMuseGifPlayers {
     private func startIfNeeded(key: String, entry: Entry) {
         guard entry.task == nil else { return }
         entry.task = Task { @MainActor [weak self, weak entry] in
-            guard let entry else { return }
+            guard let entry, !Task.isCancelled else { return }
+            // Detach and suspension clear the slot themselves. A cancelled loop may
+            // finish decoding after a foreground loop has already taken its place.
+            defer { if !Task.isCancelled { entry.task = nil } }
             if entry.delays.isEmpty {
                 let loaded = await entry.decoder.loadDelays()
                 guard !Task.isCancelled, let self, self.entries[key] === entry, !loaded.isEmpty else {
-                    entry.task = nil
                     return
                 }
                 entry.delays = loaded
@@ -750,7 +752,6 @@ final class NanoMuseGifPlayers {
             if entry.currentImage == nil {
                 if let first = await entry.decoder.frame(at: entry.frameIndex) {
                     guard !Task.isCancelled, let self, self.entries[key] === entry else {
-                        entry.task = nil
                         return
                     }
                     entry.currentImage = first
@@ -783,7 +784,6 @@ final class NanoMuseGifPlayers {
                 }
                 entry.frameIndex = nextIndex
             }
-            entry.task = nil
         }
     }
 

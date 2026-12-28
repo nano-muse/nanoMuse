@@ -108,6 +108,8 @@ removes the clip, and the studio face or the dragon shows again.
 On Android, you can import a clip without generating a studio avatar first. The app creates
 its local folder for the preview. If saving a replacement fails, the previous clip stays in
 place. Pick the new clip again to retry.
+On iPhone, the preview stays open if saving fails. Your old clip is still in place.
+Tap **Use** to retry or **Cancel** to discard the preview.
 
 Use a clip up to 15 seconds and 30 MB. An MP4 or MOV with H.264 video works across
 [devices](every-device.md). iPhone and desktop also accept HEVC when the device can play it.

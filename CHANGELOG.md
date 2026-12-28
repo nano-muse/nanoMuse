@@ -38,6 +38,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### iOS
 
 - Added animated GIF support for custom avatar clips (default and per-mood) from Photos and Files, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
+- Kept the previous clip and the preview open when saving failed. Prevented overlapping GIF playback after returning to the app.
 
 - Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
 - Fixed the sign-in screen keeping the previous server's settings, code and resend timer after switching servers. For #1109.

@@ -12,6 +12,24 @@ import XCTest
 
 final class NanoMuseOwnClipTests: XCTestCase {
 
+    func testFailedReplacementKeepsTheClipAndAllowsRetry() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let clip = dir.appendingPathComponent("own-clip.gif")
+        let pending = dir.appendingPathComponent("pending.gif")
+        let original = gifData()
+        let replacement = gifData(frameDelaysCs: [20, 30])
+        try original.write(to: clip)
+        XCTAssertThrowsError(try NanoMuseOwnClip.installClip(pending, at: clip))
+        XCTAssertEqual(try Data(contentsOf: clip), original)
+        try replacement.write(to: pending)
+        try NanoMuseOwnClip.installClip(pending, at: clip)
+        XCTAssertEqual(try Data(contentsOf: clip), replacement)
+        XCTAssertFalse(fm.fileExists(atPath: pending.path))
+    }
+
     private func gifData(
         width: Int = 2,
         height: Int = 2,
