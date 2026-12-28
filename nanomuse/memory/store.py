@@ -286,7 +286,14 @@ class MemoryStore:
             self._conn.execute(
                 "UPDATE memories SET content = ?, category = ?, updated_at = ?, model = ?, "
                 "confidence = ? WHERE id = ?",
-                (item.content, item.category, item.updated_at, item.model, item.confidence, item.id),
+                (
+                    item.content,
+                    item.category,
+                    item.updated_at,
+                    item.model,
+                    item.confidence,
+                    item.id,
+                ),
             )
             # Keep vectors for a label-only edit, never for an approval note or old text.
             self._conn.execute(
