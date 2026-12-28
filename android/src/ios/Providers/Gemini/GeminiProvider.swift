@@ -386,7 +386,8 @@ final class GeminiProvider: LLMProvider {
             }
         }
 
-        body["generationConfig"] = config
+        // nanoMuse: apply the image model's limits after merging caller options.
+        body["generationConfig"] = GeminiWireFormat.generationConfig(config)
 
         return body
     }

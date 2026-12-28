@@ -101,7 +101,8 @@ class ImageModelRequestsTest {
             val config = body.getJSONObject("generationConfig")
             val modalities = config.getJSONArray("responseModalities")
             assertEquals(listOf("TEXT", "IMAGE"), (0 until modalities.length()).map { modalities.getString(it) })
-            assertEquals(4096, config.getInt("maxOutputTokens"))
+            assertFalse(config.has("maxOutputTokens"))
+            assertEquals(4096, model.maxOutputTokens)
             val contents = body.getJSONArray("contents")
             assertEquals(1, contents.length())
             assertEquals("user", contents.getJSONObject(0).getString("role"))
@@ -112,6 +113,24 @@ class ImageModelRequestsTest {
             assertTrue(response.mediaAttachments.isEmpty())
         } finally {
             server.shutdown()
+        }
+    }
+
+    @Test fun `native Gemini image generation omits the default text limit for a new model`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}"""))
+            val model = ImageModelRequests.modelFor(ProviderType.gemini, LLMModel(
+                id = "gemini-nano-banana-3", displayName = "Image model", provider = "gemini",
+            ))
+            val provider = GeminiProvider(
+                apiKey = "test-key", model = model,
+                basePath = server.url("/v1beta").toString().trimEnd('/'),
+            )
+            ImageModelRequests.request(provider, "Draw a bird")
+            val request = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            val config = JSONObject(request.body.readUtf8()).getJSONObject("generationConfig")
+            assertFalse(config.has("maxOutputTokens"))
+            assertEquals("IMAGE", config.getJSONArray("responseModalities").getString(1))
         }
     }
 

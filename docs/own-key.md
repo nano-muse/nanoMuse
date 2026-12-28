@@ -251,6 +251,10 @@ offers *Use your own API key instead* next to the sign-in. The sign-in is
 needed only for nanoMuse Cloud's models, conversation sync and your devices
 reaching each other.
 
+**Native Gemini on phones.** The text output limit applies to chat. When a
+request asks Gemini to generate an image, nanoMuse leaves out `maxOutputTokens`
+because some image models reject it. You can keep your saved chat limit.
+
 **Known limits.** On the iPhone the pictures and clips rows list only your
 providers on a DashScope host (Alibaba Cloud Bailian);
 a key the catalogue says can draw (OpenRouter, OpenAI, Gemini, a custom

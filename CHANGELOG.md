@@ -24,6 +24,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Fixed native Gemini image requests failing with HTTP 400 when the model rejected the text output limit. For #1131.
 - Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.
 - Fixed `android-a11y-cli status` to report the accessibility service and overlay permission separately. For #1106.
 - Standardized read-only permission checks across six phone tools and distinguished missing Android permissions from tool restrictions. For #1111.
@@ -36,6 +37,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### iOS
 
+- Omitted the text output limit when requesting images through the native Gemini provider. For #1131.
 - Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
 - Fixed the sign-in screen keeping the previous server's settings, code and resend timer after switching servers. For #1109.
 - Added a Japanese Ideas list for people using the iPhone app in Japanese.

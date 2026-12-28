@@ -137,6 +137,8 @@ Android 从设置顶部卡片进入 设置 → 模型，iPhone 从设置第一�
 
 **不登录账号**。 只要有自己的 key，未登录时也能对话、操作屏幕、生成图片和短视频，均使用自己的服务商。欢迎页提供「改用自己的 API key」。只有 Cloud 模型、对话同步及设备互联需要登录。
 
+**手机直连 Gemini**。部分图像模型不接受文字输出上限，生成图片时 nanoMuse 会省略 `maxOutputTokens`。对话仍使用已保存的上限，无需调整设置。
+
 **当前限制**。 iPhone 的图片和视频选项只列出使用 DashScope 主机的服务商，即阿里云百炼。OpenRouter、OpenAI、Gemini、自定义接口等目录中支持绘图的来源，会在选择页下方以「此处不提供：……」说明，并指出可使用的平台，避免误以为配置丢失。桌面版的「手」只支持 OpenAI 格式，Anthropic 和原生 Gemini key 会在屏幕操作项下说明原因，不列入候选。更改手的模型在下一步生效，无需重启。Gemini 绘图通过 Google 的 OpenAI 兼容层，`images/generations` 支持 `gemini-2.5-flash-image`，但其文档未声明 `images/edits`，因此形象工作室的姿势图可能无法生成。
 
 ## 登录已付费的套餐 {#sign-in-with-a-plan-you-already-pay-for}

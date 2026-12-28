@@ -21,6 +21,17 @@ import Foundation
 /// test can pin the behaviour.
 enum GeminiWireFormat {
 
+    // nanoMuse: Gemini image generation rejects text token limits, including caller overrides.
+    static func generationConfig(_ config: [String: Any]) -> [String: Any] {
+        guard (config["responseModalities"] as? [String])?.contains("IMAGE") == true else {
+            return config
+        }
+        var result = config
+        result.removeValue(forKey: "maxOutputTokens")
+        result.removeValue(forKey: "max_output_tokens")
+        return result
+    }
+
     /// Placeholder used in place of an empty text so the `oneof` is always
     /// initialised. A single space is the minimal non-empty, semantically-inert
     /// value (mirrors the Anthropic path's "never send an empty text block").
