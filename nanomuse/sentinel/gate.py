@@ -666,7 +666,7 @@ class Sentinel:
                 )
                 if isinstance(consulted, ToolResult):
                     return consulted  # the gatekeeper could not judge: fail closed
-                    decision, reasons, scope, settled_by = consulted
+                decision, reasons, scope, settled_by = consulted
 
             if decision == Decision.ASK:
                 reasons.extend(self.prior_approval_reason(tool.name, target, args))

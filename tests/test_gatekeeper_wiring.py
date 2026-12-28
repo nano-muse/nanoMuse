@@ -288,3 +288,113 @@ async def test_app_without_a_key_refuses_to_start(tmp_path: Path):
     # refuses, and the app fails closed instead of running ungated.
     with pytest.raises(GatekeeperUnavailable):
         await app.start()
+
+
+# ---------------------------------------------------------------------------
+# The same guard behaviours with the gatekeeper on and off: approval
+# feedback, unattended runs, a repeated sensitive action and a write retry
+# must not change their answers because a second process is consulted.
+
+
+class _FeedbackUI(HeadlessUI):
+    """Declines once with a remembered reason, then approves; keeps requests."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.requests: list[ApprovalRequest] = []
+
+    async def ask_approval(self, request: ApprovalRequest) -> ApprovalDecision:
+        self.requests.append(request)
+        if len(self.requests) == 1:
+            return ApprovalDecision(
+                approved=False, reason="not to that host", remember_reason=True
+            )
+        return ApprovalDecision(approved=True)
+
+
+class _SensitiveEcho(Echo):
+    risk: RiskLevel = RiskLevel.SENSITIVE
+
+
+class _WriteEcho(Echo):
+    risk: RiskLevel = RiskLevel.MODERATE
+
+    def assess(self, args):  # type: ignore[override]
+        return CallAssessment(
+            risk=self.risk,
+            summary="write a file",
+            idempotent_sandbox_write=True,
+            retry_identity="file-identity-1",
+        )
+
+
+async def _both_ways(tmp_path: Path, settings: SentinelSettings, make_ui, memory=None):
+    """Yield (gatekeeper_on, gate) for the same settings, off first then on.
+    Each side gets a fresh UI (and its own memory file) so state from the
+    gatekeeper-off run cannot leak into the gatekeeper-on run."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    yield False, Sentinel(
+        settings,
+        AuditLog(tmp_path / "off.jsonl"),
+        make_ui(),
+        memory=memory("off") if memory else None,
+    )
+    sup = await _started(tmp_path, settings)
+    try:
+        yield True, Sentinel(
+            settings,
+            AuditLog(tmp_path / "on.jsonl"),
+            make_ui(),
+            memory=memory("on") if memory else None,
+            gatekeeper=GatekeeperClient(sup.socket_path),
+        )
+    finally:
+        await sup.stop()
+        _drop_spawn_key()
+
+
+async def test_approval_feedback_survives_the_gatekeeper(tmp_path: Path):
+    from nanomuse.memory import MemoryStore
+
+    async for on, gate in _both_ways(
+        tmp_path / "fb",
+        SentinelSettings(always_ask_tools=["sender"]),
+        _FeedbackUI,
+        memory=lambda side: MemoryStore(tmp_path / "fb" / f"m-{side}.db"),
+    ):
+        ui = gate.ui
+        assert isinstance(ui, _FeedbackUI)
+        first = await gate.guard(call("sender", host="example.com"), Sender())
+        assert not first.ok, on
+        second = await gate.guard(call("sender", host="example.com"), Sender())
+        assert second.ok, on
+        assert any("not to that host" in r for r in ui.requests[1].reasons), on
+
+
+async def test_unattended_run_asks_nobody_either_way(tmp_path: Path):
+    settings = SentinelSettings(mode="unattended", always_ask_tools=["sender"])
+    async for on, gate in _both_ways(tmp_path / "un", settings, HeadlessUI):
+        result = await gate.guard(call("sender", host="example.com"), Sender())
+        assert not result.ok, on
+        assert not [e for e in gate.ui.events if e[0] == "approval"], on
+
+
+async def test_repeated_sensitive_action_asks_again_either_way(tmp_path: Path):
+    async for on, gate in _both_ways(tmp_path / "rep", SentinelSettings(), ScopedUI):
+        tool = _SensitiveEcho()
+        assert (await gate.guard(call("echo", text="same"), tool)).ok, on
+        assert (await gate.guard(call("echo", text="same"), tool)).ok, on
+        asks = [e for e in gate.ui.events if e[0] == "approval"]
+        assert len(asks) == 2, on  # the repeat is approved afresh, grant or not
+
+
+async def test_write_retry_identity_is_enforced_either_way(tmp_path: Path):
+    async for on, gate in _both_ways(tmp_path / "retry", SentinelSettings(), HeadlessUI):
+        tool = _WriteEcho()
+        ok = await gate.guard(call("echo", text="x"), tool, retry_identity="file-identity-1")
+        assert ok.ok, on
+        changed = await gate.guard(
+            call("echo", text="x"), tool, retry_identity="file-identity-2"
+        )
+        assert not changed.ok, on
+        assert "retry" in (changed.error or ""), on
