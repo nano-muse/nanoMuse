@@ -512,6 +512,128 @@ async def test_failed_wrap_up_leaves_no_prompt_behind(
     assert any(m.role == Role.TOOL for m in follow_up), "the finished work was lost"
 
 
+def cut_off(**usage: int) -> LLMResponse:
+    return LLMResponse(reasoning="Let me think.", finish_reason="length", usage=usage)
+
+
+async def test_cut_off_wrap_up_is_asked_again_with_more_room(settings: Settings):
+    settings.agent.max_steps = 1
+    script = [
+        LLMResponse(tool_calls=[tc("add", a=1, b=1)]),
+        cut_off(prompt_tokens=10, completion_tokens=5),
+        LLMResponse(content="Added.", usage={"prompt_tokens": 10, "completion_tokens": 2}),
+    ]
+    agent, llm, *_ = make_agent(settings, script)
+
+    assert await agent.run("Add the pair.") == "Added."
+    first, second = llm.calls[1:]
+    assert second["tools"] is None and second["messages"] == first["messages"]
+    assert second["max_tokens"] == llm.roomier_max_tokens()
+    # both requests are paid for, the prompt is saved once and the empty reply not at all
+    assert agent.last_budget["calls"] == 3
+    assert [m.content for m in agent.messages[-2:]] == [prompts.MAX_STEPS_PROMPT, "Added."]
+    assert sum(m.content == prompts.MAX_STEPS_PROMPT for m in agent.messages) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [cut_off(), LLMResponse(content=" \n"), LLMResponse(reasoning="Hm.")],
+    ids=["cut off twice", "blank", "reasoning only"],
+)
+async def test_wrap_up_without_text_is_saved_as_shown(settings: Settings, reply: LLMResponse):
+    settings.agent.max_steps = 1
+    cut = reply.finish_reason == "length"
+    script = [LLMResponse(tool_calls=[tc("add", a=1, b=1)]), *[reply] * (2 if cut else 1)]
+    agent, llm, ui, *_ = make_agent(settings, script)
+
+    assert await agent.run("Add the pair.") == "(step limit reached)"
+    assert len(llm.calls) == (3 if cut else 2)  # one more try at most
+    assert agent.messages[-1].content == "(step limit reached)"
+    # the terminal prints what the UI is told, not what run() returns
+    assert ui.events[-1] == ("assistant", "(step limit reached)")
+    assert agent.last_stop_reason == "step_limit"
+    # the next request carries no empty assistant message
+    await agent.run("Carry on.")
+    sent = [m for m in llm.calls[-1]["messages"] if m.role == Role.ASSISTANT]
+    assert all((m.content or "").strip() or m.tool_calls for m in sent)
+
+
+async def test_wrap_up_is_accounted_like_any_reply(settings: Settings):
+    settings.agent.max_steps = 1
+    usage = {"prompt_tokens": 9, "completion_tokens": 2}
+    script = [
+        LLMResponse(tool_calls=[tc("add", a=1, b=1)], request_id="req-1", turn_source="cloud"),
+        LLMResponse(
+            content="Added.",
+            tool_calls=[tc("add", a=2, b=2)],
+            request_id="req-2",
+            turn_source="cloud",
+            usage=usage,
+        ),
+    ]
+    agent, *_ = make_agent(settings, script)
+    await agent.run("Add the pair.")
+
+    assert agent.last_call == ("req-2", "cloud")
+    assert agent.messages[-1].meta["step"] == 1 and agent.messages[-1].meta["usage"] == usage
+    lines = settings.audit_file.read_text("utf-8").splitlines()
+    replies = [e for e in map(json.loads, lines) if e["event"] == "assistant_message"]
+    assert len(replies) == 2 and "wrap_up" not in replies[0]
+    summary = replies[1]
+    assert summary["content"] == "Added." and summary["usage"] == usage and summary["wrap_up"]
+    # the ignored call is on record, but only the real one counts as run
+    assert summary["tool_calls"] == ["add"] and len(agent.last_turn_calls) == 1
+
+
+async def test_wrap_up_cut_off_after_some_text_is_kept(settings: Settings):
+    settings.agent.max_steps = 1
+    script = [
+        LLMResponse(tool_calls=[tc("add", a=1, b=1)], request_id="req-1", turn_source="cloud"),
+        LLMResponse(content="Added the fir", finish_reason="length"),
+        LLMResponse(tool_calls=[tc("add", a=2, b=2)]),
+        LLMResponse(content="Added again."),
+    ]
+    agent, llm, *_ = make_agent(settings, script)
+    assert await agent.run("Add the pair.") == "Added the fir"
+    assert len(llm.calls) == 2
+    # a reply without an id of its own does not clear the last known one
+    assert agent.last_call == ("req-1", "cloud")
+    # the next turn has its tools back
+    assert await agent.run("Carry on.") == "Added again."
+    assert llm.calls[2]["tools"] and agent.last_turn_calls[0]["ok"]
+
+
+@pytest.mark.parametrize("error", [RuntimeError, TimeoutError, asyncio.CancelledError])
+async def test_failed_second_try_of_a_wrap_up_saves_nothing(
+    settings: Settings, error: type[BaseException]
+):
+    def fail(_: list[Message]) -> LLMResponse:
+        raise error("no wrap-up")
+
+    settings.agent.max_steps = 1
+    script = [LLMResponse(tool_calls=[tc("add", a=1, b=1)]), cut_off(), fail]
+    agent, llm, *_ = make_agent(settings, script)
+    with pytest.raises(error):
+        await agent.run("Add the pair.")
+    assert len(llm.calls) == 3
+    assert [m.role for m in agent.messages] == [Role.USER, Role.ASSISTANT, Role.TOOL]
+
+
+async def test_budget_refuses_the_second_try_of_a_wrap_up(settings: Settings):
+    settings.agent.max_steps = 1
+    settings.agent.budget = TaskBudgetSettings(max_total_tokens=20000)
+    script = [
+        LLMResponse(
+            tool_calls=[tc("add", a=1, b=1)], usage={"prompt_tokens": 1, "completion_tokens": 1}
+        ),
+        cut_off(prompt_tokens=19990, completion_tokens=1),
+    ]
+    agent, llm, *_ = make_agent(settings, script)
+    assert "token budget" in await agent.run("Add the pair.")
+    assert len(llm.calls) == 2 and agent.last_stop_reason == "budget:token"
+    assert all(m.content != prompts.MAX_STEPS_PROMPT for m in agent.messages)
+
+
 async def test_budget_stop_before_wrap_up_leaves_no_prompt_behind(settings: Settings):
     settings.agent.max_steps = 1
     settings.agent.budget = TaskBudgetSettings(max_total_tokens=20000)
