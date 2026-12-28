@@ -58,10 +58,16 @@ internal class ShellCommandChannel(val process: Process) {
             io.execute {
                 try {
                     synchronized(writer) {
-                        if (pending.get() === current && !stopped.get()) {
-                            writer.write("$command\ncommand printf '${current.marker}%s__' \"\$?\"\n")
-                            writer.flush()
-                        }
+                        if (pending.get() !== current || stopped.get()) return@synchronized
+                        // Pass one literal argument to ash's eval builtin. It must read
+                        // the whole script before the first line can block, so cat can
+                        // still see EOF on Stop. No subshell: cd and export persist.
+                        writer.write("command eval '")
+                        writer.write(command.replace("'", "'\\''"))
+                        // A cancellation during a large write must not complete the frame.
+                        if (pending.get() !== current || stopped.get()) return@synchronized
+                        writer.write("'; command printf '${current.marker}%s__' \"\$?\"\n")
+                        writer.flush()
                     }
                 } catch (e: Exception) {
                     if (pending.compareAndSet(current, null)) {

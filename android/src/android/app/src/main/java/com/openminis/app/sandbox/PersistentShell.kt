@@ -393,8 +393,7 @@ class PersistentShell(
     /**
      * Execute a command in the persistent shell and wait for completion.
      *
-     * Wraps the command with a unique marker to detect output boundaries:
-     *   {command}; printf '__MINIS_DONE_{marker}_EXIT_%s__' "$?"
+     * nanoMuse: the channel sends a complete script and a unique exit marker together.
      *
      * @return Pair of (output, exitCode)
      */

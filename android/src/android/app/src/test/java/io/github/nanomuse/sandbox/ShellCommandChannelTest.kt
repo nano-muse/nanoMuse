@@ -104,18 +104,49 @@ class ShellCommandChannelTest {
         }
     }
 
-    @Test fun `stop releases a request even when its input exceeds the pipe capacity`() = withShell { channel, _ ->
+    @Test fun `stop prevents later statements even when the script exceeds pipe capacity`() = withShell { channel, directory ->
         coroutineScope {
             val started = CompletableDeferred<Unit>()
             val command = async {
-                val script = "echo READY; sleep 3\n#" + "x".repeat(512 * 1024)
+                // The first sleep lets both pipes fill before Stop. Without full-script
+                // framing cat cannot see EOF until ash has resumed after the second sleep.
+                val script = "sleep 1; echo READY; sleep 1; echo LATE > late\n#" + "x".repeat(512 * 1024)
                 channel.execute(script, 6_000) { started.complete(Unit) }
             }
             started.await()
             channel.stop()
             assertEquals(-1, withTimeout(1_000) { command.await() }?.second)
             assertFalse(channel.isAlive)
+            if (busybox.canExecute()) {
+                assertTrue(channel.process.waitFor(3, TimeUnit.SECONDS))
+                assertFalse("A stopped script resumed after sleep", directory.resolve("late").exists())
+            }
         }
+    }
+
+    @Test fun `large scripts preserve quoted heredocs, expansion and status in the same shell`() = withShell { channel, _ ->
+        val script = """
+            mkdir work && cd work
+            export NAME="O'Brien"
+            cat <<'LITERAL'
+            ${'$'}NAME 'quote' \ $(printf literal)
+            LITERAL
+            cat <<EXPANDED
+            ${'$'}NAME
+            EXPANDED
+            false
+            # trailing comment
+        """.trimIndent() + "x".repeat(512 * 1024)
+        assertEquals("\$NAME 'quote' \\ \$(printf literal)\nO'Brien\n" to 1, channel.execute(script, 4_000, null))
+        assertEquals("work:O'Brien\n" to 0, channel.execute("echo \"\${PWD##*/}:\$NAME\"", 2_000, null))
+    }
+
+    @Test fun `empty commands and broken quotes cannot consume the next command`() = withShell { channel, _ ->
+        assertEquals("" to 0, channel.execute("", 2_000, null))
+        assertEquals("" to 0, channel.execute("# comment only", 2_000, null))
+        val result = channel.execute("echo 'unterminated", 2_000, null)
+        assertEquals(2, result?.second)
+        assertEquals("ALIVE\n" to 0, channel.execute("echo ALIVE", 2_000, null))
     }
 
     @Test fun `split markers do not leak and normal commands keep shell state`() = withShell(1) { channel, _ ->
