@@ -539,6 +539,61 @@ async def test_stuck_detection_nudges(settings: Settings):
     assert len(nudges) == 1
 
 
+def nudges(messages: list[Message]) -> int:
+    return sum(m.content == prompts.STUCK_PROMPT for m in messages)
+
+
+@pytest.mark.parametrize("stopped", [1, 2])
+async def test_stuck_detection_ignores_calls_from_earlier_turns(settings: Settings, stopped: int):
+    def stop(_: list[Message]) -> LLMResponse:
+        raise asyncio.CancelledError
+
+    def same() -> LLMResponse:
+        return LLMResponse(tool_calls=[tc("add", a=1, b=1)])
+
+    agent, llm, *_ = make_agent(settings, [])
+    for _ in range(stopped):  # the user stops the turn, then asks again
+        llm.script = [same(), stop]
+        with pytest.raises(asyncio.CancelledError):
+            await agent.run("1+1")
+    llm.script = [*[same() for _ in range(3 - stopped)], LLMResponse(content="2")]
+    assert await agent.run("1+1") == "2"
+    assert nudges(agent.messages) == 0 and nudges(llm.calls[-1]["messages"]) == 0
+
+    # three in this turn are still a loop, whatever came before
+    llm.script = [same(), same(), same(), LLMResponse(content="2")]
+    await agent.run("1+1")
+    assert nudges(agent.messages) == 1 and nudges(llm.calls[-1]["messages"]) == 1
+
+
+async def test_stuck_detection_ignores_a_restored_conversation(settings: Settings, tmp_path):
+    def stop(_: list[Message]) -> LLMResponse:
+        raise asyncio.CancelledError
+
+    same = [LLMResponse(tool_calls=[tc("add", a=1, b=1)]) for _ in range(2)]
+    agent, *_ = make_agent(settings, [*same, stop])
+    agent.session_file = path = tmp_path / "session.json"
+    with pytest.raises(asyncio.CancelledError):
+        await agent.run("add")
+
+    restored, llm, *_ = make_agent(
+        settings, [LLMResponse(tool_calls=[tc("add", a=1, b=1)]), LLMResponse(content="2")]
+    )
+    restored.load_session(path)
+    assert await restored.run("add") == "2"
+    assert nudges(llm.calls[-1]["messages"]) == 0
+
+
+@pytest.mark.parametrize("last", [2, 1])
+async def test_stuck_detection_needs_three_identical_calls_in_a_turn(settings: Settings, last: int):
+    pairs = [(1, 1), (1, 1), (1, last)]
+    script = [LLMResponse(tool_calls=[tc("add", a=a, b=b)]) for a, b in pairs]
+    agent, llm, *_ = make_agent(settings, [*script, LLMResponse(content="done")])
+    await agent.run("add")
+    assert nudges(llm.calls[-2]["messages"]) == 0
+    assert nudges(llm.calls[-1]["messages"]) == (1 if last == 1 else 0)
+
+
 async def test_context_window_trims_at_user_boundary(settings: Settings):
     settings.agent.max_context_messages = 4
     agent, *_ = make_agent(settings, [])
