@@ -157,7 +157,7 @@ object ExecutionCoordinator {
 
             // Shell is dead or missing — clean up and create fresh
             if (recheck != null) {
-                Log.w(TAG, "[$sessionId] Shell died unexpectedly, recreating")
+                Log.i(TAG, "[$sessionId] Replacing inactive shell") // nanoMuse: includes timeouts.
                 recheck.stop()
             }
 
@@ -252,9 +252,10 @@ object ExecutionCoordinator {
         if (shell != null) Log.i(TAG, "[$sessionId] Shell terminated")
     }
 
+    // nanoMuse: do not imply that independent work ended with the shell.
     /**
      * Stop the shell for a specific session (e.g. user tapped cancel).
-     * The shell process is killed; next command will recreate it.
+     * The next command opens a new shell. Programs already started may still be running.
      */
     fun stopCurrentCommand(sessionId: String? = null) {
         if (sessionId != null) {

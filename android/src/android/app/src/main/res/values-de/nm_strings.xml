@@ -1024,6 +1024,7 @@
     <string name="nm_devices_how">Bitte einfach im Chat: „auf meinem Mac den Downloads-Ordner auflisten“, „sag meinem PC, er soll das Projekt bauen und mir das Log schicken“. Freigaben erscheinen auf diesem Telefon.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">Zeitlimit von %1$d s überschritten. Der nächste Befehl startet in einer neuen Shell. Der Auftrag läuft eventuell noch. Prüfe das vor einem neuen Versuch.</string>
     <string name="nm_hub_err_disconnected">Gerade nicht mit dem Hub verbunden.</string>
     <string name="nm_hub_err_timeout">Der Computer hat nicht rechtzeitig geantwortet.</string>
     <string name="nm_hub_err_device_offline">Dieser Computer ist offline.</string>

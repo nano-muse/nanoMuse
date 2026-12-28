@@ -184,9 +184,13 @@ class ExecutionCoordinatorInstrumentedTest {
     fun executeDoesNotAppendExitCodeOnTimeout() = runBlocking {
         skipIfNoBoot()
 
-        val result = ExecutionCoordinator.execute("session-timeout", "sleep 60", timeout = 2_000)
+        // nanoMuse: a timeout must not leave later commands waiting for an old marker.
+        val result = ExecutionCoordinator.execute("session-timeout", "sleep 12; echo LATE", timeout = 2_000)
         assertEquals(124, result.exitCode)
         assertFalse("Should not double-append exit code", result.output.contains("(exit code: 124)"))
+        val next = ExecutionCoordinator.execute("session-timeout", "echo ALIVE", timeout = 5_000)
+        assertEquals(0, next.exitCode)
+        assertEquals("ALIVE", next.output.trim())
     }
 
     @Test

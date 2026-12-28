@@ -1020,6 +1020,7 @@
     <string name="nm_devices_how">Dalam sembang, minta sahaja: “di Mac saya, senaraikan folder muat turun”, “suruh PC saya bina projek dan hantar log kepada saya”. Kelulusan dipaparkan di telefon ini.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">Arahan melebihi had masa %1$d saat. Arahan seterusnya akan menggunakan shell baharu. Tugas mungkin masih berjalan. Semak sebelum mencuba lagi.</string>
     <string name="nm_hub_err_disconnected">Tidak bersambung ke hab sekarang.</string>
     <string name="nm_hub_err_timeout">Komputer tidak menjawab dalam masa yang ditetapkan.</string>
     <string name="nm_hub_err_device_offline">Komputer itu luar talian.</string>

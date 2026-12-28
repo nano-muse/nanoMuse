@@ -1020,6 +1020,7 @@
     <string name="nm_devices_how">채팅에서 그냥 말하세요. “내 Mac에서 다운로드 폴더 목록 보여 줘”, “내 PC에 프로젝트를 빌드하고 로그를 보내라고 해 줘”. 승인은 이 휴대전화에 표시됩니다.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">명령이 제한 시간 %1$d초를 초과했습니다. 다음 명령은 새 셸에서 실행됩니다. 작업이 계속 진행 중일 수 있으니 다시 시도하기 전에 확인하세요.</string>
     <string name="nm_hub_err_disconnected">지금 허브에 연결되어 있지 않습니다.</string>
     <string name="nm_hub_err_timeout">컴퓨터가 제때 응답하지 않았습니다.</string>
     <string name="nm_hub_err_device_offline">그 컴퓨터는 오프라인입니다.</string>
