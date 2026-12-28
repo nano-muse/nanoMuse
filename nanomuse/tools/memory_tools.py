@@ -260,9 +260,7 @@ class Forget(BaseTool):
 
 class ProfileDoc(BaseTool):
     name: str = "profile_doc"
-    purpose: str = (
-        "Read or update the living documents: SOUL, USER, MEMORY, IDENTITY and AGENTS."
-    )
+    purpose: str = "Read or update the living documents: SOUL, USER, MEMORY, IDENTITY and AGENTS."
     keywords: list[str] = [
         "profile",
         "soul",
