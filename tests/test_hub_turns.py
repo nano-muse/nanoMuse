@@ -342,6 +342,10 @@ def test_worker_is_settled_before_ownership_is_released(
         monkeypatch.setattr("nanomuse.hub.service.TASK_TIMEOUT_S", 0.1)
     args = turn_args()
     wire.call_runtime("task", args, "running")
+    # Wait for durable acceptance separately from the worker starting on a slow runner.
+    accepted = wire.next_frame("event")
+    assert accepted["id"] == "running" and accepted["body"]["stage"] == "accepted"
+    assert accepted["body"]["turn_id"] == args["turn_id"]
     assert entered.wait(3)
     thread = next(t for t in service.threads.values() if t.remote_from)
     if cause == "stop":
