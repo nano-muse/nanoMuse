@@ -514,7 +514,9 @@ def make_agent(settings: Settings, script: list) -> tuple[MuseAgent, MockLLM]:
 def enable_shadow(settings: Settings, monkeypatch: pytest.MonkeyPatch, decider: Decider) -> None:
     settings.decider.enabled = True
     settings.decider.mode = "shadow"
-    monkeypatch.setattr("nanomuse.agent.core.build_decider", lambda _settings, recorder=None: decider)
+    monkeypatch.setattr(
+        "nanomuse.agent.core.build_decider", lambda _settings, recorder=None: decider
+    )
 
 
 async def test_shadow_hook_logs_the_would_be_tier_and_changes_nothing(
@@ -815,6 +817,8 @@ async def test_app_follows_the_active_model_and_records_each_score_before_the_ne
         assert len(log_lines(settings.data_dir)) == 2
     finally:
         await app.close()
+
+
 # ------------------------------------------------------------------ active routing
 
 
@@ -866,7 +870,9 @@ def enable_active(
     settings.decider.enabled = True
     settings.decider.mode = "active"
     settings.decider.escalated_model = escalated_model
-    monkeypatch.setattr("nanomuse.agent.core.build_decider", lambda _settings, recorder=None: decider)
+    monkeypatch.setattr(
+        "nanomuse.agent.core.build_decider", lambda _settings, recorder=None: decider
+    )
     strong = escalated_llm if escalated_llm is not None else MockLLM([LLMResponse(content="x")])
     monkeypatch.setattr("nanomuse.llm.factory.llm_ready", lambda *_a, **_k: True)
     monkeypatch.setattr("nanomuse.llm.factory.create_llm", lambda *_a, **_k: strong)
@@ -939,7 +945,10 @@ async def test_active_without_an_escalated_model_logs_and_routes_nothing(
     settings.decider.enabled = True
     settings.decider.mode = "active"
     settings.decider.escalated_model = ""
-    monkeypatch.setattr("nanomuse.agent.core.build_decider", lambda _settings, recorder=None: decider)
+    monkeypatch.setattr(
+        "nanomuse.agent.core.build_decider", lambda _settings, recorder=None: decider
+    )
+
     def forbidden_create(*_a: object, **_k: object) -> MockLLM:
         raise AssertionError("create_llm ran with no escalated model configured")
 
@@ -996,9 +1005,7 @@ async def test_active_routing_two_apps_each_ledger_gets_its_own_classification(
         cfg.decider.escalated_model = "strong-model"
         books = CostLedger(prices={"mock": PriceEntry("mock", 1.0, 2.0)})
         recorder = TaskCostRecorder(ledger=books, device_id=name)
-        backend = backend_replying(
-            {"answers": [{"probabilities": [0.0, 0.0, 0.0, 0.2, 0.8]}]}
-        )
+        backend = backend_replying({"answers": [{"probabilities": [0.0, 0.0, 0.0, 0.2, 0.8]}]})
         strong = MockLLM([LLMResponse(content=f"{name} strong answer")])
         apps.append((name, cfg, books, recorder, backend, strong))
 
