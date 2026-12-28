@@ -206,6 +206,8 @@ With *Message me when busy times in my visible phone calendars change or overlap
 
 Shell progress updates preserve text beyond a shorter rewrite. Terminal color and title codes are removed before those updates, so they cannot leave escape fragments in the output.
 
+If a shell command times out or you stop it, the next command in that chat starts in a fresh shell. Your workspace files and the environment variables saved in Settings are still available. Changes made with `cd` or `export` in the previous shell do not carry over. A process started by the command may still be running, so check its progress before retrying.
+
 The agent's system prompt keeps its safety, tool and phone-operation instructions in a stable
 prefix. Session-dependent material (skills and MCP metadata, model/device state,
 conversation-specific steering, memory and `USER.md`) is appended in a deterministic suffix, with

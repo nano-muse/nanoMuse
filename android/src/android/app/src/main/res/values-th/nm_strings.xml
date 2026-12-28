@@ -1020,6 +1020,7 @@
     <string name="nm_devices_how">ในแชท แค่สั่งว่า: “บน Mac ของฉัน แสดงรายการโฟลเดอร์ดาวน์โหลด”, “บอก PC ของฉันให้บิลด์โปรเจกต์แล้วส่งล็อกมาให้” การอนุมัติแสดงบนโทรศัพท์เครื่องนี้</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">คำสั่งเกินเวลาที่กำหนด %1$d วินาที คำสั่งถัดไปจะใช้เชลล์ใหม่ งานอาจยังทำงานอยู่ โปรดตรวจสอบก่อนลองอีกครั้ง</string>
     <string name="nm_hub_err_disconnected">ตอนนี้ไม่ได้เชื่อมต่อกับฮับ</string>
     <string name="nm_hub_err_timeout">คอมพิวเตอร์ไม่ตอบกลับภายในเวลาที่กำหนด</string>
     <string name="nm_hub_err_device_offline">คอมพิวเตอร์เครื่องนั้นออฟไลน์อยู่</string>

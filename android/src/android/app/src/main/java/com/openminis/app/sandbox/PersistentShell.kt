@@ -2,17 +2,14 @@ package com.openminis.app.sandbox
 
 import android.content.Context
 import android.util.Log
+// nanoMuse: keep shell lifecycle and timeout reporting together.
+import com.openminis.app.R
+import io.github.nanomuse.sandbox.ShellCommandChannel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import java.io.BufferedWriter
 import java.io.File
-import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
 
 /**
  * A long-running PRoot shell process that persists across commands.
@@ -41,37 +38,25 @@ class PersistentShell(
         private const val OUTPUT_TAIL_MAX = 2048
     }
 
+    // nanoMuse: a stale reader never owns another shell's pending command or pipes.
     @Volatile
-    private var process: Process? = null
-
+    private var channel: ShellCommandChannel? = null
     @Volatile
-    private var stdinWriter: BufferedWriter? = null
-
+    private var stopped = false
     private val isStarting = AtomicBoolean(false)
 
-    /** Pending command callback — only one command at a time. */
-    @Volatile
-    private var pendingCallback: CommandCallback? = null
-
     val isAlive: Boolean
-        get() = process?.isAlive == true
+        get() = channel?.isAlive == true
 
     /** [diag] Read back the mount this shell was started with (frozen at boot). */
     fun debugBindMount(linuxPath: String): String? = sessionBindMounts[linuxPath]
-
-    private class CommandCallback(
-        val marker: String,
-        val output: StringBuilder = StringBuilder(),
-        val lineCallback: ((String) -> Unit)?,
-        var onComplete: ((String, Int) -> Unit)? = null,
-    )
 
     /**
      * Ensure the persistent shell process is running.
      * Idempotent — returns immediately if already alive.
      */
     suspend fun ensureStarted() {
-        if (isAlive) return
+        if (stopped || isAlive) return // nanoMuse: Stop also cancels a pending start.
         if (!isStarting.compareAndSet(false, true)) {
             // Another coroutine is already starting — wait for it
             while (isStarting.get() && !isAlive) {
@@ -97,8 +82,8 @@ class PersistentShell(
                 startProcess()
                 val aliveMs = System.currentTimeMillis() - spawnedAt
 
-                if (!useNoSeccomp && !isAlive) {
-                    val exit = runCatching { process?.exitValue() }.getOrNull() ?: lastExitCode
+                if (!stopped && !useNoSeccomp && !isAlive) { // nanoMuse: never restart after Stop.
+                    val exit = runCatching { channel?.process?.exitValue() }.getOrNull() ?: lastExitCode
                     if (SeccompFallbackPolicy.shouldRetryWithoutSeccomp(
                             exitCode = exit,
                             durationMs = aliveMs,
@@ -175,15 +160,6 @@ class PersistentShell(
                 "loader64=${PRootKernel.prootLoaderPath.isNotEmpty()} " +
                 "loader32=${PRootKernel.prootLoader32Path.isNotEmpty()}",
         )
-        // Fresh capture per process incarnation — a respawned shell must not
-        // report its predecessor's dying output as its own.
-        synchronized(outputTail) {
-            outputHead.setLength(0)
-            outputTail.setLength(0)
-            outputTotal = 0
-        }
-        lastExitCode = null
-
         val cmd = mutableListOf<String>()
         cmd.add(rootfsManager.prootBinary.absolutePath)
         cmd.add("-0")
@@ -209,6 +185,9 @@ class PersistentShell(
         }
 
         cmd.add("/bin/sh")
+        // nanoMuse: disconnect this shell without killing PRoot or earlier background jobs.
+        cmd.add("-c")
+        cmd.add(ShellCommandChannel.launch)
 
         val debugOffload = com.openminis.app.BuildConfig.DEBUG
 
@@ -254,12 +233,23 @@ class PersistentShell(
         }
 
         val p = processBuilder.start()
-        process = p
-        stdinWriter = BufferedWriter(OutputStreamWriter(p.outputStream, StandardCharsets.UTF_8))
+        // nanoMuse: publish the pipes and their diagnostic capture together. A Stop
+        // during ProcessBuilder.start() must not leave an unregistered shell alive.
+        val opened = ShellCommandChannel(p)
+        synchronized(outputTail) {
+            if (stopped) {
+                opened.stop()
+                return
+            }
+            outputHead.setLength(0)
+            outputTail.setLength(0)
+            outputTotal = 0
+            lastExitCode = null
+            channel = opened
+        }
 
-        // Start background reader thread
         Thread({
-            readLoop(p)
+            readLoop(opened)
         }, "PersistentShell-reader").apply {
             isDaemon = true
             start()
@@ -291,7 +281,7 @@ class PersistentShell(
         // investigations. Logged to the FILE log (AppLogger, not Log.i) because
         // that is what a user can actually send us; logcat is gone by then.
         val alive = isAlive
-        val exit = runCatching { process?.exitValue() }.getOrNull()
+        val exit = runCatching { p.exitValue() }.getOrNull() // nanoMuse: this startup only.
         val early = synchronized(outputTail) { outputHead.toString().take(300) }
         com.openminis.app.logging.AppLogger.info(
             TAG,
@@ -322,8 +312,9 @@ class PersistentShell(
     private val outputTail = StringBuilder()
     private var outputTotal = 0
 
-    private fun appendTail(text: String) {
+    private fun appendTail(source: ShellCommandChannel, text: String) {
         synchronized(outputTail) {
+            if (source !== channel || source.retired) return // nanoMuse: ignore a retired reader.
             outputTotal += text.length
             if (outputHead.length < OUTPUT_HEAD_MAX) {
                 outputHead.append(text.take(OUTPUT_HEAD_MAX - outputHead.length))
@@ -358,56 +349,23 @@ class PersistentShell(
     var lastExitCode: Int? = null
         private set
 
-    private fun readLoop(p: Process) {
+    // nanoMuse: match markers across reads, with callbacks scoped to this process.
+    private fun readLoop(source: ShellCommandChannel) {
+        val p = source.process
         try {
-            val buffer = ByteArray(4096)
-            val stream = p.inputStream
+            val buffer = CharArray(4096)
+            val stream = p.inputStream.reader(StandardCharsets.UTF_8)
             while (true) {
                 val n = stream.read(buffer)
                 if (n < 0) break
-                val text = String(buffer, 0, n, StandardCharsets.UTF_8)
-                appendTail(text)
-
-                val cb = pendingCallback
-                if (cb != null) {
-                    // Check if this chunk contains the end marker
-                    val markerExitPattern = "__MINIS_DONE_${cb.marker}_EXIT_"
-                    val markerIdx = text.indexOf(markerExitPattern)
-
-                    if (markerIdx >= 0) {
-                        // Extract output before marker
-                        val beforeMarker = text.substring(0, markerIdx)
-                        cb.output.append(beforeMarker)
-                        if (cb.lineCallback != null) {
-                            feedLines(beforeMarker, cb.lineCallback)
-                        }
-
-                        // Extract exit code from marker line
-                        val afterMarker = text.substring(markerIdx)
-                        val exitCode = parseExitCode(afterMarker, cb.marker)
-
-                        // Signal completion
-                        cb.onComplete?.invoke(cb.output.toString(), exitCode)
-                        pendingCallback = null
-                    } else {
-                        cb.output.append(text)
-                        if (cb.lineCallback != null) {
-                            feedLines(text, cb.lineCallback)
-                        }
-                    }
-                }
-                // If no pending callback, discard (shell prompt noise etc.)
+                val text = String(buffer, 0, n)
+                appendTail(source, text)
+                source.receive(text)
             }
         } catch (e: Exception) {
             Log.d(TAG, "Reader loop ended: ${e.message}")
         }
-
-        // Process exited
-        val cb = pendingCallback
-        if (cb != null) {
-            cb.onComplete?.invoke(cb.output.toString(), -1)
-            pendingCallback = null
-        }
+        if (!source.readerEnded()) return // nanoMuse: timeout and Stop are not shell crashes.
 
         // [T-android-shell-death-diagnosability] Name the cause in the FILE
         // log. exitValue distinguishes death classes (signal deaths are
@@ -416,44 +374,27 @@ class PersistentShell(
         // a field log reads "started → exited" 25ms apart and is
         // unactionable — precisely the shape of the crDroid report.
         val exit = runCatching { p.waitFor() }.getOrNull()
-        lastExitCode = exit
-        val tail = deathTail()
+        // nanoMuse: a late exit cannot erase a replacement or log its output.
+        val tail = synchronized(outputTail) {
+            if (source !== channel) return
+            lastExitCode = exit
+            channel = null
+            deathTail()
+        }
         com.openminis.app.logging.AppLogger.error(
             TAG,
             "shell process exited code=$exit" +
                 (if (tail.isNotEmpty()) " capture=${tail.take(1200)}" else " capture=(no output)"),
         )
 
-        process = null
-        stdinWriter = null
         Log.i(TAG, "Persistent shell process exited")
-    }
-
-    private fun feedLines(text: String, callback: (String) -> Unit) {
-        val lines = text.split('\n')
-        for (i in lines.indices) {
-            val line = lines[i].replace("\r", "")
-            if (line.isNotEmpty() && (i < lines.size - 1 || text.endsWith('\n'))) {
-                callback(line)
-            } else if (line.isNotEmpty() && i == lines.size - 1) {
-                // Partial line — still feed it for real-time updates
-                callback(line)
-            }
-        }
-    }
-
-    private fun parseExitCode(text: String, marker: String): Int {
-        // Pattern: __MINIS_DONE_{marker}_EXIT_{code}__
-        val regex = Regex("__MINIS_DONE_${Regex.escape(marker)}_EXIT_(\\d+)__")
-        val match = regex.find(text)
-        return match?.groupValues?.get(1)?.toIntOrNull() ?: -1
     }
 
     /**
      * Execute a command in the persistent shell and wait for completion.
      *
      * Wraps the command with a unique marker to detect output boundaries:
-     *   {command}; echo "__MINIS_DONE_{marker}_EXIT_$?__"
+     *   {command}; printf '__MINIS_DONE_{marker}_EXIT_%s__' "$?"
      *
      * @return Pair of (output, exitCode)
      */
@@ -464,8 +405,8 @@ class PersistentShell(
     ): Pair<String, Int> {
         ensureStarted()
 
-        val writer = stdinWriter
-        if (writer == null || !isAlive) {
+        val active = channel // nanoMuse: keep this generation through cancellation.
+        if (active == null || !active.isAlive) {
             // [T-android-shell-death-diagnosability] Surface WHY the shell is
             // down, not just that it is. The exit code and proot's own last
             // words (captured by outputTail; stderr is merged into stdout in
@@ -482,47 +423,10 @@ class PersistentShell(
             return Pair(detail, -1)
         }
 
-        val marker = UUID.randomUUID().toString().take(8)
-        val wrappedCommand = "$command\necho \"__MINIS_DONE_${marker}_EXIT_\$?__\"\n"
-
-        return withContext(Dispatchers.IO) {
-            val result = withTimeoutOrNull(timeout) {
-                suspendCancellableCoroutine { cont ->
-                    val cb = CommandCallback(
-                        marker = marker,
-                        lineCallback = lineCallback,
-                    )
-                    cb.onComplete = { output, exitCode ->
-                        if (cont.isActive) {
-                            cont.resume(Pair(output, exitCode))
-                        }
-                    }
-                    pendingCallback = cb
-
-                    cont.invokeOnCancellation {
-                        pendingCallback = null
-                    }
-
-                    try {
-                        writer.write(wrappedCommand)
-                        writer.flush()
-                    } catch (e: Exception) {
-                        pendingCallback = null
-                        if (cont.isActive) {
-                            cont.resume(Pair("[Write error: ${e.message}]", -1))
-                        }
-                    }
-                }
-            }
-
-            if (result == null) {
-                // Timeout — cancel pending, but don't kill the shell
-                pendingCallback = null
-                Pair("[Command timed out after ${timeout / 1000}s]", 124)
-            } else {
-                result
-            }
-        }
+        // nanoMuse: an interrupted command retires this channel. Descendants can
+        // outlive the shell, so a timeout is not confirmation that work stopped.
+        return active.execute(command, timeout, lineCallback)
+            ?: (context.getString(R.string.nm_shell_timeout_reset, timeout / 1000) to 124)
     }
 
     /**
@@ -543,19 +447,11 @@ class PersistentShell(
         envVars: Map<String, String>,
         previousKeys: Set<String> = emptySet(),
     ) {
-        if (!isAlive) return
-        val writer = stdinWriter ?: return
+        // nanoMuse: broadcasts and command input use the same channel write lock.
+        val active = channel ?: return
         withContext(Dispatchers.IO) {
             try {
-                for (key in previousKeys - envVars.keys) {
-                    writer.write("unset $key\n")
-                }
-                for ((key, value) in envVars) {
-                    // Escape single quotes in values
-                    val escaped = value.replace("'", "'\\''")
-                    writer.write("export $key='$escaped'\n")
-                }
-                writer.flush()
+                active.applyEnvironment(envVars, previousKeys)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to apply env vars: ${e.message}")
             }
@@ -566,14 +462,12 @@ class PersistentShell(
      * Stop the persistent shell.
      */
     fun stop() {
-        try { stdinWriter?.close() } catch (_: Exception) {}
-        stdinWriter = null
-        process?.destroyForcibly()
-        process = null
-        pendingCallback?.let {
-            it.onComplete?.invoke(it.output.toString(), -1)
+        // nanoMuse: detach before cleanup so Stop cannot block on a full stdin pipe.
+        val active = synchronized(outputTail) {
+            stopped = true
+            channel.also { channel = null }
         }
-        pendingCallback = null
+        active?.stop()
         Log.i(TAG, "Persistent shell stopped")
     }
 }

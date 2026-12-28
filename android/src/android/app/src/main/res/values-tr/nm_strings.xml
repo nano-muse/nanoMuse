@@ -1024,6 +1024,7 @@
     <string name="nm_devices_how">Sohbette yalnızca iste: “Mac’imde indirilenler klasörünü listele”, “PC’me projeyi derlemesini ve günlüğü bana göndermesini söyle”. Onaylar bu telefonda görünür.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">Komut %1$d saniye sonra zaman aşımına uğradı. Sonraki komut yeni bir kabukta çalışacak. Görev hâlâ devam ediyor olabilir. Yeniden denemeden önce kontrol edin.</string>
     <string name="nm_hub_err_disconnected">Şu anda hub’a bağlı değil.</string>
     <string name="nm_hub_err_timeout">Bilgisayar zamanında yanıt vermedi.</string>
     <string name="nm_hub_err_device_offline">O bilgisayar çevrimdışı.</string>

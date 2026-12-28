@@ -1025,6 +1025,7 @@
     <string name="nm_devices_how">Dans une discussion, demandez simplement : « sur mon Mac, liste le dossier Téléchargements », « dis à mon PC de compiler le projet et de m’envoyer le journal ». Les approbations s’affichent sur ce téléphone.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">La commande a dépassé le délai de %1$d s. La suivante utilisera un nouveau shell. La tâche est peut-être encore en cours. Vérifiez avant de réessayer.</string>
     <string name="nm_hub_err_disconnected">Pas connecté au hub pour le moment.</string>
     <string name="nm_hub_err_timeout">L’ordinateur n’a pas répondu à temps.</string>
     <string name="nm_hub_err_device_offline">Cet ordinateur est hors ligne.</string>

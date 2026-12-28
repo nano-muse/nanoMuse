@@ -1024,6 +1024,7 @@
     <string name="nm_devices_how">Sa isang chat, hilingin lang: “sa Mac ko, ilista ang downloads folder”, “sabihin sa PC ko na i-build ang proyekto at ipadala sa akin ang log”. Lumalabas sa teleponong ito ang mga pag-apruba.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">Lumampas sa %1$d s ang utos. Gagamit ng bagong shell ang susunod na utos. Maaaring tumatakbo pa ang gawain. Tingnan muna bago subukang muli.</string>
     <string name="nm_hub_err_disconnected">Hindi konektado sa hub ngayon.</string>
     <string name="nm_hub_err_timeout">Hindi sumagot sa oras ang computer.</string>
     <string name="nm_hub_err_device_offline">Offline ang computer na iyon.</string>

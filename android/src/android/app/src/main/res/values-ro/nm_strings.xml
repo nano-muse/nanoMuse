@@ -1028,6 +1028,7 @@
     <string name="nm_devices_how">Într-o conversație, pur și simplu cere: „pe Mac-ul meu, listează dosarul de descărcări”, „spune-i PC-ului să construiască proiectul și să-mi trimită logul”. Aprobările apar pe acest telefon.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">Comanda a depășit limita de %1$d s. Următoarea comandă va folosi un shell nou. Sarcina poate rula în continuare. Verifică înainte de a reîncerca.</string>
     <string name="nm_hub_err_disconnected">Momentan nu există conexiune la hub.</string>
     <string name="nm_hub_err_timeout">Computerul nu a răspuns la timp.</string>
     <string name="nm_hub_err_device_offline">Acel computer e offline.</string>

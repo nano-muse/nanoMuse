@@ -994,6 +994,7 @@
     <string name="nm_devices_forget_sub">把這台裝置從清單中移除。它下次用這個帳號登入時會重新出現。</string>
     <string name="nm_devices_how">在聊天裡直接說就好：「在我的 Mac 上列出下載資料夾」「讓電腦把專案編譯一遍，把日誌傳給我」。需要確認的事會在這支手機上跳出卡片。</string>
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">指令在 %1$d 秒後逾時。下一個指令會使用新的 Shell。原工作可能仍在執行，請先確認再重試。</string>
     <string name="nm_hub_err_disconnected">現在沒有連上中繼。</string>
     <string name="nm_hub_err_timeout">電腦沒有及時回應。</string>
     <string name="nm_hub_err_device_offline">那台電腦不在線上。</string>
