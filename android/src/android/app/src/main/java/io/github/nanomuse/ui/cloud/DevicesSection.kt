@@ -160,7 +160,11 @@ fun DevicesSection(
         }
     }
     MuseCaption(stringResource(R.string.nm_devices_how))
-    DeviceConversationPanel(others)
+    var openDeviceChat by remember { mutableStateOf<String?>(null) }
+    DeviceConversationPanel(others, onOpenChat = { openDeviceChat = it })
+    openDeviceChat?.let { chatId ->
+        DeviceChatOverlay(devices = others, chatId = chatId, onBack = { openDeviceChat = null })
+    }
     if (onAsk != null && others.any { it.online }) MuseCaption(stringResource(R.string.nm_devices_ask_hint))
     MuseGap()
     MuseCard {

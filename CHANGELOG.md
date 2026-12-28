@@ -41,6 +41,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 - Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
 - Kept the previous avatar clip if saving its replacement failed and explained how to retry. For #1100.
+- Opened a device chat as a full-screen conversation instead of a dialog. Sending a message now clears the composer and shows the prompt, progress and Stop button at once, and the reply settles through the progress poll instead of waiting for the whole turn.
+- Kept a late device-chat draft load from replacing new typing, saved the last edit when the chat closed, and kept a locally saved reply visible when the device went offline before the next poll.
 - Added animated GIF support for custom avatar clips (default and per-mood) in the avatar studio and profile menu, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
 - Fixed **Background screen setup** staying on the connecting step after a connection timed out or was interrupted, including after the pairing was revoked in Android. **Pair again** and **Forget this pairing** now stay available while it connects. For #1124.
 
