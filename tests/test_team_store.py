@@ -467,9 +467,7 @@ def test_squad_settings_default_to_a_depth_of_two_and_no_root_cap(tmp_path: Path
 # ------------------------------------------------------- concurrent enqueue
 
 
-def _race_enqueue(
-    stores: list[SquadStore], parent_id: str, briefs: list[str]
-) -> list[object]:
+def _race_enqueue(stores: list[SquadStore], parent_id: str, briefs: list[str]) -> list[object]:
     """Enqueue from every store at once; collect assignments and refusals."""
     barrier = threading.Barrier(len(stores))
     outcomes: list[object] = []
