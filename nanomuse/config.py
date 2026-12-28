@@ -851,6 +851,7 @@ class Settings(BaseModel):
     @property
     def goal_shadow_db(self) -> Path:
         return self.data_dir / "goal-shadow.db"
+
     @property
     def cost_ledger_file(self) -> Path:
         return self.data_dir / "cost_ledger.jsonl"

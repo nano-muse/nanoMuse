@@ -26,6 +26,10 @@ from nanomuse.config import (
     Settings,
 )
 from nanomuse.contacts import ContactBook
+from nanomuse.cost.gate import MonthlyBudgetGate
+from nanomuse.cost.ledger import PriceEntry
+from nanomuse.cost.recording import TaskCostRecorder
+from nanomuse.cost.store import PersistentCostLedger
 from nanomuse.goals import Goal, GoalStore
 from nanomuse.goals.contracts import collect_workspace_evidence
 from nanomuse.goals.evaluation import Contract, Evidence
@@ -35,11 +39,6 @@ from nanomuse.goals.shadow import (
     register_live_host,
     unregister_live_host,
 )
-from nanomuse.cost import recording as cost_recording
-from nanomuse.cost.gate import MonthlyBudgetGate
-from nanomuse.cost.ledger import PriceEntry
-from nanomuse.cost.recording import TaskCostRecorder
-from nanomuse.cost.store import PersistentCostLedger
 from nanomuse.llm import BaseLLM, catalogue, create_llm
 from nanomuse.llm.catalogue import Provider
 from nanomuse.logger import logger, setup_logging
