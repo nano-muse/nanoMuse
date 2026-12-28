@@ -57,12 +57,14 @@ from nanomuse.nudges import NudgesPolicy
 from nanomuse.phone import PhoneLink
 from nanomuse.private import keep_private
 from nanomuse.reminders import Reminder
-from nanomuse.schema import Attachment, Message, Role
+from nanomuse.schema import Attachment, Message
 from nanomuse.sentinel.grants import normalize_scope
 from nanomuse.server import firstrun, preparations
 from nanomuse.server.connections import Connections, check_base_url
 from nanomuse.server.context_watch import ContextWatch
 from nanomuse.server.events import (
+    GOAL_SHADOW_MISMATCH_NOTICE,
+    GOAL_SHADOW_UNKNOWN_NOTICE,
     MAIN_THREAD,
     STOPPED_NOTICE,
     EventBus,
@@ -134,7 +136,7 @@ Write at most {n} posts. Each needs a concrete observation from the supplied con
 Answer with a JSON array only, no prose. Each item: {{"title": "<max 10 words>", "body": "<60-160 words of Markdown; short paragraphs or a list; no heading>", "area": "<one of: planning, research, goals, money, health, home, learning, people, files, fun>", "prompt": "<a request the user could send you to follow up, or empty>"}}. Write in the user's language ({language})."""
 
 FEED_DEFAULT_TIME = "08:00"  # the daily routine, local time (contract C5)
-FEED_MIN_GAP_HOURS = 4  # a batch asked for by hand shortly before the hour counts as the day's
+FEED_MIN_GAP_HOURS = 4  # Minimum gap between routine or legacy batches.
 FEED_RETRY_S = 3600  # after a failed batch (the model down), the next try an hour later
 FEED_KEEP = 200
 _FEED_TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
@@ -494,6 +496,7 @@ class MuseService:
         self._feed_retry_after_change = 0.0
         self._feed_failed_at: float | None = None
         self._started = False
+        self._closing = False
         self.started_at = now_iso()
         self.next_goal_pass_at: datetime | None = None
         # the scheduler naps on this: `wake()` (POST /api/tick — the phone's alarm) ends the
@@ -528,6 +531,7 @@ class MuseService:
         is given up after its timeout with a warning, so that the app still opens."""
         if self._started:
             return
+        self._closing = False
         started = time.monotonic()
         await self._step("tools", self.app.start(), 90)
         self._started = True
@@ -557,6 +561,7 @@ class MuseService:
             logger.warning("starting: {} failed: {}: {}", name, type(exc).__name__, exc)
 
     async def stop(self) -> None:
+        self._closing = True
         loop = asyncio.get_running_loop()
         workers: list[asyncio.Task[None]] = []
         scheduler = self._scheduler
@@ -1039,9 +1044,13 @@ class MuseService:
         thread.agent._save_session()
         self.app.holds.clear_thread(thread.id)
         self.app.sentinel.end_conversation(thread.id)
+        self._thread_file(new_id, ".json")  # the id is validated like any other use
+        # the destination keeps the new spelling un-resolved: resolve() would hand back
+        # the old on-disk spelling on a case-insensitive filesystem, and a move that only
+        # changes case would rename the file to itself
         pairs = (
-            (thread.timeline.path, self._thread_file(new_id, ".json")),
-            (thread.agent.session_file, self._thread_file(new_id, ".session.json")),
+            (thread.timeline.path, self.threads_dir / f"{new_id}.json"),
+            (thread.agent.session_file, self.threads_dir / f"{new_id}.session.json"),
         )
         # a write still on its way to disk lands under the new id, not the old one
         thread.timeline.path = pairs[0][1]
@@ -1050,6 +1059,11 @@ class MuseService:
                 continue
             src_path = Path(src)
             if dst.exists():
+                if src_path.exists() and src_path.samefile(dst):
+                    # one file under two spellings, on a case-insensitive filesystem:
+                    # unlinking dst would drop the history itself — a rename re-spells it
+                    src_path.replace(dst)
+                    continue
                 dst.unlink()
             if src_path.exists():
                 src_path.replace(dst)
@@ -1108,8 +1122,12 @@ class MuseService:
         for ev in list(thread.timeline.tail(50)):
             if ev.get("type") in ("approval", "question") and ev.get("status") == "pending":
                 self.ui.patch(thread_id, ev["id"], status="expired")
-        thread.stopping = True
-        thread.worker.cancel()
+        if not thread.stopping:
+            # A send during cancellation still sees a running task. Recheck once its
+            # cleanup has finished. A second Stop only drops what was queued since.
+            thread.stopping = True
+            thread.worker.add_done_callback(lambda _: self._ensure_worker(thread))
+            thread.worker.cancel()
         while not thread.inbox.empty():
             dropped = thread.inbox.get_nowait()
             if isinstance(dropped, Incoming) and dropped.delivery:
@@ -1117,17 +1135,17 @@ class MuseService:
         return True
 
     def _settle_stopped(self, thread: Thread) -> None:
-        """After a cancelled run: the transcript must not end on a tool call the model never
-        saw answered, and the agent goes back to idle so the next message runs cleanly."""
+        """After a cancelled run: preserve already-completed tool results, rewrite any
+        synthetic cancellation placeholder to the clearer user-stop message, and fill
+        any remaining unanswered tool calls so the transcript and task ledger stay intact."""
         agent = thread.agent
-        msgs = agent.messages
-        while msgs and msgs[-1].role == Role.TOOL:
-            msgs.pop()
-        if msgs and msgs[-1].role == Role.ASSISTANT and msgs[-1].tool_calls:
-            for tc in msgs[-1].tool_calls:
-                msgs.append(
-                    Message.tool("Stopped by the user before this ran.", tc.id, tc.function.name)
-                )
+        stop_msg = "Stopped by the user before this ran."
+        for m in reversed(agent.messages):
+            if m.role.value != "tool":
+                break
+            if m.content == "Cancelled before this tool finished.":
+                m.content = stop_msg
+        agent._repair_dangling_tool_calls(reason=stop_msg)
         agent.state = agent.state.__class__.IDLE
         agent._save_session()
         thread.stopping = False
@@ -1396,11 +1414,17 @@ class MuseService:
         target.write_bytes(data)
         return self.attachment(target.relative_to(self.workspace()).as_posix())
 
+    def _has_work(self, thread: Thread) -> bool:
+        # Deletion and account changes can retire the conversation during a stop.
+        return (
+            not self._closing and self.threads.get(thread.id) is thread and not thread.inbox.empty()
+        )
+
     def _ensure_worker(self, thread: Thread) -> None:
-        if thread.worker is None or thread.worker.done():
+        if self._has_work(thread) and (thread.worker is None or thread.worker.done()):
             thread.worker = asyncio.create_task(self._worker(thread), name=f"thread-{thread.id}")
 
-    def _begin_shadow_goal(self, delivery_id: str) -> tuple[Goal, Any, str, int] | None:
+    def _begin_shadow_goal(self, delivery_id: str) -> tuple[Goal, Any, str, int, str] | None:
         if not self.app.shadow_goals.enabled or not delivery_id:
             return None
         try:
@@ -1412,6 +1436,7 @@ class MuseService:
                 return None
             shadow_run_id = f"service:{delivery.id}"
             shadow_contract = self.app.resolve_goal_contract(goal_obj)
+            started_status = str(goal_obj.status)
             _register_live_host(self._shadow_host_id)
             rec = self.app.shadow_goals.begin_run(
                 shadow_run_id,
@@ -1425,30 +1450,30 @@ class MuseService:
             )
             if rec is None or not rec.created or rec.host_id != self._shadow_host_id:
                 return None
-            return (goal_obj, shadow_contract, shadow_run_id, rec.attempt)
+            return (goal_obj, shadow_contract, shadow_run_id, rec.attempt, started_status)
         except Exception as exc:  # noqa: BLE001 - shadow init failure must stay isolated
             self.app.shadow_goals.note_external_loss(exc)
             return None
 
     def _finish_shadow_goal(
         self,
-        shadow_ctx: tuple[Goal, Any, str, int] | None,
+        shadow_ctx: tuple[Goal, Any, str, int, str] | None,
         thread: Thread,
         *,
         state: str,
         stop_reason: str,
         evidence: Sequence[Any] = (),
-    ) -> None:
+    ) -> Any | None:
         if shadow_ctx is None or not self.app.shadow_goals.enabled:
-            return
-        goal, _contract, run_id, attempt = shadow_ctx
+            return None
+        goal, _contract, run_id, attempt, _started_status = shadow_ctx
         try:
             latest_goal = self.app.goals.get(goal.id)
             store_status = latest_goal.status if latest_goal is not None else goal.status
         except Exception as exc:  # noqa: BLE001
             self.app.shadow_goals.note_external_loss(exc)
             store_status = ""
-        self.app.shadow_goals.finish_run(
+        return self.app.shadow_goals.finish_run(
             run_id,
             attempt,
             state=state,
@@ -1458,18 +1483,133 @@ class MuseService:
             goal_store_status=store_status,
         )
 
+    def _build_shadow_goal_notice(
+        self,
+        thread: Thread,
+        goal: Goal,
+        contract: Any,
+        run_id: str,
+        attempt: int,
+        started_status: str,
+        post_run_status: str,
+        record: Any,
+    ) -> tuple[str, str, dict[str, Any]] | None:
+        """Build a local-only warn notice payload when a goal becomes done unverified."""
+        try:
+            if not self.app.shadow_goals.enabled:
+                return None
+            if contract is None:
+                return None
+            if record is not None:
+                if not getattr(record, "contract_hash", ""):
+                    return None
+                if getattr(record, "conflict", False):
+                    return None
+                if getattr(record, "state", "") == "interrupted":
+                    return None
+                verdict = str(getattr(record, "verdict", "") or "")
+            else:
+                verdict = "unknown"
+            if started_status == "done" or post_run_status != "done":
+                return None
+            if verdict == "verified":
+                return None
+            criteria_states = (
+                (getattr(record, "snapshot", None) or {}).get("criteria")
+                if record is not None
+                else None
+            )
+            has_mismatch = verdict == "contradicted" or (
+                isinstance(criteria_states, dict)
+                and any(v in ("not_met", "conflict") for v in criteria_states.values())
+            )
+            text = GOAL_SHADOW_MISMATCH_NOTICE if has_mismatch else GOAL_SHADOW_UNKNOWN_NOTICE
+            goal_label = (getattr(goal, "title", "") or getattr(goal, "id", "")).strip() or str(
+                getattr(goal, "id", "")
+            )
+            payload = {
+                "type": "notice",
+                "level": "warn",
+                "text": text,
+                "vars": {"goal": goal_label},
+                "code": "goal_shadow_notice",
+                "source": "goal_shadow",
+                "shadow_run_id": run_id,
+                "shadow_attempt": attempt,
+                "shadow_verdict": verdict or "unknown",
+                "thread": thread.id,
+            }
+            return (run_id, thread.id, payload)
+        except Exception as exc:  # noqa: BLE001 - notice failure must not affect delivery
+            logger.warning("goal shadow notice build failed: {}", exc)
+            return None
+
+    def _flush_shadow_notice(self, run_id: str, thread_id: str, payload: dict[str, Any]) -> bool:
+        """Emit one persisted shadow notice idempotently, verify disk write, then clear outbox."""
+        try:
+            target_thread = thread_id if thread_id in self.threads else MAIN_THREAD
+            with self.deliveries.shadow_notice_tx(run_id) as is_pending:
+                if not is_pending:
+                    return True
+                timeline = self.ui.get_timeline(target_thread)
+
+                def _find_notice(events: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+                    return next(
+                        (
+                            e
+                            for e in events
+                            if e.get("type") == "notice"
+                            and e.get("code") == "goal_shadow_notice"
+                            and e.get("shadow_run_id") == run_id
+                        ),
+                        None,
+                    )
+
+                persisted = (
+                    Timeline(target_thread, timeline.path) if timeline.path.is_file() else None
+                )
+                in_memory_event = _find_notice(timeline.events)
+                on_disk_event = _find_notice(persisted.events) if persisted is not None else None
+                if on_disk_event is not None:
+                    # Preserve the newer disk timeline (including any chat events written
+                    # alongside the notice) and keep any local events not yet on disk.
+                    if in_memory_event is None and persisted is not None:
+                        timeline.merge_from(persisted.events)
+                    self.deliveries.clear_shadow_notice(run_id, commit=False)
+                    return True
+                if in_memory_event is None:
+                    event = dict(payload)
+                    event["thread"] = target_thread
+                    self.ui.emit(event, persist=True)
+                if not timeline.flush_sync():
+                    logger.warning("goal shadow notice timeline flush failed for {}", run_id)
+                    return False
+                self.deliveries.clear_shadow_notice(run_id, commit=False)
+                return True
+        except Exception as exc:  # noqa: BLE001 - notice failure must not affect delivery
+            logger.warning("goal shadow notice failed: {}", exc)
+            return False
+
     async def _finish_shadow_goal_async(
         self,
-        shadow_ctx: tuple[Goal, Any, str, int] | None,
+        shadow_ctx: tuple[Goal, Any, str, int, str] | None,
         thread: Thread,
         *,
         state: str,
         stop_reason: str,
-    ) -> bool:
-        """Collect post-run evidence off-thread; return True if cancelled during collection."""
+    ) -> tuple[Any | None, str, bool]:
+        """Collect post-run evidence off-thread; return ``(record, post_run_status, cancelled)``."""
         if shadow_ctx is None or not self.app.shadow_goals.enabled:
-            return False
-        goal, contract, run_id, attempt = shadow_ctx
+            return None, "", False
+        goal, contract, run_id, attempt, _started_status = shadow_ctx
+        # Snapshot status before awaiting evidence so an external done update
+        # during collection is not attributed to this run's notice.
+        try:
+            pre_collect_goal = self.app.goals.get(goal.id)
+            post_run_status = str(pre_collect_goal.status) if pre_collect_goal is not None else ""
+        except Exception as exc:  # noqa: BLE001
+            self.app.shadow_goals.note_external_loss(exc)
+            post_run_status = ""
         cancelled = False
         evidence: list[Any] = []
         try:
@@ -1477,18 +1617,19 @@ class MuseService:
         except asyncio.CancelledError:
             cancelled = True
             evidence = []
-        self._finish_shadow_goal(
+        rec = self._finish_shadow_goal(
             shadow_ctx, thread, state=state, stop_reason=stop_reason, evidence=evidence
         )
-        return cancelled
+        return rec, post_run_status, cancelled
 
     async def _worker(self, thread: Thread) -> None:
         token = current_thread.set(thread.id)
         try:
-            while not thread.inbox.empty():
+            while self._has_work(thread):
                 item = thread.inbox.get_nowait()
                 incoming = item if isinstance(item, Incoming) else Incoming(item)
                 text = incoming.text
+                self.sync.restore_pending_history(thread)
                 thread.busy = True
                 thread.agent.inbox = thread.inbox
                 if incoming.llm is not None:
@@ -1499,7 +1640,10 @@ class MuseService:
                 # No sentence of its own: each client words the pause between steps
                 # itself ("On it: <the request>") in its language.
                 self.ui.set_status("working", "", thread.id)
-                shadow_ctx: tuple[Goal, Any, str, int] | None = None
+                shadow_ctx: tuple[Goal, Any, str, int, str] | None = None
+                staged_shadow_notice: tuple[str, str, dict[str, Any]] | None = None
+                pending_shadow_notice: tuple[str, str, dict[str, Any]] | None = None
+                delivery_settled = False
                 try:
                     self.hub.turns.worker_started(thread)
                     purpose = thread.purposes.pop(text, None)
@@ -1532,15 +1676,31 @@ class MuseService:
                     else:
                         s_state = "completed"
                         s_reason = thread.agent.last_stop_reason or "normal"
-                    cancelled_during_collect = await self._finish_shadow_goal_async(
+                    (
+                        shadow_rec,
+                        post_run_status,
+                        cancelled_during_collect,
+                    ) = await self._finish_shadow_goal_async(
                         shadow_ctx,
                         thread,
                         state=s_state,
                         stop_reason=s_reason,
                     )
+                    notice_ctx = shadow_ctx
                     shadow_ctx = None
+                    staged_shadow_notice = (
+                        self._build_shadow_goal_notice(
+                            thread, *notice_ctx, post_run_status, shadow_rec
+                        )
+                        if not cancelled_during_collect and notice_ctx is not None
+                        else None
+                    )
                     if incoming.delivery:
-                        self._complete_delivery(incoming.delivery)
+                        self._complete_delivery(
+                            incoming.delivery, shadow_notice=staged_shadow_notice
+                        )
+                    delivery_settled = True
+                    pending_shadow_notice = staged_shadow_notice
                     if cancelled_during_collect:
                         was_user_stop = thread.stopping
                         thread.stopping = False
@@ -1565,16 +1725,23 @@ class MuseService:
                     raise
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("thread {} failed", thread.id)
-                    cancelled_during_collect = await self._finish_shadow_goal_async(
+                    (
+                        shadow_rec,
+                        post_run_status,
+                        cancelled_during_collect,
+                    ) = await self._finish_shadow_goal_async(
                         shadow_ctx,
                         thread,
                         state="failed",
                         stop_reason=type(exc).__name__,
                     )
+                    notice_ctx = shadow_ctx
                     shadow_ctx = None
                     was_user_stop = thread.stopping
                     thread.stopping = False
                     notice = failure_notice(exc, thread.id)
+                    if notice.get("detail"):
+                        notice["detail"] = self.app.vault.redact(str(notice["detail"]))
                     if incoming.model:
                         notice["model_used"] = incoming.model
                     self.ui.emit(notice)
@@ -1584,8 +1751,20 @@ class MuseService:
                     # routine or the trigger moves on to its next time rather than standing
                     # due until a restart. Only a run the process never finished (a crash,
                     # a shutdown) is replayed at the next start.
+                    if (
+                        staged_shadow_notice is None
+                        and not cancelled_during_collect
+                        and notice_ctx is not None
+                    ):
+                        staged_shadow_notice = self._build_shadow_goal_notice(
+                            thread, *notice_ctx, post_run_status, shadow_rec
+                        )
                     if incoming.delivery:
-                        self._complete_delivery(incoming.delivery)
+                        self._complete_delivery(
+                            incoming.delivery, shadow_notice=staged_shadow_notice
+                        )
+                    delivery_settled = True
+                    pending_shadow_notice = staged_shadow_notice
                     if cancelled_during_collect:
                         if not was_user_stop:
                             raise asyncio.CancelledError from None
@@ -1600,9 +1779,14 @@ class MuseService:
                     thread.agent.inbox = None
                     self._release_llm(thread)
                     thread.busy = False
+                    self.sync.restore_pending_history(thread)
                     thread.updated_at = now_iso()
                     self.ui.set_status("idle", "", thread.id)
                     self.bus.publish({"kind": "thread", "thread": thread.meta()})
+                    if delivery_settled and pending_shadow_notice is not None:
+                        asyncio.get_running_loop().call_soon(
+                            self._flush_shadow_notice, *pending_shadow_notice
+                        )
         finally:
             current_thread.reset(token)
 
@@ -1874,9 +2058,17 @@ class MuseService:
         )
 
     def _recover_deliveries(self) -> None:
-        """Finish source acknowledgements, then replay work claimed before a crash."""
+        """Finish source acknowledgements, replay pending shadow notices, then replay work."""
         for delivery in self.deliveries.unfinalized():
             self._finalize_delivery(delivery)
+        if self.app.shadow_goals.enabled:
+            try:
+                notices = self.deliveries.pending_shadow_notices()
+            except sqlite3.Error as exc:
+                logger.warning("could not recover goal shadow notices: {}", exc)
+            else:
+                for run_id, thread_id, payload in notices:
+                    self._flush_shadow_notice(run_id, thread_id, payload)
         for delivery in self.deliveries.pending():
             holder = _ACTIVE_DELIVERY_HOSTS.get(delivery.id)
             if delivery.id in self._active_deliveries or (
@@ -1885,8 +2077,13 @@ class MuseService:
                 continue
             self._queue_delivery(delivery)
 
-    def _complete_delivery(self, delivery_id: str) -> None:
-        delivery = self.deliveries.complete(delivery_id)
+    def _complete_delivery(
+        self,
+        delivery_id: str,
+        *,
+        shadow_notice: tuple[str, str, dict[str, Any]] | None = None,
+    ) -> None:
+        delivery = self.deliveries.complete(delivery_id, shadow_notice=shadow_notice)
         if delivery is not None:
             self._finalize_delivery(delivery)
 
@@ -2684,6 +2881,15 @@ class MuseService:
         data["time"] = _feed_time(data.get("time")) or FEED_DEFAULT_TIME
         return data
 
+    def feed_revision(self, data: dict[str, Any]) -> str:
+        """Bind a manual write to the account and instructions the person actually saw."""
+        scope = self._chat_followup_scope()
+        if not scope:
+            return ""
+        return preparations.fingerprint(
+            scope, str(self.hub.account_epoch), data.get("instructions_generation", "")
+        )
+
     def feed_view(self, data: dict[str, Any] | None = None) -> dict[str, Any]:
         """New preparations expire with their evidence. Older reading posts stay in the feed."""
         data = self.feed_posts() if data is None else data
@@ -2697,10 +2903,12 @@ class MuseService:
                 "on_change",
                 "followup_push",
                 "followups_enabled",
+                "busy",
                 "error",
             )
             if k in data
         }
+        view["revision"] = self.feed_revision(data)
         chat_settings = self._chat_followup_settings(data)
         view["chat_followups"] = chat_settings["enabled"] is True
         current: dict[str, bool] = {}
@@ -2744,8 +2952,9 @@ class MuseService:
         """The feed's preferences: what to write about, and the daily routine (on or off, and
         when). A ``time`` that is not ``HH:MM`` is refused with :class:`ValueError`."""
         data = self.feed_posts()
-        if text is not None:
-            data["instructions"] = text.strip()[:2000]
+        if text is not None and (instructions := text.strip()[:2000]) != data["instructions"]:
+            data["instructions"] = instructions
+            data["instructions_generation"] = new_id("feed")
         if daily is not None:
             data["daily"] = bool(daily)
         if on_change is not None:
@@ -2851,7 +3060,7 @@ class MuseService:
         if written.tzinfo is None:
             written = written.replace(tzinfo=UTC)
         if datetime.now(UTC) - written < timedelta(hours=FEED_MIN_GAP_HOURS):
-            return False  # "Write it now" shortly before the hour is today's batch
+            return False  # A recent legacy batch also counts toward today's routine.
         return written < self.feed_scheduled_at()
 
     def _feed_context(self) -> list[str]:
@@ -2953,14 +3162,28 @@ class MuseService:
         prepare_only: bool = False,
     ) -> dict[str, Any]:
         """Prepare something from current records; an explicit request can also write ordinary posts."""
+        manual = prepare_only and not scheduled and not changed
         if self._writing_feed:
-            return self.feed_posts()
+            data = self.feed_posts()
+            if manual:
+                data["busy"] = True
+            return data
         self._writing_feed = True
         try:
             data = self.feed_posts()
             if scheduled and (not data["daily"] or self.profile.in_quiet_hours()):
                 return data
-            offered = self._preparation_sources(data) if scheduled or prepare_only else {}
+            # A manual request with a specific topic needs no private sources. Keep the
+            # scheduled evidence check and legacy batch endpoint independent of this path.
+            revision = self.feed_revision(data) if manual else None
+            if manual and not revision:
+                raise ValueError("The current chat account is still changing.")
+            by_topic = manual and bool(data["instructions"].strip())
+            offered = (
+                self._preparation_sources(data)
+                if (scheduled or prepare_only) and not by_topic
+                else {}
+            )
             signature = preparations.review_signature(offered)
             grounded = preparations.has_material(offered)
             if changed:
@@ -2974,14 +3197,28 @@ class MuseService:
                 # Claim the discretionary daily call before waiting for the model, including on a restart.
                 data["last_change_review"] = now_iso()
                 self._save_feed(data)
-            if (scheduled or prepare_only) and not grounded:
-                data["generated_at"] = now_iso()
-                data["last_preparation_input"] = signature
-                self._save_feed(data)
+            if (scheduled or prepare_only) and not grounded and not by_topic:
+                if not manual:
+                    data["generated_at"] = now_iso()
+                    data["last_preparation_input"] = signature
+                    self._save_feed(data)
                 return data
             pairs = preparations.candidate_pairs(offered)
             direct = preparations.draft_pair(offered, pairs)
-            if direct:
+            if by_topic:
+                messages = [
+                    Message.system(preparations.PREFERENCE_PROMPT),
+                    Message.user(
+                        json.dumps(
+                            {
+                                "language": self.feed_language(),
+                                "instructions": data["instructions"],
+                            },
+                            ensure_ascii=False,
+                        )
+                    ),
+                ]
+            elif direct:
                 a, b = pairs[direct]
                 context = {
                     "language": self.feed_language(),
@@ -3049,6 +3286,8 @@ class MuseService:
                 response = await self.app.llm.ask_complete(messages, tools=None)
             # Preferences and posts can change while the model is writing.
             latest = self.feed_posts()
+            if manual and revision != self.feed_revision(latest):
+                return latest
             if scheduled and (
                 not latest["daily"]
                 or self.profile.in_quiet_hours()
@@ -3075,12 +3314,20 @@ class MuseService:
             current = self._preparation_sources(latest) if grounded else {}
             # A new message may resolve the matter while the model is writing.
             if grounded and preparations.review_signature(current) != signature:
-                self._feed_retry_after_change = time.monotonic() + 600
+                if not manual:
+                    self._feed_retry_after_change = time.monotonic() + 600
                 return latest
             recent_bases = data.get("preparation_history", [])
             for raw in parsed:
                 if not isinstance(raw, dict) or not (post := _feed_post(raw)):
                     continue
+                if by_topic:
+                    # A reading post has no verified sources or hidden follow-up command.
+                    if raw.get("sources") or re.search(
+                        r"https?://", post["title"] + post["body"], re.I
+                    ):
+                        continue
+                    post["prompt"] = ""
                 if grounded:
                     extra = preparations.prepare(raw, offered, current)
                     if extra is None or extra["basis"] in recent_bases:
@@ -3090,21 +3337,26 @@ class MuseService:
                 if grounded or title not in seen:
                     posts.append(post)
                     seen.add(title)
-                if len(posts) >= (1 if grounded else n):
+                if len(posts) >= (1 if grounded or by_topic else n):
                     break
+            if by_topic and not posts:
+                raise ValueError("The model did not return a new Feed post for these instructions.")
             if grounded:
                 data["preparation_history"] = ([p["basis"] for p in posts] + recent_bases)[:200]
-                data["last_preparation_input"] = signature
+                if not manual:
+                    data["last_preparation_input"] = signature
             now = now_iso()
             for p in posts:
                 p["id"] = new_id("post")
                 p["ts"] = now
             data["posts"] = [*posts, *data["posts"]]
-            if not changed:
+            # The person is already reading the Feed. Keep the daily run and its alert
+            # available even when the manual request finishes just before the scheduled time.
+            if not changed and not manual:
                 data["generated_at"] = now
             self._save_feed(data)
             self.bus.publish({"kind": "feed_posts"})
-            if posts:
+            if posts and not manual:
                 self._notify_feed(data, datetime.now().astimezone())
             return data
         finally:
@@ -3210,6 +3462,8 @@ class MuseService:
                             ev.get("text", ""),
                         )
                     )
+                continue
+            if kind == "notice" and src == "goal_shadow":
                 continue
             if kind == "notice" and src not in (None, "background"):
                 flush()

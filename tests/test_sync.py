@@ -5,6 +5,9 @@ conversation, tombstones, the switch — and the ``@<device>`` mention in the co
 from __future__ import annotations
 
 import asyncio
+import json
+import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -55,6 +58,15 @@ def settled(service: MuseService) -> bool:
 
 
 # ----------------------------------------------------------------------------- the mention
+def test_sync_can_be_imported_before_the_server() -> None:
+    # Test collection has already imported the server in this interpreter.
+    subprocess.run(
+        [sys.executable, "-c", "from nanomuse.sync import ConversationSync"],
+        check=True,
+        timeout=30,
+    )
+
+
 def test_mention_takes_a_device_name_off_the_front() -> None:
     m = parse_mention("@Pixel 8 open the calendar", DEVICES, "pc-self")
     assert m is not None and m.device_id == "phone-1" and m.text == "open the calendar"
@@ -287,6 +299,9 @@ class FakeSyncRelay:
             if m["cid"] not in self.convs:
                 rejected.append({"mid": m["mid"], "reason": "unknown_cid"})
                 continue
+            if self.convs[m["cid"]]["deleted"]:
+                rejected.append({"mid": m["mid"], "reason": "conversation_deleted"})
+                continue
             self.msgs[m["mid"]] = {
                 "mid": m["mid"],
                 "cid": m["cid"],
@@ -323,12 +338,11 @@ def synced(
 ) -> Iterator[tuple[TestClient, MuseService, MockLLM, FakeSyncRelay]]:
     """A signed-in runtime (a key in the vault, the hub switched off so no socket opens) whose
     sync engine talks to the fake relay; pushes go out a few milliseconds after a turn. Side
-    chats are switched on here (C9 default is off; the C9 tests below cover the default)."""
+    chats use the default setting."""
     settings.server.token = "secret-token"
     settings.hub.enabled = False
     settings.hub.device_id = "pc-self"
     settings.hub.name = "Desk"
-    settings.sync.side_chats = True
     settings.cloud.base_url = "http://127.0.0.1:9"  # never reached: every relay call is faked
 
     async def fake_models(self: CloudClient) -> list[dict[str, Any]]:
@@ -633,13 +647,14 @@ def test_a_mention_hands_the_turn_to_the_device(synced, monkeypatch: pytest.Monk
 
 # ----------------------------------------------------------------------------- C8: one thread
 def _signed_in(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch, side_chats: bool = True
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, side_chats: bool | None = None
 ) -> MuseService:
     settings.server.token = "secret-token"
     settings.hub.enabled = False
     settings.hub.device_id = "pc-self"
     settings.hub.name = "Desk"
-    settings.sync.side_chats = side_chats
+    if side_chats is not None:
+        settings.sync.side_chats = side_chats
     settings.cloud.base_url = "http://127.0.0.1:9"
 
     async def fake_models(self: CloudClient) -> list[dict[str, Any]]:
@@ -726,10 +741,23 @@ def test_the_persons_message_is_pushed_when_it_is_sent(synced) -> None:
     wait_for(lambda: any(m["text"] == "right now" for m in relay.msgs.values()))
     # the turn is still running: nothing from the assistant yet
     assert [m["role"] for m in relay.msgs.values()] == ["user"]
-    assert service.threads[MAIN_THREAD].busy
-    client.portal.call(gate.set)  # type: ignore[union-attr]
+    thread = service.threads[MAIN_THREAD]
+    assert thread.busy
+    assert client.portal is not None
+    try:
+        mid = relay.add_message(relay_main(relay), "assistant", "from phone while busy")
+        client.portal.call(service.sync.pull)
+        assert any(e.get("mid") == mid for e in thread.timeline.events)
+        assert all(m.meta.get("mid") != mid for m in thread.agent.messages)
+    finally:
+        client.portal.call(gate.set)
     wait_for(lambda: any(m["text"] == "late answer" for m in relay.msgs.values()))
-    assert sorted(m["role"] for m in relay.msgs.values()) == ["assistant", "user"]
+    wait_for(lambda: not thread.busy)
+    client.portal.call(service.sync.pull)
+    assert [m.content for m in thread.agent.messages if m.meta.get("mid") == mid] == [
+        "from phone while busy"
+    ]
+    assert sorted(m["role"] for m in relay.msgs.values()) == ["assistant", "assistant", "user"]
 
 
 def test_the_main_chat_merges_the_other_devices_turns_in_time_order(synced) -> None:
@@ -815,7 +843,7 @@ def test_sync_state_survives_a_restart(settings: Settings, tmp_path: Path) -> No
 def main_only(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[TestClient, MuseService, MockLLM, FakeSyncRelay]]:
-    """The default: side chats off — the main conversation alone moves."""
+    """A device configured to sync only the main conversation."""
     service = _signed_in(settings, monkeypatch, side_chats=False)
     relay = FakeSyncRelay()
     service.sync.client = relay  # type: ignore[assignment]
@@ -826,7 +854,49 @@ def main_only(
         yield client, service, llm, relay
 
 
-def test_side_chats_stay_local_by_default(main_only) -> None:
+def test_side_chats_sync_by_default(synced) -> None:
+    client, _, _, relay = synced
+    assert client.get("/api/sync/state").json()["side_chats"] is True
+    assert relay.pulls[0] == {"since": 0, "limit": 500, "scope": "all", "tail": 300}
+
+
+async def test_side_default_replays_legacy_scope_without_resetting_main(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    relay = FakeSyncRelay()
+    relay.add_conversation("phone-side", "side", "Earlier")
+    relay.add_message("phone-side", "user", "before upgrade")
+    relay.add_conversation("phone-main", "main")
+    cursor = relay.seq
+    service.sync.path.write_text(json.dumps({"cursor": cursor}), encoding="utf-8")
+    engine = service.sync = engine_mod.ConversationSync(service)
+    engine.client = relay  # type: ignore[assignment]
+    try:
+        assert engine.cursor == cursor and engine.side_chats
+        await engine.pull()
+        assert relay.pulls[0] == {"since": 0, "limit": 500, "scope": "all", "tail": 300}
+        assert relay.pulls[1]["since"] == cursor
+        assert engine.thread_of("phone-side") is not None
+        restarted = engine_mod.ConversationSync(service)
+        assert restarted.cursor == cursor and not restarted.state.get("refresh_sides")
+    finally:
+        await engine.stop()
+
+
+def test_saved_side_opt_out_and_disabled_sync_survive_new_default(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.cloud.sync = False
+    service = _signed_in(settings, monkeypatch)
+    assert service.sync.side_chats and not service.sync.active
+    service.sync.path.write_text(json.dumps({"side_chats": False, "cursor": 9}), encoding="utf-8")
+    restored = engine_mod.ConversationSync(service)
+    assert not restored.active and restored.scope == "main"
+    assert restored.cursor == 9 and not restored.state.get("refresh_sides")
+
+
+def test_side_chats_stay_local_when_disabled(main_only) -> None:
     client, service, llm, relay = main_only
     st = client.get("/api/sync/state").json()
     assert st["enabled"] is True and st["side_chats"] is False and st["working"] == []
@@ -1234,3 +1304,508 @@ def test_the_first_sign_in_keeps_the_main_chat_and_a_new_account_relogs_the_hub(
     assert service.hub.view()["devices"] == [] and service.hub.chat_models == []
     assert service.sync.account_id == "acct-B"
     assert "before sign-in" not in [e["text"] for e in _events(client, MAIN_THREAD)]
+
+
+@pytest.mark.parametrize("main", [True, False])
+async def test_next_message_after_a_remote_wipe_sends_only_the_new_turn(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, main: bool
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    chat = service.threads[MAIN_THREAD] if main else service.create_thread("Existing side chat")
+    try:
+        service.rename_thread(chat.id, "Old subject")
+        chat.timeline.add(
+            {"type": "user", "text": "previously synced", "files": [{"name": "old.pdf"}]}
+        )
+        await engine.push()
+        assert any(c["title"] == "Old subject" for c in relay.convs.values())
+        assert next(iter(relay.msgs.values()))["attachments"][0]["name"] == "old.pdf"
+        await relay.wipe()
+        relay.pushes.clear()
+        chat.timeline.add({"type": "user", "text": "after the wipe"})
+        assert (await engine.push())["pushed"] == 1
+        assert [m["text"] for m in relay.msgs.values()] == ["after the wipe"]
+        assert set(relay.convs) == {engine.cid_of(chat.id)}
+        await engine.pull()
+        assert (await engine.push())["pushed"] == 0
+        assert chat.title == "Old subject"
+        assert [c["title"] for p in relay.pushes for c in p["conversations"]] == [""]
+        assert all(
+            m["text"] == "after the wipe" and not m.get("attachments")
+            for p in relay.pushes
+            for m in p["messages"]
+        )
+        # Only explicitly turning sync back on requests a full backfill.
+        await engine.set_enabled(False)
+        await engine.set_enabled(True)
+        await engine.push()
+        assert any(c["title"] == "Old subject" for c in relay.convs.values())
+        assert {m["text"] for m in relay.msgs.values()} == {"previously synced", "after the wipe"}
+    finally:
+        await engine.stop()
+
+
+@pytest.mark.parametrize("wiped", [False, True])
+async def test_push_before_pull_adopts_existing_main_without_renaming_it(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, wiped: bool
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    main = service.threads[MAIN_THREAD]
+    try:
+        service.rename_thread(MAIN_THREAD, "Local subject")
+        if wiped:
+            main.timeline.add({"type": "user", "text": "old"})
+            await engine.push()
+            await relay.wipe()
+            relay.pushes.clear()
+        relay.add_conversation("replacement", "main", "New subject")
+        main.timeline.add({"type": "user", "text": "pending"})
+        assert (await engine.push())["pushed"] == 1
+        await engine.pull()
+        await engine.push()
+        assert engine.cid_of(MAIN_THREAD) == "replacement"
+        assert relay.convs["replacement"]["title"] == "New subject"
+        headers = [c for p in relay.pushes for c in p["conversations"]]
+        assert all(c["cid"] != "replacement" for c in headers)
+        if wiped:
+            assert all(not c["title"] for c in headers)
+        assert [m["text"] for m in relay.msgs.values()] == ["pending"]
+        service.rename_thread(MAIN_THREAD, "Renamed later")
+        await engine.push()
+        assert relay.convs["replacement"]["title"] == "Renamed later"
+    finally:
+        await engine.stop()
+
+
+async def test_deleted_main_stays_absent_until_a_new_message_even_after_restart(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    main = service.threads[MAIN_THREAD]
+    try:
+        service.rename_thread(MAIN_THREAD, "Old subject")
+        main.timeline.add({"type": "user", "text": "old"})
+        await engine.push()
+        await engine.pull()
+        previous = relay_main(relay)
+        relay.tombstone_conversation(previous)
+        relay.pushes.clear()
+        await engine.pull()
+        await engine.stop()
+        engine = service.sync = engine_mod.ConversationSync(service)
+        engine.client = relay  # type: ignore[assignment]
+        main.timeline.add({"type": "assistant", "text": "draft", "final": False})
+        await engine.push()
+        assert not relay.pushes and engine.cid_of(MAIN_THREAD) is None
+        main.timeline.add({"type": "user", "text": "new"})
+        await engine.push()
+        await engine.pull()
+        await engine.push()
+        assert relay.convs[previous]["deleted"]
+        assert engine.cid_of(MAIN_THREAD) not in (None, previous)
+        assert [c["title"] for p in relay.pushes for c in p["conversations"]] == [""]
+        assert [m["text"] for m in relay.msgs.values()] == ["new"]
+    finally:
+        await engine.stop()
+
+
+async def test_explicitly_deleted_side_is_not_recreated_on_stale_push(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    side = service.create_thread("Old side chat")
+    try:
+        await engine.push()
+        await engine.pull()
+        cid = engine.cid_of(side.id)
+        assert cid is not None
+        relay.tombstone_conversation(cid)
+        relay.pushes.clear()
+        side.timeline.add({"type": "user", "text": "while away"})
+        assert (await engine.push())["pushed"] == 0
+        await engine.pull()
+        await engine.push()
+        assert side.id not in service.threads
+        assert len(relay.pushes) == 1 and not relay.pushes[0]["conversations"]
+        assert relay.convs[cid]["deleted"] and not relay.msgs
+    finally:
+        await engine.stop()
+
+
+@pytest.mark.parametrize("tombstone", [False, True])
+@pytest.mark.parametrize("pending", [False, True])
+async def test_replacement_main_chat_never_backfills_cleared_history(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tombstone: bool, pending: bool
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    main = service.threads[MAIN_THREAD]
+    try:
+        main.timeline.add({"type": "user", "text": "cleared locally authored message"})
+        await engine.push()
+        await engine.pull()
+        previous = engine.cid_of(MAIN_THREAD)
+        assert previous is not None
+        if tombstone:
+            relay.tombstone_conversation(previous)
+        else:
+            await relay.wipe()
+        if pending:
+            main.timeline.add({"type": "user", "text": "typed offline"})
+        relay.add_conversation("replacement", "main")
+        relay.add_message("replacement", "user", "from the new device")
+        relay.pushes.clear()
+        await engine.pull()
+        await engine.push()
+        await engine.pull()
+        await engine.push()
+        assert engine.cid_of(MAIN_THREAD) == "replacement"
+        assert any(
+            e.get("text") == "cleared locally authored message" for e in main.timeline.events
+        )
+        sent = [m for call in relay.pushes for m in call["messages"]]
+        assert [(m["cid"], m["text"]) for m in sent] == (
+            [("replacement", "typed offline")] if pending else []
+        )
+    finally:
+        await engine.stop()
+
+
+async def test_missing_conversation_retry_is_bounded_and_keeps_the_message_id(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    try:
+        await engine.push()
+        await relay.wipe()
+        row = service.threads[MAIN_THREAD].timeline.add({"type": "user", "text": "still pending"})
+        send = relay.push
+
+        async def lose_parent(
+            device: str, conversations: list[dict[str, Any]], messages: list[dict[str, Any]]
+        ) -> dict[str, Any]:
+            return await send(device, [], messages)
+
+        before = len(relay.pushes)
+        monkeypatch.setattr(relay, "push", lose_parent)
+        assert (await engine.push())["pushed"] == 0
+        assert len(relay.pushes) - before == 2
+        mid = relay.pushes[before]["messages"][0]["mid"]
+        assert not row.get("synced")
+        monkeypatch.setattr(relay, "push", send)
+        assert (await engine.push())["pushed"] == 1
+        assert set(relay.msgs) == {mid}
+    finally:
+        await engine.stop()
+
+
+async def test_sync_limits_conversations_independently_of_messages(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    # Lower both caps so that empty chats fill a request before its message slots.
+    monkeypatch.setattr(engine_mod, "BATCH", 2)
+    engine._stopped = True  # suppress the background hooks while preparing threads
+    for i in range(5):
+        chat = service.create_thread(f"old chat {i}")
+        if i == 4:
+            chat.timeline.add({"type": "user", "text": "last chat"})
+    engine._stopped = False
+    try:
+        assert (await engine.push())["pushed"] == 1
+        assert [len(p["conversations"]) for p in relay.pushes] == [2, 2, 2]
+        assert len(relay.convs) == 6
+        assert list(relay.msgs.values())[0]["text"] == "last chat"
+    finally:
+        await engine.stop()
+
+
+async def test_sync_side_refresh_survives_failure_restart_and_a_busy_tail(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch, side_chats=False)
+    relay = FakeSyncRelay()
+    engine = service.sync
+    engine.client = relay  # type: ignore[assignment]
+    relay.add_conversation("phone-main", "main")
+    relay.add_message("phone-main", "user", "first")
+    relay.add_conversation("phone-side", "side", "Side")
+    relay.add_message("phone-side", "user", "already on phone")
+    await engine.pull()
+    await engine.stop()
+    engine.set_side_chats(True)
+    engine._stopped = False
+    relay.fail = CloudError(503, "offline", "offline")
+    with pytest.raises(CloudError):
+        await engine.pull()
+    await engine.stop()
+    # The next process must still ask for the side tail after the failed request.
+    engine = service.sync = engine_mod.ConversationSync(service)
+    engine.client = relay  # type: ignore[assignment]
+    try:
+        await engine.pull()
+        assert engine.thread_of("phone-side") is not None
+        engine.set_side_chats(False)
+        monkeypatch.setattr(engine_mod, "TAIL", 2)
+        relay.add_message("phone-main", "assistant", "not in tail")
+        for i in range(3):
+            relay.add_message("phone-side", "user", f"side {i}")
+        engine.set_side_chats(True)
+        await engine.pull()
+        texts = [e["text"] for e in service.threads[MAIN_THREAD].timeline.events]
+        assert texts.count("not in tail") == 1
+        assert engine.cursor == relay.seq
+    finally:
+        await engine.stop()
+
+
+async def test_sync_discards_a_late_page_after_an_account_switch(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    engine.state["account_id"] = "first"
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    relay.add_conversation("private", "main")
+    relay.add_message("private", "user", "first account only")
+    changes = relay.changes
+
+    async def changed(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        page = await changes(*args, **kwargs)
+        relay.switch_account("second")
+        service.hub.account_epoch += 1
+        engine.account_changed("second")
+        return page
+
+    monkeypatch.setattr(relay, "changes", changed)
+    try:
+        await engine.pull()
+        assert engine.cursor == 0
+        assert not service.threads[MAIN_THREAD].timeline.events
+        assert engine.thread_of("private") is None
+    finally:
+        await engine.stop()
+
+
+def test_sync_welcome_recovers_both_directions_without_new_input(synced) -> None:
+    client, service, _, relay = synced
+    wait_for(lambda: settled(service))
+    cid = relay_main(relay)
+    relay.add_message(cid, "user", "while away")
+    service.threads[MAIN_THREAD].timeline.add({"type": "user", "text": "offline draft"})
+    relay.fail = CloudError(503, "offline", "offline")
+    assert client.portal is not None
+    with pytest.raises(CloudError):
+        client.portal.call(service.sync.push)
+    client.portal.call(service.hub._hub_state_changed, "connected", "")
+    wait_for(lambda: any(m["text"] == "offline draft" for m in relay.msgs.values()), timeout=3)
+    wait_for(lambda: service.sync.cursor == relay.seq)
+    assert [e["text"] for e in _events(client, MAIN_THREAD)].count("while away") == 1
+
+
+async def test_busy_side_chat_does_not_hide_main_or_advance_past_new_side_message(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    monkeypatch.setattr(engine_mod, "TAIL", 2)
+    relay.add_conversation("home", "main")
+    relay.add_message("home", "assistant", "earlier reply")
+    relay.add_conversation("other")
+    for i in range(3):
+        relay.add_message("other", "user", f"side {i}")
+    before = relay.seq
+    changes = relay.changes
+
+    async def on_second_request(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        if kwargs.get("scope") == "main":
+            relay.add_message("other", "assistant", "in between")
+        return await changes(*args, **kwargs)
+
+    monkeypatch.setattr(relay, "changes", on_second_request)
+    try:
+        await engine.pull()
+        assert engine.cursor == before
+        assert [e["text"] for e in service.threads[MAIN_THREAD].timeline.events] == [
+            "earlier reply"
+        ]
+        await engine.pull()
+        other = engine.thread_of("other")
+        assert other is not None
+        assert [e["text"] for e in other.timeline.events] == ["side 1", "side 2", "in between"]
+        assert [p["scope"] for p in relay.pulls] == ["all", "main", "all"]
+    finally:
+        await engine.stop()
+
+
+async def test_repeat_side_opt_in_applies_deletions_behind_a_main_only_cursor(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    relay.add_conversation("removed")
+    relay.add_message("removed", "user", "old")
+    try:
+        await engine.pull()
+        engine.set_side_chats(False)
+        relay.tombstone_conversation("removed")
+        relay.add_conversation("home", "main")
+        relay.add_message("home", "user", "new")
+        await engine.pull()
+        assert engine.thread_of("removed") is not None
+        assert engine.cursor == relay.seq
+        engine.set_side_chats(True)
+        await engine.pull()
+        assert engine.thread_of("removed") is None
+        assert engine.cursor == relay.seq
+    finally:
+        await engine.stop()
+
+
+async def test_a_frame_during_an_in_flight_pull_schedules_another_page(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    relay.add_conversation("home", "main")
+    relay.add_message("home", "user", "question")
+    changes = relay.changes
+
+    async def raced(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        page = await changes(*args, **kwargs)
+        if len(relay.pulls) == 1:
+            relay.add_message("home", "assistant", "reply")
+            engine.on_frame({"type": "sync", "cursor": relay.seq, "from": "phone"})
+        return page
+
+    monkeypatch.setattr(relay, "changes", raced)
+    try:
+        engine.pull_soon()
+        assert engine._pull_task is not None
+        await engine._pull_task
+        assert engine.cursor == relay.seq
+        assert len(relay.pulls) == 2
+        assert [e["text"] for e in service.threads[MAIN_THREAD].timeline.events] == [
+            "question",
+            "reply",
+        ]
+    finally:
+        await engine.stop()
+
+
+async def test_sync_retries_storage_failure_before_advancing_cursor(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    relay.add_conversation("home", "main")
+    relay.add_message("home", "assistant", "save once")
+    timeline = service.threads[MAIN_THREAD].timeline
+
+    def unavailable() -> None:
+        raise OSError("storage unavailable")
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(timeline, "checkpoint", unavailable)
+            with pytest.raises(CloudError, match="Could not save the conversation"):
+                await engine.pull()
+        assert engine.cursor == 0
+        await engine.pull()
+        assert engine.cursor == relay.seq
+        assert len(timeline.events) == 1
+        assert "save once" in timeline.path.read_text("utf-8")
+    finally:
+        await engine.stop()
+
+
+async def test_reconnect_also_recovers_profile_and_doc_updates_once(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    hub = service.hub
+    events: list[str] = []
+    monkeypatch.setattr(service.sync, "reconnected", lambda: events.append("chats"))
+    monkeypatch.setattr(hub.profile, "pull_soon", lambda: events.append("profile"))
+    monkeypatch.setattr(hub.docs, "pull_soon", lambda: events.append("docs"))
+    hub._hub_state_changed("connected", "")
+    assert events == ["chats"]
+    hub._hub_state_changed("disconnected", "")
+    hub._hub_state_changed("connecting", "")
+    hub._hub_state_changed("connected", "")
+    assert events == ["chats", "chats", "profile", "docs"]
+    hub._hub_state_changed("disconnected", "")
+    await hub.leave()
+    hub._hub_state_changed("connected", "")
+    assert events == ["chats", "chats", "profile", "docs", "chats"]
+
+
+async def test_pending_profile_and_doc_writes_are_cancelled_on_sign_out(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    hub = service.hub
+    hub.profile.changed()
+    hub.docs.schedule_push("memory")
+    pending = [hub.profile._push_task, hub.docs._debounce["memory"]]
+    await hub._forget_key()
+    assert all(task is not None and task.cancelled() for task in pending)
+    assert not hub.signed_in
+
+
+async def test_side_opt_in_blocks_stale_reuploads_but_not_brand_new_chats(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _signed_in(settings, monkeypatch)
+    engine = service.sync
+    relay = FakeSyncRelay()
+    engine.client = relay  # type: ignore[assignment]
+    relay.add_conversation("gone")
+    relay.add_message("gone", "user", "previously synced")
+    try:
+        await engine.pull()
+        engine.set_side_chats(False)
+        stale = engine.thread_of("gone")
+        assert stale is not None
+        service.rename_thread(stale.id, "local rename")
+        relay.tombstone_conversation("gone")
+        new = service.create_thread("new side")
+        new.timeline.add({"type": "user", "text": "fresh"})
+        engine.set_side_chats(True)
+        await engine.push()
+        assert not any(c["cid"] == "gone" for p in relay.pushes for c in p["conversations"])
+        assert engine.cid_of(new.id) in relay.convs
+        assert any(row["text"] == "fresh" for row in relay.msgs.values())
+        await engine.pull()
+        assert engine.thread_of("gone") is None
+    finally:
+        await engine.stop()

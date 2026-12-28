@@ -22,6 +22,7 @@ import { IconMore, IconPlus, IconSearch } from './icons.tsx'
 import { composing } from './keys.ts'
 import { useLive } from './live.ts'
 import { useRooms } from './rooms.ts'
+import { hasChatDraft } from './new-chat.ts'
 
 const MAIN_KEY = 'nanomuse.mainChat'
 
@@ -58,6 +59,7 @@ export function useSyncList(): SyncList {
 
 export interface ChatSummary {
   id: string
+  cwd?: string | undefined
   displayTitle: string
   parentId?: string | undefined
   origin?: 'subagent' | undefined
@@ -196,12 +198,20 @@ function ChatRow({ t, chat, label, main, pinned, selected, checkInUnread, useSes
     if (event.key === 'Enter' && !composing(event)) { event.preventDefault(); commit() }
     if (event.key === 'Escape') { event.preventDefault(); cancel() }
   }
-  // Muse's row menu: pin, rename, archive (Muse says delete; the harness keeps
-  // archived chats under the column's menu) — and ours: make this the main chat.
+  // Muse's row menu: pin, rename, archive, delete (tombstones synced copy too, #490) — and make main.
+  const remove = () => {
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (!window.confirm(t('chDeleteConfirm', { title: label }))) return
+    }
+    void call('sync/delete-conversation', { sessionId: chat.id })
+      .catch(() => undefined)
+      .finally(() => { void actions.archiveSession(chat.id).catch(() => undefined) })
+  }
   const items: MenuItem[] = [
     ...(main ? [] : [{ id: 'pin', label: pinned ? t('chUnpin') : t('chPin'), onSelect: () => { void (pinned ? actions.unpinSession(chat.id) : actions.pinSession(chat.id)).catch(() => undefined) } }]),
     { id: 'rename', label: t('chRename'), onSelect: begin },
     ...(main ? [] : [{ id: 'archive', label: t('chArchive'), onSelect: () => { void actions.archiveSession(chat.id).catch(() => undefined) } }]),
+    ...(main ? [] : [{ id: 'delete', label: t('chDelete'), onSelect: remove }]),
     ...(main ? [] : [{ id: 'main', label: t('chMakeMain'), onSelect: onMakeMain }]),
   ]
 
@@ -293,19 +303,21 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
     previousCurrent.current = current
     // Archiving clears the old selection. Wait for the host's replacement instead
     // of creating extra blank sessions while the sync state is being saved.
-    if (awaitingMain.current && sync.mainSession && !sync.cleared.has(sync.mainSession)) {
+    const fallbackMain = (sync.mainSession && !sync.cleared.has(sync.mainSession) ? sync.mainSession : undefined)
+      ?? (mainId && !sync.cleared.has(mainId) ? mainId : undefined)
+    if (awaitingMain.current && fallbackMain) {
       redirectedCurrent.current = awaitingMain.current
       awaitingMain.current = undefined
       previousCurrent.current = undefined
-      actions.openSession(sync.mainSession)
+      actions.openSession(fallbackMain)
     }
-  }, [current, sync.cleared, sync.mainSession])
+  }, [current, sync.cleared, sync.mainSession, mainId])
 
   const main = visible.find((s) => s.id === mainId)
   const q = query.trim().toLowerCase()
   // a synced chat is listed from the moment it exists here, though no turn ran here yet
   const side = visible
-    .filter((s) => s.id !== mainId && (!s.blank || s.id === current || sync.sessions.has(s.id)))
+    .filter((s) => s.id !== mainId && (!s.blank || s.id === current || sync.sessions.has(s.id) || hasChatDraft(s.id)))
     .filter((s) => q === '' || s.displayTitle.toLowerCase().includes(q))
     .sort((a, b) => {
       const pa = pinnedSet.has(a.id) ? 1 : 0
@@ -341,6 +353,13 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
         setRestoring(null)
       }
     }
+    const removeArchived = (chat: ChatSummary): void => {
+      const label = chat.displayTitle || t('chBlank')
+      if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+        if (!window.confirm(t('chDeleteConfirm', { title: label }))) return
+      }
+      void call('sync/delete-conversation', { sessionId: chat.id }).catch(() => undefined)
+    }
     return h('div', { className: 'nm-chats' },
       h('div', { className: 'nm-chats-section' },
         h('span', null, t('chArchived')),
@@ -354,7 +373,8 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
         rows.length === 0 ? h('div', { className: 'nm-chats-empty' }, q === '' ? t('chArchivedEmpty') : t('chNoMatch'))
           : rows.map((chat) => h('div', { key: chat.id, className: 'nm-chat-row', 'data-session-id': chat.id },
             h('span', { className: 'nm-chat-open' }, h('span', { className: 'nm-chat-title' }, chat.displayTitle || t('chBlank'))),
-            h('button', { type: 'button', className: 'nm-seg-btn', disabled: restoring !== null, onClick: () => { void restore(chat.id) } }, t('chRestore'))))))
+            h('button', { type: 'button', className: 'nm-seg-btn', disabled: restoring !== null, onClick: () => { void restore(chat.id) } }, t('chRestore')),
+            h('button', { type: 'button', className: 'nm-seg-btn', disabled: restoring !== null, onClick: () => removeArchived(chat) }, t('chDelete'))))))
   }
 
   return h('div', { className: 'nm-chats' },

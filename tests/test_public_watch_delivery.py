@@ -235,13 +235,14 @@ async def test_public_share_defaults_and_explicit_off_survive_restart(
     svc = make_service(settings, monkeypatch)
     if choice is not None:
         configure(svc, share_public_updates=choice)
-    new_change(svc, noon())
+    now = noon()
+    new_change(svc, now)
     token = svc.context_watch.watches.sharing_token(svc._chat_followup_scope())
     restored = make_service(settings, monkeypatch)
     watches = restored.context_watch.watches
     assert watches.view()["share_public_updates"] is (choice is not False)
     assert watches.sharing_token(restored._chat_followup_scope()) == token
-    await restored.context_watch.poll(noon())
+    await restored.context_watch.poll(now)
     assert bool(wire(restored)) is (choice is not False)
 
 
@@ -250,8 +251,9 @@ async def test_default_public_grant_is_revoked_when_disabled_and_reenabled(
     settings, monkeypatch, switch
 ):
     svc = make_service(settings, monkeypatch)
-    new_change(svc, noon())
-    await svc.context_watch.poll(noon())
+    now = noon()
+    new_change(svc, now)
+    await svc.context_watch.poll(now)
     assert len(wire(svc)) == 1
     configure(svc, **{switch: False})
     assert not wire(svc)
@@ -265,8 +267,9 @@ async def test_default_public_grant_is_bound_to_the_relay_as_well_as_the_account
     settings, monkeypatch
 ):
     svc = make_service(settings, monkeypatch)
-    new_change(svc, noon())
-    await svc.context_watch.poll(noon())
+    now = noon()
+    new_change(svc, now)
+    await svc.context_watch.poll(now)
     assert len(wire(svc)) == 1
     svc.hub.cloud.base_url = svc.hub.cloud.base_url.rstrip("/") + "/"
     assert len(wire(svc)) == 1

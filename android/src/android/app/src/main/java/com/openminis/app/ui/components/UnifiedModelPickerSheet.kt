@@ -840,7 +840,9 @@ private fun SelectionMark(selected: Boolean) {
 /** Subtitle for the injected System virtual rows, keyed on the model id. */
 @Composable
 private fun systemEntrySubtitle(entry: ModelEntry): String = when (entry.model.id) {
-    SystemVoiceIds.SYSTEM_TTS -> stringResource(R.string.voice_system_tts_subtitle)
+    // nanoMuse: a selectable system voice may have no installed engine on this device.
+    SystemVoiceIds.SYSTEM_TTS -> io.github.nanomuse.speech.missingSystemVoiceHint()
+        ?: stringResource(R.string.voice_system_tts_subtitle)
     SystemVoiceIds.SYSTEM_ASR_ONLINE -> stringResource(R.string.voice_system_online_subtitle)
     SystemVoiceIds.SYSTEM_ASR_OFFLINE -> stringResource(R.string.voice_system_offline_subtitle)
     else -> ""

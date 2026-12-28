@@ -128,6 +128,15 @@ static dispatch_queue_t authQueue(void) {
 
 // Request photo library access synchronously via semaphore
 static BOOL requestPhotosAccess(NSString **outError) {
+    // nanoMuse: a limited library may display a picker automatically unless the app suppressed it.
+    if (nm_quiet_permissions()) {
+        PHAuthorizationStatus current = [PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite];
+        if (current == PHAuthorizationStatusAuthorized ||
+            (current == PHAuthorizationStatusLimited &&
+             [[NSBundle.mainBundle objectForInfoDictionaryKey:@"PHPhotoLibraryPreventAutomaticLimitedAccessAlert"] boolValue])) return YES;
+        if (outError) *outError = @"Unattended stopped because photo access could require confirmation.";
+        return NO;
+    }
     __block PHAuthorizationStatus status;
 
     dispatch_sync(authQueue(), ^{

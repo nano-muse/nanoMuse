@@ -14,6 +14,7 @@ import com.openminis.app.offload.OffloadPermissionManager
 import com.openminis.app.sandbox.NativeOffloadHandler
 import com.openminis.app.sandbox.NativeOffloadRequest
 import com.openminis.app.sandbox.NativeOffloadResult
+import io.github.nanomuse.sandbox.PermissionDiagnostics // nanoMuse: read-only OS permission checks
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,6 +56,10 @@ class LocationOffloadHandler(private val context: Context) : NativeOffloadHandle
         if (args.hasFlag("h", "help")) {
             return NativeOffloadResult(0, HELP)
         }
+        // nanoMuse: approximate access is enough for current. Do not request a location here.
+        if (args.positional.firstOrNull() == "status") return PermissionDiagnostics.status(
+            context, args, hasPermission(), listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+        )
         // T330: tri-state agent gate before any work.
         OffloadGate.enforce("location", "android-location", args, request)?.let { return it }
 
@@ -144,11 +149,7 @@ class LocationOffloadHandler(private val context: Context) : NativeOffloadHandle
             when (result) {
                 OffloadPermissionManager.AndroidPermissionResult.GRANTED -> {} // fall through
                 OffloadPermissionManager.AndroidPermissionResult.DENIED -> {
-                    val body = JSONObject()
-                        .put("error", "permission_denied")
-                        .put("message", "The user declined the location permission.")
-                        .toString()
-                    return NativeOffloadResult(77, OffloadOutput.formatBody(body, args) + "\n")
+                    return PermissionDiagnostics.denied(context, args, permissions) // nanoMuse: report OS grants.
                 }
                 OffloadPermissionManager.AndroidPermissionResult.TIMEOUT -> {
                     val body = JSONObject()
@@ -421,9 +422,11 @@ class LocationOffloadHandler(private val context: Context) : NativeOffloadHandle
         // [T-android-location-cjk-geocode] CJK Unified Ideographs (+ Ext A,
         // compatibility block) — enough to detect Chinese place names.
         private val CJK_REGEX = Regex("[\\u4E00-\\u9FFF\\u3400-\\u4DBF\\uF900-\\uFAFF]")
+        // nanoMuse: document the read-only status command.
         private const val HELP = """android-location — current location, reverse + forward geocoding (mirrors apple-location)
 
 Usage:
+  android-location status           Check approximate and precise location permissions without asking
   android-location                  Same as `current` (default subcommand)
   android-location current [--timeout SEC]
                                     Last-known or fresh fix + address

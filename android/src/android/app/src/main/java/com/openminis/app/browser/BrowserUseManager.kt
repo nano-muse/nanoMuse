@@ -1084,7 +1084,18 @@ class BrowserUseManager(
         file.outputStream().use { out ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
         }
+        trimScreenshotsDir()
         return file
+    }
+
+    private fun trimScreenshotsDir(maxFiles: Int = 50) {
+        runCatching {
+            val files = screenshotsDir.listFiles()?.filter { it.isFile } ?: return
+            if (files.size <= maxFiles) return
+            files.sortedBy { it.lastModified() }
+                .take(files.size - maxFiles)
+                .forEach { it.delete() }
+        }
     }
 
     // nanoMuse: the guard's word on an action — [blocked] when it may not run, else an optional [notice] for the model.
@@ -1117,10 +1128,8 @@ class BrowserUseManager(
         return when (verdict) {
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Proceed -> NmGate()
             is io.github.nanomuse.guard.BrowserGuard.Verdict.Refuse ->
-                if (unattended && !localTurn) {
-                    NmGate(blocked = BrowserActionResult.error(
-                        "This background or remote run reached a password or verification field that needs the user. Stop here and ask the user to sign in when they return.",
-                    ).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
+                if (unattended && (!localTurn || !nmMissingLogin())) { // nanoMuse: a protected field cannot invite a generic hand-over.
+                    stop()
                 } else {
                     NmGate(blocked = BrowserActionResult.error(verdict.text).copy(pageURL = target.url.ifBlank { prevUrlOrNull() }))
                 }
@@ -1548,6 +1557,11 @@ class BrowserUseManager(
     }
 
     // -- JS Evaluation Helpers --
+
+    // nanoMuse: only a visible, empty sign-in field can open a quiet-mode hand-over.
+    internal suspend fun nmMissingLogin(): Boolean = kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+        runCatching { evaluateJavascript(io.github.nanomuse.guard.SafetyLevels.MISSING_LOGIN_JS) == "true" }.getOrDefault(false)
+    } == true
 
     private suspend fun evaluateJavascript(js: String): String = withContext(Dispatchers.Main) {
         val deferred = CompletableDeferred<String>()

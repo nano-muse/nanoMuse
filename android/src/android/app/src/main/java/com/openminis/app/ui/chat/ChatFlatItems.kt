@@ -486,7 +486,8 @@ internal sealed class FlatChatItem {
     }
 
     /** nanoMuse: the two thumbs under a finished reply (io.github.nanomuse.ui.feedback.ThumbsRow decides whether to draw them). */
-    data class NanoMuseThumbs(val messageId: String) : FlatChatItem() {
+    // nanoMuse: one footer per finished reply, regardless of its number of Markdown blocks.
+    data class NanoMuseThumbs(val messageId: String, val createdAt: Long? = null) : FlatChatItem() {
         override val key = "nm_thumbs:$messageId"
         override val contentType = "nm_thumbs"
     }
@@ -792,7 +793,7 @@ internal fun buildFlatChatItems(
         }
         // nanoMuse: a finished reply with words in it takes the two thumbs (drawn under the newest one only)
         if (message.role == "assistant" && !message.isStreaming && message.error == null && hasReplyText) {
-            out.add(dedupe(FlatChatItem.NanoMuseThumbs(message.id)))
+            out.add(dedupe(FlatChatItem.NanoMuseThumbs(message.id, message.createdAt))) // nanoMuse: reply time
         }
     }
     return out

@@ -127,8 +127,46 @@ interface Registration {
 
 interface Store {
   connections: Connection[]
-  /** OAuth clients registered at an authorization server, by `issuer|redirectUri`. */
+  /** Registrations by issuer and redirect URI, scoped to the resource for a pinned app. */
   registrations: Record<string, Registration>
+}
+
+function retired(c: Connection): boolean {
+  const url = catalogueEntry(c.service)?.retiredUrl
+  return !!url && url === c.url
+}
+
+function pinnedIssuer(connection: Pick<Connection, 'service' | 'url'>): string | undefined {
+  const auth = catalogueEntry(connection.service, connection.url)?.auth
+  return auth?.kind === 'oauth' ? auth.issuer : undefined
+}
+
+function pinnedScope(connection: Pick<Connection, 'service' | 'url'>): string | undefined {
+  const auth = catalogueEntry(connection.service, connection.url)?.auth
+  return auth?.kind === 'oauth' ? auth.scope?.trim() || undefined : undefined
+}
+
+function parseScopes(scope: string | undefined): string[] {
+  return typeof scope === 'string' ? scope.trim().split(/\s+/).filter(Boolean) : []
+}
+
+function assertAllowedScopes(granted: unknown, connection: Pick<Connection, 'service' | 'url'>): string | undefined {
+  const allowedText = pinnedScope(connection)
+  if (granted === undefined || granted === null) return undefined
+  if (typeof granted !== 'string') {
+    if (!allowedText) return undefined
+    throw new RelayError(502, 'token_refused', 'The token endpoint returned an invalid OAuth scope')
+  }
+  const tokens = parseScopes(granted)
+  if (!tokens.length) return undefined
+  if (allowedText) {
+    const allowed = new Set(parseScopes(allowedText).map((s) => s.toLowerCase()))
+    const disallowed = tokens.filter((s) => !allowed.has(s.toLowerCase()))
+    if (disallowed.length) {
+      throw new RelayError(502, 'token_refused', `The token endpoint granted disallowed OAuth scope: ${disallowed.join(' ')}`)
+    }
+  }
+  return tokens.join(' ')
 }
 
 interface AsMeta {
@@ -148,6 +186,7 @@ interface Flow {
   /** The connection being (re)made. */
   base: Pick<Connection, 'id' | 'service' | 'label' | 'url' | 'serverName' | 'disabled'>
   as: AsMeta
+  regKey: string
   client: Registration
   resource: string
   scope: string | undefined
@@ -230,7 +269,7 @@ export default class NanomuseConnectors extends Service {
 
   /** The connections an agent should have tools from right now. */
   live(): Connection[] {
-    return this.store.connections.filter((c) => c.state !== 'error' && this.port > 0)
+    return this.store.connections.filter((c) => c.state !== 'error' && !retired(c) && this.port > 0)
   }
 
   /** One connection as an `@deepseek-ai/dsh-mcp-client` row: the proxy's URL, this process's secret. */
@@ -286,15 +325,15 @@ export default class NanomuseConnectors extends Service {
   > {
     const existing = input.reconnect ? this.store.connections.find((c) => c.id === input.reconnect) : undefined
     const followOffer = input.reconnect ? undefined : input.followOffer
-    const entry = catalogueEntry(existing?.service ?? input.service ?? '')
-    const url = existing?.url ?? entry?.url ?? String(input.url ?? '').trim()
+    const entry = catalogueEntry(existing?.service ?? input.service ?? '', existing?.url)
+    const url = (existing && !retired(existing) ? existing.url : entry?.url) ?? String(input.url ?? '').trim()
     if (!/^https:\/\/[^\s/]+/.test(url) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?/.test(url)) throw new RelayError(400, 'bad_url', 'The server address has to be an https URL')
     // `user:pass@` would sit in connectors.json, in the profile the other devices read and on screen
     if (hasUserinfo(url)) throw new RelayError(400, 'url_userinfo', USERINFO_TEXT)
     const label = existing?.label ?? entry?.name ?? (String(input.label ?? '').trim() || hostOf(url))
     // the tools are named mcp__<serverName>__<tool> in a chat: the catalogue id, else the label, else the host
     const serverName = existing?.serverName ?? this.uniqueServerName(entry?.id ?? input.serverName ?? slug(String(input.label ?? '').trim() || hostOf(url).replace(/:\d+$/, '')), existing?.id)
-    const base = { id: existing?.id ?? randomBytes(6).toString('hex'), service: entry?.id ?? 'custom', label, url, serverName, disabled: existing?.disabled ?? [] }
+    const base = { id: existing?.id ?? randomBytes(6).toString('hex'), service: existing?.service ?? entry?.id ?? 'custom', label, url, serverName, disabled: existing?.disabled ?? [] }
     const wants: CatalogueAuth = entry?.auth ?? { kind: 'auto' }
 
     if (wants.kind === 'key' || (input.key && wants.kind === 'auto')) {
@@ -309,16 +348,26 @@ export default class NanomuseConnectors extends Service {
 
     // OAuth, or find out
     const probe = await probeAuth(url, wants.kind === 'oauth' ? wants.scope : undefined)
+    const issuer = wants.kind === 'oauth' ? wants.issuer : undefined
+    if (issuer && (probe.kind !== 'oauth' || probe.resource !== url || probe.as.issuer !== issuer ||
+        !probe.as.authorization_endpoint.startsWith(`${issuer}/`) || !probe.as.token_endpoint.startsWith(`${issuer}/`))) {
+      throw new RelayError(502, 'probe', `Could not verify the OAuth endpoints for ${label}`)
+    }
     if (probe.kind === 'open') return { kind: 'connected', id: await this.finish(base, { kind: 'none' }, followOffer) }
     if (probe.kind === 'key') return { kind: 'key', service: base.service, where: probe.hint }
     const as = probe.as
     const redirectUri = `http://127.0.0.1:${this.port}/oauth/callback`
-    const regKey = `${as.issuer}|${redirectUri}`
+    // Never borrow the previous service's client or expose a manually entered
+    // secret to another MCP server that advertises the same issuer.
+    const regKey = `${as.issuer}|${redirectUri}${issuer ? `|${url}` : ''}`
     // a stored registration is reused — one "nanoMuse" in the person's list of authorized apps,
     // not one per sign-in — unless it has lapsed or the person asked to start over (`fresh`)
     const stored = this.store.registrations[regKey]
     if (stored && (input.fresh || (stored.expiresAt && stored.expiresAt < Date.now()))) delete this.store.registrations[regKey]
     let client = input.clientId ? { clientId: input.clientId, authMethod: input.clientSecret ? ('client_secret_post' as const) : ('none' as const), redirectUri, at: Date.now(), ...(input.clientSecret ? { clientSecret: input.clientSecret } : {}) } : this.store.registrations[regKey]
+    if (wants.kind === 'oauth' && wants.clientSecretRequired && (!client?.clientId.trim() || !client.clientSecret?.trim())) {
+      return { kind: 'client', service: base.service, redirectUri, developer: wants.developer ?? as.issuer }
+    }
     if (input.clientId && client) {
       // a pasted client id is kept like a registration: the next sign-in at this service does not ask again
       this.store.registrations[regKey] = client
@@ -340,6 +389,7 @@ export default class NanomuseConnectors extends Service {
       base,
       ...(followOffer ? { followOffer } : {}),
       as,
+      regKey,
       client,
       resource: probe.resource,
       scope: probe.scope,
@@ -391,6 +441,7 @@ export default class NanomuseConnectors extends Service {
   /** Ask the server for its tools again (and find out whether the credential still works). */
   async retry(id: string): Promise<ConnectionView> {
     const c = this.must(id)
+    if (retired(c)) return publicView(c)
     try {
       c.tools = await listTools(this.upstream(c), await this.authorization(c))
       c.state = 'ok'
@@ -498,10 +549,11 @@ export default class NanomuseConnectors extends Service {
     const run = (async () => {
       if (c.auth.kind !== 'oauth' || !c.auth.refreshToken) return
       const form = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: c.auth.refreshToken, client_id: c.auth.clientId, resource: c.auth.resource })
-      if (c.auth.scope) form.set('scope', c.auth.scope)
+      const requestedScope = pinnedScope(c) ?? c.auth.scope
+      if (requestedScope) form.set('scope', requestedScope)
       let tokens: TokenResponse
       try {
-        tokens = await tokenRequest(c.auth.tokenEndpoint, form, c.auth)
+        tokens = await tokenRequest(c.auth.tokenEndpoint, form, c.auth, c)
       } catch (error) {
         // the server turning the grant down means a new sign-in; a network failure does not
         if (!(error instanceof RelayError && error.code === 'token_refused')) throw error
@@ -542,7 +594,7 @@ export default class NanomuseConnectors extends Service {
     const server = createServer((req, res) => void this.loopback(req, res).catch((error: unknown) => {
       this.warn('loopback', error)
       if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' })
-      res.end('nanoMuse: ' + message(error))
+      if (!res.writableEnded) res.end('nanoMuse: ' + message(error))
     }))
     server.on('error', (error) => this.warn('server', error))
     const tryPort = (port: number) => new Promise<boolean>((resolve) => {
@@ -577,14 +629,16 @@ export default class NanomuseConnectors extends Service {
     const error = url.searchParams.get('error')
     if (error) {
       flow.status = 'failed'
-      flow.error = `${error}: ${url.searchParams.get('error_description') ?? ''}`.trim()
+      flow.error = pinnedIssuer(flow.base)
+        ? (['access_denied', 'invalid_client', 'invalid_scope', 'invalid_request', 'redirect_uri_mismatch'].includes(error) ? error : 'oauth_error')
+        : `${error}: ${url.searchParams.get('error_description') ?? ''}`.trim()
       this.changed()
       return page(res, 400, zh ? '没有授权' : 'Not authorized', flow.error)
     }
     const code = url.searchParams.get('code') ?? ''
     try {
       const form = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: flow.redirectUri, client_id: flow.client.clientId, code_verifier: flow.verifier, resource: flow.resource })
-      const tokens = await tokenRequest(flow.as.token_endpoint, form, flow.client)
+      const tokens = await tokenRequest(flow.as.token_endpoint, form, flow.client, flow.base)
       const auth: Auth = {
         kind: 'oauth',
         issuer: flow.as.issuer,
@@ -607,7 +661,7 @@ export default class NanomuseConnectors extends Service {
       flow.error = message(error)
       if (/invalid_client/.test(flow.error)) {
         // the authorization server no longer knows the client it registered for us; the next attempt registers again
-        delete this.store.registrations[`${flow.as.issuer}|${flow.redirectUri}`]
+        delete this.store.registrations[flow.regKey]
         await this.save()
       }
       this.changed()
@@ -617,8 +671,9 @@ export default class NanomuseConnectors extends Service {
 
   /** One MCP request on to the service, with the credential; `tools/list` and `tools/call` see the switches. */
   private async proxy(id: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const given = String(req.headers['x-nanomuse-proxy'] ?? '')
-    if (given.length !== this.secret.length || !timingSafeEqual(Buffer.from(given), Buffer.from(this.secret))) {
+    const givenBuf = Buffer.from(String(req.headers['x-nanomuse-proxy'] ?? ''), 'utf8')
+    const secretBuf = Buffer.from(this.secret, 'utf8')
+    if (givenBuf.length !== secretBuf.length || !timingSafeEqual(givenBuf, secretBuf)) {
       res.writeHead(403, { 'content-type': 'text/plain' }).end('nanoMuse: not for you')
       return
     }
@@ -651,6 +706,9 @@ export default class NanomuseConnectors extends Service {
       res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `${c.label} needs signing in again (Settings → Connectors)` }))
       return
     }
+    const clientAbort = new AbortController()
+    const onClose = () => clientAbort.abort()
+    res.on('close', onClose)
     const forward = async (retry: boolean): Promise<Response> => {
       const headers: Record<string, string> = {}
       for (const name of ['content-type', 'accept', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id']) {
@@ -659,7 +717,8 @@ export default class NanomuseConnectors extends Service {
       }
       Object.assign(headers, await this.authorization(c))
       // a GET is the server's notification stream and may stay open; a POST is one call, two minutes at most
-      const upstream = await fetch(this.upstream(c), { method, headers, ...(body ? { body: new Uint8Array(body) } : {}), redirect: 'manual', ...(method === 'GET' ? {} : { signal: AbortSignal.timeout(130_000) }) })
+      const signal = method === 'GET' ? clientAbort.signal : AbortSignal.any([clientAbort.signal, AbortSignal.timeout(130_000)])
+      const upstream = await fetch(this.upstream(c), { method, headers, ...(body ? { body: new Uint8Array(body) } : {}), redirect: 'manual', signal })
       if (upstream.status === 401 && c.auth.kind === 'oauth' && !retry && c.auth.refreshToken) {
         await this.refresh(c).catch(() => undefined)
         if (stateNow() !== 'reauth') return forward(true)
@@ -670,7 +729,9 @@ export default class NanomuseConnectors extends Service {
     try {
       upstream = await forward(false)
     } catch (error) {
-      res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: message(error) }))
+      res.off('close', onClose)
+      if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' })
+      if (!res.writableEnded) res.end(JSON.stringify({ error: message(error) }))
       return
     }
     if (upstream.status === 401 && c.auth.kind === 'oauth' && stateNow() !== 'reauth') {
@@ -758,21 +819,31 @@ export default class NanomuseConnectors extends Service {
   private async read(): Promise<Store> {
     try {
       const parsed = JSON.parse(await readFile(this.file, 'utf8')) as Partial<Store>
-      return { connections: Array.isArray(parsed.connections) ? parsed.connections : [], registrations: parsed.registrations && typeof parsed.registrations === 'object' ? parsed.registrations : {} }
+      const connections = Array.isArray(parsed.connections) ? parsed.connections : []
+      // Leave the old URL and credential paired until a new OAuth grant succeeds.
+      for (const c of connections) {
+        if (!retired(c)) continue
+        c.state = 'reauth'
+        c.error = ''
+        c.tools = []
+      }
+      return { connections, registrations: parsed.registrations && typeof parsed.registrations === 'object' ? parsed.registrations : {} }
     } catch {
       return structuredClone(EMPTY)
     }
   }
 
   private save(): Promise<void> {
-    this.writing = this.writing.then(async () => {
+    const next = this.writing.then(async () => {
       await mkdir(join(dshHome(), 'nanomuse'), { recursive: true })
       const tmp = `${this.file}.${process.pid}.tmp`
       await writeFile(tmp, JSON.stringify(this.store, null, 2), { mode: 0o600 })
       await rename(tmp, this.file)
       await chmod(this.file, 0o600).catch(() => undefined)
     })
-    return this.writing
+    // Recover queue after transient rename/disk failure so future saves don't stay permanently poisoned.
+    this.writing = next.catch(() => undefined)
+    return next
   }
 
   private warn(what: string, error: unknown): void {
@@ -859,19 +930,29 @@ async function register(as: AsMeta, redirectUri: string, scope: string | undefin
   return { clientId: reg.client_id, ...(reg.client_secret ? { clientSecret: reg.client_secret } : {}), authMethod: method, redirectUri, at: Date.now(), ...(lapse.length ? { expiresAt: Math.min(...lapse) * 1000 } : {}) }
 }
 
-async function tokenRequest(endpoint: string, form: URLSearchParams, client: { clientId: string; clientSecret?: string; authMethod: Registration['authMethod'] }): Promise<TokenResponse> {
+async function tokenRequest(endpoint: string, form: URLSearchParams, client: { clientId: string; clientSecret?: string; authMethod: Registration['authMethod'] }, connection: Pick<Connection, 'service' | 'url'>): Promise<TokenResponse> {
   const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }
   if (client.clientSecret && client.authMethod === 'client_secret_basic') {
     headers.authorization = `Basic ${Buffer.from(`${encodeURIComponent(client.clientId)}:${encodeURIComponent(client.clientSecret)}`).toString('base64')}`
   } else if (client.clientSecret) {
     form.set('client_secret', client.clientSecret)
   }
-  const res = await fetch(endpoint, { method: 'POST', headers, body: form.toString(), signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
+  const issuer = pinnedIssuer(connection)
+  if (issuer && !endpoint.startsWith(`${issuer}/`)) throw new RelayError(502, 'token_refused', 'Unexpected OAuth token endpoint')
+  const res = await fetch(endpoint, { method: 'POST', headers, body: form.toString(), redirect: issuer ? 'manual' : 'follow', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
   const text = await res.text()
-  // 400/401 is the server refusing the grant or the client (invalid_grant, invalid_client); anything else is its trouble
-  if (!res.ok) throw new RelayError(502, res.status === 400 || res.status === 401 ? 'token_refused' : 'token', `The token endpoint answered ${res.status}: ${text.slice(0, 200)}`)
-  const tokens = JSON.parse(text) as TokenResponse
-  if (!tokens.access_token) throw new RelayError(502, 'token', 'The token endpoint returned no access token')
+  let tokens: (TokenResponse & { error?: unknown }) | undefined
+  try { tokens = JSON.parse(text) } catch { /* invalid token response */ }
+  if (!res.ok || (issuer && tokens?.error !== undefined)) {
+    const refused = res.status === 400 || res.status === 401 || tokens?.error === 'invalid_grant' || tokens?.error === 'invalid_client'
+    // Do not copy an app secret echoed in a provider error to the browser or disk.
+    const detail = issuer ? (tokens?.error === 'invalid_client' ? 'invalid_client' : 'OAuth token request failed') : text.slice(0, 200)
+    throw new RelayError(502, refused ? 'token_refused' : 'token', `The token endpoint answered ${res.status}: ${detail}`)
+  }
+  if (typeof tokens?.access_token !== 'string' || !tokens.access_token.trim()) throw new RelayError(502, 'token', 'The token endpoint returned no access token')
+  const grantedScope = assertAllowedScopes(tokens.scope, connection)
+  if (grantedScope !== undefined) tokens.scope = grantedScope
+  else delete tokens.scope
   return tokens
 }
 

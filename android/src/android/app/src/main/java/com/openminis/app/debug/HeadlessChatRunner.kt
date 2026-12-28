@@ -30,39 +30,33 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal object HeadlessChatRunner {
 
-    /** sessionId → ViewModelProvider that owns its single ChatViewModel. */
-    private val providers = mutableMapOf<String, ViewModelProvider>()
-
     private fun app(context: Context): MinisApp =
         context.applicationContext as? MinisApp
             ?: throw RPCException(-32000, "MinisApp not initialized")
 
     @Synchronized
-    private fun providerFor(context: Context, sessionId: String): ViewModelProvider {
-        val cached = providers[sessionId]
-        if (cached != null) return cached
+    private fun factoryFor(context: Context, sessionId: String): ViewModelProvider.Factory {
         val app = app(context)
+        return ChatViewModel.factory(
+            sessionId = sessionId,
+            chatRepository = app.chatRepository,
+            providerRepository = app.providerRepository,
+            appContext = app.applicationContext,
+            memoryRepository = app.memoryRepository,
+            skillRepository = app.skillRepository,
+            mcpRepository = app.mcpRepository,
+        )
+    }
+
+    @Synchronized
+    private fun providerFor(context: Context, sessionId: String): ViewModelProvider {
         // Share the process-wide ChatViewModelStore so the in-flight VM (with
         // its live streamJob + _isStreaming) is the same instance the UI's
-        // ChatScreen will bind to when the user opens this session. Using a
-        // private ViewModelStore here split headless and UI into two VMs, so
-        // "run now" started streaming on the headless VM while the UI's VM
-        // saw only a static snapshot — no thinking indicator, no live text.
+        // ChatScreen will bind to when the user opens this session. Resolving
+        // freshly from ChatViewModelStore avoids holding stale ViewModelProviders
+        // after LRU eviction or session release.
         val owner = ChatViewModelStore.ownerFor(sessionId)
-        val provider = ViewModelProvider(
-            owner,
-            ChatViewModel.factory(
-                sessionId = sessionId,
-                chatRepository = app.chatRepository,
-                providerRepository = app.providerRepository,
-                appContext = app.applicationContext,
-                memoryRepository = app.memoryRepository,
-                skillRepository = app.skillRepository,
-                mcpRepository = app.mcpRepository,
-            ),
-        )
-        providers[sessionId] = provider
-        return provider
+        return ViewModelProvider(owner, factoryFor(context, sessionId))
     }
 
     private fun viewModel(context: Context, sessionId: String): ChatViewModel =
@@ -159,7 +153,10 @@ internal object HeadlessChatRunner {
         wait: Boolean,
         timeoutMs: Long,
         persistentTurn: String? = null, // nanoMuse: persistent Hub results and stops name this turn.
+        routineLabel: String? = null, // nanoMuse: bind a scheduled prompt to its own receipt too.
+        rerunMessageId: String? = null, // nanoMuse: replay a saved routine target instead of appending a prompt.
     ): PromptResult = withContext(Dispatchers.Main) {
+        require(rerunMessageId == null || routineLabel != null) // nanoMuse: a rerun needs a verified routine.
         val vm = viewModel(context, sessionId)
         // Apply per-call thinking override BEFORE sendMessage so streamMessage
         // picks up the new level. Caller passes null to keep the VM's existing
@@ -202,7 +199,7 @@ internal object HeadlessChatRunner {
         // so suspending Main here would deadlock the resolver (same pattern as
         // the thinkingLevel wait above).
         val ready = withContext(Dispatchers.Default) {
-            withTimeoutOrNull(5000L) {
+            withTimeoutOrNull(15_000L) {
                 vm.nmAwaitSessionReady() // nanoMuse: a provider can resolve before its saved history.
                 vm.activeEntryId.first { it != null }
             }
@@ -210,17 +207,19 @@ internal object HeadlessChatRunner {
         if (ready == null) {
             return@withContext PromptResult(
                 status = "Error",
-                responseText = if (vm.nmSessionReady) "no_provider_resolved_in_5s"
-                    else "session_not_ready_in_5s", // nanoMuse: never report an old reply as this turn's result.
+                responseText = if (vm.nmSessionReady) "no_provider_resolved_in_15s"
+                    else "session_not_ready_in_15s", // nanoMuse: never report an old reply as this turn's result.
                 timedOut = false,
             )
         }
         for (att in attachments) vm.addAttachment(att)
-        // nanoMuse: bind persistent results to a saved user row, never the session's last reply.
-        if (persistentTurn != null) {
+        // nanoMuse: read only the saved rows of this Hub or scheduled turn.
+        if (persistentTurn != null || routineLabel != null) {
             require(wait) { "A verified turn must wait for its result" }
             val outcome = io.github.nanomuse.hub.HeadlessTurn.run(
-                turnId = persistentTurn,
+                turnId = persistentTurn ?: java.util.UUID.randomUUID().toString(),
+                routineLabel = routineLabel,
+                rerunMessageId = rerunMessageId, // nanoMuse: require this exact user row.
                 timeoutMs = timeoutMs,
                 send = { receipt -> vm.nmSendHeadless(text, receipt) },
                 stop = { receipt -> vm.nmCancelHeadless(receipt) },
@@ -230,16 +229,18 @@ internal object HeadlessChatRunner {
                 io.github.nanomuse.hub.HeadlessTurn.Outcome.NotStarted -> PromptResult("Blocked", null, false)
                 io.github.nanomuse.hub.HeadlessTurn.Outcome.TimedOut -> PromptResult("Timeout", null, true)
                 io.github.nanomuse.hub.HeadlessTurn.Outcome.Cancelled -> PromptResult("Cancelled", null, false)
-                io.github.nanomuse.hub.HeadlessTurn.Outcome.Failed -> PromptResult("Error", null, false)
+                // nanoMuse: the model may already have run tools. Do not signal a retryable setup error.
+                io.github.nanomuse.hub.HeadlessTurn.Outcome.Failed ->
+                    PromptResult(if (routineLabel != null) "Failed" else "Error", null, false)
                 is io.github.nanomuse.hub.HeadlessTurn.Outcome.Completed -> PromptResult("Completed", outcome.text, false)
             }
         }
+        val app = app(context)
+        val beforeLastAssistantId = app.chatRepository.dao.loadMessages(sessionId)
+            .lastOrNull { it.role == "assistant" }?.id
         vm.sendMessage(text)
         if (!wait) return@withContext PromptResult(status = "Running", responseText = null, timedOut = false)
 
-        // Wait for isStreaming to be false (sendMessage flips it true synchronously
-        // before launching its coroutine; if it never flips true the message was
-        // dropped — return immediately as Completed-but-empty).
         val started = vm.isStreaming.value
         if (!started) {
             // Either dropped (e.g. compacting in flight) or completed before we
@@ -254,15 +255,25 @@ internal object HeadlessChatRunner {
             true
         } ?: false
 
-        // Best-effort: read the last assistant text from the DB so we don't
-        // depend on the in-memory UI list (which may not have flushed yet).
-        val app = app(context)
+        // Best-effort: read the last assistant text from the DB and verify it is a NEW
+        // reply (never misreport an older turn or swallowed Doze network error as Completed).
         val msgs = app.chatRepository.dao.loadMessages(sessionId)
         val lastAssistant = msgs.lastOrNull { it.role == "assistant" }
-        val responseText = lastAssistant?.let { extractText(it.partsJson) }
+        val isNewAssistant = lastAssistant != null && lastAssistant.id != beforeLastAssistantId
+        val responseText = if (isNewAssistant) extractText(lastAssistant!!.partsJson) else null
+        val vmErr = vm.error.value?.takeIf { it.isNotBlank() }
+        val failed = finished && (vmErr != null || responseText.isNullOrBlank())
         PromptResult(
-            status = if (finished) "Completed" else "Timeout",
-            responseText = responseText,
+            status = when {
+                !finished -> "Timeout"
+                failed -> "Error"
+                else -> "Completed"
+            },
+            responseText = when {
+                !responseText.isNullOrBlank() -> responseText
+                vmErr != null -> vmErr
+                else -> null
+            },
             timedOut = !finished,
         )
     }
@@ -539,8 +550,8 @@ internal object HeadlessChatRunner {
 
     // nanoMuse: a persistent stop must still match the current, unfinished turn receipt.
     suspend fun cancel(context: Context, sessionId: String, persistentTurn: String? = null): Boolean = withContext(Dispatchers.Main) {
-        val cached = providers[sessionId] ?: return@withContext false
-        val vm = cached[ChatViewModel::class.java]
+        val owner = ChatViewModelStore.existingOwnerFor(sessionId) ?: return@withContext false
+        val vm = ViewModelProvider(owner, factoryFor(context, sessionId))[ChatViewModel::class.java]
         if (persistentTurn != null) return@withContext vm.nmCancelHeadless(persistentTurn)
         val wasRunning = vm.isStreaming.value
         if (wasRunning) vm.cancelStream()
@@ -569,7 +580,7 @@ internal object HeadlessChatRunner {
     /** Drop the cached ViewModel for [sessionId] (used after delete). */
     @Synchronized
     fun forget(sessionId: String) {
-        providers.remove(sessionId)
+        ChatViewModelStore.release(sessionId)
     }
 
     private fun extractText(partsJson: String): String? {

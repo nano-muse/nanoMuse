@@ -31,12 +31,18 @@ import os
 import re
 import secrets
 import tempfile
+import threading
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 #: the reference left in a message where a picture was; the hash is the file's name
 BLOB_PREFIX = "blob:sha256:"
+#: content-addressed message/tools deduplication markers stored inside packed turn requests
+CHUNK_REF_KEY = "__chunk__"
+TOOLS_REF_KEY = "__tools_ref__"
+CHUNK_MIN_BYTES = 256
 _DATA_URL = re.compile(r"^data:([\w.+-]+/[\w.+-]+)?(;[\w.=-]+)*;base64,(.*)$", re.DOTALL)
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 
@@ -63,6 +69,101 @@ def unpack(blob: bytes | None) -> Any:
         return None
 
 
+def _pack_chunk(obj: Any) -> tuple[str, bytes] | None:
+    """Canonical JSON + SHA-256 + zlib bytes for a message or tool-schema list when large
+    enough to benefit from per-account deduplication (``CHUNK_MIN_BYTES``)."""
+    raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
+    if len(raw) < CHUNK_MIN_BYTES:
+        return None
+    return hashlib.sha256(raw).hexdigest(), zlib.compress(raw, 6)
+
+
+def dedup_request(req: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, bytes]]]:
+    """Replace large repeated ``messages`` items and ``tools`` schema arrays with per-account
+    content-addressed chunk references, returning ``(compact_req, chunks)`` where ``chunks``
+    is a deduplicated list of ``(sha256, compressed_bytes)`` pairs. Lossless on hydrate."""
+    out = dict(req)
+    chunks: dict[str, bytes] = {}
+    msgs = out.get("messages")
+    if isinstance(msgs, list) and msgs:
+        compact_msgs: list[Any] = []
+        changed = False
+        for m in msgs:
+            packed = _pack_chunk(m) if isinstance(m, dict) else None
+            if packed is not None:
+                sha, blob = packed
+                chunks.setdefault(sha, blob)
+                compact_msgs.append({CHUNK_REF_KEY: sha})
+                changed = True
+            else:
+                compact_msgs.append(m)
+        if changed:
+            out["messages"] = compact_msgs
+    tools = out.get("tools")
+    if isinstance(tools, list) and tools:
+        packed = _pack_chunk(tools)
+        if packed is not None:
+            sha, blob = packed
+            chunks.setdefault(sha, blob)
+            out.pop("tools", None)
+            out[TOOLS_REF_KEY] = sha
+    return out, list(chunks.items())
+
+
+def chunk_refs_in(req: Any) -> list[str]:
+    """Every chunk SHA-256 referenced by a packed turn request (empty for legacy turns)."""
+    if not isinstance(req, dict):
+        return []
+    shas: list[str] = []
+    seen: set[str] = set()
+    tref = req.get(TOOLS_REF_KEY)
+    if isinstance(tref, str) and is_sha256(tref):
+        seen.add(tref)
+        shas.append(tref)
+    msgs = req.get("messages")
+    if isinstance(msgs, list):
+        for m in msgs:
+            if isinstance(m, dict) and len(m) == 1:
+                cref = m.get(CHUNK_REF_KEY)
+                if isinstance(cref, str) and is_sha256(cref) and cref not in seen:
+                    seen.add(cref)
+                    shas.append(cref)
+    return shas
+
+
+def hydrate_request(req: Any, fetch: Callable[[list[str]], dict[str, bytes]]) -> Any:
+    """Resolve per-account chunk references back into the exact original request dict.
+    A legacy turn without chunk markers incurs zero lookups."""
+    if not isinstance(req, dict):
+        return req
+    shas = chunk_refs_in(req)
+    if not shas:
+        return req
+    raw_map = fetch(shas) or {}
+    decoded: dict[str, Any] = {}
+    for sha, blob in raw_map.items():
+        val = unpack(blob)
+        if val is not None:
+            decoded[sha] = val
+    out = dict(req)
+    tref = out.get(TOOLS_REF_KEY)
+    if isinstance(tref, str) and tref in decoded:
+        out.pop(TOOLS_REF_KEY, None)
+        out["tools"] = decoded[tref]
+    msgs = out.get("messages")
+    if isinstance(msgs, list):
+        restored: list[Any] = []
+        for m in msgs:
+            if isinstance(m, dict) and len(m) == 1:
+                cref = m.get(CHUNK_REF_KEY)
+                if isinstance(cref, str) and cref in decoded:
+                    restored.append(decoded[cref])
+                    continue
+            restored.append(m)
+        out["messages"] = restored
+    return out
+
+
 class MediaStore:
     """Content-addressed files under one directory: ``<root>/<aa>/<sha256>``.
 
@@ -77,6 +178,7 @@ class MediaStore:
 
     def __init__(self, root: str | Path | None = None):
         self._tmp: tempfile.TemporaryDirectory | None = None
+        self._retry_lock = threading.Lock()
         if root is None or root == "":
             self._tmp = tempfile.TemporaryDirectory(prefix="nanomuse-media-")
             root = self._tmp.name
@@ -95,6 +197,7 @@ class MediaStore:
         """The bytes under their hash; answers the hash and whether the file is new."""
         sha = hashlib.sha256(data).hexdigest()
         target = self.path(sha)
+        self._forget_retry(sha)
         if target.is_file():
             return sha, False
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -126,40 +229,64 @@ class MediaStore:
             return False
 
     def _remember(self, sha: str) -> None:
-        try:
-            with open(self.root / self.RETRY_FILE, "a", encoding="ascii") as f:
-                f.write(sha + "\n")
-        except OSError:
-            pass  # the disk is the problem; the next sweep's walk of the list will not help either
-
-    def retry_deletes(self) -> int:
-        """Try the noted deletes again (the hourly sweep); answers how many files went. What
-        still will not go stays on the list."""
-        path = self.root / self.RETRY_FILE
-        try:
-            pending = [line.strip() for line in path.read_text(encoding="ascii").splitlines() if is_sha256(line.strip())]
-        except OSError:
-            return 0
-        if not pending:
-            return 0
-        left: list[str] = []
-        gone = 0
-        for sha in dict.fromkeys(pending):  # each once, in order
+        with self._retry_lock:
             try:
-                self.path(sha).unlink()
-                gone += 1
-            except FileNotFoundError:
-                continue
+                with open(self.root / self.RETRY_FILE, "a", encoding="ascii") as f:
+                    f.write(sha + "\n")
             except OSError:
-                left.append(sha)
+                pass  # the disk is the problem; the next sweep's walk of the list will not help either
+
+    def _forget_retry(self, sha: str) -> None:
+        path = self.root / self.RETRY_FILE
+        if not path.is_file():
+            return
+        with self._retry_lock:
+            try:
+                pending = [line.strip() for line in path.read_text(encoding="ascii").splitlines() if is_sha256(line.strip())]
+            except OSError:
+                return
+            if sha not in pending:
+                return
+            left = [s for s in dict.fromkeys(pending) if s != sha]
+            self._write_retry_locked(path, left)
+
+    @staticmethod
+    def _write_retry_locked(path: Path, left: list[str]) -> None:
         try:
             if left:
-                path.write_text("".join(s + "\n" for s in left), encoding="ascii")
+                tmp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.part")
+                tmp.write_text("".join(s + "\n" for s in left), encoding="ascii")
+                os.replace(tmp, path)
             else:
-                path.unlink()
+                path.unlink(missing_ok=True)
         except OSError:
             pass
-        return gone
+
+    def retry_deletes(self, still_referenced: Callable[[str], bool] | None = None) -> int:
+        """Try the noted deletes again (the hourly sweep); answers how many files went. What
+        still will not go stays on the list. Skips any hash re-uploaded and still referenced."""
+        path = self.root / self.RETRY_FILE
+        with self._retry_lock:
+            try:
+                pending = [line.strip() for line in path.read_text(encoding="ascii").splitlines() if is_sha256(line.strip())]
+            except OSError:
+                return 0
+            if not pending:
+                return 0
+            left: list[str] = []
+            gone = 0
+            for sha in dict.fromkeys(pending):  # each once, in order
+                if still_referenced is not None and still_referenced(sha):
+                    continue
+                try:
+                    self.path(sha).unlink()
+                    gone += 1
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    left.append(sha)
+            self._write_retry_locked(path, left)
+            return gone
 
     def close(self) -> None:
         if self._tmp is not None:

@@ -8,6 +8,8 @@ with an empty `session_id` and the returned continuation as `text`.
 
 ## Persistent device conversations
 
+Signing out of `nanomuse serve` cancels an active device turn even if a progress update arrives at the same time. A network disconnect alone does not cancel the turn. After reconnecting, check its status before starting another one.
+
 Android, desktop and iPhone can open independent conversations from **New chat**. The device list also offers this entry under **Devices** on Android and desktop, and under **Computers** in the iPhone chat drawer. Choose a destination by its stable device ID; its availability is shown separately. You can create a conversation while the device is offline or does not support persistent tasks, keep a draft there, and send only when it reconnects with `task.status`. It never falls back to local execution or automatically resends. Each entry remembers the device ID and its own conversation UUID. The destination uses its own model and tools. The initiator keeps the transcript locally, independently of side-chat sync.
 
 On desktop, each device conversation keeps its own draft while you switch chats. Text edited while a send is waiting stays in the composer when the send returns. Drafts are saved in input order, and a send response clears only the draft that was sent. Android and iPhone also preserve a newer saved draft when an earlier send finishes.
@@ -50,9 +52,17 @@ network (0.1.13–0.1.23) is gone, so a computer that is missing from the phone'
 list has, nearly always, signed in with another account; *Settings → Computers*
 on the phone shows which account the phone uses.
 
-When a device reconnects, its new socket replaces the old one before the relay
-closes the old socket. Cleanup from an earlier connection cannot remove the
-replacement from the online device list. Deleting or disabling an account takes
+When a device reconnects, the relay queues `welcome` before any calls on the new
+socket, even while the previous socket is closing. With an older relay, the
+desktop and Android clients hold early calls until that socket receives a matching
+`welcome`. They discard them on disconnect. On iPhone, a disconnect clears online
+indicators and cancels remote approvals. Replies to calls stay on the original
+connection, including when you switch accounts. If the computer loses its own
+connection, device chats keep their drafts and show that the other device's
+status is unknown. Sending resumes when the computer reconnects.
+
+Cleanup from an earlier connection cannot remove the replacement from the
+online device list. Deleting or disabling an account takes
 effect before its live sockets close, so they cannot reconnect during cleanup.
 If reconnect setup is cancelled while the old socket closes, the interrupted
 connection is removed without disturbing a newer replacement.
@@ -442,9 +452,8 @@ card for the person), and `detail` is the step's own words, at most 160
 characters, so the line reads *kwai is working: opening the booking site* or
 *kwai is waiting for you*. A device that posts without the two fields is shown
 as plain working; a client that does not know them ignores them. The relay
-keeps these in memory only. By
-default only the main conversation is synced; side chats travel only from and to
-devices that turned *Also sync side chats* on. Nothing else is synchronised:
+keeps these in memory only. With conversation sync on, the main chat and side
+chats sync by default. Each device can turn off *Also sync side chats*. Nothing else is synchronised:
 keys, providers and settings stay where they were entered, and files and images
 stay on the device that made them. How the apps use it is in
 [every-device.md](every-device.md#the-same-conversations-everywhere).

@@ -19,6 +19,7 @@ import com.openminis.app.offload.OffloadPermissionManager
 import com.openminis.app.sandbox.NativeOffloadHandler
 import com.openminis.app.sandbox.NativeOffloadRequest
 import com.openminis.app.sandbox.NativeOffloadResult
+import io.github.nanomuse.sandbox.PermissionDiagnostics // nanoMuse: read-only OS permission checks
 import com.openminis.app.sandbox.PRootKernel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -90,7 +91,8 @@ class SpeechOffloadHandler(private val context: Context) : NativeOffloadHandler 
         val ok = try { SpeechRecognizer.isRecognitionAvailable(context) } catch (_: Throwable) { false }
         val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-        val body = JSONObject()
+        // nanoMuse: keep the original speech status fields alongside the Android permission.
+        val body = PermissionDiagnostics.describe(context, hasMic, listOf(Manifest.permission.RECORD_AUDIO))
             .put("available", ok)
             .put("has_record_audio_permission", hasMic)
             .toString(2)
@@ -277,14 +279,9 @@ class SpeechOffloadHandler(private val context: Context) : NativeOffloadHandler 
         }
         return when (result) {
             OffloadPermissionManager.AndroidPermissionResult.GRANTED -> null
-            OffloadPermissionManager.AndroidPermissionResult.DENIED -> NativeOffloadResult(
-                77,
-                OffloadOutput.formatBody(
-                    JSONObject().put("error", "permission_denied")
-                        .put("message", "The user declined the microphone permission.")
-                        .toString(),
-                    args,
-                ) + "\n",
+            // nanoMuse: no system prompt is shown for an unattended run.
+            OffloadPermissionManager.AndroidPermissionResult.DENIED -> PermissionDiagnostics.denied(
+                context, args, listOf(Manifest.permission.RECORD_AUDIO),
             )
             OffloadPermissionManager.AndroidPermissionResult.TIMEOUT -> NativeOffloadResult(
                 77,

@@ -4,7 +4,7 @@ nanoMuse 免费、非营利，但调用模型需要付费。开发者为每个�
 
 所有客户端共用一份服务商目录，标明各家的能力：对话、屏幕操作（模型根据截图决定如何操作）、图片生成（用于形象工作室）、视频生成（用于形象短视频）。如果当前没有配置支持某功能的服务商，界面会暂不提供该功能，并说明哪些服务商支持它，其他功能照常使用。
 
-切换服务商不会影响登录、邀请码或设备连接，账号仍然保留。使用自己的 key 或套餐时，模型请求不再经过 nanoMuse Cloud。
+切换服务商不会影响登录、邀请码或设备连接，账号仍然保留。使用自己的 key 或套餐时，模型请求发给所选服务商。保持登录时，nanoMuse Cloud 仍可能收到[请求和回复的记录](privacy.md)，并按你的设置同步对话。
 
 ## 按地区推荐服务商 {#where-you-are-decides-who-comes-first}
 
@@ -51,6 +51,7 @@ Android、iPhone 和桌面版都在 设置 → 模型 配置；网页控制台�
 | LLMTR | ● | | | | 海外 | [llmtr.com](https://llmtr.com/dashboard/keys) |
 | WorldRouter | ● | | | | 海外 | [worldrouter.ai](https://www.worldrouter.ai/dashboard/api-keys) |
 | AI/ML API | ● | | | | 海外 | [aimlapi.com](https://aimlapi.com/app/keys) |
+| Hopscotch | ● | | | | 海外 | [hopscotchlabs.ai](https://platform.hopscotchlabs.ai/keys) |
 | Ollama / LM Studio / vLLM（本机） | ● | | | | 都可以 | 不需要 key |
 
 视频一栏只有百炼，是因为 nanoMuse 当前接入的是百炼视频 API（程序调用服务的接口）。其他厂商的视频模型使用各自的任务接口，本轮尚未接入。图片方面，OpenRouter 使用 Image API，例如 `openai/gpt-image-2`；Gemini 使用 `gemini-2.5-flash-image`。
@@ -80,13 +81,14 @@ Android、iPhone 和桌面版都在 设置 → 模型 配置；网页控制台�
 - **API Route**。 登录后打开 [API keys](https://www.api-route.com/api-keys) 创建 key，再充值。地址为 `https://global.api-route.com/v1`。默认模型 `gpt-6.1-sol` 已用 `/v1/models` 和真实对话请求核验，其他 id 须从该 key 可访问的模型列表选择。费用按所选模型的[当前价格](https://www.api-route.com/pricing)从 API Route 预付余额扣除，与 nanoMuse Cloud 分别计费。此处只提供对话，图片输入、图片生成和视频尚未核验，详见[服务商文档](https://www.api-route.com/docs/overview)。
 - **Opper**。 在 [platform.opper.ai](https://platform.opper.ai) 的「API Keys」创建 key，可按服务商原价访问 50 多家服务商的 700 多个模型，不加价，网关部署在欧盟。地址为 `https://api.opper.ai/v3/compat`。默认模型为 `claude-sonnet-4-6`，也可选择 `https://api.opper.ai/v3/compat/models` 中任意 id；使用 `anthropic/claude-sonnet-4-6` 这样的 `provider/model` id 可固定线路。此处只通过 OpenAI 格式提供对话。
 - **AtmoRouter**。 从 [atmorouter.dev/dashboard/keys](https://atmorouter.dev/dashboard/keys) 获取 key，按量访问多家模型厂商。地址为 `https://atmorouter.dev/v1`。模型 id 含线路前缀，以 `https://atmorouter.dev/v1/models` 为准，默认是 `cc/claude-sonnet-4-6`，也可选列表内其他 id。此处只通过 OpenAI 格式提供对话。
-- **MartLLM（原名 UberLLM）。** 在 [MartLLM](https://martllm.com/signup) 申请预付费 key。内置服务商继续通过 `https://api.uberllm.dev/v1` 访问，保存在 `uberllm` 下的 key 仍发往原地址。要用新域名，可以手动添加 OpenAI 兼容端点 `https://api.martllm.com/v1`，并为该地址填写 key。默认对话模型是 `openai/gpt-5.4-mini`。可查看[模型列表](https://martllm.com/models)和[更名公告](https://martllm.com/docs/changelog)。
+- **MartLLM（原名 UberLLM）。** 在 [MartLLM](https://martllm.com/signup) 申请预付费 key。内置服务商继续通过 `https://api.uberllm.dev/v1` 访问，保存在 `uberllm` 下的 key 仍发往原地址。要用新域名，可以手动添加 OpenAI 兼容端点 `https://api.martllm.com/v1`，并为该地址填写 key。默认对话模型是 `deepseek/deepseek-v4.1-flash`。如果设置里仍是 `openai/gpt-5.4-mini`，请改用新默认模型，或从[模型列表](https://martllm.com/models)另选对话模型。另见[更名公告](https://martllm.com/docs/changelog)。
 - **TrustedRouter**。 从 [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys) 获取 key，按量计费，一把 key 访问多家模型厂商（[文档](https://trustedrouter.com/docs)）。地址为 `https://api.trustedrouter.com/v1`。模型 id 带厂商名，以 `https://api.trustedrouter.com/v1/models` 为准（公开，不需要 key），默认是 `deepseek/deepseek-v4-flash`，也可选列表内其他 id。此处只通过 OpenAI 格式提供对话。
 
 - **Synap**。 从 [synap402.com/account.html#keys](https://synap402.com/account.html#keys) 获取 key，按量计费，提供开放权重模型（Qwen3 Coder、Qwen3.5、GLM、DeepSeek V4、gpt-oss、Gemma 等），按 token 计的价格见公开的 `https://synap402.com/v1/models` 列表（[当前价格](https://synap402.com/pricing.html)）。地址为 `https://synap402.com/v1`。默认模型是 `qwen3-coder-30b`，也可选列表内其他 id。此处只通过 OpenAI 格式提供对话。
 - **LLMTR**。 从 [llmtr.com/dashboard/keys](https://llmtr.com/dashboard/keys) 获取 key，预付费，一把 key 访问多家模型厂商。地址为 `https://llmtr.com/v1`。模型 id 带厂商名，以 `https://llmtr.com/v1/models` 为准（公开，不需要 key），默认是 `qwen/qwen3.8-flash`，也可选列表内其他 id。此处只通过 OpenAI 格式提供对话。
 - **WorldRouter**。 从 [worldrouter.ai/dashboard/api-keys](https://www.worldrouter.ai/dashboard/api-keys) 获取 key，预付费，一把 key 访问 GPT、Claude、Gemini、DeepSeek、GLM 等模型（[文档](https://www.worldrouter.ai/docs)）。地址为 `https://inference-api.worldrouter.ai/v1`。模型 id 见 [worldrouter.ai/models](https://www.worldrouter.ai/models)，默认是 `deepseek-v4-flash`，也可选列表内其他 id。此处只通过 OpenAI 格式提供对话。
 - **AI/ML API**。 从 [aimlapi.com/app/keys](https://aimlapi.com/app/keys) 获取 key，按量计费，一把 key 访问 GPT、Claude、Gemini、DeepSeek、Qwen、GLM 等模型（[文档](https://docs.aimlapi.com)）。地址为 `https://api.aimlapi.com/v1`。模型 id 带厂商名，以 `https://api.aimlapi.com/v1/models` 为准（公开，不需要 key；`type` 为 `openai/chat-completions` 的是对话模型），默认是 `deepseek/deepseek-v4-flash`，也可选列表内其他对话模型 id。此处只通过 OpenAI 格式提供对话。
+- **Hopscotch**。在 [Hopscotch](https://platform.hopscotchlabs.ai/keys) 申请 key，仅用于对话。对话请求经由 `https://api.hopscotchlabs.ai/v1` 转发给所选模型的服务商。默认模型是 `z-ai/glm-5.3`。用 key 访问 `https://api.hopscotchlabs.ai/v1/models` 查看模型列表，填写时请保留「服务商/模型」的完整 id。部分模型不接受 nanoMuse 发送的 `temperature` 参数，遇到这个报错时可切回默认模型。详见[接入说明](https://docs.hopscotchlabs.ai/integrations/overview)。
 
 **将 key 填入 nanoMuse**。
 
@@ -114,7 +116,7 @@ Android 从设置顶部卡片进入 设置 → 模型，iPhone 从设置第一�
 
 在聊天自己的选择器中，从 `•••` 菜单或其下模型项选择自建模型组后，该组原顺序会成为默认，主要聊天也改用该聊天实际解析出的模型。只有以服务商命名、且只包含该服务商的组，才会像模型页选择一样将选中模型移到最前。手机自建模型组还可配置默认思考等级，iPhone 入口是「全部设置 → 模型组」，Android 从聊天选择器进入「模型组」。主要聊天跟随模型选择时会一并采用该等级，与新聊天及聊天自身选择器的行为一致。
 
-**自动选择**。 操作屏幕、生成图片、生成视频的第一项是「自动」，并显示当前解析结果，例如屏幕操作的「当前为 nanoMuse Cloud · qwen3.5-397b-a17b」。选择它会清除该项的显式设置，按以下顺序解析：先使用你自己的对话服务商所支持的对应能力及目录默认模型；否则，在账号已登录、Cloud 模型已开启且中继实际菜单提供该能力时使用中继；再否则，使用你配置的第一家具备该能力的服务商。项目1.0.10 可在 [Cloud 网页](cloud.md)使用托管文生图和人物视频。你明确选择的模型始终优先，Cloud 不会覆盖。各设备分别保存选择，key 也只留在录入它的设备。
+**自动选择**。 操作屏幕、生成图片、生成视频的第一项是「自动」，并显示当前解析结果，例如屏幕操作的「当前为 nanoMuse Cloud · qwen3.5-397b-a17b」。选择它会清除该项的显式设置，按以下顺序解析：先使用你自己的对话服务商所支持的对应能力及目录默认模型；否则，在账号已登录、Cloud 模型已开启且中继实际菜单提供该能力时使用中继；再否则，使用你配置的第一家具备该能力的服务商。项目1.0.10 可在 [Cloud 网页](cloud.md)使用托管文生图和人物视频。你明确选择的模型始终优先，Cloud 不会覆盖。各设备分别保存模型选择。你可以在「设置 → 数据控制」里单独管理 API 服务商同步。
 
 **主动点击才会执行 Cloud 重试**。 某轮请求失败后，已登录用户的错误卡片会提供「这次改用 nanoMuse Cloud」。点击后只用账号模型重跑这一轮，不修改任何模型配置。这个按钮与模型组自动路由无关，如果手机的模型组包含 Cloud 模型，组路由仍可能自动选到它。图片、视频失败没有 Cloud 重试，需要修复或更换自己的媒体服务商后重试。
 
@@ -135,6 +137,8 @@ Android 从设置顶部卡片进入 设置 → 模型，iPhone 从设置第一�
 
 **不登录账号**。 只要有自己的 key，未登录时也能对话、操作屏幕、生成图片和短视频，均使用自己的服务商。欢迎页提供「改用自己的 API key」。只有 Cloud 模型、对话同步及设备互联需要登录。
 
+**手机直连 Gemini**。部分图像模型不接受文字输出上限，生成图片时 nanoMuse 会省略 `maxOutputTokens`。对话仍使用已保存的上限，无需调整设置。
+
 **当前限制**。 iPhone 的图片和视频选项只列出使用 DashScope 主机的服务商，即阿里云百炼。OpenRouter、OpenAI、Gemini、自定义接口等目录中支持绘图的来源，会在选择页下方以「此处不提供：……」说明，并指出可使用的平台，避免误以为配置丢失。桌面版的「手」只支持 OpenAI 格式，Anthropic 和原生 Gemini key 会在屏幕操作项下说明原因，不列入候选。更改手的模型在下一步生效，无需重启。Gemini 绘图通过 Google 的 OpenAI 兼容层，`images/generations` 支持 `gemini-2.5-flash-image`，但其文档未声明 `images/edits`，因此形象工作室的姿势图可能无法生成。
 
 ## 登录已付费的套餐 {#sign-in-with-a-plan-you-already-pay-for}
@@ -149,6 +153,8 @@ Android 从设置顶部卡片进入 设置 → 模型，iPhone 从设置第一�
 | **OpenRouter** | 对话、动手、画图 | Android、iPhone（点按登录，key 自动返回 App） |
 
 ChatGPT 使用 OpenAI 自家 Codex 的授权流程。网页入口为 连接 →「或者用 ChatGPT 套餐登录」；桌面版为 设置 → nanoMuse Cloud 中的 ChatGPT 行；手机为 设置 → 服务商 → OpenAI →「登录」。登录后支持对话和屏幕操作，Codex 通道没有图像或视频接口，媒体生成仍需配置 key。
+
+登录 ChatGPT 后，Android 和 Python 运行时会根据对话标识生成缓存键。Android 压缩对话后仍沿用同一个键，能否命中缓存取决于服务商。Android 统计命中率时会计入明确返回的零命中，跳过没有缓存数据的请求。推理 token 已计入输出总量。一轮对话可能多次调用模型，累计输入可以超过单次调用的上下文窗口。
 
 终端也可完成同一流程：`nanomuse chatgpt login` 打开登录页并等待浏览器回调；`nanomuse chatgpt status` 查看当前账号及有效期；`nanomuse chatgpt logout` 删除登录状态。随后在 `config.toml` 设置 `[llm] provider = "chatgpt"`，无需 `base_url` 或 `api_key`，`model` 留空时默认 `gpt-5.6-sol`。浏览器需要能访问运行时所在机器的 1455 端口。运行时位于其他机器时，将浏览器最终停留的完整地址复制到命令行提示处，或提交给 `POST /api/chatgpt/callback {"url": …}`，详见 [configuration.md](configuration.md#a-chatgpt-plan-instead-of-a-key)。
 
@@ -181,6 +187,8 @@ nanomuse gemini login
 电脑上运行的 Ollama、LM Studio、vLLM 也能接入。网页从「连接」、桌面版从 设置 → nanoMuse Cloud、手机从 设置 → 服务商 选择对应预设。默认使用本机地址 `http://127.0.0.1:11434/v1`、`:1234`、`:8000`，不需要 key。这些预设提供对话；若要操作屏幕，需要运行能看图的多模态模型，例如 Ollama 的 `qwen3-vl`，再在「操作屏幕」中选它。网页版在「对话模型」下的「动手模型」中选择该端点提供的模型。图片、视频生成仍需上表中的服务商。
 
 ## 其他兼容 OpenAI 的接口 {#any-other-openai-compatible-endpoint}
+
+Python 运行时能从 `data` 或 `models` 列表读取模型 ID。有些网关会在 HTTP 200 响应里返回错误。额度用尽时，请求会停止。服务商繁忙时，nanoMuse 可以重试；已经显示部分回答后，不会自动重发。
 
 其他支持 OpenAI API 的服务也可接入，选择「自定义」并填写：
 

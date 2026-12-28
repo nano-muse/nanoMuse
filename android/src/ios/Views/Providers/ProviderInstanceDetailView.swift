@@ -28,6 +28,10 @@ struct ProviderInstanceDetailView: View {
     @State private var editingModelEntry: ModelEntry?
     @State private var pendingDeleteModelEntry: ModelEntry?
     @State private var showKeyRevealed = false
+    @State private var keyLoaded = false
+    @State private var loadedKey: String?
+    @State private var keySaveTask: Task<Void, Never>?
+    @State private var labelSaveTask: Task<Void, Never>?
     @State private var nmCloudOffRefused = false // nanoMuse: the Cloud switch refused (see the Status section)
 
     private var instance: ProviderInstance? {
@@ -161,8 +165,27 @@ struct ProviderInstanceDetailView: View {
                     .textContentType(.none)
                     .textInputAutocapitalization(.words)
                     .onAppear { editingLabel = instance.label }
-                    .onSubmit { saveLabel(instance) }
-                    .onChange(of: editingLabel) { _ in saveLabel(instance) }
+                    .onSubmit {
+                        labelSaveTask?.cancel()
+                        labelSaveTask = nil
+                        saveLabel(instance)
+                    }
+                    .onDisappear {
+                        labelSaveTask?.cancel()
+                        labelSaveTask = nil
+                        saveLabel(instance)
+                    }
+                    .onChange(of: editingLabel) { _ in
+                        labelSaveTask?.cancel()
+                        labelSaveTask = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 350_000_000)
+                            guard !Task.isCancelled else { return }
+                            labelSaveTask = nil
+                            if let latest = store.instance(for: instanceId) {
+                                saveLabel(latest)
+                            }
+                        }
+                    }
             }
 
             // MARK: Credential
@@ -427,21 +450,10 @@ struct ProviderInstanceDetailView: View {
 
     @ViewBuilder
     private func apiKeyCredentialView(_ instance: ProviderInstance) -> some View {
-        let rawKey = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id)
-
         HStack {
             // Always use TextField to keep the normal keyboard (SecureField
             // switches to a password keyboard that blocks some characters).
             // When hidden, overlay bullet characters to mask the value.
-            //
-            // [T-provider-key-field-masked-untappable] Masking via
-            // `.opacity(0)` made the field UNEDITABLE while hidden: UIKit's
-            // hit-testing ignores views with alpha < 0.01, so taps never
-            // reached the text field and the user had to press the eye first
-            // to get a cursor. Mask by making the GLYPHS clear instead — the
-            // field stays fully tappable/focusable (and the caret stays
-            // visible as feedback), while the bullet overlay keeps the value
-            // unreadable.
             ZStack(alignment: .leading) {
                 TextField(keyPlaceholder(instance.providerType), text: $keyInputText)
                     .textInputAutocapitalization(.never)
@@ -456,19 +468,39 @@ struct ProviderInstanceDetailView: View {
                 }
             }
             .font(.system(.body, design: .monospaced))
-            .onAppear {
-                AppLogger(category: "Provider").info("apiKeyTextField onAppear instanceId=\(instance.id.prefix(8)) rawKeyHit=\(rawKey != nil) rawKeyLen=\(rawKey?.count ?? 0) prevTextLen=\(keyInputText.count)")
-                keyInputText = rawKey ?? ""
+            .task(id: instance.id) {
+                let targetId = instance.id
+                let fetched = await Task.detached(priority: .userInitiated) {
+                    ProviderKeychainHelper.loadAPIKey(instanceId: targetId)
+                }.value
+                loadedKey = fetched
+                keyLoaded = true
+                if keyInputText != (fetched ?? "") {
+                    keyInputText = fetched ?? ""
+                }
             }
             .onChange(of: keyInputText) { newValue in
-                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty {
-                    AppLogger(category: "Provider").warning("apiKeyTextField onChange→DELETE instanceId=\(instance.id.prefix(8)) prevRawKeyHit=\(rawKey != nil) prevRawKeyLen=\(rawKey?.count ?? 0) newLen=\(newValue.count)")
-                    ProviderKeychainHelper.deleteAPIKey(instanceId: instance.id)
-                } else {
-                    AppLogger(category: "Provider").info("apiKeyTextField onChange→SAVE instanceId=\(instance.id.prefix(8)) newLen=\(trimmed.count)")
-                    ProviderKeychainHelper.saveAPIKey(trimmed, instanceId: instance.id)
+                guard keyLoaded else { return }
+                keySaveTask?.cancel()
+                let targetId = instance.id
+                keySaveTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    guard !Task.isCancelled else { return }
+                    keySaveTask = nil
+                    commitAPIKey(newValue, instanceId: targetId)
                 }
+            }
+            .onSubmit {
+                guard keyLoaded else { return }
+                keySaveTask?.cancel()
+                keySaveTask = nil
+                commitAPIKey(keyInputText, instanceId: instance.id)
+            }
+            .onDisappear {
+                guard keyLoaded, keySaveTask != nil else { return }
+                keySaveTask?.cancel()
+                keySaveTask = nil
+                commitAPIKey(keyInputText, instanceId: instance.id)
             }
 
             Button {
@@ -480,12 +512,29 @@ struct ProviderInstanceDetailView: View {
             .buttonStyle(.plain)
         }
         .contextMenu {
-            if let key = rawKey {
+            let copyable = loadedKey ?? (keyInputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : keyInputText.trimmingCharacters(in: .whitespacesAndNewlines))
+            if let key = copyable {
                 Button {
                     UIPasteboard.general.string = key
                 } label: {
                     Label("Copy API Key", systemImage: "doc.on.doc")
                 }
+            }
+        }
+    }
+
+    private func commitAPIKey(_ value: String, instanceId: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prev = loadedKey
+        if trimmed == (prev ?? "") { return }
+        loadedKey = trimmed.isEmpty ? nil : trimmed
+        Task.detached(priority: .userInitiated) {
+            if trimmed.isEmpty {
+                AppLogger(category: "Provider").warning("apiKeyTextField onChange→DELETE instanceId=\(instanceId.prefix(8)) prevRawKeyHit=\(prev != nil) prevRawKeyLen=\(prev?.count ?? 0) newLen=\(value.count)")
+                ProviderKeychainHelper.deleteAPIKey(instanceId: instanceId)
+            } else {
+                AppLogger(category: "Provider").info("apiKeyTextField onChange→SAVE instanceId=\(instanceId.prefix(8)) newLen=\(trimmed.count)")
+                ProviderKeychainHelper.saveAPIKey(trimmed, instanceId: instanceId)
             }
         }
     }

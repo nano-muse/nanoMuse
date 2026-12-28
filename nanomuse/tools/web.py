@@ -154,12 +154,13 @@ class WebSearch(BaseTool):
     provider: WebSearchProvider = Field(default_factory=lambda: WebSearchProvider(SearchSettings()))
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
+        destinations, configured = self.provider.egress()
         return CallAssessment(
             # the query goes to the search service: a public fetch, not a read
             risk=RiskLevel.MODERATE,
-            egress=True,
-            egress_target=self.provider.host,
-            egress_configured=True,  # the owner picked the provider; the model cannot redirect it
+            egress=destinations is not None,
+            egress_target=destinations,
+            egress_configured=configured,
             summary=f"web_search: {str(args.get('query', ''))[:120]}",
         )
 
@@ -201,11 +202,12 @@ class WebFetch(BaseTool):
     timeout: float = 30.0
 
     def assess(self, args: dict[str, Any]) -> CallAssessment:
-        url = str(args.get("url", ""))
+        url = str(args.get("url", "")).strip()
+        norm_url = url if not url or "://" in url else "https://" + url
         return CallAssessment(
             risk=RiskLevel.MODERATE,
             egress=True,
-            egress_target=host_of(url),
+            egress_target=host_of(norm_url),
             summary=f"web_fetch: {url[:160]}",
         )
 

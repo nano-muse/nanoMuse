@@ -10,6 +10,7 @@ import com.openminis.app.offload.OffloadPermissionManager
 import com.openminis.app.sandbox.NativeOffloadHandler
 import com.openminis.app.sandbox.NativeOffloadRequest
 import com.openminis.app.sandbox.NativeOffloadResult
+import io.github.nanomuse.sandbox.PermissionDiagnostics // nanoMuse: read-only OS permission checks
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,6 +39,10 @@ class ContactsOffloadHandler(private val context: Context) : NativeOffloadHandle
         // OffloadArgs strips flag/positional ordering away.
         val parsedArgs = OffloadArgs(rawArgs)
 
+        // nanoMuse: inspect only the Android grants, never a contact.
+        if (parsedArgs.positional.firstOrNull() == "status") return PermissionDiagnostics.status(
+            context, parsedArgs, hasPermission(), listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS),
+        )
         // T330: tri-state agent gate before any work or system permission ask.
         OffloadGate.enforce("contacts", "android-contacts", parsedArgs, request)?.let { return it }
 
@@ -124,15 +129,8 @@ class ContactsOffloadHandler(private val context: Context) : NativeOffloadHandle
         }
         return when (result) {
             OffloadPermissionManager.AndroidPermissionResult.GRANTED -> null
-            OffloadPermissionManager.AndroidPermissionResult.DENIED -> NativeOffloadResult(
-                77,
-                OffloadOutput.formatBody(
-                    JSONObject().put("error", "permission_denied")
-                        .put("message", "The user declined the contacts permission.")
-                        .toString(),
-                    args,
-                ) + "\n",
-            )
+            // nanoMuse: name only the grants missing for this operation.
+            OffloadPermissionManager.AndroidPermissionResult.DENIED -> PermissionDiagnostics.denied(context, args, perms)
             OffloadPermissionManager.AndroidPermissionResult.TIMEOUT -> NativeOffloadResult(
                 77,
                 OffloadOutput.formatBody(
@@ -317,9 +315,11 @@ class ContactsOffloadHandler(private val context: Context) : NativeOffloadHandle
 
     companion object {
         private const val TAG = "ContactsOffload"
+        // nanoMuse: document the read-only status command.
         private const val HELP_TEXT = """android-contacts — read + delete device contacts (requires READ_CONTACTS, plus WRITE_CONTACTS for delete)
 
 Usage:
+  android-contacts status                 Check read and write permissions without asking
   android-contacts list [--max N]         List contacts (default 50)
   android-contacts search <query> [--max N]  Search by name (default 20)
   android-contacts get <id>               Get a single contact by id

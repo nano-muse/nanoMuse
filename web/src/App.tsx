@@ -1,10 +1,12 @@
 import { LayoutGrid, Lightbulb, Loader2, MessageCircle, Newspaper, SquareCheckBig, WifiOff } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { api, setToken } from "./api";
 import { BrandMark } from "./components/BrandMark";
 import { DesktopRemoteHint } from "./components/DesktopRemoteHint";
 import { ChatsDrawer } from "./components/ChatsDrawer";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FileViewer } from "./components/FileViewer";
+import { setStopAskMode } from "./components/Feedback";
 import { FirstSignInSteps, useFirstSignIn } from "./components/FirstSignInSteps";
 import { desktopBridge } from "./desktop";
 import { Sidebar } from "./components/Sidebar";
@@ -53,6 +55,9 @@ const TABS: Array<{ id: Tab; label: string; icon: (active: boolean) => ReactNode
 
 export default function App() {
   const { state, setTab, openFile } = useStore();
+  // Keep both Stop buttons in sync even while the chat is not mounted.
+  const mode = state.settings?.sentinel.mode;
+  useLayoutEffect(() => setStopAskMode(mode), [mode]);
   const account = state.hub?.account;
   const draftScope = JSON.stringify([state.authError, account?.base_url, account?.signed_in, account?.signed_in_at, account?.hint]);
   // Keep unsent text while moving between rooms, within this account and browser tab.
@@ -112,10 +117,12 @@ export default function App() {
   // First run: the server has not seen setup finish and nothing has been said yet.
   if (!state.lite && state.settings && !state.settings.onboarded && !state.onboardingDismissed && !state.threads.some((t) => t.events > 0)) {
     return (
-      <Suspense fallback={<Loading />}>
-        <Onboarding />
-        {firstSteps}
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<Loading />}>
+          <Onboarding />
+          {firstSteps}
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -148,22 +155,24 @@ export default function App() {
         {/* `tabbar-room` keeps the screens, the chat's composer included, above the floating bar;
             a wide window has the sidebar instead and gives the room back. */}
         <main className={cx("tabbar-room mx-auto min-h-0 w-full flex-1 wide:max-w-[900px]", !state.lite && "wide:pb-0")}>
-          <Suspense fallback={<Loading />}>
-            {state.tab === "chat" && <ChatScreen key={composerDrafts.scope} drafts={composerDrafts.texts} />}
-            {state.tab === "feed" && <FeedScreen />}
-            {state.tab === "ideas" && <IdeasScreen />}
-            {state.tab === "goals" && <GoalsScreen />}
-            {state.tab === "library" && <LibraryScreen />}
-            {state.tab === "memory" && <MemoryScreen />}
-            {state.tab === "skills" && <SkillsScreen />}
-            {state.tab === "connections" && <ConnectionsScreen />}
-            {state.tab === "channels" && <ChannelsScreen />}
-            {state.tab === "devices" && <DevicesScreen />}
-            {state.tab === "you" && <SettingsScreen />}
-            {state.tab === "account" && <AccountScreen />}
-            {state.tab === "coding" && <CodingScreen />}
-            {state.tab === "avatar" && <AvatarStudioScreen />}
-          </Suspense>
+          <ErrorBoundary resetKey={`${state.tab}:${state.activeThread}`}>
+            <Suspense fallback={<Loading />}>
+              {state.tab === "chat" && <ChatScreen key={composerDrafts.scope} drafts={composerDrafts.texts} />}
+              {state.tab === "feed" && <FeedScreen />}
+              {state.tab === "ideas" && <IdeasScreen />}
+              {state.tab === "goals" && <GoalsScreen />}
+              {state.tab === "library" && <LibraryScreen />}
+              {state.tab === "memory" && <MemoryScreen />}
+              {state.tab === "skills" && <SkillsScreen />}
+              {state.tab === "connections" && <ConnectionsScreen />}
+              {state.tab === "channels" && <ChannelsScreen />}
+              {state.tab === "devices" && <DevicesScreen />}
+              {state.tab === "you" && <SettingsScreen />}
+              {state.tab === "account" && <AccountScreen />}
+              {state.tab === "coding" && <CodingScreen />}
+              {state.tab === "avatar" && <AvatarStudioScreen />}
+            </Suspense>
+          </ErrorBoundary>
         </main>
         {/* Muse's bottom bar, as the Android app draws it: a floating frosted-glass pill, five glyphs,
             icons only. The pill sits 12px above the bottom edge, blurs what is behind it and carries

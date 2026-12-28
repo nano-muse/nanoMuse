@@ -22,13 +22,20 @@ struct HubDevice: Identifiable, Equatable {
     let kind: String   // phone | computer | web
     let os: String
     let version: String
-    let online: Bool
+    private(set) var online: Bool
     let lastSeen: Date?
     /// The hub actions the device answers (`coding.sessions`, `shell`, …); empty when it did not say.
     let actions: [String]
 
     var isPhone: Bool { kind == "phone" }
     var isComputer: Bool { kind == "computer" }
+
+    /// Keep names so a disconnected @mention cannot become a local request.
+    func withoutPresence() -> HubDevice {
+        var copy = self
+        copy.online = false
+        return copy
+    }
 
     init?(_ json: [String: Any]) {
         guard let id = json["id"] as? String, !id.isEmpty else { return nil }
@@ -75,6 +82,32 @@ enum NanoMuseHubErrors {
             return AppLocalized("The computer could not do it.")
         }
     }
+}
+
+/// A reconnect or update during a pull needs one more pass. Keep only the latest
+/// account and drop its pending request on sign-out, even when a response is late.
+struct NanoMusePullQueue {
+    private var running = false
+    private var pending: String?
+
+    mutating func begin(for account: String) -> Bool {
+        guard !account.isEmpty else { return false }
+        guard !running else {
+            pending = account
+            return false
+        }
+        running = true
+        return true
+    }
+
+    mutating func finish(for account: String) -> Bool {
+        running = false
+        let again = pending == account
+        pending = nil
+        return again
+    }
+
+    mutating func forget() { pending = nil }
 }
 
 // MARK: - The hub
@@ -157,6 +190,7 @@ final class NanoMuseHub: ObservableObject {
     private var task: URLSessionWebSocketTask?
     /// Bumped on every connect; callbacks from an older socket compare against it and step aside.
     private var generation = 0
+    private var openingAccount = ""
     private var backoff: TimeInterval = 1
     private var stopping = false
     /// Close 4001 / 4002: the relay would say the same next time, so `autoStart` waits for a
@@ -165,6 +199,15 @@ final class NanoMuseHub: ObservableObject {
     private var reconnectTask: Task<Void, Never>?
     private var pending: [String: (Result<[String: Any], HubError>) -> Void] = [:]
     private var eventHandlers: [String: ([String: Any]) -> Void] = [:]
+
+    /// A delayed handler may only answer on the connection that received its request.
+    func connectionScope() -> @MainActor @Sendable () -> NanoMuseHub? {
+        let gen = generation
+        return { [weak self] in
+            guard let self, self.generation == gen else { return nil }
+            return self
+        }
+    }
 
     /// Joins the hub when the account is signed in and the switch is on; a no-op otherwise.
     func autoStart() {
@@ -188,6 +231,7 @@ final class NanoMuseHub: ObservableObject {
         let task = URLSession.shared.webSocketTask(with: request)
         task.maximumMessageSize = 16 * 1024 * 1024
         generation += 1
+        openingAccount = NanoMuseAccountData.shared.current
         self.task = task
         state = .connecting
         task.resume()
@@ -285,6 +329,7 @@ final class NanoMuseHub: ObservableObject {
         let code = task?.closeCode.rawValue ?? 0
         let reason = task?.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         connected = false
+        devices = devices.map { $0.withoutPresence() }
         task = nil
         generation += 1
         failAll(HubError(code: "disconnected", message: why))
@@ -342,13 +387,22 @@ final class NanoMuseHub: ObservableObject {
     private func handle(_ frame: [String: Any]) {
         switch frame["type"] as? String {
         case "welcome":
+            guard !connected, enabled, NanoMuseCloud.isSignedIn,
+                  openingAccount == NanoMuseAccountData.shared.current,
+                  frame["device_id"] == nil || frame["device_id"] as? String == deviceId else { return }
             connected = true
             backoff = 1
             state = .connected
             devices = (frame["devices"] as? [[String: Any]] ?? []).compactMap(HubDevice.init)
             // C9: what the relay remembers of who is working on what (frames missed while away).
             NanoMusePresence.shared.refresh()
+            // The hub does not replay notifications missed during disconnects.
+            NanoMuseSync.shared.pull()
+            NanoMuseProfileSync.shared.pull()
+            NanoMuseDocsSync.shared.pull()
+            NanoMuseProviderSync.shared.pull()
         case "devices":
+            guard connected else { return }
             devices = (frame["devices"] as? [[String: Any]] ?? []).compactMap(HubDevice.init)
         case "ping":
             send(["type": "pong"])
@@ -405,6 +459,7 @@ final class NanoMuseHub: ObservableObject {
     }
 
     private func failAll(_ error: HubError) {
+        NanoMuseRemoteApprovals.shared.withdrawHubRequests()
         let waiting = pending
         pending = [:]
         eventHandlers = [:]
@@ -466,6 +521,7 @@ final class NanoMuseHub: ObservableObject {
         let args = frame["args"] as? [String: Any] ?? [:]
         let from = (frame["from"] as? [String: Any])?["name"] as? String ?? "another device"
 
+        let connection = connectionScope()
         if action == "info" { reply(id, body: info()); return }
         guard remoteControl else { refuse(id, "not_allowed", "\(name) is set not to be operated from other devices"); return }
         switch action {
@@ -479,10 +535,11 @@ final class NanoMuseHub: ObservableObject {
             }
             UIApplication.shared.open(url) { ok in
                 Task { @MainActor in
+                    guard let hub = connection() else { return }
                     if ok {
-                        self.reply(id, body: ["ok": true, "url": raw])
+                        hub.reply(id, body: ["ok": true, "url": raw])
                     } else {
-                        self.refuse(id, "not_opened", "this iPhone did not open \(raw): nothing handles it, or nanoMuse is not in the foreground")
+                        hub.refuse(id, "not_opened", "this iPhone did not open \(raw): nothing handles it, or nanoMuse is not in the foreground")
                     }
                 }
             }
@@ -490,20 +547,22 @@ final class NanoMuseHub: ObservableObject {
             guard let text = args["text"] as? String, !text.isEmpty else { refuse(id, "usage", "text is required"); return }
             let title = (args["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "nanoMuse"
             notify(title: title, text: text, from: from) { ok in
-                Task { @MainActor in self.reply(id, body: ["ok": ok, "shown": ok]) }
+                Task { @MainActor in connection()?.reply(id, body: ["ok": ok, "shown": ok]) }
             }
         case "screen":
             refuse(id, "no_screen", "this iPhone cannot be screenshotted from another device")
         case "task":
             // "@iPhone …" from another device: this phone's Muse does it (NanoMuseHubTasks).
             let sender = frame["from"] as? [String: Any] ?? [:]
-            Task { @MainActor [weak self] in
-                let outcome = await NanoMuseHubTasks.run(callId: id, args: args, from: sender) { [weak self] body in
-                    self?.event(id, body: body)
+            Task { @MainActor in
+                guard connection() != nil else { return }
+                let outcome = await NanoMuseHubTasks.run(callId: id, args: args, from: sender) { body in
+                    connection()?.event(id, body: body)
                 }
+                guard let hub = connection() else { return }
                 switch outcome {
-                case .result(let body): self?.reply(id, body: body)
-                case .failure(let code, let message): self?.refuse(id, code, message)
+                case .result(let body): hub.reply(id, body: body)
+                case .failure(let code, let message): hub.refuse(id, code, message)
                 }
             }
         case "stop":
@@ -554,12 +613,14 @@ final class NanoMuseHub: ObservableObject {
                 let title = String(format: AppLocalized("Allow %@ to take this step on %@?"), NanoMuseHomeView.currentAgentName(), deviceName)
                 notify(title: title, text: question.preview, from: question.taskTitle) { _ in }
             }
-            Task { @MainActor [weak self] in
+            let connection = connectionScope()
+            Task { @MainActor in
+                guard connection() != nil else { return }
                 let outcome = await NanoMuseRemoteApprovals.shared.ask(question, from: (id: deviceId, name: deviceName))
                 guard case .answer(let answer) = outcome else { return }
                 var args: [String: Any] = ["approval_id": approvalId, "allow": answer != "deny"]
                 if answer != "deny" { args["scope"] = answer }
-                _ = try? await self?.call(to: deviceId, action: "approve", args: args, timeout: 30)
+                _ = try? await connection()?.call(to: deviceId, action: "approve", args: args, timeout: 30)
             }
         case "approval_result":
             _ = NanoMuseRemoteApprovals.shared.close(deviceId: deviceId, approvalId: approvalId)
@@ -569,7 +630,8 @@ final class NanoMuseHub: ObservableObject {
     }
 
     private func notify(title: String, text: String, from: String, done: @escaping @Sendable (Bool) -> Void) {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        let center = UNUserNotificationCenter.current()
+        let send: @Sendable (Bool) -> Void = { granted in
             guard granted else { done(false); return }
             let content = UNMutableNotificationContent()
             content.title = title
@@ -578,6 +640,11 @@ final class NanoMuseHub: ObservableObject {
             content.sound = .default
             let request = UNNotificationRequest(identifier: "nanomuse.hub.\(UUID().uuidString)", content: content, trigger: nil)
             UNUserNotificationCenter.current().add(request) { error in done(error == nil) }
+        }
+        if NanoMuseSafetyLevel.current == .unattended {
+            center.getNotificationSettings { send($0.authorizationStatus == .authorized || $0.authorizationStatus == .provisional) }
+        } else {
+            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in send(granted) }
         }
     }
 }

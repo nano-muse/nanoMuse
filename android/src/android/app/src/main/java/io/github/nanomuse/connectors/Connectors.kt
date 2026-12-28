@@ -2,6 +2,7 @@ package io.github.nanomuse.connectors
 
 import android.content.Context
 import com.openminis.app.MinisApp
+import com.openminis.app.R
 import com.openminis.app.data.repository.MCPRepository
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.mcp.oauth.MCPOAuthController
@@ -41,7 +42,7 @@ object Connectors {
         data class Failed(val message: String) : Outcome()
     }
 
-    enum class State { Off, Connected, NeedsSignIn }
+    enum class State { Off, Connected, NeedsSignIn, Custom }
 
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
@@ -52,6 +53,8 @@ object Connectors {
     /** Where a connector stands: not added, added and usable, or added but waiting for a sign-in. */
     fun state(context: Context, connector: Connector, servers: List<MCPRepository.MCPServerConfig>): State {
         val server = servers.firstOrNull { it.id == connector.serverId } ?: return State.Off
+        if (connector.isCustom(server.url)) return State.Custom
+        if (connector.retiredUrl != null && server.url == connector.retiredUrl) return State.NeedsSignIn
         val wantsToken = server.oauth?.isConfigured == true || connector.auth is ConnectorAuth.OAuth
         if (wantsToken && !server.headers.containsKey(AUTH_HEADER) && !MCPOAuthStore.isAuthorized(context, server.id)) return State.NeedsSignIn
         return State.Connected
@@ -64,12 +67,12 @@ object Connectors {
     suspend fun connect(context: Context, connector: Connector, key: String? = null, clientId: String? = null, clientSecret: String? = null): Outcome {
         val repo = repo(context) ?: return Outcome.Failed("MCP is not ready")
         val auth = connector.auth
-        if (!key.isNullOrBlank()) return withKey(repo, connector, auth as? ConnectorAuth.Key, key.trim())
+        if (!key.isNullOrBlank() && (auth as? ConnectorAuth.OAuth)?.issuer == null) return withKey(repo, connector, auth as? ConnectorAuth.Key, key.trim())
         return when (auth) {
             is ConnectorAuth.None -> { add(repo, connector, server(connector)); Outcome.Connected }
             is ConnectorAuth.Key -> Outcome.NeedsKey(auth.where)
             is ConnectorAuth.OAuth -> {
-                if (auth.clientIdRequired && clientId.isNullOrBlank()) Outcome.NeedsClient(auth.developer, MCPOAuthController.DEFAULT_REDIRECT_URI)
+                if (auth.needsClient(clientId, clientSecret)) Outcome.NeedsClient(auth.developer, MCPOAuthController.DEFAULT_REDIRECT_URI)
                 else oauth(context, repo, connector, clientId, clientSecret)
             }
             is ConnectorAuth.Auto -> oauth(context, repo, connector, clientId, clientSecret)
@@ -110,12 +113,24 @@ object Connectors {
             AppLogger.warning(TAG, "probe '${connector.id}' failed: ${e.message}")
             return Outcome.Failed(e.message ?: "The server did not answer")
         }
+        val issuer = (connector.auth as? ConnectorAuth.OAuth)?.issuer
+        if (issuer != null && (probe !is McpAuthDiscovery.Probe.OAuth || probe.resource != connector.url ||
+                !probe.config.authorizationEndpoint.startsWith("$issuer/") || !probe.config.tokenEndpoint.startsWith("$issuer/"))) {
+            return Outcome.Failed(context.getString(R.string.nm_mcp_oauth_token_failed, "invalid_oauth_metadata"))
+        }
         return when (probe) {
             is McpAuthDiscovery.Probe.Open -> { add(repo, connector, server(connector)); Outcome.Connected }
             is McpAuthDiscovery.Probe.Key -> Outcome.NeedsKey(probe.hint)
             is McpAuthDiscovery.Probe.NeedsClient -> Outcome.NeedsClient((connector.auth as? ConnectorAuth.OAuth)?.developer, redirect)
             is McpAuthDiscovery.Probe.OAuth -> {
                 val id = connector.serverId
+                val previous = repo.servers.value.firstOrNull { it.id == id }
+                if (previous != null && connector.isCustom(previous.url)) {
+                    return Outcome.Failed(context.getString(R.string.nm_mcp_oauth_token_failed, "custom_server"))
+                }
+                // The id survives a catalogue migration. Do not let a cancelled
+                // sign-in leave the old token available under the new URL.
+                if (connector.retiredUrl != null && previous?.url == connector.retiredUrl) MCPOAuthStore.signOut(context, id)
                 MCPOAuthStore.setClientSecret(context, id, probe.clientSecret)
                 // the entry first, so the upstream MCP page can re-authorize it too
                 add(repo, connector, server(connector).copy(oauth = probe.config))
@@ -155,6 +170,8 @@ object Connectors {
         val now = System.currentTimeMillis()
         for (server in repo.servers.value) {
             val oauth = server.oauth?.takeIf { it.isConfigured } ?: continue
+            val retiredUrl = ConnectorsCatalogue.entry(context, server.id)?.retiredUrl
+            if (retiredUrl != null && server.url == retiredUrl) continue
             val tokens = MCPOAuthStore.tokens(context, server.id) ?: continue
             val refresh = tokens.refreshToken ?: continue
             if (tokens.expiresAtMs <= 0 || tokens.expiresAtMs - now > REFRESH_AHEAD_MS) continue

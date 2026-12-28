@@ -158,6 +158,8 @@ nanomuse memory changes                # the log, newest first
 nanomuse memory restore c_1a2b3c4d     # undo one change
 ```
 
+`memory forget "MÜNCHEN"` removes every memory containing “München”, regardless of case. `%` and `_` match literally. Use `memory changes` and `memory restore` to undo the deletion.
+
 `memory recall` shows the ranking the agent would get for a message: keyword hits and, when an embedding endpoint is set up ([configuration → memory](configuration.md#memory)), hits by meaning fused in, each with its cosine closeness, the way to see whether "写邮件给房东" finds "the landlord is Bob Li" before relying on it. `doctor` says whether recall by meaning is on, with which model, and how many memories are indexed.
 
 ## Vault

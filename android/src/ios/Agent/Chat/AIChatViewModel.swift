@@ -45,23 +45,17 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     //   - Above the message cap, additional images are dropped to a text
     //     placeholder (same fallback the count cap already uses).
 
-    /// Hard ceiling per single image after compression. Matches the
-    /// Anthropic SDK's per-image hint; well below the 30 MB request cap.
-    static let kPerImageMaxBytes = 5 * 1024 * 1024
+    /// Hard ceiling per single image after compression (3 MB raw ≈ 4 MB base64).
+    static let kPerImageMaxBytes = 3 * 1024 * 1024
 
-    /// Hard ceiling across all inlined images in one user message.
-    /// 5 MB under Anthropic's 30 MB request cap, leaving headroom for
-    /// tool results and prior-turn attachments still in context.
-    static let kMessageImageMaxBytes = 25 * 1024 * 1024
+    /// Hard ceiling across all inlined images in one user message (9 MB raw ≈ 12 MB base64,
+    /// leaving comfortable headroom under the 16 MiB relay request cap).
+    static let kMessageImageMaxBytes = 9 * 1024 * 1024
 
     /// Hard ceiling on cumulative inline-image bytes across the FULL
-    /// request body (all messages, all tool results). When a long
-    /// session accumulates browser screenshots + attachments + read_image
-    /// results past this cap, gpt-5.5 via factory.pub silently returns
-    /// 200 + empty SSE + `finish_reason=stop` and the client treats the
-    /// empty turn as completion (T-request-imgsize). Eldest images are
-    /// elided to text placeholders here.
-    static let kRequestImageMaxBytes = 25 * 1024 * 1024
+    /// request body (all messages, all tool results). Keeps total base64
+    /// safely below the 16 MiB relay limit so multi-photo turns never 413.
+    static let kRequestImageMaxBytes = 10 * 1024 * 1024
 
     /// Hard ceiling on agent loop iterations within a single user turn.
     /// Backstop against runaway tool-call cycles that slip past
@@ -917,7 +911,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// When true, shows a prompt telling user to start a new session or clear chat.
     @Published var showContextExhaustedPrompt = false
     /// Message text held back while the compact-before-send prompt is shown.
-    var pendingSendText: String?
+    var pendingSendFromComposer = false // nanoMuse: preserve authorship across compaction only.
+    var pendingSendText: String? {
+        didSet { if pendingSendText == nil { pendingSendFromComposer = false } }
+    }
     /// Attachments held back while the compact-before-send prompt is shown.
     var pendingSendAttachments: [InputAttachment] = []
     /// When true, skip the needsCompactBeforeSend check (used after compactAndSend to avoid loop).
@@ -1871,6 +1868,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             + "- file_edit: Edit existing files with exact string replacement (old_string → new_string). Preferred over file_write for modifications — always file_read first.\n"
             + "- browser_use: Web browsing (navigate, screenshot, click, type, get_text, scroll, scroll_and_collect, get_readable, get_backbone, fetch, hand_over, etc.). "
             + "Starts with a desktop Safari user agent. Use screenshot to see the page. Whenever a webpage requires login, QR scan, SMS/email code, CAPTCHA, or human confirmation (and credentials were not given upfront in this chat), ALWAYS call browser_use(action=\"hand_over\", reason=\"...\") to open the live browser sheet for the user instead of replying in prose asking them to log in.\n"
+            + (NanoMuseIOSHands.shared.isEnabled
+                ? "- iphone_hands (Experimental): Control this iPhone's screen and other apps via WebDriverAgent (screenshot, ui_tree, tap, double_tap, long_press, swipe, type, press_button, launch_app, activate_app, active_app, wait). Always inspect with screenshot/ui_tree first, use logical iOS point coordinates matching the reported screen size, pass target_label on taps, and never complete payments, orders, or deletions without user confirmation.\n"
+                : "")
             + "- memory_write: Save a memory entry to today's daily log (YYYY-MM-DD.md). Use proactively to note user preferences, project patterns, and important context.\n"
             + "- memory_get: Recall memories with keyword search. Check memory at the start of new topics to leverage past knowledge.\n\n"
             + "Shared directory /var/minis/ (bidirectional read/write between shell and app):\n"
@@ -2306,6 +2306,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     // no-prompt path — compact and send without asking.
                     logger.info("[Context] Near capacity — auto-compacting (\(sessionSource == "shortcut" ? "shortcut session" : "autoCompactEnabled"))")
                     pendingSendText = text
+                    pendingSendFromComposer = fromFeedComposer // nanoMuse: carry the native source.
                     pendingSendAttachments = pendingAttachments
                     inputText = ""
                     attachments = []
@@ -2313,6 +2314,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     return
                 }
                 pendingSendText = text
+                pendingSendFromComposer = fromFeedComposer // nanoMuse: carry the native source.
                 pendingSendAttachments = pendingAttachments
                 inputText = ""
                 attachments = []
@@ -2329,6 +2331,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     return
                 }
                 pendingSendText = text
+                pendingSendFromComposer = fromFeedComposer // nanoMuse: carry the native source.
                 pendingSendAttachments = pendingAttachments
                 inputText = ""
                 attachments = []
@@ -2488,6 +2491,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             // dropped to a text placeholder instead of being base64-inlined.
             // T-imgsize-13b7d81c.
             var cumulativeImageBytes = 0
+            let totalPlannedImages = min(inlineBudget, pendingAttachments.filter { $0.kind == .image }.count)
 
             logger.info("📎[SEND-ASYNC] Processing \(pendingAttachments.count) attachments, uploadsDir=\(uploadsDir.path), imageBudget=\(inlineBudget) byteBudget=\(Self.kMessageImageMaxBytes)")
             for (i, attachment) in pendingAttachments.enumerated() {
@@ -2556,39 +2560,32 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                 // already `continue`d. Kept as an explicit guard for clarity.)
                 if attachment.kind == .image {
                     if inlinedImages < inlineBudget {
-                        let resized = await MainActor.run { Self.resizedImageData(data, maxLongEdge: 2000) } ?? data
-                        let compressed: Data = await MainActor.run {
-                            Self.compressedImageDataUnderBudget(resized, targetMaxBytes: Self.kPerImageMaxBytes).data
-                        }
+                        let remainingImages = max(1, totalPlannedImages - inlinedImages)
+                        let remainingBytes = max(0, Self.kMessageImageMaxBytes - cumulativeImageBytes)
+                        let perImageTarget = min(
+                            Self.kPerImageMaxBytes,
+                            max(200 * 1024, remainingBytes / remainingImages)
+                        )
+                        let ext = attachment.cacheURL.pathExtension.lowercased()
+                        let prepared = Self.prepareImageForUpload(
+                            data,
+                            fileExtension: ext,
+                            targetMaxBytes: perImageTarget
+                        )
+                        let compressed = prepared.data
+                        let mime = prepared.mimeType
                         let stillOversize = compressed.count > Self.kPerImageMaxBytes
                         let wouldOverflowMessage = (cumulativeImageBytes + compressed.count) > Self.kMessageImageMaxBytes
                         if wouldOverflowMessage {
-                            // Drop to placeholder rather than risk a 413 on
-                            // the whole message — the user keeps the file on
-                            // disk and can still reference it via shell tools.
                             let placeholder = Self.imagePlaceholderText(data: data, originalPath: linuxPath, snapshotPath: nil)
                             userParts.append(.text(placeholder))
                             logger.warning("📎[SEND-ASYNC]   image \(i) dropped to placeholder — cumulative \(cumulativeImageBytes) + this \(compressed.count) > \(Self.kMessageImageMaxBytes) message budget")
                         } else {
-                            let ext = attachment.cacheURL.pathExtension.lowercased()
-                            let mime: String
-                            if compressed.count != data.count {
-                                // We re-encoded (resize or compressor ladder
-                                // ran). Output is always JPEG.
-                                mime = "image/jpeg"
-                            } else {
-                                switch ext {
-                                case "png":  mime = "image/png"
-                                case "gif":  mime = "image/gif"
-                                case "webp": mime = "image/webp"
-                                default:     mime = "image/jpeg"
-                                }
-                            }
                             userParts.append(.text("[attached image: \(linuxPath)]"))
                             userParts.append(.imageData(data: compressed, mimeType: mime, linuxPath: linuxPath))
                             inlinedImages += 1
                             cumulativeImageBytes += compressed.count
-                            logger.info("📎[SEND-ASYNC]   image \(inlinedImages)/\(inlineBudget) inlined: orig=\(data.count) resized=\(resized.count) final=\(compressed.count) cumulative=\(cumulativeImageBytes)/\(Self.kMessageImageMaxBytes) mime=\(mime) stillOversize=\(stillOversize)")
+                            logger.info("📎[SEND-ASYNC]   image \(inlinedImages)/\(inlineBudget) inlined: orig=\(data.count) final=\(compressed.count) target=\(perImageTarget) cumulative=\(cumulativeImageBytes)/\(Self.kMessageImageMaxBytes) mime=\(mime) stillOversize=\(stillOversize)")
                             if stillOversize {
                                 logger.warning("📎[SEND-ASYNC]   image \(i) still over per-image budget after compression ladder — Provider may 413; sent anyway")
                             }
@@ -4165,6 +4162,11 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             }
 
             do {
+                // nanoMuse: grant only a new batch composed entirely on this phone.
+                try Task.checkCancellation()
+                directLocalAgentTurn = NanoMuseSafetyLevel.queuedLocalTurn(
+                    queued.map(\.directComposer), sessionSource: sessionSource, remote: remoteDeviceId != nil
+                )
                 try await self.runAgentLoop()
             } catch is CancellationError {
                 logger.info("Agent loop (queued-drain) cancelled")
@@ -4335,6 +4337,11 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
         committedBlockCount = 0
         self.committedBlockCount = 0
         scrollToBottomSignal.send()
+        // nanoMuse: never let this new prompt reuse the previous turn's receipt.
+        guard !Task.isCancelled, isProcessing else { return false }
+        directLocalAgentTurn = NanoMuseSafetyLevel.queuedLocalTurn(
+            queued.map(\.directComposer), sessionSource: sessionSource, remote: remoteDeviceId != nil
+        )
         logger.info("Injected \(queued.count) queued prompt(s) as new turn after tool loop, new msgIdx=\(msgIdx)")
         return true
     }
@@ -4770,6 +4777,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     }
 
     private func runAgentLoop(resumingAt existingMsgIdx: Int? = nil, committedBlocks: Int? = nil) async throws {
+        // nanoMuse: an in-loop queued prompt replaces the receipt. Release only the turn owned here.
+        var ownedLocalTurn = directLocalAgentTurn
+        defer { if directLocalAgentTurn == ownedLocalTurn { directLocalAgentTurn = nil } }
         // REPRO-DIAG(2026-05-16): bump global round counter and emit a clear
         // BEGIN/END marker so the user can grep `ROUND \d+` to slice the log
         // by attempt. A "round" = one runAgentLoop invocation, which is
@@ -5916,6 +5926,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     committedBlockCount: &committedBlockCount,
                     turnUsage: turnUsage
                 ) {
+                    ownedLocalTurn = directLocalAgentTurn // nanoMuse: track the new turn for cleanup.
                     // We're continuing with the user's new turn, so this session is
                     // no longer in an interrupted/resumable state. Reset per-turn
                     // usage for the fresh assistant message.
@@ -6160,6 +6171,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                     committedBlockCount: &committedBlockCount,
                     turnUsage: turnUsage
                 ) {
+                    ownedLocalTurn = directLocalAgentTurn // nanoMuse: track the new turn for cleanup.
                     // [T-ios-inloop-compact-freeze] Retarget the stable anchor
                     // alongside msgIdx (fresh assistant message for the new turn).
                     if msgIdx < messages.count { runMsgId = messages[msgIdx].id }

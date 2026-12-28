@@ -442,3 +442,77 @@ for (const { reason, remoteStop } of [
     assert.deepEqual((await reopen()).status(owner, turn), { state: 'cancelled' })
   })
 }
+
+test('task prepares session model, tags failures with provider/model, and logs them (#1046)', async () => {
+  const h = fakeContext()
+  const prepared = []
+  const { r, off } = runner(h, {
+    prepareSession: async (sessionId, opts) => {
+      prepared.push({ sessionId, opts })
+      return { provider: 'chatgpt', model: 'gpt-6.1-terra' }
+    },
+  })
+  const call = fakeCall('c1')
+  const p = r.task({ text: 'open bilibili' }, call)
+  await tick()
+  assert.deepEqual(prepared, [{ sessionId: 'session-1', opts: { bound: false } }])
+  h.emit('session-1', 'turn/end', { turn: 1, reason: { kind: 'error', error: { message: 'request failed (550)' } } })
+  await assert.rejects(p, (e) => e.code === 'failed' && e.message === 'request failed (550) [chatgpt/gpt-6.1-terra]')
+  assert.ok(call.events.some((e) => e.stage === 'error' && e.message === 'request failed (550) [chatgpt/gpt-6.1-terra]'))
+  assert.ok(h.log.some(([level, text]) => level === 'warn' && text.includes('chatgpt/gpt-6.1-terra') && text.includes('request failed (550)')))
+  off()
+})
+
+test('after a failed task leaves an agent busy, next retry self-heals instead of wedging forever (#1046)', async () => {
+  const h = fakeContext()
+  const { r, off } = runner(h)
+  const p1 = r.task({ text: 'first try' }, fakeCall('c1'))
+  await tick()
+  const stuckAgent = h.agents.get('session-1')
+  // Simulate a dsh agent whose status stays non-idle after turn/end error until cancel unwinds it,
+  // or even stays permanently stuck so rotation must rescue non-bound tasks.
+  let releaseOnNextCancel = false
+  stuckAgent.whenIdle = async () => {
+    if (releaseOnNextCancel) stuckAgent.status = 'idle'
+  }
+  h.emit('session-1', 'turn/end', { turn: 1, reason: { kind: 'error', error: { message: 'transport failed' } } })
+  await assert.rejects(p1, (e) => e.code === 'failed')
+  assert.equal(stuckAgent.status, 'running', 'first failure left the agent non-idle')
+
+  // Retry 1: cancel succeeds and settles to idle — reuses session-1 cleanly
+  releaseOnNextCancel = true
+  const p2 = r.task({ text: 'second try' }, fakeCall('c2'))
+  await tick()
+  assert.equal(h.ctx.sessionController.created.length, 1, 'recovered in place without creating a new session')
+  h.emit('session-1', 'turn/end', { turn: 2, reason: { kind: 'error', error: { message: 'still broken' } } })
+  releaseOnNextCancel = false
+  await assert.rejects(p2, (e) => e.code === 'failed')
+
+  // Retry 2: agent refuses to unwind even after cancel — rotates to a fresh session instead of bricking
+  const p3 = r.task({ text: 'third try' }, fakeCall('c3'))
+  await tick()
+  assert.equal(h.ctx.sessionController.created.length, 2, 'rotated to a fresh session when old one refused to unwind')
+  h.emit('session-2', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  assert.equal((await p3).thread, 'session-2')
+  off()
+})
+
+test('stop cancels a lingering non-idle agent even after the tracked run already exited (#1046)', async () => {
+  const h = fakeContext()
+  const { r, off } = runner(h)
+  const p1 = r.task({ text: 'work', conversation: 'conv-a' }, fakeCall('c1'))
+  await tick()
+  h.emit('session-1', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await p1
+  const agent = h.agents.get('session-1')
+  // Agent remained running after the run left bySession
+  agent.status = 'running'
+  agent.whenIdle = async () => {
+    agent.status = 'idle'
+  }
+  const stopped = await r.stop({ conversation: 'conv-a' }, fakeCall('s1'))
+  assert.deepEqual(stopped, { stopped: true })
+  assert.equal(agent.status, 'idle')
+  assert.ok(agent.cancelled.length >= 1)
+  off()
+})

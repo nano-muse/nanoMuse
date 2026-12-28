@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import Cloud from '../lib/cloud.js'
 import Rooms from '../lib/rooms.js'
@@ -55,6 +56,82 @@ async function fixture(t) {
   rooms.store.feed.routine.reading = false
   return { rooms, cloud, setClock: at => { clock = at }, restart: async () => { const r = host(); r.store = await r.read(); return r } }
 }
+
+async function post(rooms, route, body) {
+  const req = Readable.from([Buffer.from(JSON.stringify(body))])
+  Object.assign(req, { method: 'POST', url: '/nanomuse/rooms/feed/' + route, headers: {} })
+  const res = { writeHead(status) { this.status = status; return this }, end(data) { this.body = data ? JSON.parse(data) : undefined } }
+  await rooms.handle(req, res)
+  return res
+}
+
+test('explicit writing uses only the saved topics, even without evidence and while the schedule is paused', async t => {
+  const { rooms, cloud, restart } = await fixture(t)
+  rooms.store.goals = []
+  rooms.store.feed.routine.on = false
+  const scope = rooms.view().feed.routine.checkInScope
+  const text = 'Tell me about the history of printing.'
+  const input = { text, scope }
+  assert.equal((await post(rooms, 'instructions', { ...input, previous: '' })).status, 204)
+  assert.equal((await post(rooms, 'prepare', {})).body.status, 'quiet')
+  rooms.run = async () => assert.fail('a preference-only post must not run a tool-enabled research batch')
+  let calls = 0
+  cloud.prepareFeed = async (system, json) => {
+    calls++
+    assert.deepEqual(JSON.parse(json), { instructions: text })
+    assert.match(system, /no tools/i)
+    assert.equal((await restart()).feedInstructions, text)
+    assert.equal((await post(rooms, 'write', input)).body.status, 'busy')
+    return JSON.stringify([{ title: 'Movable type', body: 'Printers can reuse individual letters.', image: 'ignored', prompt: 'ignored' }])
+  }
+  assert.equal((await post(rooms, 'write', input)).body.status, 'written')
+  assert.equal((await post(rooms, 'write', input)).body.status, 'empty')
+  assert.equal(calls, 2)
+  const next = await restart()
+  const { posts, preparation, lastTry, generatedAt, routine } = next.store.feed
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].title, 'Movable type')
+  assert.equal(posts[0].image, '')
+  assert.equal(posts[0].prompt, '')
+  assert.equal(preparation, undefined)
+  assert.equal(lastTry, 0)
+  assert.equal(generatedAt, 0)
+  assert.equal(routine.on, false)
+  next.store.feed.routine.on = true
+  await next.tick()
+  assert.equal(calls, 2, 'daily preparation still requires a pair of eligible sources')
+})
+
+test('write now rejects stale preferences, changed accounts, empty model responses and persistence failures', async t => {
+  const { rooms, cloud, restart } = await fixture(t)
+  const scope = rooms.view().feed.routine.checkInScope
+  const input = { text: 'Short walks', scope }
+  const save = rooms.save.bind(rooms)
+  rooms.save = async () => { throw new Error('disk unavailable') }
+  assert.equal((await post(rooms, 'instructions', { ...input, previous: '' })).status, 500)
+  assert.equal(rooms.feedInstructions, '')
+  rooms.save = save
+  assert.equal((await post(rooms, 'instructions', { ...input, previous: '' })).status, 204)
+  assert.equal((await post(rooms, 'instructions', { ...input, text: 'old draft', previous: '' })).status, 409)
+  assert.equal((await post(rooms, 'write', { ...input, text: 'old draft' })).body.status, 'changed')
+  assert.equal((await post(rooms, 'write', { ...input, scope: '' })).body.status, 'changed')
+  assert.equal(cloud.inputs.length, 0)
+  cloud.prepareFeed = async () => '[]'
+  assert.equal((await post(rooms, 'write', input)).body.status, 'empty')
+  cloud.prepareFeed = async () => { throw new Error('offline') }
+  assert.equal((await post(rooms, 'write', input)).status, 500)
+  const output = JSON.stringify([{ title: 'Walk', body: 'Try a short loop.' }])
+  cloud.prepareFeed = async () => output
+  rooms.save = async () => { throw new Error('disk unavailable') }
+  assert.equal((await post(rooms, 'write', input)).status, 500)
+  rooms.save = save
+  cloud.prepareFeed = async () => { cloud.feedOwner = 'other'; return output }
+  assert.equal((await post(rooms, 'write', input)).body.status, 'changed')
+  assert.equal((await post(rooms, 'instructions', { ...input, previous: input.text })).status, 409)
+  assert.equal(rooms.busy.feed, false)
+  assert.deepEqual(rooms.store.feed.posts, [])
+  assert.equal((await restart()).feedInstructions, input.text)
+})
 
 test('scheduled preparation produces usable text with host-resolved sources and never reruns the published evidence pair', async t => {
   const { rooms, cloud, restart } = await fixture(t)

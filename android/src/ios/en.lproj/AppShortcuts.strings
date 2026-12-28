@@ -22,3 +22,6 @@
 
 "Voice prompt to ${applicationName}" = "Voice prompt to ${applicationName}";
 "Talk to ${applicationName} by voice" = "Talk to ${applicationName} by voice";
+
+"Send to ${applicationName}" = "Send to ${applicationName}";
+"Send screenshot to ${applicationName}" = "Send screenshot to ${applicationName}";

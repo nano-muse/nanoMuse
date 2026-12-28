@@ -12,7 +12,7 @@ nanoMuse 从一个 TOML 配置文件读取设置。TOML 是一种用键和值、
 
 设置分三层，后者覆盖前者：配置文件、环境变量、应用「连接」页保存的设置。应用设置保存在 `<data_dir>/app-settings.json`，包括模型、邮件服务器、浏览器开关和从手机添加的 MCP 服务器。MCP 是让智能体以统一方式连接外部工具的协议。这份应用设置文件只使用 `{{vault:NAME}}` 引用敏感信息。
 
-无法识别的键会被忽略，对应设置使用默认值。例如拼错的 `modle` 或其他版本的配置键，加载器会在日志中指出完整路径，如 `llm.modle`，`nanomuse doctor` 也会将它列为问题。允许任意内容的配置段不受此限制，包括 `[llm.extra_headers]`、MCP 服务器的 `env`，以及 [channels.md](channels.md) 中的 `[channels.<name>]`。
+无法识别的键会被忽略，对应设置使用默认值。例如拼错的 `modle` 或其他版本的配置键，加载器会在日志中指出完整路径，如 `llm.modle`，`nanomuse doctor` 也会将它列为问题。允许任意内容的配置段不受此限制，包括 `[llm.extra_headers]`、MCP 服务器的 `env` 和 `headers`，以及 [channels.md](channels.md) 中的 `[channels.<name>]`。
 
 日期和标题相同的日历草稿会用序号区分，例如 `calendar/<date>-<title>-2.ics`，不会覆盖已有草稿。
 
@@ -211,14 +211,16 @@ instructions         = ""              # extra rules appended to the system prom
 
 `max_context_messages` 尽量在用户消息边界裁去旧历史。如果单轮任务就填满上下文，或者唯一剩下的边界就是最新一条消息（例如长任务之后的下一轮），运行时会保留最新消息，并在截断位置保留完整的一组工具调用和结果。因此，实际条数可能略高于设置，以免拆散这组消息。本轮和上一轮用户的要求即使落到窗口之外，也会一直留在请求里，长任务不会忘记被要求做什么，长任务之后说“接着做”也仍然有上下文；到达 `max_steps` 收尾时，模型也仍能看到这一轮做过的工作。已保存的聊天历史不会改变。
 
+达到 `max_steps` 后，智能体会请求模型总结进度，并忽略总结中出现的工具调用。只有请求成功，收尾提示和回复才会一起写入历史。如果你中途停止总结，或请求失败，下一轮仍能看到已完成的工作，也不会收到这次收尾时停用工具的指令。
+
 ## `[sync]` {#sync}
 
 ```toml
 [sync]
-side_chats = false   # off: only the main conversation travels between devices
+side_chats = true   # 设为 false 时只同步主要聊天。
 ```
 
-整个账号的同步开关位于应用的数据控制 → 同步。这里设置的是本机「同时同步旁聊」的默认值。关闭时，只上传和拉取主要聊天，旁聊留在创建它的设备，也不会接收其他设备的旁聊。开启后，本机旁聊会同步到账号，也会接收其他设备的旁聊。用户在应用中的选择保存在 `sync.json`，优先于本文件，详见 [every-device.md](every-device.md#the-same-conversations-everywhere)。
+整个账号的同步开关位于应用的数据控制 → 同步。本机「同时同步旁聊」默认开启。关闭时，只上传和拉取主要聊天，旁聊留在创建它的设备，也不会接收其他设备的旁聊。开启后，本机旁聊会同步到账号，也会接收其他设备的旁聊。用户在应用中的选择保存在 `sync.json`，优先于本文件，详见 [every-device.md](every-device.md#the-same-conversations-everywhere)。
 
 ## `[cloud]` 与 `[hub]` {#cloud-and-hub}
 
@@ -293,6 +295,8 @@ embedding_api_key  = ""        # a key of its own, "{{vault:EMBEDDINGS_API_KEY}}
 记忆默认按关键词检索，少见词权重更高，中文按相邻两个字匹配。如果配置了 embedding 接口，还能按含义查找。Embedding（文本向量化）把文字转换为可比较语义接近程度的数字表示。每条记忆只转换一次，向量和文本哈希保存在 `memory.db`；内容改变后才重新生成，切回曾使用的模型可以复用已有结果。每轮再为当前消息生成向量，将语义接近度与关键词排名合并。例如，即使文字没有相同单词，「写邮件给房东」也能找到「the landlord is Bob Li」。
 
 任何 OpenAI 兼容的 `/embeddings` 接口都可使用，包括 OpenAI，默认 `text-embedding-3-small`，多数网关也采用该默认值；[Ollama](https://ollama.com)，需先运行 `ollama pull qwen3-embedding:0.6b`，该小模型支持中英文，也是 `:11434` 的默认值；OpenRouter 则使用 `openai/text-embedding-3-small`。DeepSeek 不提供向量模型，可将 `embedding_base_url` 指向其他服务，常见做法是搭配本地 Ollama，也可以只用关键词检索。
+
+修改记忆内容或删除记忆时，各个模型为旧内容保存的向量会一起删除，正在进行的检索也会跳过旧内容。下次按含义检索时，会为修改或恢复的记忆重新生成向量。审批备注不参与语义检索。
 
 `auto` 在每次启动时尝试一次接口，失败后改用关键词检索并记录原因，不会每轮重复失败；无法连接的接口会在五分钟后重试。`on` 同样允许检索退回关键词，但会将失败记为警告，并使 `nanomuse doctor` 检查失败。`off` 不生成向量。
 
@@ -383,13 +387,13 @@ url  = "{{vault:CONTACTS_NEXTCLOUD}}"   # a link, kept in the vault: nanomuse va
 
 ### 网页搜索 {#web-search}
 
-此处设置 `web_search` 使用的服务商。默认 DuckDuckGo 无需配置，但通过抓取网页获取结果，可能限流或偶尔失效。需要 API 服务时，可选带 key 的 [Brave Search](https://brave.com/search/api/)、[Tavily](https://app.tavily.com/)、[Serply](https://serply.io/)（Google 结果）、[SpecStream](https://specstream.ai/docs/search-api)、[AI/ML API](https://docs.aimlapi.com/quickstart/toolbox)；也可选支持无 key 使用的 [You.com](https://you.com/platform/api-keys)、[Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp)、[Keenable](https://docs.keenable.ai/api-reference)，或自己部署 [SearXNG](https://docs.searxng.org/)，并在 `search.formats` 中启用 `json`。
+此处设置 `web_search` 使用的服务商。默认 DuckDuckGo 无需配置，但通过抓取网页获取结果，可能限流或偶尔失效。需要 API 服务时，可选带 key 的 [Brave Search](https://brave.com/search/api/)、[Tavily](https://app.tavily.com/)、[Serply](https://serply.io/)（Google 结果）、[SpecStream](https://specstream.ai/docs/search-api)、[AI/ML API](https://docs.aimlapi.com/quickstart/toolbox)；也可选支持无 key 使用的 [You.com](https://you.com/platform/api-keys)、[Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp)、[Keenable](https://docs.keenable.ai/api-reference)；或选不需要 key 的 [WebRouter](https://docs.webrouter.net/)，需另装可选依赖，会依次尝试多家免 key 服务；或自己部署 [SearXNG](https://docs.searxng.org/)，并在 `search.formats` 中启用 `json`。
 
 手机的连接 → 网页搜索提供相同选择，key 以 `SEARCH_API_KEY` 存入保险库，点击「测试」会实际搜索一次。
 
 ```toml
 [connectors.search]
-provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | searxng
+provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | webrouter | searxng
 api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi，以及有 key 的 you、parallel 或 keenable：nanomuse vault set SEARCH_API_KEY
 base_url = ""                    # searxng: your instance, e.g. "http://127.0.0.1:8080"
 fallback = true                  # false：搜索失败就失败，不再转去 DuckDuckGo
@@ -401,15 +405,19 @@ Parallel 每次搜索调用一次 [Search MCP](https://docs.parallel.ai/integrat
 
 Keenable 不带 key 时访问 `api.keenable.ai/v1/search/public`，每个地址每小时可搜索 1,000 次，无需账号。超限后会说明原因，由 DuckDuckGo 补查一次。[keenable.ai/console](https://keenable.ai/console) 提供的 key 以 `X-API-Key` 发送到同一主机的 `/v1/search`，解除每小时限制，所以哨兵始终显示 `api.keenable.ai`。每个请求都包含无 key 接口要求的 `X-Keenable-Title: nanoMuse`，用于标识调用应用；除此之外只发送查询和结果数量。摘要取页面正文开头，并整理为一行。
 
+用 `pip install 'nanomuse[webrouter]'` 安装 WebRouter。它不需要 key，也不读取环境变量里的 key。每次搜索依次尝试以下服务，直到有一家返回结果：Nimble（`sdk.nimbleway.com`）、Tavily（`api.tavily.com`）、You.com（`api.you.com`）、Exa（`mcp.exa.ai`）、Parallel（`search.parallel.ai`）、Keenable（`api.keenable.ai`）。每次只发送查询和需要的结果数量，结果上方会注明是哪家服务提供的。
+
 SpecStream 把查询发到 `api.specstream.ai/v1/web-search`，在 [specstream.ai/workspace](https://specstream.ai/workspace) 拿到的 key 以 Bearer token 发送，使用 fast 档并返回页面段落：每条结果的摘要是它页面里最贴近查询的段落，拼成一行；没有段落时用页面摘要。`region` 以 `country` 和 `language` 传入。账号余额不足或达到消费上限时会说明原因。开启回退时，由 DuckDuckGo 补查一次。
 
 AI/ML API 通过 `POST tools.aimlapi.com/v1/tools/run` 运行其 [Toolbox](https://docs.aimlapi.com/quickstart/toolbox) 的 `web/search` 工具，[aimlapi.com/app/keys](https://aimlapi.com/app/keys) 的 key（与自有 key 目录里它的模型用同一把）以 Bearer token 发送。只发送查询、结果数和每次 $0.05 的费用上限；每次搜索计入该 AI/ML API 账户。运行失败、等待结束时仍未完成或余额不足时，会说明原因并由 DuckDuckGo 补查一次。key 只发往 `tools.aimlapi.com`：遇到重定向视为失败，不会跟随。
 
 AI/ML API 的成功响应必须明确表示运行已完成，并包含结果列表。空列表是有效结果；缺少状态或结果格式错误都按失败处理，连接测试也遵循这一规则。关闭回退后，会直接报告失败，不再查询 DuckDuckGo。服务返回明确的 `insufficient_funds` 错误码时，会提示余额不足，不会误报为 key 被拒绝。
 
-无论选择哪家，搜索因 key 过期、限流或服务不可用而失败时，默认会由 DuckDuckGo 再查一次，并在结果顶部注明，方便任务继续。这意味着查询会同时到达所选服务商和 DuckDuckGo；不希望这样时，在 `[connectors.search]` 中设置 `fallback = false`。`nanomuse doctor` 会指出服务商缺少的必要配置。
+审批卡会列出可能收到查询的所有主机。默认开启回退（`fallback = true`），其他服务搜索失败时，DuckDuckGo 会再查一次，结果上方会注明。如果缺少必要的 key、实例地址，或选了 WebRouter 但没有安装，查询只发给 DuckDuckGo。设置 `fallback = false` 后，遇到上述情况会直接报错。`nanomuse doctor` 会指出缺少的配置。
 
-工具的 `region` 参数，例如 `cn-zh`、`us-en`，会转换为各家支持的格式，Tavily、Parallel、Keenable 不接受地区参数。搜索服务地址是你主动选定的，因此读取私密数据后，搜索不必像访问未知主机那样再次审批，见[污染追踪](sentinel.md#taint-tracking)。但用 `web_fetch` 访问搜索结果页面时，仍需检查。
+无论直接选择 DuckDuckGo，还是回退到它，查询都只发往 `html.duckduckgo.com`。如果 DuckDuckGo 引擎不可用，搜索就会停止。工具只向支持地区参数的服务传入 `region`（例如 `cn-zh`、`us-en`）。Tavily、Parallel、Keenable 和 WebRouter 不接受地区参数。
+
+哨兵将已配置的搜索服务视为你选定的目的地。如果服务未配置，[污染追踪](sentinel.md#taint-tracking)会按你的允许列表检查回退地址。使用 `web_fetch` 打开搜索结果页面时，哨兵会另行检查。
 
 ## `[triggers]` {#triggers}
 
@@ -489,6 +497,7 @@ risk    = "moderate"             # safe | moderate | sensitive
 [[mcp.servers]]
 name               = "calendar"
 url                = "http://localhost:8000/mcp"   # streamable HTTP; falls back to SSE
+headers            = { Authorization = "Bearer {{vault:CALENDAR_KEY}}" }  # 每次请求 `url` 服务器时发送
 risk               = "sensitive"
 egress             = true         # counts as network egress for taint tracking
 reads_private_data = true         # taints the conversation when called
@@ -507,7 +516,11 @@ reads_private_data = false
 
 可选的 `tools` 配置按工具名填写，不含 `<server>__` 前缀，未指定的项沿用服务器默认值。手机内置工具也用这个机制：应用能力无需配置即以 `device` 服务器出现，见 [device.md](device.md)，各工具的默认值来自 `nanomuse/runtime.py`。
 
-需要 key 的命令通过 `env` 获取，真实 key 存入保险库。例如 `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }` 仅在启动服务器时解析，不会将真实值写入磁盘或显示在应用中。连接页添加服务器也会自动这样处理：每个输入的 `env` 值存到保险库的 `MCP_<SERVER>_<KEY>`，名称全部大写，例如 `amap` 与 `AMAP_MAPS_API_KEY` 组成 `MCP_AMAP_AMAP_MAPS_API_KEY`，`app-settings.json` 只保留 `{{vault:...}}`。移除服务器也会删除对应保险库条目。已经是引用的输入保持原样。`config.toml` 中的明文值仍可使用，但连接页会标出该服务器，提醒你移入保险库。
+`url` 服务器可通过 `headers` 设置固定请求头。无论使用 Streamable HTTP 还是回退到 SSE，只有协议、主机和端口都与配置一致时才会发送这些请求头。`Accept`、`Content-Type`、`Last-Event-ID`、`MCP-Protocol-Version` 和 `MCP-Session-Id` 由传输层设置，不能手动指定。本地命令通过 `env` 获取 key，例如 `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }`。两种方式都在连接时解析保险库引用。更改请求头可能会切换账号，修改后请在动态里重新选择要关注的资源。
+
+如果当前安装的 Python `mcp` 包无法限制请求头的发送范围，nanoMuse 会跳过该服务器并提示升级 `mcp`。未配置请求头的服务器仍可使用。`nanomuse config show` 会列出请求头名称，除单独的保险库引用外，所有值都会遮住。移除或替换已保存的服务器时，运行时会关闭旧连接，包括启动时自动恢复的连接。
+
+在「连接」页填写 URL 后，点「添加请求头」。你可以直接填写值，也可以填一个保险库引用，引用前可加 `Bearer`、`Basic` 或 `Token` 和一个空格。应用会把你输入的值存入保险库，请求头存为 `MCP_<SERVER>_HEADER_<KEY>`，环境变量存为 `MCP_<SERVER>_<KEY>`，例如 `MCP_AMAP_AMAP_MAPS_API_KEY`。遇到重名时，应用会在末尾加上编号。`app-settings.json` 只保留引用。移除服务器时，只删除为它创建的条目。你自己填写的引用会原样保留。`config.toml` 中的明文值仍可使用，「连接」页会标出相应名称，提醒你移入保险库。
 
 无法响应的服务器会记录日志并跳过，智能体仍会启动，只是没有该服务的工具。日志会标明服务器名称及传输错误，将所有 URL 查询参数值隐藏为 `?key=***`，并移除保险库敏感值，避免被拒绝的 key 写进 `logs/`。
 

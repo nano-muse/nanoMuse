@@ -35,6 +35,7 @@ object Hub {
 
     /** Whether this phone joins the hub at all (default on once signed in). */
     fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
+    @Synchronized
     fun setEnabled(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, on).apply()
         if (on) autoStart(context) else stop(context)
@@ -44,12 +45,15 @@ object Hub {
     fun remoteControl(context: Context): Boolean = prefs(context).getBoolean(KEY_REMOTE_CONTROL, true)
     fun setRemoteControl(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_REMOTE_CONTROL, on).apply()
 
-    fun deviceId(context: Context): String {
+    private val idLock = Any()
+
+    fun deviceId(context: Context): String = synchronized(idLock) {
         val p = prefs(context)
-        p.getString(KEY_DEVICE_ID, null)?.let { return it }
-        val id = "phone-" + UUID.randomUUID().toString().replace("-", "").take(12)
-        p.edit().putString(KEY_DEVICE_ID, id).apply()
-        return id
+        p.getString(KEY_DEVICE_ID, null) ?: run {
+            val id = "phone-" + UUID.randomUUID().toString().replace("-", "").take(12)
+            p.edit().putString(KEY_DEVICE_ID, id).apply()
+            id
+        }
     }
 
     fun name(context: Context): String = prefs(context).getString(KEY_NAME, null)?.takeIf { it.isNotBlank() } ?: defaultName()
@@ -71,38 +75,63 @@ object Hub {
 
     // ── the connection ─────────────────────────────────────────────────────
 
-    private val _connected = MutableStateFlow(false)
-    val connected: StateFlow<Boolean> = _connected.asStateFlow()
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
     val devices: StateFlow<List<Device>> = _devices.asStateFlow()
-    private val _detail = MutableStateFlow("")
-    val detail: StateFlow<String> = _detail.asStateFlow()
+    private val _status = MutableStateFlow(HubStatus.CONNECTING)
+    val status: StateFlow<HubStatus> = _status.asStateFlow()
 
     @Volatile private var client: HubClient? = null
-    @Volatile private var appContext: Context? = null
 
-    /** Joins the hub when the account is signed in and the switch is on; a no-op otherwise. */
+    /** A delayed startup and a foreground retry always check the current account and switch. */
     @Synchronized
     fun autoStart(context: Context) {
-        if (!enabled(context) || !NanoMuseCloud.isSignedIn(context)) return
-        start(context)
+        if (client != null) return
+        val enabled = enabled(context)
+        if (!NanoMuseCloud.canJoinHub(enabled)) {
+            _status.value = when {
+                !enabled -> HubStatus.DISABLED
+                NanoMuseCloud.signedIn.value == null -> HubStatus.CONNECTING
+                else -> HubStatus.SIGNED_OUT
+            }
+            return
+        }
+        try {
+            join(context.applicationContext)
+        } catch (e: Exception) {
+            // A failed credential read or malformed server address must not crash the process
+            // or leave a half-started client that prevents the next foreground retry.
+            val failed = client
+            client = null
+            runCatching { failed?.stop() }
+            _devices.value = emptyList()
+            _status.value = HubStatus.RETRYING
+            AppLogger.warning(TAG, "could not join: ${e.javaClass.simpleName}")
+        }
     }
 
-    @Synchronized
-    fun start(context: Context) {
-        if (client != null) return
-        val app = context.applicationContext
-        val key = NanoMuseCloud.apiKey(app) ?: return
+    private fun join(app: Context) {
+        val key = NanoMuseCloud.apiKey(app) ?: run {
+            _status.value = HubStatus.SIGNED_OUT
+            return
+        }
         val base = NanoMuseCloud.baseUrl(app).trimEnd('/')
         val url = base.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/v1/hub"
-        appContext = app
         val c = HubClient(
             url = url,
             key = key,
             hello = { hello(app) },
             onCall = { call -> HubActions.handle(app, call) },
             onDevices = { list -> _devices.value = list },
-            onState = { on, detail -> _connected.value = on; _detail.value = detail },
+            onState = { on, detail -> _status.value = HubStatus.socket(on, detail) },
+            onWelcome = {
+                if (NanoMuseCloud.canJoinHub(enabled(app)) && NanoMuseCloud.apiKey(app) == key) {
+                    // Each store applies its own switch, account checks and conflict rules.
+                    io.github.nanomuse.sync.ConversationSync.syncSoon(app)
+                    io.github.nanomuse.cloud.ProfileSync.pullSoon(app)
+                    io.github.nanomuse.sync.DocsSync.pullSoon(app)
+                    io.github.nanomuse.sync.ProviderSync.pullSoon(app)
+                }
+            },
             onProfile = { frame -> io.github.nanomuse.cloud.ProfileSync.onFrame(app, frame) },
             onDocs = { frame -> io.github.nanomuse.sync.DocsSync.onFrame(app, frame) },
             onProviders = { frame -> io.github.nanomuse.sync.ProviderSync.onFrame(app, frame) },
@@ -116,16 +145,29 @@ object Hub {
         AppLogger.info(TAG, "joining the hub at $url as ${deviceId(app)}")
     }
 
+    /** A background process start may have been denied permission to start a foreground
+     * service. Retry when visible, without restarting a healthy socket or rejoining on logout. */
+    @Synchronized
+    fun onForeground(context: Context) {
+        val c = client ?: return autoStart(context)
+        if (!NanoMuseCloud.canJoinHub(enabled(context)) || _status.value == HubStatus.REFUSED) return
+        c.retrySoon()
+        if (!HubService.running) HubService.start(context.applicationContext)
+    }
+
+    internal val joined: Boolean get() = client != null
+
     @Synchronized
     fun stop(context: Context) {
         client?.stop()
         client = null
-        _connected.value = false
         _devices.value = emptyList()
+        _status.value = if (enabled(context)) HubStatus.SIGNED_OUT else HubStatus.DISABLED
         HubService.stop(context.applicationContext)
     }
 
     /** Sign-out or a key change: leave, then join again if it still makes sense. */
+    @Synchronized
     fun restart(context: Context) {
         stop(context)
         autoStart(context)

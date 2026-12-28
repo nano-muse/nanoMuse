@@ -105,6 +105,8 @@ static NoffHomeManagerDelegate *_sharedDelegate = nil;
 static HMHomeManager *_sharedHomeManager = nil;
 
 static HMHomeManager *get_home_manager_sync(void) {
+    // nanoMuse: constructing the manager can itself trigger an OS authorization prompt.
+    if (nm_quiet_permissions() && !_sharedHomeManager) return nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         _sharedDelegate = [[NoffHomeManagerDelegate alloc] init];

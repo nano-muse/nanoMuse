@@ -122,6 +122,9 @@ function fakeHelper(mode = "ok") {
           return;
         }
         if (req.method === "POST" && req.url === "/request") return send(200, status);
+        if (mode === "denied" && ["/window/show", "/window/ax"].includes(req.url)) {
+          return send(403, { error: "accessibility_denied", message: "Accessibility is off for nanoMuse Computer Use" });
+        }
         if (req.method === "POST" && req.url === "/screenshot") {
           if (mode === "denied") return send(403, { error: "screen_denied", message: "Screen Recording is off for nanoMuse Computer Use" });
           if (mode === "fails") return send(500, { error: "screenshot_failed", message: SCK_FAILURE });
@@ -441,6 +444,36 @@ test("operator: the window routes go through the helper; its refusals and a gone
   t.after(() => second.helper.stop());
   await onDarwin(async () => {
     await assert.rejects(second.operator.windows(), (exc) => exc instanceof OperatorError && exc.status === 403 && exc.message.endsWith(HELPER_SCREEN_PERMISSION_TEXT));
+    const needsInput = (exc) => exc instanceof OperatorError && exc.status === 403 && exc.message.includes("Accessibility") && !exc.message.includes("Screen Recording");
+    await assert.rejects(second.operator.windowShow(42), needsInput);
+    await assert.rejects(second.operator.windowAx({ id: 42 }), needsInput);
+  });
+});
+
+test("the operator distinguishes enabled switches from usable capture and input", async (t) => {
+  const state = { screen: "granted", accessibility: false, accessibility_needs_restart: true };
+  const { operator, helper } = macOperator(scratch(), {
+    launch: async (_path, args) => writeFileSync(args[args.indexOf("--port-file") + 1], JSON.stringify({ port: 4313 })),
+  }, {
+    register: () => true, quarantine: () => ({ result: "none", detail: "" }),
+    autoRestartOnGrantFlip: false,
+    fetch: async (url) => {
+      if (url.endsWith("/quit")) return Response.json({ ok: true });
+      if (url.endsWith("/status")) return Response.json(state);
+      return Response.json({ error: url.endsWith("/screenshot") ? "screen_denied" : "accessibility_denied" }, { status: 403 });
+    },
+  });
+  t.after(() => helper.stop());
+  await onDarwin(async () => {
+    assert.match((await operator.liveInfo()).reason, /blocks input/);
+    assert.equal(operator.info().can_capture, true);
+    await assert.rejects(operator.execute({ action: "click", x: 10, y: 20 }), /blocks input/);
+    await assert.rejects(operator.windowExecute({ id: 42, action: "click", x: 10, y: 20 }), /blocks input/);
+    Object.assign(state, { screen: "denied", screen_needs_restart: true, accessibility: true, accessibility_needs_restart: false });
+    await helper.status();
+    assert.match(operator.info().reason, /capture still fails/);
+    assert.equal(operator.info().can_capture, false);
+    await assert.rejects(operator.screenshot(), /capture still fails/);
   });
 });
 

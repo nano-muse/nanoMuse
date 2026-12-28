@@ -584,6 +584,9 @@ class WebUI:
         if enabled:
             for approval_id in list(self.pending_approvals):
                 self.resolve_approval(approval_id, False, reason=UNATTENDED_APPROVAL)
+            for question in list(self.pending_questions.values()):
+                if not question.done():
+                    question.set_result("")
 
     def resolve_approval(
         self,
@@ -618,6 +621,8 @@ class WebUI:
         return True
 
     async def ask_user(self, question: str) -> str:
+        if self.unattended:
+            return ""
         thread = self.thread()
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[str] = loop.create_future()
@@ -628,11 +633,12 @@ class WebUI:
             answer = await asyncio.wait_for(fut, timeout=self.approval_timeout)
         except TimeoutError:
             answer = ""
-            self.patch(thread, ev["id"], status="expired")
         finally:
             self.pending_questions.pop(thread, None)
         if answer:
             self.patch(thread, ev["id"], status="answered", answer=answer)
+        else:
+            self.patch(thread, ev["id"], status="expired")
         self.set_status("working", "", thread)
         return answer
 

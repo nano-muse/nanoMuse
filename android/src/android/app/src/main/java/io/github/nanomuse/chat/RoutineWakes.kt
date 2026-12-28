@@ -19,11 +19,8 @@ import java.util.Locale
  * is told, for that one turn, that nobody typed it, so it opens the way an assistant does who
  * comes to you with the thing done.
  *
- * `ScheduledAgentRunner` calls [arm] just before the prompt is sent; the chat pipeline calls
- * [claim] for the user row it persists, which binds the label to that row's id for good (a small
- * JSON map in SharedPreferences, bounded). The chat screen reads [wakes] to draw the row. An
- * armed wake nobody claimed within a minute is dropped, so a line the person types later in the
- * same conversation is never mistaken for a routine's.
+ * Bind the label directly to the saved user row of the accepted turn. A failed or busy
+ * dispatch must never leave a pending label for the next message in that conversation.
  */
 object RoutineWakes {
     data class Wake(val label: String, val at: Long) {
@@ -34,36 +31,27 @@ object RoutineWakes {
     private const val PREFS = "nanomuse"
     private const val KEY = "routines.wakes"
     private const val KEEP = 400
-    private const val CLAIM_WINDOW_MS = 60_000L
-    private const val ADDENDUM_TAG = "nm-routine-wake"
 
     private val lock = Any()
-    /** Session id → the wake armed there and not yet bound to a row. */
-    private val pending = HashMap<String, Wake>()
     private val _wakes = MutableStateFlow<Map<String, Wake>>(emptyMap())
     /** Persisted user row id → the routine that sent it. */
     val wakes: StateFlow<Map<String, Wake>> = _wakes
-    private var app: Context? = null
 
     fun init(context: Context) {
-        app = context.applicationContext
-        _wakes.value = load(context.applicationContext)
+        synchronized(lock) { _wakes.value = load(context.applicationContext) }
     }
 
-    /** The runner is about to send a routine's prompt into [sessionId]: the next user row there is the routine's. */
-    fun arm(context: Context, sessionId: String, label: String) {
+    /** Return the framing to the caller, never leave it in the session for a later turn. */
+    fun record(context: Context, messageId: String, label: String): String {
         val wake = Wake(label.trim().take(60), System.currentTimeMillis())
-        synchronized(lock) { pending[sessionId] = wake }
-        SessionAddenda.add(sessionId, ADDENDUM_TAG, framing(wake), turns = 1)
-        if (app == null) app = context.applicationContext
-        Provenance.arm(sessionId, runKind(context, sessionId)) // the record hears who started the turn, not the person
-    }
-
-    /** The prompt was not sent after all (no model, the chat gone): nothing to bind, nothing to tell the model. */
-    fun disarm(sessionId: String) {
-        val had = synchronized(lock) { pending.remove(sessionId) } != null
-        if (had) SessionAddenda.remove(sessionId, ADDENDUM_TAG)
-        Provenance.disarm(sessionId)
+        synchronized(lock) {
+            val next = LinkedHashMap(_wakes.value)
+            next[messageId] = wake
+            while (next.size > KEEP) next.remove(next.keys.first())
+            _wakes.value = next
+            save(context.applicationContext, next)
+        }
+        return framing(wake)
     }
 
     /** Which routine fires in [sessionId], in the relay's words: the feed's, a goal's, else a task the person scheduled. */
@@ -74,17 +62,6 @@ object RoutineWakes {
             else -> Provenance.RUN_SCHEDULE
         }
     }.getOrDefault(Provenance.RUN_SCHEDULE)
-
-    /** The chat pipeline persisted user row [messageId] in [sessionId]: it is the armed wake, if one is waiting. */
-    fun claim(sessionId: String, messageId: String) {
-        val wake = synchronized(lock) { pending.remove(sessionId) } ?: return
-        if (System.currentTimeMillis() - wake.at > CLAIM_WINDOW_MS) return
-        val next = LinkedHashMap(_wakes.value)
-        next[messageId] = wake
-        while (next.size > KEEP) next.remove(next.keys.first())
-        _wakes.value = next
-        app?.let { save(it, next) }
-    }
 
     fun wakeFor(messageId: String): Wake? = _wakes.value[messageId]
 

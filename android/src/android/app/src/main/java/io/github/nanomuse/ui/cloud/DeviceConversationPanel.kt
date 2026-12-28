@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import com.openminis.app.R
 import io.github.nanomuse.cloud.NanoMuseCloud
 import io.github.nanomuse.hub.Device
 import io.github.nanomuse.hub.DeviceConversations
+import io.github.nanomuse.hub.Hub
 import io.github.nanomuse.ui.home.DeviceChatStartDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -42,6 +44,7 @@ internal fun DeviceConversationPanel(
     onClose: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val hubStatus by Hub.status.collectAsState()
     val account = NanoMuseCloud.account(context)?.accountId?.takeIf { it.isNotBlank() } ?: return
     val service = remember(context, account) { DeviceConversations.open(context, account) }
     val scope = rememberCoroutineScope()
@@ -131,7 +134,7 @@ internal fun DeviceConversationPanel(
         onDevice = { target ->
             choosingDevice = false
             run {
-                val row = withContext(Dispatchers.IO) { service.create(target) }
+                val row = withContext(Dispatchers.IO) { service.openOrCreate(target) }
                 save(row)
                 selected = row.getString("id")
             }
@@ -150,7 +153,7 @@ internal fun DeviceConversationPanel(
             title = { Text(deviceConversationLabel(row, device), color = deviceConversationColor(row.getString("device"))) },
             text = {
                 Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
-                    Text(stringResource(if (device?.online == true) R.string.nm_devices_online else R.string.nm_devices_offline))
+                    Text(stringResource(hubStatus.peerLabel(device?.online == true)))
                     turns.forEach { turn ->
                         turn.optJSONObject("destination")?.let { Text("${it.getString("name")} · ${it.getString("id").takeLast(6)}") }
                         Text(turn.getString("text"), style = MaterialTheme.typography.titleSmall)

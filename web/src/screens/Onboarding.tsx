@@ -136,7 +136,7 @@ export function Onboarding() {
 
       <div className="flex-1 overflow-y-auto px-5 pb-6">
         {step === "welcome" && (
-          <div className="flex h-full flex-col items-center justify-center text-center">
+          <div className="flex min-h-full flex-col items-center justify-center py-4 text-center">
             <Avatar profile={preview} size={96} />
             <h1 className="mt-6 text-[28px] font-bold tracking-tight">{t("Meet your nanoMuse")}</h1>
             <p className="mt-2 text-[15px] text-muted">{t("A personal agent of your own. Three things to know:")}</p>

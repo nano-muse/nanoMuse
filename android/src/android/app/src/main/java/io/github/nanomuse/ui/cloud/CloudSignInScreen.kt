@@ -360,6 +360,16 @@ fun CloudSignInScreen(
                 }
             }
 
+            if (!byPassword && codeSent && SignInIdentifier.sanitize(identifier).contains('@')) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.nm_cloud_code_email_hint),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = muted,
+                )
+            }
+
             if (!byPassword) {
                 Spacer(Modifier.height(6.dp))
                 if (!inviteOpen) {

@@ -787,6 +787,11 @@ class ProviderRepository(private val context: Context) {
         val idx = config.instances.indexOfFirst { it.id == instance.id }
         if (idx >= 0) {
             val prior = config.instances[idx]
+            // nanoMuse: a different gateway needs its own consent, including on cached clients.
+            if (prior.effectiveBaseURL != instance.effectiveBaseURL ||
+                prior.azureMode != instance.azureMode || prior.credentialType != instance.credentialType ||
+                prior.providerType != instance.providerType
+            ) io.github.nanomuse.net.GatewaySessions.forget(context, instance.id)
             // [T-android-image-endpoint-mode] If the base URL or v1-suffix
             // changed, the previously probed image endpoint may not exist on the
             // new upstream — drop the cached resolution so auto mode re-probes.
@@ -817,6 +822,7 @@ class ProviderRepository(private val context: Context) {
 
     fun removeInstance(instanceId: String): Unit = synchronized(configLock) {
         ensureConfigLoaded()
+        io.github.nanomuse.net.GatewaySessions.forget(context, instanceId) // nanoMuse: revoke local labels.
         invalidateModelCache(instanceId)
         codexCatalogues.remove(instanceId) // nanoMuse: discard the removed provider's menu provenance
         val config = workingCopy()

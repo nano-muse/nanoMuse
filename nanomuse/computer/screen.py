@@ -228,7 +228,24 @@ def mac_frontmost_pid() -> int | None:
 
         app = NSWorkspace.sharedWorkspace().frontmostApplication()
         return int(app.processIdentifier()) if app is not None else None
-    except Exception:  # noqa: BLE001 — an unidentified destination cannot receive keyboard input
+    except Exception:  # noqa: BLE001 — fall back to built-in lsappinfo when pyobjc is absent
+        pass
+    return _lsappinfo_pid() if sys.platform == "darwin" else None
+
+
+def _lsappinfo_pid() -> int | None:
+    try:
+        front = subprocess.run(
+            ["lsappinfo", "front"], capture_output=True, text=True, timeout=2
+        ).stdout.strip()
+        if not front:
+            return None
+        info = subprocess.run(
+            ["lsappinfo", "info", "-only", "pid", front], capture_output=True, text=True, timeout=2
+        ).stdout
+        m = re.search(r'"?pid"?\s*=\s*(\d+)', info)
+        return int(m.group(1)) if m else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
 
 

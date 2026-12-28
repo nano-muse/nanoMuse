@@ -10,6 +10,7 @@
 
 import Foundation
 import SwiftUI
+import WebKit
 
 @MainActor
 final class NanoMuseBrowserHandOver: ObservableObject {
@@ -155,15 +156,23 @@ struct NanoMuseBrowserHandOverCard: View {
 @MainActor
 extension AIChatViewModel {
     func nmBrowserHandOver(input: BrowserActionInput) async -> BrowserActionResult {
-        let rawReason = (input.reason ?? input.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let what = rawReason.isEmpty ? "what the page asked of them" : rawReason
-        if NanoMuseSafetyLevel.current == .unattended && directLocalAgentTurn == nil {
-            return .error(
-                "This background or remote run needs the user to complete a manual step in the browser (\(what)). " +
-                "Stop here and tell the user what to sign in to or finish when they return."
-            )
-        }
         let targetURL = input.url?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let quiet = NanoMuseSafetyLevel.current == .unattended
+        if quiet {
+            guard let turn = directLocalAgentTurn, isProcessing,
+                  let manager = browserTabPool.activeManager, !manager.currentURL.isEmpty,
+                  targetURL.isEmpty || targetURL == manager.currentURL,
+                  input.tabId == nil || input.tabId == browserTabPool.selectedTabId else {
+                return .error(NanoMuseSafetyLevel.needsPermission)
+            }
+            let url = manager.currentURL
+            let verified = try? await manager.webView.evaluateJavaScript(NanoMuseSafetyLevel.missingLoginJS)
+            guard verified as? Bool == true, !Task.isCancelled, isProcessing, directLocalAgentTurn == turn,
+                  NanoMuseSafetyLevel.current == .unattended, manager === browserTabPool.activeManager,
+                  url == manager.currentURL else { return .error(NanoMuseSafetyLevel.needsPermission) }
+        }
+        let rawReason = quiet ? AppLocalized("Sign in") : (input.reason ?? input.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let what = rawReason.isEmpty ? "what the page asked of them" : rawReason
         if browserTabPool.tabs.isEmpty {
             browserTabPool.ensureTabForUI()
         }

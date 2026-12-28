@@ -1,6 +1,7 @@
 package io.github.nanomuse.sync
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -50,7 +51,7 @@ import org.json.JSONObject
  *   a network error waits for the next trigger.
  *
  * Contract C9 (0.1.38): side chats stay on the phone unless "Also sync side chats" is on
- * ([sideChats], per device, off by default); the first pull after a sign-in asks for the tail
+ * ([sideChats], per device, on by default); the first pull after a sign-in asks for the tail
  * and is applied off the main thread, in one write, before this phone's own history goes up.
  * Presence: [sent] tells the other devices a turn started here, [turnEnded] that it ended;
  * their `working` frames land in [working], which the chat shows as "kwai is working…" under
@@ -89,8 +90,8 @@ object ConversationSync {
     /** Multi-device media/screenshot sync switch, default ON. */
     val mediaEnabled: StateFlow<Boolean> = _mediaEnabled.asStateFlow()
 
-    private val _sideChats = MutableStateFlow(false)
-    /** "Also sync side chats" (C9): this phone's setting, off until the person turns it on. */
+    private val _sideChats = MutableStateFlow(SyncEngine.DEFAULT_SIDE_CHATS)
+    /** "Also sync side chats" (C9) is a device preference, independent of sign-in. */
     val sideChats: StateFlow<Boolean> = _sideChats.asStateFlow()
 
     private val _captions = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -122,20 +123,20 @@ object ConversationSync {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    internal fun readSideChats(preferences: SharedPreferences): Boolean =
+        preferences.getBoolean(KEY_SIDE_CHATS, SyncEngine.DEFAULT_SIDE_CHATS)
+
     /** App start: the switch, the lifecycle, the captions the bubbles show. */
     fun init(context: Context) {
         val ctx = context.applicationContext
         app = ctx
         _enabled.value = prefs(ctx).getBoolean(KEY_ENABLED, true)
         _mediaEnabled.value = prefs(ctx).getBoolean(KEY_MEDIA_ENABLED, true)
-        _sideChats.value = prefs(ctx).getBoolean(KEY_SIDE_CHATS, false)
+        _sideChats.value = readSideChats(prefs(ctx))
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 when (event) {
-                    Lifecycle.Event.ON_START -> {
-                        syncSoon(ctx)
-                        startTicker(ctx)
-                    }
+                    Lifecycle.Event.ON_START -> startTicker(ctx)
                     Lifecycle.Event.ON_STOP -> {
                         ticker?.cancel()
                         ticker = null
@@ -146,6 +147,8 @@ object ConversationSync {
             },
         )
         scope.launch {
+            // Do not assign unclaimed conversations to the local owner while the store loads.
+            NanoMuseCloud.awaitSignedIn()
             lock.withLock {
                 runCatching {
                     val store = RoomSyncStore(ctx)
@@ -409,7 +412,7 @@ object ConversationSync {
     }
 
     /**
-     * Signed out: the switch on, side chats off, nothing shown as anyone's. The ids and the
+     * Signed out: reset account switches, keep the device’s side-chat preference. The ids and the
      * cursor stay for an account that was kept (C10, C12): the same account signing in again
      * goes on where it was, another one starts its own cursor and sees only its own. The
      * hidden set becomes the signed-out one — every account's chats out of sight, the phone's
@@ -419,10 +422,9 @@ object ConversationSync {
         val ctx = context.applicationContext
         halted = false
         pushJob?.cancel()
-        prefs(ctx).edit().remove(KEY_ENABLED).remove(KEY_MEDIA_ENABLED).remove(KEY_SIDE_CHATS).apply()
+        prefs(ctx).edit().remove(KEY_ENABLED).remove(KEY_MEDIA_ENABLED).apply()
         _enabled.value = true
         _mediaEnabled.value = true
-        _sideChats.value = false
         _captions.value = emptyMap()
         _remoteRows.value = emptyMap()
         _working.value = emptyMap()
@@ -434,9 +436,17 @@ object ConversationSync {
     private fun startTicker(ctx: Context) {
         ticker?.cancel()
         ticker = scope.launch {
+            // One pull per foreground transition. ON_STOP cancels a pending cold-start wait,
+            // and syncSoon still checks the account's sync switch and refused-key state.
+            if (NanoMuseCloud.awaitSignedIn() && isActive) syncSoon(ctx)
             while (isActive) {
                 delay(PULL_EVERY_MS)
-                if (active(ctx)) run(ctx) { applyPull(it.pull()) }
+                if (active(ctx)) {
+                    run(ctx) {
+                        applyPull(it.pull())
+                        it.push()
+                    }
+                }
             }
         }
     }

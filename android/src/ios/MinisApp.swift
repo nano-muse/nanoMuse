@@ -184,8 +184,8 @@ struct MinisApp: App {
         // inline on the first sessionContextMenu builder during scroll and
         // hang a frame. (T-ios-biometric-probe-scroll-hang)
         BiometricAuth.prewarm()
-        // Clean up Live Activities left over from a previous app session (e.g. app was killed)
-        AgentLiveActivityManager.shared.cleanupStaleActivities(source: "MinisApp.init")
+        // #911: defer stale Live Activity cleanup to the yielded scenePhase == .active
+        // path (handleScenePhaseChange) so cold launch never blocks on synchronous chronod XPC.
         // Start screen-awake controller — it will observe running tasks
         // + the user's opt-in flag and toggle the idle timer accordingly.
         Task { @MainActor in KeepScreenAwakeController.shared.start() }

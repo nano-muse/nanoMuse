@@ -171,6 +171,15 @@ static dispatch_queue_t authQueue(void) {
 
 // Request calendar access synchronously via semaphore
 static BOOL requestCalendarAccess(NSString **outError) {
+    // nanoMuse: inspect existing full access without invoking the system prompt.
+    if (nm_quiet_permissions()) {
+        EKAuthorizationStatus status = [EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent];
+        if (@available(iOS 17.0, *)) {
+            if (status == EKAuthorizationStatusFullAccess) return YES;
+        } else if (status == EKAuthorizationStatusAuthorized) return YES;
+        if (outError) *outError = @"Unattended stopped because full access is not granted.";
+        return NO;
+    }
     __block BOOL granted = NO;
     __block NSError *authError = nil;
 
@@ -206,6 +215,15 @@ static BOOL requestCalendarAccess(NSString **outError) {
 }
 
 static BOOL requestRemindersAccess(NSString **outError) {
+    // nanoMuse: inspect existing full access without invoking the system prompt.
+    if (nm_quiet_permissions()) {
+        EKAuthorizationStatus status = [EKEventStore authorizationStatusForEntityType:EKEntityTypeReminder];
+        if (@available(iOS 17.0, *)) {
+            if (status == EKAuthorizationStatusFullAccess) return YES;
+        } else if (status == EKAuthorizationStatusAuthorized) return YES;
+        if (outError) *outError = @"Unattended stopped because full access is not granted.";
+        return NO;
+    }
     __block BOOL granted = NO;
     __block NSError *authError = nil;
 
@@ -1145,7 +1163,7 @@ static BOOL reminders_location_auth(NSString **errMsg) {
     });
     CLAuthorizationStatus status = manager.authorizationStatus;
 
-    if (status == kCLAuthorizationStatusNotDetermined) {
+    if (status == kCLAuthorizationStatusNotDetermined && !nm_quiet_permissions()) { // nanoMuse: no location sheet.
         dispatch_async(dispatch_get_main_queue(), ^{
             manager.delegate = delegate;   // fires the initial callback
             [manager requestWhenInUseAuthorization];

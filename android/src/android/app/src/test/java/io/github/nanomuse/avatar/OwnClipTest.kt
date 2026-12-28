@@ -2,6 +2,7 @@ package io.github.nanomuse.avatar
 
 import io.github.nanomuse.avatar.OwnClip.Probe
 import io.github.nanomuse.avatar.OwnClip.Refusal
+import io.github.nanomuse.ui.avatar.AgentMood
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,8 +50,10 @@ class OwnClipTest {
         assertEquals(Refusal.FORMAT, OwnClip.check(Probe("video/mp4", null, 8_000L, 300_000L)))
     }
 
-    @Test fun `a HEVC MOV is refused for its codec, not its container`() {
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/quicktime", codec = "video/hevc")))
+    @Test fun `a HEVC MOV and VP9 WebM clip are taken too`() {
+        assertNull(OwnClip.check(ok(container = "video/quicktime", codec = "video/hevc")))
+        assertNull(OwnClip.check(ok(container = "video/mp4", codec = "video/hevc")))
+        assertNull(OwnClip.check(ok(container = "video/webm", codec = "video/x-vnd.on2.vp9")))
     }
 
     @Test fun `30 MB is the largest file taken`() {
@@ -61,9 +64,9 @@ class OwnClipTest {
     }
 
     @Test fun `another codec or container is a format refusal`() {
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/hevc")))
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/x-vnd.on2.vp9")))
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/webm")))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/av01")))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/x-unknown")))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/x-msvideo")))
         assertEquals(Refusal.FORMAT, OwnClip.check(ok(container = "video/x-matroska")))
     }
 
@@ -80,7 +83,7 @@ class OwnClipTest {
     }
 
     @Test fun `the format is checked before the length and the length before the size`() {
-        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/hevc", durationMs = 60_000L, bytes = OwnClip.MAX_BYTES * 2)))
+        assertEquals(Refusal.FORMAT, OwnClip.check(ok(codec = "video/av01", durationMs = 60_000L, bytes = OwnClip.MAX_BYTES * 2)))
         assertEquals(Refusal.TOO_LONG, OwnClip.check(ok(durationMs = 60_000L, bytes = OwnClip.MAX_BYTES * 2)))
     }
 
@@ -161,13 +164,48 @@ class OwnClipTest {
         OwnClip.init()
         assertNull(OwnClip.current.value)
         val p = pending(root)
-        OwnClip.adopt(p)
+        assertTrue(OwnClip.adopt(p))
         val clip = OwnClip.current.value
         assertEquals(File(root, "own-clip.mp4"), clip?.file)
         assertEquals("clip", clip?.file?.readText())
         assertFalse("the pending copy is gone", p.file.exists())
         assertNull("no first frame could be decoded here, so no poster", OwnClip.poster.value)
         assertTrue(clip!!.key.startsWith(clip.file.path))
+    }
+
+    @Test fun `a missing or truncated replacement leaves the previous clip and poster intact`() {
+        val root = tmp.newFolder()
+        AvatarStore.useDirForTests(root)
+        OwnClip.init()
+        assertTrue(OwnClip.adopt(pending(root, "original")))
+        val original = OwnClip.current.value
+        OwnClip.posterFile().writeText("poster")
+        val replacement = pending(root, "replacement")
+        replacement.file.writeText("part")
+        assertFalse(OwnClip.adopt(replacement))
+        assertTrue(replacement.file.delete())
+        assertFalse(OwnClip.adopt(replacement))
+        assertEquals("original", OwnClip.clipFile().readText())
+        assertEquals("poster", OwnClip.posterFile().readText())
+        assertEquals(original, OwnClip.current.value)
+        assertTrue(OwnClip.adopt(pending(root, "retry")))
+        assertEquals("retry", OwnClip.clipFile().readText())
+    }
+
+    @Test fun `a failed move and a second confirmation cannot erase a mood clip`() {
+        val root = tmp.newFolder()
+        AvatarStore.useDirForTests(root)
+        OwnClip.init()
+        val mood = AgentMood.IDLE
+        val blocked = File(root, "own-clip-idle.mp4")
+        assertTrue(blocked.mkdir())
+        val clip = pending(root)
+        assertFalse(OwnClip.adopt(clip, mood))
+        assertTrue(blocked.isDirectory)
+        assertTrue(blocked.delete())
+        assertTrue(OwnClip.adopt(clip, mood))
+        assertFalse(OwnClip.adopt(clip, mood))
+        assertEquals("clip", OwnClip.moods.value.getValue(mood).file.readText())
     }
 
     @Test fun `cancel in the preview deletes the copy and changes nothing`() {
@@ -214,8 +252,10 @@ class OwnClipTest {
         val root = tmp.newFolder()
         AvatarStore.useDirForTests(root)
         val stale = File(root, "own-clip.pending.mp4").apply { writeText("stale") }
+        val preview = File(root, "own-clip.pending.choice.mp4").apply { writeText("stale") }
         OwnClip.init()
         assertFalse(stale.exists())
+        assertFalse(preview.exists())
         assertNull(OwnClip.current.value)
     }
 
@@ -244,5 +284,196 @@ class OwnClipTest {
         assertTrue("the person's own clip stays", OwnClip.clipFile().exists())
         OwnClip.rescan()
         assertEquals(File(root, "own-clip.mp4"), OwnClip.current.value?.file)
+    }
+
+    // -- animated GIF validation and storage (#1047) ------------------------------------------
+
+    private fun gifBytes(
+        width: Int = 2,
+        height: Int = 2,
+        frameDelaysCs: List<Int> = listOf(10, 10),
+        lzwMinCodeSize: Int = 2,
+        includeNetscape: Boolean = true,
+        includeTrailer: Boolean = true,
+        extraImageDataBytes: Int = 0,
+    ): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write("GIF89a".toByteArray(Charsets.US_ASCII))
+        // Logical screen descriptor: width, height, GCT flag (2 entries = 6 bytes), bg, aspect
+        out.write(width and 0xFF); out.write((width ushr 8) and 0xFF)
+        out.write(height and 0xFF); out.write((height ushr 8) and 0xFF)
+        out.write(0x80) // GCT present, size = 2^(0+1) = 2 entries
+        out.write(0x00)
+        out.write(0x00)
+        // Global color table (2 RGB entries)
+        out.write(byteArrayOf(0, 0, 0, 255.toByte(), 255.toByte(), 255.toByte()))
+        if (includeNetscape) {
+            out.write(0x21); out.write(0xFF); out.write(11)
+            out.write("NETSCAPE2.0".toByteArray(Charsets.US_ASCII))
+            out.write(3); out.write(1); out.write(0); out.write(0)
+            out.write(0)
+        }
+        for (delayCs in frameDelaysCs) {
+            if (delayCs >= 0) {
+                out.write(0x21); out.write(0xF9); out.write(4)
+                out.write(0x00)
+                out.write(delayCs and 0xFF); out.write((delayCs ushr 8) and 0xFF)
+                out.write(0x00)
+                out.write(0x00)
+            }
+            out.write(0x2C)
+            out.write(byteArrayOf(0, 0, 0, 0)) // left, top
+            out.write(width and 0xFF); out.write((width ushr 8) and 0xFF)
+            out.write(height and 0xFF); out.write((height ushr 8) and 0xFF)
+            out.write(0x00) // packed
+            out.write(lzwMinCodeSize)
+            out.write(2); out.write(0x4C); out.write(0x01)
+            var left = extraImageDataBytes
+            while (left > 0) {
+                val chunk = minOf(left, 255)
+                out.write(chunk)
+                out.write(ByteArray(chunk))
+                left -= chunk
+            }
+            out.write(0x00)
+        }
+        if (includeTrailer) out.write(0x3B)
+        return out.toByteArray()
+    }
+
+    @Test fun `an animated GIF within the limits is taken`() {
+        assertNull(OwnClip.check(Probe(OwnClip.GIF, OwnClip.GIF, 4_000L, 1_500_000L)))
+        assertNull(OwnClip.check(Probe(OwnClip.GIF, OwnClip.GIF, 15_999L, OwnClip.MAX_BYTES)))
+        assertEquals(Refusal.TOO_LONG, OwnClip.check(Probe(OwnClip.GIF, OwnClip.GIF, 16_000L, 500_000L)))
+        assertEquals(Refusal.TOO_LARGE, OwnClip.check(Probe(OwnClip.GIF, OwnClip.GIF, 4_000L, OwnClip.MAX_BYTES + 1)))
+        assertEquals(Refusal.TOO_LARGE, OwnClip.check(Probe(OwnClip.GIF, OwnClip.GIF, 4_000L, null, overSizeLimit = true)))
+    }
+
+    @Test fun `GIF and video containers cannot be mixed and zero duration is refused`() {
+        assertEquals(Refusal.FORMAT, OwnClip.check(Probe("video/mp4", OwnClip.GIF, 4_000L, 1000L)))
+        assertEquals(Refusal.FORMAT, OwnClip.check(Probe(OwnClip.GIF, OwnClip.H264, 4_000L, 1000L)))
+        assertEquals(Refusal.FORMAT, OwnClip.check(Probe(OwnClip.GIF, OwnClip.GIF, 0L, 1000L)))
+    }
+
+    @Test fun `GifClip parses animated GIF delays and normalizes short delays`() {
+        val animated = gifBytes(width = 64, height = 48, frameDelaysCs = listOf(5, 8, 12))
+        val info = GifClip.inspect(animated.inputStream())
+        assertEquals(
+            GifClip.Inspection.Animated(64, 48, 3, 250L, animated.size.toLong()),
+            info,
+        )
+
+        val fast = gifBytes(frameDelaysCs = listOf(0, 1))
+        val fastInfo = GifClip.inspect(fast.inputStream()) as GifClip.Inspection.Animated
+        assertEquals(200L, fastInfo.durationMs)
+    }
+
+    @Test fun `GifClip rejects static, corrupted, bomb-dimension and oversized GIFs`() {
+        val staticGif = gifBytes(frameDelaysCs = listOf(10))
+        assertEquals(GifClip.Inspection.Static(2, 2), GifClip.inspect(staticGif.inputStream()))
+
+        val truncated = gifBytes().copyOf(20)
+        assertEquals(GifClip.Inspection.Invalid, GifClip.inspect(truncated.inputStream()))
+
+        val badLzw = gifBytes(lzwMinCodeSize = 12)
+        assertEquals(GifClip.Inspection.Invalid, GifClip.inspect(badLzw.inputStream()))
+
+        val bomb = gifBytes(width = 5000, height = 5000)
+        assertEquals(GifClip.Inspection.Invalid, GifClip.inspect(bomb.inputStream()))
+
+        val notGif = "not a gif at all".toByteArray()
+        assertEquals(GifClip.Inspection.Invalid, GifClip.inspect(notGif.inputStream(), maxBytes = 8))
+        assertEquals(GifClip.Inspection.TooLarge, GifClip.inspect(gifBytes().inputStream(), maxBytes = 8))
+        assertEquals(GifClip.Inspection.Invalid, GifClip.inspect(gifBytes().copyOf(8).inputStream(), maxBytes = 8))
+
+        val large = gifBytes(extraImageDataBytes = 400)
+        assertEquals(GifClip.Inspection.TooLarge, GifClip.inspect(large.inputStream(), maxBytes = 100))
+    }
+
+    @Test fun `Android 8 limits decoded pixels even when a GIF compresses well`() {
+        val limit = gifBytes(2048, 2048, List(8) { 10 })
+        assertEquals(8, GifClip.inspectForMovie(limit.inputStream())?.frameCount)
+        val large = gifBytes(2048, 2048, List(9) { 10 })
+        assertTrue(GifClip.inspect(large.inputStream()) is GifClip.Inspection.Animated)
+        assertNull(GifClip.inspectForMovie(large.inputStream()))
+        assertNull(GifClip.inspectForMovie(gifBytes(2049, 32).inputStream()))
+        assertNull(GifClip.inspectForMovie(gifBytes(1, 1, List(GifClip.MAX_FRAMES + 1) { 2 }).inputStream()))
+    }
+
+    @Test fun `adopting a GIF stores own-clip gif and cleanly swaps with mp4`() {
+        val root = tmp.newFolder()
+        AvatarStore.useDirForTests(root)
+        OwnClip.init()
+
+        assertTrue(OwnClip.adopt(pending(root, "mp4-bytes")))
+        val videoClip = OwnClip.current.value!!
+        assertEquals(OwnClip.Kind.VIDEO, videoClip.kind)
+        assertTrue(File(root, "own-clip.mp4").exists())
+
+        val gifPendingFile = File(root, "own-clip.pending.gif").apply { writeBytes(gifBytes()) }
+        val gifPending = OwnClip.Pending(
+            gifPendingFile,
+            poster = null,
+            durationMs = 200L,
+            bytes = gifPendingFile.length(),
+            kind = OwnClip.Kind.GIF,
+        )
+        assertTrue(OwnClip.adopt(gifPending))
+        val gifClip = OwnClip.current.value!!
+        assertEquals(OwnClip.Kind.GIF, gifClip.kind)
+        assertEquals(File(root, "own-clip.gif"), gifClip.file)
+        assertFalse("old mp4 is removed once gif is in place", File(root, "own-clip.mp4").exists())
+        assertNotEquals(videoClip.key, gifClip.key)
+
+        // Swapping back to mp4 removes own-clip.gif.
+        assertTrue(OwnClip.adopt(pending(root, "mp4-again")))
+        assertEquals(OwnClip.Kind.VIDEO, OwnClip.current.value?.kind)
+        assertFalse(File(root, "own-clip.gif").exists())
+
+        // Failed GIF adoption leaves the existing mp4 untouched.
+        val blocked = File(root, "own-clip.gif").apply { assertTrue(mkdir()) }
+        val failedGif = File(root, "own-clip.pending.fail.gif").apply { writeBytes(gifBytes()) }
+        assertFalse(
+            OwnClip.adopt(
+                OwnClip.Pending(failedGif, null, 200L, failedGif.length(), OwnClip.Kind.GIF),
+            ),
+        )
+        assertTrue(blocked.delete())
+        assertEquals("mp4-again", OwnClip.clipFile().readText())
+        assertEquals(OwnClip.Kind.VIDEO, OwnClip.current.value?.kind)
+    }
+
+    @Test fun `per-mood GIF clips and clear handle gif files`() {
+        val root = tmp.newFolder()
+        AvatarStore.useDirForTests(root)
+        val staleGif = File(root, "own-clip.pending.old.gif").apply { writeBytes(gifBytes()) }
+        OwnClip.init()
+        assertFalse(staleGif.exists())
+
+        val moodPendingFile = File(root, "own-clip.pending.mood.gif").apply { writeBytes(gifBytes()) }
+        val moodPending = OwnClip.Pending(
+            moodPendingFile,
+            poster = null,
+            durationMs = 200L,
+            bytes = moodPendingFile.length(),
+            kind = OwnClip.Kind.GIF,
+        )
+        assertTrue(OwnClip.adopt(moodPending, AgentMood.HAPPY))
+        assertEquals(OwnClip.Kind.GIF, OwnClip.moods.value[AgentMood.HAPPY]?.kind)
+        assertEquals(File(root, "own-clip-happy.gif"), OwnClip.moods.value[AgentMood.HAPPY]?.file)
+
+        OwnClip.clear(AgentMood.HAPPY)
+        assertNull(OwnClip.moods.value[AgentMood.HAPPY])
+        assertFalse(File(root, "own-clip-happy.gif").exists())
+
+        val defaultGifFile = File(root, "own-clip.pending.def.gif").apply { writeBytes(gifBytes()) }
+        assertTrue(
+            OwnClip.adopt(
+                OwnClip.Pending(defaultGifFile, null, 200L, defaultGifFile.length(), OwnClip.Kind.GIF),
+            ),
+        )
+        OwnClip.clear()
+        assertNull(OwnClip.current.value)
+        assertFalse(File(root, "own-clip.gif").exists())
     }
 }

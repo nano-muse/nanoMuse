@@ -73,12 +73,16 @@ export function ModelPicker<R extends ModelRow>({ t, label, text, heads = [], he
   useLayoutEffect(() => {
     if (!open || !button.current) return
     const update = () => { if (button.current) setStyle(place(button.current)) }
+    const onScroll = (event: Event) => {
+      if (panel.current && event.target instanceof Node && panel.current.contains(event.target)) return
+      update()
+    }
     update()
     window.addEventListener('resize', update)
-    document.addEventListener('scroll', update, true)
+    document.addEventListener('scroll', onScroll, true)
     return () => {
       window.removeEventListener('resize', update)
-      document.removeEventListener('scroll', update, true)
+      document.removeEventListener('scroll', onScroll, true)
     }
   }, [open])
 

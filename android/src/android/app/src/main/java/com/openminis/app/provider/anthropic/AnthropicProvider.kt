@@ -1042,6 +1042,8 @@ class AnthropicProvider(
             cacheCreationInputTokens = json.optInt("cache_creation_input_tokens").takeIf { it > 0 },
             cacheReadInputTokens = json.optInt("cache_read_input_tokens").takeIf { it > 0 },
             latestContextTokens = inputTokens,
+            // nanoMuse: the shared usage page distinguishes explicit misses from absent data.
+            cacheReadReported = json.optInt("cache_read_input_tokens", -1) >= 0,
         )
     }
 

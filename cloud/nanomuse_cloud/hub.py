@@ -144,6 +144,7 @@ class Connection:
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     writer: asyncio.Task | None = None
     overflowed: bool = False  # closed for not reading fast enough
+    slow_counted: bool = False  # ensure slow_closes counts a connection at most once
     closer: asyncio.Task | None = None  # the close of an overflowed socket, held until it is done
     frames: Bucket = field(default_factory=lambda: Bucket(FRAMES_PER_S, 2 * FRAMES_PER_S))
     bytes: Bucket = field(default_factory=lambda: Bucket(BYTES_PER_S, 2 * BYTES_PER_S))
@@ -172,11 +173,16 @@ class Connection:
         """No more frames: the writer task ends; what is still queued is dropped (the socket
         is being closed anyway)."""
         self.closed = True
+        self.queue.clear()
+        self.queued_bytes = 0
         self.wake.set()
         if self.writer is not None and not self.writer.done():
             self.writer.cancel()
 
     async def send(self, frame: dict) -> None:
+        self.enqueue(frame)
+
+    def enqueue(self, frame: dict) -> None:
         """Queue a frame for the socket and return at once. Over SEND_QUEUE_FRAMES frames or
         SEND_QUEUE_BYTES bytes waiting, the peer is not reading: the socket is closed with
         4009 and the frame is not kept."""
@@ -215,8 +221,8 @@ class Connection:
 
     async def _close(self, code: int, reason: str) -> None:
         try:
-            await self.ws.close(code=code, reason=reason)
-        except Exception as e:  # already gone
+            await asyncio.wait_for(self.ws.close(code=code, reason=reason), timeout=2.0)
+        except Exception as e:  # already gone or timed out
             log.debug("close %s: %s", self.device_id[:12], e)
 
 
@@ -252,7 +258,7 @@ class Hub:
 
     def online_count(self) -> int:
         """Sockets open right now, across every account (the operator's page)."""
-        return sum(len(v) for v in self.online.values())
+        return sum(len(v) for v in list(self.online.values()))
 
     def stats(self) -> dict:
         """Aggregates for the operator's self-check: nothing about any one account."""
@@ -307,6 +313,47 @@ class Hub:
             )
         out.sort(key=lambda d: (not d["online"], d["kind"] == "web", -d["last_seen"]))
         return out
+
+    def devices_batch(self, reads_db: Database) -> dict[str, list[dict]]:
+        """Remembered + currently online devices for ALL accounts in one read-only SQL query."""
+        # Snapshot online map briefly on caller thread; dict.items() iteration is safe when copied
+        online_snap = {aid: dict(devs) for aid, devs in self.online.items() if devs}
+        by_account: dict[str, list[dict]] = {}
+        seen: dict[str, set[str]] = {}
+        t = now()
+        for row in reads_db.devices_all():
+            aid = str(row["account_id"])
+            did = str(row["id"])
+            c = online_snap.get(aid, {}).get(did)
+            seen.setdefault(aid, set()).add(did)
+            by_account.setdefault(aid, []).append(
+                {
+                    "id": did,
+                    "name": c.name if c else row["name"],
+                    "kind": row["kind"],
+                    "os": c.os if c else row["os"],
+                    "online": c is not None,
+                    "last_seen": t if c else int(row["last_seen"]),
+                }
+            )
+        for aid, devs in online_snap.items():
+            seen_ids = seen.get(aid, set())
+            for c in devs.values():
+                if c.device_id in seen_ids:
+                    continue
+                by_account.setdefault(aid, []).append(
+                    {
+                        "id": c.device_id,
+                        "name": c.name,
+                        "kind": c.kind,
+                        "os": c.os,
+                        "online": True,
+                        "last_seen": t,
+                    }
+                )
+        for lst in by_account.values():
+            lst.sort(key=lambda d: (not d["online"], d["kind"] == "web", -d["last_seen"]))
+        return by_account
 
     async def broadcast_devices(self, account_id: str) -> None:
         conns = list(self.online.get(account_id, {}).values())
@@ -467,14 +514,8 @@ class Hub:
             # _attach registers conn before awaiting the replaced socket's close.
             # Cancellation during that close must still stop and detach conn.
             await self._attach(conn)
-            await conn.send(
-                {
-                    "type": "welcome",
-                    "device_id": conn.device_id,
-                    "devices": self.devices(conn.account_id),
-                    "server": {"version": __version__, "frame_limit": self.frame_limit, "time": now(), "features": FEATURES},
-                }
-            )
+            if conn.closed or self.online.get(conn.account_id, {}).get(conn.device_id) is not conn:
+                return
             await self.broadcast_devices(conn.account_id)
             while True:
                 try:
@@ -600,17 +641,30 @@ class Hub:
         account = self.online.setdefault(conn.account_id, {})
         old = account.get(conn.device_id)
         account[conn.device_id] = conn
-        conn.start()
-        # the id and the account masked like every other line; the device's name is the
-        # person's own words and stays out of the log
-        log.info("hub: %s %s connected; account %s has %d online", conn.kind, conn.device_id[:12], conn.account_id[:8], len(account))
         if old is not None:
             old.stop()
-            await self._close(old.ws, 4003, "replaced by a newer connection")
+        try:
+            # Publish the connection and queue its welcome in the same event-loop turn.
+            # Peers can call it as soon as the old close yields. The FIFO writer must
+            # deliver welcome before any such call, including on a slow reconnect.
+            conn.enqueue(
+                {
+                    "type": "welcome",
+                    "device_id": conn.device_id,
+                    "devices": self.devices(conn.account_id),
+                    "server": {"version": __version__, "frame_limit": self.frame_limit, "time": now(), "features": FEATURES},
+                }
+            )
+            conn.start()
+            log.info("hub: %s %s connected; account %s has %d online", conn.kind, conn.device_id[:12], conn.account_id[:8], len(account))
+        finally:
+            if old is not None:
+                await self._close(old.ws, 4003, "replaced by a newer connection")
 
     async def _detach(self, conn: Connection) -> None:
         conn.stop()
-        if conn.overflowed:
+        if conn.overflowed and not conn.slow_counted:
+            conn.slow_counted = True
             self.slow_closes += 1
         account = self.online.get(conn.account_id, {})
         if account.get(conn.device_id) is conn:
@@ -629,7 +683,7 @@ class Hub:
             if p.account_id != gone.account_id:
                 continue
             if p.target == gone.device_id:
-                del self.pending[key]
+                self.pending.pop(key, None)
                 caller = self.online.get(p.account_id, {}).get(p.caller)
                 if caller:
                     await caller.send(
@@ -641,12 +695,12 @@ class Hub:
                         }
                     )
             elif p.caller == gone.device_id:
-                del self.pending[key]
+                self.pending.pop(key, None)
 
     @staticmethod
     async def _close(ws: WebSocket, code: int, reason: str) -> None:
         try:
-            await ws.close(code=code, reason=reason)
+            await asyncio.wait_for(ws.close(code=code, reason=reason), timeout=2.0)
         except Exception:
             pass
 
@@ -735,7 +789,7 @@ class Hub:
             return
         caller = self.online.get(p.account_id, {}).get(p.caller)
         if frame.get("type") == "result":
-            del self.pending[(conn.account_id, call_id)]
+            self.pending.pop((conn.account_id, call_id), None)
         if caller is None:
             return
         out = {k: v for k, v in frame.items() if k in ("type", "id", "ok", "body", "error", "message")}
@@ -779,7 +833,7 @@ class Hub:
         cutoff = now() - CALL_TTL_S
         for key, p in list(self.pending.items()):
             if p.started < cutoff:
-                del self.pending[key]
+                self.pending.pop(key, None)
                 caller = self.online.get(p.account_id, {}).get(p.caller)
                 if caller:
                     await caller.send({"type": "error", "id": p.call_id, "code": "timeout", "message": "the device did not answer in time"})

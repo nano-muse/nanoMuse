@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import io.github.nanomuse.guard.SafetyLevels
 
 /**
  * The browser handed to the person. A page that needs them — a login, a verification code, a
@@ -55,23 +56,29 @@ object BrowserHandOver {
 
 /** The `hand_over` action of `browser_use`, run by the chat instead of the tab pool. */
 internal suspend fun ChatViewModel.nmBrowserHandOver(input: BrowserActionInput, argsJson: String): ToolExecutionResult {
-    val reason = runCatching { JSONObject(argsJson).optString("reason", "") }.getOrDefault("").ifBlank { input.text.orEmpty() }.trim()
-    val what = reason.ifBlank { "what the page asked of them" }
-    val localTurn = kotlin.coroutines.coroutineContext[io.github.nanomuse.guard.LocalApprovalScope]?.enabled == true
-    if (io.github.nanomuse.guard.SafetyLevels.unattended && !localTurn) {
-        return ToolExecutionResult(
-            "This background or remote run needs the user to complete a manual step in the browser ($what). " +
-                "Stop here and tell the user what to sign in to or finish when they return.",
-            false,
-        )
-    }
+    val quiet = SafetyLevels.unattended
+    val scope = kotlin.coroutines.coroutineContext[io.github.nanomuse.guard.LocalApprovalScope]
     val selected = browserTabPool.selectedTabId.value
-    val url = input.url?.takeIf { it.isNotBlank() }
-        ?: browserTabPool.tabs.value.firstOrNull { it.id == selected }?.manager?.currentURL?.value.orEmpty()
-    withContext(Dispatchers.Main) {
+    val manager = browserTabPool.tabs.value.firstOrNull { it.id == selected }?.manager
+    val current = manager?.currentURL?.value.orEmpty()
+    val requested = input.url?.takeIf { it.isNotBlank() }
+    val url = requested ?: current
+    if (quiet && (scope?.enabled != true || manager == null || current.isBlank() || url != current ||
+            (input.tabId != null && input.tabId != selected) || !manager.nmMissingLogin())) {
+        return ToolExecutionResult(SafetyLevels.NEEDS_PERMISSION, false)
+    }
+    val reason = if (quiet) context.getString(com.openminis.app.R.string.nm_cloud_sign_in) else
+        runCatching { JSONObject(argsJson).optString("reason", "") }.getOrDefault("").ifBlank { input.text.orEmpty() }.trim()
+    val what = reason.ifBlank { "what the page asked of them" }
+    val opened = withContext(Dispatchers.Main) {
+        if (quiet != SafetyLevels.unattended || quiet && (scope?.enabled != true ||
+                browserTabPool.selectedTabId.value != selected || manager?.currentURL?.value != current ||
+                browserTabPool.tabs.value.none { it.id == selected && it.manager === manager })) return@withContext false
         browserTabPool.releaseAllTabs()
         openBrowserSheetForUrl(url)
+        true
     }
+    if (!opened) return ToolExecutionResult(SafetyLevels.NEEDS_PERMISSION, false)
     val done = BrowserHandOver.wait(reason, url)
     return if (done) {
         ToolExecutionResult(

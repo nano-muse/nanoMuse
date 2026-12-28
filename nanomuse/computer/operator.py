@@ -161,10 +161,36 @@ class OperatorClient:
     def window(
         self, window_id: int, max_pixels: int = PICTURE_MAX_PIXELS, fmt: str = "png"
     ) -> dict[str, Any]:
-        """One window's own pixels (``base64``, ``mime``, ``width``, ``height``) and its
-        frame in points (``window: {id, x, y, width, height}``); 404 when it is gone."""
+        """One window's own pixels (``base64``, ``mime``, ``width``, ``height``), its
+        frame in points (``window: {id, x, y, width, height}``), and optional AX ``nodes``;
+        404 when it is gone."""
         body: dict[str, Any] = {"id": int(window_id), "max_pixels": int(max_pixels), "format": fmt}
         return self._call("POST", "/window", body)
+
+    def window_execute(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Execute a background window-targeted action through the desktop helper (AX-first + SkyLight)."""
+        out = self._call("POST", "/window/execute", payload)
+        if not out.get("ok", False):
+            raise OperatorError(str(out.get("error") or out.get("note") or "window action failed"))
+        return out
+
+    def window_show(self, window_id: int, pid: int | None = None) -> dict[str, Any]:
+        """Restore a hidden/minimized window in the background without activating it."""
+        body: dict[str, Any] = {"id": int(window_id)}
+        if pid:
+            body["pid"] = int(pid)
+        return self._call("POST", "/window/show", body)
+
+    def window_ax(
+        self, window_id: int, width: int | None = None, height: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Read a window's compact accessibility tree in picture pixel coordinates."""
+        body: dict[str, Any] = {"id": int(window_id)}
+        if width and height:
+            body["width"], body["height"] = int(width), int(height)
+        out = self._call("POST", "/window/ax", body)
+        nodes = out.get("nodes")
+        return [n for n in nodes if isinstance(n, dict)] if isinstance(nodes, list) else []
 
 
 def _size_of(obj: Any, default: tuple[int, int] = (0, 0)) -> tuple[int, int]:
@@ -205,6 +231,12 @@ class OperatorHands:
         helper = info.get("helper")
         # macOS: the app's helper bundle is there — window mode lists and captures through it
         self.helper_present = isinstance(helper, dict) and helper.get("present") is True
+        # Upgraded helper supports background /window/execute directly (zero pyobjc, single TCC identity)
+        self.helper_window_input = (
+            self.helper_present
+            and isinstance(helper, dict)
+            and helper.get("supports_window_input") is True
+        )
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> OperatorHands:
@@ -214,8 +246,15 @@ class OperatorHands:
         return cls(OperatorClient(*found))
 
     def size(self) -> tuple[int, int]:
-        """The hands' screen space (``display.width/height`` of ``/info``)."""
+        """Current screen space, initially from /info and then from each screenshot."""
         return self._size
+
+    def capture(self, max_width: int) -> dict[str, Any] | None:
+        """Keep input coordinates paired with the frame, even across display changes."""
+        raw = operator_capture(self.client, max_width)
+        if raw and raw["screen_w"] > 0 and raw["screen_h"] > 0:
+            self._size = (raw["screen_w"], raw["screen_h"])
+        return raw
 
     # ------------------------------------------------------------------ the verbs
     def _run(self, action: str, **params: Any) -> None:
@@ -261,7 +300,7 @@ def operator_capture(
     picture's, ``screen_w``/``screen_h`` the hands' space. None when the operator has no
     picture (then the caller may try the Python capture)."""
     info = client.info()
-    if not info.get("available", False):
+    if not info.get("available", False) and info.get("can_capture") is not True:
         raise OperatorError(str(info.get("reason") or "the desktop operator is not available"))
     sw, sh = display_size(info)
     pw, ph = picture_size(sw, sh, max_width)
@@ -272,7 +311,7 @@ def operator_capture(
     width, height = _size_of(shot, (pw, ph))
     sw, sh = _size_of(shot.get("screen"), (sw, sh))
     logger.debug("operator screenshot {}x{} of a {}x{} screen", width, height, sw, sh)
-    return {
+    raw: dict[str, Any] = {
         "width": width,
         "height": height,
         "screen_w": sw,
@@ -281,6 +320,19 @@ def operator_capture(
         "screenshot": data,
         "mime": str(shot.get("mime") or "image/jpeg"),
     }
+    active = shot.get("active_window")
+    if isinstance(active, dict):
+        app_id = str(active.get("app_id") or active.get("bundle_id") or active.get("app") or "")[
+            :80
+        ]
+        app_name = str(active.get("app") or app_id)[:80]
+        title = str(active.get("title") or "")[:160]
+        if app_id or app_name:
+            raw["app"] = app_id or app_name
+            raw["app_name"] = app_name or app_id
+        if title:
+            raw["route"] = title
+    return raw
 
 
 __all__ = [

@@ -8,7 +8,7 @@
  *   ```nanomuse-feed         {"emoji","title","type","body","source"}
  *
  * Pure: parsing and the prompt lines; `rooms.ts` applies them. The static Ideas list
- * (`assets/ideas.{en,zh}.json`, byte-for-byte the phone's `assets/nanomuse/ideas.*.json`)
+ * (`assets/ideas.{en,zh,ja}.json`, byte-for-byte the phone's `assets/nanomuse/ideas.*.json`)
  * is read here too.
  */
 

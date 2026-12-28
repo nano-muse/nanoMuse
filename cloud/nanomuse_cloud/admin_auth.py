@@ -194,8 +194,9 @@ class AdminAuth:
         self.master_token = master_token or ""
 
     def has_admins(self) -> bool:
-        with self.db.tx() as c:
-            return int(c.execute("SELECT COUNT(*) FROM admin_users").fetchone()[0]) > 0
+        reader = self.db.reader()
+        with reader._lock:
+            return int(reader._conn.execute("SELECT COUNT(*) FROM admin_users").fetchone()[0]) > 0
 
     def status(self) -> dict[str, Any]:
         has_admins = self.has_admins()
@@ -319,28 +320,31 @@ class AdminAuth:
             raise CloudError(401, "admin", "invalid admin credentials")
         th = _sha256(tok)
         t = _now()
-        with self.db.tx() as c:
-            row = c.execute(
-                """SELECT s.expires_at, s.revoked_at, u.*
+        reader = self.db.reader()
+        with reader._lock:
+            row = reader._conn.execute(
+                """SELECT s.expires_at, s.revoked_at, s.last_seen_at, u.*
                    FROM admin_sessions s JOIN admin_users u ON u.id = s.admin_id
                    WHERE s.token_hash=?""",
                 (th,),
             ).fetchone()
-            if row is None or row["revoked_at"] is not None or int(row["expires_at"]) <= t:
-                raise CloudError(401, "admin", "admin session expired")
-            if row["disabled"]:
-                raise CloudError(401, "admin", "admin account disabled")
-            c.execute("UPDATE admin_sessions SET last_seen_at=? WHERE token_hash=?", (t, th))
-            perms = ALL_PERMISSIONS if row["role"] == "super_admin" else _parse_perms(row["permissions"])
-            return AdminPrincipal(
-                id=str(row["id"]),
-                username=str(row["username"]),
-                display_name=str(row["display_name"] or ""),
-                role=str(row["role"]),
-                permissions=frozenset(perms),
-                must_change_password=bool(row["must_change_password"]),
-                via="session",
-            )
+        if row is None or row["revoked_at"] is not None or int(row["expires_at"]) <= t:
+            raise CloudError(401, "admin", "admin session expired")
+        if row["disabled"]:
+            raise CloudError(401, "admin", "admin account disabled")
+        if t - int(row["last_seen_at"] or 0) >= 60:
+            with self.db.tx() as c:
+                c.execute("UPDATE admin_sessions SET last_seen_at=? WHERE token_hash=?", (t, th))
+        perms = ALL_PERMISSIONS if row["role"] == "super_admin" else _parse_perms(row["permissions"])
+        return AdminPrincipal(
+            id=str(row["id"]),
+            username=str(row["username"]),
+            display_name=str(row["display_name"] or ""),
+            role=str(row["role"]),
+            permissions=frozenset(perms),
+            must_change_password=bool(row["must_change_password"]),
+            via="session",
+        )
 
     def bootstrap(
         self,
@@ -358,6 +362,7 @@ class AdminAuth:
         dname = str(display_name or "").strip()[:80] or uname
         t = _now()
         aid = f"adm_{uuid.uuid4().hex[:16]}"
+        pw_hash = hash_password(pw)
         with self.db.tx() as c:
             if int(c.execute("SELECT COUNT(*) FROM admin_users").fetchone()[0]) > 0:
                 raise CloudError(409, "already_bootstrapped", "An admin account already exists")
@@ -370,7 +375,7 @@ class AdminAuth:
                     aid,
                     uname,
                     dname,
-                    hash_password(pw),
+                    pw_hash,
                     "super_admin",
                     json.dumps(list(ALL_PERMISSIONS)),
                     t,
@@ -399,30 +404,51 @@ class AdminAuth:
         if not uname or not pw:
             raise CloudError(400, "bad_request", "username and password are required")
         t = _now()
+        reader = self.db.reader()
+        with reader._lock:
+            row = reader._conn.execute("SELECT * FROM admin_users WHERE username=?", (uname,)).fetchone()
+        if row is None:
+            with self.db.tx() as c:
+                self._audit(c, None, "admin.login_failed", target=uname, detail="unknown username", ip=ip)
+            raise CloudError(401, "bad_credentials", "Invalid username or password")
+        if row["disabled"]:
+            with self.db.tx() as c:
+                self._audit(c, None, "admin.login_failed", target=uname, detail="account disabled", ip=ip)
+            raise CloudError(403, "admin_disabled", "This admin account has been disabled")
+        if int(row["locked_until"] or 0) > t:
+            retry_after = max(1, int(row["locked_until"]) - t)
+            raise CloudError(
+                429,
+                "admin_locked",
+                f"Too many failed attempts; try again in {retry_after}s",
+                {"retry_after": retry_after},
+            )
+        # Verify scrypt outside the SQLite write lock.
+        pw_ok = check_password(pw, str(row["password_hash"]))
         err: CloudError | None = None
         result: dict[str, Any] | None = None
         with self.db.tx() as c:
-            row = c.execute("SELECT * FROM admin_users WHERE username=?", (uname,)).fetchone()
-            if row is None:
-                self._audit(c, None, "admin.login_failed", target=uname, detail="unknown username", ip=ip)
+            cur = c.execute("SELECT * FROM admin_users WHERE id=?", (row["id"],)).fetchone()
+            if cur is None:
                 err = CloudError(401, "bad_credentials", "Invalid username or password")
-            elif row["disabled"]:
+            elif cur["disabled"]:
                 self._audit(c, None, "admin.login_failed", target=uname, detail="account disabled", ip=ip)
                 err = CloudError(403, "admin_disabled", "This admin account has been disabled")
-            elif int(row["locked_until"] or 0) > t:
-                retry_after = max(1, int(row["locked_until"]) - t)
+            elif int(cur["locked_until"] or 0) > t:
+                retry_after = max(1, int(cur["locked_until"]) - t)
                 err = CloudError(
                     429,
                     "admin_locked",
                     f"Too many failed attempts; try again in {retry_after}s",
                     {"retry_after": retry_after},
                 )
-            elif not check_password(pw, str(row["password_hash"])):
-                fails = int(row["failed_logins"] or 0) + 1
+            elif not pw_ok:
+                prev_fails = 0 if (cur["locked_until"] is not None and int(cur["locked_until"]) <= t) else int(cur["failed_logins"] or 0)
+                fails = prev_fails + 1
                 lock = t + ADMIN_LOCKOUT_S if fails >= ADMIN_MAX_FAILED_LOGINS else None
                 c.execute(
                     "UPDATE admin_users SET failed_logins=?, locked_until=? WHERE id=?",
-                    (fails, lock, row["id"]),
+                    (fails, lock, cur["id"]),
                 )
                 self._audit(
                     c,
@@ -444,17 +470,17 @@ class AdminAuth:
             else:
                 c.execute(
                     "UPDATE admin_users SET failed_logins=0, locked_until=NULL, last_login_at=?, last_login_ip=? WHERE id=?",
-                    (t, (ip or "")[:80], row["id"]),
+                    (t, (ip or "")[:80], cur["id"]),
                 )
-                token, exp = self._issue_session(c, str(row["id"]), ip=ip, ua=ua)
-                perms = ALL_PERMISSIONS if row["role"] == "super_admin" else _parse_perms(row["permissions"])
+                token, exp = self._issue_session(c, str(cur["id"]), ip=ip, ua=ua)
+                perms = ALL_PERMISSIONS if cur["role"] == "super_admin" else _parse_perms(cur["permissions"])
                 principal = AdminPrincipal(
-                    id=str(row["id"]),
-                    username=str(row["username"]),
-                    display_name=str(row["display_name"] or ""),
-                    role=str(row["role"]),
+                    id=str(cur["id"]),
+                    username=str(cur["username"]),
+                    display_name=str(cur["display_name"] or ""),
+                    role=str(cur["role"]),
                     permissions=frozenset(perms),
-                    must_change_password=bool(row["must_change_password"]),
+                    must_change_password=bool(cur["must_change_password"]),
                     via="session",
                 )
                 self._audit(c, principal, "admin.login", target=uname, ip=ip)
@@ -486,15 +512,20 @@ class AdminAuth:
         pw = validate_password(new_password)
         t = _now()
         cur_th = _sha256(raw_token.strip())
+        reader = self.db.reader()
+        with reader._lock:
+            row = reader._conn.execute("SELECT password_hash FROM admin_users WHERE id=?", (principal.id,)).fetchone()
+        if row is None:
+            raise CloudError(404, "not_found", "Admin not found")
+        if not check_password(str(current_password or ""), str(row["password_hash"])):
+            raise CloudError(400, "password_wrong", "Current password is incorrect")
+        new_hash = hash_password(pw)
         with self.db.tx() as c:
-            row = c.execute("SELECT * FROM admin_users WHERE id=?", (principal.id,)).fetchone()
-            if row is None:
+            if c.execute("SELECT 1 FROM admin_users WHERE id=?", (principal.id,)).fetchone() is None:
                 raise CloudError(404, "not_found", "Admin not found")
-            if not check_password(str(current_password or ""), str(row["password_hash"])):
-                raise CloudError(400, "password_wrong", "Current password is incorrect")
             c.execute(
                 "UPDATE admin_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=?",
-                (hash_password(pw), t, principal.id),
+                (new_hash, t, principal.id),
             )
             # Revoke other sessions of this admin, keep current session active
             c.execute(
@@ -517,11 +548,12 @@ class AdminAuth:
 
     def list_admins(self) -> dict[str, Any]:
         t = _now()
-        with self.db.tx() as c:
-            rows = c.execute("SELECT * FROM admin_users ORDER BY created_at ASC").fetchall()
+        reader = self.db.reader()
+        with reader._lock:
+            rows = reader._conn.execute("SELECT * FROM admin_users ORDER BY created_at ASC").fetchall()
             sess_counts = {
                 str(r["admin_id"]): int(r["n"])
-                for r in c.execute(
+                for r in reader._conn.execute(
                     "SELECT admin_id, COUNT(*) AS n FROM admin_sessions WHERE revoked_at IS NULL AND expires_at>? GROUP BY admin_id",
                     (t,),
                 ).fetchall()
@@ -557,6 +589,7 @@ class AdminAuth:
             must_change = bool(must_change_password)
         t = _now()
         aid = f"adm_{uuid.uuid4().hex[:16]}"
+        pw_hash = hash_password(pw)
         with self.db.tx() as c:
             if c.execute("SELECT 1 FROM admin_users WHERE username=?", (uname,)).fetchone() is not None:
                 raise CloudError(409, "username_taken", f"Username '{uname}' already exists")
@@ -569,7 +602,7 @@ class AdminAuth:
                     aid,
                     uname,
                     dname,
-                    hash_password(pw),
+                    pw_hash,
                     norm_role,
                     json.dumps(norm_perms),
                     1 if must_change else 0,
@@ -675,6 +708,7 @@ class AdminAuth:
         else:
             pw = validate_password(new_password)
         t = _now()
+        pw_hash = hash_password(pw)
         with self.db.tx() as c:
             row = c.execute("SELECT * FROM admin_users WHERE id=?", (admin_id,)).fetchone()
             if row is None:
@@ -683,7 +717,7 @@ class AdminAuth:
                 """UPDATE admin_users
                    SET password_hash=?, must_change_password=1, failed_logins=0, locked_until=NULL, updated_at=?
                    WHERE id=?""",
-                (hash_password(pw), t, admin_id),
+                (pw_hash, t, admin_id),
             )
             c.execute("UPDATE admin_sessions SET revoked_at=? WHERE admin_id=? AND revoked_at IS NULL", (t, admin_id))
             self._audit(c, actor, "admin.password_reset", target=str(row["username"]), ip=ip)
@@ -730,8 +764,9 @@ class AdminAuth:
             clauses.append("action LIKE ?")
             args.append(f"%{action.strip().lower()}%")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        with self.db.tx() as c:
-            rows = c.execute(
+        reader = self.db.reader()
+        with reader._lock:
+            rows = reader._conn.execute(
                 f"SELECT * FROM admin_audit_logs {where} ORDER BY id DESC LIMIT ?",
                 (*args, lim),
             ).fetchall()

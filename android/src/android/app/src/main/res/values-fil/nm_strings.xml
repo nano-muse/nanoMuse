@@ -43,7 +43,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Hi, ako si nanoMuse, ang assistant na nakatira sa telepono mo. Hayaan mong bawasan ko ang mga inaasikaso mo.</string>
-    <string name="nm_intro_how_i_work">Kaunti tungkol sa kung paano ako gumagana:\n\n- May sarili akong computer (isang Linux sandbox at isang browser), kaya kaya kong magpatakbo ng mga command, magbukas ng mga website at magpuno ng mga form.\n- Kaya kong basahin at ayusin ang mga file at larawang imo-mount mo para sa akin, at asikasuhin ang mga paalala at naka-iskedyul na gawain.\n- Bago ang anumang mahalagang hakbang, magtatanong muna ako sa iyo.\n- Lahat ay tumatakbo sa teleponong ito. Ang mga mensahe mo ay napupunta sa modelong itinakda mo; kapag naka-sign in sa nanoMuse Cloud, sumusunod din ang usapang ito sa iba mo pang device; maaari itong patayin sa Mga kontrol sa data.</string>
+    <string name="nm_intro_how_i_work">Kaunti tungkol sa kung paano ako gumagana:\n\n- May sarili akong computer (isang Linux sandbox at isang browser), kaya kaya kong magpatakbo ng mga command, magbukas ng mga website at magpuno ng mga form.\n- Kaya kong basahin at ayusin ang mga file at larawang imo-mount mo para sa akin, at asikasuhin ang mga paalala at naka-iskedyul na gawain.\n- Depende sa mga pahintulot na itinakda mo kung kailan ako hihingi ng kumpirmasyon.\n- Ipinapadala ang mga mensahe mo sa modelong ginagamit mo. Kapag naka-on ang pag-sync, isi-sync ng nanoMuse Cloud ang mga usapan mo sa mga device mo. Puwede mo itong i-off sa “Mga kontrol sa data”.</string>
     <string name="nm_intro_ask_name">Bago tayo magsimula, ano ang itatawag ko sa iyo?</string>
 
     <!-- First conversation: the name chooser -->
@@ -221,7 +221,7 @@
     <string name="nm_feed_prompt">Isulat ang feed ngayong araw.</string>
     <string name="nm_feed_default_preferences">Gumawa ng feed para sa akin tungkol sa mga bagay na mahalaga sa akin. Maikli at diretso, madaling basahin nang mabilis, walang clickbait.</string>
     <string name="nm_feed_intro_title">Tungkol sa feed</string>
-    <string name="nm_feed_intro_desc">Mga maiikling post na isinusulat ng agent mo para sa iyo mula sa mga naaalala nito: ang mga memory file mo, ang diary ng nakaraang linggo, ang mga layunin mo. Ang pangungusap sa ibaba ang gumagabay sa bawat post mula ngayon; i-edit ito anumang oras.</string>
+    <string name="nm_feed_intro_desc">Maglagay ng paksa, gaya ng paghahanda sa pagbibisikleta, at i-tap ang “Isulat ito ngayon” para sa isang listahan. Ginagamit ng pang-araw-araw na gawain ang mga layunin at mga kamakailang tala.</string>
     <string name="nm_feed_edit">I-edit</string>
     <string name="nm_feed_got_it">Sige</string>
     <string name="nm_feed_save">I-save</string>
@@ -246,7 +246,9 @@
     <string name="nm_feed_type_note">Tala</string>
     <string name="nm_feed_empty_title">Wala pang laman ang feed</string>
     <string name="nm_feed_empty_body">Sa %1$s, naghahanap ang feed ng kaugnayan sa mga layunin at kamakailang tala mo. Kung may kapaki-pakinabang na ugnayan, makakakita ka rito ng draft, checklist o tanong.</string>
-    <string name="nm_feed_nothing_new">Walang bagong kailangang ihanda ngayon.</string>
+    <string name="nm_feed_nothing_new">Walang bago sa mga tala mo. Maglagay ng paksa sa mga setting ng feed at subukang magsulat muli.</string>
+    <string name="nm_feed_manual_failed">Hindi makagawa ng post. Suriin ang modelo o gawing mas tiyak ang paksa.</string>
+    <string name="nm_feed_duplicate">Nasa feed mo na ang listahang ito. Sumubok ng ibang paksa.</string>
     <string name="nm_feed_empty_how_title">Gabayan ito sa isang pangungusap</string>
     <string name="nm_feed_empty_how_body">I-tap ang mga slider sa kanang itaas para sabihin sa akin kung ano ang gusto mong madagdagan, i-off ang araw-araw na routine, o ipasulat na sa akin ngayon ang unang araw.</string>
     <string name="nm_feed_card_posted">Naidagdag sa feed mo</string>
@@ -370,8 +372,13 @@
     <string name="nm_avatar_use_this">Gamitin ito</string>
     <string name="nm_avatar_use_this_hint">Ang mga mood (gumagawa, naghihintay, tapos na, nagkamali) ay iguguhit mula rito sa susunod, sa background.</string>
     <string name="nm_avatar_footer">Nasa sariling storage ng app sa teleponong ito ang mga larawan, na hindi mabubuksan ng file manager. Kinokopya ng “I-save sa gallery” sa menu ang mukha, ang mga mood nito at ang mga clip sa Pictures at Movies sa ilalim ng nanoMuse/avatar. Ang bawat mukha ay nagkakahalaga ng limang larawan mula sa provider mo: isang pinili mo at apat na mood.</string>
+    <string name="nm_own_photo_choose">Pumili ng larawan</string>
+    <string name="nm_own_photo_picker_unavailable">Hindi mabuksan ang tagapili ng larawan sa teleponong ito.</string>
+    <string name="nm_own_photo_remove">Alisin ang larawan</string>
+    <string name="nm_own_photo_local">Sa teleponong ito lang naka-save ang larawan. Ito ang lalabas sa halip na ang avatar ng account mo, maliban kung nagpe-play ang sarili mong clip.</string>
+    <string name="nm_own_photo_failed">Hindi ma-update ang larawan. Tingnan ang file ng larawan at ang bakanteng espasyo sa telepono mo.</string>
     <string name="nm_own_clip_title">Ang sarili mong clip</string>
-    <string name="nm_own_clip_body">Isang maikling video mo ang tumutugtog bilang mukha kapag nakapahinga, at ginagamit din ito ng ibang mood. MP4 o MOV na may H.264 na video, hanggang 15 segundo at 30 MB; naka-mute at paulit-ulit itong tumutugtog.</string>
+    <string name="nm_own_clip_body">Paulit-ulit na ipe-play ang clip nang walang tunog kapag nagpapahinga at sa mga mood na walang sariling clip. Gumamit ng MP4 o MOV (inirerekomenda ang H.264) o animated GIF, hanggang 15 segundo at 30 MB.</string>
     <string name="nm_own_clip_on">Naka-on ang clip mo at tumutugtog ito sa bawat mood; kung saan ipinapakita ang isang still, ginagamit pa rin ang mga iginuhit na larawan. Inaalis ito ng “Default na mukha”.</string>
     <string name="nm_own_clip_local">Nananatili ang clip sa teleponong ito. Hindi ito ina-upload sa nanoMuse Cloud o sini-sync sa iba mong device.</string>
     <string name="nm_own_clip_choose">Pumili ng clip</string>
@@ -384,10 +391,11 @@
     <string name="nm_own_clip_preview_body">Ganito ito tumutugtog bilang mukha: naka-mute, paulit-ulit, pinutol sa bilog.</string>
     <string name="nm_own_clip_details">%1$d s · %2$s</string>
     <string name="nm_own_clip_use">Gamitin</string>
-    <string name="nm_own_clip_refused_format">Hindi magagamit ang file na iyon dito. Pumili ng MP4 o MOV na may H.264 na video, hanggang 15 segundo at 30 MB.</string>
+    <string name="nm_own_clip_refused_format">Hindi magagamit ang file na iyon dito. Pumili ng MP4 o MOV na may H.264 na video, o isang animated GIF, hanggang 15 segundo at 30 MB.</string>
     <string name="nm_own_clip_refused_long">%1$d segundo ang clip na iyon. Ang limitasyon ay 15 segundo, at 30 MB.</string>
     <string name="nm_own_clip_refused_large">%1$s ang clip na iyon. Ang limitasyon ay 30 MB, at 15 segundo.</string>
     <string name="nm_own_clip_unreadable">Hindi mabasa ang clip. Sumubok ng iba.</string>
+    <string name="nm_own_clip_save_failed">Hindi ma-save ang video. Piliin ulit ang video para subukang muli.</string>
     <string name="nm_a11y_own_clip_preview">Preview ng clip mo</string>
 
     <!-- First run (Muse-style welcome; the steps are OpenMinis' provider and model screens) -->
@@ -419,6 +427,7 @@
     <string name="nm_appearance_header_model_title">Ipakita ang modelo sa ilalim ng pangalan</string>
     <string name="nm_appearance_header_model_footer">Pangalan lang ang ipinapakita ng Muse. I-on ito para makita ang grupo ng modelo at provider · modelo sa ilalim nito; i-tap ang mga ito para lumipat. Kapag naka-off, nasa ••• → Modelo at sa Mga setting ang modelo.</string>
     <string name="nm_appearance_section_chat">Usapan</string>
+    <string name="nm_appearance_message_times">Ipakita ang oras ng mga mensahe</string>
     <string name="nm_appearance_steps_title">Ipakita ang mga hakbang ng agent</string>
     <string name="nm_appearance_steps_footer">Kapag naka-off, mga sagot lang ang pinapanatili ng chat, at sinasabi ng linya sa ilalim ng mukha kung ano ang ginagawa ng agent ngayon. Kapag naka-on, lumalabas sa chat ang bawat hakbang: bawat tool na ginagamit nito, ang pangangatwiran nito, at isang bar sa ibabaw ng composer na nagbubukas ng mga detalye ng hakbang.</string>
     <string name="nm_chat_menu_model">Modelo</string>
@@ -1015,6 +1024,7 @@
     <string name="nm_devices_how">Sa isang chat, hilingin lang: “sa Mac ko, ilista ang downloads folder”, “sabihin sa PC ko na i-build ang proyekto at ipadala sa akin ang log”. Lumalabas sa teleponong ito ang mga pag-apruba.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">Lumampas sa %1$d s ang utos. Gagamit ng bagong shell ang susunod na utos. Maaaring tumatakbo pa ang gawain. Tingnan muna bago subukang muli.</string>
     <string name="nm_hub_err_disconnected">Hindi konektado sa hub ngayon.</string>
     <string name="nm_hub_err_timeout">Hindi sumagot sa oras ang computer.</string>
     <string name="nm_hub_err_device_offline">Offline ang computer na iyon.</string>
@@ -1480,7 +1490,7 @@
     <string name="nm_safety_unattended">Walang bantay</string>
     <string name="nm_safety_cautious_detail">Kumpirmahin ang sensitibong aksyon at pag-install ng software.</string>
     <string name="nm_safety_balanced_detail">Gamitin ang karaniwang mga tuntunin at naka-save na pahintulot.</string>
-    <string name="nm_safety_unattended_detail">Gawin ang mga lokal na aksyon nang walang karaniwang kumpirmasyon, kahit sa unang pagkakataon. Hihingi pa rin ng tulong para sa mahahalagang hakbang tulad ng pag-sign in sa browser at kulang na detalye. Hiwalay pa rin ang pahintulot para sa system at mga protektadong aksyon.</string>
+    <string name="nm_safety_unattended_detail">Walang card ng pag-apruba. Hihilingin lang ang tulong mo kung kulang ang detalye sa pag-sign in o verification code sa lokal na gawain. Hihinto ang mga hakbang na walang pahintulot.</string>
     <string name="nm_safety_unattended_upgrade">Aktibo pa rin ang dati mong setting. Piliin ang Walang bantay para gumana rin ang mga bagong lokal na aksyon nang walang kumpirmasyon.</string>
     <string name="nm_risk_decline_reason">Dahilan ng pagtanggi (opsyonal)</string>
     <string name="nm_risk_previous_decline">Nakaraang dahilan: %1$s</string>
@@ -1496,6 +1506,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Walang lumulutang na window habang gumagawa; lalabas lang para sa pag-apruba o pag-takeover</string>
     <string name="nm_tts_final_only_title">Basahin lang ang huling sagot</string>
     <string name="nm_tts_final_only_sub">Laktawan ang anunsyo ng tool at mga paalala sa gitna habang nakabukas ang pagbasa</string>
+    <string name="nm_tts_missing">Walang nakitang engine ng boses. Mag-install o mag-enable nito sa mga setting ng text-to-speech ng device.</string>
+    <string name="nm_tts_not_ready">Hindi pa handa ang boses ng system. Tingnan ang napiling engine ng boses sa mga setting ng device at subukan ulit.</string>
     <string name="nm_table_fullscreen_title">Talahanayan</string>
     <string name="nm_table_fullscreen_open">Tingnan ang talahanayan nang full screen</string>
     <string name="nm_table_landscape">Lumipat sa landscape</string>
@@ -1532,4 +1544,30 @@
     <string name="nm_wait_relay_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d s)…</string>
     <string name="nm_wait_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Abala ang modelo, susubok muli sa %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Dina-download ang update (%1$d%%)…</string>
+    <string name="nm_version_verifying">Vine-verify ang package…</string>
+    <string name="nm_version_ready">Na-download na ang %1$s, i-tap para i-install</string>
+    <string name="nm_version_install">I-install</string>
+    <string name="nm_version_download_failed">Hindi na-update. I-tap para tingnan ulit</string>
+    <string name="nm_drawer_delete_all_side">Tanggalin lahat</string>
+    <string name="nm_drawer_delete_all_side_title">Tanggalin ang lahat ng side chat?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Tanggalin ang %1$d side chat? Mananatili ang pangunahing chat mo.</string>
+    <string name="nm_cloud_code_email_hint">Naipadala na ang code. Kung hindi dumating sa loob ng isang minuto, tingnan ang spam o junk folder.</string>
+    <string name="nm_menu_item_session_lock">Kandado ng chat</string>
+    <string name="nm_chat_menu_compact_now">I-compact ang mga mensahe</string>
+    <string name="nm_chat_menu_customize">Ayusin ang sunod ng menu</string>
+    <string name="nm_chat_menu_customize_title">Ayusin ang sunod ng menu</string>
+    <string name="nm_chat_menu_customize_hint">I-drag ang handle o i-tap ang mga arrow upang muling ayusin ang menu ng chat.</string>
+    <string name="nm_chat_menu_customize_reset">I-reset</string>
+    <string name="nm_core_export_section">Lokal na core export</string>
+    <string name="nm_core_export_button">I-export ang Core Files (ZIP)</string>
+    <string name="nm_core_export_footer">Inie-export ang SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, araw-araw na tala, skills, at di-lihim na setting sa lokal na ZIP. Hindi isinasama ang mga API key at token.</string>
+    <string name="nm_core_export_done">Na-export ang %1$d file (%2$s).</string>
+    <string name="nm_core_export_failed">Nabigo ang pag-export: %1$s</string>
+    <string name="nm_gateway_chat_label">Magpadala ng chat ID sa gateway na ito</string>
+    <string name="nm_gateway_chat_label_note">Gamit ang X-Session-Id, mapapangkat ng gateway ang mga kahilingan ayon sa chat. Para lang sa provider na ito ang ID at hindi ito magbabago kapag nag-restart.</string>
+    <string name="nm_storage_delete_items">I-delete ang mga napili at lahat ng laman ng mga folder? Hindi ito mababawi.</string>
+    <string name="nm_storage_clear_chats">Hindi maibabalik ang mga file na tinanggal sa mga napiling chat. Mananatili ang mga mensahe, naka-paste na text at media na ginagamit ng ibang chat o hindi matukoy kung saang chat kabilang.</string>
+    <string name="nm_storage_delete_failed">Hindi na-delete ang ilang item. Suriin ang listahan at subukang muli.</string>
+    <string name="nm_storage_read_failed">Hindi mabasa ang folder na ito.</string>
 </resources>

@@ -19,6 +19,7 @@ struct NanoMuseSettingsHomeView: View {
 
     @ObservedObject private var store = ProviderConfigStore.shared
     @ObservedObject private var hub = NanoMuseHub.shared
+    @ObservedObject private var iosHands = NanoMuseIOSHands.shared
     @ObservedObject private var updates = NanoMuseUpdateCheck.shared // C2: the installed build and the latest release
     @Environment(\.openURL) private var openURL
 
@@ -118,8 +119,8 @@ struct NanoMuseSettingsHomeView: View {
             Group {
                 NanoMuseLinkRow(title: AppLocalized("Connectors")) { NanoMuseConnectorsView() }
                 NanoMuseRowDivider()
-                // Android's Hands row; on iPhone the page explains why the switch is not here.
-                NanoMuseLinkRow(title: AppLocalized("Hands"), value: AppLocalized("Not on iPhone")) { NanoMuseHandsView() }
+                // Android's Hands row; on iPhone, Hands can be enabled experimentally via a local WDA endpoint.
+                NanoMuseLinkRow(title: AppLocalized("Hands"), value: iosHands.isEnabled ? AppLocalized("Experimental") : AppLocalized("Off")) { NanoMuseHandsView() }
                 NanoMuseRowDivider()
                 NanoMuseLinkRow(title: AppLocalized("Computers"), value: computers == 0 ? AppLocalized("None") : "\(computers)") { NanoMuseComputersView() }
                 NanoMuseRowDivider()

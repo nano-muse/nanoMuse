@@ -53,7 +53,7 @@ def test_platform_of_tells_the_apps_apart_and_names_the_rest():
         assert platform_of(ua) == "other", ua
         assert not is_app(platform_of(ua))
     assert is_app("ios") and is_app("browser")
-    assert is_nanomuse_client("runtime") and is_nanomuse_client("browser")
+    assert is_nanomuse_client("runtime") and not is_nanomuse_client("browser")
     assert not is_nanomuse_client("minis") and not is_nanomuse_client("other")
 
 
@@ -216,7 +216,9 @@ def test_live_meter_phases_minutes_and_summary():
     _finish(meter, c)
     assert meter.running() == [] and meter.counts["ok"] == 1
     for i in range(6):
-        _finish(meter, meter.start("a", "qwen", "android", False), "upstream_timeout" if i == 0 else "ok", ttft_ms=100 * (i + 1))
+        call = meter.start("a", "qwen", "android", False)
+        call.contribute = i == 5
+        _finish(meter, call, "upstream_timeout" if i == 0 else "ok", ttft_ms=100 * (i + 1))
     assert len(meter.finished) == 5  # the ring keeps the newest
     assert meter.counts["ok"] == 6 and meter.counts["upstream_timeout"] == 1
     now = int(time.time())
@@ -225,7 +227,10 @@ def test_live_meter_phases_minutes_and_summary():
     assert all("_ttft" not in m for m in minutes)
     s = meter.summary(now - 600)
     assert s["requests"] == 5 and s["ok"] == 5 and s["errors"] == 0 and s["p50_ttft_ms"] > 0 and s["tokens_out"] == 250
-    assert meter.recent(2)[0]["ts"] >= meter.recent(2)[1]["ts"] and "account_id" not in meter.recent(1)[0]
+    rec = meter.recent(2)
+    assert rec[0]["ts"] >= rec[1]["ts"] and rec[0]["account_id"] == "a" and "question_preview" not in rec[0]
+    rec_with_content = meter.recent(2, include_content=True)
+    assert "question_preview" in rec_with_content[0] and "question_preview" not in rec_with_content[1]
     # warmed rows count in the window like the ones seen live
     fresh = an.LiveMeter()
     assert fresh.warm(meter.finished) == 5 and fresh.summary(now - 600)["requests"] == 5 and fresh.counts["ok"] == 0

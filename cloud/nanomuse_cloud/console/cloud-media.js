@@ -47,7 +47,12 @@ window.openMuseVideo = async function ({ h, api, token, session, current, openSh
     main.replaceChildren(button(t.check, resume), button(t.again, () => startOver(marker)));
     status.textContent = t.unknown;
   }
+  let pollTimer = null;
+  function clearPoll() {
+    if (pollTimer !== null) { window.clearTimeout(pollTimer); pollTimer = null; }
+  }
   async function poll(id) {
+    clearPoll();
     if (!visible()) return;
     if (localStorage.getItem(slot) !== id) { resume(); return; }
     main.replaceChildren();
@@ -58,7 +63,7 @@ window.openMuseVideo = async function ({ h, api, token, session, current, openSh
       if (localStorage.getItem(slot) !== id) { resume(); return; }
       const output = reply.output || {};
       if (output.task_status === "PENDING" || output.task_status === "RUNNING") {
-        window.setTimeout(() => poll(id), 15000);
+        pollTimer = window.setTimeout(() => { pollTimer = null; poll(id); }, 15000);
       } else if (output.task_status === "SUCCEEDED" && secure(output.video_url)) {
         main.replaceChildren(h("a", { href: output.video_url, target: "_blank", rel: "noopener noreferrer", class: "btn" }, t.download), button(t.again, () => startOver(id)));
         status.textContent = "";

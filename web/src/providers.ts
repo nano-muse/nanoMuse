@@ -180,8 +180,8 @@ export async function loadProviders(force = false): Promise<ProvidersInfo> {
     }))
     .then((v) => {
       // an invalidation since this load started (a sign-out, a finished sign-in)
-      // must not have the old view written back over it
-      if (mine === generation) cached = v;
+      // must not have the old view written back over it; never cache a transient fallback
+      if (mine === generation && v.source === "runtime") cached = v;
       if (inflight === load) inflight = null;
       return v;
     });

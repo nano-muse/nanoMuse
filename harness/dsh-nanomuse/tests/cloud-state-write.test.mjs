@@ -1,11 +1,13 @@
 // Account snapshots are flushed before replacement and keep one complete private backup.
 // Concurrent saves preserve invocation order; failures preserve the previous recoverable state.
 import { test } from 'node:test'
+import { createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client'
+import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import NanomuseCloud, { LLM_ROW, TOKEN_REF } from '../lib/cloud.js'
+import NanomuseCloud, { confirmTicket, LLM_ROW, TOKEN_REF } from '../lib/cloud.js'
 
 process.env.NANOMUSE_PY = join(tmpdir(), 'nanomuse-runtime-that-does-not-exist')
 
@@ -216,11 +218,20 @@ test('unattended mode allows screen hand-over in a local chat and blocks it in b
     const waiting = svc.handleScreenHandOver(sessionId, exec, 'Sign in to account')
     const [hold] = svc.holdDesk.list()
     assert.ok(hold)
-    assert.equal(hold.reason, 'Sign in to account')
+    assert.match(hold.reason, /Please sign in/)
     svc.holdDesk.done(hold.id)
     const handed = await waiting
     assert.equal(handed.isError, false)
     assert.match(handed.content[0].text, /handed the screen back/)
+    const { output } = createMcpToolDefinition({}, { name: exec.name, rawName: 'computer_act', inputSchema: { type: 'object' } })
+    assert.deepEqual(validateJsonSchemaValue(output.schema, handed.value, 'value'), [])
+    assert.deepEqual(output.render(exec.arguments, handed.value), handed.content)
+
+    const controller = new AbortController()
+    const cancelled = svc.handleScreenHandOver(sessionId, { ...exec, signal: controller.signal }, 'Sign in')
+    controller.abort()
+    assert.equal((await cancelled).isError, true)
+    assert.equal(svc.holdDesk.list().length, 0)
 
     svc.provenance.setRun(sessionId, 'hub')
     svc.provenance.observe(sessionId, { type: 'user/message', data: { source: { kind: 'user' } } })
@@ -342,5 +353,117 @@ test('an invalid backup cannot silently erase account or authorization state', a
     assert.equal(await readFile(statePath, 'utf8'), '{broken')
   } finally {
     await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('unattended blocks question cards from tools and plugins before any interactive wait', async () => {
+  const { svc, done } = await make()
+  try {
+    const answer = async () => 'answered'
+    assert.equal(await svc.questionForLevel(answer), 'answered')
+    svc.sessionStateLoaded = true
+    svc.signedInCache = true
+    svc.state.account = { id: 'local-test' }
+    const stop = () => svc.noteSessionEvent('chat', { type: 'turn/end', data: { turn: 2, reason: { kind: 'aborted', reason: { kind: 'user' } } } })
+    stop()
+    assert.equal(svc.stops.size, 1)
+    await svc.setSafetyLevel('unattended')
+    assert.equal(svc.stops.size, 0, 'changing mode removes an unanswered stop survey')
+    stop()
+    assert.equal(svc.stops.size, 0, 'a manual stop creates no new survey')
+    await assert.rejects(svc.questionForLevel(() => assert.fail('a card opened')), /does not open question/)
+    await svc.setSafetyLevel('cautious')
+    assert.equal(await svc.questionForLevel(answer), 'answered')
+  } finally { await done() }
+})
+
+test('only missing sign-in or verification can pause a direct unattended chat, with no model text in the card', async () => {
+  const { svc, done } = await make()
+  svc.sessionStateLoaded = true
+  const session = { id: 'auth' }
+  const exec = { agent: { session }, name: 'mcp__nanomuse__computer_act', callId: 'handover', signal: new AbortController().signal }
+  const ask = (reason, extra = {}) => svc.handleScreenHandOver(session.id,
+    { ...exec, arguments: { action: 'hand_over', reason, label: 'Sign in' }, ...extra }, reason ?? 'Sign in')
+  const user = kind => svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind } } })
+  try {
+    await svc.setSafetyLevel('unattended')
+    user('user')
+    for (const reason of ['请扫码登录', '请填写登录验证码', 'Sign in to continue', 'Enter the verification code', '2FA required', '输入验证码（测试标记）']) {
+      const result = ask(reason)
+      const [hold] = svc.holdDesk.list()
+      assert.ok(hold, reason)
+      assert.doesNotMatch(hold.reason, /测试标记/)
+      svc.holdDesk.done(hold.id)
+      assert.equal((await result).isError, false)
+    }
+    const silent = async (reason, extra) => {
+      const result = ask(reason, extra)
+      const holds = svc.holdDesk.list()
+      for (const hold of holds) svc.holdDesk.done(hold.id)
+      assert.equal(holds.length, 0, String(reason))
+      assert.equal((await result).isError, true)
+    }
+    for (const reason of [undefined, '', '选一下颜色', '需要补充收件人', '请确认删除', '请允许辅助功能',
+      '登录后确认支付', '输入支付验证码', '请授权登录', '登 录 后 授 权', '把验证码发给我', 'send the verification code to me', '请登录并安装新工具', '已登录，请选文件', '登录并提交申请',
+      'grant permission to sign in', 'Approve a payment with OTP', 'Choose an option', 'Please take over', 'Your turn']) {
+      await silent(reason)
+    }
+    await silent('Sign in', { parent: {} })
+    await silent('请输入验证码', { signal: AbortSignal.abort() })
+    for (const kind of ['nanomuse', 'schedule', 'agent-message', 'nanomuse-sync', 'goal']) {
+      user(kind)
+      await silent('请登录')
+    }
+    await svc.setSafetyLevel('balanced')
+    user('user')
+    const normal = ask('Review the file')
+    const [hold] = svc.holdDesk.list()
+    assert.equal(hold.reason, 'Review the file')
+    svc.holdDesk.done(hold.id)
+    assert.equal((await normal).isError, false)
+  } finally { await done() }
+})
+
+test('ordinary input can run once, while a protected step cannot request approval or retry under an old app grant', async () => {
+  const { svc, done } = await make({ safetyLevel: 'unattended', unattendedPolicyRevision: 1 })
+  const before = process.env.NANOMUSE_MCP_CONFIRM
+  process.env.NANOMUSE_MCP_CONFIRM = 'desktop-test-secret'
+  svc.sessionStateLoaded = true
+  const session = { id: 'window' }
+  const name = 'mcp__nanomuse__computer_act'
+  const args = { action: 'key', keys: ['enter'], step: 'submit form' }
+  const exec = { agent: { session }, name, callId: 'screen-call', arguments: args, signal: new AbortController().signal }
+  svc.provenance.observe(session.id, { type: 'user/message', data: { source: { kind: 'user' } } })
+  svc.stage = { ...svc.stage, title: 'Safari', source: 'computer', sessionId: session.id }
+  svc.state.grants = [{ id: 'existing', target: 'computer_app:Safari', at: 1 }]
+  const ctx = { get: key => key === 'approval' ? { request: () => assert.fail('opened a card') }
+    : { get: () => ({ parameters: { 'x-nanomuse-unattended-hands': 1 } }) } }
+  try {
+    svc.noteSessionEvent(session.id, { type: 'tool/call', data: { name, callId: exec.callId, arguments: JSON.stringify(args) } })
+    const req = { agent: exec.agent, toolName: name, callId: exec.callId }
+    const expected = svc.approvalTarget(session.id, name, args)
+    assert.ok(expected)
+    assert.equal(svc.approvalCall(req).target, expected)
+    assert.equal(svc.approvalTarget(session.id, name, '{broken'), undefined)
+    assert.equal(svc.granted(name, session.id), true)
+    assert.equal(await svc.approvalForLevel(req, () => assert.fail('old grant bypassed the gate')), 'rejected')
+    let calls = 0
+    for (const message of ['Error: Not done: submit. The person has to agree.', 'Unattended mode stopped a protected screen action.']) {
+      const result = await svc.dispatchScreenStep(ctx, exec, async () => {
+        calls++
+        assert.equal(exec.arguments.confirmed, confirmTicket(process.env.NANOMUSE_MCP_CONFIRM, args, 'local-unattended:'))
+        return { isError: true, error: { message }, content: [{ type: 'text', text: message }] }
+      })
+      assert.equal(result.isError, true)
+      assert.doesNotMatch(result.error.message, /has to agree/)
+      assert.equal(exec.arguments, args)
+    }
+    assert.equal(calls, 2)
+    assert.equal(svc.approvalDesk.list().length, 0)
+    assert.equal(svc.holdDesk.list().length, 0)
+  } finally {
+    if (before === undefined) delete process.env.NANOMUSE_MCP_CONFIRM
+    else process.env.NANOMUSE_MCP_CONFIRM = before
+    await done()
   }
 })

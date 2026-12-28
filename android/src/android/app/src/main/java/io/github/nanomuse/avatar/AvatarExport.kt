@@ -29,8 +29,13 @@ object AvatarExport {
     private const val TAG = "AvatarExport"
     const val ALBUM = "nanoMuse/avatar"
 
-    /** One file to copy: where it is, what to call it in the gallery, and whether it is a clip. */
-    data class Item(val file: File, val name: String, val video: Boolean)
+    /** One file to copy: where it is, what to call it in the gallery, and whether it is a video clip. */
+    data class Item(
+        val file: File,
+        val name: String,
+        val video: Boolean,
+        val mime: String = if (video) "video/mp4" else "image/png",
+    )
 
     /** What was copied. [pictures] and [clips] count the files that reached the gallery. */
     data class Result(val pictures: Int, val clips: Int) {
@@ -46,8 +51,8 @@ object AvatarExport {
      */
     fun collect(root: File, stamp: String): List<Item> {
         val out = mutableListOf<Item>()
-        fun add(file: File, name: String, video: Boolean) {
-            if (file.isFile && file.length() > 0) out += Item(file, "$stamp-$name", video)
+        fun add(file: File, name: String, video: Boolean, mime: String = if (video) "video/mp4" else "image/png") {
+            if (file.isFile && file.length() > 0) out += Item(file, "$stamp-$name", video, mime)
         }
         add(File(root, "base.png"), "base.png", video = false)
         for (mood in AgentMood.entries) {
@@ -62,9 +67,11 @@ object AvatarExport {
             add(File(root, "motion/$m.mp4"), "$m.mp4", video = true)
         }
         add(File(root, "own-clip.mp4"), "own-clip.mp4", video = true)
+        add(File(root, "own-clip.gif"), "own-clip.gif", video = false, mime = "image/gif")
         for (mood in AgentMood.entries) {
             val m = mood.name.lowercase()
             add(File(root, "own-clip-$m.mp4"), "own-clip-$m.mp4", video = true)
+            add(File(root, "own-clip-$m.gif"), "own-clip-$m.gif", video = false, mime = "image/gif")
         }
         return out
     }
@@ -89,7 +96,7 @@ object AvatarExport {
     }
 
     private fun save(context: Context, item: Item): Boolean {
-        val mime = if (item.video) "video/mp4" else "image/png"
+        val mime = item.mime
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection: Uri = if (item.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             val folder = (if (item.video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/" + ALBUM

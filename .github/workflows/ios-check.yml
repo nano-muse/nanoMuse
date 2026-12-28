@@ -53,6 +53,12 @@ jobs:
             tests/ios/AnthropicPromptChecks.swift -o "$RUNNER_TEMP/anthropic-prompt-checks"
           "$RUNNER_TEMP/anthropic-prompt-checks"
 
+      - name: Conversation sync after clearing the cloud copy
+        run: |
+          swiftc android/src/ios/NanoMuse/NanoMuseSyncEntry.swift \
+            tests/ios/SyncReceiptsChecks.swift -o "$RUNNER_TEMP/sync-receipts-checks"
+          "$RUNNER_TEMP/sync-receipts-checks"
+
       - name: Persistent device chat lifecycle checks
         timeout-minutes: 2
         run: |

@@ -63,16 +63,21 @@
       "id": "asana",
       "name": "Asana",
       "category": "work",
-      "url": "https://mcp.asana.com/mcp",
+      "url": "https://mcp.asana.com/v2/mcp",
+      "retiredUrl": "https://mcp.asana.com/mcp",
       "auth": {
-        "kind": "oauth"
+        "kind": "oauth",
+        "clientIdRequired": true,
+        "clientSecretRequired": true,
+        "issuer": "https://app.asana.com",
+        "developer": "https://app.asana.com/0/my-apps"
       },
-      "docs": "https://developers.asana.com/docs/using-asanas-model-control-protocol-mcp-server",
+      "docs": "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
       "icon": "asana",
       "color": "#F06A6A",
       "about": {
-        "en": "Tasks, projects and goals in your workspace.",
-        "zh": "你工作区里的任务、项目与目标。"
+        "en": "Tasks, projects and goals. Requires the client ID and secret of your own Asana MCP app.",
+        "zh": "查看任务、项目与目标。需要你自己的 Asana MCP 应用的客户端 ID 和密钥。"
       }
     },
     {

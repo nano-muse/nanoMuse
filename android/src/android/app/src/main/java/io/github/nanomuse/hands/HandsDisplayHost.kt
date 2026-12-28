@@ -41,6 +41,7 @@ internal object HandsDisplayHost {
             }
         }
         fun rememberTask(pkg: String) = isReady() && runCatching { service.rememberTask(pkg) }.getOrDefault(false)
+        fun canObserveTask() = isReady() && runCatching { service.canObserveTask() }.getOrDefault(false)
         fun handOffToPhone() = isReady() && runCatching { service.handOffToPhone() }.getOrDefault(false)
         override fun close() {
             if (closed.compareAndSet(false, true)) release()
@@ -70,7 +71,7 @@ internal object HandsDisplayHost {
         // A binder timeout from a previous run must never tear down the next run's screen.
         val tag = "nanomuse-hands-display-" + UUID.randomUUID()
         val args = Shizuku.UserServiceArgs(ComponentName(context, HandsDisplayUserService::class.java))
-            .tag(tag).version(4).daemon(false).processNameSuffix("hands_display")
+            .tag(tag).version(5).daemon(false).processNameSuffix("hands_display")
         val connected = CountDownLatch(1)
         val connection = object : ServiceConnection {
             @Volatile var remote: IHandsDisplay? = null

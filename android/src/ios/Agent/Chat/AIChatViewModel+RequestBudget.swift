@@ -14,18 +14,24 @@ extension AIChatViewModel {
     /// ImageBudget.BudgetImage so the cross-platform algorithm is
     /// identical. linuxPath optional — missing means "no offload mirror
     /// yet; spill if dropped".
+    /// Stable position key for an image part inside `messages`.
+    /// Replaces `ObjectIdentifier(img.data as AnyObject)`, which boxed value-type `Data`
+    /// into transient `NSData` bridges whose pointer identities could drift between passes.
+    private struct ImageSlotKey: Hashable {
+        let msgIdx: Int
+        let partIdx: Int
+    }
+
     private struct BudgetImage {
+        let key: ImageSlotKey
         let data: Data
         let linuxPath: String?
         let mimeType: String
     }
 
-    /// Result of [planRequestBudget]. `droppedIds` are pointer-identity
-    /// hashes of `Data` instances; providers can re-derive the same id
-    /// from any `Data` they hold a strong reference to.
     private struct RequestBudgetPlan {
-        let droppedIds: Set<Int>
-        let droppedPaths: [Int: String?]
+        let droppedKeys: Set<ImageSlotKey>
+        let droppedPaths: [ImageSlotKey: String?]
         let keptBytes: Int
         let elidedBytes: Int
         let droppedCount: Int
@@ -38,36 +44,33 @@ extension AIChatViewModel {
         maxBytes: Int = kRequestImageMaxBytes
     ) -> RequestBudgetPlan {
         guard !images.isEmpty else {
-            return RequestBudgetPlan(droppedIds: [], droppedPaths: [:], keptBytes: 0, elidedBytes: 0, droppedCount: 0, totalCount: 0)
+            return RequestBudgetPlan(droppedKeys: [], droppedPaths: [:], keptBytes: 0, elidedBytes: 0, droppedCount: 0, totalCount: 0)
         }
-        var dropped = Set<Int>()
-        var droppedPaths: [Int: String?] = [:]
+        var dropped = Set<ImageSlotKey>()
+        var droppedPaths: [ImageSlotKey: String?] = [:]
         var kept = 0
         var elided = 0
         // Walk latest → eldest so most-recent images win the budget.
         for img in images.reversed() {
-            let id = ObjectIdentifier(img.data as AnyObject).hashValue
-            // Cap-clamp each image's effective size to kPerImageMaxBytes —
-            // matches what compressedImageDataUnderBudget would produce.
             let effective = min(img.data.count, kPerImageMaxBytes)
             if kept + effective <= maxBytes {
                 kept += effective
             } else {
-                dropped.insert(id)
-                droppedPaths[id] = img.linuxPath
+                dropped.insert(img.key)
+                droppedPaths[img.key] = img.linuxPath
                 elided += effective
             }
         }
-        return RequestBudgetPlan(droppedIds: dropped, droppedPaths: droppedPaths, keptBytes: kept, elidedBytes: elided, droppedCount: dropped.count, totalCount: images.count)
+        return RequestBudgetPlan(droppedKeys: dropped, droppedPaths: droppedPaths, keptBytes: kept, elidedBytes: elided, droppedCount: dropped.count, totalCount: images.count)
     }
 
     /// Construct the text placeholder a provider emits in place of an
     /// elided image. Same shape as Android's `ImageBudget.elidedImagePlaceholder`.
     static func elidedImagePlaceholder(linuxPath: String?) -> String {
         if let p = linuxPath {
-            return "[image elided to fit 25MB request budget. Original at \(p) — re-fetch with `read_image \(p)` if you need to see it.]"
+            return "[image elided to fit 10MB request budget. Original at \(p) — re-fetch with `read_image \(p)` if you need to see it.]"
         }
-        return "[image elided to fit 25MB request budget. Original bytes no longer addressable; ask the user to re-attach if needed.]"
+        return "[image elided to fit 10MB request budget. Original bytes no longer addressable; ask the user to re-attach if needed.]"
     }
 
     /// Lazily persist `data` under a session's `attachments/spillover/<sha1>.<ext>`
@@ -123,12 +126,13 @@ extension AIChatViewModel {
         var refs: [Ref] = []
         for (mi, msg) in messages.enumerated() {
             for (pi, part) in msg.parts.enumerated() {
+                let slot = ImageSlotKey(msgIdx: mi, partIdx: pi)
                 switch part {
                 case .imageData(let data, let mimeType, let lp):
-                    refs.append(Ref(msgIdx: mi, partIdx: pi, image: BudgetImage(data: data, linuxPath: lp, mimeType: mimeType)))
+                    refs.append(Ref(msgIdx: mi, partIdx: pi, image: BudgetImage(key: slot, data: data, linuxPath: lp, mimeType: mimeType)))
                 case .toolResult(_, _, _, _, let imgData, let imgMime, _, let lp):
                     if let d = imgData {
-                        refs.append(Ref(msgIdx: mi, partIdx: pi, image: BudgetImage(data: d, linuxPath: lp, mimeType: imgMime ?? "image/jpeg")))
+                        refs.append(Ref(msgIdx: mi, partIdx: pi, image: BudgetImage(key: slot, data: d, linuxPath: lp, mimeType: imgMime ?? "image/jpeg")))
                     }
                 default: break
                 }
@@ -139,15 +143,14 @@ extension AIChatViewModel {
         guard plan.mutated else { return messages }
 
         // Resolve linuxPath for dropped images, spilling if needed.
-        var resolved: [Int: String?] = [:]
+        var resolved: [ImageSlotKey: String?] = [:]
         let sid = sessionId ?? "unknown"
         for ref in refs {
-            let id = ObjectIdentifier(ref.image.data as AnyObject).hashValue
-            guard plan.droppedIds.contains(id) else { continue }
+            guard plan.droppedKeys.contains(ref.image.key) else { continue }
             if let existing = ref.image.linuxPath {
-                resolved[id] = existing
+                resolved[ref.image.key] = existing
             } else {
-                resolved[id] = Self.ensureSpillover(ref.image.data, mimeType: ref.image.mimeType, sessionId: sid)
+                resolved[ref.image.key] = Self.ensureSpillover(ref.image.data, mimeType: ref.image.mimeType, sessionId: sid)
             }
         }
 
@@ -157,9 +160,8 @@ extension AIChatViewModel {
         for (mi, group) in grouped {
             var newParts = mutated[mi].parts
             for ref in group {
-                let id = ObjectIdentifier(ref.image.data as AnyObject).hashValue
-                guard plan.droppedIds.contains(id) else { continue }
-                let path: String? = resolved[id] ?? nil
+                guard plan.droppedKeys.contains(ref.image.key) else { continue }
+                let path: String? = resolved[ref.image.key] ?? nil
                 let placeholder = Self.elidedImagePlaceholder(linuxPath: path)
                 let original = newParts[ref.partIdx]
                 switch original {
@@ -183,7 +185,7 @@ extension AIChatViewModel {
         // Surface to the user via Toast (already-existing infrastructure).
         let droppedCount = plan.droppedCount
         Task { @MainActor in
-            self.transientNotice = AppLocalized("Older \(droppedCount) image(s) elided from request to fit 25MB budget")
+            self.transientNotice = AppLocalized("Older \(droppedCount) image(s) elided from request to fit 10MB budget")
         }
 
         return mutated
@@ -192,7 +194,7 @@ extension AIChatViewModel {
     /// Single-shot resize + JPEG encode at the given edge/quality. Always
     /// re-encodes (does NOT short-circuit when the input is already small)
     /// so the caller's ladder can compare candidates at consistent settings.
-    static func jpegEncode(_ data: Data, maxLongEdge: CGFloat, quality: CGFloat) -> Data? {
+    nonisolated static func jpegEncode(_ data: Data, maxLongEdge: CGFloat, quality: CGFloat) -> Data? {
         guard let image = UIImage(data: data), let cgImage = image.cgImage else { return nil }
         let pixelW = CGFloat(cgImage.width)
         let pixelH = CGFloat(cgImage.height)

@@ -11,7 +11,6 @@ import { call, type Translate, failureText } from './api.ts'
 import { IconCopy, IconGift } from './icons.tsx'
 import { useLive } from './live.ts'
 import { mainChatId } from './MuseChats.tsx'
-import { win } from './win.ts'
 
 interface Invite {
   code: string
@@ -30,16 +29,13 @@ export function makeInviteButton(t: Translate) {
   return function InviteButton({ sessionId }: { sessionId?: string | undefined }): ReactNode {
     const live = useLive()
     const [open, setOpen] = useState(false)
-    // this seat is per session: it tells the rest of the shell which chat is on
-    // screen, and whether it is a side chat (Muse shows Invite on the main chat only)
+    // The Harness only mounts this utility after the first message.
     const side = sessionId !== undefined && mainChatId() !== undefined && mainChatId() !== sessionId
     useEffect(() => {
-      win.current(sessionId ?? null)
       if (side) document.documentElement.dataset['nmSide'] = ''
       else delete document.documentElement.dataset['nmSide']
       return () => {
         delete document.documentElement.dataset['nmSide']
-        win.current(null)
       }
     }, [sessionId, side])
     if (!live.cloud.signedIn || side) return null

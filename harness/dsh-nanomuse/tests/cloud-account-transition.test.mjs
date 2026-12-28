@@ -248,3 +248,43 @@ test('sync reserves the host session ID before creation can publish it or await 
   assert.equal(await creating, undefined)
   assert.notEqual(sync.state.mainSession, requested.sessionId)
 })
+
+test('a hub welcome pulls profile, documents and providers independently without pushing local snapshots', async (t) => {
+  const { svc } = await fixture(t)
+  const pulls = []
+  svc.hub.connected = true
+  svc.profile.pull = async () => { pulls.push('profile'); throw new Error('offline') }
+  svc.docsSync.pull = async force => { assert.equal(force, false); pulls.push('docs') }
+  svc.providerSync.pull = async force => { assert.equal(force, true); pulls.push('providers') }
+  svc.docsSync.syncAll = svc.providerSync.syncAll = async () => { pulls.push('unexpected upload') }
+  await svc.catchUpAccount()
+  assert.deepEqual(pulls.sort(), ['docs', 'profile', 'providers'])
+  pulls.length = 0
+  svc.hub.connected = false
+  await svc.catchUpAccount()
+  svc.hub.connected = true
+  await svc.beginAccountChange()
+  await svc.catchUpAccount()
+  svc.state.account = undefined
+  await svc.finishAccountChange()
+  await svc.catchUpAccount()
+  assert.deepEqual(pulls, [])
+})
+
+test('a queued provider deletion cannot run after a settings change or account switch', async (t) => {
+  const { svc } = await fixture(t)
+  const deleted = []
+  svc.state.providers = { custom: { id: 'custom', syncId: 'custom' } }
+  svc.dropOwnRow = async id => { deleted.push(id) }
+  for (const accountChange of [false, true]) {
+    svc.providerSync.reset()
+    const gate = deferred()
+    svc.busy = gate.promise
+    const pending = svc.removeRemoteProvider('custom')
+    if (accountChange) await svc.beginAccountChange()
+    else svc.providerSync.onHubFrame(2, [], 'phone', false)
+    gate.resolve()
+    await pending
+  }
+  assert.deepEqual(deleted, [])
+})

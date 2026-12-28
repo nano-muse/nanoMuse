@@ -16,14 +16,31 @@ import androidx.lifecycle.ViewModelStoreOwner
 object ChatViewModelStore {
 
     private const val TAG = "ChatVMStore"
+    /** #921: cap idle cached ChatViewModels so opening many long chats cannot exhaust heap. */
+    private const val MAX_IDLE_STORES = 6
 
     /**
-     * One ViewModelStore per canonical sessionId. Each store contains at most
+     * One ViewModelStore per canonical sessionId, in LRU access order. Each store contains at most
      * one ChatViewModel (the one created by our factory). When we want to drop
      * a session's VM, we call `clear()` on its store which triggers
      * `onCleared`.
      */
-    private val stores = mutableMapOf<String, ViewModelStore>()
+    private val stores = LinkedHashMap<String, ViewModelStore>(16, 0.75f, true)
+
+    /** Sessions currently streaming in the background — never evicted by LRU. */
+    private val streamingSessions = mutableSetOf<String>()
+
+    /** Emitted when a tool/settings writer updates a session's thinking override in Room directly. */
+    private val _sessionThinkingUpdates = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, com.openminis.app.data.model.ThinkingLevel>>(
+        extraBufferCapacity = 8,
+    )
+    val sessionThinkingUpdates: kotlinx.coroutines.flow.SharedFlow<Pair<String, com.openminis.app.data.model.ThinkingLevel>> =
+        _sessionThinkingUpdates
+
+    fun notifyThinkingUpdated(sessionId: String, level: com.openminis.app.data.model.ThinkingLevel) {
+        val canonical = synchronized(this) { resolveKey(sessionId) }
+        _sessionThinkingUpdates.tryEmit(canonical to level)
+    }
 
     /**
      * Draft → canonical mapping. When a draft ("__new__...") session is
@@ -94,8 +111,50 @@ object ChatViewModelStore {
             Log.d(TAG, "allocate store for $key (total=${stores.size + 1})")
             ViewModelStore()
         }
+        evictIdleLocked(keep = key)
         return object : ViewModelStoreOwner {
             override val viewModelStore: ViewModelStore = store
+        }
+    }
+
+    /** Return an existing store owner for [sessionId] without allocating a new one. */
+    @Synchronized
+    fun existingOwnerFor(sessionId: String): ViewModelStoreOwner? {
+        val key = resolveKey(sessionId)
+        val store = stores[key] ?: return null
+        return object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = store
+        }
+    }
+
+    @Synchronized
+    fun setStreaming(sessionId: String, streaming: Boolean) {
+        val key = resolveKey(sessionId)
+        if (streaming) {
+            streamingSessions.add(key)
+        } else {
+            streamingSessions.remove(key)
+            evictIdleLocked(keep = activeSessionId)
+        }
+    }
+
+    private fun evictIdleLocked(keep: String?) {
+        val active = activeSessionId
+        // #959: NanoMuseHome permanently holds mainVm while composed; never evict main's store.
+        val pinnedMain = io.github.nanomuse.home.MainChat.sessionId.value?.let { resolveKey(it) }
+        fun isProtected(id: String): Boolean =
+            id == active || id == keep || id == pinnedMain || id in streamingSessions
+        var idleCount = stores.keys.count { !isProtected(it) }
+        if (idleCount <= MAX_IDLE_STORES) return
+        val iter = stores.entries.iterator()
+        while (iter.hasNext() && idleCount > MAX_IDLE_STORES) {
+            val (id, vmStore) = iter.next()
+            if (isProtected(id)) continue
+            iter.remove()
+            aliases.entries.removeAll { it.value == id }
+            vmStore.clear()
+            idleCount--
+            Log.d(TAG, "evicted idle store for $id (remaining=${stores.size})")
         }
     }
 
@@ -107,6 +166,7 @@ object ChatViewModelStore {
     @Synchronized
     fun release(sessionId: String) {
         val key = resolveKey(sessionId)
+        streamingSessions.remove(key)
         aliases.entries.removeAll { it.value == key }
         aliasGeneration.intValue++
         stores.remove(key)?.let {
@@ -147,6 +207,9 @@ object ChatViewModelStore {
         val store = stores.remove(fromSessionId)
         if (store != null) {
             stores[toSessionId] = store
+        }
+        if (streamingSessions.remove(fromSessionId)) {
+            streamingSessions.add(toSessionId)
         }
         aliases[fromSessionId] = toSessionId
         // Invalidate anything resolving through the alias map — see

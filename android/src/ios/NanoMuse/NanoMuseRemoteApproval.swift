@@ -112,6 +112,7 @@ final class NanoMuseRemoteApprovals: ObservableObject {
         let timeout: Int
         /// For a computer's own question: the scheduled task asking, and the app it acts in.
         var schedule: Schedule? = nil
+        var localHands = false
 
         struct Schedule: Equatable {
             let taskTitle: String
@@ -237,6 +238,7 @@ final class NanoMuseRemoteApprovals: ObservableObject {
         }
         if level == .unattended { return .denied(reason: nil) }
 
+        let connection = NanoMuseHub.shared.connectionScope()
         queue.append(request)
         timers[id] = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(request.timeout) * 1_000_000_000)
@@ -247,6 +249,7 @@ final class NanoMuseRemoteApprovals: ObservableObject {
             waiters[id] = cont
         }
         queue.removeAll { $0.id == id }
+        guard connection() != nil else { return .settledElsewhere }
         switch decision {
         case .once, .task:
             return .allowed(standing: false)
@@ -310,6 +313,45 @@ final class NanoMuseRemoteApprovals: ObservableObject {
         }
     }
 
+    /// Local confirmation for an experimental on-device iPhone Hands step.
+    /// Unattended never opens a local card, even if the mode changed after classification.
+    func askLocalHandsApproval(preview: String, reason: String, risk: Risk, critical: Bool) async -> Bool {
+        if NanoMuseSafetyLevel.current == .unattended { return !critical }
+        let id = "ios-hands|\(UUID().uuidString)"
+        let request = Request(
+            id: id,
+            deviceId: "local-iphone",
+            deviceName: AppLocalized("This iPhone"),
+            sessionId: "",
+            risk: risk,
+            wireRisk: risk.rawValue,
+            preview: preview,
+            reason: reason,
+            grantTarget: nil,
+            timeout: 120,
+            localHands: true
+        )
+        queue.append(request)
+        timers[id] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 120 * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.resolve(id, .timeout)
+        }
+        let decision = await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Decision, Never>) in
+                waiters[id] = cont
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resolve(id, .elsewhere) }
+        }
+        queue.removeAll { $0.id == id }
+        guard !Task.isCancelled else { return false }
+        switch decision {
+        case .once: return true
+        case .session, .always, .task, .deny, .timeout, .elsewhere: return false
+        }
+    }
+
     /// The computer's `approval_result`: decided there or on another phone. False when this phone was not asking.
     func close(deviceId: String, approvalId: String) -> Bool {
         let id = Self.scheduledId(deviceId: deviceId, approvalId: approvalId)
@@ -338,6 +380,13 @@ final class NanoMuseRemoteApprovals: ObservableObject {
     /// The other side's `approval_result`: decided there, or expired; the card goes without an answer from here.
     func settled(_ id: String) {
         resolve(id, .elsewhere)
+    }
+
+    /// End only remote prompts when their socket closes. Local Hands prompts stay active.
+    func withdrawHubRequests() {
+        for request in queue where !request.localHands {
+            resolve(request.id, .elsewhere)
+        }
     }
 
     /// A chat no longer exists or has been cleared, so none of its in-memory answers survive.

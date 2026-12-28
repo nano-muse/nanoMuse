@@ -55,6 +55,10 @@ This setting controls the interface; it does not force the language of model rep
 
 In the Muse layout's local main chat, open **More → Thinking Intensity** to turn reasoning off or select a level supported by the current model. In a local side chat, tap the lightbulb in the chat header to open the same picker. The choice applies to this chat and is saved with it; an unsent draft keeps the choice, including Off, when its session is created. Without an explicit choice, the new chat inherits the model group's default. Models that do not support reasoning show an explanation. Read-only remote chats do not offer this control. Model-group defaults remain under **Settings → Model groups → Session Defaults**.
 
+## Clearing synced conversations
+
+Clearing the cloud copy keeps the chats on your iPhone. When you reconnect, only pending and new messages are sent, even if another device has started a new main chat. Turning conversation sync off and back on explicitly uploads this phone’s eligible history again.
+
 ## Device chats
 
 In the Muse layout, open **New Chat** and choose one of your account's devices. You can also
@@ -82,21 +86,21 @@ Current service announcements appear above the main chat. Tap a notice to read i
 
 ## Safety level
 
-**Settings → Permissions** offers Cautious, Balanced and Unattended. Tasks you
-start here can click and type in the in-app browser on first use. Protected
-browser and device actions still follow their permission rules. If you enabled
-Unattended in an earlier build, select it again to allow first-use actions.
-Essential hand-overs in a local chat (such as browser sign-in via `hand_over`)
-and questions for missing information still reach you; if you already provided
-non-payment login credentials upfront in that chat, the agent can proceed without
-interrupting. You can leave a reason when you decline a permission sheet, and
-clear saved reasons under Permissions.
+**Settings → Permissions** offers Cautious, Balanced and Unattended. If you
+enabled Unattended in an earlier build, select it again to allow first-use actions.
+In Unattended mode, only a local sign-in or verification code can prompt you
+to take over. Approval and question cards stay off. Tasks can continue ordinary
+actions in the in-app browser, but steps that require new permission stop.
+[Experimental iPhone Hands](ios-hands-experimental.md) also stops sensitive
+or ambiguous actions without asking for approval.
 
 The app checks its configured relay on launch and when returning to the foreground, at most once every 15 minutes. The Announcements page also has a refresh button. Notices use Chinese for a Chinese interface and English otherwise. They contain plain text and optional HTTPS links that open only when tapped. They stay outside conversation history and model context, disappear after expiry, and are hidden while the app is locked. A failed check does not interrupt chats.
 
 ## What is nanoMuse here
 
 A goal can have a local deadline chosen at creation or in Goals. The Feed shows one approaching or recently missed deadline with its next unfinished step. Mark the step done there, open the goal, show it again tomorrow, or hide that deadline. The card works offline when you open the Feed. On-device deadline notifications are on by default unless you previously turned them off in Feed settings. System notification permission is still required. Turn off regular check-ins for any goal you want to use deadline notifications for. iPhone schedules just the next eligible local 09:00 alert on the due date (or the day you snoozed it to). The lock screen only says to check the Feed. Completing or changing the goal updates the pending alert when the app runs. If the app stays suspended, iOS can deliver the one already scheduled.
+
+To write your first post, open the sliders in Feed, enter a topic such as “What should I check before a bike ride?” and tap *Write it now*. This saves the edit and asks your configured model for a short checklist using only the topic and language. You can do this even with no chats or goals and with the daily routine off.
 
 The Feed can prepare material for an open goal or an upcoming appointment recorded in a recent diary entry. A separate note or saved preference must add something relevant. Each card includes its source excerpts. An explicit cancellation or a passed appointment can rule out a diary signal. The scheduled writer has no tools.
 
@@ -177,8 +181,9 @@ Ours, in `NanoMuse/`:
   the other clients; with Reduce Motion on the still keeps still and only the mood's crossfade
   remains) is tapped into **the agent's page**. A short clip of your own can play as the
   face instead (`NanoMuseOwnClip.swift`: *Your own clip…* under the pen on the agent's page and in
-  the avatar studio; MP4 or MOV with H.264 or HEVC video, up to 15 seconds and 30 MB, previewed
-  before it is used, kept on that phone only under `Application Support/nanomuse/avatar/own-clip.mp4`
+  the avatar studio, from Photos or Files; MP4 or MOV with H.264 or HEVC video, or an animated GIF,
+  up to 15 seconds and 30 MB, previewed before it is used, kept on that phone only under
+  `Application Support/nanomuse/avatar/own-clip.mp4` or `own-clip.gif`
   and left out of the iCloud and computer backups with its still, and *Default face* removes it;
   the section in [avatar.md](avatar.md) has the fallback rule).
   After choosing a video, the photo picker closes before the preview appears. The preview stays
@@ -285,7 +290,7 @@ Ours, in `NanoMuse/`:
   `connectors.json` (`node scripts/connectors-json.mjs` keeps it current, `--check` in CI), the
   MCP authorization flow (initialize → 401 → protected-resource metadata → authorization-server
   metadata → RFC 7591 registration → upstream's `MCPOAuthController`), key / open / auto services,
-  and the client-id ask with the callback address to copy for the eight services that register no
+  and the client-id ask with the callback address to copy for services that register no
   clients. The Settings row that was *MCP Integrations* is **Connectors**; *Your own servers* at
   its end is upstream's MCP page.
 - **Data controls** (`NanoMuseDataControls.swift`): what the relay's record holds of the account
@@ -494,8 +499,8 @@ Ours, in `NanoMuse/`:
   an update the old one can show a few more times, a reinstall shows the new one at once.
 - **Side chats and presence (0.1.38, Contract C9)** (`NanoMuseSync.swift`, `NanoMusePresence.swift`,
   `NanoMuseSyncSettings.swift`, `NanoMuseFromDeviceCaption.swift`): *Data controls → Also sync
-  side chats* is per device and off by default: only the main conversation goes up and the pull
-  asks `scope=main`; side rows that still arrive are ignored. Turning it on pulls once from
+  side chats* is on by default for each device. Turning it off limits sync to the main chat
+  (`scope=main`) and ignores incoming side chats. Turning it back on pulls once from
   `since=0&scope=all&tail=300` (idempotent by `mid`) and the side chats go up with the next push;
   turning it off narrows the traffic again and deletes nothing. A table's first pull is
   `since=0&tail=300`: the newest 300 texts, not the whole history. Presence: `POST
@@ -512,7 +517,12 @@ Ours, in `NanoMuse/`:
   *Text-message codes reach mainland-China numbers only. Use an e-mail address instead.* before
   the code is requested, and the relay's `phone_region` error reads the same. *Use a different
   server* on the sign-in page opens a sheet: the address, *Check* (`GET /healthz`), *Use this
-  server*; https is required unless the host is on one's own network, judged by the one rule
+  server*. Switching servers clears the previous code and resend timer, then loads the new
+  server's settings. Request a new code from the selected server. The check requires a healthy
+  JSON response with the relay version. It does not test sign-in.
+  If the check passes but the sign-in sheet reports HTTP 404 or 405, check the
+  displayed host and port and whether the server accepts POST requests under `/v1/auth/`.
+  HTTPS is required unless the host is on one's own network, judged by the one rule
   the proxy's bypass uses too (`NanoMuseProxy.isLocal`, Android's `LanOnly`): the address is
   parsed first, so `10.foo.example.com` is a public name; the private ranges, the carrier-grade
   `100.64/10` Tailscale hands out, loopback, link-local, IPv6 ULA, `localhost`, a name without a
@@ -1021,6 +1031,8 @@ The runner is `macos-26`; if the label is not available on your GitHub plan, `ma
 `xcode-version: latest-stable` is the fallback, at the cost of the iOS 26 SDK the project asks for.
 
 ## Connector OAuth sign-in {#connector-oauth}
+
+**Asana** uses MCP v2. In **Settings → Connectors → Asana**, sign in again if you used the old connector. Create an [Asana MCP app](https://developers.asana.com/docs/integrating-with-asanas-mcp-server), allow your workspace and register the exact callback address shown on this phone. Enter both its client ID and secret. Custom server addresses stay as entered.
 
 Token exchange and refresh request JSON responses. An OAuth error is treated as a failed sign-in even when the server returns HTTP 200. Failure messages show a fixed error code, without the provider response body or credentials. Invalid refresh responses leave the saved tokens unchanged.
 

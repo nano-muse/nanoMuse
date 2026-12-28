@@ -27,6 +27,7 @@ Compatible with mcp 1.x and 2.x, like the client in :mod:`nanomuse.tools.mcp_too
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -37,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from nanomuse.computer.link import ComputerLink
+from nanomuse.computer.mac_window import normalise_key
 from nanomuse.config import Settings
 from nanomuse.schema import STEP_KEY, RiskLevel, ToolResult
 from nanomuse.tools.base import BaseTool, with_step
@@ -122,7 +124,7 @@ def _confirmed(args: dict[str, Any]) -> bool:
     secret = confirm_secret()
     if not secret:
         return given is True
-    if not isinstance(given, str):
+    if not isinstance(given, str) or not given.isascii():
         return False
     return hmac.compare_digest(given, ticket(secret, args)) or hmac.compare_digest(
         given, ticket(secret, args, signed_step=False)
@@ -204,6 +206,7 @@ async def call(tool: BaseTool, args: dict[str, Any]) -> ToolResult:
         if (
             not isinstance(tool, ComputerAct)
             or not secret
+            or not given.isascii()
             or not hmac.compare_digest(given, ticket(secret, args, purpose=UNATTENDED_HANDS_PREFIX))
         ):
             return ToolResult.fail("Invalid local unattended screen ticket.")
@@ -217,8 +220,15 @@ async def call(tool: BaseTool, args: dict[str, Any]) -> ToolResult:
             and wanted != tool.link.target_app
         ):
             return ToolResult.fail("Select and inspect the target app before sending input.")
+        if action == "key" and isinstance(clean.get("keys"), list):
+            clean["keys"] = [normalise_key(str(k)) for k in clean["keys"]]
     refused = gate(tool, clean if unattended else args)
     if refused is not None:
+        if unattended:
+            # An unattended refusal must not invite a confirmation or echo typed secrets.
+            return ToolResult.fail(
+                "Unattended mode stopped a protected screen action. Do not retry it."
+            )
         return ToolResult.fail(refused)
     try:
         if unattended and isinstance(tool, ComputerAct):
@@ -260,6 +270,7 @@ async def serve(tools: list[BaseTool]) -> None:
     from mcp.server.stdio import stdio_server
 
     by_name = {t.name: t for t in tools}
+    hands_lock = asyncio.Lock()
     instructions = (
         "This computer's screen and hands, from nanoMuse. Look first (computer_screen), act "
         "in small steps (computer_act), look again. Coordinates are pixels of the last "
@@ -273,6 +284,10 @@ async def serve(tools: list[BaseTool]) -> None:
         tool = by_name.get(name)
         if tool is None:
             result = ToolResult.fail(f"no tool named {name!r}")
+        elif isinstance(tool, ComputerScreen | ComputerAct):
+            # Do not let another MCP call change the selected window between check and input.
+            async with hands_lock:
+                result = await call(tool, dict(arguments or {}))
         else:
             result = await call(tool, dict(arguments or {}))
         blocks = [
@@ -307,9 +322,9 @@ async def serve(tools: list[BaseTool]) -> None:
             return listing()
 
         @server.call_tool()
-        async def _call(name: str, arguments: dict[str, Any] | None) -> list[Any]:
-            blocks, _ = await run_tool(name, arguments)
-            return blocks
+        async def _call(name: str, arguments: dict[str, Any] | None) -> Any:
+            blocks, is_error = await run_tool(name, arguments)
+            return types.CallToolResult.model_validate({"content": blocks, "isError": is_error})
 
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())

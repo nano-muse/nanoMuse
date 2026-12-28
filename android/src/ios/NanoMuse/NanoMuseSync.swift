@@ -13,12 +13,12 @@
 //  and shown as the other device's bubble with a "From {device}" caption.
 //  Pulled side conversations are ordinary chats here. Files and images stay
 //  where they were made; only their names and sizes travel.
-//  C9 (0.1.38): side chats are per device — "Also sync side chats", default
-//  off: only the main goes up, the pull asks `scope=main`, side rows that
+//  C9: "Also sync side chats" is on by default for each device. When
+//  turned off, only the main goes up, the pull asks `scope=main`, side rows that
 //  still arrive are ignored. Switching it on pulls everything once
 //  (`since=0&scope=all&tail=300`, idempotent) and the side chats go up with
 //  the next push. The first pull of a table is `since=0&tail=300`: the last
-//  300 texts per conversation, not the whole history. Presence — "{device}
+//  300 texts in scope, not the whole history. Presence — "{device}
 //  is working…" — is NanoMusePresence; this file tells it when a turn's
 //  user line has been pushed and when the turn's end has.
 //  C10 (0.1.39): a conversation belongs to the account that first pushed or
@@ -54,20 +54,7 @@ final class NanoMuseSync: ObservableObject {
 
     // MARK: - Side table
 
-    /// One local session's place in the account's store.
-    struct Entry: Codable {
-        var cid: String
-        /// `main` or `side`, fixed when the session is first mapped.
-        var kind: String
-        /// The hub device the conversation came from; nil when it started on this phone.
-        var fromDevice: String?
-        var fromDeviceName: String?
-        /// What the relay last heard about the conversation itself.
-        var pushedTitle: String?
-        var pushedUpdatedAt: Int?
-        /// Message ids (lowercase) the relay already has, pushed or pulled.
-        var knownMids: Set<String> = []
-    }
+    typealias Entry = NanoMuseSyncEntry
 
     struct PendingAttachment: Codable {
         var name: String
@@ -91,6 +78,9 @@ final class NanoMuseSync: ObservableObject {
         /// The account the table belongs to; another account starts from an empty one.
         var account = ""
         var cursor = 0
+        /// A main-only cursor can pass side-chat edits while this device has opted out.
+        var cursorIncludesSides: Bool?
+        var sideCursor: Int?
         /// Local session id → entry.
         var entries: [String: Entry] = [:]
         /// The cid every device's main chat shares, once known.
@@ -119,6 +109,8 @@ final class NanoMuseSync: ObservableObject {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             account = try c.decodeIfPresent(String.self, forKey: .account) ?? ""
             cursor = try c.decodeIfPresent(Int.self, forKey: .cursor) ?? 0
+            cursorIncludesSides = try c.decodeIfPresent(Bool.self, forKey: .cursorIncludesSides)
+            sideCursor = try c.decodeIfPresent(Int.self, forKey: .sideCursor)
             entries = try c.decodeIfPresent([String: Entry].self, forKey: .entries) ?? [:]
             mainCid = try c.decodeIfPresent(String.self, forKey: .mainCid)
             pendingDeletes = try c.decodeIfPresent([String].self, forKey: .pendingDeletes) ?? []
@@ -142,14 +134,14 @@ final class NanoMuseSync: ObservableObject {
         static let enabled = "nanomuse.sync.enabled"
         /// Multi-device media/screenshot sync switch. Default on.
         static let mediaEnabled = "nanomuse.sync.media"
-        /// C9: "Also sync side chats", per device. Default off.
+        /// C9: "Also sync side chats", per device. Default on.
         static let sideChats = "nanomuse.sync.sidechats"
     }
 
     static let pushLimit = 200
     static let maxSyncMediaBytes = 16 * 1024 * 1024
     static let maxTurnScreenshots = 4
-    /// C9: how many texts per conversation a first (or switch-on) pull asks for.
+    /// C9: how many texts in the selected scope a first (or switch-on) pull asks for.
     static let tail = 300
 
     // MARK: - Observable state
@@ -173,6 +165,7 @@ final class NanoMuseSync: ObservableObject {
     private var inForeground = false
     private var pulling = false
     private var pushing = false
+    private var clearing = false
     private var pullAgain = false
     private var pushAgain = false
     private var pushDebounce: Task<Void, Never>?
@@ -183,8 +176,8 @@ final class NanoMuseSync: ObservableObject {
     /// C9: the presence this phone owes the relay once the next push has gone through —
     /// session id → working. `true` after the user line, `false` after the turn's end.
     private var workingToSend: [String: Bool] = [:]
-    /// A pull that starts at 0 whatever the cursor says (the side-chat switch turned on).
-    private var fullPullWanted = false
+    /// A callback from an earlier account or sync setting must not update the new table.
+    private var generation = 0
 
     private init() {}
 
@@ -202,10 +195,13 @@ final class NanoMuseSync: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: Keys.mediaEnabled) }
     }
 
-    /// C9: whether this device's side chats travel too. Default off: they stay on this phone and
-    /// the other devices' side chats do not come here.
+    /// C9: existing devices keep an explicit choice, including an opt-out on an older build.
+    static func readSideChats(from defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: Keys.sideChats) == nil || defaults.bool(forKey: Keys.sideChats)
+    }
+
     var sideChats: Bool {
-        get { UserDefaults.standard.bool(forKey: Keys.sideChats) }
+        get { Self.readSideChats(from: .standard) }
         set { UserDefaults.standard.set(newValue, forKey: Keys.sideChats) }
     }
 
@@ -214,11 +210,23 @@ final class NanoMuseSync: ObservableObject {
     /// and pulls narrow to the main; what came down stays, as ordinary chats.
     func setSideChats(_ on: Bool) {
         guard on != sideChats else { return }
+        generation += 1
+        load()
+        store.cursorIncludesSides = false
+        save()
         sideChats = on
         revision += 1
-        guard on, active else { return }
-        fullPullWanted = true
-        pull()
+        if active { pull() }
+    }
+
+    /// A fresh install needs just the tail. On opt-in, the tail may omit prior deletions or
+    /// even a new main turn, so replay the outstanding changes before advancing the cursor.
+    static func pullPlan(cursor: Int, sideCursor: Int?, sideChats: Bool, cursorIncludesSides: Bool?) ->
+        (since: Int, tail: Int?, replayFrom: Int?) {
+        let widened = sideChats && cursorIncludesSides != true && cursor > 0
+        if widened { return (0, tail, sideCursor ?? cursor) }
+        if cursor == 0 { return (0, tail, nil) }
+        return (cursor, nil, nil)
     }
 
     /// The query a pull makes. `tail` is asked on a table's first pull (cursor 0) and on the
@@ -241,7 +249,7 @@ final class NanoMuseSync: ObservableObject {
     }
 
     private var active: Bool {
-        NanoMuseCloud.isSignedIn && enabled && haltedAccount != accountKey
+        !clearing && NanoMuseCloud.isSignedIn && enabled && haltedAccount != accountKey
     }
 
     /// C10: the key a table is filed under — the relay's opaque `account.id`; the 0.1.38 key
@@ -297,6 +305,7 @@ final class NanoMuseSync: ObservableObject {
         guard loaded, !account.isEmpty else { return }
         tables.stores.removeValue(forKey: account)
         if store.account == account {
+            generation += 1
             store = Store(account: account)
             workingToSend = [:]
             pushDebounce?.cancel()
@@ -324,6 +333,7 @@ final class NanoMuseSync: ObservableObject {
     /// until the app was sent to the background and back or a session changed, so a fresh
     /// sign-in sat on an empty draft while the other device's main chat waited on the relay.
     func accountChanged() {
+        generation += 1
         load()
         if accountKey.isEmpty {
             // signed out: what the relay said about the account's conversations is forgotten and
@@ -369,13 +379,15 @@ final class NanoMuseSync: ObservableObject {
         next.account = key
         // the cursor over: the next pull is the tail pull, and the push waits for it
         next.cursor = 0
+        next.sideCursor = nil
+        next.cursorIncludesSides = nil
         next.pulled = false
         store = next
         tables.current = key
         tables.stores[key] = next
         save()
         workingToSend = [:]
-        fullPullWanted = false
+        generation += 1
         if haltedAccount != key { haltedAccount = nil }
         NanoMusePresence.shared.reset()
         // the lists and the Chat tab: off the view update that may have asked for the table
@@ -491,7 +503,11 @@ final class NanoMuseSync: ObservableObject {
     /// The chat is about to be deleted locally: remember its cid for the tombstone.
     func conversationWillBeDeleted(_ sessionId: String) {
         load()
-        guard let entry = store.entries.removeValue(forKey: sessionId) else { return }
+        guard let entry = store.entries[sessionId] else { return }
+        // #1041: never tombstone the shared main chat (or side chats while side-chat sync is off).
+        if entry.kind == "main" || sessionId == ownMainSessionId() { return }
+        if entry.kind == "side" && !sideChats { return }
+        store.entries.removeValue(forKey: sessionId)
         store.pendingDeletes.append(entry.cid)
         save()
         schedulePush()
@@ -511,27 +527,32 @@ final class NanoMuseSync: ObservableObject {
     /// Reads the relay's switch and counts.
     func refreshState() async {
         guard NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
+        let epoch = generation
         do {
             let reply = try await NanoMuseCloud.call("GET", "/v1/sync/state", body: nil, token: token)
+            guard generation == epoch else { return }
             apply(state: reply)
             lastError = nil
         } catch {
-            note(error)
+            if generation == epoch { note(error) }
         }
     }
 
     /// The switch: off → the relay deletes everything and this phone stops; on → an empty store,
     /// this phone's conversations go up again.
     func setEnabled(_ on: Bool) async {
+        generation += 1
         enabled = on
         guard NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
+        let epoch = generation
         do {
             let reply = try await NanoMuseCloud.call("PUT", "/v1/sync/state", body: ["enabled": on], token: token)
+            guard generation == epoch else { return }
             apply(state: reply)
             lastError = nil
             if on {
                 load()
-                for key in store.entries.keys { store.entries[key]?.knownMids = []; store.entries[key]?.pushedTitle = nil }
+                for key in store.entries.keys { store.entries[key]?.requestBackfill() }
                 // The relay's store is empty again: pull first (the cursor keeps counting), then
                 // everything this phone has goes up — the full backfill, oldest first.
                 store.pulled = false
@@ -542,7 +563,7 @@ final class NanoMuseSync: ObservableObject {
                 pullTimer = nil
             }
         } catch {
-            note(error)
+            if generation == epoch { note(error) }
         }
     }
 
@@ -551,36 +572,45 @@ final class NanoMuseSync: ObservableObject {
         mediaEnabled = on
         revision += 1
         guard NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
+        let epoch = generation
         do {
             let reply = try await NanoMuseCloud.call("PUT", "/v1/sync/state", body: ["media_enabled": on], token: token)
+            guard generation == epoch else { return }
             apply(state: reply)
             lastError = nil
         } catch {
-            note(error)
+            if generation == epoch { note(error) }
         }
     }
 
     /// "Delete synced conversations": the store is wiped, the switch stays.
     func deleteSynced() async {
-        guard NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
+        guard !clearing, NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
+        load()
+        clearing = true
+        defer { clearing = false }
+        generation += 1
+        pushDebounce?.cancel()
+        let epoch = generation
         do {
             _ = try await NanoMuseCloud.call("DELETE", "/v1/sync/changes", body: nil, token: token)
+            guard generation == epoch else { return }
             conversationCount = 0
             messageCount = 0
             lastError = nil
-            // What this phone has is still its own; the relay simply has nothing of it now.
-            load()
-            for key in store.entries.keys { store.entries[key]?.knownMids = []; store.entries[key]?.pushedTitle = nil }
+            // Keep the receipts. Only new messages should recreate a cleared chat.
+            store.deferred.removeAll()
+            store.pendingDeletes.removeAll()
             save()
         } catch {
-            note(error)
+            if generation == epoch { note(error) }
         }
     }
 
     private func apply(state reply: [String: Any]) {
         if let on = reply["enabled"] as? Bool {
             serverEnabled = on
-            if !on { enabled = false }
+            enabled = on
         }
         if let mediaOn = reply["media_enabled"] as? Bool {
             serverMediaEnabled = mediaOn
@@ -614,8 +644,11 @@ final class NanoMuseSync: ObservableObject {
         load()
         // A table that never pulled pulls first: the account's main may already exist, and our
         // main must join it rather than race it. The pull schedules this push when it is done.
-        guard store.pulled else { pull(); return }
+        guard loaded, store.account == accountKey else { return }
+        if pulling { return } // a successful pull schedules a push
+        guard store.pulled, !sideChats || store.cursorIncludesSides == true else { pull(); return }
         if pushing { pushAgain = true; return }
+        let epoch = generation
         pushing = true
         syncing = true
         Task { @MainActor [self] in
@@ -623,36 +656,64 @@ final class NanoMuseSync: ObservableObject {
                 pushing = false
                 syncing = pulling
                 if pushAgain { pushAgain = false; schedulePush() }
+                if pullAgain { pullAgain = false; pull() }
             }
-            load()
+            guard generation == epoch, active else { return }
             do {
                 try await pushTombstones(token: token)
+                guard generation == epoch else { return }
                 try await pushChanges(token: token)
+                guard generation == epoch else { return }
                 lastError = nil
                 sendWorking()
             } catch {
-                note(error)
+                if generation == epoch { note(error) }
             }
         }
     }
 
     private func pushTombstones(token: String) async throws {
-        guard !store.pendingDeletes.isEmpty else { return }
+        guard sideChats, !store.pendingDeletes.isEmpty else { return }
+        let epoch = generation
         for cid in store.pendingDeletes {
             do {
                 _ = try await NanoMuseCloud.call("DELETE", "/v1/sync/conversations/\(cid)", body: nil, token: token)
             } catch let error as NanoMuseCloudError where error.status == 404 {
                 // already gone
             }
+            guard generation == epoch else { return }
             store.pendingDeletes.removeAll { $0 == cid }
             save()
         }
     }
 
-    private func pushChanges(token: String) async throws {
+    /// The wire timestamp is in whole seconds. Keep sub-second precision locally, so a
+    /// reply written in the same second as its question triggers a second scan.
+    nonisolated static func localStamp(_ date: Date) -> Int {
+        Int(date.timeIntervalSince1970 * 1_000_000)
+    }
+
+    /// Both arrays have their own limit. Send the parents first, then their children.
+    static func pushBatches(conversations: Int, messages: Int) -> [(parents: Range<Int>, rows: Range<Int>)] {
+        var batches: [(parents: Range<Int>, rows: Range<Int>)] = []
+        var parent = 0
+        var row = 0
+        while parent < conversations || row < messages {
+            let end = min(parent + pushLimit, conversations)
+            let next = end == conversations ? min(row + pushLimit, messages) : row
+            batches.append((parent..<end, row..<next))
+            parent = end
+            row = next
+        }
+        return batches
+    }
+
+    private func pushChanges(token: String, restoring: Set<String> = [], canRedirect: Bool = true) async throws {
+        let epoch = generation
         // Oldest first (C8): a sign-in backfills the whole history in the order it happened, the
         // first conversation at the head.
         let every = await eligibleSessions().sorted { $0.createdAt < $1.createdAt }
+        guard generation == epoch else { return }
         let mainId = ownMainSessionId()
         let alive = Set(every.map(\.id))
         // C9: with the side-chat switch off only the main chat goes up — the one mapped as main,
@@ -667,13 +728,17 @@ final class NanoMuseSync: ObservableObject {
         }
 
         // Sessions that vanished without passing through the drawer's delete (Clear-all, upstream list).
+        // #1041: never auto-tombstone the shared main chat, and leave side chats alone while side-chat sync is off.
         for (id, entry) in store.entries where !alive.contains(id) {
+            if entry.kind == "main" || id == mainId { continue }
+            if entry.kind == "side" && !sideChats { continue }
             store.entries.removeValue(forKey: id)
             store.pendingDeletes.append(entry.cid)
         }
         if !store.pendingDeletes.isEmpty {
             save()
             try await pushTombstones(token: token)
+            guard generation == epoch else { return }
         }
 
         var conversations: [[String: Any]] = []
@@ -685,21 +750,22 @@ final class NanoMuseSync: ObservableObject {
             let entry = ensureEntry(for: session, isMain: session.id == mainId)
             // The shell's main can map as side when another local session already holds the shared cid.
             guard Self.takes(kind: entry.kind, sideChats: sideChats) else { continue }
-            let updated = Int(session.updatedAt.timeIntervalSince1970)
-            if entry.pushedTitle != (session.title ?? "") || entry.pushedUpdatedAt != updated {
+            let updated = Self.localStamp(session.updatedAt)
+            if entry.needsHeader(title: session.title ?? "", restoring: restoring) {
                 var record: [String: Any] = [
                     "cid": entry.cid,
                     "kind": entry.kind,
                     "created_at": Int(session.createdAt.timeIntervalSince1970),
-                    "updated_at": updated,
+                    "updated_at": Int(session.updatedAt.timeIntervalSince1970),
                 ]
-                if let title = session.title, !title.isEmpty { record["title"] = title }
+                if let title = entry.titleToSend(session.title ?? "") { record["title"] = title }
                 conversations.append(record)
             }
 
             // Only a session that changed since its last push is read; the rest is known.
             guard entry.knownMids.isEmpty || entry.pushedUpdatedAt != updated else { continue }
             let local = await ChatStore.shared.loadMessages(sessionId: session.id)
+            guard generation == epoch else { return }
             let present = Set(local.map { $0.id.lowercased() })
             // The first conversation's opening (what the app said on the agent's behalf) is virtual
             // here — in the message list, never in the database — so the other devices get it
@@ -737,78 +803,100 @@ final class NanoMuseSync: ObservableObject {
                     }
                 }
                 // What came down from another device is theirs to push, not ours.
-                guard !entry.knownMids.contains(mid), store.remoteMids[mid] == nil else { continue }
+                guard !entry.knownMids.contains(mid), store.remoteMids[mid] == nil else {
+                    if message.role == .assistant { turnMedia = [] }
+                    continue
+                }
                 let extraRefs = message.role == .assistant ? turnMedia : []
-                guard let record = await Self.record(
+                let row = await record(
                     message,
                     sessionId: session.id,
                     cid: entry.cid,
                     extraRefs: extraRefs,
                     uploadMedia: uploadMedia,
                     uploadedShas: &uploadedShas
-                ) else { continue }
+                )
+                guard generation == epoch else { return }
+                guard let record = row else { continue }
                 if message.role == .assistant { turnMedia = [] }
                 messages.append(record)
                 pending.append((session.id, mid))
             }
         }
 
-        guard !conversations.isEmpty || !messages.isEmpty else { return }
-
-        // Conversations first, then the texts, 200 a POST.
-        var first = true
-        var offset = 0
-        repeat {
-            let slice = Array(messages[offset..<min(offset + Self.pushLimit, messages.count)])
+        // Persist newly minted conversation ids before sending so a lost acknowledgement
+        // and restart retries the same parents instead of duplicating whole chats.
+        if !conversations.isEmpty || !messages.isEmpty { save() }
+        let headers = Set(conversations.compactMap { $0["cid"] as? String })
+        var missing = Set<String>()
+        var refused = Set<String>()
+        for batch in Self.pushBatches(conversations: conversations.count, messages: messages.count) {
             let body: [String: Any] = [
                 "device": NanoMuseHub.shared.deviceId,
-                "conversations": first ? conversations : [],
-                "messages": slice,
+                "conversations": Array(conversations[batch.parents]),
+                "messages": Array(messages[batch.rows]),
             ]
             let reply = try await NanoMuseCloud.call("POST", "/v1/sync/changes", body: body, token: token)
+            guard generation == epoch else { return }
             let rejected = reply["rejected"] as? [[String: Any]] ?? []
             let rejectedMids = Set(rejected.compactMap { $0["mid"] as? String })
-            for (session, mid) in pending[offset..<min(offset + Self.pushLimit, pending.count)] where !rejectedMids.contains(mid) {
-                store.entries[session]?.knownMids.insert(mid)
-            }
-            if first {
-                for session in sessions {
-                    guard store.entries[session.id] != nil else { continue }
-                    store.entries[session.id]?.pushedTitle = session.title ?? ""
-                    store.entries[session.id]?.pushedUpdatedAt = Int(session.updatedAt.timeIntervalSince1970)
+            let absent = Set(rejected.compactMap { row -> String? in
+                guard row["reason"] as? String == "unknown_cid" else { return nil }
+                return row["mid"] as? String
+            })
+            refused.formUnion(rejected.compactMap { $0["cid"] as? String })
+            missing.formUnion(Entry.missingHeaders(rejected: rejected, messages: messages[batch.rows], sent: headers))
+            for index in batch.rows {
+                let (session, mid) = pending[index]
+                let deleted = messages[index]["deleted"] as? Bool == true
+                if rejectedMids.contains(mid) && !(deleted && absent.contains(mid)) {
+                    if let cid = messages[index]["cid"] as? String { refused.insert(cid) }
+                    continue
                 }
-                if let mainId, let entry = store.entries[mainId], entry.kind == "main", store.mainCid == nil { store.mainCid = entry.cid }
+                if deleted {
+                    store.entries[session]?.knownMids.remove(mid)
+                } else {
+                    store.entries[session]?.knownMids.insert(mid)
+                }
+            }
+            if let mainId, let entry = store.entries[mainId], entry.kind == "main", store.mainCid == nil, !refused.contains(entry.cid),
+               conversations[batch.parents].contains(where: { $0["cid"] as? String == entry.cid }) {
+                store.mainCid = entry.cid
             }
             save()
             // Another device's main chat was there first: ours joins it.
             if let clash = rejected.first(where: { ($0["reason"] as? String) == "main_exists" }),
                let cidMain = clash["cid_main"] as? String,
                let rejectedCid = clash["cid"] as? String {
-                adoptMain(cidMain, rejectedCid: rejectedCid)
+                if canRedirect, cidMain != rejectedCid,
+                   let session = sessions.first(where: { store.entries[$0.id]?.cid == rejectedCid }) {
+                    adoptMain(cidMain, session: session)
+                    try await pushChanges(token: token, restoring: restoring, canRedirect: false)
+                }
                 return
             }
-            first = false
-            offset += Self.pushLimit
-        } while offset < messages.count
-    }
-
-    /// The relay keeps one main conversation; the session we pushed as `rejectedCid` re-posts under it.
-    private func adoptMain(_ cidMain: String, rejectedCid: String) {
-        store.mainCid = cidMain
-        guard let sessionId = store.entries.first(where: { $0.value.cid == rejectedCid })?.key else { save(); return }
-        if store.entries.contains(where: { $0.value.cid == cidMain }) {
-            // Another local session already is the shared main; this one stays a side chat.
-            store.entries[sessionId]?.kind = "side"
-            store.entries[sessionId]?.knownMids = []
-            store.entries[sessionId]?.pushedTitle = nil
-        } else {
-            store.entries[sessionId]?.cid = cidMain
-            store.entries[sessionId]?.knownMids = []
-            store.entries[sessionId]?.pushedTitle = nil
+        }
+        // Stamp pushedTitle/pushedUpdatedAt only AFTER every batch succeeded so a mid-push
+        // offline error retries remaining batches instead of permanently skipping them.
+        for session in sessions {
+            guard let entry = store.entries[session.id], Self.takes(kind: entry.kind, sideChats: sideChats) else { continue }
+            if refused.contains(entry.cid) { continue }
+            store.entries[session.id]?.pushedTitle = session.title ?? ""
+            store.entries[session.id]?.pushedUpdatedAt = Self.localStamp(session.updatedAt)
         }
         save()
+        if !missing.isEmpty, restoring.isEmpty {
+            try await pushChanges(token: token, restoring: missing, canRedirect: canRedirect)
+        }
+    }
+
+    /// The relay keeps one main conversation. Retry only pending messages under its ID.
+    private func adoptMain(_ cidMain: String, session: ChatSession) {
+        store.mainCid = cidMain
+        let mapped = store.entries.contains(where: { $0.value.cid == cidMain })
+        store.entries[session.id]?.joinMain(cidMain, localTitle: session.title ?? "", alreadyMapped: mapped)
+        save()
         revision += 1
-        pushAgain = true
     }
 
     /// The first conversation's scripted opening as relay records, when `session` is where it
@@ -830,7 +918,7 @@ final class NanoMuseSync: ObservableObject {
     }
 
     /// The record for a text (and optional verified media blobs) the relay should have, or nil for what is not synced.
-    private static func record(
+    private func record(
         _ message: RawMessage,
         sessionId: String,
         cid: String,
@@ -838,6 +926,7 @@ final class NanoMuseSync: ObservableObject {
         uploadMedia: Bool = false,
         uploadedShas: inout Set<String>
     ) async -> [String: Any]? {
+        let epoch = generation
         if message.isToolResultOnly || message.isInternalBridge || message.id.hasPrefix(NanoMuseOutreachJournal.localPublicPrefix) { return nil }
         var text = ""
         var collectedRefs: [MediaRef] = []
@@ -904,11 +993,13 @@ final class NanoMuseSync: ObservableObject {
                         if (try? await NanoMuseRelayMedia.hasBlob(sha)) == true {
                             ok = true
                             uploadedShas.insert(sha)
-                        } else if (try? await NanoMuseRelayMedia.putBlob(sha, mime: source.mime, data: data)) != nil {
+                        } else if generation == epoch, mediaEnabled,
+                                  (try? await NanoMuseRelayMedia.putBlob(sha, mime: source.mime, data: data)) != nil {
                             ok = true
                             uploadedShas.insert(sha)
                         }
                     }
+                    guard generation == epoch else { return nil }
                     if ok { a["sha256"] = sha }
                 }
             }
@@ -1021,10 +1112,42 @@ final class NanoMuseSync: ObservableObject {
 
     // MARK: - Pull
 
+    /// The relay includes the main conversation's metadata even when side chats fill the tail.
+    nonisolated static func missingHome(in reply: [String: Any]) -> String? {
+        guard (reply["skipped"] as? Int ?? 0) > 0,
+              let conversations = reply["conversations"] as? [[String: Any]],
+              let home = conversations.first(where: { $0["kind"] as? String == "main" && $0["deleted"] as? Bool != true }),
+              let cid = home["cid"] as? String else { return nil }
+        let rows = reply["messages"] as? [[String: Any]] ?? []
+        return rows.contains { $0["cid"] as? String == cid && $0["deleted"] as? Bool != true } ? nil : cid
+    }
+
+    private func fillingHomeTail(_ reply: [String: Any], token: String) async throws -> [String: Any] {
+        guard let cid = Self.missingHome(in: reply) else { return reply }
+        let epoch = generation
+        let local = store.entries.first(where: { $0.value.cid == cid })?.key ?? ownMainSessionId()
+        if let local, await ChatStore.shared.messageCount(sessionId: local) > 0 { return reply }
+        guard generation == epoch else { return reply }
+        let path = Self.pullPath(since: 0, sideChats: false, tail: Self.tail)
+        let home = try await NanoMuseCloud.call("GET", path, body: nil, token: token)
+        let rows = reply["messages"] as? [[String: Any]] ?? []
+        let seen = Set(rows.compactMap { $0["mid"] as? String })
+        let extra = (home["messages"] as? [[String: Any]] ?? []).filter {
+            $0["cid"] as? String == cid && !seen.contains($0["mid"] as? String ?? "")
+        }
+        // Keep the original all-scope cursor. A side message may have arrived during this GET.
+        var filled = reply
+        filled["messages"] = extra + rows
+        return filled
+    }
+
     /// What the other devices wrote since our cursor, applied in `seq` order.
     func pull() {
         guard active, let token = NanoMuseCloud.apiKey else { return }
-        if pulling { pullAgain = true; return }
+        if pulling || pushing { pullAgain = true; return }
+        load()
+        guard loaded, store.account == accountKey else { return }
+        let epoch = generation
         pulling = true
         syncing = true
         Task { @MainActor [self] in
@@ -1033,27 +1156,42 @@ final class NanoMuseSync: ObservableObject {
                 syncing = pushing
                 if pullAgain { pullAgain = false; pull() }
             }
-            load()
+            guard generation == epoch, active else { return }
             do {
                 var more = true
                 var touched = false
-                // C9: a table's first pull and the switch-on pull start at 0 and ask for the last
-                // `tail` texts per conversation; the switch-on pull leaves the cursor where it is
-                // (only ever raised) so nothing is pulled twice later.
-                let full = fullPullWanted || store.cursor == 0
-                fullPullWanted = false
-                var since = full ? 0 : store.cursor
+                let includeSides = sideChats
+                var plan = Self.pullPlan(
+                    cursor: store.cursor, sideCursor: store.sideCursor, sideChats: includeSides,
+                    cursorIncludesSides: store.cursorIncludesSides
+                )
+                // An empty conversation can restore own-device rows across all pages.
+                var emptyAtPullStart = Set<String>()
                 while more {
-                    let path = Self.pullPath(since: since, sideChats: sideChats, tail: full ? Self.tail : nil)
-                    let reply = try await NanoMuseCloud.call("GET", path, body: nil, token: token)
-                    let changed = await apply(changes: reply)
+                    let path = Self.pullPath(since: plan.since, sideChats: includeSides, tail: plan.tail)
+                    var reply = try await NanoMuseCloud.call("GET", path, body: nil, token: token)
+                    guard generation == epoch, active else { return }
+                    if includeSides, !store.pulled, store.cursor == 0, plan.tail != nil {
+                        reply = try await fillingHomeTail(reply, token: token)
+                        guard generation == epoch, active else { return }
+                    }
+                    let changed = await apply(changes: reply, emptyAtPullStart: &emptyAtPullStart)
+                    guard generation == epoch else { return }
                     touched = touched || changed
                     let cursor = (reply["cursor"] as? Int) ?? Int((reply["cursor"] as? Double) ?? 0)
-                    if cursor > store.cursor { store.cursor = cursor }
+                    if let replay = plan.replayFrom, cursor > replay {
+                        // Keep the previous cursor durable until the gap is read. On a network
+                        // failure, the next pull can safely replay the tail and the gap again.
+                        save()
+                        plan = (replay, nil, nil)
+                        continue
+                    }
+                    store.cursor = cursor
+                    store.cursorIncludesSides = includeSides
+                    if includeSides { store.sideCursor = cursor }
                     save()
-                    more = (reply["more"] as? Bool) ?? false
-                    if cursor <= since { more = false }
-                    since = cursor
+                    more = ((reply["more"] as? Bool) ?? false) && cursor > plan.since
+                    plan = (cursor, nil, nil)
                 }
                 if !store.pulled {
                     store.pulled = true
@@ -1068,13 +1206,14 @@ final class NanoMuseSync: ObservableObject {
                 // Our own texts the relay does not have yet (first pull after sign-in, a new main cid).
                 schedulePush()
             } catch {
-                note(error)
+                if generation == epoch { note(error) }
             }
         }
     }
 
     /// One page. Returns true when something changed locally.
-    private func apply(changes reply: [String: Any]) async -> Bool {
+    private func apply(changes reply: [String: Any], emptyAtPullStart: inout Set<String>) async -> Bool {
+        let epoch = generation
         var changed = false
         let me = NanoMuseHub.shared.deviceId
         // C10: the account's main joins the shell's main chat only when that chat is this
@@ -1083,6 +1222,7 @@ final class NanoMuseSync: ObservableObject {
         let sideChats = sideChats
 
         for record in reply["conversations"] as? [[String: Any]] ?? [] {
+            guard generation == epoch else { return false }
             guard let cid = record["cid"] as? String else { continue }
             let deleted = (record["deleted"] as? Bool) ?? false
             let kind = (record["kind"] as? String) ?? "side"
@@ -1090,15 +1230,33 @@ final class NanoMuseSync: ObservableObject {
             let device = record["device"] as? String
             let deviceName = record["device_name"] as? String
             let local = store.entries.first(where: { $0.value.cid == cid })
-            // C9: with the switch off a side conversation this phone does not know is not its business.
-            if !Self.takes(kind: kind, sideChats: sideChats), local == nil { continue }
+            // Even a previously mapped side chat stays untouched while the switch is off.
+            guard Self.takes(kind: kind, sideChats: sideChats) else { continue }
+            // Replaying an old tail must not recreate a chat deleted locally while offline.
+            if store.pendingDeletes.contains(cid) { continue }
 
             if deleted {
+                store.deferred.removeAll { $0.cid == cid }
                 if let local {
-                    store.entries.removeValue(forKey: local.key)
-                    await ChatStore.shared.deleteSession(local.key)
+                    if local.value.kind == "main" || local.key == mainId {
+                        // #1041: keep the home conversation row; clear what was said in it.
+                        await ChatStore.shared.deleteMessages(sessionId: local.key)
+                        guard generation == epoch else { return false }
+                        let session = await ChatStore.shared.getSession(local.key)
+                        guard generation == epoch else { return false }
+                        // A tombstone is permanent. Do not recreate an empty main
+                        // or replay its scripted opening before the next local turn.
+                        var next = local.value
+                        next.joinMain(UUID().uuidString.lowercased(), localTitle: session?.title ?? "")
+                        next.knownMids = Set(local.value.knownMids.filter { $0.hasPrefix("intro-") })
+                        store.entries[local.key] = next
+                    } else {
+                        store.entries.removeValue(forKey: local.key)
+                        await ChatStore.shared.deleteSession(local.key)
+                    }
                     changed = true
                 }
+                guard generation == epoch else { return false }
                 if store.mainCid == cid { store.mainCid = nil }
                 continue
             }
@@ -1107,22 +1265,27 @@ final class NanoMuseSync: ObservableObject {
                 store.mainCid = cid
                 if let local {
                     let sessionId = local.key
-                    if let title, title != local.value.pushedTitle, await ChatStore.shared.getSession(sessionId)?.title != title {
+                    if let title, title != local.value.pushedTitle, await ChatStore.shared.getSession(sessionId)?.title != title, generation == epoch {
                         await ChatStore.shared.updateSessionTitle(sessionId, title: title, category: nil)
+                        guard generation == epoch else { return false }
                         store.entries[sessionId]?.pushedTitle = title
                         changed = true
                     }
                 } else if let mainId, store.entries[mainId]?.kind != "side" {
-                    // Our main chat joins the account's: its texts go up under the shared cid.
-                    let own = store.entries[mainId]
-                    store.entries[mainId] = Entry(cid: cid, kind: "main", fromDevice: own?.fromDevice, fromDeviceName: own?.fromDeviceName, pushedTitle: title, pushedUpdatedAt: nil, knownMids: [])
-                    if let title, await ChatStore.shared.getSession(mainId)?.title == nil {
+                    let session = await ChatStore.shared.getSession(mainId)
+                    guard generation == epoch else { return false }
+                    var own = store.entries[mainId] ?? Entry(cid: cid, kind: "main")
+                    own.joinMain(cid, localTitle: title ?? session?.title ?? "")
+                    store.entries[mainId] = own
+                    if let title, session?.title != title {
                         await ChatStore.shared.updateSessionTitle(mainId, title: title, category: nil)
+                        guard generation == epoch else { return false }
                     }
                     changed = true
                 } else {
                     // No main chat here yet (a draft): the account's main becomes a session the shell adopts.
                     let session = await ChatStore.shared.createSession(modelId: Self.defaultModelId(), title: title, source: "nanomuse-sync")
+                    guard generation == epoch else { return false }
                     store.entries[session.id] = Entry(cid: cid, kind: "main", fromDevice: device, fromDeviceName: deviceName, pushedTitle: title, pushedUpdatedAt: nil, knownMids: [])
                     NotificationCenter.default.post(name: .nanoMuseMainChatAdopt, object: session.id)
                     changed = true
@@ -1132,21 +1295,31 @@ final class NanoMuseSync: ObservableObject {
 
             if let local {
                 let sessionId = local.key
-                if let title, title != local.value.pushedTitle, await ChatStore.shared.getSession(sessionId)?.title != title {
+                if let title, title != local.value.pushedTitle, await ChatStore.shared.getSession(sessionId)?.title != title, generation == epoch {
                     await ChatStore.shared.updateSessionTitle(sessionId, title: title, category: nil)
+                    guard generation == epoch else { return false }
                     store.entries[sessionId]?.pushedTitle = title
                     changed = true
                 }
             } else {
                 let session = await ChatStore.shared.createSession(modelId: Self.defaultModelId(), title: title, source: "nanomuse-sync")
-                store.entries[session.id] = Entry(cid: cid, kind: "side", fromDevice: device, fromDeviceName: deviceName, pushedTitle: title, pushedUpdatedAt: Int(session.updatedAt.timeIntervalSince1970), knownMids: [])
+                guard generation == epoch else { return false }
+                store.entries[session.id] = Entry(cid: cid, kind: "side", fromDevice: device, fromDeviceName: deviceName, pushedTitle: title, pushedUpdatedAt: Self.localStamp(session.updatedAt), knownMids: [])
                 changed = true
+            }
+        }
+
+        // #1041: snapshot conversations that are empty before messages land on this page.
+        for (sessionId, entry) in store.entries where !emptyAtPullStart.contains(sessionId) {
+            if entry.knownMids.isEmpty, await ChatStore.shared.loadMessages(sessionId: sessionId).isEmpty {
+                emptyAtPullStart.insert(sessionId)
             }
         }
 
         // Texts, grouped by conversation so each session's ids are read once.
         var presentBySession: [String: Set<String>] = [:]
         for record in reply["messages"] as? [[String: Any]] ?? [] {
+            guard generation == epoch else { return false }
             guard let mid = (record["mid"] as? String)?.lowercased(), let cid = record["cid"] as? String,
                   let entry = store.entries.first(where: { $0.value.cid == cid }) else { continue }
             let sessionId = entry.key
@@ -1154,8 +1327,13 @@ final class NanoMuseSync: ObservableObject {
             guard Self.takes(kind: entry.value.kind, sideChats: sideChats) else { continue }
             let deleted = (record["deleted"] as? Bool) ?? false
             if deleted {
-                await ChatStore.shared.deleteLocalMessage(messageId: mid)
-                await ChatStore.shared.deleteLocalMessage(messageId: mid.uppercased())
+                // Local ids are shared across accounts. Only delete a row of this conversation.
+                for id in Set([mid, mid.uppercased()]) {
+                    let row = await ChatStore.shared.loadSingleMessage(id: id)
+                    guard generation == epoch else { return false }
+                    if row?.sessionId == sessionId { await ChatStore.shared.deleteLocalMessage(messageId: id) }
+                }
+                guard generation == epoch else { return false }
                 store.entries[sessionId]?.knownMids.remove(mid)
                 store.remoteMids.removeValue(forKey: mid)
                 store.deferred.removeAll { $0.mid == mid }
@@ -1163,10 +1341,16 @@ final class NanoMuseSync: ObservableObject {
                 continue
             }
             // Our own texts are here already (or were deleted here, which the push says): the echo.
-            if (record["device"] as? String) == me { store.entries[sessionId]?.knownMids.insert(mid); continue }
+            // #1041: on reinstall/empty DB, restore our own messages instead of skipping them.
+            let isOwnEcho = (record["device"] as? String) == me
+            if isOwnEcho && !emptyAtPullStart.contains(sessionId) {
+                store.entries[sessionId]?.knownMids.insert(mid)
+                continue
+            }
             if store.entries[sessionId]?.knownMids.contains(mid) == true || store.deferred.contains(where: { $0.mid == mid }) { continue }
             if presentBySession[sessionId] == nil {
                 presentBySession[sessionId] = Set(await ChatStore.shared.loadMessages(sessionId: sessionId).map { $0.id.lowercased() })
+                guard generation == epoch else { return false }
             }
             if presentBySession[sessionId]?.contains(mid) == true { store.entries[sessionId]?.knownMids.insert(mid); continue }
             guard let roleName = record["role"] as? String, MessageRole(rawValue: roleName) != nil else { continue }
@@ -1195,10 +1379,12 @@ final class NanoMuseSync: ObservableObject {
                 attachments: parsedAttachments.isEmpty ? nil : parsedAttachments
             )
             if await insert(pending, into: sessionId) {
+                if isOwnEcho { store.remoteMids.removeValue(forKey: mid) }
                 presentBySession[sessionId]?.insert(mid)
                 changed = true
             }
         }
+        guard generation == epoch else { return false }
         if !store.deferred.isEmpty, await writeDeferred() { changed = true }
         return changed
     }
@@ -1207,6 +1393,7 @@ final class NanoMuseSync: ObservableObject {
     /// end). While that chat runs a turn here the store refuses — the row waits in `deferred` and
     /// `turnFinished` / the next pull write it. Returns true when the row is in the database.
     private func insert(_ pending: Pending, into sessionId: String) async -> Bool {
+        let epoch = generation
         if SessionActivityTracker.isActiveThreadSafe(sessionId) {
             if !store.deferred.contains(where: { $0.mid == pending.mid }) { store.deferred.append(pending) }
             return false
@@ -1230,6 +1417,7 @@ final class NanoMuseSync: ObservableObject {
                 )
                 saved = (ref, blob.data.count, mime)
             }
+            guard generation == epoch else { return false }
             resolvedAttachments.append((att, saved))
         }
 
@@ -1328,12 +1516,23 @@ final class NanoMuseSync: ObservableObject {
         }
         parts.append(contentsOf: mediaParts)
         guard let data = try? JSONEncoder().encode(parts), let partsJSON = String(data: data, encoding: .utf8) else { return false }
+        let existing = await ChatStore.shared.loadSingleMessage(id: pending.mid)
+        guard generation == epoch, existing == nil || existing?.sessionId == sessionId else { return false }
         await ChatStore.shared.mergeRemoteMessage(
             id: pending.mid, sessionId: sessionId, role: pending.role, partsJson: partsJSON,
             createdAt: Date(timeIntervalSince1970: TimeInterval(pending.createdAt)), tokenUsageJson: nil, sortOrder: 0,
             reasoningContent: nil, streamInterruptCount: 0
         )
+        // A local run can start while downloading blobs. The store skips merges during
+        // that run, so confirm the row exists before marking it known and moving on.
+        let written = await ChatStore.shared.loadSingleMessage(id: pending.mid)
+        guard generation == epoch, store.entries[sessionId]?.cid == pending.cid else { return false }
+        guard written?.sessionId == sessionId else {
+            if !store.deferred.contains(where: { $0.mid == pending.mid }) { store.deferred.append(pending) }
+            return false
+        }
         await ChatStore.shared.nmTouchSession(sessionId)
+        guard generation == epoch else { return false }
         store.entries[sessionId]?.knownMids.insert(pending.mid)
         store.remoteMids[pending.mid] = pending.deviceName
         store.deferred.removeAll { $0.mid == pending.mid }
@@ -1343,18 +1542,22 @@ final class NanoMuseSync: ObservableObject {
     /// The texts that waited for a running chat, tried again. True when any went in.
     private func writeDeferred() async -> Bool {
         var wrote = false
+        let epoch = generation
         for pending in store.deferred {
-            guard let sessionId = store.entries.first(where: { $0.value.cid == pending.cid })?.key else {
+            guard generation == epoch else { return false }
+            guard let entry = store.entries.first(where: { $0.value.cid == pending.cid }) else {
                 store.deferred.removeAll { $0.mid == pending.mid }
                 continue
             }
-            if await insert(pending, into: sessionId) { wrote = true }
+            guard Self.takes(kind: entry.value.kind, sideChats: sideChats) else { continue }
+            if await insert(pending, into: entry.key) { wrote = true }
         }
         return wrote
     }
 
     /// After a turn: the waiting texts go in and the open chat is told.
     private func flushDeferred() async {
+        guard active, !pulling else { return }
         load()
         let wrote = await writeDeferred()
         save()
@@ -1432,7 +1635,7 @@ final class NanoMuseSync: ObservableObject {
                 lastError = AppLocalized("Sign in to sync")
                 return
             }
-            if cloud.status == 409 || cloud.code == "sync_off" {
+            if cloud.status == 409 && cloud.code == "sync_off" {
                 enabled = false
                 serverEnabled = false
                 lastError = nil

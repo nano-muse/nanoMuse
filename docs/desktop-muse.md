@@ -493,12 +493,18 @@ page it opened, named for the page you came from; a pick in the sidebar starts f
     *Start over* (a fresh registration, for a server that forgot ours); a server that
     wants a **key** asks for it in a sheet that says where the vendor hands it out. A
     service whose authorization server registers no clients (GitHub, Slack, Discord,
-    HubSpot, Render, Bitrise, PagerDuty, Box; `clientIdRequired` in the catalogue, and
+    Asana, HubSpot, Render, Bitrise, PagerDuty, Box; `clientIdRequired` in the catalogue, and
     any address that turns out that way) gets a sheet of its own: make an OAuth app at
     the vendor's developer page (linked), give it our callback address (shown, copy
     button), paste the client id and, if there is one, the secret; the id is kept like a
-    registration, so the next sign-in there does not ask. The
-    rows under the search field also search the public **MCP Registry**
+    registration, so the next sign-in there does not ask.
+
+    **Asana** requires your own [Asana MCP app](https://developers.asana.com/docs/integrating-with-asanas-mcp-server).
+    Allow your workspace, register the exact callback address shown on this computer,
+    then enter both the client ID and secret. If you used the old connector, choose
+    *Sign in again* to move to `https://mcp.asana.com/v2/mcp`. Custom addresses stay as entered.
+
+    The rows under the search field also search the public **MCP Registry**
     (`registry.modelcontextprotocol.io`) once two characters are typed, and **Connect by
     address** takes any Streamable HTTP URL, with a key or a pre-registered OAuth client
     under *More options*. Credentials live in `$DSH_HOME/nanomuse/connectors.json`,
@@ -549,9 +555,7 @@ page it opened, named for the page you came from; a pick in the sidebar starts f
 - **Data controls**: *We take your privacy seriously* with the privacy policy, *Sync
   conversations between my devices* (the account's switch, with how many chats and
   messages the relay keeps and *Delete synced conversations*) and under it *Also sync
-  side chats* (同时同步旁聊; this computer's own switch, off by default; *Off: side
-  chats stay on this device. On: this device's side chats go to the account and the
-  other devices' side chats come here*; see [every-device.md](every-device.md)), the
+  side chats* (on by default for this computer, see [every-device.md](every-device.md)), the
   account's record (what the relay keeps of the account's turns in full, those on your own
   keys and the pictures among them, how long this relay keeps a turn; relay 0.29, see
   [cloud.md](cloud.md#the-record)), *Help improve nanoMuse's AI models* (the relay's switch,
@@ -584,6 +588,8 @@ passwords for the agent. Check-ins arrive in nanoMuse chat and can appear in sys
 
 Set the optional due date in Goals. While the desktop app is running and the Feed routine is enabled, it can add one local follow-up per day after the scheduled time. The card explains which deadline or recent goal check brought it up, includes a planned step when available, and opens the original conversation. You can mute an individual goal. This follow-up works without a model.
 
+In Feed settings, enter a topic and select *Write now*. This saves your edit and writes a short post from the topic alone, even with an empty Feed or a paused routine. To look up new information with tools, use *Research and write posts* instead.
+
 The Feed can also prepare material from an unfinished goal or a recent request you wrote in a completed conversation. A separate memory, conversation or saved file label can supply a relevant constraint. For example, a promise to contact a museum and a saved accessibility requirement can become an editable booking inquiry. Expand the sources on the card to see where the information came from. The preparation call uses the current chat model without tools. Daily reading is also on by default unless you previously turned it off, and you can request research explicitly. Feed settings controls reading separately from preparation and chat check-ins.
 
 A chat can hold several unfinished commitments. You can discuss something else and come back to one by name. If you say the museum visit moved to Friday, its original request stays attached to the new date. Saying that you sent the museum inquiry withdraws its preparation and leaves your other commitments alone. A date agreed the previous week stays eligible when the due date draws near. A writing request that already received a draft also stops generating one.
@@ -603,12 +609,13 @@ serves `/nanomuse/rooms/*` and streams changes to the browser half:
   picture when the page it read had one, ♡ and **Discuss** (a side chat opened on the
   post). The room opens on the phone's intro card (*About the feed*: what the posts are
   made of, *Edit preferences*, *Got it*); while it is empty the words say when the daily
-  routine runs (*Every day at 08:00 I read what I remember about you …*) with **Write it
-  now**; the first day is written when the first conversation ends, and the daily routine
+  routine runs (*Every day at 08:00 I read what I remember about you …*) with **Write now** when a topic is saved; the first day is written when the first conversation ends, and the daily routine
   (08:00, a schedule you can move or switch off under the sliders) is created the first
   time the room opens. A dot on the rail marks posts newer than your last visit. The agent
   can also post from any chat with `feed_post`.
-- **Ideas**: the phone's curated list (`assets/ideas.{en,zh}.json`, the same 24 items
+- **Ideas** follows *Settings → General → Language* (English, 中文 or 日本語), including
+  the prompt used to start a chat, routine or goal. Switching languages keeps the items
+  you tried or hid. The list matches the phones (`assets/ideas.{en,zh,ja}.json`, 24 items
   in six sections: Travel, Work, Everyday, Learning, Family & friends, More ideas), each
   row an emoji, a first-person pitch and a line of detail; a row opens a sheet that says
   what trying it creates (*Starts a conversation*, *Creates a routine · 08:00*,

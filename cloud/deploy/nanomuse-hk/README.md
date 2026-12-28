@@ -11,8 +11,8 @@ relay itself is [`cloud/`](../../README.md).
 | relay | `/opt/nanomuse/relay/` — `docker-compose.yml`, `.env`, `src/`, `data/cloud.db` |
 | container | `nanomuse-relay`, on the `showcase_edge` network, no published ports; runs as uid 10001, which owns `data/` on the host (`deploy.sh` keeps it so) |
 | TLS / vhost | `demo/showcase/sites.d/cloud.nanomuse.cn.caddy` → `nanomuse-relay:8787` |
-| backups | `/opt/nanomuse/backups/cloud-*.db.gz`, daily 04:10 UTC, 14 days (`KEEP_DAYS` in the service unit; the script's own default is 30), and a mirror of the record's files in `/opt/nanomuse/backups/blobs/` (`backup.sh`, systemd timer); with `cos.env` on the box, the day's copy also goes to a COS bucket encrypted ([Off the box](#off-the-box)) |
-| self-check | `selfcheck.sh` every 10 min (systemd timer): the public `/healthz`, the relay's `/v1/admin/health` (aggregates only: requests under way, hub counters, the hour's upstream errors, content-check refusals and refusals, the database), free disk, and the age of the newest `cloud-*.db.gz` under `/opt/nanomuse/backups` (a problem when it is older than 48 hours, `BACKUP_MAX_H`, or there is none) — one line in the journal (`journalctl -t nanomuse-selfcheck`); with `ALERT_URL` in `.env` (a webhook taking `{"text": …}`) a problem is posted there, once an hour per problem |
+| backups | `/opt/nanomuse/backups/cloud-*.db.gz` or `cloud-*.tar.gz` for split storage, daily 04:10 UTC, 14 days (`KEEP_DAYS` in the service unit; the script's own default is 30), and a mirror of the record's files in `/opt/nanomuse/backups/blobs/` (`backup.sh`, systemd timer); with `cos.env` on the box, the day's copy also goes to a COS bucket encrypted ([Off the box](#off-the-box)) |
+| self-check | `selfcheck.sh` every 10 min (systemd timer): the public `/healthz`, the relay's `/v1/admin/health` (aggregates only: requests under way, hub counters, the hour's upstream errors, content-check refusals and refusals, the database), free disk, and the age of the newest `cloud-*.db.gz` or `cloud-*.tar.gz` under `/opt/nanomuse/backups` (a problem when it is older than 48 hours, `BACKUP_MAX_H`, or there is none) — one line in the journal (`journalctl -t nanomuse-selfcheck`); with `ALERT_URL` in `.env` (a webhook taking `{"text": …}`) a problem is posted there, once an hour per problem |
 | admin | `https://cloud.nanomuse.cn/app/admin/`, token in `/opt/nanomuse/relay/ADMIN_TOKEN.txt` (0600) |
 | DNS | DNSPod: `cloud` A → the box's address, same as the apex |
 
@@ -90,8 +90,8 @@ The database and `.env` are never touched. A change to `.env` needs
 ```bash
 ssh nanomuse-hk docker logs -f --since 10m nanomuse-relay      # codes when CODE_SENDER=log, errors
 ssh nanomuse-hk 'cd /opt/nanomuse/relay && docker compose ps'
-ssh nanomuse-hk /opt/nanomuse/relay/backup.sh                     # a backup right now
-scp nanomuse-hk:/opt/nanomuse/backups/cloud-*.db.gz ~/backups/   # a copy off the box by hand (the bucket gets one daily, below)
+ssh nanomuse-hk sudo /opt/nanomuse/relay/backup.sh                     # a backup right now
+scp 'nanomuse-hk:/opt/nanomuse/backups/cloud-*.gz' ~/backups/   # a copy off the box by hand (the bucket gets one daily, below)
 ```
 
 Sign-up is open; everyone gets ¥10 for the account's lifetime and +¥5 per
@@ -140,31 +140,43 @@ capacity check fails the service before copying or deleting expired backups;
 or review recovery points before retrying. This check cannot reserve space
 against other writers and does not automatically remove backups to make room.
 
+The script reads the running container's `CLOUD_DB` and optional
+`CLOUD_RECORDS_DB`, includes both WAL files in the space check, and runs
+SQLite's `quick_check` on each copy. For split storage it pins the two
+snapshots together under a short writer lock, then releases the lock before
+copying. Both copies share a new pair ID so restoring mismatched dates
+fails at startup. They travel together as `cloud-YYYYMMDD-HHMMSS.tar.gz`.
+Single-file backups keep the `cloud-YYYYMMDD-HHMMSS.db.gz` format.
+
+Restore into an empty directory first, with the relay stopped and a copy
+of the previous data directory kept for rollback. Use one command for the
+matching archive format. The split archive calls the core file `cloud.db`
+regardless of its original name.
+
 ```bash
-ssh nanomuse-hk 'cd /opt/nanomuse/relay && docker compose stop \
-  && gunzip -c /opt/nanomuse/backups/cloud-YYYYMMDD-HHMMSS.db.gz \
-     | docker compose run --rm --no-deps -T relay sh -c "cat > data/cloud.db && rm -f data/cloud.db-wal data/cloud.db-shm" \
-  && docker compose start'
+umask 077
+mkdir recovered
+# Single database
+gzip -dc /opt/nanomuse/backups/cloud-YYYYMMDD-HHMMSS.db.gz > recovered/cloud.db
+# Or, for split storage
+tar -xzf /opt/nanomuse/backups/cloud-YYYYMMDD-HHMMSS.tar.gz -C recovered cloud.db records.db
 ```
 
-The record's files go back with `sudo rsync -a /opt/nanomuse/backups/blobs/
-/opt/nanomuse/relay/data/blobs/` (then `sudo chown -R 10001:10001` on it); a
-turn whose file is missing is still read back, with the reference and no picture.
+Check each restored file with `PRAGMA quick_check` and confirm the result
+is `ok`. Use both files from one archive for split storage. Restore the
+mirror at `/opt/nanomuse/backups/blobs/` into `recovered/blobs/`. A missing
+media file leaves its reference without a picture. Use the recovered
+directory as the new bind mount with `sudo chown -R 10001:10001 recovered`.
+Set `CLOUD_DB` and, for a split archive, `CLOUD_RECORDS_DB` to match these
+names inside the container. Leave the records setting unset for a single
+database. Restore the matching `CLOUD_SECRET` from the saved environment
+file. Start with `docker compose up -d`, then verify sign-in, history and media
+before retiring the previous directory.
 
-No `sudo`: the copies under `/opt/nanomuse/backups` belong to the deploying
-user (`backup.sh` hands each one over, mode 0600; `BACKUP_OWNER` in the
-timer's environment names another owner), and the restored file is written
-by a one-off container of the relay's own image, which runs as uid 10001
-and so leaves `data/cloud.db` owned by the user the relay runs as. A
-`cloud.db` written on the host by the deploying user would stop the relay at
-start with the sentence about the directory not being writable. Copies taken
-before the hand-over was in `backup.sh` are root's; one `sudo chown -R
-"$USER" /opt/nanomuse/backups` on the box (or the next `deploy.sh`, which
-does the same) makes them readable too.
-
-A backup is only readable with the `CLOUD_SECRET` it was written under;
-`backup.sh` keeps a copy of `.env` next to the database copies for that
-reason (`env.latest`, 0600).
+The backup script keeps a local copy of `.env` whenever it changes
+(`env.latest`, mode 0600). Protect both the database and the environment
+file. Account lookup and identifier decryption need the original secret,
+but the database itself may contain readable message content.
 
 ## Off the box
 
@@ -173,8 +185,7 @@ in place, `backup.sh` also sends each day's copy to a COS bucket, encrypted on t
 to an [age](https://age-encryption.org) public key whose private half the maintainer keeps
 elsewhere (a password manager), so the bucket holds nothing anyone can read, Tencent
 included. `.env` (with `CLOUD_SECRET`) and the record's files (the pictures) never leave
-the box: a database copy without the secret is unreadable, and the pictures would be an
-unencrypted mirror of people's screens. The bucket's lifecycle rule, not the script,
+the box during this upload. Protect those copies separately. The bucket's lifecycle rule, not the script,
 expires the copies.
 
 Once, in the Tencent Cloud console (the box is in `ap-hongkong`; keep the bucket there,
@@ -225,12 +236,13 @@ so the daily 6 GB travel over the private network and cost no traffic):
    ```
 
 `ssh nanomuse-hk sudo /opt/nanomuse/relay/backup.sh` then ends with `backup: off the box
-as relay/cloud-….db.gz.age in …`; the journal of `nanomuse-relay-backup.service` has the
+as relay/cloud-….db.gz.age in …` (or `.tar.gz.age` for split storage); the journal of `nanomuse-relay-backup.service` has the
 line each night, and a failed upload is a warning there (the local copy stands). About
 ¥25 a month at 30 copies of 6 GB in standard storage; 低频存储 halves it.
 
 Restoring from the bucket needs a key that may read it (the account's own, in the console,
-not the write-only one), rclone with that key, and the private half of the age key:
+not the write-only one), rclone with that key, and the private half of the age key.
+For a split archive use `.tar.gz` in place of `.db.gz` in both commands.
 
 ```bash
 rclone copyto cos:nanomuse-backups-APPID/relay/cloud-YYYYMMDD-HHMMSS.db.gz.age ./cloud.db.gz.age

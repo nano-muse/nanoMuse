@@ -40,12 +40,14 @@ function useAnnouncements() {
   const scope = useLive().cloud.announcementScope ?? ''
   const state = useSyncExternalStore(store.subscribe, store.snapshot)
   const [now, setNow] = useState(Date.now)
+  const hasTimed = Boolean(scope && scope === state.scope && state.feed.announcements.some((i) => i.expires_at != null))
   useEffect(() => {
+    if (!hasTimed) return
     const tick = () => setNow(Date.now())
     const timer = window.setInterval(tick, 30_000)
     document.addEventListener('visibilitychange', tick)
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', tick) }
-  }, [])
+  }, [hasTimed])
   const items = scope && scope === state.scope ? currentAnnouncements(state.feed, announcementAge(state, Math.max(now, Date.now()))) : []
   return { state, items }
 }

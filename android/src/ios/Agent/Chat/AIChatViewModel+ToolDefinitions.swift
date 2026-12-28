@@ -206,6 +206,29 @@ extension AIChatViewModel {
             ))
         }
 
+        if NanoMuseIOSHands.shared.isEnabled {
+            tools.append(AgentToolDefinition(
+                name: "iphone_hands",
+                description: "Operate this iPhone's screen and other apps via the local WebDriverAgent runner (experimental). Coordinates (x, y, to_x, to_y) are in logical iOS points matching the screenshot width and height reported in each result. Always observe with screenshot or ui_tree before tapping, include target_label for every tap/type so safety guards can verify intent, and never proceed through payment, checkout, or deletion without user confirmation.",
+                parameters: [
+                    "tool_title": AgentToolParam(type: .string, description: "A concise 5-10 word summary of this screen action in the user's language."),
+                    "action": AgentToolParam(type: .string, description: "Screen action to perform", enumValues: ["screenshot", "ui_tree", "active_app", "tap", "double_tap", "long_press", "swipe", "type", "press_button", "launch_app", "activate_app", "wait"]),
+                    "x": AgentToolParam(type: .integer, description: "Logical point X coordinate (for tap, double_tap, long_press, swipe start)."),
+                    "y": AgentToolParam(type: .integer, description: "Logical point Y coordinate (for tap, double_tap, long_press, swipe start)."),
+                    "to_x": AgentToolParam(type: .integer, description: "Logical point target X coordinate (for swipe end)."),
+                    "to_y": AgentToolParam(type: .integer, description: "Logical point target Y coordinate (for swipe end)."),
+                    "duration": AgentToolParam(type: .integer, description: "Duration in seconds (for long_press, swipe, wait; omit for default)."),
+                    "text": AgentToolParam(type: .string, description: "Text to type into the focused field (for type)."),
+                    "button": AgentToolParam(type: .string, description: "Hardware button name (for press_button)", enumValues: ["home", "volume_up", "volume_down"]),
+                    "bundle_id": AgentToolParam(type: .string, description: "iOS app bundle ID or friendly app name (for launch_app / activate_app, e.g. 'com.apple.Preferences', '微信', 'Settings')."),
+                    "target_label": AgentToolParam(type: .string, description: "Visible button or control text being tapped, used for audit and payment/order safety checks."),
+                    "reason": AgentToolParam(type: .string, description: "Brief explanation of why this screen step is needed."),
+                ],
+                required: ["tool_title", "action"],
+                propertyOrdering: ["tool_title", "action", "bundle_id", "x", "y", "to_x", "to_y", "text", "button", "duration", "target_label", "reason"]
+            ))
+        }
+
         return tools
     }
 

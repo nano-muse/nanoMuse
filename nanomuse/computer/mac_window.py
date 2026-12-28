@@ -151,14 +151,20 @@ class WindowFrame:
     window: WindowInfo
     image_width: int
     image_height: int
+    nodes: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_local(self, x: float, y: float) -> tuple[float, float]:
+        """Window-picture pixels → window-local points (0..window.width, 0..window.height)."""
+        sx = self.window.width / self.image_width if self.image_width else 1.0
+        sy = self.window.height / self.image_height if self.image_height else 1.0
+        lx = min(max(x, 0.0), float(self.image_width)) * sx
+        ly = min(max(y, 0.0), float(self.image_height)) * sy
+        return round(lx, 2), round(ly, 2)
 
     def to_screen(self, x: float, y: float) -> tuple[float, float]:
         """Window-picture pixels → screen points (what CGEvents take)."""
-        sx = self.window.width / self.image_width if self.image_width else 1.0
-        sy = self.window.height / self.image_height if self.image_height else 1.0
-        px = self.window.x + min(max(x, 0.0), float(self.image_width)) * sx
-        py = self.window.y + min(max(y, 0.0), float(self.image_height)) * sy
-        return round(px, 2), round(py, 2)
+        lx, ly = self.to_local(x, y)
+        return round(self.window.x + lx, 2), round(self.window.y + ly, 2)
 
     def contains(self, x: float, y: float) -> bool:
         return 0 <= x <= self.image_width and 0 <= y <= self.image_height
@@ -355,8 +361,13 @@ class MacWindowHands:
     def look(self, app: str, title: str = "") -> tuple[bytes, WindowFrame]:
         """The window's picture (PNG) and the frame that maps its pixels back to the screen."""
         window = self.find(app, title)
+        nodes: list[dict[str, Any]] = []
         try:
-            png = self.adapter.capture(window.id)
+            capture_with_nodes = getattr(self.adapter, "capture_with_nodes", None)
+            if callable(capture_with_nodes):
+                png, nodes = capture_with_nodes(window.id)
+            else:
+                png = self.adapter.capture(window.id)
         except WindowUnavailable:
             raise  # the adapter's own words (a grant to switch on, a window that is gone)
         except Exception as exc:  # noqa: BLE001
@@ -365,14 +376,13 @@ class MacWindowHands:
             ) from exc
         if not png:
             raise WindowUnavailable(
-                f"the window of {window.owner} came back empty: switch on nanoMuse Desktop "
-                "(only that entry) under System Settings → Privacy & Security → Screen "
-                "Recording, then quit and reopen the app"
+                f"the window of {window.owner} came back empty: switch on nanoMuse Computer Use "
+                "under System Settings → Privacy & Security → Screen Recording"
             )
         width, height = png_size(png)
         if not width or not height:
             raise WindowUnavailable(f"the capture of {window.owner} was not a picture")
-        self.frame = WindowFrame(window, width, height)
+        self.frame = WindowFrame(window, width, height, nodes=nodes)
         return png, self.frame
 
     def _frame(self) -> WindowFrame:
@@ -381,7 +391,7 @@ class MacWindowHands:
         if not self.adapter.trusted():
             raise WindowUnavailable(
                 "macOS has not granted the process controlling this window permission to send "
-                "input. Check Accessibility for nanoMuse Desktop (or the terminal that started "
+                "input. Check Accessibility for nanoMuse Computer Use (or the terminal that started "
                 "the runtime), then take a fresh look before trying again."
             )
         if self.frame.window not in self.adapter.windows():
@@ -399,11 +409,32 @@ class MacWindowHands:
             )
         return frame.to_screen(x, y)
 
+    def _direct_executor(self) -> Any | None:
+        if getattr(self.adapter, "supports_direct_execute", False):
+            return getattr(self.adapter, "execute_window", None)
+        return None
+
+    def _run_direct(self, frame: WindowFrame, payload: dict[str, Any]) -> None:
+        executor = self._direct_executor()
+        assert executor is not None
+        out = executor(frame.window, payload)
+        if isinstance(out, dict):
+            note = str(out.get("note") or "").strip()
+            if note:
+                self.notes.append(note)
+
     # ------------------------------------------------------------------ the verbs
     def click(self, x: float, y: float, button: str = "left", clicks: int = 1) -> None:
         frame = self._frame()
         sx, sy = self._point(frame, x, y)
         self.last_point = (sx, sy)
+        kind = {"right": "right_click", "middle": "middle_click"}.get(button, "click")
+        if clicks >= 2 and kind == "click":
+            kind = "double_click"
+        if self._direct_executor() is not None:
+            lx, ly = frame.to_local(x, y)
+            self._run_direct(frame, {"action": kind, "x": lx, "y": ly, "use_ax": self.use_ax})
+            return
         if button == "left" and clicks == 1 and self.use_ax:
             try:
                 if self.adapter.ax_press(frame.window.pid, sx, sy):
@@ -411,15 +442,16 @@ class MacWindowHands:
                     return
             except Exception as exc:  # noqa: BLE001 — AX is a shortcut, never a stop
                 logger.debug("AXPress at ({}, {}) failed: {}", sx, sy, exc)
-        kind = {"right": "right_click", "middle": "middle_click"}.get(button, "click")
-        if clicks >= 2 and kind == "click":
-            kind = "double_click"
         self._post_mouse(frame.window.pid, mouse_sequence(kind, sx, sy))
 
     def move(self, x: float, y: float) -> None:
         frame = self._frame()
         sx, sy = self._point(frame, x, y)
         self.last_point = (sx, sy)
+        if self._direct_executor() is not None:
+            lx, ly = frame.to_local(x, y)
+            self._run_direct(frame, {"action": "move", "x": lx, "y": ly})
+            return
         self._post_mouse(frame.window.pid, mouse_sequence("move", sx, sy))
 
     def drag(self, x: float, y: float, x2: float, y2: float) -> None:
@@ -427,18 +459,30 @@ class MacWindowHands:
         sx, sy = self._point(frame, x, y)
         ex, ey = self._point(frame, x2, y2)
         self.last_point = (ex, ey)
+        if self._direct_executor() is not None:
+            lx, ly = frame.to_local(x, y)
+            lx2, ly2 = frame.to_local(x2, y2)
+            self._run_direct(frame, {"action": "drag", "x": lx, "y": ly, "x2": lx2, "y2": ly2})
+            return
         self._post_mouse(frame.window.pid, mouse_sequence("drag", sx, sy, ex, ey))
 
     def scroll(self, x: float, y: float, dy: float) -> None:
         frame = self._frame()
         sx, sy = self._point(frame, x, y)
         self.last_point = (sx, sy)
+        if self._direct_executor() is not None:
+            lx, ly = frame.to_local(x, y)
+            self._run_direct(frame, {"action": "scroll", "x": lx, "y": ly, "dy": dy})
+            return
         # the dialect counts pixels, positive = down; a scroll wheel event counts pixels
         # too, with positive = up (the content moves down)
         self.adapter.post_scroll(frame.window.pid, sx, sy, -dy)
 
     def type(self, text: str) -> None:
         frame = self._frame()
+        if self._direct_executor() is not None:
+            self._run_direct(frame, {"action": "type", "text": text})
+            return
         for chunk in unicode_chunks(text):
             if chunk == "\n":
                 self._post_keys(frame.window.pid, key_sequence(["enter"]))
@@ -452,6 +496,9 @@ class MacWindowHands:
             events = key_sequence(keys)
         except ValueError as exc:
             raise WindowUnavailable(str(exc)) from exc
+        if self._direct_executor() is not None:
+            self._run_direct(frame, {"action": "key", "keys": list(keys)})
+            return
         self._post_keys(frame.window.pid, events)
 
     def open_app(self, name: str) -> str:
@@ -657,25 +704,44 @@ class QuartzAdapter:
 
 # ---------------------------------------------------------------------- through the helper
 class OperatorWindowAdapter:
-    """Window mode under nanoMuse Desktop: the windows and their pictures come from the
-    app's helper through the operator (``/windows``, ``/window``), the events go out through
-    ``events`` — a :class:`QuartzAdapter` by default, a fake in the tests.
+    """Window mode under nanoMuse Desktop: the windows, their pictures (and optional AX
+    nodes) come from the app's helper through the operator (``/windows``, ``/window``).
 
-    The operator's refusals come back in its words: a 403 (the helper's Screen Recording
-    row is off) and a 404 (the window is gone) are :class:`WindowUnavailable`, retried on
-    the next look; anything else (the helper did not start, the app's server is gone)
-    is raised as is and read as the layer failing (:class:`WindowLayerBroken`)."""
+    When ``use_helper_input=True`` (upgraded *nanoMuse Computer Use* helper), ALL window
+    input (clicks, typing, shortcuts, drags, scrolls, AX press) ALSO runs inside the helper
+    via ``POST /window/execute`` (AX-first + SkyLight window-targeted routing) — eliminating
+    both the pyobjc dependency and the TCC identity split between helper and main app.
+    Older helpers without ``/window/execute`` keep ``events`` (a :class:`QuartzAdapter`, or
+    a fake in tests).
 
-    def __init__(self, client: OperatorClient, events: MacAdapter | None = None) -> None:
+    The operator's refusals come back in its words: a 403 (permission off), 404 (window gone),
+    409 (window moved/resized) and 423 (screen locked) are :class:`WindowUnavailable`, retried
+    on the next look; anything else (the helper did not start, the app's server is gone) is
+    raised as is and read as the layer failing (:class:`WindowLayerBroken`)."""
+
+    def __init__(
+        self,
+        client: OperatorClient,
+        events: MacAdapter | None = None,
+        *,
+        use_helper_input: bool = False,
+    ) -> None:
         self.client = client
-        self.events: MacAdapter = events if events is not None else QuartzAdapter()
+        self._use_helper_input = bool(use_helper_input and events is None)
+        self.events: MacAdapter | None = (
+            events if events is not None else (None if self._use_helper_input else QuartzAdapter())
+        )
+
+    @property
+    def supports_direct_execute(self) -> bool:
+        return self._use_helper_input
 
     # -- windows (the helper's)
     def windows(self) -> list[WindowInfo]:
         try:
             listed = self.client.windows()
         except OperatorError as exc:
-            if exc.status == 403:
+            if exc.status in (403, 423):
                 raise WindowUnavailable(str(exc)) from exc
             raise
         out: list[WindowInfo] = []
@@ -703,33 +769,62 @@ class OperatorWindowAdapter:
                 continue
         return out
 
-    def capture(self, window_id: int) -> bytes | None:
+    def capture_with_nodes(self, window_id: int) -> tuple[bytes | None, list[dict[str, Any]]]:
         try:
             shot = self.client.window(window_id)
         except OperatorError as exc:
-            if exc.status in (403, 404):
+            if exc.status in (403, 404, 423):
                 raise WindowUnavailable(str(exc)) from exc
             raise
         data = str(shot.get("base64") or "")
-        return base64.b64decode(data) if data else None
+        raw_nodes = shot.get("nodes")
+        nodes = [n for n in raw_nodes if isinstance(n, dict)] if isinstance(raw_nodes, list) else []
+        return (base64.b64decode(data) if data else None), nodes
 
-    # -- events (this process's, through pyobjc)
+    def capture(self, window_id: int) -> bytes | None:
+        png, _nodes = self.capture_with_nodes(window_id)
+        return png
+
+    def execute_window(self, window: WindowInfo, payload: dict[str, Any]) -> dict[str, Any]:
+        req = {
+            "id": window.id,
+            "pid": window.pid,
+            "expected_bounds": [window.x, window.y, window.width, window.height],
+            **payload,
+        }
+        try:
+            return self.client.window_execute(req)
+        except OperatorError as exc:
+            if exc.status in (400, 403, 404, 409, 423):
+                raise WindowUnavailable(str(exc)) from exc
+            raise WindowLayerBroken(str(exc)) from exc
+
+    # -- legacy event methods (used when `events` is injected or with an older helper)
     def post_mouse(self, pid: int, event: MouseEvent) -> None:
+        assert self.events is not None
         self.events.post_mouse(pid, event)
 
     def post_key(self, pid: int, event: KeyEvent) -> None:
+        assert self.events is not None
         self.events.post_key(pid, event)
 
     def post_text(self, pid: int, text: str) -> None:
+        assert self.events is not None
         self.events.post_text(pid, text)
 
     def post_scroll(self, pid: int, x: float, y: float, dy: float, dx: float = 0.0) -> None:
+        assert self.events is not None
         self.events.post_scroll(pid, x, y, dy, dx)
 
     def ax_press(self, pid: int, x: float, y: float) -> bool:
+        if self.events is None:
+            return False
         return self.events.ax_press(pid, x, y)
 
     def trusted(self) -> bool:
+        if self._use_helper_input:
+            return True
+        assert self.events is not None
         return self.events.trusted()
 
 

@@ -37,7 +37,7 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 
 ## 安全等级 {#safety-level}
 
-在**设置 → 权限**选择谨慎、均衡或免打扰。你在这里发起的任务可以直接在内置浏览器中点击和输入，包括首次操作。受保护的浏览器和设备操作仍遵循各自的权限规则。如果你在旧版开过「免打扰」，请重新选一次以允许首次操作直接执行。在本机对话中，遇到浏览器账号登录接管或缺少必要信息等必须由你配合的步骤仍会提示你；如果你已在对话中提前提供了非支付类账号登录信息，智能体可直接继续而不再打扰。拒绝审批时可以补充原因，也可以在权限页清除这些记录。
+在**设置 → 权限**选择谨慎、均衡或免打扰。免打扰模式不弹权限审批卡或普通提问卡。只有本机对话缺少登录信息或验证码时，才会请你接管。需要新授权的步骤会跳过，其他已获许可的操作继续执行，任务结束时会说明跳过的原因。后台、定时和远程任务不会请求接管。内置浏览器和[实验性的 iPhone 屏幕操作](ios-hands-experimental.md)仍会拦截受保护的操作。如果你在旧版选择了免打扰，请重新选择以允许首次操作。
 
 应用启动或回到前台时会向已配置的中继服务检查公告，自动检查间隔至少 15 分钟，也可在公告页手动刷新。中文界面显示中文，其他界面显示英文。公告仅包含纯文本和可选的 HTTPS 链接，链接需点按后才会打开。公告不会写入对话记录或模型上下文，过期后不再显示，应用锁定时隐藏。检查失败不影响聊天。
 
@@ -54,6 +54,10 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 
 在 Muse 布局的本地主要聊天中，打开**更多 → 思考强度**，可关闭思考或选择当前模型支持的强度。在本地旁聊中，点击聊天页眉的灯泡，可打开同一个选择界面。选择只作用于当前聊天，并随聊天保存；草稿创建为对话时，也会保留你明确选择的「关闭」。没有明确选择时，新对话沿用模型组默认值。不支持思考的模型会显示说明；只读的远端聊天不提供此控件。模型组默认值仍在**设置 → 模型组 → 会话默认值**中。
 
+## 清空同步副本 {#clearing-synced-conversations}
+
+清空云端副本后，iPhone 上的聊天仍会保留。即使其他设备已新建主要聊天，重连时也只发送待发和新增的消息。如果在这台手机上关闭对话同步再重新开启，本机可同步的历史记录会再次上传。
+
 ## 设备对话 {#device-chats}
 
 在 Muse 布局中打开「新建对话」，选择同账号下的一台设备。也可以从聊天抽屉的「电脑」页面发起设备对话，再从「旁聊」打开。按 Command-N 也会打开同一个设备选择列表。后续消息会发往选定的设备，每个设备对话各有自己的上下文和草稿。目标离线时也可以创建对话，发送时目标需要在线并支持 `task.status`。
@@ -63,6 +67,8 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 ## 这里哪些是 nanoMuse 的 {#what-is-nanomuse-here}
 
 创建目标或编辑目标时可以设置截止日。打开动态后，会看到一项临近截止或最近逾期的目标，以及下一项未完成的步骤。可以直接勾选完成、打开目标、明天再看或隐藏这次截止日。卡片离线可用。本机截止通知默认开启；如果之前在动态设置里关过，升级后继续保持关闭，系统通知权限仍需授权。在想接收截止通知的目标菜单中关闭定期跟进后，iPhone 会为最近的一项目标安排截止日当地时间 09:00 的通知。点过稍后提醒的目标可安排到推迟后的那天。锁屏只提示查看动态。完成或改期会更新待发通知。如果应用一直挂起，系统仍可投递已安排的那一条。
+
+想马上看到第一条动态，点右上角的滑杆，填一个具体主题，比如「周末骑行前要检查什么」，再点「现在写一版」。这会保存刚才的修改，只把主题和语言发给已配置的模型，生成一份简短清单。没有聊天记录或目标、关了每日例程也能用。
 
 动态可以根据目标，也可以根据最近日记里有明确时间的约定做准备。另一篇笔记或已记录的偏好要能补充相关细节，卡片里可以核对两处原文。已取消或已过期的约定会被筛掉。定时准备只读取已有材料。
 
@@ -89,7 +95,7 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 - **提示词容量管理**（1.0.8，`NanoMuseContextBudget.swift`、`NanoMusePromptDiet.swift`）。上下文窗口是模型单次能接收、生成的内容容量。对于 64k 及以上窗口，摘要阈值统一为 32k token，上游原规则是距窗口上限 20k；旧的大型工具结果从 28k 起存到磁盘。`browser_use` 参数结构说明已精简，但保留所有动作、参数。数字依据见 Android 页。`AIChatViewModel` 的三处调用有标记，原策略分级及测试不变。
 - **Muse 主界面**（0.1.33，iPad 从 0.1.34 起支持）。根视图由 `NanoMuseRoot` 替代上游 `ContentView`。设置 → nanoMuse 的「Muse 主页」「在对话顶部显示形象和名字」控制布局，抽屉中也可切回 OpenMinis 布局。聊天顶部由 `NanoMuseHeader.swift` 显示形象、名字、状态。优先级为：有问题或审批（操作前请求你确认）时「等你回复」；否则工具的 `tool_title`，如「打开携程网站」；再是「正在写回复」「正在处理：〈简述〉」；空闲显示模型名。绘制新形象时改为形象流程进度。`NanoMuseFaces.swift` 优先使用 Application Support 的自绘形象，其次使用桌面或网页设置的 emoji 与背景色，保存在 `avatar/emoji.json`，作为静态图显示，手机尚无选择器；再否则使用包内小龙。五种状态沿用其他客户端的呼吸、浮动、倾斜、弹出、抖动；开启「减弱动态效果」后，静态形象不动，仅保留状态淡入淡出。点形象进入智能体页面。
 
-  可通过智能体页面钢笔菜单或形象工作室的「你自己的视频…」使用个人短片，代码为 `NanoMuseOwnClip.swift`。接受 MP4、MOV，H.264 或 HEVC，最长 15 秒、最大 30 MB，预览确认后使用，仅存于本机 `Application Support/nanomuse/avatar/own-clip.mp4`。视频和静帧都排除在 iCloud、电脑备份之外，点「默认形象」可移除，备用规则见 [avatar.md](avatar.md)。选择视频后先关闭照片选择器，再打开预览；预览须明确点「使用」或「取消」才关闭，避免动画切换丢失候选。
+  可通过智能体页面钢笔菜单或形象工作室的「你自己的视频…」使用个人短片或动态 GIF（可从照片或文件选择），代码为 `NanoMuseOwnClip.swift`。接受 MP4、MOV（H.264 或 HEVC）以及动态 GIF，最长 15 秒、最大 30 MB，拒绝静态 GIF 和损坏文件，预览确认后使用，仅存于本机 `Application Support/nanomuse/avatar/own-clip.mp4` 或 `own-clip.gif`。视频和静帧都排除在 iCloud、电脑备份之外，点「默认形象」可移除，备用规则见 [avatar.md](avatar.md)。选择文件后先关闭选择器，再打开预览；预览须明确点「使用」或「取消」才关闭，避免动画切换丢失候选。
 
   抽屉提供会话、搜索、新旁聊、「设为主要聊天」「全部对话」和 nanoMuse 设置。点圆形按钮可打开，主要聊天也可从左边缘滑入。`NanoMuseEdgeSwipe.swift` 把屏幕边缘手势挂到窗口，与 Android 聊天页一致；打开的旁聊仍保留系统返回手势。
 - **智能体页面**（0.1.34，`NanoMuseAgentPage.swift`，对应 Android `ui/profile`）。页面显示大形象、钢笔角标、名字、「在线」。钢笔提供「更换形象」，向主要聊天输入框填入「把形象改成 」，以及「编辑名称」「形象工作室」。四个面板为：「动态」，汇总最近两天的用户要求和执行情况；「审批」，查看并撤销长期「总是允许」授权；「每日」，显示例程、目标检查及下次时间，可「管理例程」；「SOUL 与记忆」，编辑 SOUL.md、GLOBAL.md。另有分享面板 `NanoMuseAvatarShareSheet`，对应 Android `ui/avatar/AvatarShareSheet.kt`。
@@ -105,7 +111,7 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 
   模型组先显示八项，依次为任务目录默认、当前选项、原列表顺序，末尾「还有 n 个」展开。总数超过八项时，「自动」下方出现「搜索模型」，按 id 或显示名即时过滤，显示全部匹配项，隐藏无匹配组，没有结果显示「没有匹配的模型」。`NanoMusePickerList` 由 `NanoMuseModelSlotsTests` 测试。保存 key 后，`NanoMuseVendorSheet` 显示「用它来做什么」，支持的用途各有默认开启的开关，图片和视频仅 DashScope 显示，iPhone 不显示操作本机屏幕。「就这样」将勾选项改用服务商默认模型，「暂不」不修改，单纯保存 key 不再切换。自有对话模型失败时，已登录用户的失败卡片及上游普通错误会增加「这次改用 nanoMuse Cloud」，由 `NanoMuseCloudOnce` 在 `resolveCurrentEntry()` 开头让本轮走中继模型，不更改任何配置。媒体失败没有 Cloud 重试。中继菜单登录时保存在本机，打开页面时刷新。「图像与视频模型」快捷入口仍保留，提供自动生成动画开关和短片按钮。
 - **共享连接器清单**（0.1.34，`NanoMuseConnectors.swift` 的 `NanoMuseSharedConnectors`）。profile 的 `connectors` 记录哪些设备连接了哪些服务，包含 id、标签、去掉查询参数的地址、登录方式、启用状态、时间、设备，不含令牌。手机上传自己的条目并获取其他设备条目，在「你的其他设备上」显示「已在〈设备〉上连接，在这台手机上登录一次，这里也能用」。账号继续使用选项按地区排列，中国大陆优先百炼，其他地区优先「使用 OpenRouter 登录」。
-- **连接器**（`NanoMuseConnectors.swift`）。内置 `connectors.json` 来自桌面目录，由 `node scripts/connectors-json.mjs` 更新，CI 用 `--check` 校验。MCP 授权依次执行 initialize、401、受保护资源元数据、授权服务器元数据、RFC 7591 注册，再交上游 `MCPOAuthController`；也支持 key、公开、自动类型服务。八个不接受客户端注册的服务会要求提供 client id，并显示可复制的回调地址。设置原「MCP Integrations」改为「连接器」，末尾「你自己的服务器」进入上游 MCP 编辑页。
+- **连接器**（`NanoMuseConnectors.swift`）。内置 `connectors.json` 来自桌面目录，由 `node scripts/connectors-json.mjs` 更新，CI 用 `--check` 校验。MCP 授权依次执行 initialize、401、受保护资源元数据、授权服务器元数据、RFC 7591 注册，再交上游 `MCPOAuthController`；也支持 key、公开、自动类型服务。不接受客户端动态注册的服务会要求提供 client id，并显示可复制的回调地址。设置原「MCP Integrations」改为「连接器」，末尾「你自己的服务器」进入上游 MCP 编辑页。
 - **数据控制**（`NanoMuseDataControls.swift`）。显示中继 0.29 请求记录的轮数、自有 key 轮数、图片数和保留期限，提供训练集开关及数量、隐私页，以及确认后同时删除完整记录和训练轮次的操作。1.0.7 起手机参与完整记录，见 [cloud.md](cloud.md#the-record)：账号聊天请求由 `NanoMuseCloudHeaders.swift` 带 `X-NanoMuse-Device`、`X-NanoMuse-Conversation`；自有 key 轮次结束后，`NanoMuseOwnTurns.swift` 包装服务商，将整轮和图片文件上传，不上传 key、Base URL。hub hello 的 `device.llm` 标明新聊天模型来源。`NanoMuseProfile.swift` 通过 profile 的 `clips` 上传本机生成的形象短片，并将其他设备的短片保存到动画目录，使同账号形象只生成一套动画。
 
   **来源与执行事件**。 中继 0.31 起，`NanoMuseProvenance.swift`、`NanoMuseClientEvents.swift`、`NanoMuseFeedback.swift`、`NanoMuseGateEvents.swift` 为请求附上 `X-NanoMuse-Run`，注明用户、例程、动态、目标检查或 hub 远端任务，另有聊天轮次、轮内调用序号和 `X-NanoMuse-Platform: ios`。自有 key 上传同样字段，见 [cloud.md](cloud.md#provenance)。智能体服务商再包装一层，`NanoMuseHeadless.run` 注明后台任务类型，保证输入、重试、例程、hub 任务使用同一格式。登录后，`POST /v1/events` 上报 `apple-*` 命令权限检查与面板回答、本轮手动停止或错误，以及最新回复的赞踩。停止后输入框上方会问「为什么停下来？」，提供五个单词选项和「跳过」，例程和远端任务不问。仅发送命令名、类别、回答者、等待时间等代码和数字，不含参数或对话文字，见 [cloud.md](cloud.md#client-events)，删除轮次时一并清除。
@@ -131,8 +137,8 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 
   设置 → 外观 →「输入区检查」会给输入列画红框，并生成诊断报告：窗口和安全区域、输入列位置、探测视图全部 UIKit 祖先的位置、隐藏和透明度、窗口内文本框和集合视图、监视事件，可用「复制」提交问题，无需 Mac 即能提供视图层级。输入框采用 SwiftUI `TextField(axis: .vertical)`、`@FocusState`、`lineLimit(1...6)`，替代上游 `UIViewRepresentable` 文本视图。原实现支持而新实现不提供的能力包括：直接粘贴图片（改从加号菜单「粘贴图片」操作，仅剪贴板有图时出现）、选择替换以供纠错学习、`@` 菜单精确光标位置（现在使用末尾）、预计超过六行文字的滑动发送，以及 iOS 16 弹层硬件方向键 / Tab 导航，iOS 17+ 通过 `onKeyPress` 支持。硬件回车发送，Shift+Return 换行；屏幕回车依 设置 → 外观 →「回车发送」设置，听写仍通过「返回键盘输入」结束。
 - **启动画面**（0.1.38，`NanoMuse/NanoMuseLaunch.storyboard`、`NanoMuse/NanoMuseLaunch.xcassets`）。在系统背景上显示标志，不含文字，支持深浅色。上游 storyboard 保留，`scripts/rebrand.py` 将 `INFOPLIST_KEY_UILaunchStoryboardName` 指向自有文件。iOS 按安装缓存启动画面，更新后可能仍显示几次旧图，重装会立即显示新图。
-- **旁聊同步与执行状态**（0.1.38，约定 C9，`NanoMuseSync.swift`、`NanoMusePresence.swift`、`NanoMuseSyncSettings.swift`、`NanoMuseFromDeviceCaption.swift`）。数据控制 →「同时同步旁聊」按设备保存，默认关；只上传主要聊天，下载请求带 `scope=main`，仍收到的旁聊记录会忽略。打开后以 `since=0&scope=all&tail=300` 获取一次，按 `mid` 去重，旁聊在下一次上传时发送；关闭后缩小同步范围，不删除数据。同步表首次拉取使用 `since=0&tail=300`，先取最近 300 条文字，而非全部历史。用户消息上传后及本轮结束上传后，调用 `POST /v1/sync/working {cid, working}` 更新状态。hub `working` 和 `/v1/sync/state` 的 `working` 列表形成十分钟过期的映射，远端用户消息下方显示「〈device〉正在处理…」。句子存在 `ChatMessage.nmWorkingDevice`，中继 0.31 有 `state`、`detail` 时，`NanoMusePresence.sentence` 显示具体步骤或「〈device〉在等你确认」。末尾为远端用户消息时，`recheckCanResumeFromHistory` 不开启 `canResume`，因为它不是本机中断轮次，不显示恢复提示、不提供继续、不重发。
-- **登录与中继选择**（0.1.38，`NanoMuseCloud.swift`、`NanoMuseCloudView.swift`、`NanoMuseRelayPicker.swift`）。手机号国家码不是 +86 时，在请求验证码前即提示「短信验证码目前只发往中国大陆号码。请改用邮箱。」，中继 `phone_region` 同样显示此说明。登录页「使用其他服务器」打开地址面板，可「检查」`GET /healthz`，再「使用这个服务器」。除自有网络外必须 HTTPS，地址判断与代理直连一致，由 `NanoMuseProxy.isLocal`、Android `LanOnly` 实现。先解析地址，所以 `10.foo.example.com` 是公网名称；私网、Tailscale 的 `100.64/10`、回环、链路本地、IPv6 ULA、`localhost`、无点名称，以及 `.local`、`.lan`、`.home`、`.internal`、`.home.arpa`、`.localdomain`、`.ts.net` 视为自有网络。登录后账号页显示「服务器：〈host〉」与「更改」，更改会先退出，因为 key 只属于签发它的中继。
+- **旁聊同步与执行状态**（0.1.38，约定 C9，`NanoMuseSync.swift`、`NanoMusePresence.swift`、`NanoMuseSyncSettings.swift`、`NanoMuseFromDeviceCaption.swift`）。数据控制 →「同时同步旁聊」按设备保存，默认开启。关闭时只上传主要聊天，下载请求带 `scope=main`，仍收到的旁聊记录会忽略。打开后以 `since=0&scope=all&tail=300` 获取一次，按 `mid` 去重，旁聊在下一次上传时发送；关闭后缩小同步范围，不删除数据。同步表首次拉取使用 `since=0&tail=300`，先取最近 300 条文字，而非全部历史。用户消息上传后及本轮结束上传后，调用 `POST /v1/sync/working {cid, working}` 更新状态。hub `working` 和 `/v1/sync/state` 的 `working` 列表形成十分钟过期的映射，远端用户消息下方显示「〈device〉正在处理…」。句子存在 `ChatMessage.nmWorkingDevice`，中继 0.31 有 `state`、`detail` 时，`NanoMusePresence.sentence` 显示具体步骤或「〈device〉在等你确认」。末尾为远端用户消息时，`recheckCanResumeFromHistory` 不开启 `canResume`，因为它不是本机中断轮次，不显示恢复提示、不提供继续、不重发。
+- **登录与中继选择**（0.1.38，`NanoMuseCloud.swift`、`NanoMuseCloudView.swift`、`NanoMuseRelayPicker.swift`）。手机号国家码不是 +86 时，在请求验证码前即提示「短信验证码目前只发往中国大陆号码。请改用邮箱。」，中继 `phone_region` 同样显示此说明。登录页「使用其他服务器」打开地址面板，可「检查」`GET /healthz`，再「使用这个服务器」。切换服务器后，登录页会清空原来的验证码和重发倒计时，加载新服务器的设置。如果要用验证码登录，请向新服务器重新申请。「检查」只确认中继返回了正常状态和版本号，不会尝试登录。如果检查通过但登录时报 HTTP 404 或 405，请核对页面上的主机和端口，并确认服务器接受 `/v1/auth/` 下的 POST 请求。除自有网络外必须 HTTPS，地址判断与代理直连一致，由 `NanoMuseProxy.isLocal`、Android `LanOnly` 实现。先解析地址，所以 `10.foo.example.com` 是公网名称；私网、Tailscale 的 `100.64/10`、回环、链路本地、IPv6 ULA、`localhost`、无点名称，以及 `.local`、`.lan`、`.home`、`.internal`、`.home.arpa`、`.localdomain`、`.ts.net` 视为自有网络。登录后账号页显示「服务器：〈host〉」与「更改」，更改会先退出，因为 key 只属于签发它的中继。
 - **按账号显示聊天**（0.1.39，约定 C10，`NanoMuseSync.swift`、`NanoMuseShell.swift`）。对话归首次上传或下载它时登录的账号，映射存在该账号的同步表。`nanomuse-sync-accounts.json` 为每个曾登录账号保留独立表，以中继内部 `account.id` 为键，不使用手机号、邮箱。登录后，列表和聊天页显示本账号以及尚未被任何账号同步的聊天；其他账号聊天保留但隐藏，不会传到当前账号。未归属聊天首次上传后即归当前账号。换账号时重新设置游标，先获取 `tail=300` 并清除在线状态；切回原账号恢复其对话、主要聊天。此版本退出时显示本机全部聊天，但不再同步。名字、形象已按账号同步，本地记忆在这时尚未隔离。
 - **完整的账号数据隔离**（0.1.40，约定 C12，`NanoMuseAccountData.swift`、`NanoMuseSignOutSheet.swift`）。所有聊天无论是否同步，都在 `nanomuse-owners.json` 中有归属记录。聊天列表、「聊天」「资源库」「今天的聊天」、Siri 快捷方式及上传，只处理当前账号内容。退出后只显示未登录时创建的聊天。本机退出、所有设备退出、切换服务器都显示同一面板，「把这个账号的聊天留在这台设备上」默认关闭。关闭会删除本机账号聊天、记忆、动态、目标、例程、形象和同步表，避免以后登录把删除误同步到其他设备。开启则移到 `MinisConfig/nanomuse/accounts/<hash>/`，同账号重新登录恢复。换账号也走此流程，删除账号不询问、全部移除。刷新遇到 `401 bad_key`，例如其他设备撤销或中继重置，则默认走保留流程：数据单独保存、key 删除，`NanoMuseCloud.signInEnded` 让登录页持续提示登录已结束、聊天保留等待重新登录。只有 `401 account_deleted` 才删除，规则为 `NanoMuseAccountData.keepOnRefusedKey`，由 `NanoMuseAccountsTests` 测试。中继 key 使用 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，不进入 iCloud 钥匙串。全新安装若无标记、服务商、聊天，会清理上次遗留的本机专用钥匙串条目。完整表见 [sync.md](sync.md)。
 - **第 9 轮检查的界面调整**（`NanoMuseCloudView.swift`、`NanoMuseFirstRun.swift`、`NanoMuseAvatarFlow.swift`、`NanoMuseDevicesSection.swift`、`NanoMuseShell.swift`）。登录输入框上方显示 App 标志，提示为「中国大陆手机号或邮箱」。输入其他国家码时即时显示短信仅支持大陆的说明，无需提交后才发现。底部说明中继保存账号 id、打码标识、用量、名字、形象，与 Android 一致，并链接隐私政策，替代 GitHub。首次通知页同样显示标志。设置视频模型后选好新形象，会说明四段短片将在后台生成。设备列表显示离线设备上次在线时间；点在线设备在主要聊天填入 `@〈name〉 `，与 Reach「交给这台设备」相同。`NanoMuseRoot` 先确认是否需引导再绘制，避免新安装先闪现主界面。首次对话第四句也说明登录后主要聊天会同步到其他设备，可在「数据控制」关闭，不再声称只发给模型，各语言、Android 一致。
@@ -262,6 +268,8 @@ gh secret set IOS_DIST_P12_PASSWORD -R nano-muse/nanoMuse < dist.p12.pass
 默认执行器为 `macos-26`。若 GitHub 套餐不提供此标签，可改为 `macos-15`、`xcode-version: latest-stable`，但将缺少项目要求的 iOS 26 SDK。
 
 ## 连接器 OAuth 登录 {#connector-oauth}
+
+**Asana** 已改用 MCP v2。用过旧版连接器时，请到**设置 → 连接器 → Asana** 重新登录。创建自己的 [Asana MCP 应用](https://developers.asana.com/docs/integrating-with-asanas-mcp-server)，为应用开放对应工作区，完整复制手机显示的回调地址到应用设置，再填写客户端 ID 和密钥。自定义服务器地址不会被替换。
 
 交换和刷新令牌时会明确请求 JSON 响应。即使服务商返回 HTTP 200，只要响应包含 OAuth 错误，就会视为登录失败。错误提示只显示固定错误码，不展示服务商响应原文或凭据。刷新响应无效时，已保存的令牌不会被替换。
 

@@ -96,7 +96,12 @@ def _extract_workspace_rel_parts(subject: str, workspace_root: Path) -> tuple[st
     if parsed.scheme == "file":
         if parsed.netloc not in ("", "localhost"):
             return None
-        raw_path = url2pathname(parsed.path)
+        try:
+            raw_path = url2pathname(parsed.path)
+        except (OSError, ValueError):
+            # Python 3.15 parses the path again and raises for an authority hiding
+            # in the path, ``file:////host/share/file`` and similar malformed URLs.
+            return None
         if (
             not raw_path
             or "\x00" in raw_path

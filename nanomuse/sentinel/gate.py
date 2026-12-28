@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from weakref import WeakValueDictionary
 
+from nanomuse.agent.holds import login_handoff
 from nanomuse.config import UNATTENDED_MODES, SentinelSettings
 from nanomuse.logger import logger
 from nanomuse.schema import STEP_KEY, RiskLevel, ToolCall, ToolResult
@@ -204,7 +205,12 @@ class Sentinel:
         if self.settings.mode not in UNATTENDED_MODES:
             return True
         task = _current_task.get()
-        return task is None or task.run == "person"
+        return task is not None and task.run == "person"
+
+    def allows_handoff_reason(self, reason: object) -> bool:
+        return self.settings.mode not in UNATTENDED_MODES or (
+            self.allows_interactive_handoff() and login_handoff(reason)
+        )
 
     # ------------------------------------------------------------------ grants
     def forget_approvals(self) -> None:
@@ -442,6 +448,16 @@ class Sentinel:
                 and (
                     assessment.warnings
                     or result_policy.tainted_ask
+                    or tool.name == "ask_user"
+                    or (
+                        self.settings.mode == "unattended_local"
+                        and (assessment.requires_explicit_approval or tool.name == "send_email")
+                    )
+                    or (
+                        tool.name in {"browser", "phone_act", "computer_act"}
+                        and args.get("action") == "hand_over"
+                        and not self.allows_handoff_reason(args.get("reason"))
+                    )
                     or (
                         tool.name in {"computer_act", "phone_act"}
                         and assessment.risk == RiskLevel.SENSITIVE

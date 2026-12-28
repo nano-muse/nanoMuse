@@ -135,6 +135,20 @@ The default word list is Chinese and English; edit `[gui] sensitive_words` for o
 
 On the computer there is one more ask, per application: the first `computer_act` in an app in a conversation asks *Let <Muse> use <App>?* with once / this conversation / always, kept as a `computer_app:<id>` grant (Settings → Permissions). The per-action rules above still apply inside the app. A sensitive click or drag is marked as potentially outbound for taint policy. On macOS the hands can work in that app's window alone: [every-device.md](every-device.md#window-mode-macos).
 
+### Unattended screen input
+
+In a local Unattended chat, ordinary navigation and input in a verified window
+can proceed without a card. The desktop selects this mode using a signed,
+action-specific ticket. The ticket cannot approve a protected action.
+When a click, submission, shortcut or unknown target requires approval, the
+runtime stops the step. The desktop does not show a permission card or resend
+the action with confirmation. Other authorized work can continue.
+
+Only a missing login or verification code can pause a direct local task for
+hand-over. Ordinary questions and requests to grant access stay silent.
+On return, the agent checks the screen again. A cancelled or timed-out
+hand-over cannot authorize a step.
+
 ### Handing the screen over
 
 Passwords, one-time codes, CAPTCHAs and payment confirmations are the person's to type. The operator's `hand_over` action (and `computer_act` / `phone_act` / `browser` → `hand_over`, with a `reason`) puts a *Your turn: <reason>* card with a **Done** button in the chat (on the desktop, on the run's trajectory card) and on the capsule, and waits up to ten minutes. While the hold is on, every action of that tool on that thread waits; the person does their part and presses **Done**; the operator takes a fresh screenshot and is told *the user took over for a while; look again*. A password field in focus turns a `type` into a hand-over on its own. The person can also take over first: *Take over* on the Hands or browser card, or `POST /api/holds {"thread","tool","reason"}`; `POST /api/holds/{id}/done` ends it, and `GET /api/state` lists the open holds.
@@ -150,6 +164,8 @@ nanomuse phone traces                    # newest first: id, when, status, steps
 nanomuse phone trace pt-20260923-230710-5be7
 nanomuse phone trace pt-20260923-230710-5be7 -o trace.html
 ```
+
+Both `phone traces` and `phone trace` skip lines that are not valid JSON objects and continue reading the rest of the trace.
 
 The HTML page is self-contained (every screenshot inlined, the tap drawn as a ring and the swipe as a line on the very screen the model saw), so a run can be sent around or attached to an issue as one file.
 

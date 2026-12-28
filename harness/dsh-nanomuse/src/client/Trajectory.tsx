@@ -338,8 +338,11 @@ export function renderTrajectory(t: Translate, stop: (sessionId: string) => Prom
     for (const node of cards.values()) unmount(node)
   }
 
+  let rafId: number | undefined
   const sweep = () => {
     scheduled = undefined
+    rafId = undefined
+    if (stopped) return
     for (const content of document.querySelectorAll<HTMLElement>('[data-conversation-content][data-conversation-session]')) {
       const sessionId = content.getAttribute('data-conversation-session') ?? ''
       if (!sessionId) continue
@@ -357,8 +360,12 @@ export function renderTrajectory(t: Translate, stop: (sessionId: string) => Prom
     }
   }
   const schedule = () => {
-    if (scheduled || stopped) return
-    scheduled = setTimeout(() => window.requestAnimationFrame(sweep), SWEEP_DELAY_MS)
+    if (scheduled || rafId !== undefined || stopped) return
+    scheduled = setTimeout(() => {
+      scheduled = undefined
+      if (stopped) return
+      rafId = window.requestAnimationFrame(sweep)
+    }, SWEEP_DELAY_MS)
   }
   /** Whether a mutation is one the cards made themselves: no sweep for those. */
   const ours = (m: MutationRecord): boolean => {
@@ -387,6 +394,7 @@ export function renderTrajectory(t: Translate, stop: (sessionId: string) => Prom
     observer.disconnect()
     offLive()
     if (scheduled) clearTimeout(scheduled)
+    if (rafId !== undefined) window.cancelAnimationFrame(rafId)
     for (const node of [...roots.keys()]) unmount(node)
     for (const node of document.querySelectorAll<HTMLElement>('.nm-traj')) node.remove()
   }

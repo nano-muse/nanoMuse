@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { useT } from "../i18n";
 import { cx } from "../util";
+import type { SettingsView } from "../types";
 
 /**
  * The lightest feedback a chat can take (relay 0.31): two thumbs under the newest reply, and
@@ -27,6 +28,26 @@ export interface StopAsk {
 }
 
 let stopAsk: StopAsk | null = null;
+let muted = false;
+let generation = 0;
+
+export function setStopAskMode(mode: SettingsView["sentinel"]["mode"] | undefined) {
+  muted = mode === "unattended" || mode === "unattended_local";
+  if (muted) {
+    generation++;
+    clearStopAsk();
+  }
+}
+
+/** An in-flight Stop must not restore a question after switching to Unattended. */
+export function onStopRequested(thread: string) {
+  const started = generation;
+  const eligible = !muted;
+  return () => {
+    if (eligible && generation === started) noteStopped(thread);
+  };
+}
+
 const listeners = new Set<() => void>();
 function emit() {
   for (const l of listeners) l();
@@ -34,6 +55,7 @@ function emit() {
 
 /** The person pressed Stop in `thread` and the run was running: the question is worth asking for a while. */
 export function noteStopped(thread: string, now = Date.now()) {
+  if (muted) return;
   stopAsk = { thread, at: now };
   emit();
 }
@@ -65,6 +87,8 @@ export function useStopAsk(thread: string): StopAsk | null {
 
 /** For tests. */
 export function resetStopAsk() {
+  muted = false;
+  generation++;
   stopAsk = null;
   emit();
 }

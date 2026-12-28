@@ -330,6 +330,52 @@ def test_unattended_saves_mode_and_only_runs_newly_permitted_steps(server, setti
     assert fresh.sentinel.mode == mode
 
 
+@pytest.mark.parametrize("mode", ["unattended", "unattended_local"])
+def test_unattended_skips_protected_write_and_question_without_cards(server, tmp_path, mode):
+    from nanomuse.tools.files import Files
+
+    client, service, llm = server
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    destination = extra / "draft.txt"
+    files = service.app.tools.get("files")
+    assert isinstance(files, Files)
+    files.extra_roots.append(extra)
+    client.put("/api/settings", json={"sentinel_mode": mode}).raise_for_status()
+    llm.script.extend(
+        [
+            LLMResponse(
+                tool_calls=[tc("files", action="write", path=str(destination), content="draft")]
+            ),
+            LLMResponse(tool_calls=[tc("ask_user", question="Which city?")]),
+            LLMResponse(content="Skipped the protected write."),
+        ]
+    )
+    client.post("/api/threads/main/send", json={"text": "Save my draft"})
+    wait_idle(service)
+    assert not destination.exists()
+    assert not events_of(client, kind="approval")
+    assert not events_of(client, kind="question")
+    assert not service.ui.pending_questions and not service.app.sentinel.active_grants()
+    assert any(e["status"] == "blocked" for e in events_of(client, kind="tool"))
+
+
+def test_unattended_closes_a_pending_question(server):
+    client, service, llm = server
+    llm.script.extend(
+        [
+            LLMResponse(tool_calls=[tc("ask_user", question="Which city?")]),
+            LLMResponse(content="No destination selected."),
+        ]
+    )
+    client.post("/api/threads/main/send", json={"text": "Plan a trip"})
+    wait_for(lambda: events_of(client, kind="question"))
+    client.put("/api/settings", json={"sentinel_mode": "unattended_local"}).raise_for_status()
+    wait_idle(service)
+    assert events_of(client, kind="question")[0]["status"] == "expired"
+    assert not service.ui.pending_questions
+
+
 def test_denied_approval_blocks_tool(server):
     client, service, llm = server
     llm.script.extend(
@@ -425,6 +471,7 @@ def test_feed_posts_written_for_the_user(server):
     r = client.get("/api/feed/posts")
     # The daily routine and local chat follow-ups are available without configuration.
     assert r.json() == {
+        "revision": service.feed_revision(service.feed_posts()),
         "chat_followups": True,
         "on_change": True,
         "followup_push": True,
@@ -474,6 +521,98 @@ def test_feed_posts_written_for_the_user(server):
     ]
 
 
+def test_manual_feed_uses_only_saved_instructions_even_with_private_records(server, monkeypatch):
+    client, service, llm = server
+    topic = "Give me a checklist for starting a small garden."
+    initial = client.get("/api/feed/posts").json()["revision"]
+    saved = client.put(
+        "/api/feed/instructions", json={"instructions": topic, "revision": initial}
+    ).json()
+    assert saved["revision"] and saved["revision"] != initial
+    # A scheduled pass still needs evidence, even with explicit instructions.
+    assert asyncio.run(service.write_feed_posts(scheduled=True))["posts"] == []
+    assert not llm.calls
+
+    def no_private_data(*args):
+        pytest.fail("A manual topic must not read private context for the model.")
+
+    service.settings.agent.user_profile = "Private details for gardening."
+    service.app.goals.create("Find a sunny garden plot")
+    monkeypatch.setattr(service, "_feed_context", no_private_data)
+    monkeypatch.setattr(service, "_preparation_sources", no_private_data)
+    example = {"title": "Picking a spot", "body": "Check the shade at noon.", "prompt": "hidden"}
+    llm.script.append(LLMResponse(content=json.dumps([example, {"title": "More", "body": "More"}])))
+    result = client.post(
+        "/api/feed/posts/refresh?prepare_only=true", json={"revision": saved["revision"]}
+    ).json()
+    (post,) = result["posts"]
+    assert post["title"] == example["title"] and post["prompt"] == "" and "sources" not in post
+    (call,) = llm.calls
+    assert not call["tools"]
+    system, user = call["messages"]
+    assert "no tools" in system.content and "Private details" not in system.content
+    assert json.loads(user.content) == {"language": service.feed_language(), "instructions": topic}
+
+
+def test_prepare_now_preserves_the_daily_run_and_reports_an_active_writer(server, monkeypatch):
+    client, service, llm = server
+    refresh = "/api/feed/posts/refresh?prepare_only=true"
+    assert client.post(refresh).json()["generated_at"] is None
+    assert "last_preparation_input" not in service.feed_posts() and not llm.calls
+    service.set_feed_instructions("Cycling")
+    assert service.feed_posts_due()
+    with monkeypatch.context() as pending:
+        pending.setattr(service, "_writing_feed", True)
+        assert client.post(refresh).json()["busy"] is True
+        assert not llm.calls
+    assert "busy" not in service.feed_posts()
+    monkeypatch.setattr(service, "_notify_feed", lambda *_: pytest.fail("Unexpected daily alert"))
+    llm.script.append(LLMResponse(content='[{"title":"Bike check","body":"Check tire pressure."}]'))
+    result = client.post(refresh).json()
+    assert result["posts"] and result["generated_at"] is None
+    assert service.feed_posts_due() and "last_preparation_input" not in service.feed_posts()
+
+
+def test_manual_feed_rejects_stale_save_and_refresh_and_unusable_output(server):
+    client, service, llm = server
+    api = "/api/feed/instructions"
+    refresh = "/api/feed/posts/refresh?prepare_only=true"
+    old = client.put(api, json={"instructions": "Cycling"}).json()["revision"]
+    client.put(api, json={"instructions": "Cooking"})
+    current = client.put(api, json={"instructions": "Cycling"}).json()["revision"]
+    assert current != old
+    assert client.put(api, json={"instructions": "Wrong", "revision": old}).status_code == 409
+    assert client.post(refresh, json={"revision": old}).status_code == 409
+    assert service.feed_posts()["instructions"] == "Cycling" and not llm.calls
+    for bad in ("[]", "not a post", '[{"title":"News","body":"A claim","sources":["fake"]}]'):
+        llm.script.append(LLMResponse(content=bad))
+        view = client.post(refresh, json={"revision": current}).json()
+        assert view["error"] and view["posts"] == []
+        assert service.feed_posts()["generated_at"] is None
+
+
+@pytest.mark.parametrize("change", ["account", "instructions"])
+def test_manual_feed_discards_inflight_result_after_account_or_instructions_change(
+    server, monkeypatch, change
+):
+    client, service, _ = server
+    saved = client.put("/api/feed/instructions", json={"instructions": "Cycling"}).json()
+
+    async def change_during_request(*args, **kwargs):
+        if change == "account":
+            service.hub.account_epoch += 1
+        else:
+            service.set_feed_instructions("Cooking")
+        return LLMResponse(content='[{"title":"Old topic","body":"Do not show"}]')
+
+    monkeypatch.setattr(service.app.llm, "ask_complete", change_during_request)
+    response = client.post(
+        "/api/feed/posts/refresh?prepare_only=true", json={"revision": saved["revision"]}
+    )
+    assert response.status_code == 409
+    assert service.feed_posts()["posts"] == [] and service.feed_posts()["generated_at"] is None
+
+
 def test_feed_is_written_in_the_language_of_the_persons_screens(server):
     """With the reply language on `auto`, a batch follows the language the main chat last
     heard from a client; before any message, the language Start was pressed in; a language
@@ -499,7 +638,7 @@ def test_feed_is_written_in_the_language_of_the_persons_screens(server):
     assert service.feed_language() == "French"
 
 
-@pytest.mark.parametrize("mode", ["ask", "unattended", "unattended_local"])
+@pytest.mark.parametrize("mode", ["ask", "strict", "auto"])
 def test_ask_user_question_is_answered_by_next_message(server, mode):
     client, _, llm = server
     client.put("/api/settings", json={"sentinel_mode": mode}).raise_for_status()
@@ -1672,6 +1811,32 @@ async def test_fetch_models_keeps_the_key_on_its_host():
     assert (ids, err) == ([], "userinfo in URL")
 
 
+@pytest.mark.parametrize(
+    ("payload", "result"),
+    [
+        ({"models": [{"name": "models/b"}, {"id": "a"}, {"id": " a "}]}, (["a", "b"], "")),
+        ({"data": "bad"}, ([], "empty list")),
+        ({"data": ["a"], "error": {"type": "invalid_api_key"}}, ([], "invalid_api_key")),
+        ({"error": {"code": "private-detail", "message": "private"}}, ([], "upstream error")),
+        ({"error": {}, "data": [True, "m", {"id": 7}]}, (["m"], "")),
+    ],
+)
+async def test_gateway_model_lists(payload, result):
+    import httpx
+
+    from nanomuse.server.connections import fetch_models
+
+    paths: list[str] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json=payload)
+
+    transport = httpx.MockTransport(reply)
+    assert await fetch_models("https://gateway.example/v1/", transport=transport) == result
+    assert paths == ["/v1/models"]
+
+
 async def test_fetch_models_asks_a_local_endpoint_directly(dead_proxy: str):
     """Ollama, LM Studio and vLLM answer on this machine, and the environment's proxy was
     asked for their model list instead: the proxy's answer made a running endpoint look like
@@ -1973,6 +2138,259 @@ def test_connections_mcp_and_vault(server):
     assert client.get("/api/settings").json()["onboarded"] is True
 
 
+def test_mcp_url_headers_are_private_and_scoped_to_the_connection(server, monkeypatch):
+    from types import SimpleNamespace
+
+    from nanomuse.tools import MCPManager
+
+    client, service, _ = server
+    conn = service.connections
+    seen = []
+
+    async def open_mock(self, cfg, transport, stack):
+        seen.append(cfg)
+        return object(), SimpleNamespace(tools=[]), True
+
+    monkeypatch.setattr(MCPManager, "_open", open_mock)
+    conn.vault.set("MCP_BOARD_HEADER_X", "existing")
+    path = "/api/connections/mcp"
+    headers = {
+        "X": "first account",
+        "X-Extra": "first field",
+        "X_Extra": "second field",
+        "Authorization": "Bearer {{vault:MCP_BOARD_HEADER_X}}",
+    }
+    body = {
+        "name": "board",
+        "url": "https://mcp.example.org/mcp",
+        "env": {"X": "first variable", "HEADER_X": "second variable"},
+        "headers": headers,
+    }
+    response = client.post(path, json=body)
+    assert response.status_code == 200
+    assert seen[-1].headers == {**headers, "Authorization": "Bearer existing"}
+    assert seen[-1].env == body["env"]
+    assert response.json()["mcp"][0]["headers"] == [{"name": k, "vault": True} for k in headers]
+    saved = (service.data_dir / "app-settings.json").read_text("utf-8")
+    for value in [*seen[-1].headers.values(), *seen[-1].env.values()]:
+        assert value not in response.text and value not in saved
+    first = conn._mcp["board"].resource_readers["board"].prefix
+
+    headers["X"] = "second account"
+    assert client.post(path, json=body).status_code == 200
+    assert conn._mcp["board"].resource_readers["board"].prefix != first
+    assert seen[-1].headers["X"] == "second account"
+    updated = {**body, "env": {}, "headers": {"Authorization": "Bearer third-account"}}
+    assert client.post(path, json=updated).status_code == 200
+    assert seen[-1].headers == updated["headers"]
+    assert len(conn.vault.names()) == 2
+    assert "third-account" not in conn.vault.redact("refused third-account")
+    shared = service.hub.profile.my_connectors()
+    assert shared[0]["auth"] == "key" and "third-account" not in json.dumps(shared)
+    assert client.delete(path + "/board").status_code == 200
+    assert conn.vault.names() == ["MCP_BOARD_HEADER_X"]
+    assert conn.vault.get("MCP_BOARD_HEADER_X") == "existing"
+
+
+def test_mcp_rejects_invalid_headers_before_saving_anything(server):
+    client, service, _ = server
+    for values in [
+        {"command": "unused", "headers": {"X": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"X": "field value", "x": "another"}},
+        {"url": "https://mcp.example.org", "headers": {"Host": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"Content-Type": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"Mcp-Session-Id": "field value"}},
+        {"url": "https://mcp.example.org", "headers": {"X": "field value {{vault:OTHER}}"}},
+    ]:
+        response = client.post(
+            "/api/connections/mcp", json={"name": "test", "env": {"X": "variable"}, **values}
+        )
+        assert response.status_code == 400
+        assert "field value" not in response.text
+    assert not service.connections.vault.names()
+    assert not service.settings.mcp.servers
+
+
+def test_mcp_headers_need_a_compatible_client_before_saving(server, monkeypatch):
+    import sys
+
+    client, service, _ = server
+    monkeypatch.setitem(sys.modules, "mcp.shared._httpx_utils", None)
+    response = client.post(
+        "/api/connections/mcp",
+        json={"name": "board", "url": "https://board.example.org", "headers": {"X": "draft"}},
+    )
+    assert response.status_code == 400 and "Upgrade" in response.json()["detail"]
+    assert not service.connections.vault.names()
+    assert not service.settings.mcp.servers
+
+
+@pytest.mark.parametrize("replace", [False, True])
+async def test_removing_a_restored_mcp_server_closes_its_session(settings, monkeypatch, replace):
+    from types import SimpleNamespace
+
+    from nanomuse.config import apply_app_settings, load_app_settings, save_app_settings
+    from nanomuse.tools import MCPManager
+
+    closed = []
+
+    async def open_mock(self, cfg, transport, stack):
+        owner = asyncio.current_task()
+
+        async def close_session():
+            closed.append((cfg.name, cfg.headers["X-Workspace"], asyncio.current_task() is owner))
+
+        stack.push_async_callback(close_session)
+        tool = SimpleNamespace(name="read", description="")
+        return object(), SimpleNamespace(tools=[tool]), True
+
+    monkeypatch.setattr(MCPManager, "_open", open_mock)
+    servers = [
+        {
+            "name": name,
+            "url": f"https://{name}.example.org/mcp",
+            "headers": {"X-Workspace": "{{vault:WORKSPACE}}"},
+        }
+        for name in ("board", "notes")
+    ]
+    save_app_settings(settings.data_dir, {"mcp": {"servers": servers}})
+    apply_app_settings(settings, load_app_settings(settings.data_dir))
+    service = MuseService(settings, llm=MockLLM([]))
+    service.app.vault.set("WORKSPACE", "original")
+    conn = service.connections
+    try:
+        # Startup and each HTTP request run in different tasks.
+        await asyncio.create_task(service.app.start())
+        assert "board__read" in service.app.tools and "notes__read" in service.app.tools
+        if replace:
+            updated = {**servers[0], "headers": {"X-Workspace": "replacement"}}
+            await asyncio.create_task(conn.add_mcp(updated))
+            assert closed == [("board", "original", True)]
+        assert await asyncio.create_task(conn.remove_mcp("board"))
+        assert closed == [("board", "original", True)] + (
+            [("board", "replacement", True)] if replace else []
+        )
+        assert "board__read" not in service.app.tools and "notes__read" in service.app.tools
+        assert set(conn._context_readers()) == {"notes"}
+        assert conn.vault.get("WORKSPACE") == "original"
+    finally:
+        await conn.close()
+        await service.app.close()
+    assert closed[-1] == ("notes", "original", True)
+
+
+@pytest.mark.parametrize("change", ["remove", "replace", "close"])
+async def test_mcp_change_during_handshake(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    from contextlib import AsyncExitStack
+    from types import SimpleNamespace
+
+    from nanomuse.config import MCPServerSettings, load_app_settings
+    from nanomuse.tools import MCPManager
+
+    opening = asyncio.Event()
+    resume = asyncio.Event()
+    closed: list[str] = []
+
+    async def open_mock(
+        self: MCPManager, cfg: MCPServerSettings, transport: str, stack: AsyncExitStack
+    ) -> tuple[object, SimpleNamespace, bool]:
+        workspace = cfg.headers["X-Workspace"]
+        stack.callback(closed.append, workspace)
+        if workspace == "old":
+            opening.set()
+            await resume.wait()
+        tool = SimpleNamespace(name=workspace, description="")
+        return object(), SimpleNamespace(tools=[tool]), True
+
+    monkeypatch.setattr(MCPManager, "_open", open_mock)
+    service = MuseService(settings, llm=MockLLM([]))
+    conn = service.connections
+    server = {"name": "board", "url": "https://board.example.org/mcp"}
+    try:
+        async with asyncio.timeout(10), asyncio.TaskGroup() as requests:
+            requests.create_task(conn.add_mcp({**server, "headers": {"X-Workspace": "old"}}))
+            await opening.wait()
+            # Let the old handshake finish only after the second request starts.
+            asyncio.get_running_loop().call_soon(resume.set)
+            if change == "remove":
+                assert await conn.remove_mcp("board")
+            elif change == "replace":
+                await conn.add_mcp({**server, "headers": {"X-Workspace": "new"}})
+            else:
+                await conn.close()
+
+        assert "board__old" not in service.app.tools
+        assert closed == ["old"]
+        assert ("board__new" in service.app.tools) == (change == "replace")
+        assert set(conn._context_readers()) == ({"board"} if change == "replace" else set())
+        saved = load_app_settings(settings.data_dir)["mcp"]["servers"]
+        assert [s["name"] for s in saved] == ([] if change == "remove" else ["board"])
+        expected = {"remove": None, "replace": "new", "close": "old"}[change]
+        assert conn.vault.get("MCP_BOARD_HEADER_X_WORKSPACE") == expected
+    finally:
+        resume.set()
+        await conn.close()
+        await service.app.close()
+
+
+async def test_mcp_add_while_another_server_disconnects(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import AsyncExitStack
+    from types import SimpleNamespace
+
+    from nanomuse.config import MCPServerSettings, load_app_settings
+    from nanomuse.tools import MCPManager
+
+    closing = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def slow_close() -> None:
+        closing.set()
+        await resume.wait()
+
+    async def open_mock(
+        self: MCPManager, cfg: MCPServerSettings, transport: str, stack: AsyncExitStack
+    ) -> tuple[object, SimpleNamespace, bool]:
+        if cfg.name == "board":
+            stack.push_async_callback(slow_close)
+        tool = SimpleNamespace(name="read", description="")
+        return object(), SimpleNamespace(tools=[tool]), True
+
+    monkeypatch.setattr(MCPManager, "_open", open_mock)
+    service = MuseService(settings, llm=MockLLM([]))
+    conn = service.connections
+    events = service.bus.subscribe()
+    try:
+        await conn.add_mcp({"name": "board", "command": "unused", "env": {"X": "old"}})
+        async with asyncio.timeout(10), asyncio.TaskGroup() as requests:
+            removal = requests.create_task(conn.remove_mcp("board"))
+            await closing.wait()
+            asyncio.get_running_loop().call_soon(resume.set)
+            await conn.add_mcp({"name": "notes", "command": "unused", "env": {"X": "new"}})
+
+        assert removal.result()
+        saved = load_app_settings(settings.data_dir)["mcp"]["servers"]
+        assert [s["name"] for s in saved] == ["notes"]
+        assert [s.name for s in settings.mcp.servers] == ["notes"]
+        assert conn.vault.names() == ["MCP_NOTES_X"]
+        assert conn.vault.resolve(saved[0]["env"]["X"]) == "new"
+        assert "board__read" not in service.app.tools and "notes__read" in service.app.tools
+        assert set(conn._context_readers()) == {"notes"}
+        published = [events.get_nowait() for _ in range(events.qsize())]
+        latest = [e["connections"]["mcp"] for e in published if e["kind"] == "connections"][-1]
+        assert latest == conn.view()["mcp"]
+        assert latest[0]["connected"] and latest[0]["from_app"]
+    finally:
+        resume.set()
+        service.bus.unsubscribe(events)
+        await conn.close()
+        await service.app.close()
+
+
 async def test_mcp_env_values_go_to_the_vault(settings: Settings):
     """An MCP server added with an ``env`` block: the values are kept in the vault under
     ``MCP_<SERVER>_<KEY>`` and app-settings.json holds references, as it does for every
@@ -1980,8 +2398,7 @@ async def test_mcp_env_values_go_to_the_vault(settings: Settings):
     reference stays as typed; the console sees the names and which ones are references;
     removing the server removes the entries it made and no other.
 
-    Driven on the service directly: a stdio session opened inside a TestClient request
-    cannot be closed in another, so the echo server is connected and closed in one task."""
+    Removing the server runs in a separate task, as it would in a later HTTP request."""
     import sys
 
     from nanomuse.config import MCPServerSettings
@@ -2029,7 +2446,7 @@ async def test_mcp_env_values_go_to_the_vault(settings: Settings):
         assert toml[0]["env"] == [{"name": "TOKEN", "vault": False}]
         assert "plain-text" not in json.dumps(toml)
     finally:
-        assert await conn.remove_mcp("echo") is True
+        assert await asyncio.create_task(conn.remove_mcp("echo")) is True
     assert "MCP_ECHO_ECHO_KEY" not in conn.vault.names()
     assert conn.vault.get("OWN_TOKEN") == "mine"
 

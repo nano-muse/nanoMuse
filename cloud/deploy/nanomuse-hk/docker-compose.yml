@@ -15,6 +15,10 @@ services:
     image: nanomuse-relay:local
     container_name: nanomuse-relay
     restart: unless-stopped
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     env_file: .env
     environment:
       # the operator's page, beyond the relay's own tables: the site's daily counts

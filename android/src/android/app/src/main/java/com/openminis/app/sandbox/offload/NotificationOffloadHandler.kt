@@ -23,6 +23,7 @@ import com.openminis.app.offload.ScheduledNotificationStore
 import com.openminis.app.sandbox.NativeOffloadHandler
 import com.openminis.app.sandbox.NativeOffloadRequest
 import com.openminis.app.sandbox.NativeOffloadResult
+import io.github.nanomuse.sandbox.PermissionDiagnostics // nanoMuse: read-only OS permission checks
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -84,7 +85,7 @@ class NotificationOffloadHandler(private val context: Context) : NativeOffloadHa
                 "list" -> handleList(args)
                 "pending" -> handlePending(args)
                 "cancel" -> handleCancel(args)
-                "settings" -> handleSettings(args)
+                "settings", "status" -> handleSettings(args) // nanoMuse: same read-only diagnostics.
                 else -> NativeOffloadResult(2, "android-notification: unknown subcommand '$sub'\n$HELP")
             }
         } catch (e: SecurityException) {
@@ -153,15 +154,8 @@ class NotificationOffloadHandler(private val context: Context) : NativeOffloadHa
             when (result) {
                 OffloadPermissionManager.AndroidPermissionResult.GRANTED -> {} // continue
                 OffloadPermissionManager.AndroidPermissionResult.DENIED -> {
-                    return NativeOffloadResult(
-                        77,
-                        OffloadOutput.formatBody(
-                            JSONObject().put("error", "permission_denied")
-                                .put("message", "The user declined the notification permission.")
-                                .toString(),
-                            args,
-                        ) + "\n",
-                    )
+                    // nanoMuse: Android 13+ may refuse without showing a prompt.
+                    return PermissionDiagnostics.denied(context, args, listOf(Manifest.permission.POST_NOTIFICATIONS))
                 }
                 OffloadPermissionManager.AndroidPermissionResult.TIMEOUT -> {
                     return NativeOffloadResult(
@@ -388,7 +382,9 @@ class NotificationOffloadHandler(private val context: Context) : NativeOffloadHa
         // No iOS-style "ephemeral / provisional" on Android — collapse to
         // authorized vs denied, matching what users see in settings.
         val authStatus = if (canPost) "authorized" else "denied"
-        val data = JSONObject()
+        // nanoMuse: keep notification settings and listener access distinct from posting permission.
+        val runtime = if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
+        val data = PermissionDiagnostics.describe(context, canPost, runtime)
             .put("authorization_status", authStatus)
             .put("can_post", canPost)
             .put("alert_enabled", canPost)
@@ -471,7 +467,10 @@ class NotificationOffloadHandler(private val context: Context) : NativeOffloadHa
                         OffloadOutput.formatBody(
                             JSONObject()
                                 .put("error", "notification_access_not_granted")
-                                .put("message", "The user declined to grant Notification access.")
+                                // nanoMuse: listener access is a separate system setting.
+                                .put("message", "Notification access is off for nanoMuse.")
+                                .put("scope", "android")
+                                .put("fix", "Android Settings → Notification access → nanoMuse")
                                 .toString(),
                             args,
                         ) + "\n",
@@ -554,6 +553,7 @@ class NotificationOffloadHandler(private val context: Context) : NativeOffloadHa
         private const val CHANNEL_NAME = "Agent Notifications"
         private var channelCreated = false
 
+        // nanoMuse: document the read-only status alias.
         private const val HELP = """android-notification — send / schedule / list / cancel notifications
                               (mirrors apple-notification)
 
@@ -566,7 +566,7 @@ Usage:
   android-notification cancel --id <id>
   android-notification cancel --all
   android-notification clear            Cancel all delivered (legacy)
-  android-notification settings         Authorization + channel state
+  android-notification status           Authorization + channel state (alias: settings)
 
 Examples:
   android-notification schedule --title "Reminder" --body "Standup" --after 300

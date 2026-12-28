@@ -147,24 +147,39 @@ struct NanoMuseConfig: Sendable {
     var inviteBonusCny: Double?
     var inviteeBonusCny: Double?
     var signupOpen: Bool?
+
+    /// Keep one relay's figures for ten minutes. A previous sheet's reply can arrive
+    /// after another server was chosen, or after the sheet was closed.
+    @MainActor
+    final class Cache {
+        private var entry: (base: String, at: Date, config: NanoMuseConfig)?
+
+        func value(currentBase: () -> String, load: @MainActor () async throws -> NanoMuseConfig) async -> NanoMuseConfig? {
+            let base = currentBase()
+            if let entry, entry.base == base, Date().timeIntervalSince(entry.at) < 600 {
+                return entry.config
+            }
+            guard let config = try? await load(), !Task.isCancelled, currentBase() == base else { return nil }
+            entry = (base, Date(), config)
+            return config
+        }
+    }
 }
 
 extension NanoMuseCloud {
-    private static var configCache: (at: Date, config: NanoMuseConfig)?
+    private static let configCache = NanoMuseConfig.Cache()
 
-    /// The relay's public figures, cached for ten minutes; empty when the relay is older.
-    static func config() async -> NanoMuseConfig {
-        if let configCache, Date().timeIntervalSince(configCache.at) < 600 { return configCache.config }
-        func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
-        let reply = (try? await call("GET", "/v1/config", body: nil, token: nil)) ?? [:]
-        let config = NanoMuseConfig(
-            allowanceCny: num(reply["allowance_cny"]),
-            inviteBonusCny: num(reply["invite_bonus_cny"]),
-            inviteeBonusCny: num(reply["invitee_bonus_cny"]),
-            signupOpen: reply["signup_open"] as? Bool
-        )
-        configCache = (Date(), config)
-        return config
+    static func config() async -> NanoMuseConfig? {
+        await configCache.value(currentBase: { baseURL }) {
+            func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+            let reply = try await call("GET", "/v1/config", body: nil, token: nil)
+            return NanoMuseConfig(
+                allowanceCny: num(reply["allowance_cny"]),
+                inviteBonusCny: num(reply["invite_bonus_cny"]),
+                inviteeBonusCny: num(reply["invitee_bonus_cny"]),
+                signupOpen: reply["signup_open"] as? Bool
+            )
+        }
     }
 
     private static func key() throws -> String {

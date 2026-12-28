@@ -189,14 +189,24 @@ class MemoryStore:
         item = self.get(memory_id)
         if item is None:
             return None
+        was_feedback = item.category == "approval_feedback"
         item.content = content
         item.category = category or item.category
         item.updated_at = _now()
-        self._conn.execute(
-            "UPDATE memories SET content = ?, category = ?, updated_at = ? WHERE id = ?",
-            (item.content, item.category, item.updated_at, item.id),
-        )
-        self._conn.commit()
+        with self._conn:
+            self._conn.execute(
+                "UPDATE memories SET content = ?, category = ?, updated_at = ? WHERE id = ?",
+                (item.content, item.category, item.updated_at, item.id),
+            )
+            # Keep vectors for a label-only edit, never for an approval note or old text.
+            self._conn.execute(
+                "DELETE FROM memory_vectors WHERE memory_id = ? AND (? OR hash <> ?)",
+                (
+                    item.id,
+                    was_feedback or item.category == "approval_feedback",
+                    content_hash(content),
+                ),
+            )
         return item
 
     def get(self, memory_id: str) -> MemoryItem | None:
@@ -249,6 +259,7 @@ class MemoryStore:
         if item is None:
             return False
         self._conn.execute("DELETE FROM memories WHERE id = ?", (item.id,))
+        self._forget_vectors([item.id])
         self._log("forget", [item], None, "")
         self._conn.commit()
         return True
@@ -257,16 +268,16 @@ class MemoryStore:
         """Memories whose text contains ``query`` (literally, case-insensitive).
 
         What ``forget_matching`` would forget, listed first so a caller can show
-        the lines before they go. An empty query matches nothing.
+        the lines before they go. An empty query matches nothing. Matching uses
+        Unicode case folding: SQLite's LIKE folds ASCII only, so a query for
+        ``МОСКВЕ`` missed a memory saying ``Москве``.
         """
         query = query.strip()
         if not query:
             return []
-        pattern = "%" + re.sub(r"([\\%_])", r"\\\1", query) + "%"
-        rows = self._conn.execute(
-            "SELECT * FROM memories WHERE content LIKE ? ESCAPE '\\'", (pattern,)
-        ).fetchall()
-        return [self._row(r) for r in rows]
+        needle = query.casefold()
+        rows = self._conn.execute("SELECT * FROM memories")
+        return [self._row(row) for row in rows if needle in row["content"].casefold()]
 
     def forget_matching(self, query: str) -> int:
         """Forget every memory whose text contains ``query`` (literally, case-insensitive).
@@ -278,17 +289,22 @@ class MemoryStore:
         if not items:
             return 0
         self._conn.executemany("DELETE FROM memories WHERE id = ?", [(m.id,) for m in items])
+        self._forget_vectors([m.id for m in items])
         self._log("forget", items, None, f"matched {query!r}")
         self._conn.commit()
         return len(items)
 
     def clear(self) -> int:
         cur = self._conn.execute("DELETE FROM memories")
+        self._conn.execute("DELETE FROM memory_vectors")
         self._conn.commit()
         return cur.rowcount
 
-    def count(self) -> int:
-        return int(self._conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
+    def count(self, *, include_approval_feedback: bool = True) -> int:
+        sql = "SELECT COUNT(*) FROM memories"
+        if not include_approval_feedback:
+            sql += " WHERE category <> 'approval_feedback'"
+        return int(self._conn.execute(sql).fetchone()[0])
 
     # ------------------------------------------------------------------ retrieval
     def search(self, query: str, limit: int = 10) -> list[MemoryItem]:
@@ -323,10 +339,12 @@ class MemoryStore:
         scored.sort(key=lambda p: (-p[0], p[1].created_at))
         return [copy_item(item) for _, item in scored[:limit]]
 
-    def _prepare_search(self) -> None:
+    def change_stamp(self) -> tuple[int, int]:
         # total_changes covers this connection, data_version covers other connections.
-        # Embedding writes may invalidate this cache too; correctness comes first.
-        stamp = (self._conn.total_changes, self._conn.execute("PRAGMA data_version").fetchone()[0])
+        return self._conn.total_changes, self._conn.execute("PRAGMA data_version").fetchone()[0]
+
+    def _prepare_search(self) -> None:
+        stamp = self.change_stamp()
         if stamp == self._search_stamp:
             return
         items = self.all(limit=None)
@@ -376,7 +394,9 @@ class MemoryStore:
         if len(items) <= limit:
             return items
         if self.index is not None:
-            return self._fill(await self.index.search(context, limit=limit), items, limit)
+            matched = await self.index.search(context, limit=limit)
+            # A recent memory may have been forgotten while the endpoint was responding.
+            return self._fill(matched, self._recent(limit), limit)
         return self._fill(self.search(context, limit=limit), items, limit)
 
     def similar(
@@ -431,6 +451,7 @@ class MemoryStore:
         )
         for m in before:
             self._conn.execute("DELETE FROM memories WHERE id = ?", (m.id,))
+        self._forget_vectors([m.id for m in before])
         self._insert(after)
         change = self._log(action, before, after, reason)
         self._conn.commit()
@@ -442,6 +463,7 @@ class MemoryStore:
         if item is None:
             return None
         self._conn.execute("DELETE FROM memories WHERE id = ?", (item.id,))
+        self._forget_vectors([item.id])
         change = self._log("drop", [item], None, reason)
         self._conn.commit()
         return change
@@ -462,6 +484,7 @@ class MemoryStore:
             return change
         if change.after is not None:
             self._conn.execute("DELETE FROM memories WHERE id = ?", (change.after.id,))
+            self._forget_vectors([change.after.id])
         for m in change.before:
             exists = self._conn.execute(
                 "SELECT 1 FROM memories WHERE id = ? OR content = ?", (m.id, m.content)
@@ -486,6 +509,15 @@ class MemoryStore:
         self._conn.commit()
 
     # ------------------------------------------------------------------ vectors
+    def indexed_count(self, model: str) -> int:
+        """Count stored vectors for live, recallable memories without decoding them."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) FROM memory_vectors v JOIN memories m ON m.id = v.memory_id "
+            "WHERE v.model = ? AND m.category <> 'approval_feedback'",
+            (model,),
+        ).fetchone()
+        return int(row[0])
+
     def vectors(self, model: str) -> dict[str, tuple[str, list[float]]]:
         """Stored vectors for ``model``: memory id → (hash of the text, vector)."""
         out: dict[str, tuple[str, list[float]]] = {}
@@ -497,11 +529,39 @@ class MemoryStore:
             out[row["memory_id"]] = (row["hash"], vec.tolist())
         return out
 
-    def put_vectors(self, model: str, entries: dict[str, tuple[str, list[float]]]) -> None:
-        self._conn.executemany(
-            "INSERT INTO memory_vectors (memory_id, model, hash, vector) VALUES (?,?,?,?) "
-            "ON CONFLICT(memory_id, model) DO UPDATE SET hash = excluded.hash, vector = excluded.vector",
-            [(mid, model, h, array("f", vec).tobytes()) for mid, (h, vec) in entries.items()],
+    def put_vectors(
+        self,
+        model: str,
+        entries: dict[str, tuple[str, list[float]]],
+        *,
+        contents: dict[str, str] | None = None,
+    ) -> None:
+        # Compare and write in one statement. Another connection may have removed or
+        # edited the memory while its embedding request was in flight.
+        expected = (
+            contents
+            if contents is not None
+            else {mid: item.content for mid in entries if (item := self.get(mid)) is not None}
+        )
+        with self._conn:
+            self._conn.executemany(
+                "INSERT INTO memory_vectors (memory_id, model, hash, vector) "
+                "SELECT id, ?, ?, ? FROM memories WHERE id = ? AND category <> 'approval_feedback' "
+                "AND content = ? "
+                "ON CONFLICT(memory_id, model) DO UPDATE SET hash = excluded.hash, vector = excluded.vector",
+                (
+                    (model, h, array("f", vec).tobytes(), mid, expected[mid])
+                    for mid, (h, vec) in entries.items()
+                    if mid in expected and content_hash(expected[mid]) == h
+                ),
+            )
+
+    def prune_vectors(self, model: str) -> None:
+        """Remove orphan vectors left by older versions, never a live row outside a listing."""
+        self._conn.execute(
+            "DELETE FROM memory_vectors WHERE model = ? AND NOT EXISTS "
+            "(SELECT 1 FROM memories WHERE id = memory_vectors.memory_id AND category <> 'approval_feedback')",
+            (model,),
         )
         self._conn.commit()
 
@@ -509,9 +569,7 @@ class MemoryStore:
         if not ids:
             return
         if model is None:
-            self._conn.executemany(
-                "DELETE FROM memory_vectors WHERE memory_id = ?", [(i,) for i in ids]
-            )
+            self._forget_vectors(ids)
         else:
             self._conn.executemany(
                 "DELETE FROM memory_vectors WHERE memory_id = ? AND model = ?",
@@ -520,6 +578,13 @@ class MemoryStore:
         self._conn.commit()
 
     # ------------------------------------------------------------------ helpers
+    def _forget_vectors(self, ids: list[str]) -> None:
+        """Drop the stored vectors of memories this change removes, in the same transaction."""
+        if ids:
+            self._conn.executemany(
+                "DELETE FROM memory_vectors WHERE memory_id = ?", [(i,) for i in ids]
+            )
+
     def _insert(self, item: MemoryItem) -> None:
         self._conn.execute(
             "INSERT INTO memories (id, content, category, created_at, source, updated_at) VALUES (?,?,?,?,?,?)",

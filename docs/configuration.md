@@ -12,7 +12,7 @@ Any string value may contain `${VAR}` or `${VAR:-default}`; it is replaced with 
 
 Three layers, later ones win: the file, then environment overrides, then whatever was changed in the app's *Connections* screen (`<data_dir>/app-settings.json`: model, email servers, browser switch, MCP servers added from the phone). That last file only ever refers to secrets as `{{vault:NAME}}`.
 
-A key the runtime has no setting for (a misspelt `modle`, a key from another version) is ignored and the default applies; the loader says so in the log with the key's path (`llm.modle`), and `nanomuse doctor` lists such keys as a problem. Free-form tables (`[llm.extra_headers]`, an MCP server's `env`) and the `[channels.<name>]` tables of [channels.md](channels.md) take any key.
+A key the runtime has no setting for (a misspelt `modle`, a key from another version) is ignored and the default applies; the loader says so in the log with the key's path (`llm.modle`), and `nanomuse doctor` lists such keys as a problem. Free-form tables (`[llm.extra_headers]`, an MCP server's `env` and `headers`) and the `[channels.<name>]` tables of [channels.md](channels.md) take any key.
 
 Calendar drafts with the same day and title receive numbered filenames such as `calendar/<date>-<title>-2.ics`; earlier drafts stay intact.
 
@@ -196,14 +196,16 @@ With `language = "auto"` the system prompt names the reply language and tells th
 
 `max_context_messages` trims older history at a user-message boundary when possible. If a single turn fills the window, or the only boundary left is the newest message, as in the turn after a long one, the runtime keeps the newest messages plus the complete tool exchange at the cutoff. This can exceed the configured message count by the messages needed to retain that exchange. The person's requests for the current turn and the one before it stay in view even when they fall outside the window, so a long turn does not forget what it was asked and "carry on" after one still means something, and the wrap-up at `max_steps` still sees the turn's work. Stored conversation history is unchanged.
 
+At `max_steps`, the agent asks for a summary without tools. It saves the prompt and reply together only after the request succeeds. If you stop the summary or the request fails, the next turn still has the completed work without the instruction to stop using tools. The agent ignores any tool calls in the summary.
+
 ## `[sync]`
 
 ```toml
 [sync]
-side_chats = false   # off: only the main conversation travels between devices
+side_chats = true   # Set to false to sync only the main chat.
 ```
 
-The account-wide sync switch is in the app (*Data controls → Sync*); this is the per-device default for *Also sync side chats*. Off, only the main conversation is pushed and pulled; side chats stay on the device that made them and no other device's arrive. On, this device's side chats go to the account and the other devices' come here. The person's choice in the app is kept in `sync.json` and wins over this file. [every-device.md](every-device.md#the-same-conversations-everywhere) has the whole picture.
+The account-wide sync switch is in *Data controls → Sync*. With sync on, this device includes side chats by default. A choice saved in *Also sync side chats* takes precedence over this file and is kept in `sync.json`. [every-device.md](every-device.md#the-same-conversations-everywhere) has the whole picture.
 
 ## `[cloud]` and `[hub]`
 
@@ -268,6 +270,8 @@ embedding_api_key  = ""        # a key of its own, "{{vault:EMBEDDINGS_API_KEY}}
 ```
 
 Recall is by keyword (rare words weigh more, Chinese is matched by character pairs) and, with an embedding endpoint, by meaning too: every memory is embedded once (the vector is kept in `memory.db` next to a hash of the text, so a changed line is embedded again and a switch back to a model is free), the message is embedded per turn, and the memories closest in meaning are fused with the keyword ranking, so "写邮件给房东" recalls "the landlord is Bob Li" though they share no word. Any OpenAI-compatible `/embeddings` works: OpenAI (`text-embedding-3-small` is the default there and on most gateways), [Ollama](https://ollama.com) with an embedding model pulled (`ollama pull qwen3-embedding:0.6b`, the default on `:11434`, small, reads Chinese and English), OpenRouter (`openai/text-embedding-3-small`). DeepSeek has none, so with it point `embedding_base_url` somewhere that has (Ollama next to DeepSeek is the usual pairing) or leave recall by keyword.
+
+Editing the text of a memory or forgetting it removes its old vectors for all models. Searches in progress skip the old text. The next recall by meaning builds a new vector for an edited or restored memory. Approval notes stay out of this index.
 
 `auto` tries the endpoint once per start and falls back to keyword recall when the call fails, saying why in the log: one failed call, not one per turn; an endpoint that was unreachable is tried again after five minutes. `on` insists: recall still falls back, but the failure is a warning and `nanomuse doctor` fails on it. `off` never embeds. `embedding_api_key` empty means the model's own key on its own endpoint; set from the app it is a `{{vault:EMBEDDINGS_API_KEY}}` reference. The gateway headers in `llm.extra_headers` go to the model's endpoint only, not to another one named here. *Connections → Recall by meaning* in the app sets all of this and tests it; `nanomuse memory recall "…"` shows what would be recalled, with each memory's closeness.
 
@@ -346,11 +350,11 @@ Besides the sources there is always *My contacts*, `<data_dir>/contacts.vcf`: th
 
 ### Web search
 
-Who answers `web_search`. DuckDuckGo needs nothing and is the default, but it is scraped rather than served: it rate-limits and breaks now and then. For searches that always work, name a provider with an API: [Brave Search](https://brave.com/search/api/), [Tavily](https://app.tavily.com/) or [Serply](https://serply.io/) (for Google results) or [SpecStream](https://specstream.ai/docs/search-api) or [AI/ML API](https://docs.aimlapi.com/quickstart/toolbox) with a key, [You.com](https://you.com/platform/api-keys), [Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp) or [Keenable](https://docs.keenable.ai/api-reference) with or without one, or a [SearXNG](https://docs.searxng.org/) instance you run yourself (with `json` among its `search.formats`). The same choice is on the phone under *Connections → Web search*, where the key goes to the vault as `SEARCH_API_KEY` and *Test* runs one search.
+Who answers `web_search`. DuckDuckGo needs nothing and is the default, but it is scraped rather than served: it rate-limits and breaks now and then. For searches that always work, name a provider with an API: [Brave Search](https://brave.com/search/api/), [Tavily](https://app.tavily.com/) or [Serply](https://serply.io/) (for Google results) or [SpecStream](https://specstream.ai/docs/search-api) or [AI/ML API](https://docs.aimlapi.com/quickstart/toolbox) with a key, [You.com](https://you.com/platform/api-keys), [Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp) or [Keenable](https://docs.keenable.ai/api-reference) with or without one, [WebRouter](https://docs.webrouter.net/) with no key (an optional extra that tries several keyless services in turn), or a [SearXNG](https://docs.searxng.org/) instance you run yourself (with `json` among its `search.formats`). The same choice is on the phone under *Connections → Web search*, where the key goes to the vault as `SEARCH_API_KEY` and *Test* runs one search.
 
 ```toml
 [connectors.search]
-provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | searxng
+provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | webrouter | searxng
 api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi, and you, parallel or keenable if you have one: nanomuse vault set SEARCH_API_KEY
 base_url = ""                    # searxng: your instance, e.g. "http://127.0.0.1:8080"
 fallback = true                  # false: a failed search fails instead of going to DuckDuckGo
@@ -362,13 +366,19 @@ Parallel is reached through the `web_search` tool of its [Search MCP](https://do
 
 Keenable without a key goes to `api.keenable.ai/v1/search/public` and allows 1,000 searches an hour per address, with no account; past that the search says so and DuckDuckGo answers once. A key from [keenable.ai/console](https://keenable.ai/console) is sent as `X-API-Key` to `/v1/search` on the same host and lifts the hourly cap, so the Sentinel shows `api.keenable.ai` either way. Every request carries the header `X-Keenable-Title: nanoMuse`, which the keyless endpoint requires to name the calling app; besides it, only the query and the number of results are sent. Each result's snippet is the start of its page text on one line.
 
+Install WebRouter with `pip install 'nanomuse[webrouter]'`. It needs no key and reads none from the environment. Each search tries these services in order until one answers: Nimble (`sdk.nimbleway.com`), Tavily (`api.tavily.com`), You.com (`api.you.com`), Exa (`mcp.exa.ai`), Parallel (`search.parallel.ai`) and Keenable (`api.keenable.ai`). Each receives the query and the requested number of results. A note above the results names the service that answered.
+
 SpecStream sends the query to `api.specstream.ai/v1/web-search` with the key from [specstream.ai/workspace](https://specstream.ai/workspace) as a Bearer token, on the fast tier with page passages: each result's snippet is the passages of its page closest to the query, on one line, and the page summary when there are none. The `region` goes as `country` and `language`. When the account runs out of credit or hits its spending limit, the tool reports the reason. DuckDuckGo handles one fallback search when fallback is enabled.
 
 AI/ML API runs the `web/search` tool of its [Toolbox](https://docs.aimlapi.com/quickstart/toolbox) through `POST tools.aimlapi.com/v1/tools/run`, with the key from [aimlapi.com/app/keys](https://aimlapi.com/app/keys) (the same key as its models in the own-key catalogue) as a Bearer token. Only the query, the number of results and a cost cap of $0.05 per search are sent; each search is billed to that AI/ML API account. A run that fails, is still running when the wait ends, or runs out of balance falls back to DuckDuckGo once, with the reason. The key goes to `tools.aimlapi.com` only: a redirect is treated as a failure and not followed.
 
 A successful AI/ML API reply must confirm that the run completed and include a result list. An empty list is valid; a missing status or malformed result is a failure, including in the connection test. With fallback disabled, those failures are reported without querying DuckDuckGo. The documented `insufficient_funds` error is reported as a balance problem rather than a refused key.
 
-Whichever is picked, a search that fails (a lapsed key, a rate limit, an instance that is down) is answered by DuckDuckGo instead, once, with a note on top of the results saying so, so the task goes on (the query then reaches DuckDuckGo's host as well as the one you chose; set `fallback = false` under `[connectors.search]` if that must not happen); `nanomuse doctor` reports a provider that is missing what it needs. The `region` argument of the tool (`cn-zh`, `us-en`) is passed to every provider that takes one, in its own terms; Tavily, Parallel and Keenable take none. The provider's host is a destination you chose, so a search after private data was read does not need approval the way an unknown host would (see [taint tracking](sentinel.md#taint-tracking)); `web_fetch` of a result still does.
+The approval card lists every host that may receive the query. If another provider fails, the default `fallback = true` sends the query to DuckDuckGo once and notes this above the results. If a required key, instance URL or WebRouter installation is missing, only DuckDuckGo receives the query. Set `fallback = false` to stop instead. `nanomuse doctor` reports missing settings.
+
+DuckDuckGo searches, including fallback searches, use only `html.duckduckgo.com`. If the DuckDuckGo engine is unavailable, the search stops. The `region` argument (`cn-zh`, `us-en`) goes to providers that support it. Tavily, Parallel, Keenable and WebRouter take none.
+
+The Sentinel treats a configured search service as a destination you chose. If the provider is not configured, [taint tracking](sentinel.md#taint-tracking) checks the fallback host against your allowlist. Opening a result with `web_fetch` is a separate action.
 
 ## `[triggers]`
 
@@ -446,6 +456,7 @@ risk    = "moderate"             # safe | moderate | sensitive
 [[mcp.servers]]
 name               = "calendar"
 url                = "http://localhost:8000/mcp"   # streamable HTTP; falls back to SSE
+headers            = { Authorization = "Bearer {{vault:CALENDAR_KEY}}" }  # sent with every request to a `url` server
 risk               = "sensitive"
 egress             = true         # counts as network egress for taint tracking
 reads_private_data = true         # taints the conversation when called
@@ -464,7 +475,11 @@ reads_private_data = false
 
 `tools` is optional and per tool name (without the `<server>__` prefix); anything not set falls back to the server's values. It is how the phone's own tools get their defaults: on a phone the app's capabilities appear as the server `device` without any configuration ([device.md](device.md)), with the per-tool table from `nanomuse/runtime.py`.
 
-A command that needs a key takes it through `env`, and the key itself lives in the vault: write `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }` and the reference is resolved when the server is started, never written to disk or shown in the app. A server added from the app (the Connections page) works the same way without you doing anything: each `env` value you type is stored in the vault under `MCP_<SERVER>_<KEY>` (upper-cased, `amap` with `AMAP_MAPS_API_KEY` becomes `MCP_AMAP_AMAP_MAPS_API_KEY`) and `app-settings.json` keeps `{{vault:...}}`; removing the server removes those entries. A value typed as a reference already is kept as typed. A plain value in `config.toml` still works, and the Connections page marks the server so you can move it.
+A `url` server can take fixed request headers through `headers`. Streamable HTTP and the SSE fallback send them only to the configured scheme, host and port. Leave `Accept`, `Content-Type`, `Last-Event-ID`, `MCP-Protocol-Version` and `MCP-Session-Id` to the transport. A command takes its keys through `env`, for example `env = { AMAP_MAPS_API_KEY = "{{vault:AMAP_KEY}}" }`. Both resolve vault references when connecting. Changing the headers can switch accounts, so select the resources to follow again in Feed.
+
+If the installed Python `mcp` package cannot restrict where headers go, nanoMuse skips that server and asks you to upgrade `mcp`. Servers without headers still work. `nanomuse config show` lists the header names and masks each value unless it is just a vault reference. Removing or replacing a saved server closes its old session, including one restored at startup.
+
+On the Connections page, enter the URL and choose *Add request header*. Enter a value or a single vault reference, optionally preceded by `Bearer`, `Basic` or `Token` and a space. The app stores typed values in the vault under `MCP_<SERVER>_HEADER_<KEY>` for headers and `MCP_<SERVER>_<KEY>` for environment variables (for example `MCP_AMAP_AMAP_MAPS_API_KEY`). A number is appended if a name is already taken. `app-settings.json` keeps references. Removing the server deletes only the entries it created. A reference you enter yourself stays as typed. A plain value in `config.toml` still works, and the Connections page marks it so you can move it.
 
 A server that does not answer is logged and skipped, and the agent starts without its tools; the line in the log names the server and the transport's error with every URL query value masked (`?key=***`) and the vault's secrets redacted, so a refused key does not end up in `logs/`.
 

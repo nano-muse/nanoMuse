@@ -72,7 +72,7 @@ test('MartLLM is offered for own-key chat without unverified media capabilities'
   const provider = catalogue.find((p) => p.id === 'uberllm')
   assert.ok(provider)
   assert.equal(baseUrlFor(provider, 'global'), 'https://api.uberllm.dev/v1')
-  assert.equal(provider.defaults.chat, 'openai/gpt-5.4-mini')
+  assert.equal(provider.defaults.chat, 'deepseek/deepseek-v4.1-flash')
   assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
   assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'uberllm'))
   for (const capability of ['vision', 'image', 'video']) {
@@ -138,6 +138,19 @@ test('AI/ML API is offered for own-key chat without unverified media capabilitie
   assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'aimlapi'))
   for (const capability of ['vision', 'image', 'video']) {
     assert.ok(!providersWith(catalogue, capability, 'global').some((p) => p.id === 'aimlapi'))
+  }
+})
+
+test('Hopscotch is offered for own-key chat without unverified media capabilities', () => {
+  const provider = catalogue.find((p) => p.id === 'hopscotch')
+  assert.ok(provider)
+  assert.equal(provider.name, 'Hopscotch')
+  assert.equal(baseUrlFor(provider, 'global'), 'https://api.hopscotchlabs.ai/v1')
+  assert.equal(provider.defaults.chat, 'z-ai/glm-5.3')
+  assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
+  assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'hopscotch'))
+  for (const capability of ['vision', 'image', 'video']) {
+    assert.ok(!providersWith(catalogue, capability, 'global').some((p) => p.id === 'hopscotch'))
   }
 })
 

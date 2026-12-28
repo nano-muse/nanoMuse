@@ -24,6 +24,7 @@ data class Connector(
     private val aboutZh: String,
     /** Brand colour for the letter mark, `#rrggbb`. */
     val color: String,
+    val retiredUrl: String? = null,
 ) {
     /** One line about the service, in the phone's language. */
     fun about(locale: Locale = Locale.getDefault()): String =
@@ -31,6 +32,9 @@ data class Connector(
 
     /** The MCP server id this connector adds — the catalogue id, so the two stay paired. */
     val serverId: String get() = id
+
+    /** An edited server with the same id belongs in the MCP editor, not a catalogue migration. */
+    fun isCustom(savedUrl: String?): Boolean = retiredUrl != null && savedUrl != retiredUrl && savedUrl != url
 }
 
 sealed class ConnectorAuth {
@@ -39,7 +43,16 @@ sealed class ConnectorAuth {
      * register clients by themselves ([clientIdRequired]): the person creates an OAuth app in the
      * vendor's developer settings ([developer]) with our redirect URI and pastes its client id.
      */
-    data class OAuth(val clientIdRequired: Boolean = false, val developer: String? = null, val scope: String? = null) : ConnectorAuth()
+    data class OAuth(
+        val clientIdRequired: Boolean = false,
+        val developer: String? = null,
+        val clientSecretRequired: Boolean = false,
+        val issuer: String? = null,
+        val scope: String? = null,
+    ) : ConnectorAuth() {
+        fun needsClient(id: String?, secret: String?): Boolean =
+            (clientIdRequired && id.isNullOrBlank()) || (clientSecretRequired && secret.isNullOrBlank())
+    }
 
     /** A key the person pastes; sent as a header (with an optional prefix) or a query parameter. */
     data class Key(val header: String?, val prefix: String, val query: String?, val where: String) : ConnectorAuth()
@@ -82,6 +95,7 @@ object ConnectorsCatalogue {
                 name = o.getString("name"),
                 category = o.optString("category", "misc"),
                 url = o.getString("url"),
+                retiredUrl = o.optString("retiredUrl", "").ifBlank { null },
                 auth = when (auth?.optString("kind")) {
                     "key" -> ConnectorAuth.Key(
                         header = auth.optString("header", "").ifBlank { null },
@@ -94,6 +108,8 @@ object ConnectorsCatalogue {
                     else -> ConnectorAuth.OAuth(
                         clientIdRequired = auth?.optBoolean("clientIdRequired", false) == true,
                         developer = auth?.optString("developer", "")?.ifBlank { null },
+                        clientSecretRequired = auth?.optBoolean("clientSecretRequired", false) == true,
+                        issuer = auth?.optString("issuer", "")?.ifBlank { null },
                         scope = auth?.optString("scope", "")?.ifBlank { null },
                     )
                 },

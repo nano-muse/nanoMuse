@@ -18,7 +18,7 @@ export type CatalogueAuth =
    * When `scope` is set, registration and authorization request only those scopes
    * instead of falling back to every scope advertised by the server's metadata.
    */
-  | { kind: 'oauth'; clientIdRequired?: true; developer?: string; scope?: string }
+  | { kind: 'oauth'; clientIdRequired?: true; clientSecretRequired?: true; issuer?: string; developer?: string; scope?: string }
   /** A key the person pastes; sent as a header or a query parameter. */
   | { kind: 'key'; header?: string; prefix?: string; query?: string; where: string }
   /** No credential at all. */
@@ -32,6 +32,8 @@ export interface CatalogueEntry {
   category: Category
   /** The Streamable HTTP endpoint. */
   url: string
+  /** Only this exact previous catalogue address needs a new sign-in. */
+  retiredUrl?: string
   auth: CatalogueAuth
   /** The vendor's page about the server, for the detail view. */
   docs: string
@@ -51,8 +53,10 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Issues, projects and cycles: find, create and update them.', zh: '查找、创建和更新 issue、项目与周期。' } },
   { id: 'atlassian', name: 'Atlassian · Jira & Confluence', category: 'work', url: 'https://mcp.atlassian.com/v2/mcp', auth: { kind: 'oauth' }, docs: 'https://support.atlassian.com/rovo/docs/getting-started-with-the-atlassian-remote-mcp-server/', icon: 'atlassian', color: '#0052CC',
     about: { en: 'Jira issues and Confluence pages across your sites.', zh: '你各个站点里的 Jira 事项和 Confluence 页面。' } },
-  { id: 'asana', name: 'Asana', category: 'work', url: 'https://mcp.asana.com/mcp', auth: { kind: 'oauth' }, docs: 'https://developers.asana.com/docs/using-asanas-model-control-protocol-mcp-server', icon: 'asana', color: '#F06A6A',
-    about: { en: 'Tasks, projects and goals in your workspace.', zh: '你工作区里的任务、项目与目标。' } },
+  { id: 'asana', name: 'Asana', category: 'work', url: 'https://mcp.asana.com/v2/mcp', retiredUrl: 'https://mcp.asana.com/mcp',
+    auth: { kind: 'oauth', clientIdRequired: true, clientSecretRequired: true, issuer: 'https://app.asana.com', developer: 'https://app.asana.com/0/my-apps' },
+    docs: 'https://developers.asana.com/docs/integrating-with-asanas-mcp-server', icon: 'asana', color: '#F06A6A',
+    about: { en: 'Tasks, projects and goals. Requires the client ID and secret of your own Asana MCP app.', zh: '查看任务、项目与目标。需要你自己的 Asana MCP 应用的客户端 ID 和密钥。' } },
   { id: 'monday', name: 'monday.com', category: 'work', url: 'https://mcp.monday.com/mcp', auth: { kind: 'oauth' }, docs: 'https://developer.monday.com/apps/docs/mondaycom-mcp-integration', color: '#FF3D57',
     about: { en: 'Boards, items and updates.', zh: '看板、条目与更新。' } },
   { id: 'clickup', name: 'ClickUp', category: 'work', url: 'https://mcp.clickup.com/mcp', auth: { kind: 'oauth' }, docs: 'https://developer.clickup.com/', icon: 'clickup', color: '#7B68EE',
@@ -224,6 +228,9 @@ export const CATALOGUE: CatalogueEntry[] = [
 
 export const CATEGORY_ORDER: Category[] = ['work', 'talk', 'files', 'dev', 'data', 'design', 'money', 'search', 'misc']
 
-export function catalogueEntry(id: string): CatalogueEntry | undefined {
-  return CATALOGUE.find((e) => e.id === id)
+export function catalogueEntry(id: string, savedUrl?: string): CatalogueEntry | undefined {
+  const entry = CATALOGUE.find((e) => e.id === id)
+  // A user-edited endpoint is not a target for the replacement service's credentials.
+  if (entry?.retiredUrl && savedUrl !== undefined && savedUrl !== entry.retiredUrl && savedUrl !== entry.url) return undefined
+  return entry
 }

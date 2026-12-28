@@ -159,6 +159,7 @@ struct QueuedPrompt: Identifiable {
     let id = UUID()
     let text: String
     let attachments: [InputAttachment]
+    var directComposer = false // nanoMuse: unmarked and programmatic queue entries have no local approval.
     let timestamp = Date()
 }
 

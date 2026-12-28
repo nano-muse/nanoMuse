@@ -47,7 +47,7 @@
 
     <!-- First conversation: the scripted opening (see io.github.nanomuse.onboarding) -->
     <string name="nm_intro_hello">Cześć, jestem nanoMuse, asystent, który mieszka w twoim telefonie. Pozwól, że zdejmę ci kilka rzeczy z głowy.</string>
-    <string name="nm_intro_how_i_work">Kilka słów o tym, jak działam:\n\n- Mam własny komputer (piaskownicę Linux i przeglądarkę), więc mogę uruchamiać polecenia, otwierać strony i wypełniać formularze.\n- Potrafię czytać i porządkować pliki i zdjęcia, które mi udostępnisz, a także pilnować przypomnień i zaplanowanych zadań.\n- Przed każdym krokiem, który ma znaczenie, najpierw pytam ciebie.\n- Wszystko działa na tym telefonie. Twoje wiadomości trafiają do modelu, który skonfigurujesz; z nanoMuse Cloud ta rozmowa podąża też za tobą na inne urządzenia; w Kontroli danych można to wyłączyć.</string>
+    <string name="nm_intro_how_i_work">Kilka słów o tym, jak działam:\n\n- Mam własny komputer (piaskownicę Linux i przeglądarkę), więc mogę uruchamiać polecenia, otwierać strony i wypełniać formularze.\n- Potrafię czytać i porządkować pliki i zdjęcia, które mi udostępnisz, a także pilnować przypomnień i zaplanowanych zadań.\n- Ustawienia uprawnień określają, kiedy proszę o potwierdzenie.\n- Twoje wiadomości trafiają do modelu, którego używasz. Gdy synchronizacja jest włączona, nanoMuse Cloud synchronizuje rozmowy między Twoimi urządzeniami. Możesz ją wyłączyć w sekcji „Kontrola danych”.</string>
     <string name="nm_intro_ask_name">Zanim zaczniemy, jak mam się do ciebie zwracać?</string>
 
     <!-- First conversation: the name chooser -->
@@ -227,7 +227,7 @@
     <string name="nm_feed_prompt">Napisz dzisiejsze aktualności.</string>
     <string name="nm_feed_default_preferences">Przygotuj mi aktualności o tym, co mnie interesuje. Krótko i konkretnie, łatwo przejrzeć, bez clickbaitu.</string>
     <string name="nm_feed_intro_title">O aktualnościach</string>
-    <string name="nm_feed_intro_desc">Krótkie wpisy, które twój agent pisze dla ciebie z tego, co pamięta: twoich plików pamięci, dziennika z ostatniego tygodnia, twoich celów. Zdanie poniżej steruje od teraz każdym wpisem; możesz je zmienić w każdej chwili.</string>
+    <string name="nm_feed_intro_desc">Wpisz temat, na przykład przygotowania do wycieczki rowerowej, i stuknij „Napisz teraz”, aby uzyskać listę kontrolną. Codzienna rutyna uwzględnia cele i ostatnie notatki.</string>
     <string name="nm_feed_edit">Edytuj</string>
     <string name="nm_feed_got_it">Rozumiem</string>
     <string name="nm_feed_save">Zapisz</string>
@@ -252,7 +252,9 @@
     <string name="nm_feed_type_note">Notatka</string>
     <string name="nm_feed_empty_title">W aktualnościach nic jeszcze nie ma</string>
     <string name="nm_feed_empty_body">O %1$s kanał szuka powiązań między Twoimi celami a ostatnimi notatkami. Jeśli znajdzie coś przydatnego, pojawi się tu szkic, lista kontrolna lub pytanie.</string>
-    <string name="nm_feed_nothing_new">Na razie nie ma nic nowego do przygotowania.</string>
+    <string name="nm_feed_nothing_new">Brak nowych informacji w notatkach. Podaj temat w ustawieniach kanału i spróbuj ponownie.</string>
+    <string name="nm_feed_manual_failed">Nie udało się napisać wpisu. Sprawdź model lub doprecyzuj temat.</string>
+    <string name="nm_feed_duplicate">Ta lista jest już w kanale. Spróbuj innego tematu.</string>
     <string name="nm_feed_empty_how_title">Pokieruj jednym zdaniem</string>
     <string name="nm_feed_empty_how_body">Dotknij suwaków w prawym górnym rogu, aby powiedzieć mi, czego chcesz więcej, wyłączyć codzienną rutynę albo kazać mi napisać pierwszy dzień już teraz.</string>
     <string name="nm_feed_card_posted">Dodano do twoich aktualności</string>
@@ -376,8 +378,13 @@
     <string name="nm_avatar_use_this">Użyj tego</string>
     <string name="nm_avatar_use_this_hint">Nastroje (praca, czekanie, gotowe, ups) rysowane są z niego w następnej kolejności, w tle.</string>
     <string name="nm_avatar_footer">Obrazki leżą we własnej pamięci aplikacji na tym telefonie, której nie otworzy żaden menedżer plików. „Zapisz w galerii” w menu kopiuje twarz, jej nastroje i klipy do Pictures i Movies w nanoMuse/avatar. Każda twarz to pięć obrazów od twojego dostawcy: jeden wybrany przez ciebie plus cztery nastroje.</string>
+    <string name="nm_own_photo_choose">Wybierz zdjęcie</string>
+    <string name="nm_own_photo_picker_unavailable">Nie udało się otworzyć okna wyboru zdjęć na tym telefonie.</string>
+    <string name="nm_own_photo_remove">Usuń zdjęcie</string>
+    <string name="nm_own_photo_local">Zdjęcie pozostaje na tym telefonie. Pojawia się zamiast awatara konta, chyba że odtwarzany jest jeden z Twoich klipów.</string>
+    <string name="nm_own_photo_failed">Nie udało się zmienić zdjęcia. Sprawdź plik obrazu i ilość wolnego miejsca w telefonie.</string>
     <string name="nm_own_clip_title">Twój własny klip</string>
-    <string name="nm_own_clip_body">Krótki film z Twojej galerii gra jako twarz w spoczynku, a pozostałe nastroje też z niego korzystają. MP4 lub MOV z wideo H.264, najwyżej 15 sekund i 30 MB; odtwarza się w pętli, bez dźwięku.</string>
+    <string name="nm_own_clip_body">Klip odtwarza się w pętli bez dźwięku w spoczynku i przy nastrojach bez własnego klipu. Użyj pliku MP4 lub MOV (zalecamy H.264) albo animowanego GIF-a, maksymalnie 15 sekund i 30 MB.</string>
     <string name="nm_own_clip_on">Twój klip jest włączony i gra w każdym nastroju; tam, gdzie pokazywany jest nieruchomy obraz, nadal używane są narysowane obrazy. „Domyślna twarz” go usuwa.</string>
     <string name="nm_own_clip_local">Klip zostaje na tym telefonie. Nie jest wysyłany do nanoMuse Cloud ani synchronizowany z Twoimi innymi urządzeniami.</string>
     <string name="nm_own_clip_choose">Wybierz klip</string>
@@ -390,10 +397,11 @@
     <string name="nm_own_clip_preview_body">Tak gra jako twarz: bez dźwięku, w pętli, przycięty do koła.</string>
     <string name="nm_own_clip_details">%1$d s · %2$s</string>
     <string name="nm_own_clip_use">Użyj</string>
-    <string name="nm_own_clip_refused_format">Tego pliku nie da się tu użyć. Wybierz MP4 lub MOV z wideo H.264, najwyżej 15 sekund i 30 MB.</string>
+    <string name="nm_own_clip_refused_format">Tego pliku nie da się tu użyć. Wybierz MP4 lub MOV z wideo H.264 albo animowany GIF, najwyżej 15 sekund i 30 MB.</string>
     <string name="nm_own_clip_refused_long">Ten klip trwa %1$d sekund. Limit to 15 sekund i 30 MB.</string>
     <string name="nm_own_clip_refused_large">Ten klip ma %1$s. Limit to 30 MB i 15 sekund.</string>
     <string name="nm_own_clip_unreadable">Nie udało się odczytać klipu. Spróbuj innego.</string>
+    <string name="nm_own_clip_save_failed">Nie udało się zapisać filmu. Wybierz go ponownie, aby spróbować jeszcze raz.</string>
     <string name="nm_a11y_own_clip_preview">Podgląd Twojego klipu</string>
 
     <!-- First run (Muse-style welcome; the steps are OpenMinis' provider and model screens) -->
@@ -425,6 +433,7 @@
     <string name="nm_appearance_header_model_title">Pokazuj model pod imieniem</string>
     <string name="nm_appearance_header_model_footer">Muse pokazuje tylko imię. Włącz, aby widzieć pod nim grupę modeli oraz dostawcę · model; dotknij ich, aby przełączyć. Gdy wyłączone, model jest w ••• → Model i w Ustawieniach.</string>
     <string name="nm_appearance_section_chat">Rozmowa</string>
+    <string name="nm_appearance_message_times">Pokazuj godziny wiadomości</string>
     <string name="nm_appearance_steps_title">Pokazuj kroki agenta</string>
     <string name="nm_appearance_steps_footer">Gdy wyłączone, czat zachowuje tylko odpowiedzi, a linia pod twarzą mówi, co agent właśnie robi. Gdy włączone, każdy krok pojawia się w czacie: każde użyte narzędzie, rozumowanie i pasek nad polem wiadomości, który otwiera szczegóły kroku.</string>
     <string name="nm_chat_menu_model">Model</string>
@@ -1023,6 +1032,7 @@
     <string name="nm_devices_how">W czacie po prostu poproś: „na moim Macu wypisz folder pobranych”, „niech mój PC zbuduje projekt i przyśle mi log”. Zgody pojawiają się na tym telefonie.</string>
 
     <!-- 0.1.21: hub and coding errors in words; the devices row when the relay refuses -->
+    <string name="nm_shell_timeout_reset">Polecenie przekroczyło limit %1$d s. Następne zostanie wykonane w nowej powłoce. Zadanie może nadal trwać. Sprawdź przed ponowieniem próby.</string>
     <string name="nm_hub_err_disconnected">Brak połączenia z hubem.</string>
     <string name="nm_hub_err_timeout">Komputer nie odpowiedział na czas.</string>
     <string name="nm_hub_err_device_offline">Ten komputer jest offline.</string>
@@ -1488,7 +1498,7 @@
     <string name="nm_safety_unattended">Bez nadzoru</string>
     <string name="nm_safety_cautious_detail">Potwierdzaj wrażliwe działania i instalacje oprogramowania.</string>
     <string name="nm_safety_balanced_detail">Stosuj zwykłe reguły i zapisane uprawnienia.</string>
-    <string name="nm_safety_unattended_detail">Wykonuj lokalne działania bez zwykłego potwierdzania, także za pierwszym razem. Niezbędne kroki, takie jak logowanie w przeglądarce czy brakujące informacje, nadal będą wymagać Twojej pomocy. Uprawnienia systemowe i działania chronione wymagają osobnej zgody.</string>
+    <string name="nm_safety_unattended_detail">Bez kart zatwierdzania. Prośba o przejęcie pojawi się tylko wtedy, gdy w lokalnym zadaniu zabraknie danych logowania lub kodu weryfikacyjnego. Kroki bez uprawnień zostaną zatrzymane.</string>
     <string name="nm_safety_unattended_upgrade">Dotychczasowe ustawienie nadal działa. Wybierz „Bez nadzoru”, aby wykonywać nowe działania lokalne bez potwierdzenia.</string>
     <string name="nm_risk_decline_reason">Powód odmowy (opcjonalnie)</string>
     <string name="nm_risk_previous_decline">Poprzedni powód: %1$s</string>
@@ -1504,6 +1514,8 @@
     <string name="nm_hands_overlay_chat_only_sub">Bez pływającego okna w trakcie pracy; pojawia się tylko przy zgodzie lub przejęciu</string>
     <string name="nm_tts_final_only_title">Czytaj tylko końcową odpowiedź</string>
     <string name="nm_tts_final_only_sub">Pomija komunikaty narzędzi i notatki pośrednie podczas czytania odpowiedzi</string>
+    <string name="nm_tts_missing">Nie znaleziono silnika mowy. Zainstaluj lub włącz go w ustawieniach zamiany tekstu na mowę na urządzeniu.</string>
+    <string name="nm_tts_not_ready">Głos systemowy nie jest jeszcze gotowy. Sprawdź preferowany silnik mowy w ustawieniach urządzenia i spróbuj ponownie.</string>
     <string name="nm_table_fullscreen_title">Tabela</string>
     <string name="nm_table_fullscreen_open">Wyświetl tabelę na pełnym ekranie</string>
     <string name="nm_table_landscape">Przełącz na układ poziomy</string>
@@ -1540,4 +1552,30 @@
     <string name="nm_wait_relay_retrying">Model zajęty, automatyczna ponowna próba (%1$d s)…</string>
     <string name="nm_wait_retrying">Model zajęty, automatyczna ponowna próba (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model zajęty, ponowna próba za %3$d s (%1$d/%2$d)…</string>
+    <string name="nm_version_downloading">Pobieranie aktualizacji (%1$d%%)…</string>
+    <string name="nm_version_verifying">Weryfikowanie pakietu…</string>
+    <string name="nm_version_ready">Pobrano %1$s, stuknij, aby zainstalować</string>
+    <string name="nm_version_install">Zainstaluj</string>
+    <string name="nm_version_download_failed">Aktualizacja nie powiodła się. Dotknij, aby sprawdzić ponownie</string>
+    <string name="nm_drawer_delete_all_side">Usuń wszystko</string>
+    <string name="nm_drawer_delete_all_side_title">Usunąć wszystkie czaty poboczne?</string>
+    <string name="nm_drawer_delete_all_side_confirm">Usunąć %1$d czatów pobocznych? Główny czat pozostanie bez zmian.</string>
+    <string name="nm_cloud_code_email_hint">Kod został wysłany. Jeśli nie dotrze w ciągu minuty, sprawdź folder ze spamem.</string>
+    <string name="nm_menu_item_session_lock">Blokada czatu</string>
+    <string name="nm_chat_menu_compact_now">Kompaktuj wiadomości</string>
+    <string name="nm_chat_menu_customize">Dostosuj kolejność menu</string>
+    <string name="nm_chat_menu_customize_title">Dostosuj kolejność menu</string>
+    <string name="nm_chat_menu_customize_hint">Przeciągnij uchwyty lub dotknij strzałek, aby zmienić kolejność w menu czatu.</string>
+    <string name="nm_chat_menu_customize_reset">Resetuj</string>
+    <string name="nm_core_export_section">Lokalny eksport głównych plików</string>
+    <string name="nm_core_export_button">Eksportuj główne pliki (ZIP)</string>
+    <string name="nm_core_export_footer">Eksportuje SOUL.md, MEMORY.md, USER.md, HEARTBEAT.md, notatki dzienne, umiejętności i jawne ustawienia do lokalnego pliku ZIP. Klucze API i tokeny są pomijane.</string>
+    <string name="nm_core_export_done">Wyeksportowano %1$d plików (%2$s).</string>
+    <string name="nm_core_export_failed">Eksport nie powiódł się: %1$s</string>
+    <string name="nm_gateway_chat_label">Wysyłaj identyfikator czatu do tej bramy</string>
+    <string name="nm_gateway_chat_label_note">X-Session-Id pozwala bramie grupować żądania według czatu. Identyfikator jest inny dla każdego dostawcy i nie zmienia się po ponownym uruchomieniu.</string>
+    <string name="nm_storage_delete_items">Usunąć wybrane elementy wraz z całą zawartością folderów? Tej operacji nie można cofnąć.</string>
+    <string name="nm_storage_clear_chats">Usunięcia plików z wybranych rozmów nie można cofnąć. Pozostaną wiadomości, wklejony tekst oraz multimedia używane w innych rozmowach lub o nieustalonym pochodzeniu.</string>
+    <string name="nm_storage_delete_failed">Nie udało się usunąć niektórych elementów. Sprawdź listę i spróbuj ponownie.</string>
+    <string name="nm_storage_read_failed">Nie można odczytać tego folderu.</string>
 </resources>

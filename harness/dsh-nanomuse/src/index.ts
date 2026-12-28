@@ -81,7 +81,15 @@ export async function serveAsset(req: IncomingMessage, res: ServerResponse, face
     res.end()
     return
   }
-  createReadStream(path).pipe(res)
+  const stream = createReadStream(path)
+  stream.on('error', () => {
+    if (!res.headersSent) res.writeHead(404, { 'cache-control': 'no-store' })
+    if (!res.writableEnded) res.end()
+  })
+  res.on('close', () => {
+    if (!stream.destroyed) stream.destroy()
+  })
+  stream.pipe(res)
 }
 
 function notFound(res: ServerResponse): void {

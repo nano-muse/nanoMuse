@@ -34,7 +34,13 @@ from nanomuse.llm.base import (
 from nanomuse.llm.openai_chat import EmptyCompletion, PartialStreamError
 from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
 from nanomuse.llm.session import cache_key, client_headers, new_fallback, session_id
-from nanomuse.llm.vision import content_parts, has_images, model_takes_images, without_images
+from nanomuse.llm.vision import (
+    content_parts,
+    has_images,
+    model_takes_images,
+    says_no_images,
+    without_images,
+)
 from nanomuse.logger import logger
 from nanomuse.schema import Function, LLMResponse, Message, Role, ToolCall, new_id
 
@@ -230,7 +236,7 @@ class OpenAIResponsesLLM(BaseLLM):
         except openai.BadRequestError as e:
             if tools and says_no_tools(str(e)):
                 raise ToolsUnsupported(str(e)) from e
-            if with_images and self.settings.vision == "auto":
+            if with_images and self.settings.vision == "auto" and says_no_images(str(e)):
                 logger.warning(
                     "the endpoint rejected a message with images ({}); sending text only "
                     'from now on; set llm.vision = "off" to skip the attempt',
@@ -377,12 +383,21 @@ class OpenAIResponsesLLM(BaseLLM):
                     err = getattr(getattr(event, "response", None), "error", None)
                     raise _response_failure(err)
         except Exception as exc:
-            # what the person already saw is not shown twice: text, or the thinking streamed live
-            if streamed or shown_reasoning:
+            # what the person already saw is not shown twice: text or thinking streamed live
+            if (streamed and on_delta is not None) or shown_reasoning:
                 raise PartialStreamError(
                     "the model stream failed after visible text was shown; it was not retried"
                 ) from exc
             raise
+        finally:
+            closer = getattr(stream, "close", None) or getattr(stream, "aclose", None)
+            if callable(closer):
+                try:
+                    res = closer()
+                    if hasattr(res, "__await__"):
+                        await res
+                except Exception:  # noqa: BLE001
+                    pass
         tail = think.flush()
         if tail:
             streamed.append(tail)

@@ -100,6 +100,7 @@ class HubService:
         # the online state of the account's devices as the last `devices` frame had it,
         # for the `device` trigger kind; None until the first frame arrives
         self._devices_seen: dict[str, bool] | None = None
+        self._missed_updates = False
         # the agent's name and look, shared with the account's other devices
         self.profile = ProfileSync(self)
         # the agent's living Markdown docs (SOUL/USER/MEMORY/IDENTITY/AGENTS), synced across devices
@@ -300,6 +301,7 @@ class HubService:
         # An explicit leave, including a sign-out or account switch, starts a new scope.
         # Automatic reconnects stay inside the existing client and keep its last frame.
         self._devices_seen = None
+        self._missed_updates = False
         tasks = [t for t in self._tasks if not t.done()]
         for t in tasks:
             t.cancel()
@@ -392,7 +394,6 @@ class HubService:
 
     async def _activate_account(self, data: dict[str, Any], key: str) -> dict[str, Any]:
         self.last_me = {k: v for k, v in data.items() if k != "api_key"}
-        self.svc.app.vault.set(CLOUD_KEY, key)
         account: dict[str, Any] = data["account"] if isinstance(data.get("account"), dict) else {}
         previous = self.svc.sync.account_id or str(
             (self.data.get("cloud") or {}).get("account_id") or ""
@@ -402,6 +403,13 @@ class HubService:
             # and the account's models start over under the new key
             await self.leave()
             self.chat_models, self.gui_models, self.models = [], [], []
+        # Drain old requests before replacing the shared HTTP credential. A late
+        # response or pending document write must stay in its original session.
+        await self.profile.stop()
+        await self.docs.stop()
+        if previous and previous != str(account.get("id") or ""):
+            self.docs.forget()
+        self.svc.app.vault.set(CLOUD_KEY, key)
         self.data["cloud"] = {
             "base_url": self.cloud.base_url,
             "hint": str(account.get("hint") or ""),
@@ -523,6 +531,7 @@ class HubService:
         async with self.account_transition:
             self.account_epoch += 1
             n = await self.cloud.sign_out_all(True)
+            await self.leave()
             await self._forget_key()
             return n
 
@@ -555,6 +564,8 @@ class HubService:
             await self._forget_key()
 
     async def _forget_key(self) -> None:
+        await self.profile.stop()
+        await self.docs.stop()
         was_model = self._llm_is_cloud()
         self.svc.app.vault.delete(CLOUD_KEY)
         self.cloud.api_key = ""
@@ -711,6 +722,16 @@ class HubService:
 
     def _hub_state_changed(self, _state: str, _detail: str) -> None:
         """Publish connection state without losing device transitions across reconnects."""
+        if _state == "disconnected":
+            self._missed_updates = True
+        elif _state == "connected":
+            self.svc.sync.reconnected()
+            # First sign-in already fetches these. After a disconnect, notifications
+            # for name, avatar, connector and document changes may have been lost.
+            if self._missed_updates and self.signed_in and not self.account_transition.locked():
+                self.profile.pull_soon()
+                self.docs.pull_soon()
+            self._missed_updates = False
         self.publish()
 
     def _on_devices(self, devices: list[dict[str, Any]]) -> None:
@@ -858,7 +879,8 @@ class HubService:
                         await call.result(started)
                         return
                     while True:
-                        msg = await asyncio.wait_for(queue.get(), timeout=1800)
+                        async with asyncio.timeout(1800):
+                            msg = await queue.get()
                         if msg.get("kind") != "coding":
                             continue
                         run = msg.get("run") or {}
@@ -1005,9 +1027,15 @@ class HubService:
             # here): the call fails, it does not hand back an older reply as the answer
             await call.fail("cancelled", "the task was stopped before it answered")
             return
+        except HubError as exc:
+            await call.fail(exc.code, exc.message)
+            return
         finally:
             self.svc.bus.unsubscribe(queue)
             self._incoming.pop(call.id, None)
+            for aid, owner_id in list(self._relayed_approvals.items()):
+                if owner_id == call.id:
+                    self._relayed_approvals.pop(aid, None)
         await call.result(
             {
                 "text": final,
@@ -1055,7 +1083,19 @@ class HubService:
         stopped = False
         final = ""
         while True:
-            msg = await queue.get()
+            try:
+                # On Python 3.11 wait_for can lose sign-out cancellation if the
+                # read finishes on the same tick. Keep the read in this task.
+                async with asyncio.timeout(2.0):
+                    msg = await queue.get()
+            except TimeoutError:
+                if not self.svc.bus.subscribed(queue):
+                    raise HubError(
+                        "failed", "event stream overflowed while relaying task"
+                    ) from None
+                if started and not thread.busy and thread.inbox.empty():
+                    break
+                continue
             kind = msg.get("kind")
             if kind in ("event", "update"):
                 # "event": a new card; "update": one that changed (a tool finishing, an
@@ -1063,12 +1103,11 @@ class HubService:
                 ev = msg.get("event") or {}
                 if ev.get("thread") != thread.id:
                     continue
-                if (
-                    isinstance(call, LiveTurn)
-                    and ev.get("type") == "notice"
-                    and ev.get("level") == "error"
-                ):
-                    raise HubError(str(ev.get("code") or "failed"), "The model turn failed")
+                if ev.get("type") == "notice" and ev.get("level") == "error":
+                    raise HubError(
+                        str(ev.get("code") or "failed"),
+                        str(ev.get("text") or "The model turn failed"),
+                    )
                 if ev.get("type") == "assistant" and ev.get("text") and not ev.get("quiet"):
                     final = str(ev["text"])
                 elif ev.get("type") == "notice" and ev.get("text") == STOPPED_NOTICE:
@@ -1183,6 +1222,8 @@ class HubService:
         return thread
 
     def run_remote(self, thread: Thread, text: str) -> None:
+        thread.busy = True
+        self.svc.bus.publish({"kind": "thread", "thread": thread.meta()})
         task = asyncio.create_task(self._run_remote(thread, text), name=f"remote-{thread.id}")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -1192,8 +1233,9 @@ class HubService:
         tid = thread.id
         device_id = thread.device or ""
         name = thread.device_name or device_id
-        thread.busy = True
-        self.svc.bus.publish({"kind": "thread", "thread": thread.meta()})
+        if not thread.busy:
+            thread.busy = True
+            self.svc.bus.publish({"kind": "thread", "thread": thread.meta()})
         ui.set_status("working", f"Asking {name}…", tid)
         tool_events: dict[str, str] = {}
 

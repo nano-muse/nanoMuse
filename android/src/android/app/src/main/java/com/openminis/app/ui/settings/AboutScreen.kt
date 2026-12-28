@@ -136,11 +136,8 @@ fun AboutScreen(onBack: () -> Unit) {
             )
         }
 
-        // T122: surface the existing UpdateChecker entry on the About screen.
-        // The composable was already implemented but never wired anywhere, so
-        // users had no way to trigger a check.
-        CheckUpdateSection()
-
+        // nanoMuse: VersionLines above owns updates, including verification on resume.
+        // A second installer here could launch a stale download before that check.
         Spacer(Modifier.height(24.dp))
     }
 }

@@ -95,6 +95,9 @@ struct ModelPickerConfig {
     var isDisabled: ((ModelEntry) -> Bool)?
     var existingIds: (@MainActor () -> Set<String>)?
     var headerNote: String?
+    /// Optional custom SwiftUI section rendered at the very top of the picker list
+    /// (e.g. quick thinking intensity chips inside SessionModelPicker).
+    var topSection: (@MainActor () -> AnyView)?
     var showGroups: Bool = true
     var showCreateGroup: Bool = false
     var createGroupDirection: VoiceDirection?
@@ -427,6 +430,9 @@ struct UnifiedModelPicker: View {
 
     var body: some View {
         List {
+            if let topSection = config.topSection {
+                topSection()
+            }
             if let note = config.headerNote {
                 Section {
                     HStack(alignment: .top, spacing: 8) {

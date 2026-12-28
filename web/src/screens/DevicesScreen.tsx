@@ -438,7 +438,7 @@ function HandsCard({ hands, onChange }: { hands: HandsStatus; onChange: () => vo
               : hands.reason || t("Nothing can drive this screen yet.")}
         </MuseCaption>
         <MuseDivider inset={16} />
-        <div className="flex items-center gap-2 px-4 py-3 text-[13px] text-muted">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-[13px] text-muted">
           <span>{t("Driver")}:</span>
           {(["auto", "desktop", "pyautogui", "xdotool"] as const).map((b) => (
             <button

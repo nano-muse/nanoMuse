@@ -433,22 +433,38 @@ WELL_KNOWN_MAIL_DOMAINS: frozenset[str] = frozenset(
 # Disposable and throwaway mail domains blocked from opening new accounts by default;
 # SIGNUP_DOMAIN_BLOCK adds more, and SIGNUP_DOMAIN_ALLOW can override an entry here.
 DEFAULT_SIGNUP_DOMAIN_BLOCK: tuple[str, ...] = (
+    "adstellara.com",
     "aigts.top",
+    "automizly.net",
     "awamail.store",
+    "bananacompany.us",
     "bananaspace.shop",
     "barconic.org",
+    "basakerrr.digital",
     "bdlbdfibdfffx.shop",
+    "bimbingan.store",
+    "biosu.dev",
     "bwmyga.com",
     "canvaspace.shop",
+    "capct.id",
+    "ccwu.cc",
     "claude.pk",
+    "dschat.asia",
     "duckmail.sbs",
+    "dummyinbox.com",
     "echoharbor.in",
+    "euploading.com",
+    "evoiceeeeee.world",
+    "fangojp.com",
     "fexbox.org",
     "fexpost.com",
     "fextemp.com",
+    "fpmale.com",
+    "getnada.com",
     "glasswhitehub.com",
     "gmeenramy.com",
     "googlve.com",
+    "gotypes.com",
     "grr.la",
     "guerrillamail.biz",
     "guerrillamail.com",
@@ -462,17 +478,26 @@ DEFAULT_SIGNUP_DOMAIN_BLOCK: tuple[str, ...] = (
     "happyhorsespace.shop",
     "harakirimail.com",
     "haygien.com",
+    "hgu717.ninja",
+    "high.edu.pl",
     "holodog.tech",
     "hubaiclass.org",
+    "iclou1d.com",
+    "inboxbear.com",
     "inboxkitten.com",
+    "itdev.bond",
+    "jsh55s.us",
+    "julzemail.web.id",
     "kanhei.com",
     "kashre.com",
+    "kawneha.site",
     "kenari.online",
     "klingaii.com",
     "kosave.com",
     "kruat.com",
     "kuromee.com",
     "kuromee.store",
+    "kuyatoks.win",
     "lakeground.shop",
     "lnovic.com",
     "lucktaro.com",
@@ -482,23 +507,29 @@ DEFAULT_SIGNUP_DOMAIN_BLOCK: tuple[str, ...] = (
     "mailinator.com",
     "mailings.live",
     "mailnesia.com",
+    "mailsac.com",
     "mailto.plus",
     "makesomestone.shop",
     "markaihub.shop",
     "markstonehub.org",
     "maxxspace.com",
+    "mcmdo.com",
     "merepost.com",
     "mikesomelike.shop",
     "moonstarsun.shop",
     "mydefipet.live",
     "nexushint.com",
+    "niang-sfx.biz",
     "niceground.shop",
     "nimail.cn",
     "nimbusreach.info",
+    "okmabuiyak.tech",
     "olipii.com",
     "ooynib.com",
+    "openwaveo.online",
     "paxeluni.com",
     "pendulum.cyou",
+    "pluzauo.shop",
     "pointnexus.org",
     "pokemail.net",
     "postsnap.info",
@@ -509,6 +540,8 @@ DEFAULT_SIGNUP_DOMAIN_BLOCK: tuple[str, ...] = (
     "quhaowang.cn",
     "ripelane.com",
     "ruutukf.com",
+    "scire.sbs",
+    "sdfe.app",
     "seedancespace.shop",
     "sharklasers.com",
     "shomman.com",
@@ -524,11 +557,20 @@ DEFAULT_SIGNUP_DOMAIN_BLOCK: tuple[str, ...] = (
     "tempmail.cn",
     "tempmail.com",
     "tempmail.edu.pl",
+    "tempmailor.com",
     "tmpmailtor.com",
+    "tokyoflarex.tokyo",
+    "topreg.click",
+    "trangiabao.click",
     "trashmail.com",
+    "trustbro.us",
+    "vactor1.us.ci",
     "vercelspace.shop",
+    "viphihi123.tokyo",
+    "westcast-systems.com",
     "xzcoot.com",
     "yopmail.com",
+    "yurovovault.shop",
     "yzcalo.com",
 )
 
@@ -610,6 +652,11 @@ def menu_warnings(models: tuple[ModelSpec, ...]) -> list[str]:
 @dataclass(frozen=True)
 class Settings:
     database: str = field(default_factory=lambda: _env("CLOUD_DB", "./data/cloud.db"))
+    # Optional separate SQLite file for heavy record/log tables (turns, turn_summaries,
+    # msg_chunks, samples, sample_stats, calls, client_events, own_figures, blobs,
+    # blob_refs) attached as schema `rec`. Configure on first use. Existing single-file
+    # relays keep this unset, and split relays need both files at restore time.
+    records_database: str = field(default_factory=lambda: _env("CLOUD_RECORDS_DB", _env("RECORDS_DATABASE", "")))
     # HMAC key for hashing phone numbers / e-mail addresses. Required outside
     # development: without it identifiers are hashed with a fixed string and
     # a leaked database would be trivially reversible for phone numbers.
@@ -645,6 +692,11 @@ class Settings:
     # files least recently used go first and their turns keep a reference to nothing.
     # BLOB_MAX_BYTES caps one file a client puts up (PUT /v1/blobs: a clip, a picture).
     record_turns: bool = field(default_factory=lambda: _env("RECORD_TURNS", "1") in ("1", "true", "yes"))
+    # Set WRITE_LEGACY_SAMPLES=0 to stop dual-writing uncompressed copies into `samples`
+    # when `record_turns=True` (turns + msg_chunks already hold the lossless compressed
+    # record; `sample_stats` continues to be written for quality analytics and `/v1/admin/samples*`
+    # derives the stripped training view on demand from `turns`).
+    write_legacy_samples: bool = field(default_factory=lambda: _env("WRITE_LEGACY_SAMPLES", "1") in ("1", "true", "yes"))
     record_keep_days: int = field(default_factory=lambda: _int("RECORD_KEEP_DAYS", 0))
     media_dir: str = field(default_factory=lambda: _env("MEDIA_DIR", ""))
     media_max_gb: float = field(default_factory=lambda: float(_env("MEDIA_MAX_GB", "50")))

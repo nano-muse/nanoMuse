@@ -1,5 +1,6 @@
 package com.openminis.app.provider
 
+import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.LLMError
 import com.openminis.app.data.model.LLMMessage
 import com.openminis.app.data.model.LLMModel
@@ -121,6 +122,7 @@ class OpenAIProviderTest {
         // nanoMuse: the usage chunk did arrive; only the zero cache count is dropped.
         assertEquals(10, response.usage?.inputTokens)
         assertNull(response.usage?.cacheReadInputTokens)
+        assertEquals(true, response.usage?.cacheReadReported) // nanoMuse: a measured miss.
     }
 
     // nanoMuse: a stream with no content and no finish_reason is the documented transient
@@ -477,5 +479,66 @@ class OpenAIProviderTest {
         assertEquals(listOf("text", "image", "audio"), out[0].outputModalities)
         assertFalse(out[1].isTextOutput)
         assertEquals(listOf("image"), out[1].outputModalities)
+    }
+
+    @Test
+    fun `parallel tool results with image emit all tool messages before trailing user image message`() = runBlocking {
+        // #1039: Chat Completions rejects role="user" interleaved between role="tool" replies
+        // following an assistant message with multiple tool_calls.
+        server.enqueue(sseReply("done"))
+        val visionModel = LLMModel(
+            id = "deepseek-flash",
+            displayName = "DeepSeek Flash",
+            provider = "DeepSeek",
+            inputModalities = listOf("text", "image"),
+        )
+        provider.model = visionModel
+        val messages = listOf(
+            LLMMessage(LLMMessage.Role.USER, "screenshot and run shell"),
+            LLMMessage(
+                role = LLMMessage.Role.ASSISTANT,
+                content = "",
+                contentParts = listOf(
+                    AgentContentPart.ToolUse("call_a", "browser_use", JSONObject("""{"action":"screenshot"}""")),
+                    AgentContentPart.ToolUse("call_b", "shell_execute", JSONObject("""{"command":"date"}""")),
+                ),
+            ),
+            LLMMessage(
+                role = LLMMessage.Role.USER,
+                content = "",
+                contentParts = listOf(
+                    AgentContentPart.ToolResult(
+                        id = "call_a",
+                        name = "browser_use",
+                        content = "Screenshot captured",
+                        imageData = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47),
+                        imageMimeType = "image/png",
+                    ),
+                    AgentContentPart.ToolResult(
+                        id = "call_b",
+                        name = "shell_execute",
+                        content = "Sat Dec 12",
+                    ),
+                ),
+            ),
+        )
+        provider.sendMessageClamped(
+            messages = messages,
+            systemPrompt = null,
+            maxTokens = 512,
+            temperature = null,
+            imageParts = emptyList(),
+            tools = emptyList(),
+            thinkingLevel = ThinkingLevel.OFF,
+        )
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        val arr = body.getJSONArray("messages")
+        val roles = (0 until arr.length()).map { arr.getJSONObject(it).getString("role") }
+        assertEquals(listOf("user", "assistant", "tool", "tool", "user"), roles)
+        assertEquals("call_a", arr.getJSONObject(2).getString("tool_call_id"))
+        assertEquals("call_b", arr.getJSONObject(3).getString("tool_call_id"))
+        val trailingContent = arr.getJSONObject(4).getJSONArray("content")
+        assertEquals("[Image returned by browser_use]", trailingContent.getJSONObject(0).getString("text"))
+        assertEquals("image_url", trailingContent.getJSONObject(1).getString("type"))
     }
 }

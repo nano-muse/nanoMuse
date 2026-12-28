@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { Operator, OperatorError, type OperatorAction, type ScreenshotRequest } from "./operator";
+import type { HelperWindowExecuteRequest } from "./mac-helper";
 
 /**
  * The operator on loopback for the Python runtime this app starts. JSON both ways, a bearer
@@ -76,10 +77,16 @@ export function startOperatorServer(operator: Operator, log: (line: string) => v
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const path = (req.url ?? "/").split("?")[0] ?? "/";
     if (!authorised(req)) return send(res, 401, { error: "a bearer token is required" });
-    if (req.method === "GET" && path === "/info") return send(res, 200, operator.info());
+    // IncomingMessage closes as soon as the body has been read. Only a response
+    // closed before completion means that the caller abandoned a queued input.
+    const caller = new AbortController();
+    res.once("close", () => {
+      if (!res.writableFinished) caller.abort();
+    });
+    if (req.method === "GET" && path === "/info") return send(res, 200, await operator.liveInfo());
     if (req.method === "POST" && path === "/screenshot") {
       const body = await readJson(req);
-      const shot = await operator.screenshot(body as ScreenshotRequest);
+      const shot = await operator.screenshot(body as ScreenshotRequest, caller.signal);
       return send(res, 200, shot);
     }
     if (req.method === "POST" && path === "/execute") {
@@ -87,18 +94,43 @@ export function startOperatorServer(operator: Operator, log: (line: string) => v
       if (typeof body.action !== "string" || !body.action) throw new OperatorError("`action` is required");
       const availability = operator.availability();
       if (!availability.available) throw new OperatorError(availability.reason, 503);
-      return send(res, 200, await operator.execute(body as unknown as OperatorAction));
+      return send(res, 200, await operator.execute(body as unknown as OperatorAction, caller.signal));
     }
     if (req.method === "GET" && path === "/windows") return send(res, 200, { windows: await operator.windows() });
     if (req.method === "POST" && path === "/window") {
       const body = await readJson(req);
       if (typeof body.id !== "number") throw new OperatorError("`id` is required (a window id from /windows)");
-      return send(res, 200, await operator.windowShot(body as { id: number; max_pixels?: number; format?: "png" | "jpeg"; quality?: number }));
+      return send(res, 200, await operator.windowShot(body as { id: number; max_pixels?: number; format?: "png" | "jpeg"; quality?: number; include_ax?: boolean }));
+    }
+    if (req.method === "POST" && path === "/window/execute") {
+      const body = await readJson(req);
+      if (typeof body.id !== "number") throw new OperatorError("`id` is required (a window id from /windows)");
+      if (typeof body.action !== "string" || !body.action) throw new OperatorError("`action` is required");
+      const availability = operator.availability();
+      if (!availability.available) throw new OperatorError(availability.reason, 503);
+      return send(res, 200, await operator.windowExecute(body as unknown as HelperWindowExecuteRequest, caller.signal));
+    }
+    if (req.method === "POST" && path === "/window/show") {
+      const body = await readJson(req);
+      if (typeof body.id !== "number") throw new OperatorError("`id` is required (a window id from /windows)");
+      return send(res, 200, await operator.windowShow(body.id, typeof body.pid === "number" ? body.pid : undefined));
+    }
+    if (req.method === "POST" && path === "/window/ax") {
+      const body = await readJson(req);
+      if (typeof body.id !== "number") throw new OperatorError("`id` is required (a window id from /windows)");
+      return send(res, 200, await operator.windowAx(body as { id: number; width?: number; height?: number; max_nodes?: number }));
+    }
+    if (req.method === "GET" && path === "/yield") {
+      return send(res, 200, operator.yieldState());
+    }
+    if (req.method === "POST" && path === "/yield/resume") {
+      return send(res, 200, { ok: true, resumed: operator.resumeYield() });
     }
     send(res, 404, { error: `no route ${req.method ?? ""} ${path}` });
   };
   const server: Server = createServer((req, res) => {
     handle(req, res).catch((exc: unknown) => {
+      if (res.destroyed) return;
       const status = exc instanceof OperatorError ? exc.status : 500;
       const message = exc instanceof Error ? exc.message : String(exc);
       // 5xx and the permission refusal (403, macOS without Screen Recording) go to desktop.log; the client's own mistakes (4xx) do not

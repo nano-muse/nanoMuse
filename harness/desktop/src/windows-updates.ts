@@ -227,6 +227,8 @@ export class WindowsUpdates {
         installError = error;
         if (handedOver) void this.options.cancelHandoff().then(() => {
           this.publish({ phase: "failed", failure: "restart" });
+        }).catch(() => {
+          this.publish({ phase: "failed", failure: "restart" });
         });
       });
       const accepted = await this.options.handoff(intent, () => {

@@ -85,6 +85,8 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -310,6 +312,9 @@ internal fun ModelPickerSheet(
      *  section header — dismisses the sheet and navigates to the Model Groups
      *  management screen. Null hides the button (callers without a route). */
     onEditGroups: (() -> Unit)? = null,
+    currentThinkingLevel: com.openminis.app.data.model.ThinkingLevel? = null,
+    availableThinkingLevels: List<com.openminis.app.data.model.ThinkingLevel> = emptyList(),
+    onSelectThinkingLevel: ((com.openminis.app.data.model.ThinkingLevel) -> Unit)? = null,
 ) {
     val openTime = remember { System.nanoTime() }
 
@@ -529,6 +534,70 @@ internal fun ModelPickerSheet(
                     )
                 },
             )
+
+            // Quick Thinking Level selector right inside Model Picker so users can adjust
+            // model + thinking intensity in one place without closing the sheet.
+            if (onSelectThinkingLevel != null && currentThinkingLevel != null && availableThinkingLevels.isNotEmpty()) {
+                val levels = remember(availableThinkingLevels) {
+                    listOf(com.openminis.app.data.model.ThinkingLevel.OFF) +
+                        availableThinkingLevels.filter { it != com.openminis.app.data.model.ThinkingLevel.OFF }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                            RoundedCornerShape(12.dp),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.thinking_level_sheet_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        levels.forEach { level ->
+                            val selected = level == currentThinkingLevel
+                            val chipBg = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            }
+                            val chipFg = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(chipBg)
+                                    .clickable { onSelectThinkingLevel(level) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = level.localizedName(nmContext),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = chipFg,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             LazyColumn(
                 modifier = Modifier

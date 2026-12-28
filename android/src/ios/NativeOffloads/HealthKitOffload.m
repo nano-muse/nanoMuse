@@ -298,6 +298,20 @@ static BOOL requestHealthKitAccess(NSSet<HKObjectType *> *readTypes,
     // requestAuthorizationToShareTypes: and raise an uncaught exception.
     shareTypes = sanitizeShareTypes(shareTypes);
 
+    // nanoMuse: only continue when HealthKit says no authorization sheet is needed.
+    if (nm_quiet_permissions()) {
+        __block BOOL ready = NO;
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        [healthStore() getRequestStatusForAuthorizationToShareTypes:shareTypes readTypes:readTypes
+            completion:^(HKAuthorizationRequestStatus status, NSError *error) {
+                ready = !error && status == HKAuthorizationRequestStatusUnnecessary;
+                dispatch_semaphore_signal(sem);
+            }];
+        if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0 && ready) return YES;
+        if (outError) *outError = @"Unattended stopped because health access could require confirmation.";
+        return NO;
+    }
+
     uint64_t tid = 0;
     pthread_threadid_np(NULL, &tid);
 

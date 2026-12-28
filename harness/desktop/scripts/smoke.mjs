@@ -234,5 +234,12 @@ if (args.includes("--operator")) {
   const shot = result.screenshot ?? {};
   console.log(`operator: ${result.info?.available ? "available" : `not available (${result.info?.reason ?? result.error ?? "?"})`} · display ${result.info?.display?.width}×${result.info?.display?.height} · screenshot ${shot.width}×${shot.height} ${shot.mime ?? ""} ${shot.bytes ?? 0} bytes · no token → ${result.unauthorised}`);
   if (!result.ok || result.unauthorised !== 401 || !shot.png) throw new Error(`operator check failed: ${result.error ?? shot.error ?? "see above"}`);
+  if (process.platform === "darwin" && result.info?.helper?.present) {
+    const helper = result.info.helper;
+    if (!helper.running || !result.info.can_capture || !helper.supports_window_input) {
+      throw new Error("operator check: the first /info did not see the running helper and its screen and window capabilities");
+    }
+    console.log("ok: the first /info sees the running Mac helper with capture and window input");
+  }
   console.log("ok: the operator answers");
 }

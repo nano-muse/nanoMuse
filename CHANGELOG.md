@@ -10,15 +10,153 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
+- Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
+- Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
+- Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
+- Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
+- Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
+
 ### Web
+
+- Added masked request header fields for remote MCP servers in Connections. Values stay in the vault and only header names appear after saving.
+- Added Japanese (日本語) to the web console and its built-in Ideas list. Auto now picks the first supported language in the browser's list, including English.
 
 ### Desktop
 
+- Fixed pictures sent from the desktop showing up as file names on phones even with media sync on. For #1144.
+- Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
+- Moved the Asana connector on desktop, Android and iPhone to Asana MCP v2. Old connections now prompt for a new sign-in using your own Asana MCP app's client ID and secret. For #1138.
+
 ### Android
+
+- Fixed native Gemini image requests failing with HTTP 400 when the model rejected the text output limit. For #1131.
+- Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.
+- Fixed `android-a11y-cli status` to report the accessibility service and overlay permission separately. For #1106.
+- Fixed Storage showing 0 B while scanning the shell. Sessions now appear before size checks finish, sort largest first and show unknown for incomplete measurements. For #1136.
+- Added confirmed folder and multi-item deletion in chat files, including right after the first reply. Storage can clear several chats' files together while keeping messages, pasted text and media used by other chats. Corrected the Android agent's list of available session commands. For #1135 and #1137.
+- Standardized read-only permission checks across six phone tools and distinguished missing Android permissions from tool restrictions. For #1111.
+- Fixed a timed-out or cancelled shell command blocking later commands in the same chat or mixing its output into their results. Long scripts no longer keep executing later lines because the input pipe is full. For #1134.
+- Added a warning in Appearance and the voice picker when Android has no visible speech engine. `android-speak` now distinguishes missing engines from ones that have not started.
+- Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.
+- Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
+- Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
+- Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
+- Kept the previous avatar clip if saving its replacement failed and explained how to retry. For #1100.
+- Added animated GIF support for custom avatar clips (default and per-mood) in the avatar studio and profile menu, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
+- Fixed **Background screen setup** staying on the connecting step after a connection timed out or was interrupted, including after the pairing was revoked in Android. **Pair again** and **Forget this pairing** now stay available while it connects. For #1124.
 
 ### iOS
 
+- Omitted the text output limit when requesting images through the native Gemini provider. For #1131.
+- Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
+- Fixed the sign-in screen keeping the previous server's settings, code and resend timer after switching servers. For #1109.
+- Added animated GIF support for custom avatar clips (default and per-mood) from Photos and Files, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
+- Kept the previous clip and the preview open when saving failed. Prevented overlapping GIF playback after returning to the app.
+- Added a Japanese Ideas list for people using the iPhone app in Japanese.
+
 ### Project
+
+## [1.0.12] - 2026-12-23 · Anchor
+
+Anchor keeps drafts on a disconnected computer, catches up on missed messages after reconnecting and lets Android resume long conversations after a model switch. The relay is 0.35.0.
+
+- Fixed manual Feed writing on phones, desktop and web. It now saves the topic you just entered and can write a post even when you have no recent notes or goals.
+- Enabled side chat sync by default on devices without a saved preference. Kept saved off settings and recovered recent side chats after upgrades.
+
+### Cloud
+
+- Reduced pauses during long chats by trimming oversized samples without repeatedly encoding the full history.
+- Reduced delays during sign-in and account refresh by looking up only that account’s calls and files.
+- Queued the Hub welcome before forwarding calls to a reconnecting device.
+- Added checks for missing and mixed record databases. The deployment backup now captures and verifies both files of a split database together.
+- Excluded opted-out conversations from research data available to administrators.
+
+### Runtime
+
+- Fixed Python scripts failing to start in the Linux sandbox when nanoMuse was launched through a relative path such as `../venv/bin/python`.
+- Fixed a hang when signing out as a device task reported progress on Python 3.11.
+- Recovered new messages when another device cleared the synced copy while the runtime was offline. Previously synced messages and titles stayed local even if a third device started a new main chat.
+- Added a local notice when a goal is marked done but verification finds a mismatch or lacks evidence. It appears only when goal evaluation is enabled and never changes the goal.
+- Removed old vectors when memories were edited or forgotten and stopped pending searches from returning outdated text.
+- Fixed case-insensitive memory deletion for text such as “München” and “Москве”.
+- Fixed phone trace listing and HTML export when a line contains valid JSON but is not a trace record.
+- Added WebRouter as an optional search provider. The settings list which services can receive a search, and results name the service that answered.
+- Kept DuckDuckGo searches on DuckDuckGo and showed all possible search destinations, including fallback, on the approval card.
+- Stopped retrying quota refusals returned inside successful HTTP responses and fixed model lists from gateways that use `models` instead of `data`.
+- Fixed a Python 3.15 error that interrupted goal verification when a file address was invalid.
+- Kept a stable cache key for each ChatGPT conversation and preserved the reported cache and reasoning counts in the Python runtime.
+- Fixed follow-up messages getting stuck when sent while a stopped task was still finishing.
+- Recovered missed chat and document updates after reconnecting and kept unsaved messages eligible for retry.
+- Fixed a startup error when importing conversation sync before the server.
+- Separated WeCom group and direct conversations. Earlier conversations without a recorded chat type stayed local. Withheld replies when WeCom supplied an ambiguous destination.
+- Limited Unattended hand-overs to local sign-in and verification. Steps requiring new permission stopped without a question or approval card.
+- Stopping a task in Unattended mode no longer opens a survey. Manual feedback remains available.
+
+### Web
+
+- Closed pending questions when switching to Unattended and suppressed approval and question cards for both new and earlier Unattended settings.
+
+### Desktop
+
+- Fixed an offline start that left the local chat list waiting and hid the first setup screen.
+- Restored the greeting and selected example in a new main chat. Setup left existing drafts and other chats alone.
+- Fixed New side chat reopening an existing conversation before its first local message. Kept side chats with text drafts in the list.
+- Restored delivery of new desktop messages after another device cleared synced chats, without resending old messages or titles. Deleting the main chat no longer created an empty side chat.
+- Fixed the order of punctuation in mixed Persian, Arabic and English chat paragraphs, including replies synced from a phone.
+- Fixed a desktop error that stopped conversation sync when the app read a successful relay response.
+- Restored recent main chat messages when side chats filled the first page and caught up on deletions after side chat sync resumed.
+- Fixed macOS permission requests interrupted by helper restarts and distinguished blocked input from failed screen capture.
+- Kept drafts in device chats and paused sending while the computer was disconnected. Delayed calls waited for the right connection.
+- Fixed stalled device connections and stale online indicators after a disconnect. The signed-in device list now loads independently of account usage and activity, with a retry option if the list is unavailable.
+- Fixed a completed screen hand-over returning an invalid tool result. Cancelling a hand-over now removes the card. Decline feedback also applies to tool calls logged as JSON strings.
+- Suppressed permission and question cards in Unattended chats. Routine input can proceed in a verified app window. Protected actions stop without requesting confirmation or replaying the action.
+- Fixed intermittent macOS Computer Use failures after updates. The desktop waits for the helper before reporting readiness, checks screenshot and input access separately, and lets you repair one refused permission at a time. Chats with the screen tool receive the current readiness state when capture is available.
+- Kept the helper signature stable across equivalent local builds. Slow screenshots no longer cause background permission checks to disconnect the helper.
+- Fixed coordinates after a display change and dragging to the top or left edge. After you take over the mouse, the agent must check the screen again before sending a pending foreground action. Cancelled and disconnected requests drop queued input.
+
+### Android
+
+- Sent only pending and new messages after clearing synced chats, without bringing back old messages, attachments or titles.
+- Delivered the next message after a main chat was deleted without recreating an empty chat on restart.
+- Stopped scheduled reruns from reporting an older reply or removing later messages, including those synced from another device.
+- Added `minis-sessions-cli usage` to check saved models and token counts by date without returning chat text. Codex reports distinguish total input from uncached input.
+- Fixed a freeze when opening or streaming a reply with a line starting with a hashtag or issue number.
+- Added an optional chat ID for custom OpenAI-compatible gateways so their logs can group requests by conversation.
+- Fixed scheduled messages picking up another turn’s reply and tasks getting stuck when a waiting run was cancelled.
+- Kept scheduled task setup running after the alarm receiver returned and stopped retrying timed-out runs.
+- Kept the read-aloud button clear of the chat header and bottom controls, including after restoring a saved position.
+- Added optional message times under sent messages and finished replies. Tapping a time shows the date and time zone.
+- Kept the ChatGPT cache key stable across compaction, distinguished cache misses from missing data and showed reported reasoning tokens within the output total.
+- Limited memory file reads when preparing chat context so long diary entries no longer load in full.
+- Kept a model group's thinking level on new drafts and prevented concurrent first writes from creating duplicate side chats.
+- Kept older screenshots silent and showed a notice for each newly omitted photo you attached.
+- Changed how the background screen checks keyboard isolation on Android 17 and surfaced the underlying setup error.
+- Checked that ordinary input fields retained typed text and corrected how the built-in browser updates and clears forms.
+- Set chat text direction per paragraph and kept code blocks left to right.
+- Retried missed conversations after reconnecting and split large chat lists into batches the relay accepts.
+- Checked the published checksum, package, version and signer before installation, including after a permission prompt. Added copyable build and signing details in About.
+- Used the temporary Cloud model for long-chat summaries on a one-turn retry. Checked the background window for payment steps.
+- Held early device calls until the current connection confirmed the device identity.
+- Fixed phones missing their live connection and first conversation sync when the app opened before the saved account was ready. Signing out and disabling device discovery still take precedence.
+- Fixed repeated interruptions when switching to a model with a smaller context window. Long history entries can be summarized in parts, with progress retained for Continue in the same chat.
+- Stopped saving incomplete JSON as side chat names. Opening an affected chat repairs the name from the first available user message.
+- Distinguished a disabled device connection from a lost connection, a paused relay and a refused sign-in. Stalled connections now time out and retry, and returning to the app can restore the background service.
+- Kept payments, orders and deletions blocked without a prompt in Unattended mode, including deletion in compound commands. Reserved hand-over for local sign-in and verification.
+
+### iOS
+
+- Kept cleared messages and titles from returning to the cloud when iPhone reconnected, including after another device started a new main chat.
+- Kept replies sent in the same second and retried messages that could not be saved while a chat was busy.
+- Kept verified WeChat navigation quiet in Unattended mode, stopped protected actions without prompting and limited hand-over to sign-in or verification. Avoided repeating a phone action after a lost response.
+- Cleared device presence and remote approvals on disconnect. Stopped delayed replies from crossing accounts.
+- Added optional iPhone Hands for devices with a local automation setup. It is off by default.
+
+### Project
+
+- Clarified when nanoMuse asks for confirmation and how to turn off chat sync in the first conversation on phones, desktop and the web.
+- Clarified which data the private relay can still store when full turn recording is off.
+- Updated the installation and self-hosting guides for signature checks, device reconnection and paired restores.
 
 ## [1.0.11] - 2026-12-10 · Lantern
 

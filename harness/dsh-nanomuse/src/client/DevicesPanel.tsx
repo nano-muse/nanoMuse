@@ -15,6 +15,7 @@ import { call, errorStyle, type Translate, failureText } from './api.ts'
 import { openLink } from './bridge.ts'
 import { settingsBus } from './bus.ts'
 import { CODING_SECTION, codingNav } from './CodingPanel.tsx'
+import { DATA_SECTION } from './panels.ts'
 import { IconDevices, IconGlobe, IconLaptop, IconPencil, IconPhone, IconRefresh } from './icons.tsx'
 import { useLive, type LiveDevice } from './live.ts'
 import { MoreButton } from './ui.tsx'
@@ -116,7 +117,7 @@ export function makeDevicesPanel(t: Translate) {
         h('h1', null, t('railDevices')),
         h('div', { className: 'nm-dv-head' },
           h('p', { className: 'nm-lead' }, t('devicesLead')),
-          signedIn && total > 0
+          signedIn && hub.connected && total > 0
             ? h('p', { className: 'nm-dv-count' }, total === 1 ? t('devicesCountOne', { online }) : t('devicesCount', { n: total, online }))
             : null),
 
@@ -141,6 +142,15 @@ export function makeDevicesPanel(t: Translate) {
                 h('span', { className: 'nm-row-title' }, t('remoteControl')),
                 h('span', { className: 'nm-row-sub nm-wrap' }, hub.remoteControl ? t('remoteControlOn') : t('remoteControlOff'))),
               h(Switch, { checked: hub.remoteControl, disabled: busy, label: t('remoteControl'), onChange: (on: boolean) => run(() => call('devices/remote-control', { on })) })),
+            signedIn
+              ? h('div', { className: 'nm-row' },
+                  h('div', { className: 'nm-row-main' },
+                    h('span', { className: 'nm-row-title' }, t('devicesSyncTitle')),
+                    h('span', { className: 'nm-row-sub nm-wrap' },
+                      h(Dot, { on: live.sync?.enabled !== false }), ' ',
+                      live.sync?.enabled === false ? t('devicesSyncOff') : t('devicesSyncOn'))),
+                  h(Button, { variant: 'ghost', size: 'sm', onClick: () => settingsBus.openSection?.(DATA_SECTION) }, t('devicesSyncManage')))
+              : null,
             hub.remoteControl || hub.trusted.length === 0
               ? null
               : h('div', { className: 'nm-row', style: { flexDirection: 'column', alignItems: 'stretch', gap: 6 } },
@@ -153,8 +163,8 @@ export function makeDevicesPanel(t: Translate) {
         others.length === 0
           ? h(EmptyDevices, { t, signedIn, connected: hub.connected })
           : h('div', { className: 'nm-dv-grid' },
-              others.map((d) => h(DeviceCard, { key: d.id, t, device: d, busy, onForget: () => run(() => call('devices/forget', { device_id: d.id })) }))),
-        signedIn ? h(DeviceConversationPanel, { key: live.cloud.hint, t, devices: others }) : null,
+              others.map((d) => h(DeviceCard, { key: d.id, t, device: d, connected: hub.connected, busy, onForget: () => run(() => call('devices/forget', { device_id: d.id })) }))),
+        signedIn ? h(DeviceConversationPanel, { key: live.cloud.announcementScope || live.cloud.hint, t, connected: hub.connected, devices: others }) : null,
         error ? h('div', { style: errorStyle }, error) : null,
         h('p', { className: 'nm-lead', style: { fontSize: 13 } }, t('devicesHint')),
         h('div', null,
@@ -163,7 +173,7 @@ export function makeDevicesPanel(t: Translate) {
 }
 
 /** One of the other devices: the same anatomy; *Forget* behind the dots. */
-function DeviceCard({ t, device: d, busy, onForget }: { t: Translate; device: LiveDevice; busy: boolean; onForget(): void }): ReactNode {
+function DeviceCard({ t, device: d, connected, busy, onForget }: { t: Translate; device: LiveDevice; connected: boolean; busy: boolean; onForget(): void }): ReactNode {
   const chips = capabilities(t, d.actions)
   // the hub's own verdict on reach, kept as a chip when the device said nothing finer
   if (chips.length === 0 && d.online) chips.push(d.controllable ? t('deviceReachable') : t('deviceNotReachable'))
@@ -174,10 +184,10 @@ function DeviceCard({ t, device: d, busy, onForget }: { t: Translate; device: Li
       h('div', { className: 'nm-dv-main' },
         h('span', { className: 'nm-dv-name' }, d.name),
         // the glyph says phone or computer; the line says when and what it runs
-        h('span', { className: 'nm-dv-sub', title: osLine(d) }, h(Dot, { on: d.online }), ' ', [presence(t, d), osLine(d)].filter(Boolean).join(' · ')),
+        h('span', { className: 'nm-dv-sub', title: osLine(d) }, h(Dot, { on: d.online }), ' ', [connected ? presence(t, d) : t('devicePresenceUnknown'), osLine(d)].filter(Boolean).join(' · ')),
         h(Chips, { items: chips, coding: t('capCoding'), ...(d.online && d.kind === 'computer' ? { onCoding: () => openCoding(d.id) } : {}) }),
         takesTasks ? h('span', { className: 'nm-dv-hint' }, t('deviceMentionHint', { name: d.name })) : null),
-      h(MoreButton, { label: t('deviceMore', { name: d.name }), size: 28, items: [{ id: 'forget', label: t('forgetDevice'), danger: true, onSelect: () => { if (!busy) onForget() } }] })))
+      connected && !d.online ? h(MoreButton, { label: t('deviceMore', { name: d.name }), size: 28, items: [{ id: 'forget', label: t('forgetDevice'), danger: true, onSelect: () => { if (!busy) onForget() } }] }) : null))
 }
 
 /** Only this computer: how to add a device; signed out or off the hub, why nothing is listed. */

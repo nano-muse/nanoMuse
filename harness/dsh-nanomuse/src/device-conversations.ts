@@ -35,7 +35,7 @@ export class DeviceConversations {
   private pending: Promise<unknown> = Promise.resolve()
 
   list(): DeviceConversation[] {
-    return this.read()
+    return deduplicateDeviceConversations(this.read())
   }
 
   saveDraft(id: string, text: string): Promise<DeviceConversation> {
@@ -43,11 +43,38 @@ export class DeviceConversations {
       .then(() => this.find(id))
   }
 
+  /**
+   * Open an existing usable conversation for `id` instead of minting duplicate empty entries
+   * every time a user taps a device. Pass `forceNew: true` to explicitly start a fresh thread.
+   */
+  openOrCreate(id: string, forceNew = false): Promise<DeviceConversation> {
+    const device = this.devices().find((row) => row.id === id)
+    if (!device) throw new HubError('not_found', 'The device is no longer on this account')
+    const current = deduplicateDeviceConversations(this.read())
+    if (!forceNew) {
+      const reusable = current.findLast((row) =>
+        row.device === id && !row.turns.some((entry) => !entry.destination && entry.error === 'context_lost'))
+      if (reusable) {
+        const synced = reusable.name === device.name ? reusable : { ...reusable, name: device.name }
+        if (current.length !== this.read().length || synced !== reusable) {
+          return this.update(() => current.map((row) => row.id === synced.id ? synced : row)).then(() => synced)
+        }
+        return Promise.resolve(synced)
+      }
+    }
+    const chat: DeviceConversation = { id: randomUUID(), device: id, name: device.name, turns: [] }
+    return this.update((rows) => [...deduplicateDeviceConversations(rows), chat]).then(() => chat)
+  }
+
   create(id: string): Promise<DeviceConversation> {
     const device = this.devices().find((row) => row.id === id)
     if (!device) throw new HubError('not_found', 'The device is no longer on this account')
     const chat: DeviceConversation = { id: randomUUID(), device: id, name: device.name, turns: [] }
     return this.update((rows) => [...rows, chat]).then(() => chat)
+  }
+
+  remove(id: string): Promise<DeviceConversation[]> {
+    return this.update((rows) => rows.filter((row) => row.id !== id)).then(() => this.list())
   }
 
   async send(id: string, text: string, event?: (event: Reply) => void): Promise<DeviceConversation> {
@@ -159,4 +186,25 @@ export class DeviceConversations {
 
 function unsettled(state: string): boolean {
   return state === 'unknown' || state === 'accepted'
+}
+
+/**
+ * Collapse duplicate empty shells per device so repeated taps (or retries after an error)
+ * never fill the device-chat list with multiple identical rows for the same device.
+ */
+export function deduplicateDeviceConversations(rows: DeviceConversation[]): DeviceConversation[] {
+  const seenEmpty = new Set<string>()
+  const out: DeviceConversation[] = []
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]
+    if (!row) continue
+    const empty = row.turns.length === 0 && !(row.draft?.trim().length)
+    if (empty) {
+      if (seenEmpty.has(row.device)) continue
+      seenEmpty.add(row.device)
+    }
+    out.push(row)
+  }
+  out.reverse()
+  return out
 }

@@ -119,3 +119,27 @@ async def test_docs_sync_stops_quietly_on_404_and_resets_on_forget(tmp_path: Pat
     engine.forget()
     assert engine.unsupported is False
     assert engine.since_rev == 0
+
+
+@pytest.mark.asyncio
+async def test_doc_upload_does_not_hide_a_delayed_frame_for_another_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cloud = _FakeCloud()
+    store = PersonaDocStore(tmp_path)
+    engine = DocsSyncEngine(cloud, store, device_id="desk")
+    # Another client changed SOUL. Its frame arrives after our newer USER write.
+    await cloud._request(
+        "PUT", "/v1/me/docs/soul", {"content": "Short replies.", "device": "phone"}
+    )
+    store.write("user", "Use metric units.", notify=False)
+    assert await engine.push("user")
+    assert engine.revs["user"] == 2
+    notices: list[bool] = []
+    monkeypatch.setattr(engine, "pull_soon", lambda: notices.append(True))
+    engine.on_frame({"device": "phone", "rev": 1})
+    assert notices == [True]
+    assert await engine.pull()
+    assert store.read("soul").strip() == "Short replies."
+    engine.on_frame({"device": "phone", "rev": 1})
+    assert notices == [True]

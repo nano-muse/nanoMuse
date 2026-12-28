@@ -49,13 +49,17 @@ export function fetchInto(url: string, force = false): Promise<unknown> {
   return p;
 }
 
-/** Drop every cached answer whose URL starts with one of the prefixes (after an action). */
+/** Drop every cached answer whose URL starts with one of the prefixes (after an action).
+ *  Only actively subscribed URLs refetch eagerly; unmounted views stay invalidated (at: 0)
+ *  and refetch on next mount instead of causing a thundering herd. */
 export function invalidate(...prefixes: string[]): void {
   for (const url of Array.from(CACHE.keys())) {
     if (prefixes.some((p) => url.startsWith(p))) {
       const e = CACHE.get(url)!;
       CACHE.set(url, { ...e, at: 0 });
-      void fetchInto(url, true).catch(() => undefined);
+      if ((listeners.get(url)?.size || 0) > 0) {
+        void fetchInto(url, true).catch(() => undefined);
+      }
     }
   }
 }
