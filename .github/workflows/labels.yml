@@ -3,59 +3,82 @@ name: Labels
 # Every pull request carries labels: the platforms from the files it touches (.github/labeler.yml)
 # and its kind from the title (feat is enhancement, fix is bug, docs is documentation, ci is ci,
 # build(release) is release, the other types are maintenance). Labels are only added, never
-# removed, so a maintainer's hand-set labels stay. pull_request_target runs this on main's copy
-# of the workflow with the token it needs; it checks out nothing from the pull request.
+# removed, so a maintainer's hand-set labels stay. Use the default branch and public metadata
+# only, including for forks awaiting CI approval. Never check out or run a pull request here.
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited]
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
   pull-requests: write
 
 concurrency:
-  group: labels-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: labels
 
 jobs:
   label:
     name: Platform and kind
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
     steps:
+      - name: Find open pull requests
+        id: open
+        run: |
+          set -euo pipefail
+          # Overlap scheduled runs to catch edits and delayed jobs. A manual run covers
+          # the entire backlog. Only numeric IDs cross the step boundary.
+          since=0
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            since=$(date -u -d '3 hours ago' +%s)
+          fi
+          numbers=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
+            --jq ".[] | select((.labels | length) == 0 or (.updated_at | fromdateiso8601) >= $since) | .number")
+          {
+            echo 'numbers<<END'
+            echo "$numbers"
+            echo 'END'
+          } >> "$GITHUB_OUTPUT"
       - name: Platforms, from the files touched
+        if: steps.open.outputs.numbers != ''
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
+          pr-number: ${{ steps.open.outputs.numbers }}
           configuration-path: .github/labeler.yml
           sync-labels: false
       - name: Kind, from the title
+        if: steps.open.outputs.numbers != ''
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          TITLE: ${{ github.event.pull_request.title }}
+          NUMBERS: ${{ steps.open.outputs.numbers }}
         run: |
           set -euo pipefail
-          kind=""
           re='^([a-z]+)(\(([^)]*)\))?!?: '
-          if [[ "$TITLE" =~ $re ]]; then
-            type="${BASH_REMATCH[1]}"
-            scope="${BASH_REMATCH[3]}"
-            case "$type" in
-              feat) kind=enhancement ;;
-              fix) kind=bug ;;
-              docs) kind=documentation ;;
-              ci) kind=ci ;;
-              build|chore|refactor|test|style|perf|revert)
-                if [[ "$scope" == *release* ]]; then kind=release; else kind=maintenance; fi ;;
-            esac
-          fi
-          have=$(gh pr view "$NUMBER" --repo "$REPO" --json labels --jq '.labels[].name')
-          if [[ -n "$kind" ]] && ! grep -qx "$kind" <<<"$have"; then
-            gh pr edit "$NUMBER" --repo "$REPO" --add-label "$kind"
-            have="$have"$'\n'"$kind"
-          fi
-          if [[ -z "$(tr -d '[:space:]' <<<"$have")" ]]; then
-            gh pr edit "$NUMBER" --repo "$REPO" --add-label maintenance
-          fi
+          for number in $NUMBERS; do
+            [[ "$number" =~ ^[0-9]+$ ]] || exit 1
+            pr=$(gh api "repos/$REPO/pulls/$number")
+            [[ $(jq -r .state <<<"$pr") == open ]] || continue
+            title=$(jq -r .title <<<"$pr")
+            have=$(jq -r '.labels[].name' <<<"$pr")
+            kind=""
+            if [[ "$title" =~ $re ]]; then
+              scope="${BASH_REMATCH[3]}"
+              case "${BASH_REMATCH[1]}" in
+                feat) kind=enhancement ;;
+                fix) kind=bug ;;
+                docs) kind=documentation ;;
+                ci) kind=ci ;;
+                build|chore|refactor|test|style|perf|revert)
+                  if [[ "$scope" == *release* ]]; then kind=release; else kind=maintenance; fi ;;
+              esac
+            fi
+            if [[ -z "$kind" && -z "$have" ]]; then kind=maintenance; fi
+            if [[ -n "$kind" ]] && ! grep -Fxq "$kind" <<<"$have"; then
+              gh api --silent --method POST "repos/$REPO/issues/$number/labels" -f "labels[]=$kind"
+            fi
+          done
