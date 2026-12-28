@@ -6,7 +6,10 @@
 // switch and the refusals. Contract C9: the side-chat switch (scope), the first pull's tail,
 // the working presence both ways, and the host doing no work while nothing changes.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
+import NanomuseCloud from '../lib/cloud.js'
 import { SyncEngine, SyncRelay, clearedDescendants, MAX_POST_MESSAGES, TAIL, emptyState, migrate, RemoteStore, meanwhileNote, toWorking, lineKey } from '../lib/sync.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -2049,6 +2052,46 @@ test('a page is acknowledged only after its remote transcript is durable, includ
   assert.equal(saved().cursor, relay.seq)
   assert.deepEqual(new RemoteStore(path).linesOf(e.state.mainSession).map(m => m.mid), [mid])
   assert.equal(sessions.injected.length, 1)
+})
+
+for (const mediaEnabled of [true, false]) test(`a desktop image-only side message reaches sync with media ${mediaEnabled ? 'on' : 'off'}`, async (t) => {
+  // The desktop attachment store is a separate plugin. A plain mock context
+  // misses Cordis's restriction on direct reads of services outside the injection.
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  const cloud = new NanomuseCloud(root, { baseURL: 'https://relay.test', statePath: join(tmpdir(), 'unused.json') })
+  const data = Buffer.from('sample-image')
+  const sha256 = createHash('sha256').update(data).digest('hex')
+  const attachment = { name: 'image.png', attachmentId: sha256, bytes: data.length, width: 1, height: 1, mediaType: 'image/png' }
+  const inputs = []
+  const events = [{ type: 'user/message', seq: 1, time: 1000, data: { id: 'u', source: { kind: 'user' }, content: [{ type: 'image', attachment }] } }]
+  await root.inject([], ctx => {
+    ctx.provide('attachments', { readImage: async ref => { inputs.push(ref); return { ref, data } } })
+    ctx.provide('sessionController', { inspect: async () => ({ events }) })
+  })
+  const sessions = fakeSessions()
+  sessions.add('side', 'Pictures')
+  await root.inject(['sessionController'], ctx => {
+    sessions.api.lines = sid => cloud.sessionLines(ctx, sid)
+  })
+  const relay = fakeRelay()
+  const fetch = relay.fetch
+  const uploads = []
+  relay.fetch = async (url, init) => {
+    if (init.method !== 'PUT') return fetch(url, init)
+    uploads.push([new URL(url).pathname, init.headers['content-type'], init.body])
+    return new Response(null, { status: 200 })
+  }
+  const { engine: e } = engine(relay, sessions, { state: { ...emptyState(), mediaEnabled }, options: { pushDelayMs: 60000 } })
+  t.after(() => e.stop())
+  e.messageSent('side')
+  await e.push()
+  const [row] = relay.pushes[0].messages
+  assert.equal(relay.convs.get(row.cid).kind, 'side')
+  assert.equal(row.text, '')
+  assert.deepEqual(inputs, mediaEnabled ? [attachment] : [])
+  assert.deepEqual(uploads, mediaEnabled ? [[`/v1/blobs/${sha256}`, 'image/png', data]] : [])
+  assert.deepEqual(row.attachments, [{ name: 'image.png', mime: 'image/png', size: mediaEnabled ? data.length : 0, ...(mediaEnabled ? { sha256 } : {}) }])
 })
 
 test('disabling side sync during a media read suppresses both the blob and the pending chat', async (t) => {

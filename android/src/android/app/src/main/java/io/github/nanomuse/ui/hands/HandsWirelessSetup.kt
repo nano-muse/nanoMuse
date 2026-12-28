@@ -132,7 +132,7 @@ internal fun HandsWirelessSetup(
     var repairStarted by rememberSaveable { mutableStateOf(false) }
     if (repairInitially && !repairStarted) {
         repairStarted = true
-        HandsPairingCoordinator.startRepair()
+        HandsPairingCoordinator.startRepair(app)
     }
 
     var confirmed by rememberSaveable(stateSaver = StepSetSaver) { mutableStateOf(emptySet<SetupStep>()) }
@@ -254,11 +254,12 @@ internal fun HandsWirelessSetup(
     }
 
     // Automatically connect when already paired and wireless debugging is on.
-    LaunchedEffect(view.phase, effectiveBridgeStatus, repairing) {
-        if (!repairing && view.phase == SetupPhase.Working && effectiveBridgeStatus == WirelessStatus.WirelessDebuggingOff) {
-            HandsWireless.connectAndActivate(app)
-        }
-    }
+    WirelessAutoConnect(
+        ready = !repairing && view.phase == SetupPhase.Working && effectiveBridgeStatus == WirelessStatus.WirelessDebuggingOff,
+        wirelessDebugging = wirelessDebugOn,
+        connect = { HandsWireless.autoConnect(app) },
+        onDropped = { HandsWireless.reportDropped(app) },
+    )
 
     val close = {
         if (view.phase == SetupPhase.Guide || view.phase == SetupPhase.Failed) {
@@ -293,7 +294,7 @@ internal fun HandsWirelessSetup(
             when (fix) {
                 WirelessFix.Retry -> scope.launch { HandsWireless.retry(app) }
                 WirelessFix.RePair -> {
-                    HandsPairingCoordinator.startRepair()
+                    HandsPairingCoordinator.startRepair(app)
                     HandsPairingCoordinator.begin(app)
                     DeveloperSettings.launchFirst(context, DeveloperSettings.wirelessDebuggingPage())
                 }
@@ -324,7 +325,7 @@ internal fun HandsWirelessSetup(
         },
         onRevisit = { step -> revisit = step },
         onStartRepair = {
-            HandsPairingCoordinator.startRepair()
+            HandsPairingCoordinator.startRepair(app)
             HandsPairingCoordinator.begin(app)
         },
         onRequestForget = { confirmForget = true },
@@ -357,6 +358,31 @@ internal fun HandsWirelessSetup(
                 }
             },
         )
+    }
+}
+
+/**
+ * Connects by itself once per visit, and again when the wireless debugging switch changes. [connect]
+ * changes the status [ready] is derived from, so it runs in a scope that this recomposition does not
+ * cancel. If the connection ends later, [onDropped] hands over to the person instead of looping.
+ */
+@Composable
+internal fun WirelessAutoConnect(
+    ready: Boolean,
+    wirelessDebugging: Boolean?,
+    connect: suspend () -> Unit,
+    onDropped: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var armed by remember(wirelessDebugging) { mutableStateOf(true) }
+    LaunchedEffect(ready, wirelessDebugging) {
+        if (!ready) return@LaunchedEffect
+        if (armed) {
+            armed = false
+            scope.launch { connect() }
+        } else {
+            onDropped()
+        }
     }
 }
 
@@ -485,7 +511,7 @@ internal fun HandsWirelessSetupContent(
                     )
                 }
 
-                if (paired && view.phase != SetupPhase.Working) {
+                if (paired) {
                     SettingsSection {
                         SettingsRow(
                             title = stringResource(R.string.nm_hands_wireless_repair),

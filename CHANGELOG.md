@@ -12,6 +12,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
+- Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 
 ### Web
 
@@ -20,6 +21,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Fixed pictures sent from the desktop showing up as file names on phones even with media sync on. For #1144.
 - Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
 
 ### Android
@@ -34,14 +36,14 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
 - Kept the previous avatar clip if saving its replacement failed and explained how to retry. For #1100.
 - Added animated GIF support for custom avatar clips (default and per-mood) in the avatar studio and profile menu, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
+- Fixed **Background screen setup** staying on the connecting step after a connection timed out or was interrupted, including after the pairing was revoked in Android. **Pair again** and **Forget this pairing** now stay available while it connects. For #1124.
 
 ### iOS
 
-- Added animated GIF support for custom avatar clips (default and per-mood) from Photos and Files, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
-- Kept the previous clip and the preview open when saving failed. Prevented overlapping GIF playback after returning to the app.
-
 - Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
 - Fixed the sign-in screen keeping the previous server's settings, code and resend timer after switching servers. For #1109.
+- Added animated GIF support for custom avatar clips (default and per-mood) from Photos and Files, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
+- Kept the previous clip and the preview open when saving failed. Prevented overlapping GIF playback after returning to the app.
 - Added a Japanese Ideas list for people using the iPhone app in Japanese.
 
 ### Project

@@ -12,12 +12,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,6 +41,7 @@ object HandsWireless {
     private const val PORT_RANGE_FILE = "/proc/sys/net/ipv4/ip_local_port_range"
     private const val DISCOVERY_TIMEOUT_MS = 10 * 60_000L
     private const val PAIRING_FALLBACK_TIMEOUT_MS = 5_000L
+    private const val RECONNECT_TIMEOUT_MS = 18_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val operations = Mutex()
@@ -48,6 +51,7 @@ object HandsWireless {
 
     private val _status = MutableStateFlow<WirelessStatus>(WirelessStatus.NotPaired)
     internal val status: StateFlow<WirelessStatus> = _status.asStateFlow()
+    private val attempts = WirelessAttempts(_status)
 
     private val _pairingDiscovery = MutableStateFlow<PairingDiscovery>(PairingDiscovery.Idle)
     internal val pairingDiscovery: StateFlow<PairingDiscovery> = _pairingDiscovery.asStateFlow()
@@ -85,23 +89,15 @@ object HandsWireless {
     /** Reconciles [status] with current bridge readiness, pairing marker and wireless debugging toggle. */
     internal fun refreshState(context: Context) {
         val app = context.applicationContext
-        if (HandsDisplayBridge.isReady()) {
-            _status.value = WirelessStatus.Running
-            return
-        }
-        val cur = _status.value
-        if (cur == WirelessStatus.Connecting) return
-        if (!hasIdentity(app)) {
-            if (cur !is WirelessStatus.Failed || !cur.reason.duringPairing) {
-                _status.value = WirelessStatus.NotPaired
+        attempts.update { cur ->
+            when {
+                HandsDisplayBridge.isReady() -> WirelessStatus.Running
+                !hasIdentity(app) ->
+                    if (cur is WirelessStatus.Failed && cur.reason.duringPairing) cur else WirelessStatus.NotPaired
+                DeveloperSettings.wirelessDebugging(app.contentResolver) == false -> WirelessStatus.WirelessDebuggingOff
+                cur == WirelessStatus.Running || cur == WirelessStatus.NotPaired -> WirelessStatus.WirelessDebuggingOff
+                else -> cur
             }
-            return
-        }
-        val wirelessOn = DeveloperSettings.wirelessDebugging(app.contentResolver)
-        if (wirelessOn == false) {
-            _status.value = WirelessStatus.WirelessDebuggingOff
-        } else if (cur == WirelessStatus.Running || cur == WirelessStatus.NotPaired) {
-            _status.value = WirelessStatus.WirelessDebuggingOff
         }
     }
 
@@ -158,7 +154,10 @@ object HandsWireless {
      */
     internal suspend fun startPairing(context: Context, code: String, port: Int? = null) {
         val app = context.applicationContext
-        _status.value = WirelessStatus.Connecting
+        attempts.run({ interrupted(app, it) }) { pairAndConnect(app, code, port) }
+    }
+
+    private suspend fun pairAndConnect(app: Context, code: String, port: Int?): WirelessStatus {
         val discoveredPort = (_pairingDiscovery.value as? PairingDiscovery.Found)?.port
         val target = port
             ?: discoveredPort
@@ -168,8 +167,7 @@ object HandsWireless {
                 }.getOrNull()
             }
         if (target == null) {
-            _status.value = WirelessStatus.Failed(WirelessFailure.PairingWindowClosed)
-            return
+            return WirelessStatus.Failed(WirelessFailure.PairingWindowClosed)
         }
         val failure = try {
             pair(app, target, code)
@@ -205,25 +203,21 @@ object HandsWireless {
             WirelessFailure.Unknown
         }
         if (failure != null) {
-            _status.value = WirelessStatus.Failed(failure)
-            return
+            return WirelessStatus.Failed(failure)
         }
         stopDiscovery()
-        connectAndActivate(app, manualPort = null)
+        return connect(app, manualPort = null)
     }
 
     /** Connects using all port sources (or an explicit [manualPort]) and updates [status]. */
     internal suspend fun connectAndActivate(context: Context, manualPort: Int? = null) {
         val app = context.applicationContext
-        if (!hasIdentity(app)) {
-            _status.value = WirelessStatus.NotPaired
-            return
-        }
-        if (HandsDisplayBridge.isReady()) {
-            _status.value = WirelessStatus.Running
-            return
-        }
-        _status.value = WirelessStatus.Connecting
+        attempts.run({ interrupted(app, it) }) { connect(app, manualPort) }
+    }
+
+    private suspend fun connect(app: Context, manualPort: Int?): WirelessStatus {
+        if (!hasIdentity(app)) return WirelessStatus.NotPaired
+        if (HandsDisplayBridge.isReady()) return WirelessStatus.Running
         val finder = NsdAdbServiceFinder(app)
         val scanner = LocalPortScan(
             scanner = NioLoopbackPortScanner(),
@@ -237,20 +231,41 @@ object HandsWireless {
             manual = { manualPort },
             scanning = { _scanningPorts.value = it },
         )
-        try {
+        return try {
             connector.connect { port ->
                 activate(app, port)
             }
-            _status.value = WirelessStatus.Running
+            WirelessStatus.Running
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: AdbConnectionException) {
-            val failure = mapConnectionFailure(e.reason, DeveloperSettings.wifiConnected(app))
-            _status.value = WirelessStatus.Failed(failure)
+            WirelessStatus.Failed(mapConnectionFailure(e.reason, DeveloperSettings.wifiConnected(app)))
         } catch (_: Exception) {
-            val failure = if (!DeveloperSettings.wifiConnected(app)) WirelessFailure.NoWifi else WirelessFailure.ConnectFailed
-            _status.value = WirelessStatus.Failed(failure)
+            unreachable(app)
         }
+    }
+
+    private fun unreachable(app: Context): WirelessStatus =
+        WirelessStatus.Failed(if (!DeveloperSettings.wifiConnected(app)) WirelessFailure.NoWifi else WirelessFailure.ConnectFailed)
+
+    /** Status after an attempt that ended without a result. The saved pairing is never touched here. */
+    private fun interrupted(app: Context, cause: Throwable?): WirelessStatus = when {
+        HandsDisplayBridge.isReady() -> WirelessStatus.Running
+        !hasIdentity(app) -> WirelessStatus.NotPaired
+        cause is TimeoutCancellationException -> unreachable(app)
+        else -> WirelessStatus.WirelessDebuggingOff
+    }
+
+    /** Abandons the attempt in progress so that the person can pair again. */
+    internal fun cancelAttempt(context: Context) {
+        val app = context.applicationContext
+        attempts.cancel { interrupted(app, cause = null) }
+    }
+
+    /** Reports a connection that ended by itself, for a caller that will not try again on its own. */
+    internal fun reportDropped(context: Context) {
+        val app = context.applicationContext
+        attempts.update { if (it == WirelessStatus.WirelessDebuggingOff) unreachable(app) else it }
     }
 
     internal suspend fun retry(context: Context) {
@@ -275,11 +290,11 @@ object HandsWireless {
                         synchronized(lifetime) {
                             if (current === stream) {
                                 stop()
-                                if (_status.value == WirelessStatus.Running) {
-                                    _status.value = if (hasIdentity(context)) {
-                                        WirelessStatus.WirelessDebuggingOff
-                                    } else {
-                                        WirelessStatus.NotPaired
+                                attempts.update {
+                                    when {
+                                        it != WirelessStatus.Running -> it
+                                        hasIdentity(context) -> WirelessStatus.WirelessDebuggingOff
+                                        else -> WirelessStatus.NotPaired
                                     }
                                 }
                             }
@@ -313,22 +328,24 @@ object HandsWireless {
     }
 
     /** Reconnect using cached port, system property, mDNS candidates, or loopback scan. */
-    suspend fun reconnect(context: Context): Boolean {
+    suspend fun reconnect(context: Context, timeoutMs: Long = RECONNECT_TIMEOUT_MS): Boolean {
         if (HandsDisplayBridge.isReady()) {
-            _status.value = WirelessStatus.Running
+            attempts.update { WirelessStatus.Running }
             return true
         }
         if (!hasIdentity(context)) return false
-        return withTimeoutOrNull(18_000L) {
-            try {
-                connectAndActivate(context, manualPort = null)
-                HandsDisplayBridge.isReady()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                false
-            }
+        return withTimeoutOrNull(timeoutMs) {
+            autoConnect(context)
+            status.first { it != WirelessStatus.Connecting }
+            HandsDisplayBridge.isReady()
         } ?: false
+    }
+
+    internal suspend fun autoConnect(context: Context) {
+        val app = context.applicationContext
+        attempts.run({ interrupted(app, it) }, WirelessAttempts.Kind.Automatic) {
+            connect(app, manualPort = null)
+        }
     }
 
     private fun stop() = synchronized(lifetime) {
@@ -338,15 +355,18 @@ object HandsWireless {
         HandsDisplayBridge.disconnect()
     }
 
+    /** Ends any attempt in progress, then removes the pairing marker, cached port and ADB key. */
     suspend fun forget(context: Context) = withContext(Dispatchers.IO) {
         stopDiscovery()
-        operations.withLock {
-            stop()
-            portCache(context).clear()
-            AdbIdentity.forget()
-            val paired = marker(context)
-            check(!paired.exists() || paired.delete()) { "Could not clear the pairing record" }
-            _status.value = WirelessStatus.NotPaired
+        attempts.run({ interrupted(context, it) }, WirelessAttempts.Kind.Forget) {
+            operations.withLock {
+                stop()
+                portCache(context).clear()
+                AdbIdentity.forget()
+                val paired = marker(context)
+                check(!paired.exists() || paired.delete()) { "Could not clear the pairing record" }
+                WirelessStatus.NotPaired
+            }
         }
     }
 

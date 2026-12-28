@@ -30,7 +30,7 @@ Evaluates memory across steps, apps and repeated attempts in mobile GUI tasks.
 
 ### MemGUI-Agent
 
-arXiv 2026
+ICLR 2027
 
 Manages context during long mobile workflows by preserving task progress and UI information.
 
