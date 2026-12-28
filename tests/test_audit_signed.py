@@ -381,3 +381,25 @@ def test_the_verify_command_reports_ok_and_broken(
     _rewrite(tmp_path / "audit.jsonl", lines)
     assert _main(["--verify", str(tmp_path / "audit.jsonl")]) == 1
     assert "broken" in capsys.readouterr().out
+
+
+def test_appending_to_a_large_existing_log_chains_onto_its_tail(tmp_path: Path) -> None:
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(path, signer=HmacSigner(KEY))
+    _write(log, 3000)
+    assert path.stat().st_size > 65536 * 4  # several tail-scan blocks
+
+    # A damaged line and an unsigned line at the tail do not move the chain.
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write("not json at all\n")
+        fh.write(json.dumps({"event": "legacy", "summary": "before signing"}) + "\n")
+
+    reopened = AuditLog(path, signer=HmacSigner(KEY))
+    entry = reopened.record("tool_call", tool="shell", summary="after the large log")
+    assert entry["seq"] == 3001
+    lines = _lines(path)
+    last_signed_before = json.loads(lines[2999])
+    assert entry["prev"] == last_signed_before["entry_hash"]
+    report = reopened.verify()
+    assert report.checked == 3001
+    assert report.last_seq == 3001

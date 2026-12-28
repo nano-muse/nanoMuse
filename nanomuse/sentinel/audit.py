@@ -39,6 +39,7 @@ from nanomuse.private import keep_private
 
 _ZERO_HASH = "0" * 64
 _LOCK_WAIT_S = 30.0
+_TAIL_SCAN_BLOCK = 65536
 _AUDIT_KEY_ENV = "NANOMUSE_AUDIT_KEY"
 _KEYRING_SERVICE = "nanoMuse"
 _KEYRING_ACCOUNT = "audit-signing-key"
@@ -426,7 +427,7 @@ class AuditLog:
 
     # ------------------------------------------------------------------ chain state
     def _scan_chain(self) -> tuple[int, str]:
-        """The last signed entry's (seq, hash), read from the file on every call.
+        """The last signed entry's (seq, hash), read from the file tail on every call.
 
         The tail is never trusted from this instance's cache: another instance
         or process may have appended since the cache was taken, and chaining
@@ -436,19 +437,43 @@ class AuditLog:
         tail can still move between the two. Unsigned lines do not move the
         chain: the sequence counts signed entries."""
         seq, prev = 0, _ZERO_HASH
-        if self.path.exists():
-            with self.path.open("r", encoding="utf-8") as fh:
-                for line in fh:
-                    try:
-                        entry = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if (
-                        isinstance(entry, dict)
-                        and isinstance(entry.get("entry_hash"), str)
-                        and isinstance(entry.get("seq"), int)
-                    ):
-                        seq, prev = entry["seq"], entry["entry_hash"]
+        # Read backwards in blocks until the last signed entry turns
+        # up: the work under the append lock stays bounded by the
+        # tail, however large the log has grown. Unsigned or damaged
+        # lines at the tail do not move the chain, so the scan keeps
+        # going past them, one block further back at a time.
+        try:
+            size = self.path.stat().st_size
+        except OSError:
+            size = 0
+        if size:
+            with self.path.open("rb") as fh:
+                remaining = size
+                carry = b""
+                while remaining > 0:
+                    step = min(_TAIL_SCAN_BLOCK, remaining)
+                    remaining -= step
+                    fh.seek(remaining)
+                    chunk = fh.read(step) + carry
+                    lines = chunk.split(b"\n")
+                    # The first piece may be the tail of a line that
+                    # starts in the previous block; carry it back
+                    # unless this block reaches the start of the file.
+                    carry = lines[0] if remaining else b""
+                    complete = lines[1:] if remaining else lines
+                    for raw in reversed(complete):
+                        try:
+                            entry = json.loads(raw.decode("utf-8", "replace"))
+                        except json.JSONDecodeError:
+                            continue
+                        if (
+                            isinstance(entry, dict)
+                            and isinstance(entry.get("entry_hash"), str)
+                            and isinstance(entry.get("seq"), int)
+                        ):
+                            seq, prev = entry["seq"], entry["entry_hash"]
+                            remaining = 0
+                            break
         self._chain = (seq, prev)
         return self._chain
 
