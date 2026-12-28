@@ -1561,4 +1561,8 @@
     <string name="nm_core_export_failed">Eksport gagal: %1$s</string>
     <string name="nm_gateway_chat_label">Hantar ID sembang ke gerbang ini</string>
     <string name="nm_gateway_chat_label_note">X-Session-Id membolehkan gerbang mengumpulkan permintaan mengikut sembang. ID ini khusus untuk penyedia ini dan kekal selepas mula semula.</string>
+    <string name="nm_storage_delete_items">Padam item yang dipilih termasuk semua kandungan folder? Tindakan ini tidak boleh dibuat asal.</string>
+    <string name="nm_storage_clear_chats">Fail yang dipadam daripada sembang yang dipilih tidak boleh dipulihkan. Mesej, teks yang ditampal serta media yang digunakan oleh sembang lain atau tidak jelas pemiliknya akan dikekalkan.</string>
+    <string name="nm_storage_delete_failed">Sesetengah item tidak dapat dipadamkan. Semak senarai dan cuba lagi.</string>
+    <string name="nm_storage_read_failed">Folder ini tidak dapat dibaca.</string>
 </resources>

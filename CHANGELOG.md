@@ -30,6 +30,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed native Gemini image requests failing with HTTP 400 when the model rejected the text output limit. For #1131.
 - Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.
 - Fixed `android-a11y-cli status` to report the accessibility service and overlay permission separately. For #1106.
+- Fixed Storage showing 0 B while scanning the shell. Sessions now appear before size checks finish, sort largest first and show unknown for incomplete measurements. For #1136.
+- Added confirmed folder and multi-item deletion in chat files, including right after the first reply. Storage can clear several chats' files together while keeping messages, pasted text and media used by other chats. Corrected the Android agent's list of available session commands. For #1135 and #1137.
 - Standardized read-only permission checks across six phone tools and distinguished missing Android permissions from tool restrictions. For #1111.
 - Added a warning in Appearance and the voice picker when Android has no visible speech engine. `android-speak` now distinguishes missing engines from ones that have not started.
 - Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.

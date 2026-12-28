@@ -1537,4 +1537,8 @@
     <string name="nm_core_export_failed">导出失败：%1$s</string>
     <string name="nm_gateway_chat_label">向此网关发送对话标识</string>
     <string name="nm_gateway_chat_label_note">网关可通过 X-Session-Id 按对话汇总请求。每个服务商使用不同的标识，重启后保持不变。</string>
+    <string name="nm_storage_delete_items">删除所选项目及文件夹中的全部内容？删除后无法恢复。</string>
+    <string name="nm_storage_clear_chats">清理所选对话的文件后无法恢复。聊天记录和粘贴的正文会保留，其他对话还在使用或归属不明的媒体也会保留。</string>
+    <string name="nm_storage_delete_failed">部分项目未能删除，请检查列表后重试。</string>
+    <string name="nm_storage_read_failed">无法读取此文件夹。</string>
 </resources>

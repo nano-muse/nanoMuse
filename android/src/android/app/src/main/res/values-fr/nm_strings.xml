@@ -1566,4 +1566,8 @@
     <string name="nm_core_export_failed">Échec de l\'export : %1$s</string>
     <string name="nm_gateway_chat_label">Envoyer un identifiant de discussion à cette passerelle</string>
     <string name="nm_gateway_chat_label_note">X-Session-Id permet à la passerelle de regrouper les requêtes par discussion. Cet identifiant est propre à ce fournisseur et reste le même après un redémarrage.</string>
+    <string name="nm_storage_delete_items">Supprimer ces éléments et tout le contenu des dossiers ? Cette action est irréversible.</string>
+    <string name="nm_storage_clear_chats">La suppression des fichiers des discussions sélectionnées est définitive. Les messages et le texte collé sont conservés, ainsi que les médias utilisés ailleurs ou dont l’origine est incertaine.</string>
+    <string name="nm_storage_delete_failed">Certains éléments n’ont pas pu être supprimés. Vérifiez la liste et réessayez.</string>
+    <string name="nm_storage_read_failed">Impossible de lire ce dossier.</string>
 </resources>
