@@ -381,6 +381,10 @@ class FakeRelay:
         self.hello: dict[str, Any] | None = None
         self.ws: Any = None
         self.phone_handler: Callable[[dict[str, Any]], list[dict[str, Any]]] | None = None
+        # what `welcome.server.features` lists; None is an older relay that sends
+        # no features at all. A test may change it between connections to stand
+        # for reconnecting to a different (older) relay.
+        self.features: list[str] | None = ["event_push", "result_replay"]
         self.connections = 0
         self._server: Any = None
         self._conns: set[_TrackedConnection] = set()  # every TCP connection still open
@@ -457,7 +461,11 @@ class FakeRelay:
                     "type": "welcome",
                     "device_id": me["id"],
                     "devices": [me, PHONE],
-                    "server": {"name": "fake relay", "version": "0"},
+                    "server": {
+                        "name": "fake relay",
+                        "version": "0",
+                        **({} if self.features is None else {"features": self.features}),
+                    },
                 }
             )
         )
@@ -804,6 +812,53 @@ def test_a_retry_with_no_kept_result_fails_closed_on_the_client(relay: FakeRelay
     flags, err = asyncio.run(scenario())
     assert err is not None and err.code == "result_unavailable"
     assert flags == [False, True]  # the first send and one recovery re-send, nothing more
+
+
+@pytest.mark.parametrize("older_features", [["event_push"], None])
+def test_a_retry_against_an_older_relay_is_not_sent_again(
+    relay: FakeRelay, older_features: list[str] | None
+) -> None:
+    """The socket dies after the call went out and the client reconnects to an
+    older relay, one whose welcome does not list `result_replay` (or lists no
+    features at all). That relay does not know the retry flag and would forward
+    the call to the target a second time, so the client must not re-send: it
+    reports the outcome as uncertain with `result_unavailable`, and the target
+    sees the call exactly once."""
+
+    async def scenario() -> tuple[list[bool], HubError | None, list[str]]:
+        flags: list[bool] = []
+
+        def handler(frame: dict[str, Any]) -> list[dict[str, Any]]:
+            flags.append(bool(frame.get("retry")))
+            # the reconnect lands on an older relay than the first connection
+            relay.features = older_features
+            loop = asyncio.get_running_loop()
+            loop.create_task(relay.ws.close(1011, "chaos"))
+            return []
+
+        relay.phone_handler = handler
+        client = HubClient(
+            hub_url(relay.base_url), "test-key", "pc-1", "Desk", actions=["info", "shell"]
+        )
+        client.start()
+        await asyncio.wait_for(client.connected.wait(), 5)
+        assert client.features == ["event_push", "result_replay"]
+        try:
+            await client.call(
+                "phone-1", "shell", {"command": "ls"}, retries=3, call_id="fixed-id-3"
+            )
+            return flags, None, client.features
+        except HubError as exc:
+            return flags, exc, client.features
+        finally:
+            await client.stop()
+
+    flags, err, features = asyncio.run(scenario())
+    assert relay.connections == 2  # it did reconnect, and checked that welcome
+    assert features == (older_features or [])
+    assert err is not None and err.code == "result_unavailable"
+    assert "uncertain" in err.message
+    assert flags == [False]  # the original send only: never forwarded a second time
 
 
 def test_client_refuses_to_hammer_on_bad_key(relay: FakeRelay) -> None:

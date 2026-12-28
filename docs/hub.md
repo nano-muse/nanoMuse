@@ -403,8 +403,11 @@ must decide for itself whether to ask again under a fresh id. The
 runtime's client retries a dropped call with the same id only when asked
 (`retries` on `HubClient.call`); by default a dropped call fails at once.
 `welcome.server.features` lists `result_replay` on a relay that keeps
-finished answers; an older relay forwards the re-sent call to the target,
-so a client that retries against one accepts that risk. A relay without
+finished answers. An older relay does not know the retry flag and would
+forward the re-sent call to the target a second time, so the client checks
+the features of the relay it reconnected to before re-sending: when
+`result_replay` is missing, it does not send the call again and reports the
+outcome as uncertain with `result_unavailable`. A relay without
 this binding (one that predates it) still replays by id alone; the
 fingerprint is computed by the relay from the call frame itself, so no
 client change is needed for the binding to apply.
