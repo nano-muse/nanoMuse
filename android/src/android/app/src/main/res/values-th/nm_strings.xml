@@ -150,6 +150,10 @@
     <string name="nm_library_empty_artifacts_body">เอกสาร ตาราง และหน้าเว็บที่ฉันเขียนให้คุณจะแสดงที่นี่</string>
     <string name="nm_library_empty_media_title">ยังไม่มีสื่อ</string>
     <string name="nm_library_empty_media_body">รูปถ่าย ภาพหน้าจอ และการบันทึกที่ฉันสร้างจะแสดงที่นี่</string>
+    <string name="nm_library_spaces">สเปซ</string>
+    <string name="nm_library_empty_spaces_title">ยังไม่มีสเปซ</string>
+    <string name="nm_library_empty_spaces_body">บอกให้ฉันสร้างแอปเล็กๆ หรือแดชบอร์ดไว้ที่ spaces/&lt;name&gt;/index.html แล้วมันจะแสดงที่นี่</string>
+    <string name="nm_spaces_open_failed">เปิดสเปซนี้ไม่ได้ ไฟล์อาจถูกย้ายหรือลบไปแล้ว</string>
     <string name="nm_library_from_shared">โฟลเดอร์ที่แชร์</string>
     <string name="nm_library_share">แชร์</string>
     <string name="nm_library_open_chat">เปิดบทสนทนา</string>

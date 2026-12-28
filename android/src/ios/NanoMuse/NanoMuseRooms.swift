@@ -353,10 +353,14 @@ struct NanoMuseLibraryRoom: View {
     var sessionId: String?
 
     @State private var entries: [NanoMuseLibraryEntry] = []
+    @State private var spaces: [NanoMuseSpace] = []
     @State private var segment = 0
     @State private var loading = false
     @State private var preview: NanoMuseLibraryEntry?
     @State private var shareItem: NanoMuseShareTarget?
+    @State private var previewSpaceFile: URL?
+    @State private var fullSpaceURL: URL?
+    @State private var showMissingSpaceAlert = false
 
     private var shown: [NanoMuseLibraryEntry] {
         entries.filter { segment == 0 ? $0.kind == .artifact : $0.kind == .media }
@@ -379,13 +383,16 @@ struct NanoMuseLibraryRoom: View {
             Picker(AppLocalized("Library"), selection: $segment) {
                 Text(AppLocalized("Artifacts")).tag(0)
                 Text(AppLocalized("Media")).tag(1)
+                Text(AppLocalized("Spaces")).tag(2)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
 
-            if shown.isEmpty {
+            if segment == 2 {
+                spacesContent
+            } else if shown.isEmpty {
                 if loading {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if segment == 0 {
@@ -422,7 +429,7 @@ struct NanoMuseLibraryRoom: View {
         }
         // Plain rows on the chat's canvas, as Android's LibraryTab and docs/design.md.
         .background(ChatColors.background.ignoresSafeArea())
-        .onAppear { if entries.isEmpty { refresh() } }
+        .onAppear { if entries.isEmpty && spaces.isEmpty { refresh() } }
         .sheet(item: $preview) { entry in
             NanoMuseQuickLook(url: entry.url)
                 .ignoresSafeArea()
@@ -430,6 +437,91 @@ struct NanoMuseLibraryRoom: View {
         .sheet(item: $shareItem) { target in
             NanoMuseShareSheet(items: [target.url])
         }
+        .sheet(item: $previewSpaceFile) { fileURL in
+            MinisHTMLPreviewView(fileURL: fileURL, onExpand: { _ in
+                let targetURL = fileURL
+                previewSpaceFile = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    fullSpaceURL = targetURL
+                }
+            })
+        }
+        .fullScreenCover(item: $fullSpaceURL) { url in
+            MinisSafariView(url: url, localFile: true, onCollapse: {
+                fullSpaceURL = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    previewSpaceFile = url
+                }
+            })
+        }
+        .alert(
+            AppLocalized("File Not Found"),
+            isPresented: $showMissingSpaceAlert
+        ) {
+            Button(AppLocalized("OK"), role: .cancel) {}
+        } message: {
+            Text(AppLocalized("Could not open this space. The file may have been moved or deleted."))
+        }
+    }
+
+    @ViewBuilder
+    private var spacesContent: some View {
+        if spaces.isEmpty {
+            if loading {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                NanoMuseEmptyState(
+                    symbol: "square.stack.3d.up",
+                    title: AppLocalized("No spaces yet"),
+                    message: AppLocalized("Ask me to build a small app or dashboard at spaces/<name>/index.html and it will show up here.")
+                )
+            }
+        } else {
+            List {
+                ForEach(spaces) { space in
+                    Button { openSpace(space) } label: { spaceRow(space) }
+                        .listRowBackground(ChatColors.background)
+                        .contextMenu {
+                            Button {
+                                NotificationCenter.default.post(name: .nanoMuseOpenChat, object: space.sessionId)
+                            } label: {
+                                Label(AppLocalized("Open conversation"), systemImage: "bubble.left")
+                            }
+                        }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    private func openSpace(_ space: NanoMuseSpace) {
+        if let fileURL = NanoMuseSpaces.resolveOpenURL(for: space) {
+            previewSpaceFile = fileURL
+        } else {
+            showMissingSpaceAlert = true
+            refresh()
+        }
+    }
+
+    private func spaceRow(_ space: NanoMuseSpace) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "globe")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(space.title).font(.body).foregroundStyle(.primary).lineLimit(1)
+                Text(spaceSubtitle(space)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func spaceSubtitle(_ space: NanoMuseSpace) -> String {
+        let origin = (space.sessionTitle?.isEmpty == false ? space.sessionTitle : nil) ?? AppLocalized("Untitled chat")
+        return "spaces/\(space.name) · \(origin) · \(NanoMuseDrawer.when(space.modified))"
     }
 
     private func row(_ entry: NanoMuseLibraryEntry) -> some View {
@@ -461,9 +553,13 @@ struct NanoMuseLibraryRoom: View {
             let sessions = NanoMuseSync.shared.visible(await ChatStore.shared.listSessions()) // C12: this account's chats only
             var titles: [String: String] = [:]
             for s in sessions { titles[s.id] = s.title ?? "" }
-            let found = await Task.detached(priority: .utility) { NanoMuseLibraryIndex.scan(titles: titles) }.value
+            let snapshot = titles
+            let (found, foundSpaces) = await Task.detached(priority: .utility) {
+                (NanoMuseLibraryIndex.scan(titles: snapshot), NanoMuseSpaces.scan(titles: snapshot))
+            }.value
             await MainActor.run {
                 entries = found
+                spaces = foundSpaces
                 loading = false
             }
         }

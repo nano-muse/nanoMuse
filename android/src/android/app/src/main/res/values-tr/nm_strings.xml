@@ -153,6 +153,10 @@
     <string name="nm_library_empty_artifacts_body">Senin için yazdığım belgeler, tablolar ve sayfalar burada görünecek.</string>
     <string name="nm_library_empty_media_title">Henüz medya yok</string>
     <string name="nm_library_empty_media_body">Ürettiğim fotoğraflar, ekran görüntüleri ve kayıtlar burada görünecek.</string>
+    <string name="nm_library_spaces">Alanlar</string>
+    <string name="nm_library_empty_spaces_title">Henüz alan yok</string>
+    <string name="nm_library_empty_spaces_body">Benden spaces/&lt;name&gt;/index.html içinde küçük bir uygulama veya pano yapmamı iste, burada görünecek.</string>
+    <string name="nm_spaces_open_failed">Bu alan açılamadı. Dosya taşınmış veya silinmiş olabilir.</string>
     <string name="nm_library_from_shared">Paylaşılan klasör</string>
     <string name="nm_library_share">Paylaş</string>
     <string name="nm_library_open_chat">Konuşmayı aç</string>

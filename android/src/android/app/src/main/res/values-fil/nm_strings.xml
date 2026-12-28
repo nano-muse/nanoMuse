@@ -153,6 +153,10 @@
     <string name="nm_library_empty_artifacts_body">Lalabas dito ang mga dokumento, talahanayan at pahinang isusulat ko para sa iyo.</string>
     <string name="nm_library_empty_media_title">Wala pang media</string>
     <string name="nm_library_empty_media_body">Lalabas dito ang mga larawan, screenshot at recording na gagawin ko.</string>
+    <string name="nm_library_spaces">Mga espasyo</string>
+    <string name="nm_library_empty_spaces_title">Wala pang espasyo</string>
+    <string name="nm_library_empty_spaces_body">Hilingin sa akin na gumawa ng maliit na app o dashboard sa spaces/&lt;name&gt;/index.html at lalabas ito dito.</string>
+    <string name="nm_spaces_open_failed">Hindi mabuksan ang espasyong ito. Maaaring nailipat o nabura ang file.</string>
     <string name="nm_library_from_shared">Nakabahaging folder</string>
     <string name="nm_library_share">Ibahagi</string>
     <string name="nm_library_open_chat">Buksan ang usapan</string>

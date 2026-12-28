@@ -159,6 +159,10 @@
     <string name="nm_library_empty_artifacts_body">Документы, таблицы и страницы, которые я для вас напишу, появятся здесь.</string>
     <string name="nm_library_empty_media_title">Медиа пока нет</string>
     <string name="nm_library_empty_media_body">Фото, снимки экрана и записи, которые я сделаю, появятся здесь.</string>
+    <string name="nm_library_spaces">Пространства</string>
+    <string name="nm_library_empty_spaces_title">Пространств пока нет</string>
+    <string name="nm_library_empty_spaces_body">Попросите меня сделать небольшое приложение или панель в spaces/&lt;name&gt;/index.html, и оно появится здесь.</string>
+    <string name="nm_spaces_open_failed">Не удалось открыть это пространство. Возможно, файл был перемещён или удалён.</string>
     <string name="nm_library_from_shared">Общая папка</string>
     <string name="nm_library_share">Поделиться</string>
     <string name="nm_library_open_chat">Открыть разговор</string>

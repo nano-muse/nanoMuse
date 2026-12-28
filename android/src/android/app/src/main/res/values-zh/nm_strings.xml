@@ -149,6 +149,10 @@
     <string name="nm_library_empty_artifacts_body">我为你写的文档、表格和页面会显示在这里。</string>
     <string name="nm_library_empty_media_title">还没有影音内容</string>
     <string name="nm_library_empty_media_body">我生成的图片、截图和录音会显示在这里。</string>
+    <string name="nm_library_spaces">空间</string>
+    <string name="nm_library_empty_spaces_title">还没有空间</string>
+    <string name="nm_library_empty_spaces_body">让我在 spaces/&lt;name&gt;/index.html 做一个小应用或面板，它会显示在这里。</string>
+    <string name="nm_spaces_open_failed">没能打开这个空间，文件可能已被移动或删除。</string>
     <string name="nm_library_from_shared">共享文件夹</string>
     <string name="nm_library_share">分享</string>
     <string name="nm_library_open_chat">打开对话</string>

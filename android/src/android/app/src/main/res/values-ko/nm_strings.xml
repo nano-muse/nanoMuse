@@ -150,6 +150,10 @@
     <string name="nm_library_empty_artifacts_body">제가 써 드리는 문서, 표, 페이지가 여기에 표시돼요.</string>
     <string name="nm_library_empty_media_title">아직 미디어가 없습니다</string>
     <string name="nm_library_empty_media_body">제가 만드는 사진, 스크린샷, 녹화가 여기에 표시돼요.</string>
+    <string name="nm_library_spaces">공간</string>
+    <string name="nm_library_empty_spaces_title">아직 공간이 없습니다</string>
+    <string name="nm_library_empty_spaces_body">spaces/&lt;name&gt;/index.html에 작은 앱이나 대시보드를 만들어 달라고 하시면 여기에 표시돼요.</string>
+    <string name="nm_spaces_open_failed">이 공간을 열지 못했습니다. 파일이 이동되거나 삭제되었을 수 있습니다.</string>
     <string name="nm_library_from_shared">공유 폴더</string>
     <string name="nm_library_share">공유</string>
     <string name="nm_library_open_chat">대화 열기</string>

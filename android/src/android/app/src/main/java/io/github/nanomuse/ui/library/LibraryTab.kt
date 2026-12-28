@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.VideoFile
@@ -41,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,17 +69,26 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import com.openminis.app.R
 import com.openminis.app.data.repository.ChatRepository
+import com.openminis.app.ui.chat.ChatLinkAction
+import com.openminis.app.ui.chat.ChatLinkResolver
+import com.openminis.app.ui.preview.WebPreviewBottomSheet
+import com.openminis.app.ui.preview.WebPreviewFullscreenScreen
+import com.openminis.app.ui.preview.WebViewHolder
 import com.openminis.app.ui.sandbox.FileItem
 import com.openminis.app.ui.theme.ChatColors
 import io.github.nanomuse.library.LibraryEntry
 import io.github.nanomuse.library.LibraryIndex
 import io.github.nanomuse.library.LibraryKind
+import io.github.nanomuse.library.SpaceEntry
+import io.github.nanomuse.library.SpaceIndex
 import io.github.nanomuse.ui.home.relativeDay
+import java.io.File
 
 /**
- * Muse's Library: a two-way segmented control (artifacts / media) over what the agent made,
- * newest first, with Muse's empty states. Rows open the existing file preview; long-press
- * shares or jumps to the conversation the file came from.
+ * Muse's Library: a segmented control (artifacts / media / spaces) over what the agent made,
+ * newest first, with empty states. Artifacts and media open the existing file preview; spaces
+ * resolve via `minis://workspace/spaces/<name>/index.html` and open in the existing HTML preview
+ * container. Long-press shares (files) or jumps to the conversation the item came from.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -91,18 +103,57 @@ fun LibraryTab(
     val lifecycleOwner = LocalLifecycleOwner.current
     var segment by rememberSaveable { mutableStateOf(0) }
     var entries by remember { mutableStateOf<List<LibraryEntry>?>(null) }
+    var spaces by remember { mutableStateOf<List<SpaceEntry>?>(null) }
+    var refreshTick by remember { mutableStateOf(0) }
+
+    // Existing immersive HTML preview container (same WebViewHolder + sheet/fullscreen flow as ChatScreen).
+    var htmlPreviewHolder by remember { mutableStateOf<WebViewHolder?>(null) }
+    var htmlPreviewFallbackTitle by remember { mutableStateOf("") }
+    var htmlPreviewSessionId by remember { mutableStateOf<String?>(null) }
+    var htmlPreviewFullscreen by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            htmlPreviewHolder?.destroy()
+            htmlPreviewHolder = null
+        }
+    }
 
     // Rescan whenever the tab comes back to the foreground: the agent may have written
     // something while the user was in the chat.
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, refreshTick) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             entries = LibraryIndex.scan(context, chatRepository)
+            spaces = SpaceIndex.scan(context, chatRepository)
         }
     }
 
     val shown = remember(entries, segment) {
         val kind = if (segment == 0) LibraryKind.ARTIFACT else LibraryKind.MEDIA
         entries.orEmpty().filter { it.kind == kind }
+    }
+
+    fun openSpace(space: SpaceEntry) {
+        val action = ChatLinkResolver.resolve(space.minisUrl, space.sessionId, context)
+        val workspaceDir = File(context.filesDir, "minis-sessions/${space.sessionId}/workspace")
+        val file = (action as? ChatLinkAction.SandboxFile)
+            ?.item
+            ?.takeIf { it.isHtmlFile && SpaceIndex.isSafeSpaceFile(workspaceDir, space.name, it.file) }
+            ?.file
+        if (file == null) {
+            Toast.makeText(context, context.getString(R.string.nm_spaces_open_failed), Toast.LENGTH_SHORT).show()
+            refreshTick++
+            return
+        }
+        val url = "file://${file.absolutePath}"
+        val existing = htmlPreviewHolder
+        if (existing == null || existing.currentUrl != url) {
+            existing?.destroy()
+            htmlPreviewHolder = WebViewHolder(context.applicationContext, url)
+        }
+        htmlPreviewFallbackTitle = space.title
+        htmlPreviewSessionId = space.sessionId
+        htmlPreviewFullscreen = false
     }
 
     LazyColumn(
@@ -113,39 +164,42 @@ fun LibraryTab(
         item(key = "header") { header() }
         item(key = "segments") {
             Segmented(
-                labels = listOf(stringResource(R.string.nm_library_artifacts), stringResource(R.string.nm_library_media)),
+                labels = listOf(
+                    stringResource(R.string.nm_library_artifacts),
+                    stringResource(R.string.nm_library_media),
+                    stringResource(R.string.nm_library_spaces),
+                ),
                 selected = segment,
                 onSelect = { segment = it },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }
-        if (entries != null && shown.isEmpty()) {
-            item(key = "empty") {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 36.dp, start = 32.dp, end = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.LibraryBooks,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(34.dp),
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        stringResource(if (segment == 0) R.string.nm_library_empty_artifacts_title else R.string.nm_library_empty_media_title),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        stringResource(if (segment == 0) R.string.nm_library_empty_artifacts_body else R.string.nm_library_empty_media_body),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+        if (segment == 2) {
+            val spaceList = spaces.orEmpty()
+            if (spaces != null && spaceList.isEmpty()) {
+                item(key = "empty-spaces") {
+                    LibraryEmptyState(
+                        icon = Icons.Outlined.Layers,
+                        title = stringResource(R.string.nm_library_empty_spaces_title),
+                        body = stringResource(R.string.nm_library_empty_spaces_body),
                     )
                 }
+            } else {
+                items(spaceList, key = { "space:${it.id}" }) { space ->
+                    SpaceRow(
+                        space = space,
+                        onClick = { openSpace(space) },
+                        onOpenSession = onOpenSession,
+                    )
+                }
+            }
+        } else if (entries != null && shown.isEmpty()) {
+            item(key = "empty") {
+                LibraryEmptyState(
+                    icon = Icons.AutoMirrored.Outlined.LibraryBooks,
+                    title = stringResource(if (segment == 0) R.string.nm_library_empty_artifacts_title else R.string.nm_library_empty_media_title),
+                    body = stringResource(if (segment == 0) R.string.nm_library_empty_artifacts_body else R.string.nm_library_empty_media_body),
+                )
             }
         } else {
             items(shown, key = { it.item.file.absolutePath }) { entry ->
@@ -153,9 +207,70 @@ fun LibraryTab(
             }
         }
     }
+
+    htmlPreviewHolder?.let { holder ->
+        val onFullDismiss = {
+            holder.destroy()
+            htmlPreviewHolder = null
+            htmlPreviewFallbackTitle = ""
+            htmlPreviewSessionId = null
+            htmlPreviewFullscreen = false
+        }
+        if (htmlPreviewFullscreen) {
+            WebPreviewFullscreenScreen(
+                holder = holder,
+                fallbackTitle = htmlPreviewFallbackTitle,
+                onCollapseToSheet = {
+                    holder.detach()
+                    htmlPreviewFullscreen = false
+                },
+                onDismiss = onFullDismiss,
+            )
+        } else {
+            WebPreviewBottomSheet(
+                holder = holder,
+                fallbackTitle = htmlPreviewFallbackTitle,
+                pinSessionId = htmlPreviewSessionId,
+                onExpandFullscreen = {
+                    holder.detach()
+                    htmlPreviewFullscreen = true
+                },
+                onDismiss = onFullDismiss,
+            )
+        }
+    }
 }
 
-/** Muse's pill-shaped two-way control: white track with a hairline, grey pill on the active side. */
+@Composable
+private fun LibraryEmptyState(icon: ImageVector, title: String, body: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 36.dp, start = 32.dp, end = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(34.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            title,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            body,
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Muse's pill-shaped segmented control: white track with a hairline, grey pill on the active side. */
 @Composable
 fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(
@@ -183,8 +298,70 @@ fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SpaceRow(space: SpaceEntry, onClick: () -> Unit, onOpenSession: (String) -> Unit) {
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(io.github.nanomuse.ui.home.MuseTones.fill),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Language,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    space.title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    listOfNotNull(
+                        "spaces/${space.name}",
+                        relativeDay(context, space.modifiedMs),
+                        space.sessionTitle,
+                    ).joinToString(" · "),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.nm_library_open_chat)) },
+                onClick = { menu = false; onOpenSession(space.sessionId) },
+            )
         }
     }
 }

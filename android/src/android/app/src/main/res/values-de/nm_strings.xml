@@ -153,6 +153,10 @@
     <string name="nm_library_empty_artifacts_body">Dokumente, Tabellen und Seiten, die ich für dich schreibe, erscheinen hier.</string>
     <string name="nm_library_empty_media_title">Noch keine Medien</string>
     <string name="nm_library_empty_media_body">Fotos, Screenshots und Aufnahmen, die ich erstelle, erscheinen hier.</string>
+    <string name="nm_library_spaces">Spaces</string>
+    <string name="nm_library_empty_spaces_title">Noch keine Spaces</string>
+    <string name="nm_library_empty_spaces_body">Bitte mich, eine kleine App oder ein Dashboard unter spaces/&lt;name&gt;/index.html zu erstellen, dann erscheint es hier.</string>
+    <string name="nm_spaces_open_failed">Dieser Space konnte nicht geöffnet werden. Die Datei wurde möglicherweise verschoben oder gelöscht.</string>
     <string name="nm_library_from_shared">Geteilter Ordner</string>
     <string name="nm_library_share">Teilen</string>
     <string name="nm_library_open_chat">Gespräch öffnen</string>

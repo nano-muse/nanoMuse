@@ -167,6 +167,13 @@ Ours, in `NanoMuse/`:
   the window), old big tool results go to disk from 28k, and the `browser_use` schema is worded
   densely with every action and parameter kept; the Android page has the figures behind it. The
   three call sites in `AIChatViewModel` are marked; the policy's own tiers and tests are untouched.
+- **Spaces (`NanoMuseSpaces.swift`, `NanoMuseRooms.swift`).** Named pages at
+  `workspace/spaces/<name>/index.html` ([app.md](app.md#spaces)) appear under *Library → Spaces*
+  for the current account's visible chats. `NanoMuseSpaces` validates directory names, skips
+  symlinks, extracts bounded `<title>` text and sorts stably (`NanoMuseSpacesTests`). Tapping a
+  space resolves `minis://workspace/spaces/<name>/index.html` against its owning session via
+  `resolveMinisFileURL` and opens it in the existing `MinisHTMLPreviewView` / `MinisSafariView`
+  container.
 - **The Muse shell (0.1.33; iPad too since 0.1.34).** `NanoMuseRoot` replaces upstream's
   `ContentView` at the root; *Settings → nanoMuse* has the two switches (*Muse home*, *Face and
   name in the chat header*), and the OpenMinis layout stays one tap away in the drawer. The chat's

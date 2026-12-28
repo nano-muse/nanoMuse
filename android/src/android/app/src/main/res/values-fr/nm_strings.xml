@@ -154,6 +154,10 @@
     <string name="nm_library_empty_artifacts_body">Les documents, tableaux et pages que j’écris pour vous apparaîtront ici.</string>
     <string name="nm_library_empty_media_title">Aucun média pour l’instant</string>
     <string name="nm_library_empty_media_body">Les photos, captures d’écran et enregistrements que je produis apparaîtront ici.</string>
+    <string name="nm_library_spaces">Espaces</string>
+    <string name="nm_library_empty_spaces_title">Aucun espace pour l’instant</string>
+    <string name="nm_library_empty_spaces_body">Demandez-moi de créer une petite application ou un tableau de bord dans spaces/&lt;name&gt;/index.html et il apparaîtra ici.</string>
+    <string name="nm_spaces_open_failed">Impossible d’ouvrir cet espace. Le fichier a peut-être été déplacé ou supprimé.</string>
     <string name="nm_library_from_shared">Dossier partagé</string>
     <string name="nm_library_share">Partager</string>
     <string name="nm_library_open_chat">Ouvrir la conversation</string>

@@ -150,6 +150,10 @@
     <string name="nm_library_empty_artifacts_body">Dokumen, tabel dan halaman yang kutulis untukmu akan muncul di sini.</string>
     <string name="nm_library_empty_media_title">Belum ada media</string>
     <string name="nm_library_empty_media_body">Foto, tangkapan layar dan rekaman yang kuhasilkan akan muncul di sini.</string>
+    <string name="nm_library_spaces">Ruang</string>
+    <string name="nm_library_empty_spaces_title">Belum ada ruang</string>
+    <string name="nm_library_empty_spaces_body">Minta aku membuat aplikasi kecil atau dasbor di spaces/&lt;name&gt;/index.html dan itu akan muncul di sini.</string>
+    <string name="nm_spaces_open_failed">Tidak bisa membuka ruang ini. File mungkin sudah dipindahkan atau dihapus.</string>
     <string name="nm_library_from_shared">Folder bersama</string>
     <string name="nm_library_share">Bagikan</string>
     <string name="nm_library_open_chat">Buka percakapan</string>

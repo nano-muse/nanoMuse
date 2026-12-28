@@ -156,6 +156,10 @@
     <string name="nm_library_empty_artifacts_body">Documentele, tabelele și paginile pe care le scriu pentru tine vor apărea aici.</string>
     <string name="nm_library_empty_media_title">Niciun fișier media încă</string>
     <string name="nm_library_empty_media_body">Fotografiile, capturile de ecran și înregistrările pe care le produc vor apărea aici.</string>
+    <string name="nm_library_spaces">Spații</string>
+    <string name="nm_library_empty_spaces_title">Niciun spațiu încă</string>
+    <string name="nm_library_empty_spaces_body">Roagă-mă să creez o mică aplicație sau un panou în spaces/&lt;name&gt;/index.html și va apărea aici.</string>
+    <string name="nm_spaces_open_failed">Spațiul nu a putut fi deschis. Este posibil ca fișierul să fi fost mutat sau șters.</string>
     <string name="nm_library_from_shared">Dosar partajat</string>
     <string name="nm_library_share">Partajează</string>
     <string name="nm_library_open_chat">Deschide conversația</string>

@@ -1894,6 +1894,7 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             + "The browser resolves relative paths against the minis:// base URL automatically. "
             + "Cross-directory references also work with absolute minis:// URLs (e.g. <img src=\"minis://attachments/photo.png\"> from a workspace HTML page). "
             + "Navigate to the entry HTML to preview, e.g. minis://workspace/myapp/index.html.\n"
+            + NanoMuseSpaces.promptSentence + "\n" // nanoMuse: named spaces convention (For #957)
             + "To display a minis:// URL in chat, write it as a Markdown link or image (e.g. [name](minis://...)) — the app handles it when the user taps it.\n"
             + "IMPORTANT: minis:// URLs MUST be percent-encoded. Non-ASCII characters (Chinese, emoji, spaces, etc.) in filenames will break Markdown rendering if not encoded. "
             + "Use the minis_url from tool results directly — it is already encoded. "

@@ -8,6 +8,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Documented the `spaces/<name>/index.html` workspace convention in the agent system prompt for reusable mini-apps and dashboards. For #957.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
@@ -28,6 +29,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Added a Spaces section under Library that lists named `workspace/spaces/<name>/index.html` pages across visible chats, shows each page's `<title>` or folder name, and reopens them via `minis://workspace/spaces/<name>/index.html` in the existing HTML preview. For #957.
 - Fixed native Gemini image requests failing with HTTP 400 when the model rejected the text output limit. For #1131.
 - Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.
 - Fixed `android-a11y-cli status` to report the accessibility service and overlay permission separately. For #1106.
@@ -46,6 +48,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### iOS
 
+- Added a Spaces section under Library that lists named `workspace/spaces/<name>/index.html` pages across visible chats, shows each page's `<title>` or folder name, and reopens them via `minis://workspace/spaces/<name>/index.html` in the existing HTML preview. For #957.
 - Omitted the text output limit when requesting images through the native Gemini provider. For #1131.
 - Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
 - Fixed the sign-in screen keeping the previous server's settings, code and resend timer after switching servers. For #1109.
