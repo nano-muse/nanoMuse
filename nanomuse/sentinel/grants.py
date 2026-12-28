@@ -143,8 +143,6 @@ def normalize_wire_grant_target(value: Any) -> dict[str, Any] | None:
     return {"version": 1, "tool": tool.strip(), "resource": resource, "action": action}
 
 
-class GrantStore:
-    """In-memory grants plus a JSON file for the ones that outlive the process."""
 def policy_fingerprint(settings: SentinelSettings) -> str:
     """A hash of the approval policy in ``settings``, and nothing else.
 

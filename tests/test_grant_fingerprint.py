@@ -237,3 +237,104 @@ async def test_a_persisted_grant_stops_covering_when_the_configuration_changes(t
     )
     await back.guard(call("echo", text="3"), Echo())
     assert asks(ui_back) == 0, "the original configuration revives the grant"
+
+
+# ------------------------------------------- target grants: unattended, cross-device, restart
+
+
+class Sender(BaseTool):
+    name: str = "sender"
+    description: str = "sends data"
+    parameters: dict[str, Any] = {"type": "object", "properties": {"host": {"type": "string"}}}
+
+    def assess(self, args: dict[str, Any]):
+        from nanomuse.schema import RiskLevel
+        from nanomuse.tools.base import CallAssessment
+
+        return CallAssessment(
+            risk=RiskLevel.MODERATE, egress=True, egress_target=args.get("host"), summary="sender"
+        )
+
+    async def execute(self, host: str = "", **_: Any) -> ToolResult:
+        return ToolResult(output=f"sent to {host}")
+
+
+def _unattended_gate(tmp_path: Path, name: str, settings: SentinelSettings, path: Path):
+    ui = ScopedUI(scope="once")
+    gate = Sentinel(
+        settings, AuditLog(tmp_path / name), ui, persistent_approvals_file=path
+    )
+    return gate, ui
+
+
+async def test_target_grant_settles_unattended_until_policy_changes_and_restart(tmp_path: Path):
+    path = tmp_path / "approvals.json"
+    settings = SentinelSettings(mode="unattended", always_ask_tools=["sender"])
+    gate, ui = _unattended_gate(tmp_path, "a.jsonl", settings, path)
+    # A standing permission for this one host, as given at an earlier prompt.
+    gate.grants.add("sender", "example.com", "always")
+    result = await gate.guard(call("sender", host="example.com"), Sender())
+    assert result.ok and asks(ui) == 0, "the target grant settles the unattended call"
+    other = await gate.guard(call("sender", host="other.example"), Sender())
+    assert not other.ok and asks(ui) == 0, "another host is not covered and nobody is asked"
+
+    # Policy change plus a restart (a fresh Sentinel over the same file):
+    # the grant is paused, so the unattended call is refused, not waved through.
+    changed = SentinelSettings(
+        mode="unattended", always_ask_tools=["sender"], egress_allowlist=["example.com"]
+    )
+    gate2, ui2 = _unattended_gate(tmp_path, "b.jsonl", changed, path)
+    refused = await gate2.guard(call("sender", host="example.com"), Sender())
+    assert not refused.ok and asks(ui2) == 0
+
+    # Changing the policy back and restarting revives the same grant.
+    gate3, ui3 = _unattended_gate(tmp_path, "c.jsonl", settings, path)
+    revived = await gate3.guard(call("sender", host="example.com"), Sender())
+    assert revived.ok and asks(ui3) == 0
+
+
+async def test_toolwide_grant_does_not_settle_unattended(tmp_path: Path):
+    path = tmp_path / "approvals.json"
+    settings = SentinelSettings(mode="unattended", always_ask_tools=["sender"])
+    gate, ui = _unattended_gate(tmp_path, "a.jsonl", settings, path)
+    gate.grants.add("sender", None, "always")  # the whole tool, no target
+    result = await gate.guard(call("sender", host="example.com"), Sender())
+    assert not result.ok and asks(ui) == 0, "unattended runs honour target grants only"
+
+
+async def test_cross_device_target_grant_binds_one_action_and_pauses_on_policy_change(
+    tmp_path: Path,
+):
+    from nanomuse.sentinel.grants import normalize_wire_grant_target, wire_grant_target
+
+    # What the asking device puts on the wire for a relayed approval, and
+    # what the answering device validates before remembering an answer.
+    wire = wire_grant_target("sender", "example.com", {"host": "example.com", "body": "one"})
+    assert normalize_wire_grant_target(wire) == wire
+    different = wire_grant_target(
+        "sender", "example.com", {"host": "example.com", "body": "two"}
+    )
+    assert different["resource"] == wire["resource"]
+    assert different["action"] != wire["action"], "same host, another action, another identity"
+
+    path = tmp_path / "approvals.json"
+    settings = SentinelSettings(always_ask_tools=["sender"])
+    ui = ScopedUI(scope="once")
+    gate = Sentinel(settings, AuditLog(tmp_path / "a.jsonl"), ui, persistent_approvals_file=path)
+    # The remembered cross-device answer lands as a grant for that target.
+    gate.grants.add(wire["tool"], wire["resource"], "always")
+    assert (await gate.guard(call("sender", host="example.com"), Sender())).ok
+    assert asks(ui) == 0
+    assert (await gate.guard(call("sender", host="other.example"), Sender())).ok
+    assert asks(ui) == 1, "the grant covers its target only"
+
+    # After a policy change and a restart the remembered answer asks again.
+    ui2 = ScopedUI(scope="once")
+    restarted = Sentinel(
+        SentinelSettings(always_ask_tools=["sender"], mode="strict"),
+        AuditLog(tmp_path / "b.jsonl"),
+        ui2,
+        persistent_approvals_file=path,
+    )
+    assert (await restarted.guard(call("sender", host="example.com"), Sender())).ok
+    assert asks(ui2) == 1
