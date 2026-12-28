@@ -1567,7 +1567,7 @@
     <string name="nm_gateway_chat_label">Enviar um ID de conversa a este gateway</string>
     <string name="nm_gateway_chat_label_note">Com X-Session-Id, o gateway pode agrupar solicitações por conversa. O ID é exclusivo deste provedor e permanece o mesmo após reiniciar.</string>
     <string name="nm_storage_delete_items">Excluir os itens selecionados e todo o conteúdo das pastas? Esta ação não pode ser desfeita.</string>
-    <string name="nm_storage_clear_chats">Excluir todos os arquivos e mídias das conversas selecionadas? As mensagens serão mantidas. Esta ação não pode ser desfeita.</string>
+    <string name="nm_storage_clear_chats">Não é possível desfazer a exclusão dos arquivos das conversas selecionadas. Mensagens, textos colados e mídias usadas em outras conversas ou de origem incerta serão mantidos.</string>
     <string name="nm_storage_delete_failed">Não foi possível excluir alguns itens. Confira a lista e tente de novo.</string>
     <string name="nm_storage_read_failed">Não foi possível ler esta pasta.</string>
 </resources>

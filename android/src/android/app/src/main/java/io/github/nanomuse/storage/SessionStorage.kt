@@ -162,18 +162,39 @@ internal class SessionStorage(filesDir: File) {
     }
 
     /** Called only after the user confirms specific chats. Never delete the chat database. */
-    suspend fun clear(ids: Set<String>, allowed: (String) -> Boolean): Boolean = withContext(Dispatchers.IO) {
+    suspend fun clear(
+        ids: Set<String>,
+        verifiedMedia: suspend () -> Set<String>?,
+        allowed: (String) -> Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
         if (ids.isEmpty() || ids.any { !validId(it) || !allowed(it) }) return@withContext false
         val folders = read(10_000) { mediaFolders(ids) } ?: return@withContext false
+        // An incomplete lookup must not give permission to remove any media.
+        val removable = if (folders.isEmpty()) emptySet() else verifiedMedia()
         read(120_000) {
             for (id in ids) {
-                for (dir in listOf(root(id)) + folders[id].orEmpty()) {
+                if (!allowed(id)) throw IOException()
+                val session = root(id)
+                checkParents(session)
+                if (!Files.notExists(session, NOFOLLOW_LINKS)) deleteTree(session)
+                if (removable.isNullOrEmpty()) continue
+                for (dir in folders[id].orEmpty()) {
                     if (!allowed(id)) throw IOException()
                     checkParents(dir)
-                    if (!Files.notExists(dir, NOFOLLOW_LINKS)) deleteTree(dir)
+                    if (!Files.isDirectory(dir, NOFOLLOW_LINKS)) continue
+                    // Enumerate the selected folder. A path in a message never chooses what
+                    // directory to delete, and an unrecognised file is left in place.
+                    Files.newDirectoryStream(dir).use { children ->
+                        for (child in children) {
+                            currentCoroutineContext().ensureActive()
+                            if (media.relativize(child).toString() in removable &&
+                                Files.isRegularFile(child, NOFOLLOW_LINKS)
+                            ) Files.delete(child)
+                        }
+                    }
                 }
             }
-            true
+            removable != null
         } == true
     }
 

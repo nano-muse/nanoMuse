@@ -154,7 +154,8 @@ object Routes {
     }
     /** Chat-files browser: opens FileBrowser rooted at /var/minis for the session. */
     const val CHAT_FILES = "chat_files/{sessionId}"
-    fun chatFiles(sessionId: String) = "chat_files/$sessionId"
+    // nanoMuse: save a durable route once a draft is promoted, even across process restarts.
+    fun chatFiles(sessionId: String) = "chat_files/${com.openminis.app.ui.chat.ChatViewModelStore.resolvePersistedId(sessionId)}"
     const val MEMORY = "memory"
     /** [T-mcp-integration-android] MCP Integrations management screen. */
     const val MCP = "mcp"
@@ -1367,7 +1368,9 @@ fun AppNavigation(
             val context = androidx.compose.ui.platform.LocalContext.current
             val rootfs = RootfsManager.getInstance(context.applicationContext)
             val varMinis = java.io.File(rootfs.rootfsDir, "var/minis")
-            val sessionId = backStackEntry.arguments?.getString("sessionId") ?: return@composable
+            // nanoMuse: both layouts retain the draft route after the chat and its files move.
+            val routeId = backStackEntry.arguments?.getString("sessionId") ?: return@composable
+            val sessionId = com.openminis.app.ui.chat.ChatViewModelStore.rememberPersistedId(routeId)
             val vm = remember(rootfs.rootfsDir.absolutePath, varMinis.absolutePath, sessionId) {
                 FileBrowserViewModel(
                     rootPath = rootfs.rootfsDir,

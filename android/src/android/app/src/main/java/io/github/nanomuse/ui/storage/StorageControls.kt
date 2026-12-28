@@ -88,6 +88,7 @@ internal fun ConfirmStorageDelete(
 @Composable
 internal fun ClearChats(
     chats: List<StorageChat>,
+    chatDao: ChatDao,
     storage: SessionStorage,
     access: StorageAccess,
     cancel: () -> Unit,
@@ -119,7 +120,9 @@ internal fun ClearChats(
                 scope.launch {
                     val ids = chats.map { it.id }.toSet()
                     val owned = access.owned()
-                    if (owned != null && owned.containsAll(ids) && storage.clear(ids, access::available)) {
+                    if (owned != null && owned.containsAll(ids) &&
+                        storage.clear(ids, { access.verifiedMedia(chatDao, ids) }, access::available)
+                    ) {
                         reload()
                     } else {
                         failed = true
@@ -237,5 +240,5 @@ internal fun StorageChatList(
             }
         }
     }
-    pending?.let { ClearChats(it, storage, access, cancel = { pending = null }, reload = { revision++ }) }
+    pending?.let { ClearChats(it, chatDao, storage, access, cancel = { pending = null }, reload = { revision++ }) }
 }

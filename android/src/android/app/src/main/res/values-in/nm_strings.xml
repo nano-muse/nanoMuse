@@ -1562,7 +1562,7 @@
     <string name="nm_gateway_chat_label">Kirim ID obrolan ke gateway ini</string>
     <string name="nm_gateway_chat_label_note">Dengan X-Session-Id, gateway dapat mengelompokkan permintaan per obrolan. ID ini khusus untuk penyedia ini dan tetap sama setelah aplikasi dimulai ulang.</string>
     <string name="nm_storage_delete_items">Hapus item yang dipilih beserta seluruh isi folder? Tindakan ini tidak dapat dibatalkan.</string>
-    <string name="nm_storage_clear_chats">Hapus semua file dan media dari chat yang dipilih? Pesan tetap tersimpan. Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="nm_storage_clear_chats">File yang dihapus dari chat terpilih tidak bisa dipulihkan. Pesan, teks yang ditempel, serta media yang digunakan chat lain atau tidak jelas pemiliknya tetap disimpan.</string>
     <string name="nm_storage_delete_failed">Beberapa item tidak dapat dihapus. Periksa daftar dan coba lagi.</string>
     <string name="nm_storage_read_failed">Folder ini tidak dapat dibaca.</string>
 </resources>

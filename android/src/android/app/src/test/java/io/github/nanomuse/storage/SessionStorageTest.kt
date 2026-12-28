@@ -88,16 +88,27 @@ class SessionStorageTest {
         val db = file("databases/minis.db", "messages")
         val one = file("minis-sessions/a/workspace/frames/frame", "image")
         val two = file("media/2026/12/01/b/picture", "image")
+        val unverified = file("media/2026/12/01/b/unverified", "keep")
+        val verified: suspend () -> Set<String> = { setOf("2026/12/01/b/picture") }
         val other = file("media/unrelated/b/source", "other")
         Files.createSymbolicLink(one.parentFolder.resolve("link").toPath(), keep.parentFolder.toPath())
-        assertFalse(storage.clear(setOf("a", "b")) { it != "b" })
-        assertFalse(storage.clear(setOf("a", "..")) { true })
+        assertFalse(storage.clear(setOf("a", "b"), verified) { it != "b" })
+        assertFalse(storage.clear(setOf("a", ".."), verified) { true })
         assertTrue(one.exists())
-        assertTrue(storage.clear(setOf("a", "b")) { true })
+        assertTrue(storage.clear(setOf("a", "b"), verified) { true })
         assertFalse(one.exists())
         assertFalse(two.exists())
+        assertTrue(unverified.exists())
         assertEquals("keep", keep.readText())
         assertEquals("messages", db.readText())
         assertTrue(other.exists())
+    }
+
+    @Test fun incompleteReferenceCheckKeepsMediaAndReportsPartialCleanup() = runBlocking {
+        val frame = file("minis-sessions/a/workspace/frames/1.png", "frame")
+        val picture = file("media/2026/12/01/a/upload.png", "media")
+        assertFalse(storage.clear(setOf("a"), { null }) { true })
+        assertFalse(frame.exists())
+        assertEquals("media", picture.readText())
     }
 }

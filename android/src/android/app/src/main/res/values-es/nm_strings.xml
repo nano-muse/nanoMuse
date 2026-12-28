@@ -1566,7 +1566,7 @@
     <string name="nm_gateway_chat_label">Enviar un ID de chat a esta pasarela</string>
     <string name="nm_gateway_chat_label_note">X-Session-Id permite a la pasarela agrupar solicitudes por chat. El ID es exclusivo de este proveedor y se mantiene al reiniciar.</string>
     <string name="nm_storage_delete_items">¿Eliminar estos elementos y todo el contenido de las carpetas? No se puede deshacer.</string>
-    <string name="nm_storage_clear_chats">¿Eliminar todos los archivos y medios de los chats seleccionados? Los mensajes se conservan. No se puede deshacer.</string>
+    <string name="nm_storage_clear_chats">No se puede deshacer la eliminación de archivos de los chats seleccionados. Se conservan los mensajes, el texto pegado y los medios que usan otros chats o que no se pueden atribuir a un chat.</string>
     <string name="nm_storage_delete_failed">No se pudieron eliminar algunos elementos. Revisa la lista e inténtalo de nuevo.</string>
     <string name="nm_storage_read_failed">No se pudo leer esta carpeta.</string>
 </resources>

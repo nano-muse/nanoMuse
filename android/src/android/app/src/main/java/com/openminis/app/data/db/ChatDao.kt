@@ -67,6 +67,16 @@ interface ChatDao {
     @Query("SELECT id, title FROM sessions WHERE :id IS NULL OR id = :id ORDER BY updated_at DESC")
     suspend fun storageChats(id: String?): List<io.github.nanomuse.storage.StorageChat>
 
+    // nanoMuse: only on confirmed cleanup. Copies, including hidden or locked copies, can
+    // reference another session's media. Read in bounded pages without loading chat histories.
+    @Query("""
+        SELECT rowid AS position, session_id AS sessionId, parts_json AS partsJson
+        FROM messages WHERE rowid > :after
+          AND (instr(parts_json, 'media') > 0 OR instr(parts_json, 'relativePath') > 0)
+        ORDER BY rowid LIMIT 16
+    """)
+    suspend fun storageMediaPage(after: Long): List<io.github.nanomuse.storage.StorageMediaRow>
+
     @Query("SELECT * FROM sessions WHERE id = :id")
     suspend fun getSession(id: String): ChatSessionEntity?
 

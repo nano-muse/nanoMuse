@@ -119,7 +119,8 @@ fun SessionStorageDetailScreen(
                 showDivider = false,
             )
         }
-        SettingsSection(footer = stringResource(R.string.storage_clear_session_footer)) {
+        // nanoMuse: describe retained media before the user starts cleanup.
+        SettingsSection(footer = stringResource(R.string.nm_storage_clear_chats)) {
             SettingsRow(
                 title = stringResource(R.string.storage_clear_session_button),
                 titleColor = if (chat != null && size?.total != 0L) MaterialTheme.colorScheme.error
@@ -133,7 +134,7 @@ fun SessionStorageDetailScreen(
         Spacer(Modifier.height(24.dp))
     }
     if (confirm) chat?.let {
-        ClearChats(listOf(it), storage, access, cancel = { confirm = false }, reload = { revision++ })
+        ClearChats(listOf(it), chatDao, storage, access, cancel = { confirm = false }, reload = { revision++ })
     }
 }
 

@@ -37,6 +37,10 @@ internal class StorageAccess(private val context: Context) {
         chatDao.storageChats(id).filter { it.id in allowed && SessionStorage.validId(it.id) }
     }
 
+    suspend fun verifiedMedia(chatDao: ChatDao, ids: Set<String>): Set<String>? = check {
+        removableMedia(ids, chatDao::storageMediaPage)
+    }
+
     private suspend fun <T> check(operation: suspend () -> T): T? = try {
         withTimeoutOrNull(5_000) {
             withContext(Dispatchers.IO) { operation().takeIf { owner == AccountData.key(context) } }

@@ -809,9 +809,11 @@ like the Python package's version does.
 
 Open **Settings → Storage**. The shell, database and chat files are measured separately. The session list appears while sizes are loading and sorts largest first when the scan ends. An unknown size means the scan failed or timed out.
 
-To remove just a render's frames, open the chat in Storage, tap **Browse Files**, open `workspace` and use the trash button beside `frames`. **Select** lets you choose several files or folders in the same directory. Check the selection before confirming. Deleting a folder removes everything in it.
+To remove just a render's frames, open the chat in Storage, tap **Browse Files**, open `workspace` and use the trash button beside `frames`. You can also open **Browse Chat Files** from the chat menu, including right after the first reply. An unsent draft has no files. **Select** lets you choose several files or folders in the same directory. Check the selection before confirming. Deleting a folder removes everything in it.
 
-To clear all files and media for several chats, use **Select** on the Storage page. Messages stay, but deleted attachments may no longer open. Open a protected chat separately and unlock it first. Android's `minis-sessions-cli` reads chat history and usage. It cannot send a cleanup task to another chat.
+To clear files from several chats, use **Select** on the Storage page. Open a protected chat separately and unlock it first. Clearing chat files keeps messages, including pasted text. It also keeps media used by other chats, including copies, and media whose ownership could not be verified. Deleted attachments may no longer open.
+
+Android's `minis-sessions-cli` reads chat history and usage. It cannot send a cleanup task to another chat.
 
 ## Resume interrupted backups {#export-resume}
 

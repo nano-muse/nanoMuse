@@ -489,8 +489,13 @@ class FileBrowserViewModel(
     private fun loadItems() {
         listing?.cancel()
         rawItems = emptyList()
-        val hostPath = currentHostPath
         val sid = sessionId
+        // nanoMuse: before the first send there is no owner row or chat directory yet.
+        if (com.openminis.app.ui.navigation.isDraftSessionId(sid)) {
+            _uiState.value = _uiState.value.copy(items = emptyList(), isEmpty = true, isLoading = false)
+            return
+        }
+        val hostPath = currentHostPath
         val inSection = sid != null && storage?.insideSection(sid, hostPath) == true
         val sessionRoot = sid != null && appContext != null && hostPath == File(appContext.filesDir, "minis-sessions/$sid")
         val topLevel = sessionRoot || _uiState.value.currentLinuxPath == "/var/minis"

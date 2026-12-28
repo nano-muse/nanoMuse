@@ -1570,7 +1570,7 @@
     <string name="nm_gateway_chat_label">Trimite un ID de conversație către acest gateway</string>
     <string name="nm_gateway_chat_label_note">X-Session-Id permite gruparea cererilor după conversație. ID-ul este unic pentru acest furnizor și rămâne același după repornire.</string>
     <string name="nm_storage_delete_items">Ștergi elementele selectate și tot conținutul dosarelor? Acțiunea nu poate fi anulată.</string>
-    <string name="nm_storage_clear_chats">Ștergi toate fișierele și elementele media din conversațiile selectate? Mesajele rămân. Acțiunea nu poate fi anulată.</string>
+    <string name="nm_storage_clear_chats">Ștergerea fișierelor din conversațiile selectate este definitivă. Se păstrează mesajele, textul lipit și fișierele media folosite în alte conversații sau a căror origine nu poate fi stabilită.</string>
     <string name="nm_storage_delete_failed">Unele elemente nu au putut fi șterse. Verifică lista și încearcă din nou.</string>
     <string name="nm_storage_read_failed">Acest dosar nu a putut fi citit.</string>
 </resources>
