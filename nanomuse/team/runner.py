@@ -61,6 +61,7 @@ from pydantic import PrivateAttr
 
 from nanomuse.agent.core import MuseAgent
 from nanomuse.config import Settings
+from nanomuse.cost.recording import TaskCostRecorder
 from nanomuse.goals import GoalStore
 from nanomuse.llm.base import BaseLLM
 from nanomuse.logger import logger
@@ -192,7 +193,9 @@ class _GatedSentinel:
     def untaint(self, conversation: str | None = None) -> None:
         self._inner.untaint(conversation)
 
-    async def guard(self, call: ToolCall, tool: BaseTool) -> ToolResult:
+    async def guard(
+        self, call: ToolCall, tool: BaseTool, *, retry_identity: str | None = None
+    ) -> ToolResult:
         args = call.arguments
         if "__raw__" not in args and not is_read_only_call(tool, args):
             detail = "the call is not read-only under the squad preset"
@@ -202,7 +205,7 @@ class _GatedSentinel:
                 f"refused by the squad preset: {tool.name} may not run in a"
                 f" read-only subtask ({detail})"
             )
-        return await self._inner.guard(call, tool)
+        return await self._inner.guard(call, tool, retry_identity=retry_identity)
 
 
 @dataclass
@@ -256,6 +259,7 @@ class MuseAgentFactory:
         on_tool_refused: Callable[[Assignment, str, str], None] | None = None,
         parent_conversation: str | None = None,
         parent_context: SentinelContext | None = None,
+        cost_recorder: TaskCostRecorder | None = None,
     ) -> None:
         self.settings = settings
         self.tools = tools
@@ -277,6 +281,11 @@ class MuseAgentFactory:
         # see _parent_context.
         self.parent_conversation = parent_conversation
         self.parent_context = parent_context
+        # The app's cost recorder, handed to every subtask agent so a
+        # subtask's spend lands in the parent app's ledger (and its
+        # budget gate answers for it) instead of the process-wide
+        # fallback, which a normal startup never installs.
+        self.cost_recorder = cost_recorder
 
     def _parent_context(
         self,
@@ -351,6 +360,7 @@ class MuseAgentFactory:
             conversation_id=assignment.id,
             parent_conversation_id=context.conversation if context is not None else None,
             inherited_sentinel_context=context,
+            cost_recorder=self.cost_recorder,
         )
         note = preset.system_prompt + "\n\n" + envelope_note(assignment.origin)
         agent.prompt_addendum = lambda: note

@@ -628,3 +628,57 @@ def _persisted_ledger(settings: Settings, books: CostLedger) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
+
+
+async def test_subtask_spend_lands_in_the_parent_budget_without_a_global_recorder(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """The child agent gets the app recorder; no global fallback is installed.
+
+    After the subtask runs, the parent app's ledger holds its spend
+    under the assignment id, and the parent's hard gate answers for
+    the month including that spend.
+    """
+    from nanomuse.cost.gate import CostGateBlocked, MonthlyBudgetGate
+
+    assert recording.installed() is None
+    model = settings.llm.model or "mock"
+    books = CostLedger(
+        prices={model: PriceEntry(model, 2.0, 8.0), "mock": PriceEntry("mock", 2.0, 8.0)},
+        monthly_budget_usd=1.0,
+    )
+    recorder = TaskCostRecorder(
+        ledger=books, device_id="app-device", gate=MonthlyBudgetGate(books, mode="hard")
+    )
+    llm = MockLLM(
+        [
+            LLMResponse(
+                content="done",
+                usage={"input_tokens": 1_000_000, "output_tokens": 0},
+            )
+        ]
+    )
+    audit = AuditLog(settings.audit_file)
+    ui = HeadlessUI()
+    factory = MuseAgentFactory(
+        settings,
+        tools=registry(settings),
+        sentinel=Sentinel(settings.sentinel, audit, ui),
+        ui=ui,
+        audit=audit,
+        llm_for_tier=lambda preset: llm,
+        cost_recorder=recorder,
+    )
+    store = make_store(tmp_path)
+    squad = Squad.form(store=store, execute=True, factory=factory)
+    assert squad.dispatch("research", "spend", {"task": "answer", "mode": "work"})
+    await squad.wait_idle()
+    (child,) = store.children(squad.root_assignment_id or "")
+    assert child.status == "completed"
+    assert recording.installed() is None
+    entries = [e for e in books.entries if e.task_id == child.id]
+    assert entries, "the subtask's spend never reached the parent ledger"
+    assert sum(e.cost_usd for e in entries) == pytest.approx(2.0)
+    # 2 USD spent against a 1 USD monthly budget: the parent gate refuses.
+    with pytest.raises(CostGateBlocked):
+        recorder.preflight()
