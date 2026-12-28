@@ -410,7 +410,6 @@ class SquadStore:
             (assignment_id, parent_id, depth, origin, mode, role, brief, level, _now()),
         )
         self._append_event(assignment_id, "enqueued", f"depth {depth}, mode {mode}")
-        self._conn.commit()
         return self._require(assignment_id)
 
     def create_root(
@@ -426,7 +425,7 @@ class SquadStore:
         """Open a new task tree.  Roots have no parent, so the parent
         guards do not apply; the fields are still validated."""
         brief = self._check_fields(origin, mode, brief)
-        return self._insert(
+        assignment = self._insert(
             assignment_id=assignment_id or "a_" + uuid.uuid4().hex[:12],
             parent_id=None,
             depth=0,
@@ -436,6 +435,8 @@ class SquadStore:
             brief=brief,
             level=level,
         )
+        self._conn.commit()
+        return assignment
 
     def enqueue(
         self,
@@ -448,8 +449,44 @@ class SquadStore:
         level: str = "",
         assignment_id: str | None = None,
     ) -> Assignment:
-        """Hand work out under an open parent, past the four guards."""
+        """Hand work out under an open parent, past the four guards.
+
+        The duplicate check, the per-root limit and the insert run in
+        one immediate transaction: a second connection enqueueing at
+        the same moment waits, then re-reads state that includes the
+        winner's row, so two identical briefs (or two assignments
+        past the root cap) cannot both slip through the gap between
+        check and insert.
+        """
         brief = self._check_fields(origin, mode, brief)
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            assignment = self._enqueue_locked(
+                parent_id=parent_id,
+                origin=origin,
+                brief=brief,
+                mode=mode,
+                role=role,
+                level=level,
+                assignment_id=assignment_id,
+            )
+        except BaseException:
+            self._conn.rollback()
+            raise
+        self._conn.commit()
+        return assignment
+
+    def _enqueue_locked(
+        self,
+        *,
+        parent_id: str,
+        origin: str,
+        brief: str,
+        mode: str,
+        role: str,
+        level: str,
+        assignment_id: str | None,
+    ) -> Assignment:
         parent = self.get(parent_id)
         if parent is None:
             raise EnqueueRefused(

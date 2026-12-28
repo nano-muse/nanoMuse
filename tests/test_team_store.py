@@ -462,3 +462,62 @@ def test_squad_settings_default_to_a_depth_of_two_and_no_root_cap(tmp_path: Path
     assert settings.squad.max_depth == 2
     assert settings.squad.max_per_root == 0
     assert settings.squad_db == tmp_path / "squad.db"
+
+
+# ------------------------------------------------------- concurrent enqueue
+
+
+def _race_enqueue(
+    stores: list[SquadStore], parent_id: str, briefs: list[str]
+) -> list[object]:
+    """Enqueue from every store at once; collect assignments and refusals."""
+    barrier = threading.Barrier(len(stores))
+    outcomes: list[object] = []
+
+    def attempt(store: SquadStore, brief: str) -> None:
+        barrier.wait(timeout=10)
+        try:
+            outcomes.append(store.enqueue(parent_id=parent_id, origin="user", brief=brief))
+        except EnqueueRefused as refused:
+            outcomes.append(refused)
+
+    threads = [
+        threading.Thread(target=attempt, args=(store, brief))
+        for store, brief in zip(stores, briefs, strict=True)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert not any(thread.is_alive() for thread in threads)
+    return outcomes
+
+
+def test_two_connections_cannot_enqueue_the_same_brief_twice(tmp_path: Path) -> None:
+    first = make_store(tmp_path)
+    second = SquadStore(tmp_path / "squad.db")
+    root = make_root(first)
+
+    outcomes = _race_enqueue([first, second], root.id, ["same brief", "same brief"])
+
+    landed = [o for o in outcomes if isinstance(o, Assignment)]
+    refused = [o for o in outcomes if isinstance(o, EnqueueRefused)]
+    assert len(landed) == 1
+    assert len(refused) == 1
+    assert refused[0].reason is GuardReason.DUPLICATE_BRIEF
+    assert first.tree_size(root.id) == 2  # the root and exactly one child
+
+
+def test_two_connections_cannot_pass_the_per_root_limit_together(tmp_path: Path) -> None:
+    first = make_store(tmp_path, max_per_root=2)
+    second = SquadStore(tmp_path / "squad.db", max_per_root=2)
+    root = make_root(first)
+
+    outcomes = _race_enqueue([first, second], root.id, ["brief one", "brief two"])
+
+    landed = [o for o in outcomes if isinstance(o, Assignment)]
+    refused = [o for o in outcomes if isinstance(o, EnqueueRefused)]
+    assert len(landed) == 1
+    assert len(refused) == 1
+    assert refused[0].reason is GuardReason.ROOT_BUDGET
+    assert first.tree_size(root.id) == 2
