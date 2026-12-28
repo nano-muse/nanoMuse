@@ -147,7 +147,12 @@ message that arrived from another device is
 never shown as interrupted and never offers *Continue*, since only the device that
 ran the turn knows how it ended.
 
-The switch is *Settings → Data controls → Sync conversations between my
+If a picture sent from the desktop shows up on your phone as just a file name,
+check *Settings → Data controls → Sync images and media*. This applies to the
+main chat and synced side chats. If only the file name synced, send the picture
+again from the computer as a new message.
+
+The main sync switch is *Settings → Data controls → Sync conversations between my
 devices*, on by default; off tells the relay to delete the account's store, and
 every other device's switch follows. *Delete synced conversations* empties the
 store and keeps the switch. The phone and the web app map each local chat to a
