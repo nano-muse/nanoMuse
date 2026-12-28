@@ -226,7 +226,7 @@ export function makeConnectorsSection(t: Translate) {
       return off ? t('cnToolsSome', { n: c.tools.length - off, total: c.tools.length }) : t('cnTools', { n: c.tools.length })
     }
     const connections: Entry[] = view.connections.map((c): Entry => {
-      const service = catalogueEntry(c.service)
+      const service = catalogueEntry(c.service, c.url)
       const mark = service ? h(Mark, { icon: service.icon, color: service.color, name: service.name }) : h(Mark, { color: '#64748b', name: c.label })
       return { id: `conn:${c.id}`, mark, title: c.label, sub: connectionSub(c), about: service ? about(service) : t('cnCustomAbout', { host: hostOf(c.url) }), on: true, group: service?.category ?? 'misc', tools: c.tools, connection: c, ...(service ? { service } : {}) }
     })
@@ -587,13 +587,15 @@ function ClientSheet({ t, pending, onClose, onClient }: { t: Translate; pending:
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [copied, setCopied] = useState(false)
-  const submit = () => { if (clientId.trim() && !busy) onClient(clientId.trim(), clientSecret.trim()) }
+  const auth = entry.service?.auth
+  const ready = !busy && !!clientId.trim() && (auth?.kind !== 'oauth' || !auth.clientSecretRequired || !!clientSecret.trim())
+  const submit = () => { if (ready) onClient(clientId.trim(), clientSecret.trim()) }
   const copy = () => { void navigator.clipboard?.writeText(redirectUri).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500) }).catch(() => undefined) }
   const field = (value: string, set: (v: string) => void, placeholder: string, type = 'text') =>
     h('input', { className: 'nm-field nm-cn-field', type, autoComplete: 'off', spellCheck: false, value, placeholder, 'aria-label': placeholder, onChange: (e: { currentTarget: HTMLInputElement }) => set(e.currentTarget.value), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !composing(e)) submit() } })
   return h(Sheet, { title: t('cnConnectTitle', { name: entry.title }), onClose, closeLabel: t('close'), footer: h(Fragment, null,
     h('button', { type: 'button', className: 'nm-pill nm-pill-ghost', onClick: onClose }, t('cancel')),
-    h('button', { type: 'button', className: 'nm-pill', disabled: !clientId.trim() || busy, onClick: submit }, busy ? h('span', { className: 'nm-spinner nm-spinner-sm nm-cn-pill-spin' }) : null, t('cnConnect'))) },
+    h('button', { type: 'button', className: 'nm-pill', disabled: !ready, onClick: submit }, busy ? h('span', { className: 'nm-spinner nm-spinner-sm nm-cn-pill-spin' }) : null, t('cnConnect'))) },
     h('div', { className: 'nm-cn-consent' },
       h('span', { className: 'nm-cn-hero-mark' }, entry.mark),
       h('p', { className: 'nm-cn-consent-lead' }, entry.about)),

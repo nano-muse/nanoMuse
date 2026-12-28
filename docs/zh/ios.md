@@ -111,7 +111,7 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 
   模型组先显示八项，依次为任务目录默认、当前选项、原列表顺序，末尾「还有 n 个」展开。总数超过八项时，「自动」下方出现「搜索模型」，按 id 或显示名即时过滤，显示全部匹配项，隐藏无匹配组，没有结果显示「没有匹配的模型」。`NanoMusePickerList` 由 `NanoMuseModelSlotsTests` 测试。保存 key 后，`NanoMuseVendorSheet` 显示「用它来做什么」，支持的用途各有默认开启的开关，图片和视频仅 DashScope 显示，iPhone 不显示操作本机屏幕。「就这样」将勾选项改用服务商默认模型，「暂不」不修改，单纯保存 key 不再切换。自有对话模型失败时，已登录用户的失败卡片及上游普通错误会增加「这次改用 nanoMuse Cloud」，由 `NanoMuseCloudOnce` 在 `resolveCurrentEntry()` 开头让本轮走中继模型，不更改任何配置。媒体失败没有 Cloud 重试。中继菜单登录时保存在本机，打开页面时刷新。「图像与视频模型」快捷入口仍保留，提供自动生成动画开关和短片按钮。
 - **共享连接器清单**（0.1.34，`NanoMuseConnectors.swift` 的 `NanoMuseSharedConnectors`）。profile 的 `connectors` 记录哪些设备连接了哪些服务，包含 id、标签、去掉查询参数的地址、登录方式、启用状态、时间、设备，不含令牌。手机上传自己的条目并获取其他设备条目，在「你的其他设备上」显示「已在〈设备〉上连接，在这台手机上登录一次，这里也能用」。账号继续使用选项按地区排列，中国大陆优先百炼，其他地区优先「使用 OpenRouter 登录」。
-- **连接器**（`NanoMuseConnectors.swift`）。内置 `connectors.json` 来自桌面目录，由 `node scripts/connectors-json.mjs` 更新，CI 用 `--check` 校验。MCP 授权依次执行 initialize、401、受保护资源元数据、授权服务器元数据、RFC 7591 注册，再交上游 `MCPOAuthController`；也支持 key、公开、自动类型服务。八个不接受客户端注册的服务会要求提供 client id，并显示可复制的回调地址。设置原「MCP Integrations」改为「连接器」，末尾「你自己的服务器」进入上游 MCP 编辑页。
+- **连接器**（`NanoMuseConnectors.swift`）。内置 `connectors.json` 来自桌面目录，由 `node scripts/connectors-json.mjs` 更新，CI 用 `--check` 校验。MCP 授权依次执行 initialize、401、受保护资源元数据、授权服务器元数据、RFC 7591 注册，再交上游 `MCPOAuthController`；也支持 key、公开、自动类型服务。不接受客户端动态注册的服务会要求提供 client id，并显示可复制的回调地址。设置原「MCP Integrations」改为「连接器」，末尾「你自己的服务器」进入上游 MCP 编辑页。
 - **数据控制**（`NanoMuseDataControls.swift`）。显示中继 0.29 请求记录的轮数、自有 key 轮数、图片数和保留期限，提供训练集开关及数量、隐私页，以及确认后同时删除完整记录和训练轮次的操作。1.0.7 起手机参与完整记录，见 [cloud.md](cloud.md#the-record)：账号聊天请求由 `NanoMuseCloudHeaders.swift` 带 `X-NanoMuse-Device`、`X-NanoMuse-Conversation`；自有 key 轮次结束后，`NanoMuseOwnTurns.swift` 包装服务商，将整轮和图片文件上传，不上传 key、Base URL。hub hello 的 `device.llm` 标明新聊天模型来源。`NanoMuseProfile.swift` 通过 profile 的 `clips` 上传本机生成的形象短片，并将其他设备的短片保存到动画目录，使同账号形象只生成一套动画。
 
   **来源与执行事件**。 中继 0.31 起，`NanoMuseProvenance.swift`、`NanoMuseClientEvents.swift`、`NanoMuseFeedback.swift`、`NanoMuseGateEvents.swift` 为请求附上 `X-NanoMuse-Run`，注明用户、例程、动态、目标检查或 hub 远端任务，另有聊天轮次、轮内调用序号和 `X-NanoMuse-Platform: ios`。自有 key 上传同样字段，见 [cloud.md](cloud.md#provenance)。智能体服务商再包装一层，`NanoMuseHeadless.run` 注明后台任务类型，保证输入、重试、例程、hub 任务使用同一格式。登录后，`POST /v1/events` 上报 `apple-*` 命令权限检查与面板回答、本轮手动停止或错误，以及最新回复的赞踩。停止后输入框上方会问「为什么停下来？」，提供五个单词选项和「跳过」，例程和远端任务不问。仅发送命令名、类别、回答者、等待时间等代码和数字，不含参数或对话文字，见 [cloud.md](cloud.md#client-events)，删除轮次时一并清除。
@@ -268,6 +268,8 @@ gh secret set IOS_DIST_P12_PASSWORD -R nano-muse/nanoMuse < dist.p12.pass
 默认执行器为 `macos-26`。若 GitHub 套餐不提供此标签，可改为 `macos-15`、`xcode-version: latest-stable`，但将缺少项目要求的 iOS 26 SDK。
 
 ## 连接器 OAuth 登录 {#connector-oauth}
+
+**Asana** 已改用 MCP v2。用过旧版连接器时，请到**设置 → 连接器 → Asana** 重新登录。创建自己的 [Asana MCP 应用](https://developers.asana.com/docs/integrating-with-asanas-mcp-server)，为应用开放对应工作区，完整复制手机显示的回调地址到应用设置，再填写客户端 ID 和密钥。自定义服务器地址不会被替换。
 
 交换和刷新令牌时会明确请求 JSON 响应。即使服务商返回 HTTP 200，只要响应包含 OAuth 错误，就会视为登录失败。错误提示只显示固定错误码，不展示服务商响应原文或凭据。刷新响应无效时，已保存的令牌不会被替换。
 
