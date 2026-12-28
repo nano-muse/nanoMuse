@@ -38,6 +38,7 @@ from nanomuse.schema import (
 from nanomuse.sentinel import AuditLog, Sentinel
 from nanomuse.skills import SkillLibrary
 from nanomuse.tools.base import BaseTool, CallAssessment, ToolCollection
+from nanomuse.tools.terminate import Terminate
 from nanomuse.ui import UI
 
 MAX_SANDBOX_WRITE_RETRIES = 2
@@ -763,12 +764,27 @@ class MuseAgent:
                     continue
 
                 stop = False
+                batch_failed = False
                 pictures: list[str] = []
                 for call in response.tool_calls:
                     budget = task_budget.current()
                     if budget is not None:
                         budget.check()
                     tool = self.tools.get(call.name)
+                    if (
+                        batch_failed
+                        and isinstance(tool, Terminate)
+                        and call.arguments.get("status") != "failure"
+                    ):
+                        # The model wrote this summary before it could see the failure. The
+                        # step may not matter to the task, so the model reads the results
+                        # and decides again; nothing after `terminate` runs either.
+                        self._repair_dangling_tool_calls(
+                            reason="Not run: a tool failed in this same reply, before you "
+                            "could see its result. Read the results above, then continue the "
+                            "task or call `terminate` again."
+                        )
+                        break
                     assessment = None
                     if tool is None:
                         summary = f"{call.name}(?)"
@@ -803,6 +819,8 @@ class MuseAgent:
                     self.ui.on_tool_result(call, result)
                     call_entry["ok"] = result.ok
                     call_entry["blocked"] = result.blocked
+                    if not result.ok:
+                        batch_failed = True
                     tool_message = Message.tool(result.for_model(), call.id, call.name)
                     tool_message.meta["tool_ok"] = result.ok  # read by the task ledger
                     self.messages.append(tool_message)

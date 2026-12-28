@@ -334,6 +334,39 @@ def test_service_exception_and_budget_stop_record_failed(settings: Settings) -> 
     assert t_step[0].stop_reason == "step_limit"
 
 
+def test_service_records_the_outcome_after_a_failed_call_beside_terminate(
+    settings: Settings,
+) -> None:
+    settings.server.token = "secret-token"
+    settings.agent.goal_shadow_eval = True
+    service, llm = _make_server(
+        settings,
+        [
+            LLMResponse(
+                tool_calls=[
+                    _tc("no_such_tool"),
+                    _tc("terminate", status="success", summary="All done."),
+                ]
+            ),
+            LLMResponse(tool_calls=[_tc("terminate", status="failure", summary="Not done.")]),
+        ],
+    )
+    goal = service.app.goals.create("Bundled failure", steps=["S1"])
+    with TestClient(create_app(settings, service)) as client:
+        client.headers["Authorization"] = "Bearer secret-token"
+        assert client.post(f"/api/goals/{goal.id}/advance").status_code == 200
+        _wait_idle(service)
+
+    ledger = GoalShadowLedger(settings.goal_shadow_db)
+    runs = ledger.list_runs(goal.id)
+    ledger.close()
+    assert [(r.state, r.stop_reason) for r in runs] == [("failed", "terminate_failure")]
+    assert [(c["tool"], c["ok"]) for c in runs[0].key_calls] == [
+        ("no_such_tool", False),
+        ("terminate", True),
+    ]
+
+
 def test_cli_goals_run_and_daemon_once_with_surfacing_fix(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

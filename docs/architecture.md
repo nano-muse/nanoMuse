@@ -28,6 +28,8 @@ sequenceDiagram
 
 `MuseAgent.run()` builds the system prompt once per turn (profile, language rule, relevant memories, active goals), then loops: ask the model, hand each tool call to `Sentinel.guard()`, append results, stop when the model calls `terminate` or replies without tools. Messages that arrive mid-turn (from the app) are folded in before the next model call. Stuck detection fires when the same call repeats without progress; `max_steps` forces a wrap-up.
 
+A reply can bundle `terminate` with other calls. If one of the calls before it fails, a success summary is not accepted: it was written before the model could see that result. The model gets the results in its next step and decides whether the failure matters. `terminate` with `status=failure` still ends the turn, and calls after `terminate` never run.
+
 ## Source map
 
 | Area | Files | Notes |

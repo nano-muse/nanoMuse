@@ -85,6 +85,141 @@ async def test_tool_loop_then_terminate(settings: Settings):
     assert "add" in llm.calls[0]["messages"][0].content  # tool names listed in system prompt
 
 
+class Flaky(BaseTool):
+    """Fails for the first ``failures`` calls, then works."""
+
+    name: str = "save"
+    description: str = "save a file"
+    failures: int = 0
+    ran: int = 0
+
+    async def execute(self, **_: Any) -> ToolResult:
+        self.ran += 1
+        if self.ran <= self.failures:
+            raise OSError("disk full")
+        return ToolResult(output="saved")
+
+
+def tool_results(messages: list[Message]) -> list[tuple[str | None, str]]:
+    return [(m.name, m.content or "") for m in messages if m.role == Role.TOOL]
+
+
+@pytest.mark.parametrize("cause", ["unknown", "unnamed", "denied", "raises"])
+@pytest.mark.parametrize("args", [{"status": "success"}, {}])
+async def test_success_summary_waits_for_a_failed_call_in_the_same_reply(
+    settings: Settings, cause: str, args: dict[str, str]
+):
+    save = Flaky(failures=9)
+    if cause == "denied":
+        settings.sentinel.always_ask_tools = ["save"]
+    script = [
+        LLMResponse(
+            tool_calls=[
+                tc({"unknown": "missing", "unnamed": ""}.get(cause, "save")),
+                tc("terminate", summary="File saved.", **args),
+            ]
+        ),
+        LLMResponse(tool_calls=[tc("terminate", status="failure", summary="Could not save.")]),
+    ]
+    agent, llm, ui, *_ = make_agent(
+        settings, script, ui=HeadlessUI(approve=cause != "denied"), extra_tools=[save]
+    )
+
+    assert await agent.run("Save the file.") == "Could not save."
+    assert agent.last_stop_reason == "terminate_failure"
+    assert save.ran == (1 if cause == "raises" else 0)
+    # the model decided again with the failure in view, and every call has its one result
+    second = llm.calls[1]["messages"]
+    failure, refused = tool_results(second)
+    expected = {
+        "unknown": "unknown tool",
+        "unnamed": "unknown tool",
+        "denied": "Sentinel blocked",
+        "raises": "disk full",
+    }
+    assert expected[cause] in failure[1]
+    assert refused[0] == "terminate" and refused[1].startswith("Not run:")
+    calls = [call.id for m in second for call in m.tool_calls or []]
+    assert calls == [m.tool_call_id for m in second if m.role == Role.TOOL]
+    # the refused summary is neither recorded as a finished call nor told as an answer
+    assert [c["ok"] for c in agent.last_turn_calls] == [False, True]
+    assert not any("File saved." in (m.content or "") for m in agent.messages)
+    assert ("tool_call", "terminate") not in ui.events[:-2]
+
+
+async def test_custom_tool_named_terminate_still_runs_after_a_failure(settings: Settings):
+    class Finish(BaseTool):
+        name: str = "terminate"
+        description: str = "hand over"
+
+        async def execute(self, **_: Any) -> ToolResult:
+            return ToolResult(output="Handed over.", stop=True)
+
+    reply = LLMResponse(tool_calls=[tc("missing"), tc("terminate")])
+    agent, llm, *_ = make_agent(settings, [reply], extra_tools=[Finish()])
+    assert await agent.run("go") == "Handed over."
+    assert len(llm.calls) == 1
+
+
+async def test_failure_of_an_optional_step_does_not_fail_the_task(settings: Settings):
+    save = Flaky()
+    script = [
+        LLMResponse(
+            tool_calls=[
+                tc("save"),
+                tc("missing"),
+                tc("terminate", status="success", summary="Saved and announced."),
+                tc("add", a=1, b=1),
+            ]
+        ),
+        LLMResponse(
+            tool_calls=[tc("terminate", status="success", summary="Saved, not announced.")]
+        ),
+    ]
+    agent, llm, *_ = make_agent(settings, script, extra_tools=[save])
+
+    assert await agent.run("Save, and announce it if you can.") == "Saved, not announced."
+    assert agent.last_stop_reason == "normal" and len(llm.calls) == 2
+    assert save.ran == 1, "a finished write must not run again"
+    assert [c["tool"] for c in agent.last_turn_calls] == ["save", "missing", "terminate"]
+    skipped = tool_results(llm.calls[1]["messages"])[-1]
+    assert skipped[0] == "add" and skipped[1].startswith("Not run:")
+
+
+async def test_refused_summary_at_the_step_limit_goes_to_the_wrap_up(settings: Settings):
+    settings.agent.max_steps = 1
+    script = [
+        LLMResponse(
+            tool_calls=[tc("missing"), tc("terminate", status="success", summary="File saved.")]
+        ),
+        LLMResponse(content="The file was not saved."),
+    ]
+    agent, llm, *_ = make_agent(settings, script)
+
+    assert await agent.run("Save the file.") == "The file was not saved."
+    assert agent.last_stop_reason == "step_limit"
+    assert len(llm.calls) == 2 and llm.calls[1]["tools"] is None
+
+
+async def test_terminate_that_already_knows_of_the_failure_is_accepted(settings: Settings):
+    save = Flaky(failures=1)
+    script = [
+        LLMResponse(tool_calls=[tc("save")]),
+        # the failure is in an earlier reply: this summary was written with it in view
+        LLMResponse(
+            tool_calls=[tc("save"), tc("terminate", status="success", summary="Saved in the end.")]
+        ),
+        LLMResponse(tool_calls=[tc("missing"), tc("terminate", status="failure", summary="No.")]),
+    ]
+    agent, llm, *_ = make_agent(settings, script, extra_tools=[save])
+
+    assert await agent.run("Save the file.") == "Saved in the end."
+    assert agent.last_stop_reason == "normal" and len(llm.calls) == 2
+    # a failure summary needs no second look
+    assert await agent.run("Try the other one.") == "No."
+    assert agent.last_stop_reason == "terminate_failure" and len(llm.calls) == 3
+
+
 async def test_plain_answer_ends_turn(settings: Settings):
     agent, llm, *_ = make_agent(settings, [LLMResponse(content="Just an answer")])
     assert await agent.run("hi") == "Just an answer"
