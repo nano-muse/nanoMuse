@@ -413,7 +413,9 @@ AI/ML API 通过 `POST tools.aimlapi.com/v1/tools/run` 运行其 [Toolbox](https
 
 AI/ML API 的成功响应必须明确表示运行已完成，并包含结果列表。空列表是有效结果；缺少状态或结果格式错误都按失败处理，连接测试也遵循这一规则。关闭回退后，会直接报告失败，不再查询 DuckDuckGo。服务返回明确的 `insufficient_funds` 错误码时，会提示余额不足，不会误报为 key 被拒绝。
 
-SearchApi 把查询以 Google 网页搜索（`engine=google`）发到 `www.searchapi.io/api/v1/search`，在 [searchapi.io](https://www.searchapi.io/) 拿到的 key 以 Bearer token 发送。每次返回一页 Google 结果，最多十条，工具只保留需要的条数。`region` 转换为 Google 的 `gl` 和 `hl`（`cn-zh` 对应 `gl=cn`、`hl=zh-cn`）；Google 没有对应代码的语言不会发送，国家照常生效。每条结果的摘要取自 Google，整理为一行，Google 显示日期时一并附上。部分链接是 Google 自己的 `google.com/goto` 跳转地址，而不是页面地址；这类结果保留该链接，并在摘要里补上站点域名。只读取每条结果的标题、链接、摘要、日期和域名：返回内容里的图标和缩略图不会到达模型。key 被拒绝、限流或参数不被接受时会说明原因；Google 没有结果的查询返回空结果，不算失败。开启回退时，由 DuckDuckGo 补查一次。
+选择 SearchApi 后，查询会发到 `www.searchapi.io/api/v1/search`，使用 `engine=google`，并通过 Bearer token 发送你的 [SearchApi key](https://www.searchapi.io/)。工具从 Google 第一页取回最多十条结果。`region` 会转换为 Google 的 `gl` 和 `hl`（例如 `cn-zh` 对应 `gl=cn`、`hl=zh-cn`），不支持的语言会省略。结果包含标题、链接和摘要，有日期时也会附上。遇到 `google.com/goto` 跳转链接时，工具会保留原链接，在摘要中注明目标网站。图标和缩略图不会发给模型。
+
+如果 API 要求重定向、搜索尚未完成或结果列表格式有误，连接测试和网页搜索都会判定为失败。搜索已完成但没有匹配项时，工具返回空结果，不触发回退。
 
 审批卡会列出可能收到查询的所有主机。默认开启回退（`fallback = true`），其他服务搜索失败时，DuckDuckGo 会再查一次，结果上方会注明。如果缺少必要的 key、实例地址，或选了 WebRouter 但没有安装，查询只发给 DuckDuckGo。设置 `fallback = false` 后，遇到上述情况会直接报错。`nanomuse doctor` 会指出缺少的配置。
 

@@ -738,6 +738,7 @@ class WebSearchProvider:
             resp = await client.get(
                 SEARCHAPI_URL,
                 params=params,
+                follow_redirects=False,
                 headers={
                     "Accept": "application/json",
                     "Authorization": f"Bearer {self.api_key()}",
@@ -747,7 +748,7 @@ class WebSearchProvider:
         # SearchApi's own error text is never repeated: the reason goes to the log and the chat.
         if resp.status_code == 400:
             raise SearchError("a search parameter was refused (HTTP 400)")
-        if resp.status_code >= 400 and resp.status_code not in (401, 403, 429):
+        if resp.status_code not in (200, 401, 403, 429):
             raise SearchError(f"HTTP {resp.status_code}")
         _raise_for(resp)
         data = resp.json()
@@ -759,11 +760,18 @@ class WebSearchProvider:
         error = data.get("error")
         if error and error != SEARCHAPI_NO_RESULTS:
             raise SearchError("the search was not completed")
-        rows = data.get("organic_results")
-        if not isinstance(rows, list):
-            if not error and (data.get("search_metadata") or {}).get("status") != "Success":
+        # An unfinished search can include partial rows. The test button and the tool
+        # must agree on whether the provider returned a usable page.
+        metadata = data.get("search_metadata", {})
+        if not isinstance(metadata, dict) or metadata.get("status", "Success") != "Success":
+            raise SearchError("the search was not completed")
+        if "organic_results" not in data:
+            if not error and metadata.get("status") != "Success":
                 raise SearchError("the reply had no results and no status")
             return []
+        rows = data["organic_results"]
+        if not isinstance(rows, list):
+            raise SearchError("the reply had an invalid result list")
         results = []
         for r in rows:
             if not isinstance(r, dict) or not isinstance(r.get("link"), str) or not r["link"]:

@@ -1024,8 +1024,8 @@ def test_specstream_is_saved(settings: Settings):
     assert not settings.connectors.search.api_key
 
 
-# A recorded SearchApi reply, cut down: Google's rows carry inline base64 images (`favicon`,
-# `thumbnail`) and some links are Google's own redirect; neither may reach the model.
+# A recorded SearchApi reply, cut down. Keep Google's redirect links with the site name,
+# but leave inline icons and thumbnails out of the model's context.
 SEARCHAPI_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 SEARCHAPI_ROWS = [
     {
@@ -1158,7 +1158,7 @@ async def test_searchapi_failures_fall_back_with_a_reason(wire: Wire, ddg):
     wire.body = {"search_metadata": {"status": "Error"}, "error": "Something went wrong."}
     _, note = await p.search("nanomuse", 2, "")
     assert note == "SearchApi failed (the search was not completed); results from DuckDuckGo"
-    wire.body = {"search_metadata": {"status": "Queued"}}
+    wire.body = {}
     _, note = await p.search("nanomuse", 2, "")
     assert note == (
         "SearchApi failed (the reply had no results and no status); results from DuckDuckGo"
@@ -1193,6 +1193,30 @@ async def test_searchapi_error_beside_results_is_a_failure(wire: Wire, ddg):
     wire.body = {**SEARCHAPI_BODY, "error": "Google didn't return any results."}
     results, note = await p.search("nanomuse", 2, "")
     assert not note and len(results) == 2 and len(ddg) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (302, SEARCHAPI_BODY),
+        (200, {**SEARCHAPI_BODY, "search_metadata": {"status": "Error"}}),
+        (200, {"search_metadata": {"status": "Queued"}}),
+        (200, {"search_metadata": {"status": "Queued"}, "organic_results": []}),
+        (200, {**SEARCHAPI_BODY, "organic_results": {}}),
+        (200, {**SEARCHAPI_BODY, "search_metadata": "invalid"}),
+    ],
+)
+async def test_searchapi_rejects_incomplete_pages(wire: Wire, ddg, status: int, body):
+    wire.status, wire.body = status, body
+    p = WebSearchProvider(SearchSettings(provider="searchapi", api_key="sa-key"))
+    assert not (await p.probe())["ok"] and not ddg
+    results, note = await p.search("nanomuse", 2, "")
+    assert note.endswith("results from DuckDuckGo") and len(ddg) == 1
+    assert [r.title for r in results] == ["nanoMuse", "Muse"]
+    p.settings.fallback = False
+    with pytest.raises(RuntimeError, match="SearchApi failed"):
+        await p.search("nanomuse", 2, "")
+    assert len(ddg) == 1
 
 
 @pytest.mark.parametrize("status", [200, 400, 401, 403, 404, 429, 500, 503])
