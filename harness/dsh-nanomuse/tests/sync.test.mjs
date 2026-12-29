@@ -2060,7 +2060,8 @@ for (const mediaEnabled of [true, false]) test(`a desktop image-only side messag
   const root = new Context()
   t.after(() => root.fiber.dispose())
   const cloud = new NanomuseCloud(root, { baseURL: 'https://relay.test', statePath: join(tmpdir(), 'unused.json') })
-  const data = Buffer.from('sample-image')
+  // An old draft with a name and media type that don't match the stored image.
+  const data = readFileSync(new URL('../assets/dragon-idle.webp', import.meta.url))
   const sha256 = createHash('sha256').update(data).digest('hex')
   const attachment = { name: 'image.png', attachmentId: sha256, bytes: data.length, width: 1, height: 1, mediaType: 'image/png' }
   const inputs = []
@@ -2090,8 +2091,8 @@ for (const mediaEnabled of [true, false]) test(`a desktop image-only side messag
   assert.equal(relay.convs.get(row.cid).kind, 'side')
   assert.equal(row.text, '')
   assert.deepEqual(inputs, mediaEnabled ? [attachment] : [])
-  assert.deepEqual(uploads, mediaEnabled ? [[`/v1/blobs/${sha256}`, 'image/png', data]] : [])
-  assert.deepEqual(row.attachments, [{ name: 'image.png', mime: 'image/png', size: mediaEnabled ? data.length : 0, ...(mediaEnabled ? { sha256 } : {}) }])
+  assert.deepEqual(uploads, mediaEnabled ? [[`/v1/blobs/${sha256}`, 'image/webp', data]] : [])
+  assert.deepEqual(row.attachments, [{ name: 'image.png', mime: mediaEnabled ? 'image/webp' : 'image/png', size: mediaEnabled ? data.length : 0, ...(mediaEnabled ? { sha256 } : {}) }])
 })
 
 test('disabling side sync during a media read suppresses both the blob and the pending chat', async (t) => {

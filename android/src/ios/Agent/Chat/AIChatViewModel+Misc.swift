@@ -241,7 +241,8 @@ extension AIChatViewModel {
         fileExtension: String,
         targetMaxBytes: Int
     ) -> (data: Data, mimeType: String) {
-        let ext = fileExtension.lowercased()
+        // nanoMuse: the picker may derive a type from an incorrect extension.
+        let ext = detectImageType(from: data) ?? fileExtension.lowercased()
         let isHeic = ext == "heic" || ext == "heif"
         let isOversizedPng = ext == "png" && data.count > 1024 * 1024
         let working: Data
@@ -259,6 +260,10 @@ extension AIChatViewModel {
         }
 
         let compressed = compressedImageDataUnderBudget(working, targetMaxBytes: targetMaxBytes)
+        // nanoMuse: a compression attempt can still return the original bytes.
+        if let format = NanoMuseChatImageFormat(compressed.data) {
+            return (compressed.data, format.mimeType)
+        }
         if reencodedToJpeg || compressed.didCompress {
             return (compressed.data, "image/jpeg")
         }

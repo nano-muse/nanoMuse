@@ -1798,12 +1798,8 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// Detect image MIME type from magic bytes; defaults to image/jpeg.
     /// Internal-access so concurrent tool extensions can call it. [T-concurrent-tools]
     static func detectImageMime(_ data: Data) -> String {
-        guard data.count >= 4 else { return "image/jpeg" }
-        let b = [UInt8](data.prefix(4))
-        if b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47 { return "image/png" }
-        if b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x38 { return "image/gif" }
-        if b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 { return "image/webp" }
-        return "image/jpeg"
+        // nanoMuse: use the same image signatures when saving and replaying tool output.
+        NanoMuseChatImageFormat(data)?.mimeType ?? "image/jpeg"
     }
 
     // MARK: - Private

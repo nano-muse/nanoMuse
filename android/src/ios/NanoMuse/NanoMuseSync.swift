@@ -987,6 +987,8 @@ final class NanoMuseSync: ObservableObject {
                    size <= Self.maxSyncMediaBytes,
                    Self.isSyncableMediaMime(source.mime),
                    let data = try? Data(contentsOf: source.fileURL) {
+                    let mime = NanoMuseChatImageFormat.mimeType(for: data, declared: source.mime)
+                    a["mime"] = mime
                     let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                     var ok = uploadedShas.contains(sha)
                     if !ok {
@@ -994,7 +996,7 @@ final class NanoMuseSync: ObservableObject {
                             ok = true
                             uploadedShas.insert(sha)
                         } else if generation == epoch, mediaEnabled,
-                                  (try? await NanoMuseRelayMedia.putBlob(sha, mime: source.mime, data: data)) != nil {
+                                  (try? await NanoMuseRelayMedia.putBlob(sha, mime: mime, data: data)) != nil {
                             ok = true
                             uploadedShas.insert(sha)
                         }
@@ -1410,7 +1412,8 @@ final class NanoMuseSync: ObservableObject {
             if downloadMedia, let sha = att.sha256, !sha.isEmpty,
                let blob = try? await NanoMuseRelayMedia.getBlob(sha),
                !blob.data.isEmpty, blob.data.count <= Self.maxSyncMediaBytes {
-                let mime = (att.mime.isEmpty || att.mime == "application/octet-stream") ? blob.mime : att.mime
+                let declared = (att.mime.isEmpty || att.mime == "application/octet-stream") ? blob.mime : att.mime
+                let mime = NanoMuseChatImageFormat.mimeType(for: blob.data, declared: declared)
                 let ref = await ChatStore.shared.saveMedia(
                     data: blob.data, mimeType: mime, sessionId: sessionId,
                     originalFileName: att.name, subdir: "attachments"

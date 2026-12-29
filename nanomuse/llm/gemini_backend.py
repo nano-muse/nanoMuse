@@ -31,7 +31,7 @@ from nanomuse.llm.gemini_oauth import (
 )
 from nanomuse.llm.openai_chat import EmptyCompletion, PartialStreamError
 from nanomuse.llm.retry import is_retryable_llm_error, wait_with_retry_after
-from nanomuse.llm.vision import image_data_url, without_images
+from nanomuse.llm.vision import text_and_images, without_images
 from nanomuse.schema import Function, LLMResponse, Message, Role, ToolCall, new_id
 
 
@@ -66,15 +66,12 @@ def to_gemini_payload(
             continue
         if msg.role == Role.USER:
             parts: list[dict[str, Any]] = []
-            if msg.content:
-                parts.append({"text": msg.content})
-            if with_images and msg.images:
-                for path in msg.images:
-                    url = image_data_url(path)
-                    if url and url.startswith("data:") and ";base64," in url:
-                        header, b64 = url.split(";base64,", 1)
-                        mime = header[5:] or "image/jpeg"
-                        parts.append({"inlineData": {"mimeType": mime, "data": b64}})
+            text, images = text_and_images(msg)
+            if text:
+                parts.append({"text": text})
+            for url in images:
+                mime, b64 = url.removeprefix("data:").split(";base64,", 1)
+                parts.append({"inlineData": {"mimeType": mime, "data": b64}})
             _append_user_parts(contents, parts)
             continue
         if msg.role == Role.ASSISTANT:

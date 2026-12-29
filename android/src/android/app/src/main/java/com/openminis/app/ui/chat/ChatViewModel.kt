@@ -14,6 +14,7 @@ import com.openminis.app.agent.ToolLoopDetector
 import com.openminis.app.browser.BrowserActionInput
 import com.openminis.app.browser.BrowserTabPool
 import io.github.nanomuse.browser.nmBrowserHandOver // nanoMuse
+import io.github.nanomuse.chat.chatImageMime // nanoMuse: label each image by its own bytes.
 import io.github.nanomuse.chat.ContextMaintenance // nanoMuse
 import io.github.nanomuse.chat.CompactHistory // nanoMuse
 import io.github.nanomuse.chat.CompactSession // nanoMuse
@@ -11057,10 +11058,12 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                     Log.w(TAG, "image read failed for ${attachment.fileName}: ${e.message}")
                     null
                 } ?: continue
+                // nanoMuse: the picker may have inferred the type from a misleading filename.
+                val originalMime = chatImageMime(rawBytes, attachment.mimeType)
                 val ref = try {
                     mediaStore.saveMedia(
                         data = rawBytes,
-                        mimeType = attachment.mimeType,
+                        mimeType = originalMime,
                         sessionId = sessionId,
                         originalFileName = attachment.fileName,
                     )
@@ -11072,8 +11075,10 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                 // close-enough sketch of the picture for the model. Falls
                 // back to raw bytes if the source is already small or the
                 // decode/compress step fails.
-                val inferenceBytes = resizeImageBytes(rawBytes, attachment.mimeType, maxEdge = 2000)
+                // nanoMuse: resizing can turn a PNG or WebP into JPEG without altering the original.
+                val inferenceBytes = resizeImageBytes(rawBytes, originalMime, maxEdge = 2000)
                     ?: rawBytes
+                val inferenceMime = if (inferenceBytes === rawBytes) originalMime else chatImageMime(inferenceBytes, originalMime)
 
                 // Mirror ORIGINAL bytes into the iSH uploads dir under a
                 // unique safe name so agent shell tools see the full-res
@@ -11098,7 +11103,8 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                     metas.add(UploadMeta(linuxPath = linuxPath, size = rawBytes.size.toLong(), modifiedIso = nowStr))
                 }
 
-                imageParts.add(LLMMessage.ImagePart(inferenceBytes, attachment.mimeType, linuxPath = linuxPath))
+                // nanoMuse: use the format of the bytes sent to the model.
+                imageParts.add(LLMMessage.ImagePart(inferenceBytes, inferenceMime, linuxPath = linuxPath))
                 val savedFile = java.io.File(mediaStore.mediaBaseDir, ref.relativePath)
                 imageUris.add(Uri.fromFile(savedFile))
                 imageNames.add(attachment.fileName)
@@ -12835,8 +12841,10 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
                         // on subsequent turns after a session reload (not the bare
                         // "can't see it" literal).
                         val restoredPlaceholder = visionPlaceholderFor(restoredPath)
-                        imageParts.add(LLMMessage.ImagePart(bytes, mime, linuxPath = restoredPath, noVisionPlaceholder = restoredPlaceholder))
-                        contentParts.add(AgentContentPart.ImageData(bytes, mime, linuxPath = restoredPath, noVisionPlaceholder = restoredPlaceholder))
+                        // nanoMuse: old or synced media references can still carry the filename's type.
+                        val restoredMime = chatImageMime(bytes, mime)
+                        imageParts.add(LLMMessage.ImagePart(bytes, restoredMime, linuxPath = restoredPath, noVisionPlaceholder = restoredPlaceholder))
+                        contentParts.add(AgentContentPart.ImageData(bytes, restoredMime, linuxPath = restoredPath, noVisionPlaceholder = restoredPlaceholder))
                     }
                 }
             }

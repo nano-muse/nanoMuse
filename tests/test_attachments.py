@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import time
@@ -19,6 +20,7 @@ from nanomuse.agent import Incoming, MuseAgent
 from nanomuse.config import LLMSettings, Settings, apply_app_settings
 from nanomuse.llm import MockLLM
 from nanomuse.llm import openai_chat as chat_mod
+from nanomuse.llm.gemini_backend import to_gemini_payload
 from nanomuse.llm.openai_chat import OpenAIChatLLM
 from nanomuse.llm.openai_responses import _to_input_items
 from nanomuse.llm.prompt_tools import PromptToolAdapter
@@ -184,12 +186,10 @@ def test_images_are_scaled_and_encoded(tmp_path: Path):
     big.write_bytes(jpeg_bytes(4000, 3000))
     url = image_data_url(str(big))
     assert url and url.startswith("data:image/jpeg;base64,")
-    import base64
-
     scaled = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1])))
     assert max(scaled.size) == 1568 and scaled.size == (1568, 1176)
     # a big PNG with transparency stays PNG when scaled
-    alpha = tmp_path / "shot.png"
+    alpha = tmp_path / "shot.jpg"  # the PNG header, not its name, determines transparency
     alpha.write_bytes(png_bytes(2000, 1000, alpha=True))
     url = image_data_url(str(alpha))
     assert url and url.startswith("data:image/png;base64,")
@@ -199,8 +199,6 @@ def test_images_are_scaled_and_encoded(tmp_path: Path):
 def test_screenshots_are_kept_under_two_megapixels(tmp_path: Path):
     """C9: a 4K screenshot (PNG, 8 Mpx) goes to the model at ≤ 2 Mpx as JPEG 85; a square
     one, whose longest side alone would pass, is scaled by its area."""
-    import base64
-
     shot = tmp_path / "screen.png"
     shot.write_bytes(png_bytes(3840, 2160))
     url = image_data_url(str(shot))
@@ -244,6 +242,47 @@ def test_only_the_newest_images_stay_in_the_request():
     assert all(m.images for m in msgs if "screenshot" in (m.content or ""))
     assert out[-1].content == "and now?" and out[-1].images is None
     assert keep_newest_images(msgs, 0) == msgs and keep_newest_images(msgs, 6) == msgs
+
+
+@pytest.mark.parametrize(
+    ("fmt", "name", "media"),
+    [
+        ("WEBP", "photo.jpg", "image/webp"),
+        ("PNG", "photo.gif", "image/png"),
+        ("JPEG", "photo.png", "image/jpeg"),
+        ("GIF", "photo.webp", "image/gif"),
+    ],
+)
+def test_mislabeled_chat_images(tmp_path: Path, fmt: str, name: str, media: str) -> None:
+    path = tmp_path / name
+    options = {"save_all": True, "append_images": [Image.new("RGB", (10, 10), "blue")]}
+    Image.new("RGB", (10, 10), "red").save(path, format=fmt, **(options if fmt == "GIF" else {}))
+    message = Message.user("Look", images=[str(path)])
+    payload = base64.b64encode(path.read_bytes()).decode("ascii")
+    url = f"data:{media};base64,{payload}"
+    assert content_parts(message)[1]["image_url"]["url"] == url
+    _, items = _to_input_items([message], with_images=True)
+    assert items[0]["content"][1]["image_url"] == url
+    gemini = to_gemini_payload([message])
+    assert gemini["contents"][0]["parts"][1]["inlineData"] == {"mimeType": media, "data": payload}
+
+
+def test_unreadable_pictures_do_not_hide_the_others(tmp_path: Path) -> None:
+    good = tmp_path / "good.jpg"
+    good.write_bytes(png_bytes())
+    broken = tmp_path / "broken.jpg"
+    broken.write_bytes(good.read_bytes()[:12])
+    other = tmp_path / "other.webp"
+    other.write_bytes(b"RIFF\x04\x00\x00\x00WAVE")
+    message = Message.user("Look", images=[str(broken), str(good), str(other)])
+    parts = content_parts(message)
+    assert isinstance(parts, list) and len(parts) == 2
+    note = str(parts[0]["text"])
+    assert "broken.jpg" in note and "other.webp" in note and "good.jpg" not in note
+    assert parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+    gemini = to_gemini_payload([message])["contents"][0]["parts"]
+    assert len(gemini) == 2 and gemini[0]["text"] == note
+    assert gemini[1]["inlineData"]["mimeType"] == "image/png"
 
 
 def test_content_parts_and_the_note(tmp_path: Path):
@@ -470,10 +509,11 @@ def test_upload_and_send_with_attachments(settings: Settings):
     app = create_app(settings, service)
     with TestClient(app) as client:
         client.headers["Authorization"] = "Bearer secret-token"
-        # a picture with an awkward name lands under attachments/<date>/ with a safe name
+        # The browser trusts the .JPG extension, but the file is actually a PNG.
+        original = png_bytes()
         r = client.post(
             "/api/files/upload?name=../../IMG 0042 (final).JPG",
-            content=jpeg_bytes(20, 20),
+            content=original,
             headers={"Content-Type": "image/jpeg"},
         )
         assert r.status_code == 200, r.text
@@ -481,7 +521,7 @@ def test_upload_and_send_with_attachments(settings: Settings):
         assert (
             pic["kind"] == "image"
             and pic["name"] == "IMG 0042 (final).JPG"
-            and pic["mime"] == "image/jpeg"
+            and pic["mime"] == "image/png"
         )
         assert pic["path"].startswith("attachments/") and pic["path"].count("/") == 2
         assert (settings.agent.workspace / pic["path"]).is_file()
@@ -489,7 +529,7 @@ def test_upload_and_send_with_attachments(settings: Settings):
         again = client.post(
             "/api/files/upload?name=IMG 0042 (final).JPG", content=jpeg_bytes(20, 20)
         ).json()
-        assert again["name"] == "IMG 0042 (final) (2).JPG"
+        assert again["name"] == "IMG 0042 (final) (2).JPG" and again["mime"] == "image/jpeg"
         # a Chinese name keeps its characters
         doc = client.post("/api/files/upload?name=租房合同.pdf", content=PDF).json()
         assert doc["name"] == "租房合同.pdf" and doc["kind"] == "pdf"
@@ -518,6 +558,7 @@ def test_upload_and_send_with_attachments(settings: Settings):
         assert event["type"] == "user" and event["text"] == ""
         assert [f["name"] for f in event["files"]] == ["IMG 0042 (final).JPG", "租房合同.pdf"]
         assert event["files"][0]["kind"] == "image" and event["files"][1]["kind"] == "pdf"
+        assert event["files"][0]["mime"] == "image/png"
         wait_for(lambda: events_of(client, kind="assistant"))
         sent = llm.calls[0]["messages"][-1]
         assert sent.content.startswith("[Attached files]") and "租房合同.pdf (PDF" in sent.content
@@ -526,7 +567,8 @@ def test_upload_and_send_with_attachments(settings: Settings):
         user = events_of(client, kind="user")[0]
         assert len(user["files"]) == 2
         # the picture is served for the thumbnail
-        assert client.get(f"/api/files/{pic['path']}").headers["content-type"] == "image/jpeg"
+        preview = client.get(f"/api/files/{pic['path']}")
+        assert preview.headers["content-type"] == "image/png" and preview.content == original
 
         # nothing at all, or a path outside the workspace, is refused
         assert (

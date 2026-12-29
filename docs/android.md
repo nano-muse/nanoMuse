@@ -58,6 +58,8 @@ During screen tasks, the app keeps the four newest screenshots in the request.
 Older screenshots drop out silently. If the 25 MB limit leaves out one of your attachments,
 the app tells you once for that picture while the chat is open.
 
+Chat checks the image format after resizing and when syncing pictures. A PNG named `photo.jpg` is sent as PNG unless the app converts it to another format.
+
 On a background screen, Hands checks keyboard isolation before launching an app.
 When typing in an ordinary field, Hands checks the value on the same field.
 If Android cannot confirm it, check the screen before trying again or submitting.

@@ -25,6 +25,45 @@ class SyncEngineTest {
 
     private fun phone(relay: FakeRelay, device: String, account: String = "acct-1", sideChats: Boolean = true) = Phone(relay, device, account, sideChats)
 
+    @Test fun `media sync corrects stale image labels in both directions without renaming the file`() = runTest {
+        val data = java.io.File("src/main/res/drawable-nodpi/nm_avatar_idle.webp").readBytes()
+        val relay = FakeRelay()
+        val api = object : SyncApi by relay {
+            override fun uploadBlob(sha256: String, mime: String, bytes: ByteArray): Boolean {
+                assertEquals("image/webp", mime)
+                assertTrue(data.contentEquals(bytes))
+                return true
+            }
+            override fun downloadBlob(sha256: String) = data to "image/png"
+        }
+        val source = MemoryChats().apply {
+            addSession("chat")
+            main = "chat"
+            userWithPicture("chat", "picture", "photo.png")
+        }
+        val sender = object : LocalChats by source {
+            override suspend fun readMedia(sessionId: String?, localPath: String) = data to "image/png"
+        }
+        SyncEngine(MemorySyncStore(), sender, api, "phone", "acct").push()
+        val message = relay.msgs.values.single()
+        val sent = message.attachments.single()
+        assertEquals("photo.png", sent.name)
+        assertEquals("image/webp", sent.mime)
+        assertNotNull(sent.sha256)
+
+        // Simulate a sender that didn't yet correct the declared type.
+        relay.seedMessage("phone", message.cid, message.mid, "user", "picture", 2, listOf(sent.copy(mime = "image/png")))
+        var savedMime: String? = null
+        val receiver = object : LocalChats by MemoryChats() {
+            override suspend fun saveMedia(sessionId: String, name: String, mime: String, bytes: ByteArray): SyncedMedia? {
+                savedMime = mime
+                return null
+            }
+        }
+        SyncEngine(MemorySyncStore(), receiver, api, "second", "acct").pull()
+        assertEquals("image/webp", savedMime)
+    }
+
     @Test fun `first push mints a cid per chat and a mid per message, main as main`() = runTest {
         val relay = FakeRelay()
         val p = phone(relay, "phone-a")
