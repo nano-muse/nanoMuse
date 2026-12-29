@@ -536,6 +536,15 @@ unavailable, restart nanoMuse and check again.
 
 You can choose voice input and voice output separately from the chat model, including
 models from different providers, using the voice groups and the voice picker.
+
+For ElevenLabs, save a voice in **My Voices**, refresh the provider's models in nanoMuse
+and select it for **Voice Output**. If you used an old preset, select a new voice.
+Listing requires **Voices (read)** and skips default voices and voices with custom rates.
+You can also enter a voice ID under **Add Custom Model**. Refresh keeps these IDs.
+Both options require **Text to Speech** permission to read aloud.
+With provider sync enabled, manually added voice IDs can follow you to another phone.
+Each phone refreshes the account list separately. Changing the key clears the old list.
+
 For Alibaba Model Studio, `paraformer-realtime-v2` transcribes recorded speech through
 the native DashScope WebSocket API. Read-aloud supports `cosyvoice-v2` through that API
 and `qwen3-tts-flash` through the native HTTP API. The provider's selected region and

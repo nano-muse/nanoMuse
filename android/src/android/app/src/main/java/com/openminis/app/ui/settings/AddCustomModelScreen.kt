@@ -77,7 +77,10 @@ fun AddCustomModelScreen(
         MinisButton(
             onClick = {
                 val name = displayName.ifBlank { modelId }
-                val model = LLMModel(
+                // nanoMuse: a manually entered ElevenLabs ID is a voice, including with TTS-only keys.
+                val model = if (io.github.nanomuse.speech.ElevenLabsVoices.isAccount(instance)) {
+                    io.github.nanomuse.speech.ElevenLabsVoices.voice(modelId.trim(), name.trim())
+                } else LLMModel(
                     id = modelId.trim(),
                     displayName = name.trim(),
                     provider = instance.providerType.displayName,

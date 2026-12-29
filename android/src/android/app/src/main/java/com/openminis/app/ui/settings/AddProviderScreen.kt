@@ -672,8 +672,8 @@ private fun ColumnScope.ApiKeyConfigSection(
             if (apiKey.isNotBlank()) {
                 providerRepository.saveApiKey(instance.id, apiKey.trim())
             }
-            // Auto-refresh models in background (fetches from API or falls back to models.dev)
-            scope.launch { providerRepository.refreshModels(instance) }
+            // nanoMuse: keep the first ElevenLabs voice lookup alive after dismissal.
+            providerRepository.refreshModelsAfterSave(instance, scope)
             onSaved()
         },
         modifier = Modifier

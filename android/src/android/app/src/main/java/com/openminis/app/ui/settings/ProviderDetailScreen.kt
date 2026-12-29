@@ -211,6 +211,10 @@ fun ProviderDetailScreen(
                         onSave = {
                             val nmFirstKey = storedKey.isBlank() && editKeyValue.isNotBlank() // nanoMuse
                             providerRepository.saveApiKey(instanceId, editKeyValue)
+                            // nanoMuse: a new ElevenLabs key has its own account voice list.
+                            if (instance.isEnabled && editKeyValue.isNotBlank() && storedKey != editKeyValue &&
+                                io.github.nanomuse.speech.ElevenLabsVoices.isAccount(instance)
+                            ) providerRepository.refreshModelsAfterSave(instance, scope)
                             // [T-android-provider-apikey-save-stale] Reflect the
                             // just-saved value in UI state immediately rather than
                             // re-reading the async-written prefs on recomposition.

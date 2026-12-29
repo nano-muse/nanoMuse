@@ -374,7 +374,11 @@ final class NanoMuseProviderSync: ObservableObject {
         }
         applying = false
 
-        if !models.isEmpty {
+        if !models.isEmpty && NanoMuseElevenLabsVoices.isAccount(target) {
+            // Older clients also sent the vendor's preset list. Never turn that list
+            // into persistent custom IDs merely because the base URL is nonstandard.
+            store.applySyncedVoices(for: target, apiKey: apiKey, ids: models, customModels: customModels)
+        } else if !models.isEmpty {
             let existingIds = Set(store.entries(for: target.id).map(\.baseModel.id))
             applying = true
             for modelId in models where !existingIds.contains(modelId) {
@@ -565,7 +569,7 @@ final class NanoMuseProviderSync: ObservableObject {
             ? savedSync!
             : Self.canonicalSyncId(provider: slug, protocolName: proto, baseURL: baseURL, officialURLs: official)
 
-        let entries = ProviderConfigStore.shared.entries(for: inst.id).filter { !$0.isHidden }
+        let entries = Self.syncableEntries(for: inst, entries: ProviderConfigStore.shared.entries(for: inst.id))
         let customEntries = entries.filter(\.isCustom)
         var modelIds: [String] = []
         var seenModels = Set<String>()
@@ -619,6 +623,12 @@ final class NanoMuseProviderSync: ObservableObject {
         let providerType: ProviderType
         let customBaseURL: String?
         let appendV1Suffix: Bool
+    }
+
+    /// There is one custom_models flag for the whole list. Keep fetched voice catalogues local.
+    nonisolated static func syncableEntries(for instance: ProviderInstance, entries: [ModelEntry]) -> [ModelEntry] {
+        let manualOnly = NanoMuseElevenLabsVoices.isAccount(instance)
+        return entries.filter { !$0.isHidden && (!manualOnly || $0.isCustom) }
     }
 
     nonisolated static func stripBrackets(_ host: String) -> String {

@@ -805,7 +805,15 @@ With *System Voice (Auto)* selected for Voice Output, the chat's system read-alo
 the Chinese or English voice chosen in *Background & notifications*, according to the reply's
 language. A concrete System voice explicitly selected for Voice Output takes priority over
 those language preferences. Only the active output entry chooses the voice: a later, inactive
-member of the default Voice Output group cannot replace Auto. Cloud voice selection is unchanged.
+member of the default Voice Output group cannot replace Auto.
+
+For ElevenLabs, save a voice in **My Voices**, refresh the provider's models in nanoMuse
+and select it for **Voice Output**. If you used an old preset, select a new voice.
+Listing requires **Voices (read)** and skips default voices and voices with custom rates.
+You can also enter a voice ID under **Add Custom Model**. Refresh keeps these IDs.
+Both options require **Text to Speech** permission to read aloud.
+With provider sync enabled, manually added voice IDs can follow you to another phone.
+Each phone refreshes the account list separately. Changing the key clears the old list.
 
 ## Voice prompts from the Action Button
 

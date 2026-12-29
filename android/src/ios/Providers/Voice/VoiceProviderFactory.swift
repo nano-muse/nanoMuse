@@ -71,6 +71,8 @@ enum VoiceProviderFactory {
                                          apiKey: apiKey)
             }
             if normalizedBase.contains("elevenlabs") {
+                // nanoMuse: manual IDs can survive key removal. Only synthesize with a credential.
+                if NanoMuseElevenLabsVoices.isAccount(instance), apiKey?.isEmpty != false { return nil }
                 return ElevenLabsVoiceProvider(providerId: instance.id,
                                                baseURL: custom ?? "https://api.elevenlabs.io",
                                                apiKey: apiKey)

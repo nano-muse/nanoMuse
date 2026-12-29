@@ -16,6 +16,7 @@ import com.openminis.app.logging.AppLogger
 import io.github.nanomuse.cloud.NanoMuseCloud
 import io.github.nanomuse.cloud.ProviderCatalogue
 import io.github.nanomuse.hub.Hub
+import io.github.nanomuse.speech.ElevenLabsVoices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -430,7 +431,10 @@ object ProviderSync {
             applying = false
         }
 
-        if (models.isNotEmpty()) {
+        if (ElevenLabsVoices.isAccount(targetInstance)) {
+            // Legacy clients sent the provider's presets too. Fetch the current key's own list.
+            r.applySyncedVoices(targetInstance, apiKey, if (customModels) models else emptyList())
+        } else if (models.isNotEmpty()) {
             val existingModelIds = r.entriesFor(targetInstance.id).map { it.baseModel.id }.toSet()
             applying = true
             try {
@@ -586,7 +590,7 @@ object ProviderSync {
         val syncId = prefs(context).getString("sync_${inst.id}", null)?.takeIf { it.isNotBlank() }
             ?: canonicalSyncId(providerSlug, protocol, baseUrl, officialUrls)
 
-        val allEntries = r.entriesFor(inst.id).filter { !it.isHidden }
+        val allEntries = syncableEntries(inst, r.entriesFor(inst.id))
         val customEntries = allEntries.filter { it.isCustom }
         val modelIds = (customEntries + allEntries.filter { !it.isCustom })
             .map { it.baseModel.id.trim() }
@@ -649,6 +653,12 @@ object ProviderSync {
     }
 
     // ── Pure helpers (tested directly in JVM unit tests) ──────────────────
+
+    /** The wire format has one custom_models flag for the whole list. Keep account caches local. */
+    internal fun syncableEntries(instance: ProviderInstance, entries: List<ModelEntry>): List<ModelEntry> {
+        val manualOnly = ElevenLabsVoices.isAccount(instance)
+        return entries.filter { !it.isHidden && (!manualOnly || it.isCustom) }
+    }
 
     internal data class TargetMapping(
         val providerType: ProviderType,

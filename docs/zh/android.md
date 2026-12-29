@@ -201,6 +201,12 @@ nanoMuse Cloud 的 WizShot 人物视频通过网页表单制作，需要人像�
 `android-speak --status` 会区分未找到引擎（`no_engine`）、检测失败（`probe_failed`）和引擎尚未就绪（`engine_not_ready`）。新安装的引擎如果一直不可用，请重启 nanoMuse 后再试。
 
 语音输入、语音输出和聊天模型可以分别选择，也可以来自不同服务商。通过语音模型组或语音选择器设置即可。
+
+使用 ElevenLabs 时，先在 **My Voices** 保存音色，再回到 nanoMuse 刷新该服务商的模型，在「语音输出」里选择音色。原来用预设音色的用户需要重新选择。
+刷新需要 **Voices (read)** 权限，列表会跳过默认音色和单独定价的音色。也可以在「添加自定义模型」中直接输入音色 ID，刷新时会保留。朗读需要 **Text to Speech** 权限。
+
+开启服务商同步后，手动添加的音色 ID 可以同步到另一台手机。每台手机分别获取账号音色列表，换 key 时会清除旧列表。
+
 阿里云百炼的 `paraformer-realtime-v2` 使用 DashScope 原生 WebSocket 接口转写录好的语音；
 朗读支持通过该接口调用 `cosyvoice-v2`，以及通过原生 HTTP 接口调用 `qwen3-tts-flash`。
 请求会保留服务商配置中的地域和工作空间。API Key、模型和音色须在对应地域可用；
