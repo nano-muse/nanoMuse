@@ -27,6 +27,7 @@ import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.model.RoutingStrategy
 import com.openminis.app.data.model.SystemVoiceIds
 import com.openminis.app.data.model.VoiceProviderTemplate
+import io.github.nanomuse.speech.ElevenLabsVoices // nanoMuse: account voice catalogue
 import com.openminis.app.data.model.hasAudioInput
 import com.openminis.app.data.model.hasAudioOutput
 import com.openminis.app.data.model.hasImageInput
@@ -722,6 +723,13 @@ class ProviderRepository(private val context: Context) {
         var changed = false
         for (instance in config.instances) {
             val tpl = VoiceProviderTemplate.template(instance.customBaseURL) ?: continue
+            // nanoMuse: only the four old ElevenLabs seeds are obsolete, not hand-entered IDs.
+            if (tpl.id == "elevenlabs") {
+                if (config.modelEntries.removeAll {
+                        it.providerInstanceId == instance.id && ElevenLabsVoices.retiredSeed(it)
+                    }) changed = true
+                continue
+            }
             val templateById = tpl.mockModels.associateBy { it.id }
             val instanceEntries = config.modelEntries.filter { it.providerInstanceId == instance.id }
             val existingIds = instanceEntries.map { it.baseModel.id }.toSet()
@@ -2172,6 +2180,12 @@ class ProviderRepository(private val context: Context) {
     }
 
 
+    // nanoMuse: ElevenLabs has no offline seeds. Finish its first lookup after the add form closes.
+    fun refreshModelsAfterAdd(instance: ProviderInstance, formScope: kotlinx.coroutines.CoroutineScope) {
+        val scope = if (ElevenLabsVoices.endpoint(instance.customBaseURL) != null) loadScope else formScope
+        scope.launch { refreshModels(instance) }
+    }
+
     suspend fun refreshModels(instance: ProviderInstance) {
         // [T-android-refresh-models-empty-key] usableApiKey, NOT loadApiKey.
         //
@@ -2195,6 +2209,29 @@ class ProviderRepository(private val context: Context) {
         // `usableApiKey`, so a keyless local server could be chatted with but
         // not refreshed. That inconsistency was the bug.
         var apiKey = usableApiKey(instance)
+
+        // nanoMuse: use the account's own voices instead of OpenAI /models or a global fallback.
+        if (instance.credentialType == ProviderCredential.apiKey && instance.providerType == ProviderType.openAI) {
+            ElevenLabsVoices.endpoint(instance.customBaseURL)?.let { endpoint ->
+                val key = apiKey?.takeIf { it.isNotBlank() } ?: return
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val voices = try {
+                        ElevenLabsVoices.fetch(endpoint, key)
+                    } catch (error: Exception) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        android.util.Log.w("ProviderRepo", "ElevenLabs voices unavailable: ${error.javaClass.simpleName}")
+                        return@withContext
+                    }
+                    synchronized(configLock) {
+                        val current = _config.value.instances.find { it.id == instance.id }
+                        if (ElevenLabsVoices.endpoint(current?.customBaseURL) == endpoint && loadApiKey(instance.id) == key) {
+                            replaceEntries(instance.id, ElevenLabsVoices.excludingCustom(voices, entriesFor(instance.id)))
+                        }
+                    }
+                }
+                return
+            }
+        }
 
         // For OAuth providers, try to refresh the token before using it (mirrors iOS validAccessToken)
         if (instance.credentialType == com.openminis.app.data.model.ProviderCredential.oauth && apiKey != null) {

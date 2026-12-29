@@ -36,6 +36,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Standardized read-only permission checks across six phone tools and distinguished missing Android permissions from tool restrictions. For #1111.
 - Fixed a timed-out or cancelled shell command blocking later commands in the same chat or mixing its output into their results. Long scripts no longer keep executing later lines because the input pipe is full. For #1134.
 - Added a warning in Appearance and the voice picker when Android has no visible speech engine. `android-speak` now distinguishes missing engines from ones that have not started.
+- Replaced four outdated ElevenLabs presets on Android and iPhone with voices saved in your account. Kept manually added voice IDs. For #1172.
 - Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.
 - Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
 - Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.

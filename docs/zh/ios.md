@@ -165,7 +165,10 @@ scripts/gen-ios-icons.py         App 图标和四款备选图标，来自 assets
 - **第四轮检查**（1.0.x，`*.lproj/AppShortcuts.strings`、`NanoMuseChrome.swift`、`NanoMuseShell.swift`、`NanoMuseAgentPage.swift`、`NanoMuseHub.swift`、`NanoMuseBackgroundSettings.swift`、`Localizable.xcstrings`）。Siri 语句补齐九种语言，原来仅英文和两种中文，日语、韩语、德语、西班牙语、法语、俄语都回落英文。Muse 页面标题、抽屉和智能体页名字使用 Dynamic Type，按 `NanoMuseHeaderMetrics` 限制为基础字号 1.35 倍，原固定 17、24 pt。「点子」的「创建例程」现由外壳显示编辑器，避免向当时不可见的目标页请求打开，导致只创建例程而不显示编辑器。「后台与通知」明确：通知来自例程提醒或其他设备，后台刷新只让 iOS 发提醒，不执行例程，不再误称可在后台时段完成任务。编程助手、Reach、`@device` 的 hub 或电脑错误由 `NanoMuseHubErrors` 按代码转换为手机语言，与 Android `HubErrors.describe` 一致，能说明电脑离线、超时、版本太旧不支持动作，不再直接显示远端英文。资源库、账号页分段选择器，以及目标、例程、动态的 `•••` 菜单补上 VoiceOver 标签。
 ## 朗读回复的声音 {#reply-voices}
 
-语音输出为「系统声音（自动）」时，系统朗读按回复语言，选用「后台与通知」配置的中文或英文声音。如果语音输出明确选定某个系统声音，则优先使用该声音。只有当前启用的输出条目决定声音，默认输出组中排在后面、未启用的成员不会覆盖「自动」。Cloud 语音选择规则不变。
+语音输出为「系统声音（自动）」时，系统朗读按回复语言，选用「后台与通知」配置的中文或英文声音。如果语音输出明确选定某个系统声音，则优先使用该声音。只有当前启用的输出条目决定声音，默认输出组中排在后面、未启用的成员不会覆盖「自动」。
+
+使用 ElevenLabs 时，先在 **My Voices** 保存音色，再回到 nanoMuse 刷新该服务商的模型，在「语音输出」里选择音色。原来用预设音色的用户需要重新选择。
+刷新需要 **Voices (read)** 权限，列表会跳过默认音色和单独定价的音色。也可以在「添加自定义模型」中直接输入音色 ID，刷新时会保留。朗读需要 **Text to Speech** 权限。
 
 ## 通过操作按钮输入语音 {#voice-prompts-from-the-action-button}
 

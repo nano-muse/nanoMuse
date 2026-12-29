@@ -843,6 +843,15 @@ final class ProviderConfigStore: ObservableObject {
         var changed = false
         for instance in config.instances {
             guard let tpl = VoiceProviderTemplate.template(forBaseURL: instance.effectiveCustomBaseURL) else { continue }
+            // nanoMuse: only the four old ElevenLabs seeds are obsolete, not hand-entered IDs.
+            if tpl.id == "elevenlabs" {
+                let count = config.modelEntries.count
+                config.modelEntries.removeAll {
+                    $0.providerInstanceId == instance.id && NanoMuseElevenLabsVoices.retiredSeed($0)
+                }
+                if count != config.modelEntries.count { changed = true }
+                continue
+            }
             let templateById = Dictionary(tpl.mockModels.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let templateIds = Set(templateById.keys)
             let existingIds = Set(config.modelEntries
@@ -1603,7 +1612,9 @@ final class ProviderConfigStore: ObservableObject {
         }()
         let newEntries = models.map { model -> ModelEntry in
             let prior = existingByModelId[model.id]
-            var resolved = model.withInferredModality()
+            // nanoMuse: retain custom IDs and the account's explicit speech modality.
+            if model.provider == "elevenlabs", let prior, prior.isCustom { return prior }
+            var resolved = model.provider == "elevenlabs" ? model : model.withInferredModality()
             if let templateModality = templateModalityById[model.id] {
                 resolved = resolved.withModalityOverride(templateModality)
             }
@@ -1622,7 +1633,9 @@ final class ProviderConfigStore: ObservableObject {
         // Keep custom entries whose model ID was NOT covered by the refreshed list — enrich them too
         let remainingCustom = existing.filter { $0.isCustom && !refreshedModelIds.contains($0.baseModel.id) }
         let enrichedCustom = remainingCustom.map { entry in
-            ModelEntry(
+            // nanoMuse: a saved voice name must not trigger chat-model modality inference.
+            if entry.baseModel.provider == "elevenlabs" { return entry }
+            return ModelEntry(
                 uuid: entry.uuid,
                 providerInstanceId: entry.providerInstanceId,
                 model: entry.baseModel.withInferredModality(),
@@ -2671,6 +2684,15 @@ final class ProviderConfigStore: ObservableObject {
             guard let key = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) else {
                 throw ModelRefreshError.noCredential
             }
+            // nanoMuse: never substitute a global model list for the account's voice list.
+            if let endpoint = NanoMuseElevenLabsVoices.endpoint(customBase) {
+                guard !key.isEmpty else { throw ModelRefreshError.noCredential }
+                let voices = try await NanoMuseElevenLabsVoices.fetch(endpoint, apiKey: key)
+                guard ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) == key,
+                      NanoMuseElevenLabsVoices.endpoint(shared.instance(for: instance.id)?.effectiveCustomBaseURL) == endpoint
+                else { throw CancellationError() }
+                return voices
+            }
             return try await OpenAIModelsAPI.fetchModels(apiKey: key, baseURL: customBase, appendV1Suffix: appendV1, forceRefresh: forceRefresh, userAgent: ua)
         case (.openAI, .oauth):
             if let manualToken = ProviderKeychainHelper.loadOAuthString(instanceId: instance.id, account: "manual-oauth-token") {
@@ -2848,7 +2870,8 @@ final class ProviderConfigStore: ObservableObject {
         // Step 1: Try /v1/models API
         do {
             let models = try await fetchModelsForInstance(instance, forceRefresh: forceRefresh)
-            if !models.isEmpty {
+            // nanoMuse: an account with no saved voices has a valid empty list.
+            if !models.isEmpty || NanoMuseElevenLabsVoices.endpoint(instance.effectiveCustomBaseURL) != nil {
                 return ModelFetchResult(models: models, source: "api", warnings: [])
             }
             let msg = "API returned empty model list"

@@ -1179,6 +1179,11 @@ struct AddCustomModelSheet: View {
 
     private var instance: ProviderInstance? { store.instance(for: instanceId) }
 
+    // nanoMuse: ElevenLabs accepts a voice ID, not a chat model with configurable modalities.
+    private var isElevenLabs: Bool {
+        NanoMuseElevenLabsVoices.endpoint(instance?.effectiveCustomBaseURL) != nil
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -1203,40 +1208,43 @@ struct AddCustomModelSheet: View {
                     }
                 }
 
-                Section {
-                    HStack {
-                        Text(AppLocalized("Context Window"))
-                        Spacer()
-                        TextField("128000", text: $contextWindowText)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 120)
+                // nanoMuse: dedicated voices always take text in and produce audio only.
+                if !isElevenLabs {
+                    Section {
+                        HStack {
+                            Text(AppLocalized("Context Window"))
+                            Spacer()
+                            TextField("128000", text: $contextWindowText)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 120)
+                        }
+                        Toggle(AppLocalized("Thinking"), isOn: $supportsThinking)
+                    } header: {
+                        Text(AppLocalized("Capabilities"))
+                    } footer: {
+                        Text(AppLocalized("Context window size in tokens. Leave empty for default."))
                     }
-                    Toggle(AppLocalized("Thinking"), isOn: $supportsThinking)
-                } header: {
-                    Text(AppLocalized("Capabilities"))
-                } footer: {
-                    Text(AppLocalized("Context window size in tokens. Leave empty for default."))
-                }
 
-                Section {
-                    Toggle("Image input", isOn: $imageInput)
-                    Toggle("PDF input", isOn: $pdfInput)
-                    Toggle("Audio input", isOn: $audioInput)
-                    Toggle("Video input", isOn: $videoInput)
-                } header: {
-                    Text("Input Modality")
-                } footer: {
-                    Text("Text input is always supported. Disable modalities the model doesn't actually support to prevent sending unsupported attachments.")
-                }
+                    Section {
+                        Toggle("Image input", isOn: $imageInput)
+                        Toggle("PDF input", isOn: $pdfInput)
+                        Toggle("Audio input", isOn: $audioInput)
+                        Toggle("Video input", isOn: $videoInput)
+                    } header: {
+                        Text("Input Modality")
+                    } footer: {
+                        Text("Text input is always supported. Disable modalities the model doesn't actually support to prevent sending unsupported attachments.")
+                    }
 
-                Section {
-                    Toggle("Image output", isOn: $imageOutput)
-                    Toggle("Audio output", isOn: $audioOutput)
-                } header: {
-                    Text("Output Modality")
-                } footer: {
-                    Text("Enable for models that generate images (e.g. gpt-image-1, dall-e-3, flux) or audio (e.g. TTS models). Text output is always enabled.")
+                    Section {
+                        Toggle("Image output", isOn: $imageOutput)
+                        Toggle("Audio output", isOn: $audioOutput)
+                    } header: {
+                        Text("Output Modality")
+                    } footer: {
+                        Text("Enable for models that generate images (e.g. gpt-image-1, dall-e-3, flux) or audio (e.g. TTS models). Text output is always enabled.")
+                    }
                 }
             }
             .navigationTitle("Add Custom Model")
@@ -1298,7 +1306,8 @@ struct AddCustomModelSheet: View {
         // protocol would otherwise record (and, before the detail row started
         // resolving this live, display) "OpenAI".
         let instanceLabel = instance.label.trimmingCharacters(in: .whitespacesAndNewlines)
-        let model = LLMModel(
+        // nanoMuse: the voice picker requires audio as the only output, even for a manual ID.
+        let model = isElevenLabs ? NanoMuseElevenLabsVoices.voice(id: trimmedId, name: name) : LLMModel(
             id: trimmedId,
             displayName: name.isEmpty ? trimmedId : name,
             provider: instanceLabel.isEmpty ? instance.providerType.displayName : instanceLabel,

@@ -533,17 +533,17 @@ class ElevenLabsVoiceProvider(providerId: String, baseURL: String, apiKey: Strin
     VoiceProvider(providerId, baseURL, apiKey) {
 
     companion object {
-        private const val DEFAULT_VOICE_ID = "21m00Tcm4TlvDq8ikWAM" // Rachel
+        // nanoMuse: no shared default voice. A voice ID must be selected on this account.
         private const val MODEL_ID = "eleven_multilingual_v2"
     }
 
     override val supportsVoiceInput: Boolean get() = false
 
-    override suspend fun synthesize(request: VoiceOutputRequest): ByteArray {
-        // The selected model entry id is the ElevenLabs voice_id.
-        val voiceId = request.model?.takeIf { it.isNotEmpty() }
-            ?: request.voice?.takeIf { it.isNotEmpty() }
-            ?: DEFAULT_VOICE_ID
+    // nanoMuse: keep explicit IDs and make no synthesis request for a missing selection.
+    override fun buildVoiceOutputRequest(request: VoiceOutputRequest): Request {
+        val voiceId = request.model?.takeIf { it.isNotBlank() }
+            ?: request.voice?.takeIf { it.isNotBlank() }
+            ?: throw VoiceProviderException.NoAudioData()
         var base = effectiveBaseURL()
         if (!base.contains("/v1")) base += "/v1"
         val body = JSONObject()
@@ -553,13 +553,12 @@ class ElevenLabsVoiceProvider(providerId: String, baseURL: String, apiKey: Strin
                 "voice_settings",
                 JSONObject().put("stability", 0.5).put("similarity_boost", 0.75),
             )
-        val req = Request.Builder()
+        return Request.Builder()
             .url("$base/text-to-speech/$voiceId")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .header("xi-api-key", apiKey ?: "")
             .header("Accept", "audio/mpeg")
             .build()
-        return executeRequest(req)   // MP3 bytes
     }
 }
 

@@ -583,16 +583,17 @@ final class GeminiVoiceProvider: VoiceProvider {
 /// POST {base}/v1/text-to-speech/{voice_id} → audio/mpeg (MP3).
 final class ElevenLabsVoiceProvider: VoiceProvider {
 
-    private static let defaultVoiceId = "21m00Tcm4TlvDq8ikWAM" // Rachel
+    // nanoMuse: no shared default voice. A voice ID must be selected on this account.
     private static let modelId = "eleven_multilingual_v2"
 
     override var supportsVoiceInput: Bool { false }
     override var supportsVoiceOutput: Bool { true }
 
-    override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
-        // The selected model entry id is the ElevenLabs voice_id.
-        let voiceId = (request.model?.isEmpty == false) ? request.model!
-                    : ((request.voice?.isEmpty == false) ? request.voice! : Self.defaultVoiceId)
+    // nanoMuse: keep explicit IDs and make no synthesis request for a missing selection.
+    override func buildVoiceOutputRequest(_ request: VoiceOutputRequest) throws -> URLRequest {
+        guard let voiceId = [request.model, request.voice].compactMap({ $0 }).first(where: {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) else { throw VoiceProviderError.noAudioData }
         var base = effectiveBaseURL()
         if base.hasSuffix("/") { base.removeLast() }
         if !base.contains("/v1") { base += "/v1" }
@@ -610,7 +611,7 @@ final class ElevenLabsVoiceProvider: VoiceProvider {
             "voice_settings": ["stability": 0.5, "similarity_boost": 0.75]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        return try await executeRequest(req)   // MP3 bytes
+        return req
     }
 }
 

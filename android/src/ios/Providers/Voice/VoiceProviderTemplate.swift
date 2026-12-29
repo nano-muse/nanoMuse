@@ -69,13 +69,8 @@ struct VoiceProviderTemplate: Identifiable {
             appendV1: false,
             capability: AppLocalized("Speech synthesis (TTS)", comment: "Voice provider capability"),
             baseURLMarkers: ["elevenlabs"],
-            mockModels: [
-                // The model `id` is the ElevenLabs voice_id.
-                LLMModel(id: "21m00Tcm4TlvDq8ikWAM", displayName: "Rachel (EN, F)", provider: "elevenlabs", modalityOverride: .audioOutput),
-                LLMModel(id: "pNInz6obpgDQGcFmaJgB", displayName: "Adam (EN, M)", provider: "elevenlabs", modalityOverride: .audioOutput),
-                LLMModel(id: "EXAVITQu4vr4xnSDxMaL", displayName: "Bella (EN, F)", provider: "elevenlabs", modalityOverride: .audioOutput),
-                LLMModel(id: "ErXwobaYiN019PkySvjV", displayName: "Antoni (EN, M)", provider: "elevenlabs", modalityOverride: .audioOutput),
-            ],
+            // nanoMuse: availability depends on the account. Refresh reads /v2/voices.
+            mockModels: [],
             symbol: "waveform",
             tint: .black,
             note: nil
