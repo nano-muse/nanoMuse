@@ -636,6 +636,23 @@
       "verified": "2026-12"
     },
     {
+      "id": "ainestra",
+      "name": "Ainestra Cloud",
+      "name_zh": "Ainestra Cloud",
+      "protocol": "openai",
+      "base_url": "https://api.ainestracloud.com/v1",
+      "key_url": "https://ainestracloud.com",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "deepseek-v4-pro"
+      },
+      "note": "Ainestra Cloud forwards chat requests to the selected model provider at https://api.ainestracloud.com/v1. The default is deepseek-v4-pro; other OpenAI-compatible chat ids (including route_slug/model) are listed by /v1/models with your key. Chat only here, on the OpenAI shape.",
+      "note_zh": "对话请求经由 Ainestra Cloud（https://api.ainestracloud.com/v1）转发给所选模型的服务商。默认模型是 deepseek-v4-pro，也可以改填带 key 访问 /v1/models 列出的其他 OpenAI 兼容对话模型 id（支持 route_slug/model）。这里只有对话，走 OpenAI 格式。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",

@@ -9,10 +9,10 @@ from nanomuse.llm import catalogue
 from nanomuse.llm.factory import create_llm
 
 
-def test_the_packaged_file_is_read_once_and_has_the_thirty_two_providers():
+def test_the_packaged_file_is_read_once_and_has_the_thirty_three_providers():
     cat = catalogue.load()
     assert cat.source.endswith("providers.json")
-    assert len(cat.providers) == 32
+    assert len(cat.providers) == 33
     assert cat.get("bailian").capabilities == ["chat", "vision", "image", "video"]
     assert cat.get("nowhere") is None
     # the same object on every call
@@ -256,6 +256,27 @@ def test_hopscotch_uses_openai_chat_without_advertising_unverified_capabilities(
     assert LLMSettings(provider="hopscotch", model="google-aistudio/gemini-4-neon").model == (
         "google-aistudio/gemini-4-neon"
     )
+
+
+def test_ainestra_uses_openai_chat_without_advertising_unverified_capabilities():
+    cat = catalogue.load()
+    provider = cat.get("ainestra")
+    assert provider is not None
+    assert provider.name == "Ainestra Cloud"
+    assert provider.auth == ["key"]
+    assert provider.key_url == "https://ainestracloud.com"
+    assert provider.capabilities == ["chat"]
+    assert provider.defaults == {"chat": "deepseek-v4-pro"}
+    assert provider in cat.providers_for("chat", "global")
+    for capability in ("vision", "image", "video"):
+        assert provider not in cat.providers_for(capability, "global")
+    assert check_provider("ainestra") == "ainestra"
+    assert resolve_provider("ainestra", None) == ("openai", "https://api.ainestracloud.com/v1")
+    settings = LLMSettings(provider="ainestra")
+    assert settings.protocol == "openai"
+    assert settings.endpoint == provider.base_url
+    assert settings.model == "deepseek-v4-pro"
+    assert LLMSettings(provider="ainestra", model="glm/glm-5.2").model == "glm/glm-5.2"
 
 
 def test_providers_for_a_capability_in_a_region_keeps_the_catalogue_order():
