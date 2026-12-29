@@ -91,10 +91,11 @@ The Windows x64 app checks for a newer stable release after starting and every s
 hours. Settings shows the running app's version and the same update state as the
 corner menu, with **Check now** to refresh immediately.
 
-If you open nanoMuse during installation, it waits for the startup files. The installer
-checks the copies on disk and retries once if a file is missing. If nanoMuse still reports
-an incomplete installation, quit it from the tray, download the Windows installer again
-and install in the same folder. You can keep your chats and settings. A replacement
+If you open nanoMuse during installation, it waits while setup copies and checks the
+files. Setup retries once if a file is missing. A missing uninstaller no longer prevents
+nanoMuse from opening. If setup was interrupted or a startup file is missing, quit
+nanoMuse from the tray and run the Windows installer again in the same folder.
+You can keep your chats and settings. A replacement
 installer with the same version number does not trigger an automatic update.
 
 Updates download in the background by default when Windows reports an unmetered

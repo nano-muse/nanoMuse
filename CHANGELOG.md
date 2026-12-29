@@ -12,6 +12,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Fixed nanoMuse waiting two minutes and failing to open on Windows when only the uninstaller was missing or empty.
 - Fixed chats failing without an API key on Ollama, LM Studio, vLLM and custom endpoints on this computer. Ollama now accepts a server address without `/v1` and reports missing models or connection problems instead of offering a model that may not be installed.
 - Fixed a Windows startup failure during updates. The installer now checks the installed files and retries an incomplete copy before launching nanoMuse.
 

@@ -5,55 +5,85 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { HOST_FILES, waitForWindowsInstall } from "../out/windows-install.js";
 
+const metadata = "dsh/node_modules/js-yaml/package.json";
 const yaml = "dsh/node_modules/js-yaml/dist/js-yaml.mjs";
 const runtime = "runtime/nanomuse.exe";
-function partialInstall(t) {
-  const root = mkdtempSync(join(tmpdir(), "nanoMuse install "));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+const uninstaller = "../Uninstall nanomuse-desktop.exe";
+function partialInstall(t, name = "nanoMuse 桌面") {
+  const root = join(mkdtempSync(join(tmpdir(), "nanoMuse install ")), name);
+  t.after(() => rmSync(dirname(root), { recursive: true, force: true }));
   const resources = join(root, "resources");
+  const pending = join(root, ".nanomuse-installing");
   const copy = (name, bytes = "present") => {
     const path = join(resources, name);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);
   };
   for (const file of HOST_FILES) if (!file.includes("js-yaml")) copy(file);
-  return { resources, copy };
+  return { resources, copy, pending };
 }
 
-test("opening a shortcut mid-update waits across the missing and empty YAML entry", async (t) => {
+test("an installed Host opens immediately without an uninstaller or Hands", async (t) => {
   const { resources, copy } = partialInstall(t);
+  copy(metadata);
+  copy(yaml);
+  const check = () => waitForWindowsInstall(resources, assert.fail, assert.fail);
+  assert.equal(await check(), undefined);
+  copy(uninstaller, "");
+  assert.equal(await check(), undefined);
+  copy("../Uninstall nanoMuse.exe");
+  assert.equal(await check(), undefined);
+});
+
+test("a shortcut waits for verification even if an old uninstaller remains", async (t) => {
+  const { resources, copy, pending } = partialInstall(t);
+  copy(uninstaller);
+  mkdirSync(pending);
   let messages = 0;
   let tick = 0;
   const result = await waitForWindowsInstall(resources, () => messages++, async () => {
     switch (++tick) {
-      case 1: copy("dsh/node_modules/js-yaml/package.json"); copy(yaml, ""); break;
+      case 1: copy(metadata); copy(yaml, ""); break;
       case 2: copy(runtime); break;
       case 3: copy(yaml); break;
-      case 4: copy("../Uninstall nanomuse-desktop.exe"); break;
+      case 4: rmSync(pending, { recursive: true }); break;
       default: assert.fail("kept waiting after the files arrived");
     }
   });
   assert.equal(result, undefined);
-  assert.equal(tick, 4, "the runtime executable alone precedes the rest of its files");
+  assert.equal(tick, 4, "the Host entry points can arrive before the rest of the files");
   assert.equal(messages, 1);
 });
 
-test("a finished install reports missing Host files but chat still works without Hands", async (t) => {
+test("a finished install reports the actual missing or empty Host file", async (t) => {
   const { resources, copy } = partialInstall(t);
-  copy("../Uninstall nanomuse-desktop.exe");
   const check = () => waitForWindowsInstall(resources, assert.fail, assert.fail);
-  assert.match(await check(), /js-yaml/);
-  copy("dsh/node_modules/js-yaml/package.json");
-  copy(yaml);
-  assert.equal(await check(), undefined);
+  assert.deepEqual(await check(), { missing: metadata });
+  copy(uninstaller);
+  copy(metadata);
+  copy(yaml, "");
+  assert.deepEqual(await check(), { missing: yaml });
 });
 
 test("an interrupted update cannot keep the startup screen open forever", async (t) => {
-  const { resources } = partialInstall(t);
+  const { resources, copy, pending } = partialInstall(t);
+  mkdirSync(pending);
+  copy(metadata);
+  copy(yaml);
   let polls = 0;
-  const missing = await waitForWindowsInstall(resources, () => {}, async () => {
+  const result = await waitForWindowsInstall(resources, () => {}, async () => {
     assert.ok(++polls < 200);
   });
   assert.ok(polls > 1);
-  assert.match(missing, /Uninstall/);
+  assert.deepEqual(result, { pending: true });
+});
+
+test("unpacked apps also check the Host without an installer", async (t) => {
+  const { resources, copy } = partialInstall(t, "win-unpacked");
+  copy(metadata);
+  copy(yaml);
+  const check = () => waitForWindowsInstall(resources, assert.fail, assert.fail);
+  assert.equal(await check(), undefined);
+  copy(yaml, "");
+  assert.deepEqual(await check(), { missing: yaml });
 });

@@ -1,5 +1,5 @@
-import { statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 /** Also used by the installer to hash the files needed before the Host can start. */
@@ -20,24 +20,19 @@ function present(path: string): boolean {
   }
 }
 
-// A shortcut can open Electron while NSIS is still copying resources. The
-// uninstaller is written *after* verification. Do not touch the profile or
-// launch a Host against a partial tree. An absent optional Hands runtime
-// alone must never prevent a chat from opening.
+// NSIS holds this directory only while copying and verifying the payload.
+// Neither the uninstaller nor the optional Hands runtime is needed for chat.
 export async function waitForWindowsInstall(
   resources: string,
   onWaiting: () => void,
   wait: () => Promise<void> = () => delay(1000),
-): Promise<string | undefined> {
-  const root = dirname(resources);
-  // The directory target is unpacked by the builder, not by NSIS.
-  if (!/^win(?:-\w+)?-unpacked$/i.test(basename(root))) {
-    const completion = "Uninstall nanomuse-desktop.exe";
-    for (let attempt = 0; !present(join(root, completion)); attempt++) {
-      if (attempt >= 120) return completion;
-      if (!attempt) onWaiting();
-      await wait();
-    }
+): Promise<{ missing: string } | { pending: true } | undefined> {
+  const pending = join(dirname(resources), ".nanomuse-installing");
+  for (let attempt = 0; attempt < 120 && existsSync(pending); attempt++) {
+    if (!attempt) onWaiting();
+    await wait();
   }
-  return HOST_FILES.find((name) => !present(join(resources, name)));
+  const missing = HOST_FILES.find((name) => !present(join(resources, name)));
+  if (missing) return { missing };
+  if (existsSync(pending)) return { pending: true };
 }

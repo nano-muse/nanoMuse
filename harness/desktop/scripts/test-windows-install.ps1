@@ -17,7 +17,8 @@ if (Test-Path -LiteralPath $install) { throw 'Refusing to replace an existing in
 # The updater and NSIS both use temporary files. Keep them on the installation
 # volume, even when the runner's checkout and RUNNER_TEMP live on a second disk.
 $scratch = Join-Path ([IO.Path]::GetPathRoot($install)) "nm-install-$([guid]::NewGuid().ToString('N'))"
-$profileDir = Join-Path $scratch 'desktop'
+$profileDir = Join-Path $scratch '测试 用户\desktop'
+$pending = Join-Path $install '.nanomuse-installing'
 $resources = Join-Path $install 'resources'
 $yaml = Join-Path $resources 'dsh\node_modules\js-yaml'
 $runtime = Join-Path $resources 'runtime\nanomuse.exe'
@@ -48,14 +49,14 @@ function Invoke-Program([string]$File, [string]$Options, [int]$TimeoutSeconds) {
     }
 }
 
-function Test-Desktop([string]$Phase, [string]$ExpectedVersion) {
+function Test-Desktop([string]$Phase, [string]$ExpectedVersion, [int]$TimeoutSeconds = 180) {
     Write-Host "Checking installed nanoMuse $ExpectedVersion ($Phase)"
     $log = Join-Path $profileDir 'desktop.log'
     $image = Join-Path $scratch "$Phase.png"
     if (Test-Path -LiteralPath $log) { Move-Item -LiteralPath $log -Destination "$image.previous.log" }
     # --screenshot loads the Host in the real window, skips update checks and quits.
     try {
-        Invoke-Program "$install\nanomuse-desktop.exe" "--user-data-dir=$scratch\electron --screenshot=$image" 180
+        Invoke-Program "$install\nanomuse-desktop.exe" "--user-data-dir=$scratch\electron --screenshot=$image" $TimeoutSeconds
     } catch {
         if (Test-Path -LiteralPath $log) {
             Get-Content -LiteralPath $log -Tail 40 |
@@ -79,6 +80,7 @@ function Test-Desktop([string]$Phase, [string]$ExpectedVersion) {
 }
 
 function Test-Candidate([string]$Phase) {
+    if (Test-Path -LiteralPath $pending) { throw "Setup left its copy marker behind ($Phase)." }
     foreach ($relative in 'app.asar', 'dsh\node_modules\js-yaml\package.json', 'runtime\nanomuse.exe') {
         $staged = Get-FileHash -LiteralPath "$desktop\dist\win-unpacked\resources\$relative"
         if ((Get-FileHash -LiteralPath "$resources\$relative").Hash -ne $staged.Hash) {
@@ -114,3 +116,27 @@ Move-Item -LiteralPath $yaml -Destination "$scratch\missing-js-yaml"
 Move-Item -LiteralPath $runtime -Destination "$scratch\missing-nanomuse.exe"
 Invoke-Program $installer '/S' 600
 Test-Candidate 'repair'
+
+# A verified installation must open without waiting two minutes for the
+# uninstaller. Leave it absent for a real same-version repair as well.
+$uninstaller = Join-Path $install 'Uninstall nanomuse-desktop.exe'
+$saved = Join-Path $scratch 'saved-uninstaller.exe'
+if ((Get-Item -LiteralPath $uninstaller).Length -eq 0) { throw 'The installed uninstaller is empty.' }
+Move-Item -LiteralPath $uninstaller -Destination $saved
+try {
+    Test-Desktop 'missing-uninstaller' $version -TimeoutSeconds 90
+    if (Test-Path -LiteralPath $uninstaller) { throw 'The uninstaller reappeared before repair.' }
+    # An interrupted copy can leave a marker even when setup cannot run
+    # the old uninstaller. A new verified copy must clear it.
+    New-Item -ItemType Directory -Path $pending | Out-Null
+    Invoke-Program $installer '/S' 600
+    if ((Get-FileHash -LiteralPath $uninstaller).Hash -ne (Get-FileHash -LiteralPath $saved).Hash) {
+        throw 'The installer did not restore its uninstaller.'
+    }
+    Remove-Item -LiteralPath $saved
+    Test-Candidate 'repair-without-uninstaller'
+} finally {
+    if (Test-Path -LiteralPath $saved) {
+        Move-Item -LiteralPath $saved -Destination $uninstaller -Force
+    }
+}
