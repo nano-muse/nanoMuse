@@ -12,6 +12,7 @@ from nanomuse.agent.core import Incoming
 from nanomuse.config import Settings, TaskBudgetSettings
 from nanomuse.goals import GoalStore
 from nanomuse.llm import MockLLM
+from nanomuse.llm.prompt_tools import PromptToolAdapter
 from nanomuse.memory import MemoryStore
 from nanomuse.schema import Function, LLMResponse, Message, RiskLevel, Role, ToolCall, ToolResult
 from nanomuse.sentinel import AuditLog, Sentinel
@@ -706,6 +707,26 @@ async def test_budget_stop_before_wrap_up_leaves_no_prompt_behind(settings: Sett
     assert await agent.run("Carry on.") == "Finished."
     follow_up = llm.calls[-1]["messages"]
     assert all(m.content != prompts.MAX_STEPS_PROMPT for m in follow_up)
+
+
+async def test_wrap_up_in_prompt_mode_sends_no_native_tool_messages(settings: Settings):
+    def answer(messages: list[Message]) -> LLMResponse:
+        # an endpoint without tool support refuses these fields
+        assert not any(m.role == Role.TOOL or m.tool_calls for m in messages)
+        assert any("<tool_result" in (m.content or "") for m in messages)
+        return LLMResponse(content="Added.")
+
+    settings.agent.max_steps = 1
+    call = '<tool_call>{"name": "add", "arguments": {"a": 1, "b": 1}}</tool_call>'
+    agent, llm, *_ = make_agent(settings, [LLMResponse(content=call), answer, answer])
+    agent.llm = PromptToolAdapter(llm)
+
+    assert await agent.run("Add the pair.") == "Added."
+    assert llm.calls[1]["tools"] is None
+    assert all("Tool calling protocol" not in (m.content or "") for m in llm.calls[1]["messages"])
+    # the conversation keeps the native form, so a later turn can use either mode
+    assert [m.role for m in agent.messages][:3] == [Role.USER, Role.ASSISTANT, Role.TOOL]
+    assert await agent.run("Carry on.") == "Added."
 
 
 async def test_stuck_detection_nudges(settings: Settings):
