@@ -93,7 +93,7 @@ jobs:
           LINUX='{"os":"ubuntu-22.04","label":"linux-x64"}'
           LINUX_ARM64='{"os":"ubuntu-24.04-arm","label":"linux-arm64"}'
           ALL="[{\"os\":\"windows-latest\",\"label\":\"windows-x64\"},{\"os\":\"macos-latest\",\"label\":\"macos-arm64\"},{\"os\":\"macos-15-intel\",\"label\":\"macos-x64\"},$LINUX,$LINUX_ARM64]"
-          if [ "$FULL" = "true" ]; then echo "matrix=$ALL" >> "$GITHUB_OUTPUT"; else echo "matrix=[$LINUX]" >> "$GITHUB_OUTPUT"; fi
+          echo 'matrix=[{"os":"windows-latest","label":"windows-x64"}]' >> "$GITHUB_OUTPUT"
 
   build:
     name: ${{ matrix.label }}
@@ -293,7 +293,7 @@ jobs:
   # Release assets are all or nothing. A failed platform leaves the existing assets untouched;
   # after the fix, run the workflow again from the tag to replace the complete set.
   release:
-    if: (startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '') && needs.build.result == 'success'
+    if: false
     needs: build
     runs-on: ubuntu-latest
     # waits up to fifteen minutes for the release below, then uploads
