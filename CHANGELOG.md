@@ -15,6 +15,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
+- Added Fluence Inference to the own-key catalogue: a prepaid OpenAI-compatible API at `https://api.fluence.cloud/v1`, a key from [inference.fluence.cloud/app/keys](https://inference.fluence.cloud/app/keys); one key reaches Claude, GPT, Gemini, DeepSeek, Qwen, GLM and other models. Model ids carry the vendor's name as its public `/v1/models` list names them; the default model is `deepseek/deepseek-v4.1-flash`, and any chat id from that list can be set instead. Chat only here, on the OpenAI shape; picture input, image generation and video are not claimed.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 
 ### Web
