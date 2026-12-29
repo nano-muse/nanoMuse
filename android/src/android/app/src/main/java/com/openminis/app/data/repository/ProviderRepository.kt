@@ -725,7 +725,9 @@ class ProviderRepository(private val context: Context) {
             val tpl = VoiceProviderTemplate.template(instance.customBaseURL) ?: continue
             // nanoMuse: only the four old ElevenLabs seeds are obsolete, not hand-entered IDs.
             if (tpl.id == "elevenlabs") {
-                if (config.modelEntries.removeAll {
+                if (ElevenLabsVoices.isAccount(instance)) {
+                    if (ElevenLabsVoices.reconcile(config, instance)) changed = true
+                } else if (config.modelEntries.removeAll {
                         it.providerInstanceId == instance.id && ElevenLabsVoices.retiredSeed(it)
                     }) changed = true
                 continue
@@ -812,6 +814,11 @@ class ProviderRepository(private val context: Context) {
             ) {
                 instance.imageEndpointResolved = null
             }
+            // nanoMuse: do not carry an account catalogue to another region or endpoint.
+            if (ElevenLabsVoices.isAccount(prior) &&
+                (!ElevenLabsVoices.isAccount(instance) ||
+                    ElevenLabsVoices.endpoint(prior.customBaseURL) != ElevenLabsVoices.endpoint(instance.customBaseURL))
+            ) ElevenLabsVoices.reconcile(config, prior, discardFetched = true)
             config.instances[idx] = instance
             saveConfig(config)
             // Any change that could move the model list (base URL, credential
@@ -1161,7 +1168,10 @@ class ProviderRepository(private val context: Context) {
         }
 
         // Keep custom entries that weren't in the refreshed list
-        val remainingCustom = existing.filter { it.isCustom && it.baseModel.id !in refreshedModelIds }
+        // nanoMuse: legacy synced voice IDs may still have generic chat capabilities.
+        val remainingCustom = existing.filter { it.isCustom && it.baseModel.id !in refreshedModelIds }.let {
+            if (ElevenLabsVoices.isAccount(instance(instanceId))) it.map(ElevenLabsVoices::asVoice) else it
+        }
 
         // [T-android-provider-voice] Preserve voice-template SEED entries the
         // /models list didn't return. Vendors like MiMo never expose their
@@ -2180,9 +2190,24 @@ class ProviderRepository(private val context: Context) {
     }
 
 
-    // nanoMuse: ElevenLabs has no offline seeds. Finish its first lookup after the add form closes.
-    fun refreshModelsAfterAdd(instance: ProviderInstance, formScope: kotlinx.coroutines.CoroutineScope) {
-        val scope = if (ElevenLabsVoices.endpoint(instance.customBaseURL) != null) loadScope else formScope
+    // nanoMuse: apply all synced voice IDs together and ignore late results from an old account.
+    internal fun applySyncedVoices(
+        target: ProviderInstance,
+        apiKey: String,
+        manualIds: List<String>,
+    ) = synchronized(configLock) {
+        val current = instance(target.id) ?: return@synchronized
+        if (current.customBaseURL != target.customBaseURL || loadApiKey(target.id).orEmpty() != apiKey) return@synchronized
+        val config = workingCopy()
+        if (ElevenLabsVoices.reconcile(config, current, manualIds)) saveConfig(config)
+        if (current.isEnabled && apiKey.isNotBlank() && isInstanceStale(current.id)) {
+            loadScope.launch { refreshModels(current) }
+        }
+    }
+
+    // nanoMuse: ElevenLabs has no offline seeds. Finish its lookup after the key form closes.
+    fun refreshModelsAfterSave(instance: ProviderInstance, formScope: kotlinx.coroutines.CoroutineScope) {
+        val scope = if (ElevenLabsVoices.isAccount(instance)) loadScope else formScope
         scope.launch { refreshModels(instance) }
     }
 
@@ -2215,6 +2240,12 @@ class ProviderRepository(private val context: Context) {
             ElevenLabsVoices.endpoint(instance.customBaseURL)?.let { endpoint ->
                 val key = apiKey?.takeIf { it.isNotBlank() } ?: return
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    // nanoMuse: queued refreshes must not use a new key against a previous region.
+                    fun stillCurrent(): Boolean {
+                        val current = _config.value.instances.find { it.id == instance.id }
+                        return ElevenLabsVoices.endpoint(current?.customBaseURL) == endpoint && loadApiKey(instance.id) == key
+                    }
+                    if (!synchronized(configLock) { stillCurrent() }) return@withContext
                     val voices = try {
                         ElevenLabsVoices.fetch(endpoint, key)
                     } catch (error: Exception) {
@@ -2223,8 +2254,7 @@ class ProviderRepository(private val context: Context) {
                         return@withContext
                     }
                     synchronized(configLock) {
-                        val current = _config.value.instances.find { it.id == instance.id }
-                        if (ElevenLabsVoices.endpoint(current?.customBaseURL) == endpoint && loadApiKey(instance.id) == key) {
+                        if (stillCurrent()) {
                             replaceEntries(instance.id, ElevenLabsVoices.excludingCustom(voices, entriesFor(instance.id)))
                         }
                     }
@@ -2487,7 +2517,7 @@ class ProviderRepository(private val context: Context) {
 
     // API Key management
     fun saveApiKey(instanceId: String, key: String) {
-        encryptedPrefs.edit().putString("apikey_$instanceId", key).apply()
+        storeApiKey(instanceId, key) // nanoMuse: invalidate the old account's voice catalogue first.
         io.github.nanomuse.sync.ProviderSync.changed(instanceId) // nanoMuse: sync API key changes across devices
     }
 
@@ -2508,7 +2538,20 @@ class ProviderRepository(private val context: Context) {
         loadApiKey(instance.id) ?: if (instance.allowsEmptyAPIKey) "" else null
 
     fun deleteApiKey(instanceId: String) {
-        encryptedPrefs.edit().remove("apikey_$instanceId").apply()
+        storeApiKey(instanceId, null) // nanoMuse: deleting a key also detaches the voice catalogue.
+    }
+
+    // nanoMuse: serialize key changes with refresh publication, including sync and settings edits.
+    private fun storeApiKey(instanceId: String, key: String?) = synchronized(configLock) {
+        val current = instance(instanceId)
+        if (current != null && ElevenLabsVoices.isAccount(current) && loadApiKey(instanceId) != key) {
+            val config = workingCopy()
+            if (ElevenLabsVoices.reconcile(config, current, discardFetched = true)) saveConfig(config)
+            invalidateModelCache(instanceId)
+        }
+        val edit = encryptedPrefs.edit()
+        if (key == null) edit.remove("apikey_$instanceId") else edit.putString("apikey_$instanceId", key)
+        edit.apply()
     }
 
     // -- Import / Export --

@@ -673,7 +673,7 @@ private fun ColumnScope.ApiKeyConfigSection(
                 providerRepository.saveApiKey(instance.id, apiKey.trim())
             }
             // nanoMuse: keep the first ElevenLabs voice lookup alive after dismissal.
-            providerRepository.refreshModelsAfterAdd(instance, scope)
+            providerRepository.refreshModelsAfterSave(instance, scope)
             onSaved()
         },
         modifier = Modifier

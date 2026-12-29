@@ -2,6 +2,10 @@ package io.github.nanomuse.speech
 
 import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.ModelEntry
+import com.openminis.app.data.model.ProviderConfig
+import com.openminis.app.data.model.ProviderCredential
+import com.openminis.app.data.model.ProviderInstance
+import com.openminis.app.data.model.ProviderType
 import com.openminis.app.provider.voice.VoiceProvider
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -26,6 +30,64 @@ internal object ElevenLabsVoices {
         id = id, displayName = name, provider = "elevenlabs",
         inputModalities = listOf("text"), outputModalities = listOf("audio"),
     )
+
+    fun isAccount(instance: ProviderInstance?): Boolean =
+        instance?.providerType == ProviderType.openAI && instance.credentialType == ProviderCredential.apiKey &&
+            endpoint(instance.customBaseURL) != null
+
+    /** Older sync clients saved bare voice IDs as generic chat models. Keep local labels and pins. */
+    fun asVoice(entry: ModelEntry): ModelEntry {
+        val base = entry.baseModel
+        val canonical = voice(base.id, base.displayName)
+        return entry.copy(
+            baseModel = base.copy(
+                provider = canonical.provider,
+                inputModalities = canonical.inputModalities,
+                outputModalities = canonical.outputModalities,
+            ),
+            overrides = entry.overrides.copy(inputModalities = null, outputModalities = null),
+        )
+    }
+
+    /** Called on a private working copy at startup and for synced IDs, even without Voices (read). */
+    fun reconcile(
+        config: ProviderConfig,
+        instance: ProviderInstance,
+        manualIds: List<String> = emptyList(),
+        discardFetched: Boolean = false,
+    ): Boolean {
+        if (!isAccount(instance)) return false
+        val pending = manualIds.toMutableSet()
+        val removed = mutableSetOf<String>()
+        var changed = false
+        val entries = config.modelEntries.listIterator()
+        while (entries.hasNext()) {
+            val entry = entries.next()
+            if (entry.providerInstanceId != instance.id) continue
+            val custom = pending.remove(entry.baseModel.id) || entry.isCustom
+            if (!custom && (discardFetched || entry.baseModel.id in retired)) {
+                removed.add(entry.id)
+                entries.remove()
+                changed = true
+                continue
+            }
+            val restored = asVoice(entry).copy(isCustom = custom)
+            if (restored != entry) {
+                entries.set(restored)
+                changed = true
+            }
+        }
+        if (removed.isNotEmpty()) {
+            config.modelGroups.forEach { group -> group.memberEntryIds.removeAll { it in removed } }
+            config.agentLoopModelEntryIds.removeAll { it in removed }
+        }
+        for (id in pending) {
+            if (id.isBlank()) continue
+            config.modelEntries.add(ModelEntry(instance.id, voice(id, id), isCustom = true))
+            changed = true
+        }
+        return changed
+    }
 
     /** A user may have named a voice locally before granting Voices (read). */
     fun excludingCustom(voices: List<LLMModel>, existing: List<ModelEntry>): List<LLMModel> {

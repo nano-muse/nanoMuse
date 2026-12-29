@@ -540,6 +540,8 @@ and select it for **Voice Output**. If you used an old preset, select a new voic
 Listing requires **Voices (read)** and skips default voices and voices with custom rates.
 You can also enter a voice ID under **Add Custom Model**. Refresh keeps these IDs.
 Both options require **Text to Speech** permission to read aloud.
+With provider sync enabled, manually added voice IDs can follow you to another phone.
+Each phone refreshes the account list separately. Changing the key clears the old list.
 
 For Alibaba Model Studio, `paraformer-realtime-v2` transcribes recorded speech through
 the native DashScope WebSocket API. Read-aloud supports `cosyvoice-v2` through that API

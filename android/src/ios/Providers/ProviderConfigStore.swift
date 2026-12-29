@@ -843,13 +843,17 @@ final class ProviderConfigStore: ObservableObject {
         var changed = false
         for instance in config.instances {
             guard let tpl = VoiceProviderTemplate.template(forBaseURL: instance.effectiveCustomBaseURL) else { continue }
-            // nanoMuse: only the four old ElevenLabs seeds are obsolete, not hand-entered IDs.
+            // nanoMuse: repair voice IDs imported as chat models by older phones.
             if tpl.id == "elevenlabs" {
-                let count = config.modelEntries.count
-                config.modelEntries.removeAll {
-                    $0.providerInstanceId == instance.id && NanoMuseElevenLabsVoices.retiredSeed($0)
+                let restored = NanoMuseElevenLabsVoices.isAccount(instance)
+                    ? NanoMuseElevenLabsVoices.reconcile(config.modelEntries, instanceId: instance.id)
+                    : config.modelEntries.filter {
+                        $0.providerInstanceId != instance.id || !NanoMuseElevenLabsVoices.retiredSeed($0)
+                    }
+                if restored != config.modelEntries {
+                    config.modelEntries = restored
+                    changed = true
                 }
-                if count != config.modelEntries.count { changed = true }
                 continue
             }
             let templateById = Dictionary(tpl.mockModels.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -931,6 +935,28 @@ final class ProviderConfigStore: ObservableObject {
         if changed { save() }
     }
 
+    // nanoMuse: import synced IDs together, including on accounts without voice list access.
+    func applySyncedVoices(for target: ProviderInstance, apiKey: String, ids: [String], customModels: Bool) {
+        guard let current = instance(for: target.id), NanoMuseElevenLabsVoices.isAccount(current),
+              current.effectiveCustomBaseURL == target.effectiveCustomBaseURL,
+              (ProviderKeychainHelper.loadAPIKey(instanceId: target.id) ?? "") == apiKey else { return }
+        let restored = NanoMuseElevenLabsVoices.reconcile(
+            config.modelEntries, instanceId: target.id, syncedIDs: ids, customModels: customModels
+        )
+        guard restored != config.modelEntries else { return }
+        config.modelEntries = restored
+        save()
+    }
+
+    // nanoMuse: key rotation drops the account list, never a user's explicit voice IDs.
+    fileprivate func forgetElevenLabsCatalogue(for instanceId: String) {
+        guard let instance = instance(for: instanceId) else { return }
+        var updated = config
+        guard NanoMuseElevenLabsVoices.forgetCatalogue(&updated, for: instance) else { return }
+        config = updated
+        save()
+    }
+
     func updateInstance(_ instance: ProviderInstance) {
         guard let idx = config.instances.firstIndex(where: { $0.id == instance.id }) else { return }
         // If the user changed the base URL or v1 suffix, the previously probed image
@@ -940,6 +966,11 @@ final class ProviderConfigStore: ObservableObject {
         let old = config.instances[idx]
         if old.customBaseURL != updated.customBaseURL || old.appendV1Suffix != updated.appendV1Suffix {
             updated.imageEndpointResolved = nil
+        }
+        // nanoMuse: an account's fetched voices are specific to its region.
+        if NanoMuseElevenLabsVoices.isAccount(old),
+           NanoMuseElevenLabsVoices.endpoint(old.effectiveCustomBaseURL) != NanoMuseElevenLabsVoices.endpoint(updated.effectiveCustomBaseURL) {
+            NanoMuseElevenLabsVoices.forgetCatalogue(&config, for: old)
         }
         config.instances[idx] = updated
         save()
@@ -1501,7 +1532,10 @@ final class ProviderConfigStore: ObservableObject {
         guard !config.modelEntries.contains(where: {
             $0.providerInstanceId == entry.providerInstanceId && $0.baseModel.id == entry.baseModel.id
         }) else { return false }
-        let inferredModel = entry.baseModel.withInferredModality()
+        // nanoMuse: neither an ElevenLabs ID nor its local nickname is a chat model name.
+        let isVoice = NanoMuseElevenLabsVoices.isAccount(instance(for: entry.providerInstanceId))
+        let inferredModel = isVoice ? NanoMuseElevenLabsVoices.voice(id: entry.baseModel.id, name: entry.baseModel.displayName)
+                                    : entry.baseModel.withInferredModality()
         // Stamp userModifiedAt — addEntry is only called when the user explicitly
         // creates a custom entry (UI "Add Model" flow), so the entry carries user intent.
         // [T-provider-entry-composite-key] uuid param wants the random uuid,
@@ -1613,7 +1647,7 @@ final class ProviderConfigStore: ObservableObject {
         let newEntries = models.map { model -> ModelEntry in
             let prior = existingByModelId[model.id]
             // nanoMuse: retain custom IDs and the account's explicit speech modality.
-            if model.provider == "elevenlabs", let prior, prior.isCustom { return prior }
+            if model.provider == "elevenlabs", let prior, prior.isCustom { return NanoMuseElevenLabsVoices.repaired(prior) }
             var resolved = model.provider == "elevenlabs" ? model : model.withInferredModality()
             if let templateModality = templateModalityById[model.id] {
                 resolved = resolved.withModalityOverride(templateModality)
@@ -1632,9 +1666,10 @@ final class ProviderConfigStore: ObservableObject {
 
         // Keep custom entries whose model ID was NOT covered by the refreshed list — enrich them too
         let remainingCustom = existing.filter { $0.isCustom && !refreshedModelIds.contains($0.baseModel.id) }
+        // nanoMuse: repair old custom voice IDs even when a refresh returns an empty list.
+        let isElevenLabs = NanoMuseElevenLabsVoices.isAccount(instance(for: instanceId))
         let enrichedCustom = remainingCustom.map { entry in
-            // nanoMuse: a saved voice name must not trigger chat-model modality inference.
-            if entry.baseModel.provider == "elevenlabs" { return entry }
+            if isElevenLabs { return NanoMuseElevenLabsVoices.repaired(entry) }
             return ModelEntry(
                 uuid: entry.uuid,
                 providerInstanceId: entry.providerInstanceId,
@@ -2072,7 +2107,12 @@ final class ProviderConfigStore: ObservableObject {
         // now-removed duplicate doesn't become a dangling reference. Because
         // the representative is chosen deterministically, every device
         // converges to the SAME survivor and the SAME group references.
-        let (deduped, prunedEntryIds) = Self.dedupeEntriesByModel(newConfig)
+        // nanoMuse: iCloud can also restore pre-upgrade voice IDs with chat capabilities.
+        let (merged, prunedEntryIds) = Self.dedupeEntriesByModel(newConfig)
+        var deduped = merged
+        for instance in deduped.instances where NanoMuseElevenLabsVoices.isAccount(instance) {
+            deduped.modelEntries = NanoMuseElevenLabsVoices.reconcile(deduped.modelEntries, instanceId: instance.id)
+        }
 
         // [T-ios-config-noop-publish-storm] No-op compensation short-circuit.
         // The periodic fetchRecent poll is purely a safety net — the common
@@ -2680,7 +2720,8 @@ final class ProviderConfigStore: ObservableObject {
             let token = try await GeminiOAuthManager.shared.validAccessToken(instanceId: instance.id)
             let projectID = GeminiOAuthManager.shared.gcpProjectID(instanceId: instance.id)
             return try await GeminiModelsAPI.fetchModels(oauthToken: token, gcpProjectID: projectID ?? "", customBaseURL: customBase)
-        case (.openAI, .apiKey):
+        // nanoMuse: the chat protocol toggle does not change the ElevenLabs voice endpoint.
+        case (.openAI, .apiKey), (.openAIResponses, .apiKey):
             guard let key = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) else {
                 throw ModelRefreshError.noCredential
             }
@@ -2723,11 +2764,6 @@ final class ProviderConfigStore: ObservableObject {
                 throw ModelRefreshError.noCredential
             }
             return try await OpenRouterModelsAPI.fetchModels(apiKey: key, forceRefresh: forceRefresh)
-        case (.openAIResponses, .apiKey):
-            guard let key = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) else {
-                throw ModelRefreshError.noCredential
-            }
-            return try await OpenAIModelsAPI.fetchModels(apiKey: key, baseURL: customBase, appendV1Suffix: appendV1, forceRefresh: forceRefresh, userAgent: ua)
         case (.openAIResponses, .oauth):
             // Responses API provider type only supports API key auth
             return ModelsDevAPI.enrichModels(ProviderType.openAIResponses.builtInModels)
@@ -2871,7 +2907,7 @@ final class ProviderConfigStore: ObservableObject {
         do {
             let models = try await fetchModelsForInstance(instance, forceRefresh: forceRefresh)
             // nanoMuse: an account with no saved voices has a valid empty list.
-            if !models.isEmpty || NanoMuseElevenLabsVoices.endpoint(instance.effectiveCustomBaseURL) != nil {
+            if !models.isEmpty || NanoMuseElevenLabsVoices.isAccount(instance) {
                 return ModelFetchResult(models: models, source: "api", warnings: [])
             }
             let msg = "API returned empty model list"
@@ -3078,6 +3114,8 @@ enum ProviderKeychainHelper {
     }
 
     static func saveAPIKey(_ key: String, instanceId: String, caller: String = #function) {
+        // nanoMuse: writing an unchanged key during sync must not discard its voice list.
+        let keyChanged = loadAPIKey(instanceId: instanceId) != key
         let service = "io.github.nanomuse.app.provider.\(instanceId)"
         // Delete both legacy (non-sync) and synchronizable entries
         let deleteQuery: [String: Any] = [
@@ -3099,7 +3137,7 @@ enum ProviderKeychainHelper {
         stampAPIKeySavedAt(Date(), instanceId: instanceId)
         AppLogger(category: "Keychain").info("write apiKey instanceId=\(instanceId.prefix(8)) keyLen=\(key.count) addStatus=\(addStatus) caller=\(caller)")
         // Refresh credential-derived UI (provider list "configured" dot, etc).
-        notifyAuthChanged(instanceId: instanceId)
+        notifyAuthChanged(instanceId: instanceId, discardAccountVoices: keyChanged || addStatus != errSecSuccess) // nanoMuse
         Task { @MainActor in NanoMuseProviderSync.shared.changed(instanceId) } // nanoMuse: sync API key changes across devices
     }
 
@@ -3155,7 +3193,7 @@ enum ProviderKeychainHelper {
         // device) isn't blocked by a stale "local is newer" comparison.
         UserDefaults.standard.removeObject(forKey: apiKeySavedAtUDKey(instanceId: instanceId))
         AppLogger(category: "Keychain").info("delete apiKey instanceId=\(instanceId.prefix(8)) legacyStatus=\(s1) syncStatus=\(s2) caller=\(caller)")
-        notifyAuthChanged(instanceId: instanceId)
+        notifyAuthChanged(instanceId: instanceId, discardAccountVoices: true) // nanoMuse: forget account-only voices too.
     }
 
     // MARK: - OAuth Token (per-instance)
@@ -3164,9 +3202,16 @@ enum ProviderKeychainHelper {
     /// (invalidates the L1 resolveCurrentEntry cache) and drops this instance's
     /// L2 credential cache entry so the next `hasAnyCredential` re-reads Keychain.
     /// [T-new-session-hang-credential-cache]
-    private static func notifyAuthChanged(instanceId: String) {
+    // nanoMuse: keep manual voice IDs usable when a new key can synthesize but cannot list voices.
+    private static func notifyAuthChanged(instanceId: String, discardAccountVoices: Bool = false) {
         ProviderCredentialCache.shared.invalidate(instanceId)
-        Task { @MainActor in ProviderConfigStore.shared.authRevision &+= 1 }
+        Task { @MainActor in
+            let store = ProviderConfigStore.shared
+            if discardAccountVoices {
+                store.forgetElevenLabsCatalogue(for: instanceId)
+            }
+            store.authRevision &+= 1
+        }
     }
 
     /// [T-ios-backup-credential-restore] Raw-bytes accessors for the structured

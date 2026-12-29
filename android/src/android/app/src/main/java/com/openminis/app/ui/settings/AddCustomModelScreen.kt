@@ -78,7 +78,7 @@ fun AddCustomModelScreen(
             onClick = {
                 val name = displayName.ifBlank { modelId }
                 // nanoMuse: a manually entered ElevenLabs ID is a voice, including with TTS-only keys.
-                val model = if (io.github.nanomuse.speech.ElevenLabsVoices.endpoint(instance.customBaseURL) != null) {
+                val model = if (io.github.nanomuse.speech.ElevenLabsVoices.isAccount(instance)) {
                     io.github.nanomuse.speech.ElevenLabsVoices.voice(modelId.trim(), name.trim())
                 } else LLMModel(
                     id = modelId.trim(),
