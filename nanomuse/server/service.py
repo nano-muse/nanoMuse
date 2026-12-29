@@ -1670,7 +1670,11 @@ class MuseService:
                     if budget_stopped:
                         s_state = "failed"
                         s_reason = f"budget:{budget_stopped}"
-                    elif thread.agent.last_stop_reason in ("step_limit", "terminate_failure"):
+                    elif thread.agent.last_stop_reason in (
+                        "step_limit",
+                        "terminate_failure",
+                        "empty_reply",
+                    ):
                         s_state = "failed"
                         s_reason = thread.agent.last_stop_reason
                     else:

@@ -72,6 +72,8 @@ older worker write cannot replace it afterwards. The model conversation history 
 to a temporary file beside its destination and atomically replaced, so a failed write keeps
 the previous valid JSON.
 
+The agent prompts the model once after a reply with no text or tool calls. After two consecutive empty replies with no fallback answer, the turn ends with `empty_reply` and the goal run is recorded as failed. A tool call or a new user message resets the count.
+
 ## Extension points
 
 | Want to add… | Do this |

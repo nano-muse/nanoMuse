@@ -945,6 +945,51 @@ async def test_assess_crash_is_one_failed_call_not_the_turn(settings: Settings):
     assert second.content == "took a"
 
 
+@pytest.mark.parametrize("tool", ["add", "missing"])  # one works, one fails
+@pytest.mark.parametrize("blank", ["", " \n", None])
+async def test_only_empty_replies_in_a_row_end_the_turn(
+    settings: Settings, blank: str | None, tool: str
+):
+    empty = LLMResponse(content=blank)
+    add = LLMResponse(tool_calls=[tc(tool, a=1, b=1)])
+    agent, llm, *_ = make_agent(settings, [empty, add, empty, add, empty, LLMResponse(content="2")])
+    assert await agent.run("1+1") == "2"
+    assert agent.last_stop_reason == "normal" and len(llm.calls) == 6
+
+    agent, llm, *_ = make_agent(settings, [add, empty, empty, LLMResponse(content="late")])
+    assert await agent.run("1+1") == ""
+    assert agent.last_stop_reason == "empty_reply" and len(llm.calls) == 3
+
+
+async def test_a_new_message_restarts_the_count_of_empty_replies(settings: Settings):
+    def empty(_: list[Message]) -> LLMResponse:
+        agent.inbox.put_nowait(Incoming("And 2+2?"))
+        return LLMResponse(content="")
+
+    script = [empty, LLMResponse(content=""), LLMResponse(content="2 and 4")]
+    agent, llm, *_ = make_agent(settings, script)
+    agent.inbox = asyncio.Queue()
+    assert await agent.run("1+1") == "2 and 4"
+    assert len(llm.calls) == 3
+
+
+async def test_empty_replies_between_steps_stay_within_the_step_limit(settings: Settings):
+    settings.agent.max_steps = 3
+    add = LLMResponse(tool_calls=[tc("add", a=1, b=1)])
+    empty = LLMResponse(content="")
+    script = [empty, add, empty, LLMResponse(content="Got this far.")]
+    agent, llm, *_ = make_agent(settings, script)
+    assert await agent.run("1+1") == "Got this far."
+    assert agent.last_stop_reason == "step_limit" and len(llm.calls) == 4
+
+
+async def test_repeated_reasoning_is_still_the_answer(settings: Settings):
+    thought = LLMResponse(reasoning="It is 4.")
+    agent, *_ = make_agent(settings, [thought, thought])
+    assert await agent.run("2+2") == "It is 4."
+    assert agent.last_stop_reason == "normal"
+
+
 async def test_language_rule_prefers_the_clients_ui_language(settings: Settings):
     """The client's screens are in one language; the reply is in it, whatever script a
     short message happens to be in. Without a client language the script decides."""

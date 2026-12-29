@@ -694,6 +694,7 @@ class MuseAgent:
                 step += 1
                 if self._drain_inbox():
                     logger.debug("folded queued user message(s) into the running turn")
+                    empty_replies = 0  # a new message deserves its own second try
                     # the language rule and the memory section follow the latest message
                     latest = self.messages[-1].content or ""
                     system_prompt = self.build_system_prompt(latest, await self.recall_for(latest))
@@ -744,7 +745,7 @@ class MuseAgent:
                 )
 
                 if not response.tool_calls:
-                    if response.content:
+                    if response.content and response.content.strip():
                         final = response.content
                         self.last_stop_reason = "normal"
                         break
@@ -753,9 +754,10 @@ class MuseAgent:
                         if response.reasoning and response.reasoning.strip():
                             final = response.reasoning.strip()
                             self.ui.on_text_delta(final)
+                            self.last_stop_reason = "normal"
                         else:
                             final = ""
-                        self.last_stop_reason = "normal"
+                            self.last_stop_reason = "empty_reply"
                         break
                     nudge = (
                         "(Your reply contained only internal thinking with no visible answer. Write your final response directly outside thinking tags.)"
@@ -765,6 +767,7 @@ class MuseAgent:
                     self.messages.append(Message.user(nudge))
                     continue
 
+                empty_replies = 0  # only replies in a row count, and this one asked for a tool
                 stop = False
                 batch_failed = False
                 pictures: list[str] = []
