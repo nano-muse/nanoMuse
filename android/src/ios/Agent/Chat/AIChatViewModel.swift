@@ -1872,10 +1872,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             + "Shared directory /var/minis/ (bidirectional read/write between shell and app):\n"
             + "  /var/minis/attachments/ — Media files (images, audio, video). Display inline with ![desc](minis://attachments/filename).\n"
             + "  /var/minis/workspace/   — Working files (scripts, data, configs). Link with [name](minis://workspace/filename).\n"
-            // nanoMuse: the Library space, state and icon conventions.
+            // nanoMuse: the Library space, state and icon generation guidelines.
             + "  For a named space the user wants to reopen, create or update /var/minis/workspace/spaces/<name>/index.html (use a short name like catalog).\n"
             + "  A space can share /var/minis/workspace/spaces/<name>/state.json (up to 1 MB). After creating index.html, use file_read and pass its space_revision to file_write or file_edit. Never use shell or append for this file. In the page, check window.nanoMuseSpace first: it is only available from Library > Spaces or a sidebar pin. Await getState() and setState(value) on it. On conflict, keep error.unsavedValue and merge with a fresh read before saving again.\n"
-            + "  When creating a space, if you can generate images, add a small PNG icon (up to 512 KB) at /var/minis/workspace/spaces/<name>/icon.png.\n"
+            + "  When creating a space, if you can generate images, add a small, rounded 3D icon (PNG, up to 512 KB) at /var/minis/workspace/spaces/<name>/icon.png. Center the subject so it fills at least 80% of the square, with an edge-to-edge solid-color background and no ground shadow, margins or text.\n"
             + "  /var/minis/offloads/    — Auto-saved large outputs. Read with file_read.\n"
             + "  /var/minis/browser/     — Browser screenshots and extracts.\n"
             + "  /var/minis/shared/      — Cross-session shared storage for artifacts and documents. Organize by project or topic (e.g. shared/myproject/, shared/datasets/). Do NOT store temporary files here.\n"

@@ -55,24 +55,29 @@ struct NanoMuseSpaceIcon: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            Color(red: 0.263, green: 0.349, blue: 0.522)
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Text(String(id.name.prefix(1))).font(.headline).foregroundStyle(.white)
+        let size: CGFloat = 30
+        // nanoMuse: Use NanoMuseBrandMark's corner radius only for PNGs.
+        let shape = image == nil
+            ? RoundedRectangle(cornerRadius: 8)
+            : RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        Color(red: 0.263, green: 0.349, blue: 0.522)
+            .frame(width: size, height: size)
+            .overlay(alignment: .center) {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Text(String(id.name.prefix(1))).font(.headline).foregroundStyle(.white)
+                }
             }
-        }
-        .frame(width: 30, height: 30)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityHidden(true)
-        .task(id: visible ? id : nil) {
-            image = nil
-            guard visible else { return }
-            let files = NanoMuseSpaceFiles(base: AIChatViewModel.minisPersistentBase, id: id)
-            let icon = await Task.detached(priority: .utility) { Self.decode(files.icon()) }.value
-            if !Task.isCancelled { image = icon }
-        }
+            .clipShape(shape)
+            .accessibilityHidden(true)
+            .task(id: visible ? id : nil) {
+                image = nil
+                guard visible else { return }
+                let files = NanoMuseSpaceFiles(base: AIChatViewModel.minisPersistentBase, id: id)
+                let icon = await Task.detached(priority: .utility) { Self.decode(files.icon()) }.value
+                if !Task.isCancelled { image = icon }
+            }
     }
 
     nonisolated static func decode(_ data: Data?) -> UIImage? {

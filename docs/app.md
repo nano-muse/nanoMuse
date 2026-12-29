@@ -97,7 +97,9 @@ A space is a nonempty `spaces/<name>/index.html` file. Start the folder name wit
 
 On iPhone and Android, the list shows the 600 most recently edited spaces in your visible chats. Switching accounts refreshes the list and closes any open preview. Two chats can have spaces with the same name. Each opens through `minis://workspace/spaces/<name>/index.html` in its own chat’s workspace.
 
-Long-press a space in Library and choose **Pin to sidebar**. Pins appear above the side chats in the order you pinned them. They stay on this device for this account. If the page or chat is gone, tapping the pin shows an error. Long-press the pin to choose **Unpin from sidebar**. Both lists use `spaces/<name>/icon.png` (a PNG up to 512 KB) or the first character of the name on a colored background.
+Long-press a space in Library and choose **Pin to sidebar**. Pins appear above the side chats in the order you pinned them. They stay on this device for this account. If the page or chat is gone, tapping the pin shows an error. Long-press the pin to choose **Unpin from sidebar**.
+
+Both lists center and crop `spaces/<name>/icon.png` (a PNG up to 512 KB) to fill a rounded square. Without a usable icon, they show the first character of the name on a colored background. For a clear icon at small sizes, center a rounded 3D subject that fills at least 80% of the square, use a solid color all the way to the edges and leave out ground shadows, margins and text.
 
 A phone page opened from Spaces or a pin can share a single UTF-8 JSON document, `spaces/<name>/state.json`, with the agent in that chat. The agent uses its usual file tools. The page can use the following calls. On Android, the system WebView must support document-start scripts and web messages.
 

@@ -86,13 +86,24 @@ internal fun SpaceIcon(id: SpaceId, size: Dp, visible: Boolean = true) {
                 }.getOrNull()
             }
         }
+        val icon = bitmap
+        // nanoMuse: Use NmBrandMark's corner radius only for PNGs.
+        val radius = if (icon == null) 8.dp else size * 0.24f
         Box(
-            Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Color(0xFF435985)),
+            Modifier.size(size).clip(RoundedCornerShape(radius)).background(Color(0xFF435985)),
             contentAlignment = Alignment.Center,
         ) {
-            val icon = bitmap
-            if (icon != null) Image(icon, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Text(id.name.substring(0, id.name.offsetByCodePoints(0, 1)), color = Color.White)
+            if (icon != null) {
+                Image(
+                    bitmap = icon,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    alignment = Alignment.Center,
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Text(id.name.substring(0, id.name.offsetByCodePoints(0, 1)), color = Color.White)
+            }
         }
     }
 }
