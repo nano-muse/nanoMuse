@@ -28,6 +28,7 @@ from nanomuse.runtime import device
 from nanomuse.schema import (
     AgentState,
     Attachment,
+    LLMResponse,
     Message,
     RiskLevel,
     Role,
@@ -38,6 +39,7 @@ from nanomuse.schema import (
 from nanomuse.sentinel import AuditLog, Sentinel
 from nanomuse.skills import SkillLibrary
 from nanomuse.tools.base import BaseTool, CallAssessment, ToolCollection
+from nanomuse.tools.terminate import Terminate
 from nanomuse.ui import UI
 
 MAX_SANDBOX_WRITE_RETRIES = 2
@@ -483,7 +485,9 @@ class MuseAgent:
 
     # ------------------------------------------------------------------ stuck detection
     def _is_stuck(self) -> bool:
-        assistants = [m for m in self.messages if m.role == Role.ASSISTANT][-3:]
+        # This turn only: asking for the same thing again in a new message is not a loop.
+        turn = self.messages[self._task_start :]
+        assistants = [m for m in turn if m.role == Role.ASSISTANT][-3:]
         if len(assistants) < 3:
             return False
 
@@ -639,6 +643,33 @@ class MuseAgent:
         lines.append("Do not repeat an action listed as done unless the user asks for it again.")
         return Message.user("\n".join(lines))
 
+    async def _ask_model(
+        self, context: list[Message], tools: list[dict[str, Any]] | None
+    ) -> LLMResponse:
+        """One reply, for a step and for the wrap-up at the step limit alike."""
+        response = await task_budget.ask(
+            self.llm,
+            context,
+            tools=tools,
+            on_delta=self.ui.on_text_delta,
+            on_reasoning_delta=self.ui.on_reasoning_delta,
+        )
+        if response.finish_reason == "length" and not response.content and not response.tool_calls:
+            # the model thought until the budget ran out (reasoning models do on a
+            # hard step): the same call once more, with room to think and answer
+            logger.info("reply cut off before it began; asking again with more room")
+            response = await task_budget.ask(
+                self.llm,
+                context,
+                tools=tools,
+                on_delta=self.ui.on_text_delta,
+                on_reasoning_delta=self.ui.on_reasoning_delta,
+                max_tokens=self.llm.roomier_max_tokens(),
+            )
+        if response.request_id:
+            self.last_call = (response.request_id, response.turn_source)
+        return response
+
     async def _run(
         self,
         user_input: str,
@@ -691,35 +722,12 @@ class MuseAgent:
                 step += 1
                 if self._drain_inbox():
                     logger.debug("folded queued user message(s) into the running turn")
+                    empty_replies = 0  # a new message deserves its own second try
                     # the language rule and the memory section follow the latest message
                     latest = self.messages[-1].content or ""
                     system_prompt = self.build_system_prompt(latest, await self.recall_for(latest))
                 context = self._request_context(system_prompt, tool_params)
-                response = await task_budget.ask(
-                    self.llm,
-                    context,
-                    tools=tool_params,
-                    on_delta=self.ui.on_text_delta,
-                    on_reasoning_delta=self.ui.on_reasoning_delta,
-                )
-                if (
-                    response.finish_reason == "length"
-                    and not response.content
-                    and not response.tool_calls
-                ):
-                    # the model thought until the budget ran out (reasoning models do on a
-                    # hard step): the same call once more, with room to think and answer
-                    logger.info("reply cut off before it began; asking again with more room")
-                    response = await task_budget.ask(
-                        self.llm,
-                        context,
-                        tools=tool_params,
-                        on_delta=self.ui.on_text_delta,
-                        on_reasoning_delta=self.ui.on_reasoning_delta,
-                        max_tokens=self.llm.roomier_max_tokens(),
-                    )
-                if response.request_id:
-                    self.last_call = (response.request_id, response.turn_source)
+                response = await self._ask_model(context, tool_params)
                 if self.llm.vision_available is False and not self._told_no_vision:
                     if any(m.images for m in self.messages if m.role == Role.USER):
                         self._told_no_vision = True
@@ -741,7 +749,7 @@ class MuseAgent:
                 )
 
                 if not response.tool_calls:
-                    if response.content:
+                    if response.content and response.content.strip():
                         final = response.content
                         self.last_stop_reason = "normal"
                         break
@@ -750,9 +758,10 @@ class MuseAgent:
                         if response.reasoning and response.reasoning.strip():
                             final = response.reasoning.strip()
                             self.ui.on_text_delta(final)
+                            self.last_stop_reason = "normal"
                         else:
                             final = ""
-                        self.last_stop_reason = "normal"
+                            self.last_stop_reason = "empty_reply"
                         break
                     nudge = (
                         "(Your reply contained only internal thinking with no visible answer. Write your final response directly outside thinking tags.)"
@@ -762,13 +771,29 @@ class MuseAgent:
                     self.messages.append(Message.user(nudge))
                     continue
 
+                empty_replies = 0  # only replies in a row count, and this one asked for a tool
                 stop = False
+                batch_failed = False
                 pictures: list[str] = []
                 for call in response.tool_calls:
                     budget = task_budget.current()
                     if budget is not None:
                         budget.check()
                     tool = self.tools.get(call.name)
+                    if (
+                        batch_failed
+                        and isinstance(tool, Terminate)
+                        and call.arguments.get("status") != "failure"
+                    ):
+                        # The model wrote this summary before it could see the failure. The
+                        # step may not matter to the task, so the model reads the results
+                        # and decides again; nothing after `terminate` runs either.
+                        self._repair_dangling_tool_calls(
+                            reason="Not run: a tool failed in this same reply, before you "
+                            "could see its result. Read the results above, then continue the "
+                            "task or call `terminate` again."
+                        )
+                        break
                     assessment = None
                     if tool is None:
                         summary = f"{call.name}(?)"
@@ -803,6 +828,8 @@ class MuseAgent:
                     self.ui.on_tool_result(call, result)
                     call_entry["ok"] = result.ok
                     call_entry["blocked"] = result.blocked
+                    if not result.ok:
+                        batch_failed = True
                     tool_message = Message.tool(result.for_model(), call.id, call.name)
                     tool_message.meta["tool_ok"] = result.ok  # read by the task ledger
                     self.messages.append(tool_message)
@@ -810,6 +837,15 @@ class MuseAgent:
                         pictures.extend(result.images)
                     if result.stop:
                         final = result.output
+                        given = call.arguments.get("summary")
+                        if (
+                            isinstance(tool, Terminate)
+                            and result.ok
+                            and not (isinstance(given, str) and given.strip())
+                            and (response.content or "").strip()
+                        ):
+                            # the model wrote its answer beside the call and left the summary out
+                            final = response.content
                         self.last_stop_reason = (
                             "terminate_failure"
                             if call.name == "terminate"
@@ -845,24 +881,28 @@ class MuseAgent:
                 wrap_up = Message.user(prompts.MAX_STEPS_PROMPT)
                 wrap_up.meta["wrap_up"] = True
                 context = self._request_context(system_prompt, None, wrap_up)
-                response = await task_budget.ask(
-                    self.llm,
-                    context,
-                    tools=None,
-                    on_delta=self.ui.on_text_delta,
-                    on_reasoning_delta=self.ui.on_reasoning_delta,
-                )
-                final = response.content or "(step limit reached)"
+                response = await self._ask_model(context, None)
+                final = response.content or ""
+                if not final.strip():
+                    final = "(step limit reached)"
                 reply = response.to_message()
-                if reply.tool_calls:
-                    # No tools were offered, so nothing will answer these calls. Without
-                    # them the reply needs text: some providers reject an empty one.
-                    reply.tool_calls = None
-                    reply.content = final
+                # No tools were offered, so nothing will answer any calls in the reply. The
+                # text is saved as it is shown: some providers reject an empty reply.
+                reply.tool_calls = None
+                reply.content = final
+                reply.meta.update({"step": step, "usage": response.usage})
                 # The prompt joins the history with its reply: left behind by a failed
                 # request, it would tell the next turn not to call tools.
                 self.messages += [wrap_up, reply]
-                self.ui.on_assistant_message(response.content, response.reasoning)
+                self.ui.on_assistant_message(final, response.reasoning)
+                self.audit.record(
+                    "assistant_message",
+                    step=step,
+                    content=final,
+                    tool_calls=[tc.function.name for tc in response.tool_calls],
+                    usage=response.usage,
+                    wrap_up=True,  # any calls listed here were ignored
+                )
                 self.last_stop_reason = "step_limit"
             self.state = AgentState.FINISHED
         except asyncio.CancelledError:

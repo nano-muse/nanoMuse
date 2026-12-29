@@ -26,7 +26,9 @@ sequenceDiagram
     A-->>U: final summary
 ```
 
-`MuseAgent.run()` builds the system prompt once per turn (profile, language rule, relevant memories, active goals), then loops: ask the model, hand each tool call to `Sentinel.guard()`, append results, stop when the model calls `terminate` or replies without tools. Messages that arrive mid-turn (from the app) are folded in before the next model call. Stuck detection fires when the same call repeats without progress; `max_steps` forces a wrap-up.
+`MuseAgent.run()` builds the system prompt once per turn (profile, language rule, relevant memories, active goals), then loops: ask the model, hand each tool call to `Sentinel.guard()`, append results, stop when the model calls `terminate` or replies without tools. Messages that arrive mid-turn (from the app) are folded in before the next model call. Stuck detection fires when the same call repeats three times in a row within the turn; `max_steps` forces a wrap-up.
+
+A reply can bundle `terminate` with other calls. If one of the calls before it fails, a success summary is not accepted: it was written before the model could see that result. The model gets the results in its next step and decides whether the failure matters. `terminate` with `status=failure` still ends the turn, and calls after `terminate` never run.
 
 ## Source map
 
@@ -59,6 +61,8 @@ rewrite to each paired `function_call_output`; reasoning item ids are left uncha
 
 Anything that can show the agent to a person implements `nanomuse/ui.py::UI`: text deltas, assistant messages, tool calls and results, Sentinel notices, `ask_approval()` and `ask_user()`. `ConsoleUI` is the terminal; `WebUI` turns the same callbacks into timeline events and WebSocket messages and parks approvals in futures until the app answers. A Telegram or desktop front-end would be another implementation of the same protocol, or a client of the HTTP API.
 
+The built-in `terminate` tool supplies the final answer in `summary`. If the summary is missing or blank, the runtime uses any nonblank text from the same reply.
+
 ## Threads in the app
 
 `MuseService` keeps one `MuseAgent` per thread, each with its own conversation and worker task, all sharing the memory and goals stores, the vault and the audit log. The main thread is the long conversation; side chats are separate threads; background goal passes run in their own thread and post a summary to the main one. A `contextvar` tells `WebUI` which thread a callback belongs to.
@@ -67,6 +71,8 @@ Timeline writes are coalesced but versioned: shutdown flushes the newest snapsho
 older worker write cannot replace it afterwards. The model conversation history is written
 to a temporary file beside its destination and atomically replaced, so a failed write keeps
 the previous valid JSON.
+
+The agent prompts the model once after a reply with no text or tool calls. After two consecutive empty replies with no fallback answer, the turn ends with `empty_reply` and the goal run is recorded as failed. A tool call or a new user message resets the count.
 
 ## Extension points
 
