@@ -60,6 +60,9 @@ const T = {
   incompleteInstall: zh
     ? "安装文件不完整。请退出 nanoMuse，重新下载 Windows 安装包，安装到原位置。无需卸载或删除聊天记录。"
     : "Some files are missing. Quit nanoMuse, download the Windows installer again and run it in the same location. You can keep your chats and settings.",
+  installPending: zh
+    ? "安装尚未完成。请等安装结束后再打开 nanoMuse。如果安装已中断，请重新运行安装包，安装到原位置。"
+    : "Installation has not finished. Open nanoMuse after setup finishes. If setup was interrupted, run the installer again in the same folder.",
   stopped: zh ? "nanoMuse 的后台停止了" : "nanoMuse's host stopped",
   stillStarting: zh ? "nanoMuse 还在启动" : "nanoMuse is still starting",
   stillStartingDetail: (waited: string) =>
@@ -2089,14 +2092,18 @@ async function boot(): Promise<void> {
   try {
     if (process.platform === "win32" && app.isPackaged) {
       let waiting = false;
-      const missing = await waitForWindowsInstall(resourcesDir(), () => {
+      const problem = await waitForWindowsInstall(resourcesDir(), () => {
         waiting = true;
         log("install: waiting for the Windows installer to finish");
         void mainWindow?.webContents.executeJavaScript("window.__installing?.(true)").catch(() => undefined);
       });
       if (quitting || sessionEnding) return;
-      if (missing) {
-        log(`install: missing or empty ${missing}`);
+      if (problem) {
+        if ("pending" in problem) {
+          log("install: timed out waiting for Windows setup to verify the installation");
+          throw new Error(T.installPending);
+        }
+        log(`install: missing or empty ${problem.missing}`);
         throw new Error(T.incompleteInstall);
       }
       if (waiting) void mainWindow?.webContents.executeJavaScript("window.__installing?.(false)").catch(() => undefined);
