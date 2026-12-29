@@ -154,6 +154,25 @@ test('Hopscotch is offered for own-key chat without unverified media capabilitie
   }
 })
 
+test('Xindu is offered for own-key chat across cn and global without unverified media capabilities', () => {
+  const provider = catalogue.find((p) => p.id === 'xindu')
+  assert.ok(provider)
+  assert.equal(provider.name, 'Xindu')
+  assert.equal(provider.name_zh, '星渡（Xindu）')
+  assert.equal(provider.key_url, 'https://xindu.xyz')
+  assert.equal(baseUrlFor(provider, 'cn'), 'https://xindu.xyz/v1')
+  assert.equal(baseUrlFor(provider, 'global'), 'https://xindu.xyz/v1')
+  assert.equal(provider.defaults.chat, 'deepseek-v3.2')
+  assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
+  assert.ok(waysOn(catalogue, 'cn').rest.some((p) => p.id === 'xindu'))
+  assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'xindu'))
+  for (const region of ['cn', 'global']) {
+    for (const capability of ['vision', 'image', 'video']) {
+      assert.ok(!providersWith(catalogue, capability, region).some((p) => p.id === 'xindu'))
+    }
+  }
+})
+
 test('loadCatalogue reads the asset next to lib/ and gives an empty list for a missing file', async () => {
   assert.ok((await loadCatalogue()).length >= 15)
   assert.deepEqual(await loadCatalogue('/nonexistent/providers.json'), [])
