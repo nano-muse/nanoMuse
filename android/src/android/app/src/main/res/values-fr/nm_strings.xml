@@ -1543,6 +1543,8 @@
     <string name="nm_sync_media_sub">Activé par défaut. Synchronise les photos, captures et fichiers audio et vidéo de vos discussions entre appareils. Désactivez pour synchroniser uniquement le texte et les noms de fichiers.</string>
     <string name="nm_sync_media_title">Synchroniser les images et médias</string>
     <string name="nm_wait_relay_retrying">Modèle occupé, nouvelle tentative automatique (%1$d s)…</string>
+    <string name="nm_group_fallback_default">Passer au modèle suivant en cas de limite de requêtes, de surcharge ou d’erreur réseau ou serveur. Si possible, réessayer d’abord avec le modèle actuel.</string>
+    <string name="nm_group_fallback_always">Passer au modèle suivant en cas d’erreur, même si l’authentification échoue. Si possible, réessayer d’abord avec le modèle actuel.</string>
     <string name="nm_wait_retrying">Modèle occupé, nouvelle tentative automatique (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modèle occupé, nouvelle tentative dans %3$d s (%1$d/%2$d)…</string>
     <string name="nm_version_downloading">Téléchargement de la mise à jour (%1$d%%)…</string>

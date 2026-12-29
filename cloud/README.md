@@ -213,7 +213,7 @@ for the full list. The ones that matter:
 | `UPSTREAM_TIMEOUT_S` | 180 | how long one call to the provider may take (connecting has 20 s of its own); a reservation that outlives it by two minutes is dropped |
 | `CHAT_CONCURRENCY` | 12 | simultaneous chat and screen requests across all accounts within one relay process when they use the shared queue (0 disables the limit) |
 | `CHAT_MODEL_CONCURRENCY` | unset | optional Qianfan JSON object assigning a positive integer limit to each of its two upstream models. With both limits set, each model has its own queue. Other providers keep the shared queue |
-| `CHAT_RETRIES` | 2 | retries after an upstream 429 or 5xx received before any chat output starts (0 = off; capped at 5) |
+| `CHAT_RETRIES` | 3 | relay retries for upstream 429, 5xx or connection errors before chat output starts (maximum 5). Setting 0 disables relay retries only. Requests can still queue and clients can still retry. |
 | `CALLS_KEEP_DAYS` | 90 | how long the per-call telemetry rows (`calls`: timings, outcome, shape, platform; never content) are kept before the hourly sweep removes them (0.28) |
 | `EVENTS_KEEP_DAYS` | 365 | how long the timelines' lines (`events`: sign-ins, devices joining, errors, refusals; never content) are kept before the hourly sweep removes them; the `account.deleted` lines and the ledger are never swept (0.29) |
 | `RECORD_TURNS` | `1` | the record (0.29): every chat turn kept in full — the request as sent, the answer as given, pictures as files — for the account's devices and the operator. `0` keeps none of it and answers 404 to `POST /v1/turns` and `PUT /v1/blobs` |
@@ -223,7 +223,7 @@ for the full list. The ones that matter:
 | `BLOB_MAX_BYTES` | 32 MiB | the largest file one `PUT /v1/blobs/{sha256}` may carry (a clip of the face, a picture) |
 | `MEDIA_ACCOUNT_MAX_MB` | 2048 | the most files one account may hold on the relay (its turns', its profile's and its uploads' together); a `PUT /v1/blobs` or an inlined picture past it answers 413 `quota_exceeded`, and once the store itself is at `MEDIA_MAX_GB` nothing more is taken until the hourly trim has run (507 `store_full`). 0 = no per-account cap (0.30) |
 | `RECORD_UPLOADS_PER_MINUTE` | 120 | own-key turns and files one account may send up a minute (`POST /v1/turns`, `PUT /v1/blobs`); past it 429 `rate_limited`, and the app sends the rest later (0.30) |
-| `CHAT_RETRY_BASE_S` | 0.5 | first retry pause in seconds; each later pause doubles |
+| `CHAT_RETRY_BASE_S` | 1.0 | first retry pause in seconds. Later pauses double unless the provider supplies a positive `Retry-After`. Each pause is capped at 15 seconds. |
 | `TRUSTED_PROXIES` | empty | whose `X-Forwarded-For` to believe, comma-separated addresses or networks (`*` for every peer); empty = every loopback, private, link-local and shared address (Caddy on this box or the compose network, a tailnet). Set, it is the whole list: a non-global peer not on it is not believed either |
 | `PASSWORD_MIN_LEN` | 8 | the shortest password the relay accepts (`400 password_short` below it) |
 | `PASSWORD_MAX_ATTEMPTS`, `LOCKOUT_S` | 5, 900 | wrong passwords before an account is locked for that long (a code still works) |

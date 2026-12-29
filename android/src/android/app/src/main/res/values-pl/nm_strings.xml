@@ -1550,6 +1550,8 @@
     <string name="nm_sync_media_sub">Włączone domyślnie. Synchronizuje zdjęcia, zrzuty ekranu oraz pliki audio i wideo z czatów między urządzeniami. Wyłącz, aby synchronizować tylko tekst i nazwy plików.</string>
     <string name="nm_sync_media_title">Synchronizuj obrazy i multimedia</string>
     <string name="nm_wait_relay_retrying">Model zajęty, automatyczna ponowna próba (%1$d s)…</string>
+    <string name="nm_group_fallback_default">W razie przekroczenia limitu żądań, przeciążenia usługi lub błędu sieci albo serwera wypróbuj następny model. Jeśli to możliwe, najpierw ponów próbę z bieżącym modelem.</string>
+    <string name="nm_group_fallback_always">W razie dowolnego błędu, także błędu uwierzytelniania, wypróbuj następny model. Jeśli to możliwe, najpierw ponów próbę z bieżącym modelem.</string>
     <string name="nm_wait_retrying">Model zajęty, automatyczna ponowna próba (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model zajęty, ponowna próba za %3$d s (%1$d/%2$d)…</string>
     <string name="nm_version_downloading">Pobieranie aktualizacji (%1$d%%)…</string>

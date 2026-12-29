@@ -1542,6 +1542,8 @@
     <string name="nm_sync_media_sub">Standardmäßig aktiviert. Synchronisiert Fotos, Screenshots sowie Audio- und Videodateien in deinen Chats geräteübergreifend. Wenn deaktiviert, werden nur Text und Dateinamen synchronisiert.</string>
     <string name="nm_sync_media_title">Bilder und Medien synchronisieren</string>
     <string name="nm_wait_relay_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d s)…</string>
+    <string name="nm_group_fallback_default">Bei Ratenlimits, Überlastung, Netzwerk- oder Serverfehlern zum nächsten Modell wechseln. Wenn möglich, zuerst das aktuelle Modell erneut versuchen.</string>
+    <string name="nm_group_fallback_always">Bei jedem Fehler zum nächsten Modell wechseln, auch bei fehlgeschlagener Authentifizierung. Wenn möglich, zuerst das aktuelle Modell erneut versuchen.</string>
     <string name="nm_wait_retrying">Modell ausgelastet, automatischer Neuversuch (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modell ausgelastet, Neuversuch in %3$d s (%1$d/%2$d)…</string>
     <string name="nm_version_downloading">Update wird heruntergeladen (%1$d%%)…</string>

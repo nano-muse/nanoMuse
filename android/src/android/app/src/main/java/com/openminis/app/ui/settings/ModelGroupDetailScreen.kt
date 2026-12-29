@@ -220,9 +220,10 @@ fun ModelGroupDetailScreen(
                 item {
                     SettingsSection(
                         header = stringResource(R.string.model_group_detail_fallback_trigger),
+                        // nanoMuse: Explain same-model retries before fallback in each language.
                         footer = when (fallbackStrategy) {
-                            FallbackStrategy.default -> "Fall back on rate limits (429) and server errors (5xx) only."
-                            FallbackStrategy.always -> "Fall back on any error, including network and auth failures."
+                            FallbackStrategy.default -> stringResource(R.string.nm_group_fallback_default)
+                            FallbackStrategy.always -> stringResource(R.string.nm_group_fallback_always)
                         },
                     ) {
                         SettingsChoiceRow(

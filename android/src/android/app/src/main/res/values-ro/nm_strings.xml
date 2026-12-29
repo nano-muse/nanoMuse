@@ -1546,6 +1546,8 @@
     <string name="nm_sync_media_sub">Activat implicit. Sincronizează fotografiile, capturile de ecran și fișierele audio și video din conversații între dispozitive. Dezactivează pentru a sincroniza doar textul și numele fișierelor.</string>
     <string name="nm_sync_media_title">Sincronizează imagini și fișiere media</string>
     <string name="nm_wait_relay_retrying">Model ocupat, se reîncearcă automat (%1$d s)…</string>
+    <string name="nm_group_fallback_default">Încearcă modelul următor dacă se atinge limita de cereri, serviciul este ocupat sau apare o eroare de rețea ori de server. Dacă se poate, reîncearcă mai întâi cu modelul curent.</string>
+    <string name="nm_group_fallback_always">Încearcă modelul următor la orice eroare, inclusiv la eșecul autentificării. Dacă se poate, reîncearcă mai întâi cu modelul curent.</string>
     <string name="nm_wait_retrying">Model ocupat, se reîncearcă automat (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model ocupat, se reîncearcă în %3$d s (%1$d/%2$d)…</string>
     <string name="nm_version_downloading">Se descarcă actualizarea (%1$d%%)…</string>
