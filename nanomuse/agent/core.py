@@ -483,7 +483,9 @@ class MuseAgent:
 
     # ------------------------------------------------------------------ stuck detection
     def _is_stuck(self) -> bool:
-        assistants = [m for m in self.messages if m.role == Role.ASSISTANT][-3:]
+        # This turn only: asking for the same thing again in a new message is not a loop.
+        turn = self.messages[self._task_start :]
+        assistants = [m for m in turn if m.role == Role.ASSISTANT][-3:]
         if len(assistants) < 3:
             return False
 
