@@ -28,6 +28,7 @@ from nanomuse.runtime import device
 from nanomuse.schema import (
     AgentState,
     Attachment,
+    LLMResponse,
     Message,
     RiskLevel,
     Role,
@@ -642,6 +643,33 @@ class MuseAgent:
         lines.append("Do not repeat an action listed as done unless the user asks for it again.")
         return Message.user("\n".join(lines))
 
+    async def _ask_model(
+        self, context: list[Message], tools: list[dict[str, Any]] | None
+    ) -> LLMResponse:
+        """One reply, for a step and for the wrap-up at the step limit alike."""
+        response = await task_budget.ask(
+            self.llm,
+            context,
+            tools=tools,
+            on_delta=self.ui.on_text_delta,
+            on_reasoning_delta=self.ui.on_reasoning_delta,
+        )
+        if response.finish_reason == "length" and not response.content and not response.tool_calls:
+            # the model thought until the budget ran out (reasoning models do on a
+            # hard step): the same call once more, with room to think and answer
+            logger.info("reply cut off before it began; asking again with more room")
+            response = await task_budget.ask(
+                self.llm,
+                context,
+                tools=tools,
+                on_delta=self.ui.on_text_delta,
+                on_reasoning_delta=self.ui.on_reasoning_delta,
+                max_tokens=self.llm.roomier_max_tokens(),
+            )
+        if response.request_id:
+            self.last_call = (response.request_id, response.turn_source)
+        return response
+
     async def _run(
         self,
         user_input: str,
@@ -699,31 +727,7 @@ class MuseAgent:
                     latest = self.messages[-1].content or ""
                     system_prompt = self.build_system_prompt(latest, await self.recall_for(latest))
                 context = self._request_context(system_prompt, tool_params)
-                response = await task_budget.ask(
-                    self.llm,
-                    context,
-                    tools=tool_params,
-                    on_delta=self.ui.on_text_delta,
-                    on_reasoning_delta=self.ui.on_reasoning_delta,
-                )
-                if (
-                    response.finish_reason == "length"
-                    and not response.content
-                    and not response.tool_calls
-                ):
-                    # the model thought until the budget ran out (reasoning models do on a
-                    # hard step): the same call once more, with room to think and answer
-                    logger.info("reply cut off before it began; asking again with more room")
-                    response = await task_budget.ask(
-                        self.llm,
-                        context,
-                        tools=tool_params,
-                        on_delta=self.ui.on_text_delta,
-                        on_reasoning_delta=self.ui.on_reasoning_delta,
-                        max_tokens=self.llm.roomier_max_tokens(),
-                    )
-                if response.request_id:
-                    self.last_call = (response.request_id, response.turn_source)
+                response = await self._ask_model(context, tool_params)
                 if self.llm.vision_available is False and not self._told_no_vision:
                     if any(m.images for m in self.messages if m.role == Role.USER):
                         self._told_no_vision = True
@@ -877,24 +881,28 @@ class MuseAgent:
                 wrap_up = Message.user(prompts.MAX_STEPS_PROMPT)
                 wrap_up.meta["wrap_up"] = True
                 context = self._request_context(system_prompt, None, wrap_up)
-                response = await task_budget.ask(
-                    self.llm,
-                    context,
-                    tools=None,
-                    on_delta=self.ui.on_text_delta,
-                    on_reasoning_delta=self.ui.on_reasoning_delta,
-                )
-                final = response.content or "(step limit reached)"
+                response = await self._ask_model(context, None)
+                final = response.content or ""
+                if not final.strip():
+                    final = "(step limit reached)"
                 reply = response.to_message()
-                if reply.tool_calls:
-                    # No tools were offered, so nothing will answer these calls. Without
-                    # them the reply needs text: some providers reject an empty one.
-                    reply.tool_calls = None
-                    reply.content = final
+                # No tools were offered, so nothing will answer any calls in the reply. The
+                # text is saved as it is shown: some providers reject an empty reply.
+                reply.tool_calls = None
+                reply.content = final
+                reply.meta.update({"step": step, "usage": response.usage})
                 # The prompt joins the history with its reply: left behind by a failed
                 # request, it would tell the next turn not to call tools.
                 self.messages += [wrap_up, reply]
-                self.ui.on_assistant_message(response.content, response.reasoning)
+                self.ui.on_assistant_message(final, response.reasoning)
+                self.audit.record(
+                    "assistant_message",
+                    step=step,
+                    content=final,
+                    tool_calls=[tc.function.name for tc in response.tool_calls],
+                    usage=response.usage,
+                    wrap_up=True,  # any calls listed here were ignored
+                )
                 self.last_stop_reason = "step_limit"
             self.state = AgentState.FINISHED
         except asyncio.CancelledError:

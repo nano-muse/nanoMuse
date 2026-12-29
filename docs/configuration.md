@@ -198,7 +198,7 @@ With `language = "auto"` the system prompt names the reply language and tells th
 
 `max_context_messages` trims older history at a user-message boundary when possible. If a single turn fills the window, or the only boundary left is the newest message, as in the turn after a long one, the runtime keeps the newest messages plus the complete tool exchange at the cutoff. This can exceed the configured message count by the messages needed to retain that exchange. The person's requests for the current turn and the one before it stay in view even when they fall outside the window, so a long turn does not forget what it was asked and "carry on" after one still means something, and the wrap-up at `max_steps` still sees the turn's work. Stored conversation history is unchanged.
 
-At `max_steps`, the agent asks for a summary without tools. It saves the prompt and reply together only after the request succeeds. If you stop the summary or the request fails, the next turn still has the completed work without the instruction to stop using tools. The agent ignores any tool calls in the summary.
+At `max_steps`, the agent asks for a summary without tools. It saves the prompt and reply together only after the request succeeds. If you stop the summary or the request fails, the next turn still has the completed work without the instruction to stop using tools. The agent ignores any tool calls in the summary. If the model runs out of output tokens before it writes anything, it is asked once more with a larger output limit, within the task budget. A reply without text is saved as "(step limit reached)". The summary's usage is kept with the message and in the audit log, where the entry is marked `wrap_up`.
 
 ## `[sync]`
 
