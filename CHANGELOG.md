@@ -14,6 +14,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Fixed a task reporting success when a tool in the same reply had failed. The model now sees the failure and decides again before the task ends.
+- Fixed duplicate scheduled deliveries holding a database write lock and blocking other writers.
 - Fixed step-limit summaries that came back empty or were cut off before they began. A cut-off summary gets one more try, and its usage and audit entry are now saved like any other reply.
 - Fixed summaries without tools sending native tool messages to models that use prompt-based tool calling.
 - Fixed a task ending early when a model returned empty replies between working steps. Only two empty replies in a row end the task now, and a goal run that ends without an answer is recorded as failed.
