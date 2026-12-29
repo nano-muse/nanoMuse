@@ -41,6 +41,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed pictures sent from the desktop showing up as file names on phones even with media sync on. For #1144.
 - Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
 - Moved the Asana connector on desktop, Android and iPhone to Asana MCP v2. Old connections now prompt for a new sign-in using your own Asana MCP app's client ID and secret. For #1138.
+- Fixed nanoMuse waiting two minutes and failing to open on Windows when only the uninstaller was missing or empty.
+- Fixed a Windows startup failure during updates. The installer now checks the installed files and retries an incomplete copy before launching nanoMuse.
 
 ### Android
 

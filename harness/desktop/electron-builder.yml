@@ -37,6 +37,7 @@ extraResources:
     to: runtime
     filter: ["**/*"]
 asar: true
+afterPack: scripts/windows-payload.cjs
 # the operator's native addon (@computer-use/nut-js → libnut's prebuilt .node per platform) is
 # loaded with require() from a real file, not from inside the archive (src/operator.ts)
 asarUnpack:
@@ -87,6 +88,7 @@ win:
     url: "https://nanomuse.cn/dl/win/"
 nsis:
   oneClick: false
+  include: scripts/windows-install.nsh
   perMachine: false
   allowToChangeInstallationDirectory: true
   shortcutName: nanoMuse

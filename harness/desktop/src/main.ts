@@ -27,6 +27,7 @@ import { ProtectedExit, type ExitDialog, type ExitIntent, type WorkItem, type Wo
 import { WindowsUpdates, RestartNsisUpdater } from "./windows-updates";
 import { windowsNetworkCost } from "./windows-network-cost";
 import { windowsSandboxTempEnvironment } from "./windows-sandbox-temp";
+import { waitForWindowsInstall } from "./windows-install";
 
 /**
  * nanoMuse Desktop — the nanoMuse desktop, built on DeepSeek Harness.
@@ -56,6 +57,12 @@ const zh = (app.getLocale() || "").toLowerCase().startsWith("zh");
 const T = {
   starting: zh ? "正在启动…" : "Starting…",
   notReady: zh ? "nanoMuse 没能启动" : "nanoMuse could not start",
+  incompleteInstall: zh
+    ? "安装文件不完整。请退出 nanoMuse，重新下载 Windows 安装包，安装到原位置。无需卸载或删除聊天记录。"
+    : "Some files are missing. Quit nanoMuse, download the Windows installer again and run it in the same location. You can keep your chats and settings.",
+  installPending: zh
+    ? "安装尚未完成。请等安装结束后再打开 nanoMuse。如果安装已中断，请重新运行安装包，安装到原位置。"
+    : "Installation has not finished. Open nanoMuse after setup finishes. If setup was interrupted, run the installer again in the same folder.",
   stopped: zh ? "nanoMuse 的后台停止了" : "nanoMuse's host stopped",
   stillStarting: zh ? "nanoMuse 还在启动" : "nanoMuse is still starting",
   stillStartingDetail: (waited: string) =>
@@ -2083,6 +2090,24 @@ async function loadHost(win: BrowserWindow, url: string): Promise<void> {
 async function boot(): Promise<void> {
   if (!mainWindow) mainWindow = createWindow();
   try {
+    if (process.platform === "win32" && app.isPackaged) {
+      let waiting = false;
+      const problem = await waitForWindowsInstall(resourcesDir(), () => {
+        waiting = true;
+        log("install: waiting for the Windows installer to finish");
+        void mainWindow?.webContents.executeJavaScript("window.__installing?.(true)").catch(() => undefined);
+      });
+      if (quitting || sessionEnding) return;
+      if (problem) {
+        if ("pending" in problem) {
+          log("install: timed out waiting for Windows setup to verify the installation");
+          throw new Error(T.installPending);
+        }
+        log(`install: missing or empty ${problem.missing}`);
+        throw new Error(T.incompleteInstall);
+      }
+      if (waiting) void mainWindow?.webContents.executeJavaScript("window.__installing?.(false)").catch(() => undefined);
+    }
     hostUrl = await startHost();
   } catch (exc) {
     log(`start failed: ${String(exc)}`);
