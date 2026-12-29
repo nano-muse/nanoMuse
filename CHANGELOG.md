@@ -15,6 +15,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Fixed a repeated request in a new message being treated as a loop because of calls from earlier turns.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
+- Fixed an answer being replaced by "Task finished with status" when the model wrote it beside a `terminate` call without a summary.
 
 ### Web
 

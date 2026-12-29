@@ -58,6 +58,8 @@ sequenceDiagram
 
 任何向用户展示智能体的界面，都需要实现 `nanomuse/ui.py::UI`。协议包括增量文字、助手消息、工具调用及结果、哨兵通知、`ask_approval()` 和 `ask_user()`。`ConsoleUI` 是终端实现；`WebUI` 将同样的回调转为时间线事件和 WebSocket 消息，并用 future（等待异步结果的对象）暂存审批，直到 App 回答。Telegram 或其他桌面前端也可以实现该协议，或直接作为 HTTP API 客户端连接。
 
+内置 `terminate` 工具以 `summary` 作为最终回答。如果模型漏填或留空，运行时会优先返回同一条回复里的非空正文。
+
 ## App 中的对话线程 {#threads-in-the-app}
 
 `MuseService` 为每个对话线程保留一个 `MuseAgent`。每个线程有独立对话和后台执行任务，共享记忆库、目标库、保险库和审计日志。主线程对应长期使用的「主要聊天」，旁聊各自使用独立线程；后台目标检查也在单独线程运行，再向主要聊天发送摘要。`contextvar` 用于告诉 `WebUI` 当前回调属于哪个线程。

@@ -27,7 +27,9 @@ class Terminate(BaseTool):
     risk: RiskLevel = RiskLevel.SAFE
 
     async def execute(self, status: str = "success", summary: str = "", **_: Any) -> ToolResult:
-        return ToolResult(output=summary or f"Task finished with status: {status}", stop=True)
+        if not (summary or "").strip():
+            summary = f"Task finished with status: {status}"
+        return ToolResult(output=summary, stop=True)
 
 
 class AskUser(BaseTool):
