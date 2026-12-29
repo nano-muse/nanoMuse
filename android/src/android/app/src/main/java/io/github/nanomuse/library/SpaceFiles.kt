@@ -83,6 +83,14 @@ class SpaceFiles(private val filesDir: File, val id: SpaceId) {
         }
     }
 
+    fun icon(): ByteArray? = runCatching {
+        inSpace { read(it, Paths.get("icon.png"), ICON_LIMIT) }?.takeIf { data ->
+            // BitmapFactory may decode a partial image. Reject a truncated stream before decoding.
+            data.size >= 45 && png.indices.all { data[it] == png[it] } &&
+                end.indices.all { data[data.size - end.size + it] == end[it] }
+        }
+    }.getOrNull()
+
     data class Snapshot(val text: String, val revision: String)
 
     private fun snapshot(dir: SecureDirectoryStream<Path>): Snapshot {
@@ -189,7 +197,10 @@ class SpaceFiles(private val filesDir: File, val id: SpaceId) {
 
     companion object {
         const val STATE_LIMIT = 1024 * 1024
+        const val ICON_LIMIT = 512 * 1024
         private val state = Paths.get("state.json")
+        private val png = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+        private val end = byteArrayOf(0, 0, 0, 0, 73, 69, 78, 68, -82, 66, 96, -126) // IEND
         private val writer = Any()
 
         private fun revision(bytes: ByteArray) = MessageDigest.getInstance("SHA-256")

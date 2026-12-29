@@ -157,6 +157,8 @@
     <string name="nm_library_media">Media</string>
     <string name="nm_library_spaces">Przestrzenie</string>
     <string name="nm_library_empty_spaces_body">Poproś mnie o utworzenie przestrzeni dla strony, do której chcesz wrócić.</string>
+    <string name="nm_space_pin">Przypnij do paska bocznego</string>
+    <string name="nm_space_unpin">Odepnij od paska bocznego</string>
     <string name="nm_library_space_unavailable">Ta przestrzeń nie jest już dostępna.</string>
     <string name="nm_library_empty_artifacts_title">Nic jeszcze nie powstało</string>
     <string name="nm_library_empty_artifacts_body">Dokumenty, tabele i strony, które dla ciebie napiszę, pojawią się tutaj.</string>

@@ -152,6 +152,8 @@
     <string name="nm_library_media">Médias</string>
     <string name="nm_library_spaces">Espaces</string>
     <string name="nm_library_empty_spaces_body">Demandez-moi de créer un espace pour une page que vous souhaitez rouvrir.</string>
+    <string name="nm_space_pin">Épingler à la barre latérale</string>
+    <string name="nm_space_unpin">Détacher de la barre latérale</string>
     <string name="nm_library_space_unavailable">Cet espace n’est plus disponible.</string>
     <string name="nm_library_empty_artifacts_title">Rien de créé pour l’instant</string>
     <string name="nm_library_empty_artifacts_body">Les documents, tableaux et pages que j’écris pour vous apparaîtront ici.</string>

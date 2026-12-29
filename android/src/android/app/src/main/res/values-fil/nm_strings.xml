@@ -151,6 +151,8 @@
     <string name="nm_library_media">Media</string>
     <string name="nm_library_spaces">Mga espasyo</string>
     <string name="nm_library_empty_spaces_body">Hilingin sa akin na gumawa ng espasyo para sa pahinang gusto mong buksan ulit.</string>
+    <string name="nm_space_pin">I-pin sa sidebar</string>
+    <string name="nm_space_unpin">Alisin sa sidebar</string>
     <string name="nm_library_space_unavailable">Hindi na mabuksan ang espasyong ito.</string>
     <string name="nm_library_empty_artifacts_title">Wala pang nagagawa</string>
     <string name="nm_library_empty_artifacts_body">Lalabas dito ang mga dokumento, talahanayan at pahinang isusulat ko para sa iyo.</string>

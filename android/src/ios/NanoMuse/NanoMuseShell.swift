@@ -381,6 +381,7 @@ struct NanoMuseHomeView: View {
 
     @State private var tab: NanoMuseTab = .chat
     @State private var libraryGeneration = 0
+    @StateObject private var spaces = NanoMuseSpaceStore()
     @State private var drawerOpen = false
     @State private var chatPath: [String] = []
     /// The Muse header's measured height over the main chat (`nmTopOverlay`), without the status bar.
@@ -470,6 +471,7 @@ struct NanoMuseHomeView: View {
         .animation(.easeOut(duration: 0.2), value: bottomBarHidden)
         .overlay {
             NanoMuseDrawer(
+                spaces: spaces,
                 isOpen: $drawerOpen,
                 agentName: agentName,
                 currentId: chatPath.last ?? main.chatId,
@@ -505,6 +507,12 @@ struct NanoMuseHomeView: View {
             onPrefillChat: { text in prefillMainChat(text) },
             onOpenRoutines: { showRoutines = true }
         )
+        .sheet(item: $spaces.preview) { space in
+            MinisHTMLPreviewView(fileURL: space.files.page, space: space)
+        }
+        .alert(AppLocalized("File Not Found"), isPresented: $spaces.missing) {
+            Button(AppLocalized("OK"), role: .cancel) {}
+        }
         .sheet(isPresented: $showClassic) {
             NanoMuseClassicCover(wantsSettings: classicWantsSettings)
                 .onDisappear { classicWantsSettings = false }
@@ -581,6 +589,7 @@ struct NanoMuseHomeView: View {
         .nmOnChange(of: deadlineAlerts.tapVersion) { _ in openDeadlineFeedIfNeeded() }
         .nmOnChange(of: deadlineLocks.appIsLocked) { _ in openDeadlineFeedIfNeeded() }
         .onReceive(NotificationCenter.default.publisher(for: .nanoMuseAccountSwitched)) { _ in
+            spaces.reload()
             libraryGeneration += 1 // Drop the previous account's previews and pending library scan.
             deviceChats.load()
             if let id = chatPath.last, id.hasPrefix(deviceChatPrefix),
@@ -1012,7 +1021,7 @@ struct NanoMuseHomeView: View {
                 onOpenSession: { id in openSideChat(id) }
             )
         case .library:
-            NanoMuseLibraryRoom(chrome: chrome, sessionId: main.isDraft ? nil : main.chatId)
+            NanoMuseLibraryRoom(chrome: chrome, sessionId: main.isDraft ? nil : main.chatId, spaces: spaces)
                 .id(libraryGeneration)
         }
     }
@@ -1385,6 +1394,7 @@ struct NanoMusePageSheet<Content: View>: View {
 /// to the full list, and a bottom strip — settings · system files · search
 /// · new side chat.
 struct NanoMuseDrawer: View {
+    @ObservedObject var spaces: NanoMuseSpaceStore
     @Binding var isOpen: Bool
     var agentName: String
     var currentId: String?
@@ -1525,7 +1535,9 @@ struct NanoMuseDrawer: View {
             .padding(.trailing, 10)
             .padding(.top, 14)
 
-            if filtered.isEmpty && filteredDeviceChats.isEmpty {
+            let visibleIds = Set(sessions.map(\.id))
+            let pins = spaces.pins.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+            if pins.isEmpty && filtered.isEmpty && filteredDeviceChats.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Image(systemName: "bubble.left.and.bubble.right")
                         .font(.system(size: 22))
@@ -1541,6 +1553,25 @@ struct NanoMuseDrawer: View {
                 Spacer(minLength: 0)
             } else {
                 List {
+                    ForEach(pins, id: \.self) { id in
+                        Button {
+                            close()
+                            spaces.open(id)
+                        } label: {
+                            HStack(spacing: 12) {
+                                NanoMuseSpaceIcon(id: id, visible: visibleIds.contains(id.sessionId))
+                                Text(id.name).foregroundStyle(.primary).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .listRowBackground(Color.clear)
+                        .contextMenu {
+                            Button { spaces.change(id, pin: false) } label: {
+                                Label(AppLocalized("Unpin from sidebar"), systemImage: "pin.slash")
+                            }
+                        }
+                    }
                     deviceChatRows
                     ForEach(filtered) { session in
                         Button {

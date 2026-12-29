@@ -95,6 +95,8 @@ import kotlinx.coroutines.withContext
 fun LibraryTab(
     header: @Composable () -> Unit,
     chatRepository: ChatRepository,
+    pins: PinnedSpaces,
+    onOpenSpace: (SpaceId) -> Unit,
     onPreview: (FileItem) -> Unit,
     onOpenSession: (String) -> Unit,
     bottomInset: Dp = 0.dp,
@@ -105,7 +107,6 @@ fun LibraryTab(
     val kind = LibraryKind.entries.getOrElse(segment) { LibraryKind.ARTIFACT }
     val spaces = kind == LibraryKind.SPACE
     var entries by remember(spaces) { mutableStateOf<List<LibraryEntry>?>(null) }
-    var preview by remember { mutableStateOf<LibraryEntry?>(null) }
 
     // Rescan whenever the tab comes back to the foreground: the agent may have written
     // something while the user was in the chat.
@@ -114,8 +115,6 @@ fun LibraryTab(
             entries = LibraryIndex.scan(context, chatRepository, spacesOnly = spaces)
         }
     }
-
-    preview?.let { SpacePreview(it, chatRepository) { preview = null } }
 
     val shown = remember(entries, kind) {
         entries.orEmpty().filter { it.kind == kind }
@@ -173,8 +172,9 @@ fun LibraryTab(
             }
         } else {
             items(shown, key = { it.item.file.absolutePath }) { entry ->
-                LibraryRow(entry = entry, onClick = {
-                    if (spaces) preview = entry else onPreview(entry.item)
+                val space = if (spaces) entry.sessionId?.let { SpaceId(it, entry.displayName) } else null
+                LibraryRow(entry, space, pins, onClick = {
+                    if (space != null) onOpenSpace(space) else onPreview(entry.item)
                 }, onOpenSession = onOpenSession)
             }
         }
@@ -183,10 +183,8 @@ fun LibraryTab(
 
 /** Resolve the same link as chat, scoped to the session that produced this row. */
 @Composable
-private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: () -> Unit) {
+internal fun SpacePreview(id: SpaceId, account: String, chats: ChatRepository, dismiss: () -> Unit) {
     val context = LocalContext.current
-    val id = SpaceId(entry.sessionId.orEmpty(), entry.displayName)
-    val account = remember(entry) { AccountData.key(context) }
     val scope = rememberCoroutineScope()
     var holder by remember(id, account) { mutableStateOf<WebViewHolder?>(null) }
     LaunchedEffect(id, account) {
@@ -202,7 +200,7 @@ private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: ()
                 if (!SpaceIndex.contains(files.workspace, files.page)) return@runCatching null
                 val link = "minis://workspace/spaces/${Uri.encode(id.name)}/index.html"
                 val action = ChatLinkResolver.resolve(link, sid, context) as? ChatLinkAction.SandboxFile
-                files.takeIf { action?.item?.file == it.page && it.page == entry.item.file }
+                files.takeIf { action?.item?.file == it.page }
             }.getOrNull()
         }
         holder = files?.let {
@@ -271,7 +269,10 @@ private fun iconFor(item: FileItem): ImageVector = when (item.iconRes) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryRow(entry: LibraryEntry, onClick: () -> Unit, onOpenSession: (String) -> Unit) {
+private fun LibraryRow(
+    entry: LibraryEntry, space: SpaceId?, pins: PinnedSpaces,
+    onClick: () -> Unit, onOpenSession: (String) -> Unit,
+) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     val item = entry.item
@@ -290,7 +291,9 @@ private fun LibraryRow(entry: LibraryEntry, onClick: () -> Unit, onOpenSession: 
                     .background(io.github.nanomuse.ui.home.MuseTones.fill),
                 contentAlignment = Alignment.Center,
             ) {
-                if (item.isImageFile) {
+                if (space != null) {
+                    SpaceIcon(space, 46.dp)
+                } else if (item.isImageFile) {
                     AsyncImage(model = item.file, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 } else {
                     Icon(iconFor(item), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
@@ -324,6 +327,13 @@ private fun LibraryRow(entry: LibraryEntry, onClick: () -> Unit, onOpenSession: 
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (space != null) {
+                val pinned = space in pins.items
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (pinned) R.string.nm_space_unpin else R.string.nm_space_pin)) },
+                    onClick = { menu = false; pins.change(space, !pinned) },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.nm_library_share)) },
                 onClick = {

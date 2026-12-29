@@ -68,6 +68,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.nanomuse.library.SpaceId
+import io.github.nanomuse.ui.library.PinnedSpaces
+import io.github.nanomuse.ui.library.SpaceIcon
 import com.openminis.app.R
 import com.openminis.app.data.db.ChatSessionEntity
 import com.openminis.app.data.repository.ChatRepository
@@ -105,6 +108,9 @@ import java.util.Date
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SideChatDrawer(
+    pins: PinnedSpaces,
+    showSpaceIcons: Boolean,
+    onOpenSpace: (SpaceId) -> Unit,
     agentName: String,
     chatRepository: ChatRepository,
     mainSessionId: String?,
@@ -435,7 +441,11 @@ fun SideChatDrawer(
             }
         }
 
-        if (sideChats.isEmpty() && visibleDeviceChats.isEmpty()) {
+        val spaces = remember(pins.items, query) {
+            pins.items.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
+        }
+        val visibleIds = remember(sessions) { sessions.mapTo(hashSetOf()) { it.id } }
+        if (sideChats.isEmpty() && visibleDeviceChats.isEmpty() && spaces.isEmpty()) {
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp),
                 verticalArrangement = Arrangement.Center,
@@ -464,6 +474,27 @@ fun SideChatDrawer(
             }
         } else {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
+                items(spaces, key = { "space/${it.sessionId}/${it.name}" }) { id ->
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                                .combinedClickable(onClick = { onOpenSpace(id) }, onLongClick = { menu = true })
+                                .padding(horizontal = 26.dp, vertical = 8.dp),
+                        ) {
+                            SpaceIcon(id, 30.dp, visible = showSpaceIcons && id.sessionId in visibleIds)
+                            Text(id.name, color = nmInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.nm_space_unpin)) },
+                                onClick = { menu = false; pins.change(id, false) },
+                            )
+                        }
+                    }
+                }
                 items(sideChats, key = { it.id }) { session ->
                     SideChatRow(
                         session = session,

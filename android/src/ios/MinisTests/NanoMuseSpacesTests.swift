@@ -2,6 +2,25 @@ import XCTest
 @testable import Minis
 
 final class NanoMuseSpacesTests: XCTestCase {
+    func testSpaceIconMustDecodeAsPNG() throws {
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        XCTAssertNotNil(NanoMuseSpaceIcon.decode(png))
+        XCTAssertNil(NanoMuseSpaceIcon.decode(png.prefix(8) + Data(count: 50) + png.suffix(12)))
+    }
+
+    func testPinsParticipateInAccountCleanup() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let pins = NanoMuseSpacePins(defaults: defaults, accountDirectory: NanoMuseAccountData.dirName("a"))
+        pins.items = [NanoMuseSpaceID(sessionId: "chat", name: "catalog")]
+        let saved = defaults.dictionaryRepresentation().filter { NanoMuseAccountData.isAccountPref($0.key) }
+        for key in saved.keys { defaults.removeObject(forKey: key) }
+        XCTAssertTrue(pins.items.isEmpty)
+        for (key, value) in saved { defaults.set(value, forKey: key) }
+        XCTAssertEqual(pins.items.first?.name, "catalog")
+    }
+
     func testNamesAndMinisLinks() throws {
         for name in ["catalog", "商品 目录", "2026-家計簿_v2", "cafe\u{301}"] {
             let link = try XCTUnwrap(NanoMuseSpaces.minisURL(name: name))

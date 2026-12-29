@@ -148,6 +148,8 @@
     <string name="nm_library_media">メディア</string>
     <string name="nm_library_spaces">スペース</string>
     <string name="nm_library_empty_spaces_body">後でまた開きたいページがあれば、スペースの作成を依頼してください。</string>
+    <string name="nm_space_pin">サイドバーに固定</string>
+    <string name="nm_space_unpin">サイドバーの固定を解除</string>
     <string name="nm_library_space_unavailable">このスペースはもう開けません。</string>
     <string name="nm_library_empty_artifacts_title">まだ何も作られていません</string>
     <string name="nm_library_empty_artifacts_body">あなたのために書いた文書、表、ページがここに表示されます。</string>

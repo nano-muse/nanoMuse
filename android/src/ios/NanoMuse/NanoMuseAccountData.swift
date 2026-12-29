@@ -39,13 +39,13 @@ final class NanoMuseAccountData {
     }
 
     /// The UserDefaults keys that are the account's rather than the phone's, by prefix: the
-    /// main chat and first-conversation state, the feed's, the per-session addenda and routine
+    /// main chat and first-conversation state, space pins, the feed, per-session addenda and routine
     /// wakes (keyed by the account's session and row ids), and the hub's conversation → session
     /// map (a conversation id such as `main` recurs from account to account; left in place it
     /// sent another account's hub task into this one's chat).
     nonisolated static let prefPrefixes = [
         "nanomuse.main_chat.", "nanomuse.first_conversation.", "nanomuse.feed.",
-        "nanomuse.addenda", "nanomuse.routine_wakes", "hub.session.",
+        "nanomuse.addenda", "nanomuse.routine_wakes", "hub.session.", "nanomuse.space_pins.",
     ]
 
     /// The relay's error code for a key whose account no longer exists (relay 0.1.40).

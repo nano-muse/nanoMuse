@@ -1,7 +1,8 @@
 import CryptoKit
 import Foundation
 
-struct NanoMuseSpaceID: Hashable {
+/// The only persistent reference to a space. Never persist a container URL or use the active chat.
+struct NanoMuseSpaceID: Codable, Hashable {
     let sessionId: String
     let name: String
 
@@ -9,6 +10,25 @@ struct NanoMuseSpaceID: Hashable {
         !sessionId.isEmpty && sessionId != "." && sessionId != ".." &&
             !sessionId.contains("/") && !sessionId.contains("\\") && !sessionId.contains("\0") &&
             NanoMuseSpaces.validName(name)
+    }
+}
+
+struct NanoMuseSpacePins {
+    let defaults: UserDefaults
+    let accountDirectory: String
+
+    private var key: String { "nanomuse.space_pins." + accountDirectory }
+
+    var items: [NanoMuseSpaceID] {
+        get {
+            guard let data = defaults.data(forKey: key),
+                  let pins = try? JSONDecoder().decode([NanoMuseSpaceID].self, from: data) else { return [] }
+            var seen = Set<NanoMuseSpaceID>()
+            return pins.filter { $0.valid && seen.insert($0).inserted }
+        }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: key) }
+        }
     }
 }
 
@@ -42,6 +62,7 @@ struct NanoMuseSpaceFiles {
     }
 
     static let stateLimit = 1024 * 1024
+    static let iconLimit = 512 * 1024
     let base: URL
     let id: NanoMuseSpaceID
 
@@ -94,6 +115,13 @@ struct NanoMuseSpaceFiles {
         let data = try file.read(upToCount: limit + 1) ?? Data()
         guard data.count <= limit else { throw Failure.tooLarge }
         guard data.count == info.st_size else { throw Failure.unavailable }
+        return data
+    }
+
+    func icon() -> Data? {
+        guard let data = try? inSpace({ try read("icon.png", limit: Self.iconLimit, in: $0) }),
+              data.count >= 45, data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
+              data.suffix(12).elementsEqual([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]) else { return nil }
         return data
     }
 

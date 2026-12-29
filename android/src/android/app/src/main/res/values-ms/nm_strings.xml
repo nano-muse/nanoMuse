@@ -148,6 +148,8 @@
     <string name="nm_library_media">Media</string>
     <string name="nm_library_spaces">Ruang</string>
     <string name="nm_library_empty_spaces_body">Minta saya mencipta ruang untuk halaman yang ingin anda buka semula.</string>
+    <string name="nm_space_pin">Semat pada bar sisi</string>
+    <string name="nm_space_unpin">Nyahsemat daripada bar sisi</string>
     <string name="nm_library_space_unavailable">Ruang ini tidak lagi tersedia.</string>
     <string name="nm_library_empty_artifacts_title">Belum ada yang dicipta</string>
     <string name="nm_library_empty_artifacts_body">Dokumen, jadual dan halaman yang saya tulis untuk anda akan muncul di sini.</string>

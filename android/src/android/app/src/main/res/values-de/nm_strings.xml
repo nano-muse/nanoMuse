@@ -151,6 +151,8 @@
     <string name="nm_library_media">Medien</string>
     <string name="nm_library_spaces">Räume</string>
     <string name="nm_library_empty_spaces_body">Bitte mich, einen Raum für eine Seite anzulegen, die du später wieder öffnen möchtest.</string>
+    <string name="nm_space_pin">An Seitenleiste anheften</string>
+    <string name="nm_space_unpin">Von Seitenleiste lösen</string>
     <string name="nm_library_space_unavailable">Dieser Raum ist nicht mehr verfügbar.</string>
     <string name="nm_library_empty_artifacts_title">Noch nichts erstellt</string>
     <string name="nm_library_empty_artifacts_body">Dokumente, Tabellen und Seiten, die ich für dich schreibe, erscheinen hier.</string>

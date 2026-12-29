@@ -1,7 +1,10 @@
 package io.github.nanomuse.library
 
+import io.github.nanomuse.account.AccountScope
 import java.io.File
 import java.nio.file.Files
+import java.util.Base64
+import javax.imageio.ImageIO
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -68,6 +71,7 @@ class SpaceFilesTest {
         fun rejected() {
             assertThrows(Exception::class.java) { files.snapshot().text }
             assertThrows(Exception::class.java) { files.handle("set:missing:1") }
+            assertNull(files.icon())
             assertEquals("42", other.snapshot().text)
         }
         val state = File(files.page.parent, "state.json")
@@ -209,5 +213,34 @@ class SpaceFilesTest {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    @Test fun iconOnlyReadsSmallPngFiles() {
+        val files = space()
+        val png = Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        val icon = File(files.page.parent, "icon.png")
+        assertNull(files.icon())
+        icon.writeText("broken")
+        assertNull(files.icon())
+        icon.writeBytes(png.copyOf(png.size - 1))
+        assertNull(files.icon())
+        icon.writeBytes(png)
+        assertEquals(1, ImageIO.read(files.icon()!!.inputStream()).width)
+        icon.writeBytes(png + ByteArray(SpaceFiles.ICON_LIMIT) + png.takeLast(12).toByteArray())
+        assertNull(files.icon())
+        assertTrue(icon.delete())
+        val target = temp.newFile("elsewhere").apply { writeBytes(png) }
+        Files.createSymbolicLink(icon.toPath(), target.toPath())
+        assertNull(files.icon())
+    }
+
+    @Test fun pinsPreserveSessionAndOrderAcrossRestartsAndStayAccountScoped() {
+        val pins = (0..999).map { SpaceId("chat$it", "同名") }
+        val saved = SpacePins.encode(pins + pins.first() + SpaceId("..", "invalid"))
+        assertEquals(pins, SpacePins.decode(saved))
+        assertTrue(SpacePins.decode("bad").isEmpty())
+        assertTrue(AccountScope.isAccountPref(SpacePins.key("a")))
+        assertNotEquals(SpacePins.key("a"), SpacePins.key("b"))
+        assertNotEquals(SpacePins.key("a"), SpacePins.key(AccountScope.LOCAL))
     }
 }

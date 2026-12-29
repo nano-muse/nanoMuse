@@ -74,7 +74,7 @@ object AccountScope {
     }
 
     /** The pieces of the `nanomuse` preferences that belong to the account, by key prefix. */
-    val accountPrefPrefixes: List<String> = listOf("main_chat.", "first_conversation.", "feed.")
+    val accountPrefPrefixes: List<String> = listOf("main_chat.", "first_conversation.", "feed.", "space_pins.")
 
     /** Whether a preference key is the account's rather than the phone's. */
     fun isAccountPref(key: String): Boolean = accountPrefPrefixes.any { key.startsWith(it) }

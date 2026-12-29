@@ -1,0 +1,98 @@
+package io.github.nanomuse.ui.library
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.nanomuse.account.AccountData
+import io.github.nanomuse.library.SpaceFiles
+import io.github.nanomuse.library.SpaceId
+import io.github.nanomuse.library.SpacePins
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Shared by Library and the drawer. AccountData also moves these preferences on sign-out. */
+class PinnedSpaces(private val context: Context, val account: String) {
+    private val prefs = context.getSharedPreferences("nanomuse", Context.MODE_PRIVATE)
+    private val key = SpacePins.key(account)
+    var items by mutableStateOf(SpacePins.decode(prefs.getString(key, null)))
+        private set
+
+    fun change(id: SpaceId, pin: Boolean) {
+        if (account != AccountData.key(context) || !id.valid || pin == (id in items)) return
+        items = if (pin) items + id else items - id
+        prefs.edit().putString(key, SpacePins.encode(items)).apply()
+    }
+
+    fun observe(): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+            if (changed == key) items = SpacePins.decode(prefs.getString(key, null))
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+}
+
+@Composable
+internal fun rememberPinnedSpaces(account: String): PinnedSpaces {
+    val context = LocalContext.current.applicationContext
+    val pins = remember(account) { PinnedSpaces(context, account) }
+    DisposableEffect(pins) { onDispose(pins.observe()) }
+    return pins
+}
+
+@Composable
+internal fun SpaceIcon(id: SpaceId, size: Dp, visible: Boolean = true) {
+    val context = LocalContext.current
+    key(id, visible) {
+        val bitmap by produceState<ImageBitmap?>(null) {
+            if (visible && id.valid) value = withContext(Dispatchers.IO) {
+                val data = SpaceFiles(context.filesDir, id).icon() ?: return@withContext null
+                runCatching {
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(data, 0, data.size, options)
+                    if (options.outMimeType != "image/png" ||
+                        options.outWidth !in 1..16384 || options.outHeight !in 1..16384) return@runCatching null
+                    options.inJustDecodeBounds = false
+                    options.inSampleSize = 1
+                    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 160) {
+                        options.inSampleSize *= 2
+                    }
+                    BitmapFactory.decodeByteArray(data, 0, data.size, options)?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
+        Box(
+            Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Color(0xFF435985)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val icon = bitmap
+            if (icon != null) Image(icon, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text(id.name.substring(0, id.name.offsetByCodePoints(0, 1)), color = Color.White)
+        }
+    }
+}
