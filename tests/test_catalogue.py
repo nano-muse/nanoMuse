@@ -12,7 +12,7 @@ from nanomuse.llm.factory import create_llm
 def test_the_packaged_file_is_read_once_and_has_the_thirty_four_providers():
     cat = catalogue.load()
     assert cat.source.endswith("providers.json")
-    assert len(cat.providers) == 34
+    assert len(cat.providers) == 35
     assert cat.get("bailian").capabilities == ["chat", "vision", "image", "video"]
     assert cat.get("nowhere") is None
     # the same object on every call
@@ -300,6 +300,27 @@ def test_haryai_uses_openai_chat_without_advertising_unverified_capabilities():
     assert LLMSettings(provider="haryai", model="kimi-k3.1-pro").model == "kimi-k3.1-pro"
 
 
+def test_voight_uses_openai_chat_without_advertising_unverified_capabilities():
+    cat = catalogue.load()
+    provider = cat.get("voight")
+    assert provider is not None
+    assert provider.name == "Voight"
+    assert provider.auth == ["key"]
+    assert provider.key_url == "https://dashboard.voight.xyz/keys"
+    assert provider.capabilities == ["chat"]
+    assert provider.defaults == {"chat": "qwen/qwen4-35b-a3b"}
+    assert provider in cat.providers_for("chat", "global")
+    for capability in ("vision", "image", "video"):
+        assert provider not in cat.providers_for(capability, "global")
+    assert check_provider("voight") == "voight"
+    assert resolve_provider("voight", None) == ("openai", "https://gateway.voight.xyz/v1")
+    settings = LLMSettings(provider="voight")
+    assert settings.protocol == "openai"
+    assert settings.endpoint == provider.base_url
+    assert settings.model == "qwen/qwen4-35b-a3b"
+    assert LLMSettings(provider="voight", model="qwen/qwen3.8-27b").model == "qwen/qwen3.8-27b"
+
+
 def test_providers_for_a_capability_in_a_region_keeps_the_catalogue_order():
     cat = catalogue.load()
     assert [p.id for p in cat.providers_for("image", "cn")] == [
@@ -352,6 +373,7 @@ def test_by_base_url_finds_the_entry_for_a_host_or_nothing():
     assert cat.by_base_url("https://api.hopscotchlabs.ai/v1").id == "hopscotch"
     assert cat.by_base_url("https://api.ainestracloud.com/v1").id == "ainestra"
     assert cat.by_base_url("https://api.haryai.com/v1").id == "haryai"
+    assert cat.by_base_url("https://gateway.voight.xyz/v1").id == "voight"
     assert cat.by_base_url("") is None
     # two editions on one host are told apart by the whole address, the host is only the fallback
     assert cat.by_base_url("https://opencode.ai/zen/v1").id == "opencode-zen"
