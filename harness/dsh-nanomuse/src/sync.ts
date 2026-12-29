@@ -336,6 +336,17 @@ function toConversation(value: unknown): WireConversation {
   }
 }
 
+// Old drafts and local Markdown images can still carry a type inferred from
+// the file name. Only inspect bytes already read for an enabled media upload.
+function uploadedImageType(data: Uint8Array, declared: string): string {
+  const header = Buffer.from(data.subarray(0, 12)).toString('latin1')
+  if (header.startsWith('\xff\xd8\xff')) return 'image/jpeg'
+  if (header.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
+  if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) return 'image/gif'
+  if (header.startsWith('RIFF') && header.slice(8) === 'WEBP') return 'image/webp'
+  return declared
+}
+
 function toAttachments(value: unknown): WireAttachment[] {
   if (!Array.isArray(value)) return []
   const out: WireAttachment[] = []
@@ -1747,9 +1758,10 @@ export class SyncEngine {
           const data = await item.read()
           if (canUpload() && data && data.length > 0 && data.length <= MAX_BYTES) {
             wire.size = data.length
+            if (mime.startsWith('image/')) wire.mime = uploadedImageType(data, mime)
             const sha256 = createHash('sha256').update(data).digest('hex')
             const ok = (await this.options.relay.hasBlob(token, sha256).catch(() => false))
-              || (canUpload() && await this.options.relay.putBlob(token, sha256, mime, data).catch(() => false))
+              || (canUpload() && await this.options.relay.putBlob(token, sha256, wire.mime, data).catch(() => false))
             if (ok && canUpload()) wire.sha256 = sha256
           }
         } catch {

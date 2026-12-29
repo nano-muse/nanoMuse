@@ -4593,7 +4593,9 @@ extension Array where Element == ContentPart {
             case .mediaRef(let ref):
                 if let data = await store.loadMediaData(ref) {
                     let base64 = data.base64EncodedString()
-                    let mediaType = anthropicMediaType(for: ref.mimeType)
+                    // nanoMuse: older chat records can carry the filename's type.
+                    let mime = NanoMuseChatImageFormat.mimeType(for: data, declared: ref.mimeType)
+                    let mediaType = anthropicMediaType(for: mime)
                     objects.append(.image(.init(type: .base64, mediaType: mediaType, data: base64)))
                 }
 
@@ -4669,7 +4671,8 @@ extension Array where Element == ContentPart {
                     let base64 = data.base64EncodedString()
                     parts.append([
                         "inlineData": [
-                            "mimeType": ref.mimeType,
+                            // nanoMuse: correct old image labels when rebuilding Gemini requests.
+                            "mimeType": NanoMuseChatImageFormat.mimeType(for: data, declared: ref.mimeType),
                             "data": base64,
                         ]
                     ])
@@ -4688,7 +4691,8 @@ extension Array where Element == ContentPart {
                 ]
                 if let ref = tr.mediaRef, let data = await store.loadMediaData(ref) {
                     response["image_base64"] = data.base64EncodedString()
-                    response["image_mime_type"] = ref.mimeType
+                    // nanoMuse: use the tool image's actual format on replay.
+                    response["image_mime_type"] = NanoMuseChatImageFormat.mimeType(for: data, declared: ref.mimeType)
                 }
                 parts.append(GeminiConversation.functionResponsePart(
                     name: "", response: response
@@ -5074,7 +5078,9 @@ extension RawMessage {
                 agentParts.append(.text(s))
             case .mediaRef(let ref):
                 if let data = try? Data(contentsOf: mediaResolver(ref)) {
-                    agentParts.append(.imageData(data: data, mimeType: ref.mimeType, linuxPath: ref.linuxPath))
+                    // nanoMuse: restore older or synced messages without trusting the stored type.
+                    let mime = NanoMuseChatImageFormat.mimeType(for: data, declared: ref.mimeType)
+                    agentParts.append(.imageData(data: data, mimeType: mime, linuxPath: ref.linuxPath))
                 }
             case .toolUse(let tu):
                 let input = parseJSONToDict(tu.input)
@@ -5086,8 +5092,8 @@ extension RawMessage {
                     let fileURL = mediaResolver(ref)
                     if let data = try? Data(contentsOf: fileURL) {
                         imgData = data
-                        // Sniff actual image format — stored mimeType may be wrong (e.g. png for jpeg data)
-                        imgMime = Self.sniffImageMimeType(data) ?? ref.mimeType
+                        // nanoMuse: a RIFF container alone is not enough to identify WebP.
+                        imgMime = NanoMuseChatImageFormat(data)?.mimeType ?? ref.mimeType
                     }
                 }
                 agentParts.append(.toolResult(id: tr.toolUseId, name: "", content: tr.output, isError: !tr.success, imageData: imgData, imageMimeType: imgMime, imageLinuxPath: tr.mediaRef?.linuxPath))
@@ -5097,25 +5103,6 @@ extension RawMessage {
         var msg = AgentMessage(role: agentRole, parts: agentParts)
         msg.reasoningContent = reasoningContent
         return msg
-    }
-
-    /// Detect actual image format from file magic bytes.
-    private static func sniffImageMimeType(_ data: Data) -> String? {
-        guard data.count >= 3 else { return nil }
-        let bytes = [UInt8](data.prefix(4))
-        if bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
-            return "image/jpeg"
-        }
-        if data.count >= 4 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 {
-            return "image/png"
-        }
-        if data.count >= 4 && bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38 {
-            return "image/gif"
-        }
-        if data.count >= 4 && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 {
-            return "image/webp"
-        }
-        return nil
     }
 }
 

@@ -90,6 +90,27 @@ test('chat uses the image signature without changing bytes or the display name',
   }
 })
 
+test('an absent or legacy desktop MIME still stages a supported picture, not a path', async () => {
+  const bytes = readFileSync(new URL('../assets/dragon-idle.webp', import.meta.url))
+  const controller = Object.create(client.ConversationController.prototype)
+  controller.draftAttachments = new Map()
+  controller.beginFileUpload = () => {}
+  for (const type of ['', 'application/octet-stream', 'image/jpg', 'image/pjpeg', 'image/x-png']) {
+    const file = new File([bytes], 'photo.JPEG', { type })
+    const [draft] = controller.createDrafts('chat', [file])
+    try {
+      assert.equal(draft.kind, 'image')
+      assert.equal((await encode(file)).mediaType, 'image/webp')
+    } finally {
+      if (draft.previewUrl) URL.revokeObjectURL(draft.previewUrl)
+    }
+  }
+  for (const [name, type] of [['report', ''], ['report.txt', ''], ['photo.jpg', 'text/plain'], ['photo.svg', 'image/svg+xml']]) {
+    const file = new File([bytes], name, { type })
+    assert.equal(controller.createDrafts('chat', [file])[0].kind, 'file')
+  }
+})
+
 test('unknown or incomplete signatures stay subject to Host validation, with the image allowlist intact', async () => {
   for (const header of ['', 'RIFF1234WAVE', 'GIF89', '\xff\xd8', '\x89PNG', '<svg/>']) {
     const file = new File([Buffer.from(header, 'latin1')], '', { type: 'image/jpeg' })

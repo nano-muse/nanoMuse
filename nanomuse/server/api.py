@@ -87,6 +87,7 @@ from nanomuse.config import Settings
 from nanomuse.fences import MAX_NAME
 from nanomuse.hub.client import HubError
 from nanomuse.llm.chatgpt import ChatGPTError
+from nanomuse.llm.vision import file_mime
 from nanomuse.logger import logger
 from nanomuse.server import data_export, tickets
 from nanomuse.server.channels_api import install_channels
@@ -2153,7 +2154,7 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
             raise HTTPException(403, str(exc)) from exc
         if not target.is_file():
             raise HTTPException(404, "no such file")
-        media, _ = mimetypes.guess_type(str(target))
+        media = file_mime(target)
         if media is None or target.suffix.lower() in (
             ".md",
             ".txt",

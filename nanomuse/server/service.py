@@ -12,7 +12,6 @@ import asyncio
 import contextlib
 import hashlib
 import json
-import mimetypes
 import os
 import re
 import secrets
@@ -51,6 +50,7 @@ from nanomuse.hub.service import HubService
 from nanomuse.llm import BaseLLM
 from nanomuse.llm import session as llm_session
 from nanomuse.llm.factory import create_llm, llm_ready
+from nanomuse.llm.vision import file_mime
 from nanomuse.logger import logger
 from nanomuse.memory.consolidate import TidyReport, tidy
 from nanomuse.nudges import NudgesPolicy
@@ -1390,7 +1390,7 @@ class MuseService:
             name=target.name,
             size=target.stat().st_size,
             kind=Attachment.kind_of(target.name),
-            mime=mimetypes.guess_type(target.name)[0] or "",
+            mime=file_mime(target) or "",
         )
 
     def save_upload(self, name: str, data: bytes) -> Attachment:

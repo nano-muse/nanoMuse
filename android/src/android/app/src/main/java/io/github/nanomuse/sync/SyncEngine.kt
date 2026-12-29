@@ -1,5 +1,6 @@
 package io.github.nanomuse.sync
 
+import io.github.nanomuse.chat.chatImageMime
 import java.util.UUID
 
 /**
@@ -286,8 +287,9 @@ class SyncEngine(
                 if (!a.sha256.isNullOrBlank() || a.localPath.isNullOrBlank()) return@map a
                 val loaded = runCatching { chats.readMedia(sid, a.localPath) }.getOrNull() ?: return@map a
                 val (bytes, inferredMime) = loaded
-                val mime = a.mime.takeIf { it.startsWith("image/") || it.startsWith("audio/") || it.startsWith("video/") }
+                val declared = a.mime.takeIf { it.startsWith("image/") || it.startsWith("audio/") || it.startsWith("video/") }
                     ?: inferredMime
+                val mime = chatImageMime(bytes, declared)
                 if (!mime.startsWith("image/") && !mime.startsWith("audio/") && !mime.startsWith("video/")) {
                     return@map a.copy(size = bytes.size.toLong())
                 }
@@ -508,7 +510,8 @@ class SyncEngine(
                 if (cached != null) return@map a.copy(savedMedia = cached)
                 val blob = runCatching { api.downloadBlob(sha) }.getOrNull() ?: return@map a
                 val (bytes, downloadedMime) = blob
-                val mime = a.mime.takeIf { it.isNotBlank() && it != "application/octet-stream" } ?: downloadedMime
+                val declared = a.mime.takeIf { it.isNotBlank() && it != "application/octet-stream" } ?: downloadedMime
+                val mime = chatImageMime(bytes, declared)
                 val saved = runCatching { chats.saveMedia(conv.sessionId, a.name, mime, bytes) }.getOrNull()
                 if (saved != null) {
                     savedBySessionSha[cacheKey] = saved

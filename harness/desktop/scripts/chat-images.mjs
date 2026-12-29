@@ -9,7 +9,7 @@ const original = `async encodeImage(file) {
 					mediaType: imageMediaType(file.type),
 					data: await base64ImageOf(file),`;
 const corrected = String.raw`async encodeImage(file) {
-				const declared = imageMediaType(file.type);
+				const declared = imageMediaType(nmDraftImageType(file));
 				const data = await base64ImageOf(file);
 				let header = "";
 				try {
@@ -26,9 +26,31 @@ const corrected = String.raw`async encodeImage(file) {
 					mediaType,
 					data,`;
 
+// Electron can report a generic MIME when a file association is missing.
+// A suffix only selects an image draft. The bytes determine the wire format.
+const classify = String.raw`function nmDraftImageType(file) {
+			switch (file.type) {
+				case "image/pjpeg":
+				case "image/jpg": return "image/jpeg";
+				case "image/x-png": return "image/png";
+				case "":
+				case "application/octet-stream": {
+					const ext = /\.(png|jpe?g|gif|webp)$/i.exec(file.name)?.[1].toLowerCase();
+					return ext ? "image/" + (ext === "jpg" ? "jpeg" : ext) : file.type;
+				}
+				default: return file.type;
+			}
+		}
+		function isImageMediaType(file) {
+			const value = nmDraftImageType(file);`;
+
 // The composer owns its toast, while nanoMuse owns the three translations.
 const edits = [
   [original, corrected],
+  ["function isImageMediaType(value) {", classify],
+  ["if (isImageMediaType(file.type))", "if (isImageMediaType(file))"],
+  ["!directory && isImageMediaType(file.type)", "!directory && isImageMediaType(file)"],
+  ["mediaTypes.includes(file.type)", "mediaTypes.includes(nmDraftImageType(file))"],
   [`keyboard: shell,
 						addFiles:`, `keyboard: shell,
 						nmImageT: ctx.locale.bind("nanomuse"),

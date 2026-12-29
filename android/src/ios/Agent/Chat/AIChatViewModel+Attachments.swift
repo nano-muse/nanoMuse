@@ -276,19 +276,12 @@ extension AIChatViewModel {
     }
 
     /// Detect image format from data magic bytes. Returns a file extension string or nil.
-    static func detectImageType(from data: Data) -> String? {
+    // nanoMuse: use the same signatures for picking and preparing chat images.
+    nonisolated static func detectImageType(from data: Data) -> String? {
+        if let format = NanoMuseChatImageFormat(data) { return format.rawValue }
         guard data.count >= 4 else { return nil }
         let bytes = [UInt8](data.prefix(12))
 
-        // JPEG: FF D8 FF
-        if bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF { return "jpg" }
-        // PNG: 89 50 4E 47
-        if bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 { return "png" }
-        // GIF: 47 49 46 38
-        if bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38 { return "gif" }
-        // WebP: RIFF....WEBP
-        if data.count >= 12 && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46
-            && bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50 { return "webp" }
         // HEIC/HEIF: ....ftypheic or ....ftypmif1 etc.
         if data.count >= 12 && bytes[4] == 0x66 && bytes[5] == 0x74 && bytes[6] == 0x79 && bytes[7] == 0x70 {
             let brand = String(bytes: Array(bytes[8..<12]), encoding: .ascii) ?? ""

@@ -41,6 +41,30 @@ def is_image(path: str | Path) -> bool:
     return Path(path).suffix.lower() in IMAGE_SUFFIXES
 
 
+def _image_mime(header: bytes) -> str | None:
+    """Recognise the chat formats without trusting the browser or file name."""
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def file_mime(path: Path) -> str | None:
+    """Use the same image type for uploads, chat history and file previews."""
+    if is_image(path):
+        try:
+            with path.open("rb") as f:
+                return _image_mime(f.read(12)) or "application/octet-stream"
+        except OSError:
+            return "application/octet-stream"
+    return mimetypes.guess_type(path.name)[0]
+
+
 def says_no_images(message: str) -> bool:
     """Does a 400 read like the endpoint refusing image content?"""
     return bool(_NO_IMAGES_RE.search(message or ""))
@@ -74,7 +98,9 @@ def model_takes_images(model: str) -> bool | None:
 def _encoded(path: str, mtime_ns: int, size: int) -> tuple[str, str] | None:
     """(media type, base64) for the image at ``path``, scaled down — cached by file state."""
     data = Path(path).read_bytes()
-    media = mimetypes.guess_type(path)[0] or "image/jpeg"
+    media = _image_mime(data)
+    if not media:
+        return None
     try:
         from PIL import Image, ImageOps
 
@@ -99,8 +125,9 @@ def _encoded(path: str, mtime_ns: int, size: int) -> tuple[str, str] | None:
                     out = io.BytesIO()
                     im.convert("RGB").save(out, format="JPEG", quality=85, optimize=True)
                     data, media = out.getvalue(), "image/jpeg"
-    except Exception as exc:  # noqa: BLE001 — a picture we cannot decode goes as it is
-        logger.debug("image {} not scaled ({}); sent as is", path, exc)
+    except Exception as exc:  # noqa: BLE001 — a broken attachment should not fail the turn
+        logger.debug("image {} could not be decoded or scaled ({})", path, exc)
+        return None
     if len(data) > MAX_BYTES:
         return None
     return media, base64.b64encode(data).decode("ascii")
@@ -117,12 +144,12 @@ def _has_alpha(im: Any) -> bool:
 
 
 def image_data_url(path: str) -> str | None:
-    """A ``data:`` URL for the image, or None when the file is gone or too big."""
+    """A ``data:`` URL, or None for a missing, unreadable or oversized image."""
     try:
         st = Path(path).stat()
+        encoded = _encoded(path, st.st_mtime_ns, st.st_size)
     except OSError:
         return None
-    encoded = _encoded(path, st.st_mtime_ns, st.st_size)
     if encoded is None:
         return None
     media, b64 = encoded
@@ -143,31 +170,38 @@ def missing_note(names: list[str]) -> str:
     )
 
 
-def content_parts(message: Message, image_type: str = "image_url") -> str | list[dict[str, object]]:
-    """The user message as content parts with its images, for the Chat Completions API
-    (``image_type="image_url"``) or the Responses API (``"input_image"``). A plain string
-    when there is nothing to attach."""
-    if not message.images:
-        return message.content or ""
-    parts: list[dict[str, object]] = []
+def text_and_images(message: Message) -> tuple[str, list[str]]:
+    """Keep readable pictures and tell the model which attachments it could not see."""
+    urls: list[str] = []
     dropped: list[str] = []
-    for path in message.images:
+    for path in message.images or []:
         url = image_data_url(path)
         if url is None:
             dropped.append(Path(path).name)
-            continue
-        if image_type == "input_image":
-            parts.append({"type": "input_image", "image_url": url, "detail": "auto"})
         else:
-            parts.append({"type": "image_url", "image_url": {"url": url, "detail": "auto"}})
+            urls.append(url)
     text = message.content or ""
     if dropped:
         text += (
             f"\n\n[{len(dropped)} attached image{'s' if len(dropped) != 1 else ''} could not be "
-            f"included: {', '.join(dropped)}; missing or too large.]"
+            f"included: {', '.join(dropped)}; missing, unreadable or too large.]"
         )
-    if not parts:
+    return text, urls
+
+
+def content_parts(message: Message, image_type: str = "image_url") -> str | list[dict[str, object]]:
+    """The user message as content parts with its images, for the Chat Completions API
+    (``image_type="image_url"``) or the Responses API (``"input_image"``). A plain string
+    when there is nothing to attach."""
+    text, urls = text_and_images(message)
+    if not urls:
         return text
+    parts: list[dict[str, object]] = []
+    for url in urls:
+        if image_type == "input_image":
+            parts.append({"type": "input_image", "image_url": url, "detail": "auto"})
+        else:
+            parts.append({"type": "image_url", "image_url": {"url": url, "detail": "auto"}})
     text_type = "input_text" if image_type == "input_image" else "text"
     return [{"type": text_type, "text": text}, *parts]
 
@@ -216,11 +250,13 @@ __all__ = [
     "model_takes_images",
     "IMAGE_SUFFIXES",
     "content_parts",
+    "file_mime",
     "has_images",
     "image_data_url",
     "is_image",
     "keep_newest_images",
     "missing_note",
     "says_no_images",
+    "text_and_images",
     "without_images",
 ]
