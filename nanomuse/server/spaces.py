@@ -28,7 +28,7 @@ def scan_spaces(workspace: Path) -> list[dict[str, Any]]:
     except OSError:
         return []
 
-    entries = []
+    entries: list[tuple[int, dict[str, Any]]] = []
     for folder in folders:
         if not valid_space_name(folder.name):
             continue
@@ -42,12 +42,12 @@ def scan_spaces(workspace: Path) -> list[dict[str, Any]]:
             modified = datetime.fromtimestamp(info.st_mtime, UTC).isoformat(timespec="seconds")
         except (OSError, OverflowError, ValueError):
             continue  # Missing, unreadable or removed during the scan.
-        entries.append(
-            {
-                "name": folder.name,
-                "path": page.relative_to(workspace).as_posix(),
-                "size": info.st_size,
-                "modified": modified,
-            }
-        )
-    return sorted(entries, key=lambda entry: entry["modified"], reverse=True)
+        entry = {
+            "name": folder.name,
+            "path": page.relative_to(workspace).as_posix(),
+            "size": info.st_size,
+            "modified": modified,
+        }
+        entries.append((info.st_mtime_ns, entry))
+    entries.sort(key=lambda item: (-item[0], item[1]["name"]))
+    return [entry for _, entry in entries]

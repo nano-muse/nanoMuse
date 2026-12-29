@@ -298,10 +298,10 @@ enum NanoMuseLibraryIndex {
     /// folder, newest first. `titles` is the set of chats the person can see (C12: this
     /// account's); a workspace left by another account's chat, or by a chat since deleted,
     /// is not listed, previewed or shared from here.
-    static func scan(titles: [String: String], spacesOnly: Bool) -> [NanoMuseLibraryEntry] {
+    static func scan(titles: [String: String], spacesOnly: Bool,
+                     base: URL = AIChatViewModel.minisPersistentBase) -> [NanoMuseLibraryEntry] {
         var out: [NanoMuseLibraryEntry] = []
         let fm = FileManager.default
-        let base = AIChatViewModel.minisPersistentBase
         if let sessions = try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
             for dir in sessions {
                 let sid = dir.lastPathComponent
@@ -310,7 +310,7 @@ enum NanoMuseLibraryIndex {
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: ws.path, isDirectory: &isDir), isDir.boolValue else { continue }
                 if spacesOnly {
-                    for page in NanoMuseSpaces.scan(workspace: ws).prefix(maxEntries - out.count) {
+                    for page in NanoMuseSpaces.scan(workspace: ws) {
                         let name = page.url.deletingLastPathComponent().lastPathComponent
                         out.append(NanoMuseLibraryEntry(
                             url: page.url, name: name, relativePath: "spaces/\(name)/index.html",
@@ -320,15 +320,17 @@ enum NanoMuseLibraryIndex {
                     }
                 } else {
                     walk(ws, root: ws, depth: 0, sessionId: sid, title: titles[sid], into: &out)
+                    if out.count >= maxEntries { break }
                 }
-                if out.count >= maxEntries { break }
             }
         }
         let shared = AIChatViewModel.minisSharedPersistentDir
         if !spacesOnly, out.count < maxEntries, fm.fileExists(atPath: shared.path) {
             walk(shared, root: shared, depth: 0, sessionId: nil, title: nil, into: &out)
         }
-        return out.sorted { $0.modified > $1.modified }
+        // A later workspace can contain the most recently edited page.
+        out.sort { $0.modified == $1.modified ? $0.id < $1.id : $0.modified > $1.modified }
+        return Array(out.prefix(maxEntries))
     }
 
     private static func walk(_ dir: URL, root: URL, depth: Int, sessionId: String?, title: String?, into out: inout [NanoMuseLibraryEntry]) {

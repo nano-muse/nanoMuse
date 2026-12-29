@@ -14,6 +14,35 @@ final class NanoMuseSpacesTests: XCTestCase {
         }
     }
 
+    func testNewestVisibleSpaceSurvivesTheLibraryLimit() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: base) }
+        let titles = ["a": "Catalog", "b": "Notes"]
+        func scan() -> [NanoMuseLibraryEntry] {
+            NanoMuseLibraryIndex.scan(titles: titles, spacesOnly: true, base: base)
+        }
+        let pages = try (0...NanoMuseLibraryIndex.maxEntries).map { i -> URL in
+            let sid = i.isMultiple(of: 2) ? "a" : "b"
+            let dir = base.appendingPathComponent("\(sid)/workspace/spaces/Page \(i)")
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let page = dir.appendingPathComponent("index.html")
+            try Data("page".utf8).write(to: page)
+            return page
+        }
+        let listed = Set(scan().map(\.id))
+        XCTAssertEqual(listed.count, NanoMuseLibraryIndex.maxEntries)
+        let page = try XCTUnwrap(pages.first { !listed.contains($0.path) })
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: page.path)
+        let hidden = base.appendingPathComponent("hidden/workspace/spaces/Other")
+        try fm.createDirectory(at: hidden, withIntermediateDirectories: true)
+        try Data("other".utf8).write(to: hidden.appendingPathComponent("index.html"))
+        let updated = scan()
+        XCTAssertEqual(updated.count, NanoMuseLibraryIndex.maxEntries)
+        XCTAssertEqual(updated.first?.url.path, page.path)
+        XCTAssertFalse(updated.contains { $0.sessionId == "hidden" })
+    }
+
     func testOnlyDirectPagesInTheOriginalWorkspace() throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

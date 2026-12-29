@@ -586,16 +586,18 @@ fun NanoMuseHome(
                                     onAllRoutines = { navController.safeNavigate(Routes.SCHEDULED_TASKS) },
                                     bottomInset = bottom,
                                 )
-                                HomeTab.LIBRARY -> LibraryTab(
-                                    header = header,
-                                    chatRepository = chatRepository,
-                                    onPreview = { item ->
-                                        FilePreviewHolder.currentItem = item
-                                        navController.safeNavigate(Routes.FILE_PREVIEW)
-                                    },
-                                    onOpenSession = { showSession(it) },
-                                    bottomInset = bottom,
-                                )
+                                HomeTab.LIBRARY -> androidx.compose.runtime.key(currentCloudAccount, signedIn, hiddenSessions) {
+                                    LibraryTab(
+                                        header = header,
+                                        chatRepository = chatRepository,
+                                        onPreview = { item ->
+                                            FilePreviewHolder.currentItem = item
+                                            navController.safeNavigate(Routes.FILE_PREVIEW)
+                                        },
+                                        onOpenSession = { showSession(it) },
+                                        bottomInset = bottom,
+                                    )
+                                }
                                 HomeTab.CHAT -> Unit
                             }
                         }

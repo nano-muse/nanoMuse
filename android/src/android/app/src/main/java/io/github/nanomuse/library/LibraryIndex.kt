@@ -2,8 +2,10 @@ package io.github.nanomuse.library
 
 import android.content.Context
 import com.openminis.app.data.repository.ChatRepository
-import io.github.nanomuse.account.AccountData
 import com.openminis.app.ui.sandbox.FileItem
+import io.github.nanomuse.account.AccountData
+import io.github.nanomuse.feed.FeedFlow
+import io.github.nanomuse.sync.ConversationSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -50,10 +52,7 @@ object LibraryIndex {
     ): List<LibraryEntry> = withContext(Dispatchers.IO) {
         val titles = runCatching { chatRepository.dao.listSessions().associate { it.id to (it.title ?: "") } }
             .getOrDefault(emptyMap())
-        val hidden = runCatching { AccountData.reconcile(context) }.getOrElse {
-            if (spacesOnly) return@withContext emptyList()
-            emptySet()
-        }
+        val hidden = runCatching { hiddenSessions(context) }.getOrElse { return@withContext emptyList() }
         val out = ArrayList<LibraryEntry>()
         val sessionsRoot = File(context.filesDir, "minis-sessions")
         sessionsRoot.listFiles()?.forEach { sessionDir ->
@@ -77,6 +76,10 @@ object LibraryIndex {
         out.sortByDescending { it.item.modifiedMs }
         out.take(MAX_ENTRIES)
     }
+
+    // Match ChatRepository.observeSessions, including the feed's private working chat.
+    internal suspend fun hiddenSessions(context: Context): Set<String> =
+        AccountData.reconcile(context) + ConversationSync.hidden.value + FeedFlow.hidden.value
 
     /**
      * Whether the workspace of [sessionId] is listed: a session the chat list has ([known])

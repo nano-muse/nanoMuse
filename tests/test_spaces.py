@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,17 @@ def test_scan_only_direct_nonempty_pages(tmp_path: Path) -> None:
     (root / "empty" / "index.html").touch()
     (root / "index.html").write_text("outside")
     assert [item["path"] for item in scan_spaces(tmp_path)] == ["spaces/catalog/index.html"]
+
+
+def test_newest_page_first_even_within_the_same_second(tmp_path: Path) -> None:
+    pages = [tmp_path / "spaces" / name / "index.html" for name in ("one", "two")]
+    for page in pages:
+        page.parent.mkdir(parents=True)
+        page.write_text("page")
+    for older, newer in (pages, pages[::-1]):
+        os.utime(older, (1_760_000_000.1, 1_760_000_000.1))
+        os.utime(newer, (1_760_000_000.5, 1_760_000_000.5))
+        assert scan_spaces(tmp_path)[0]["name"] == newer.parent.name
 
 
 def test_scan_does_not_follow_links(tmp_path: Path) -> None:

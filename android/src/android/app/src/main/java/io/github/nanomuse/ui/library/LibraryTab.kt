@@ -74,7 +74,6 @@ import com.openminis.app.ui.preview.WebPreviewBottomSheet
 import com.openminis.app.ui.preview.WebViewHolder
 import com.openminis.app.ui.sandbox.FileItem
 import com.openminis.app.ui.theme.ChatColors
-import io.github.nanomuse.account.AccountData
 import io.github.nanomuse.library.LibraryEntry
 import io.github.nanomuse.library.LibraryIndex
 import io.github.nanomuse.library.LibraryKind
@@ -188,7 +187,7 @@ private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: ()
         val file = withContext(Dispatchers.IO) {
             val sid = entry.sessionId ?: return@withContext null
             runCatching {
-                if (chats.getSession(sid) == null || sid in AccountData.reconcile(context)) return@runCatching null
+                if (chats.getSession(sid) == null || sid in LibraryIndex.hiddenSessions(context)) return@runCatching null
                 val workspace = File(context.filesDir, "minis-sessions/$sid/workspace")
                 if (!SpaceIndex.contains(workspace, entry.item.file)) return@runCatching null
                 val link = "minis://workspace/spaces/${Uri.encode(entry.displayName)}/index.html"

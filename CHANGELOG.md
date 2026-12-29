@@ -17,7 +17,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Web
 
-- Added **Library → Spaces** on the web, Android and iPhone. A named page at `spaces/<name>/index.html` now reopens in its original workspace. For #957.
+- Added **Library → Spaces** on the web, Android and iPhone. Pages at `spaces/<name>/index.html` reopen in their original workspace, with the most recently edited pages first. Switching accounts on the phone clears the previous account’s list and preview. For #957.
 - Added masked request header fields for remote MCP servers in Connections. Values stay in the vault and only header names appear after saving.
 - Added Japanese (日本語) to the web console and its built-in Ideas list. Auto now picks the first supported language in the browser's list, including English.
 
