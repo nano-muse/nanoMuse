@@ -70,10 +70,12 @@ describe("connectWs", () => {
     expect(FakeSocket.made).toHaveLength(1);
     expect(FakeSocket.made[0].url.startsWith("wss://s1.s.nanomuse.dev/ws")).toBe(true);
 
-    // a drop mid-way: one retry after the first backoff step
+    // The first retry has 25% jitter around 500 ms. Check both ends of the window.
     FakeSocket.made[0].onclose?.({ code: 1006 });
     expect(closed).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(600);
+    vi.advanceTimersByTime(374);
+    expect(FakeSocket.made).toHaveLength(1);
+    vi.advanceTimersByTime(625 - 374);
     expect(FakeSocket.made).toHaveLength(2);
 
     // the session has ended: the gateway closes with 4404 — no more sockets, ever
