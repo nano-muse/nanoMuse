@@ -12,10 +12,9 @@ from nanomuse.tools import Reminders
 
 
 def test_parse_when_reads_what_the_model_writes():
-    tz = datetime.now().astimezone().tzinfo
-    assert parse_when("2026-09-23 18:00") == datetime(2026, 9, 23, 18, 0, tzinfo=tz)
-    assert parse_when("2026-09-23T18:00") == datetime(2026, 9, 23, 18, 0, tzinfo=tz)
-    assert parse_when("2026-09-23 18:00:30") == datetime(2026, 9, 23, 18, 0, 30, tzinfo=tz)
+    assert parse_when("2026-09-23 18:00") == datetime(2026, 9, 23, 18, 0).astimezone()
+    assert parse_when("2026-09-23T18:00") == datetime(2026, 9, 23, 18, 0).astimezone()
+    assert parse_when("2026-09-23 18:00:30") == datetime(2026, 9, 23, 18, 0, 30).astimezone()
     # an explicit offset is kept
     assert parse_when("2026-09-23T18:00:00+02:00").utcoffset() == timedelta(hours=2)
     assert parse_when("tomorrow at six") is None
@@ -54,7 +53,9 @@ def test_reminders_fire_once_and_routines_repeat(tmp_path: Path):
     first = datetime.fromisoformat(routine.next_at)
     fired = store.mark_fired(routine.id, first + timedelta(seconds=30), occurrence=routine.next_at)
     assert fired.status == "active" and fired.fired == 1
-    assert datetime.fromisoformat(fired.next_at) - first == timedelta(days=1)
+    following = datetime.fromisoformat(fired.next_at).astimezone()
+    assert following.date() == first.astimezone().date() + timedelta(days=1)
+    assert (following.hour, following.minute) == (8, 0)
     # A crash after the source update but before the outbox acknowledgement replays this
     # call. The occurrence key keeps the cadence and count from advancing a second time.
     replayed = store.mark_fired(
