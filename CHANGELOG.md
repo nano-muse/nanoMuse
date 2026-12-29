@@ -20,6 +20,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed a repeated request in a new message being treated as a loop because of calls from earlier turns.
 - Fixed an answer being replaced by "Task finished with status" when the model wrote it beside a `terminate` call without a summary.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
+- Fixed an overflow when a reminder time with a UTC offset fell outside the range of dates that can be stored.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
 - Added Ainestra Cloud as an optional chat provider for your own key, with `deepseek-v4-pro` as the default.

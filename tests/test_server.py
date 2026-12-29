@@ -4481,3 +4481,15 @@ def test_default_followup_notification_requires_existing_enabled_subscription(se
     service._notify_due_followup(now)
     service._notify_due_followup(now)
     assert len(sent) == 1 and "Private appointment" not in str(sent)
+
+
+def test_reminder_api_rejects_dates_outside_the_utc_range(server):
+    client, service, _ = server
+    response = client.post(
+        "/api/reminders",
+        json={"text": "new year", "at": "9999-12-31T23:59:59-01:00"},
+    )
+    assert response.status_code == 400
+    assert "UTC" in response.json()["detail"]
+    assert client.get("/api/reminders?all=1").json() == []
+    assert service.app.reminders.list(None) == []
