@@ -110,3 +110,43 @@ def test_the_ten_readmes_carry_the_block_and_the_maintainer_card(script: ModuleT
         # The same badge URL twice (badge row and footer): one camo URL, one view per visit.
         assert text.count("hits.sh/github.com/nano-muse/nanoMuse.svg?") == 2, path.name
         assert "lgy0404" not in text[text.index(script.START) : text.index(script.END)], path.name
+
+
+def test_lagging_live_list_never_rolls_back_any_translation(
+    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    en = tmp_path / "README.md"
+    zh = tmp_path / "docs" / "readme" / "README_zh.md"
+    zh.parent.mkdir(parents=True)
+    en.write_text(script.rewrite(README, script.render(PEOPLE[:2])), encoding="utf-8")
+    zh.write_text(script.rewrite(README, script.render(PEOPLE)), encoding="utf-8")
+    before = [path.read_bytes() for path in (en, zh)]
+    # A new person can hide the loss of another if we only compare head counts.
+    live = [*PEOPLE[:-1], {"id": 3, "login": "casey", "type": "User"}]
+    monkeypatch.setattr(script, "fetch", lambda token: live)
+    args = ["--root", str(tmp_path)]
+    assert script.main(args) == 0
+    assert [path.read_bytes() for path in (en, zh)] == before
+    assert script.main([*args, "--check"]) == 1
+
+    # The next refresh includes the missing contributor under a new login.
+    live.append({**PEOPLE[-1], "login": "renamed"})
+    assert script.main(args) == 0
+    assert script.main([*args, "--check"]) == 0
+    for path in (en, zh):
+        text = path.read_text(encoding="utf-8")
+        assert 'alt="renamed"' in text and 'alt="casey"' in text and 'alt="bob"' not in text
+
+
+def test_broken_last_translation_leaves_the_first_readme_untouched(
+    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    en = tmp_path / "README.md"
+    zh = tmp_path / "docs" / "readme" / "README_zh.md"
+    zh.parent.mkdir(parents=True)
+    initial = script.rewrite(README, script.render(PEOPLE[:2]))
+    en.write_text(initial, encoding="utf-8")
+    zh.write_text(README + script.END, encoding="utf-8")
+    monkeypatch.setattr(script, "fetch", lambda token: PEOPLE)
+    assert script.main(["--root", str(tmp_path)]) == 2
+    assert en.read_text(encoding="utf-8") == initial
