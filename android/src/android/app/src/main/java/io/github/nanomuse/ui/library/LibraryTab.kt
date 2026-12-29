@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,11 +78,13 @@ import com.openminis.app.ui.theme.ChatColors
 import io.github.nanomuse.library.LibraryEntry
 import io.github.nanomuse.library.LibraryIndex
 import io.github.nanomuse.library.LibraryKind
+import io.github.nanomuse.account.AccountData
+import io.github.nanomuse.library.SpaceFiles
+import io.github.nanomuse.library.SpaceId
 import io.github.nanomuse.library.SpaceIndex
 import io.github.nanomuse.ui.home.relativeDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * Library rows open the existing file or chat HTML preview. Long-press
@@ -182,21 +185,32 @@ fun LibraryTab(
 @Composable
 private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: () -> Unit) {
     val context = LocalContext.current
-    var holder by remember(entry) { mutableStateOf<WebViewHolder?>(null) }
-    LaunchedEffect(entry) {
-        val file = withContext(Dispatchers.IO) {
-            val sid = entry.sessionId ?: return@withContext null
+    val id = SpaceId(entry.sessionId.orEmpty(), entry.displayName)
+    val account = remember(entry) { AccountData.key(context) }
+    val scope = rememberCoroutineScope()
+    var holder by remember(id, account) { mutableStateOf<WebViewHolder?>(null) }
+    LaunchedEffect(id, account) {
+        val sid = id.sessionId
+        suspend fun visible() = account == AccountData.key(context) &&
+            chats.getSession(sid) != null && sid !in LibraryIndex.hiddenSessions(context) &&
+            account == AccountData.key(context)
+
+        val files = withContext(Dispatchers.IO) {
             runCatching {
-                if (chats.getSession(sid) == null || sid in LibraryIndex.hiddenSessions(context)) return@runCatching null
-                val workspace = File(context.filesDir, "minis-sessions/$sid/workspace")
-                if (!SpaceIndex.contains(workspace, entry.item.file)) return@runCatching null
-                val link = "minis://workspace/spaces/${Uri.encode(entry.displayName)}/index.html"
+                if (!id.valid || !visible()) return@runCatching null
+                val files = SpaceFiles(context.filesDir, id)
+                if (!SpaceIndex.contains(files.workspace, files.page)) return@runCatching null
+                val link = "minis://workspace/spaces/${Uri.encode(id.name)}/index.html"
                 val action = ChatLinkResolver.resolve(link, sid, context) as? ChatLinkAction.SandboxFile
-                action?.item?.file?.takeIf { it == entry.item.file }
+                files.takeIf { action?.item?.file == it.page && it.page == entry.item.file }
             }.getOrNull()
         }
-        holder = file?.let {
-            runCatching { WebViewHolder(context.applicationContext, Uri.fromFile(it).toString()) }.getOrNull()
+        holder = files?.let {
+            runCatching {
+                WebViewHolder(context.applicationContext, Uri.fromFile(it.page).toString()).apply {
+                    installSpaceBridge(webView, it, scope, ::visible)
+                }
+            }.getOrNull()
         }
         if (holder == null) {
             Toast.makeText(context, R.string.nm_library_space_unavailable, Toast.LENGTH_SHORT).show()
@@ -205,7 +219,7 @@ private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: ()
     }
     holder?.let { web ->
         DisposableEffect(web) { onDispose { web.destroy() } }
-        WebPreviewBottomSheet(web, onDismiss = dismiss, fallbackTitle = entry.displayName, pinSessionId = entry.sessionId)
+        WebPreviewBottomSheet(web, onDismiss = dismiss, fallbackTitle = id.name, pinSessionId = id.sessionId)
     }
 }
 

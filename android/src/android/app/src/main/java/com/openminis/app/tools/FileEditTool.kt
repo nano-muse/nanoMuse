@@ -4,6 +4,8 @@ import android.content.Context
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import com.openminis.app.sandbox.PRootKernel
+// nanoMuse: coordinate space state with the page.
+import io.github.nanomuse.library.SpaceFiles
 import io.github.nanomuse.sandbox.FeedSandboxScope
 import org.json.JSONObject
 
@@ -19,9 +21,11 @@ object FileEditTool {
             "old_string" to AgentToolParam("string", "The exact text to find in the file. Must match precisely including whitespace and indentation. Must be unique in the file unless replace_all is true."),
             "new_string" to AgentToolParam("string", "The replacement text. Use empty string to delete old_string."),
             "replace_all" to AgentToolParam("boolean", "If true, replace ALL occurrences of old_string (default: false)"),
+            // nanoMuse: optimistic concurrency for space state.
+            "space_revision" to AgentToolParam("string", "For spaces/<name>/state.json only, pass the space_revision returned by file_read, including missing for a new document."),
         ),
         required = listOf("tool_title", "path", "old_string", "new_string"),
-        propertyOrdering = listOf("tool_title", "path", "old_string", "new_string", "replace_all"),
+        propertyOrdering = listOf("tool_title", "path", "old_string", "new_string", "replace_all", "space_revision"),
     )
 
     fun execute(argsJson: String, sessionId: String, context: Context): ToolExecutionResult {
@@ -61,6 +65,13 @@ object FileEditTool {
             // T123: per-session resolver — see FileWriteTool for rationale.
             val file = PRootKernel.resolveSessionHostPath(sessionId, path, context)
                 ?: return ToolExecutionResult("Error: Cannot resolve path: $path", false, toolTitle = toolTitle)
+
+            // nanoMuse: compare against the version the agent read, before any direct I/O.
+            SpaceFiles.forAgent(context.filesDir, sessionId, file)?.let { space ->
+                val revision = args.optString("space_revision", "")
+                val result = space.agentEdit(revision, argsJson, oldString, newString, replaceAll)
+                return ToolExecutionResult(result.output, result.success, toolTitle = toolTitle)
+            }
 
             if (!file.exists()) {
                 return ToolExecutionResult("Error: File not found: $path", false, toolTitle = toolTitle)

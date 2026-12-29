@@ -4,6 +4,8 @@ import android.content.Context
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import com.openminis.app.sandbox.PRootKernel
+// nanoMuse: coordinate space state with the page.
+import io.github.nanomuse.library.SpaceFiles
 import io.github.nanomuse.sandbox.FeedSandboxScope
 import org.json.JSONObject
 
@@ -19,9 +21,11 @@ object FileWriteTool {
             "content" to AgentToolParam("string", "The text content to write to the file"),
             "append" to AgentToolParam("boolean", "If true, append to existing file instead of overwriting (default: false)"),
             "create_dirs" to AgentToolParam("boolean", "If true, create parent directories if they don't exist (default: false)"),
+            // nanoMuse: optimistic concurrency for space state.
+            "space_revision" to AgentToolParam("string", "For spaces/<name>/state.json only, pass the space_revision returned by file_read, including missing for a new document."),
         ),
         required = listOf("tool_title", "path", "content"),
-        propertyOrdering = listOf("tool_title", "path", "content", "append", "create_dirs"),
+        propertyOrdering = listOf("tool_title", "path", "content", "append", "create_dirs", "space_revision"),
     )
 
     fun execute(argsJson: String, sessionId: String, context: Context): ToolExecutionResult {
@@ -66,6 +70,14 @@ object FileWriteTool {
             // every time another session boots its shell, last-writer-wins).
             val file = PRootKernel.resolveSessionHostPath(sessionId, path, context)
                 ?: return ToolExecutionResult("Error: Cannot resolve path: $path", false, toolTitle = toolTitle)
+
+            // nanoMuse: compare against the version the agent read, before any direct I/O.
+            SpaceFiles.forAgent(context.filesDir, sessionId, file)?.let { space ->
+                val revision = args.optString("space_revision", "")
+                if (append) return ToolExecutionResult("Error: Cannot append to space state", false, toolTitle = toolTitle)
+                val result = space.agentWrite(revision, content)
+                return ToolExecutionResult(result.output, result.success, toolTitle = toolTitle)
+            }
 
             // Validate UTF-8
             try {

@@ -42,6 +42,10 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
 - Moved the Asana connector on desktop, Android and iPhone to Asana MCP v2. Old connections now prompt for a new sign-in using your own Asana MCP app's client ID and secret. For #1138.
 
+### Android and iOS
+
+- Added a shared `state.json` for each space and its chat agent. Conflicting saves now keep the first change and return the second as a draft. For #957.
+
 ### Android
 
 - Corrected the format of mislabeled or resized chat images when sending and syncing them.

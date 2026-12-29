@@ -343,6 +343,8 @@ dependencies {
 
     // Kotlinx Serialization
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    // nanoMuse: strict streaming validation of space state, including top-level scalars.
+    implementation("com.google.code.gson:gson:2.13.2")
 
     // Coil (image loading)
     implementation("io.coil-kt:coil-compose:2.7.0")
