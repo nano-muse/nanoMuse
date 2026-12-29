@@ -636,6 +636,40 @@
       "verified": "2026-12"
     },
     {
+      "id": "ainestra",
+      "name": "Ainestra Cloud",
+      "name_zh": "Ainestra Cloud",
+      "protocol": "openai",
+      "base_url": "https://api.ainestracloud.com/v1",
+      "key_url": "https://ainestracloud.com",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "deepseek-v4-pro"
+      },
+      "note": "Ainestra Cloud is a third-party gateway. It forwards your messages and their context to the selected model provider. Chat only. The default is deepseek-v4-pro.",
+      "note_zh": "Ainestra Cloud 是第三方网关，会将你的消息和上下文转发给所选模型的服务商。仅支持对话，默认模型是 deepseek-v4-pro。",
+      "verified": "2026-12"
+    },
+    {
+      "id": "haryai",
+      "name": "HaryAI",
+      "name_zh": "HaryAI",
+      "protocol": "openai",
+      "base_url": "https://api.haryai.com/v1",
+      "key_url": "https://haryai.com/en/dashboard",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "deepseek-flash"
+      },
+      "note": "HaryAI is a third-party gateway. It forwards your messages and their context to the selected model provider. Chat only. The default is deepseek-flash. Charges come out of your prepaid balance.",
+      "note_zh": "HaryAI 是第三方网关，会将你的消息和上下文转发给所选模型的服务商。仅支持对话，默认模型是 deepseek-flash，费用从预付余额扣除。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",
