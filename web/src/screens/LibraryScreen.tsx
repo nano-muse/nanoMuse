@@ -9,23 +9,19 @@ import type { FileInfo } from "../types";
 import { relativeDay } from "../components/ChatsDrawer";
 import { cx, fileKind } from "../util";
 
-/** Media are what the eye takes in; everything else is an artifact — Muse's two-way split. */
 const MEDIA_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "mp3", "wav", "m4a", "ogg", "flac", "mp4", "mov", "webm", "mkv"]);
 function isMedia(name: string): boolean {
   return MEDIA_EXT.has(name.toLowerCase().split(".").pop() ?? "");
 }
 
-/**
- * Muse's Library: a two-way segmented control (artifacts / media) over what the agent made,
- * newest first, with Muse's empty states. Rows open the file viewer. This is the agent's
- * workspace, so files you drop there yourself show up too.
- */
+/** Spaces get a separate listing so older pages survive the recent-files limit. */
 export function LibraryScreen() {
   const { state, openFile } = useStore();
   const [files, setFiles] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [segment, setSegment] = useState<0 | 1>(0);
+  const [segment, setSegment] = useState(0);
+  const spaces = segment === 2;
   const [query, setQuery] = useState("");
   const t = useT();
 
@@ -33,7 +29,7 @@ export function LibraryScreen() {
   const version = Object.values(state.events).reduce((n, list) => n + list.length, 0);
   useEffect(() => {
     let alive = true;
-    api.files(500)
+    (spaces ? api.spaces() : api.files(500))
       .then((d) => {
         if (!alive) return;
         setFiles(d);
@@ -43,19 +39,32 @@ export function LibraryScreen() {
     return () => {
       alive = false;
     };
-  }, [version, state.feedVersion, attempt]);
+  }, [version, state.feedVersion, attempt, spaces]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (files ?? []).filter((f) => isMedia(f.name) === (segment === 1) && (!q || f.path.toLowerCase().includes(q)));
-  }, [files, segment, query]);
+    return (files ?? []).filter(
+      (f) => (spaces || isMedia(f.name) === (segment === 1)) && (!q || (spaces ? f.name : f.path).toLowerCase().includes(q)),
+    );
+  }, [files, segment, spaces, query]);
 
   return (
     <div className="flex h-full flex-col">
       <TabHeader title={t("Library")} />
       <div className="shrink-0 px-4 pt-1 pb-2.5">
-        <Segmented labels={[t("Artifacts"), t("Media")]} selected={segment} onSelect={(i) => setSegment(i as 0 | 1)} />
-        {(files?.length ?? 0) > 8 && (
+        <Segmented
+          labels={[t("Artifacts"), t("Media"), t("Spaces")]}
+          selected={segment}
+          onSelect={(i) => {
+            if (spaces !== (i === 2)) {
+              setFiles(null);
+              setError(null);
+              setQuery("");
+            }
+            setSegment(i);
+          }}
+        />
+        {((files?.length ?? 0) > 8 || query) && (
           <label className="mt-2.5 flex items-center gap-2 rounded-full bg-surface-2 px-3.5 py-2">
             <Search size={16} className="text-muted" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("Search files")} placeholder={t("Search files")} className="flex-1 bg-transparent text-[14.5px] outline-none" />
@@ -74,11 +83,15 @@ export function LibraryScreen() {
           <div className="flex flex-col items-center px-8 pt-9 text-center">
             <LibraryBig size={34} className="text-muted" />
             <div className="mt-3.5 text-[16px] font-medium text-muted">
-              {query ? t("No files match.") : segment === 0 ? t("Nothing created yet") : t("No media yet")}
+              {query ? t("No files match.") : segment === 1 ? t("No media yet") : t("Nothing created yet")}
             </div>
             {!query && (
               <p className="mt-1 text-[12px] text-muted">
-                {segment === 0 ? t("Documents, tables and pages I write for you will show up here.") : t("Photos, screenshots and recordings I produce will show up here.")}
+                {spaces
+                  ? t("Ask me to create a space for a page you want to reopen.")
+                  : segment === 0
+                    ? t("Documents, tables and pages I write for you will show up here.")
+                    : t("Photos, screenshots and recordings I produce will show up here.")}
               </p>
             )}
           </div>
@@ -95,7 +108,7 @@ export function LibraryScreen() {
   );
 }
 
-/** Muse's pill-shaped two-way control: white track with a hairline, grey pill on the active side. */
+/** Muse's pill-shaped control: white track with a hairline, grey pill on the active side. */
 export function Segmented({ labels, selected, onSelect }: { labels: string[]; selected: number; onSelect: (i: number) => void }) {
   return (
     <div role="tablist" className="flex h-12 w-full rounded-full border border-border bg-surface p-1">
@@ -117,7 +130,7 @@ export function Segmented({ labels, selected, onSelect }: { labels: string[]; se
 
 /** One file the way Muse lists it: a tile (the picture itself for images, a glyph otherwise), the name, when · size · folder. */
 function FileRow({ file, onOpen }: { file: FileInfo; onOpen: () => void }) {
-  const kind = fileKind(file.name);
+  const kind = fileKind(file.path);
   const icon =
     kind === "html" ? (
       <Globe size={22} />

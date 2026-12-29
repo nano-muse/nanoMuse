@@ -20,7 +20,7 @@
     GET  /api/upcoming                    next background pass and the goals in line
     POST /api/tick                        run the scheduler's pass now (the phone's alarm)
     GET  /api/calendar (?days&refresh=1)  today's and tomorrow's events from the calendar feeds
-    GET  /api/files  GET /api/files/{path}  POST /api/files/upload?name=  (body: the bytes)
+    GET  /api/spaces  GET /api/files  GET /api/files/{path}  POST /api/files/upload?name=  (body: the bytes)
     GET|PUT /api/settings
     GET  /api/connections                 model, email, browser, MCP servers, vault names
     PUT  /api/connections/llm|embeddings|email|browser|calendar   POST /api/connections/llm|embeddings|email|calendar/test
@@ -93,6 +93,7 @@ from nanomuse.server import data_export, tickets
 from nanomuse.server.channels_api import install_channels
 from nanomuse.server.events import MAIN_THREAD
 from nanomuse.server.service import MuseService, goal_to_dict
+from nanomuse.server.spaces import scan_spaces, valid_space_name
 from nanomuse.server.update import UpdateCheck
 
 if TYPE_CHECKING:
@@ -2094,6 +2095,10 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
     async def upcoming() -> dict[str, Any]:
         return svc.upcoming()
 
+    @app.get("/api/spaces", dependencies=dep)
+    def list_spaces() -> list[dict[str, Any]]:
+        return scan_spaces(svc.workspace())
+
     @app.get("/api/files", dependencies=dep)
     async def list_files(limit: int = Query(200, ge=1, le=2000)) -> list[dict[str, Any]]:
         return svc.list_files(limit)
@@ -2174,6 +2179,10 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
             # let it exfiltrate through a self-navigation, which CSP cannot reliably block.
             headers["Content-Security-Policy"] = ARTIFACT_CSP
             headers["Referrer-Policy"] = "no-referrer"
+        # A space is edited in place. Reopening even an old page must read its latest bytes.
+        match path.split("/"):
+            case ["spaces", name, "index.html"] if valid_space_name(name):
+                headers["Cache-Control"] = "private, no-store"
         # ``filename=`` lets Starlette write the Content-Disposition header itself, which
         # encodes a name that is not ASCII (报告.txt) instead of failing on it.
         return FileResponse(

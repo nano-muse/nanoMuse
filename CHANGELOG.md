@@ -33,6 +33,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed previews and model requests using the wrong image type when an attachment had a misleading file name. Unreadable pictures no longer block the other attachments.
 - Added masked request header fields for remote MCP servers in Connections. Values stay in the vault and only header names appear after saving.
 - Added Japanese (日本語) to the web console and its built-in Ideas list. Auto now picks the first supported language in the browser's list, including English.
+- Added **Library → Spaces** on the web, Android and iPhone. Pages at `spaces/<name>/index.html` reopen in their original workspace, with the most recently edited pages first. Switching accounts on the phone clears the previous account’s list and preview. For #957.
 
 ### Desktop
 

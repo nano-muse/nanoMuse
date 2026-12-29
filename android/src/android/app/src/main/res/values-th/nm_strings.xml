@@ -146,6 +146,9 @@
     <!-- Library tab -->
     <string name="nm_library_artifacts">ผลงาน</string>
     <string name="nm_library_media">สื่อ</string>
+    <string name="nm_library_spaces">พื้นที่</string>
+    <string name="nm_library_empty_spaces_body">ขอให้ฉันสร้างพื้นที่สำหรับหน้าที่คุณอยากเปิดอีกครั้ง</string>
+    <string name="nm_library_space_unavailable">พื้นที่นี้ไม่พร้อมใช้งานแล้ว</string>
     <string name="nm_library_empty_artifacts_title">ยังไม่มีอะไรที่สร้างไว้</string>
     <string name="nm_library_empty_artifacts_body">เอกสาร ตาราง และหน้าเว็บที่ฉันเขียนให้คุณจะแสดงที่นี่</string>
     <string name="nm_library_empty_media_title">ยังไม่มีสื่อ</string>

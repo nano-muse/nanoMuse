@@ -150,6 +150,9 @@
     <!-- Library tab -->
     <string name="nm_library_artifacts">Artefatos</string>
     <string name="nm_library_media">Mídia</string>
+    <string name="nm_library_spaces">Espaços</string>
+    <string name="nm_library_empty_spaces_body">Peça para eu criar um espaço para uma página que você queira abrir de novo.</string>
+    <string name="nm_library_space_unavailable">Este espaço não está mais disponível.</string>
     <string name="nm_library_empty_artifacts_title">Nada criado ainda</string>
     <string name="nm_library_empty_artifacts_body">Documentos, tabelas e páginas que eu escrever para você aparecem aqui.</string>
     <string name="nm_library_empty_media_title">Nenhuma mídia ainda</string>

@@ -218,7 +218,8 @@ let minisDocumentExtensions: Set<String> = [
 /// Resolve a minis:// URL to a host filesystem URL.
 /// Maps directly to persistent storage: Library/MinisChat/minis/<sessionId>/<subdir>/<path>
 /// No dependency on iSH boot or bind mounts.
-func resolveMinisFileURL(url: URL) -> URL? {
+// nanoMuse: Library spaces supply the originating session. Chat links keep the active session.
+func resolveMinisFileURL(url: URL, sessionId: String? = nil) -> URL? {
     guard let host = url.host else {
         minisLogger.warning("[ResolveMinisURL] no host in URL: \(url.absoluteString)")
         return nil
@@ -229,8 +230,8 @@ func resolveMinisFileURL(url: URL) -> URL? {
 
     let fm = FileManager.default
 
-    // Primary: resolve via active session → persistent directory
-    if let sid = AIChatViewModel.activeSessionId {
+    // nanoMuse: resolve only in the supplied session or, for chat, the active one.
+    if let sid = sessionId ?? AIChatViewModel.activeSessionId {
         for subPath in subPaths {
             let persistURL = AIChatViewModel.minisPersistentBase
                 .appendingPathComponent(sid, isDirectory: true)
@@ -1073,7 +1074,11 @@ struct MinisHTMLPreviewView: View {
 
     @State private var showFullPath = false
 
-    init(fileURL: URL, onExpand: ((WebViewHolder) -> Void)? = nil) {
+    // nanoMuse: keep a Library page tied to its chat when adding it to the Home Screen.
+    private let sourceSessionId: String?
+
+    init(fileURL: URL, sourceSessionId: String? = nil, onExpand: ((WebViewHolder) -> Void)? = nil) {
+        self.sourceSessionId = sourceSessionId
         self.fileURL = fileURL
         self.onExpand = onExpand
         _holder = StateObject(wrappedValue: WebViewHolder(url: fileURL, localFile: true))
@@ -1113,7 +1118,8 @@ struct MinisHTMLPreviewView: View {
                             allowOpenInSafari: false,
                             desktopMode: $desktopMode,
                             showShareSheet: $showShareSheet,
-                            onExpand: { onExpand?(holder) },
+                            // nanoMuse: the Library sheet has no fullscreen action.
+                            onExpand: onExpand.map { expand in { expand(holder) } },
                             onAddToHomeScreen: { showAddToHomeSheet = true }
                         )
                     }
@@ -1123,7 +1129,8 @@ struct MinisHTMLPreviewView: View {
                 }
                 .sheet(isPresented: $showAddToHomeSheet) {
                     WebAppAddToHomeSheet(htmlURL: fileURL,
-                                      sourceSessionId: AIChatViewModel.activeSessionId)
+                                      // nanoMuse: use the original workspace even while another chat is active.
+                                      sourceSessionId: sourceSessionId ?? AIChatViewModel.activeSessionId)
                 }
         }
         .presentationDetents([.large])

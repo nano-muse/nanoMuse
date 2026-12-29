@@ -1676,6 +1676,8 @@ const ja: Record<string, string> = {
   "Build me a simple tracker. Ask me what I want to track and how, then create it in the workspace.": "簡単なトラッカーを作ってください。何をどう追いたいか聞いてから、ワークスペースに作ってください。",
   "Artifacts": "成果物",
   "Media": "メディア",
+  "Spaces": "スペース",
+  "Ask me to create a space for a page you want to reopen.": "後でまた開きたいページがあれば、スペースの作成を依頼してください。",
   "Nothing created yet": "まだ何も作っていません",
   "Documents, tables and pages I write for you will show up here.": "あなたのために書いたドキュメント、表、ページがここに現れます。",
   "No media yet": "メディアはまだありません",

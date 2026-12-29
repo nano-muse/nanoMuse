@@ -258,7 +258,7 @@ private struct NanoMuseIdeaSheet: View {
 // MARK: - Library
 
 struct NanoMuseLibraryEntry: Identifiable, Hashable {
-    enum Kind { case artifact, media }
+    enum Kind { case artifact, media, space }
 
     var id: String { url.path }
     var url: URL
@@ -298,10 +298,10 @@ enum NanoMuseLibraryIndex {
     /// folder, newest first. `titles` is the set of chats the person can see (C12: this
     /// account's); a workspace left by another account's chat, or by a chat since deleted,
     /// is not listed, previewed or shared from here.
-    static func scan(titles: [String: String]) -> [NanoMuseLibraryEntry] {
+    static func scan(titles: [String: String], spacesOnly: Bool,
+                     base: URL = AIChatViewModel.minisPersistentBase) -> [NanoMuseLibraryEntry] {
         var out: [NanoMuseLibraryEntry] = []
         let fm = FileManager.default
-        let base = AIChatViewModel.minisPersistentBase
         if let sessions = try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
             for dir in sessions {
                 let sid = dir.lastPathComponent
@@ -309,15 +309,28 @@ enum NanoMuseLibraryIndex {
                 let ws = dir.appendingPathComponent("workspace", isDirectory: true)
                 var isDir: ObjCBool = false
                 guard fm.fileExists(atPath: ws.path, isDirectory: &isDir), isDir.boolValue else { continue }
-                walk(ws, root: ws, depth: 0, sessionId: sid, title: titles[sid], into: &out)
-                if out.count >= maxEntries { break }
+                if spacesOnly {
+                    for page in NanoMuseSpaces.scan(workspace: ws) {
+                        let name = page.url.deletingLastPathComponent().lastPathComponent
+                        out.append(NanoMuseLibraryEntry(
+                            url: page.url, name: name, relativePath: "spaces/\(name)/index.html",
+                            size: page.size, modified: page.modified, kind: .space,
+                            sessionId: sid, sessionTitle: titles[sid]
+                        ))
+                    }
+                } else {
+                    walk(ws, root: ws, depth: 0, sessionId: sid, title: titles[sid], into: &out)
+                    if out.count >= maxEntries { break }
+                }
             }
         }
         let shared = AIChatViewModel.minisSharedPersistentDir
-        if out.count < maxEntries, fm.fileExists(atPath: shared.path) {
+        if !spacesOnly, out.count < maxEntries, fm.fileExists(atPath: shared.path) {
             walk(shared, root: shared, depth: 0, sessionId: nil, title: nil, into: &out)
         }
-        return out.sorted { $0.modified > $1.modified }
+        // A later workspace can contain the most recently edited page.
+        out.sort { $0.modified == $1.modified ? $0.id < $1.id : $0.modified > $1.modified }
+        return Array(out.prefix(maxEntries))
     }
 
     private static func walk(_ dir: URL, root: URL, depth: Int, sessionId: String?, title: String?, into out: inout [NanoMuseLibraryEntry]) {
@@ -353,13 +366,14 @@ struct NanoMuseLibraryRoom: View {
     var sessionId: String?
 
     @State private var entries: [NanoMuseLibraryEntry] = []
-    @State private var segment = 0
+    @State private var segment = NanoMuseLibraryEntry.Kind.artifact
+    @State private var missingSpace = false
     @State private var loading = false
     @State private var preview: NanoMuseLibraryEntry?
     @State private var shareItem: NanoMuseShareTarget?
 
     private var shown: [NanoMuseLibraryEntry] {
-        entries.filter { segment == 0 ? $0.kind == .artifact : $0.kind == .media }
+        entries.filter { $0.kind == segment }
     }
 
     var body: some View {
@@ -367,7 +381,7 @@ struct NanoMuseLibraryRoom: View {
             // Android: the Library's ••• menu — shared folders, the chat's files, then the shared rows.
             NanoMuseRoomHeader(chrome: chrome) {
                 HStack(spacing: 8) {
-                    NanoMuseRoundButton(symbol: "arrow.clockwise", label: AppLocalized("Refresh")) { refresh() }
+                    NanoMuseRoundButton(symbol: "arrow.clockwise", label: AppLocalized("Refresh")) { Task { await refresh() } }
                     NanoMuseRoomMenu(chrome: chrome) {
                         Button { chrome.open("sharedFolders") } label: { Label(AppLocalized("Shared folders"), systemImage: "folder.badge.person.crop") }
                         if chrome.hasMainSession {
@@ -377,8 +391,9 @@ struct NanoMuseLibraryRoom: View {
                 }
             }
             Picker(AppLocalized("Library"), selection: $segment) {
-                Text(AppLocalized("Artifacts")).tag(0)
-                Text(AppLocalized("Media")).tag(1)
+                Text(AppLocalized("Artifacts")).tag(NanoMuseLibraryEntry.Kind.artifact)
+                Text(AppLocalized("Media")).tag(NanoMuseLibraryEntry.Kind.media)
+                Text(AppLocalized("Spaces")).tag(NanoMuseLibraryEntry.Kind.space)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -388,7 +403,10 @@ struct NanoMuseLibraryRoom: View {
             if shown.isEmpty {
                 if loading {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if segment == 0 {
+                } else if segment == .space {
+                    NanoMuseEmptyState(symbol: "globe", title: AppLocalized("Nothing created yet"),
+                                       message: AppLocalized("Ask me to create a space for a page you want to reopen."))
+                } else if segment == .artifact {
                     NanoMuseEmptyState(symbol: "doc.text", title: AppLocalized("Nothing created yet"),
                                        message: AppLocalized("Documents, tables and pages I write for you will show up here."))
                 } else {
@@ -398,7 +416,7 @@ struct NanoMuseLibraryRoom: View {
             } else {
                 List {
                     ForEach(shown) { entry in
-                        Button { preview = entry } label: { row(entry) }
+                        Button { open(entry) } label: { row(entry) }
                             .listRowBackground(ChatColors.background)
                             .contextMenu {
                                 Button {
@@ -422,10 +440,17 @@ struct NanoMuseLibraryRoom: View {
         }
         // Plain rows on the chat's canvas, as Android's LibraryTab and docs/design.md.
         .background(ChatColors.background.ignoresSafeArea())
-        .onAppear { if entries.isEmpty { refresh() } }
+        .task(id: segment == .space) { await refresh() }
+        .alert(AppLocalized("File Not Found"), isPresented: $missingSpace) {
+            Button(AppLocalized("OK"), role: .cancel) {}
+        }
         .sheet(item: $preview) { entry in
-            NanoMuseQuickLook(url: entry.url)
-                .ignoresSafeArea()
+            if entry.kind == .space {
+                MinisHTMLPreviewView(fileURL: entry.url, sourceSessionId: entry.sessionId)
+            } else {
+                NanoMuseQuickLook(url: entry.url)
+                    .ignoresSafeArea()
+            }
         }
         .sheet(item: $shareItem) { target in
             NanoMuseShareSheet(items: [target.url])
@@ -455,18 +480,36 @@ struct NanoMuseLibraryRoom: View {
         return "\(origin) · \(size) · \(NanoMuseDrawer.when(entry.modified))"
     }
 
-    private func refresh() {
-        loading = true
+    private func open(_ entry: NanoMuseLibraryEntry) {
+        guard entry.kind == .space else { preview = entry; return }
         Task {
-            let sessions = NanoMuseSync.shared.visible(await ChatStore.shared.listSessions()) // C12: this account's chats only
-            var titles: [String: String] = [:]
-            for s in sessions { titles[s.id] = s.title ?? "" }
-            let found = await Task.detached(priority: .utility) { NanoMuseLibraryIndex.scan(titles: titles) }.value
-            await MainActor.run {
-                entries = found
-                loading = false
+            guard let sid = entry.sessionId, await ChatStore.shared.getSession(sid) != nil,
+                  NanoMuseSync.shared.shows(sid),
+                  let link = NanoMuseSpaces.minisURL(name: entry.name),
+                  let file = resolveMinisFileURL(url: link, sessionId: sid),
+                  file.path == entry.url.path,
+                  NanoMuseSpaces.contains(workspace: AIChatViewModel.minisWorkspacePersistentDir(for: sid),
+                                          file: file) else {
+                missingSpace = true
+                await refresh()
+                return
             }
+            preview = entry
         }
+    }
+
+    private func refresh() async {
+        loading = true
+        let spacesOnly = segment == .space
+        let sessions = NanoMuseSync.shared.visible(await ChatStore.shared.listSessions()) // C12: this account's chats only
+        var titles: [String: String] = [:]
+        for s in sessions { titles[s.id] = s.title ?? "" }
+        let found = await Task.detached(priority: .utility) { [titles] in
+            NanoMuseLibraryIndex.scan(titles: titles, spacesOnly: spacesOnly)
+        }.value
+        guard !Task.isCancelled, spacesOnly == (segment == .space) else { return }
+        entries = found
+        loading = false
     }
 }
 

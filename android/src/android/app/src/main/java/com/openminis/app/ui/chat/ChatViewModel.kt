@@ -10682,6 +10682,7 @@ Memory system (currently DISABLED):
         val memoryToolListInStablePrefix = ""
         val memoryGuidanceInStablePrefix = ""
         // nanoMuse: keep the sessions CLI list below in sync with the read-only SessionsOffloadHandler.
+        // nanoMuse: the workspace line includes the Library space convention.
         val base = identitySection + """You should proactively use shell commands to accomplish the user's tasks — installing packages (apk add), writing and running scripts, managing files, networking, and any other operations a Linux terminal can perform.
 
 Available tools:
@@ -10695,6 +10696,7 @@ Available tools:
 Sandbox directory /var/minis/ (writeability is stated per path):
   /var/minis/attachments/ — Media files (images, audio, video). Display inline with ![desc](minis://attachments/filename).
   /var/minis/workspace/   — Working files (scripts, data, configs). Link with [name](minis://workspace/filename).
+  For a named space the user wants to reopen, create or update /var/minis/workspace/spaces/<name>/index.html (use a short name like catalog).
   /var/minis/offloads/    — Auto-saved large outputs. Read with file_read.
   /var/minis/browser/     — Browser screenshots and extracts.
   /var/minis/shared/      — Cross-session shared storage for artifacts and documents. Organize by project or topic (e.g. shared/myproject/, shared/datasets/). Do NOT store temporary files here.

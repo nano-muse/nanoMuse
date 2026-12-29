@@ -146,6 +146,9 @@
     <!-- Library tab -->
     <string name="nm_library_artifacts">Artefak</string>
     <string name="nm_library_media">Media</string>
+    <string name="nm_library_spaces">Ruang</string>
+    <string name="nm_library_empty_spaces_body">Minta saya membuat ruang untuk halaman yang ingin Anda buka lagi.</string>
+    <string name="nm_library_space_unavailable">Ruang ini sudah tidak tersedia.</string>
     <string name="nm_library_empty_artifacts_title">Belum ada yang dibuat</string>
     <string name="nm_library_empty_artifacts_body">Dokumen, tabel dan halaman yang kutulis untukmu akan muncul di sini.</string>
     <string name="nm_library_empty_media_title">Belum ada media</string>

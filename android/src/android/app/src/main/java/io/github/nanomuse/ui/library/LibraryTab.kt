@@ -1,6 +1,7 @@
 package io.github.nanomuse.ui.library
 
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -41,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,16 +68,23 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import com.openminis.app.R
 import com.openminis.app.data.repository.ChatRepository
+import com.openminis.app.ui.chat.ChatLinkAction
+import com.openminis.app.ui.chat.ChatLinkResolver
+import com.openminis.app.ui.preview.WebPreviewBottomSheet
+import com.openminis.app.ui.preview.WebViewHolder
 import com.openminis.app.ui.sandbox.FileItem
 import com.openminis.app.ui.theme.ChatColors
 import io.github.nanomuse.library.LibraryEntry
 import io.github.nanomuse.library.LibraryIndex
 import io.github.nanomuse.library.LibraryKind
+import io.github.nanomuse.library.SpaceIndex
 import io.github.nanomuse.ui.home.relativeDay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
- * Muse's Library: a two-way segmented control (artifacts / media) over what the agent made,
- * newest first, with Muse's empty states. Rows open the existing file preview; long-press
+ * Library rows open the existing file or chat HTML preview. Long-press
  * shares or jumps to the conversation the file came from.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -90,18 +99,22 @@ fun LibraryTab(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var segment by rememberSaveable { mutableStateOf(0) }
-    var entries by remember { mutableStateOf<List<LibraryEntry>?>(null) }
+    val kind = LibraryKind.entries.getOrElse(segment) { LibraryKind.ARTIFACT }
+    val spaces = kind == LibraryKind.SPACE
+    var entries by remember(spaces) { mutableStateOf<List<LibraryEntry>?>(null) }
+    var preview by remember { mutableStateOf<LibraryEntry?>(null) }
 
     // Rescan whenever the tab comes back to the foreground: the agent may have written
     // something while the user was in the chat.
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, spaces) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            entries = LibraryIndex.scan(context, chatRepository)
+            entries = LibraryIndex.scan(context, chatRepository, spacesOnly = spaces)
         }
     }
 
-    val shown = remember(entries, segment) {
-        val kind = if (segment == 0) LibraryKind.ARTIFACT else LibraryKind.MEDIA
+    preview?.let { SpacePreview(it, chatRepository) { preview = null } }
+
+    val shown = remember(entries, kind) {
         entries.orEmpty().filter { it.kind == kind }
     }
 
@@ -113,7 +126,11 @@ fun LibraryTab(
         item(key = "header") { header() }
         item(key = "segments") {
             Segmented(
-                labels = listOf(stringResource(R.string.nm_library_artifacts), stringResource(R.string.nm_library_media)),
+                labels = listOf(
+                    stringResource(R.string.nm_library_artifacts),
+                    stringResource(R.string.nm_library_media),
+                    stringResource(R.string.nm_library_spaces),
+                ),
                 selected = segment,
                 onSelect = { segment = it },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -133,14 +150,18 @@ fun LibraryTab(
                     )
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        stringResource(if (segment == 0) R.string.nm_library_empty_artifacts_title else R.string.nm_library_empty_media_title),
+                        stringResource(if (kind == LibraryKind.MEDIA) R.string.nm_library_empty_media_title else R.string.nm_library_empty_artifacts_title),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        stringResource(if (segment == 0) R.string.nm_library_empty_artifacts_body else R.string.nm_library_empty_media_body),
+                        stringResource(when (kind) {
+                            LibraryKind.ARTIFACT -> R.string.nm_library_empty_artifacts_body
+                            LibraryKind.MEDIA -> R.string.nm_library_empty_media_body
+                            LibraryKind.SPACE -> R.string.nm_library_empty_spaces_body
+                        }),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -149,13 +170,46 @@ fun LibraryTab(
             }
         } else {
             items(shown, key = { it.item.file.absolutePath }) { entry ->
-                LibraryRow(entry = entry, onClick = { onPreview(entry.item) }, onOpenSession = onOpenSession)
+                LibraryRow(entry = entry, onClick = {
+                    if (spaces) preview = entry else onPreview(entry.item)
+                }, onOpenSession = onOpenSession)
             }
         }
     }
 }
 
-/** Muse's pill-shaped two-way control: white track with a hairline, grey pill on the active side. */
+/** Resolve the same link as chat, scoped to the session that produced this row. */
+@Composable
+private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: () -> Unit) {
+    val context = LocalContext.current
+    var holder by remember(entry) { mutableStateOf<WebViewHolder?>(null) }
+    LaunchedEffect(entry) {
+        val file = withContext(Dispatchers.IO) {
+            val sid = entry.sessionId ?: return@withContext null
+            runCatching {
+                if (chats.getSession(sid) == null || sid in LibraryIndex.hiddenSessions(context)) return@runCatching null
+                val workspace = File(context.filesDir, "minis-sessions/$sid/workspace")
+                if (!SpaceIndex.contains(workspace, entry.item.file)) return@runCatching null
+                val link = "minis://workspace/spaces/${Uri.encode(entry.displayName)}/index.html"
+                val action = ChatLinkResolver.resolve(link, sid, context) as? ChatLinkAction.SandboxFile
+                action?.item?.file?.takeIf { it == entry.item.file }
+            }.getOrNull()
+        }
+        holder = file?.let {
+            runCatching { WebViewHolder(context.applicationContext, Uri.fromFile(it).toString()) }.getOrNull()
+        }
+        if (holder == null) {
+            Toast.makeText(context, R.string.nm_library_space_unavailable, Toast.LENGTH_SHORT).show()
+            dismiss()
+        }
+    }
+    holder?.let { web ->
+        DisposableEffect(web) { onDispose { web.destroy() } }
+        WebPreviewBottomSheet(web, onDismiss = dismiss, fallbackTitle = entry.displayName, pinSessionId = entry.sessionId)
+    }
+}
+
+/** Muse's pill-shaped control: white track with a hairline, grey pill on the active side. */
 @Composable
 fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(
@@ -231,7 +285,7 @@ private fun LibraryRow(entry: LibraryEntry, onClick: () -> Unit, onOpenSession: 
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    item.name,
+                    entry.displayName,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -242,7 +296,11 @@ private fun LibraryRow(entry: LibraryEntry, onClick: () -> Unit, onOpenSession: 
                     listOfNotNull(
                         relativeDay(context, item.modifiedMs),
                         android.text.format.Formatter.formatShortFileSize(LocalContext.current, item.size),
-                        entry.sessionTitle ?: if (entry.sessionId == null) stringResource(R.string.nm_library_from_shared) else null,
+                        entry.sessionTitle ?: when {
+                            entry.sessionId == null -> stringResource(R.string.nm_library_from_shared)
+                            entry.kind == LibraryKind.SPACE -> stringResource(R.string.nm_drawer_untitled)
+                            else -> null
+                        },
                     ).joinToString(" · "),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -380,6 +380,7 @@ struct NanoMuseHomeView: View {
     @StateObject private var rename = NanoMuseRenamePrompt()
 
     @State private var tab: NanoMuseTab = .chat
+    @State private var libraryGeneration = 0
     @State private var drawerOpen = false
     @State private var chatPath: [String] = []
     /// The Muse header's measured height over the main chat (`nmTopOverlay`), without the status bar.
@@ -580,6 +581,7 @@ struct NanoMuseHomeView: View {
         .nmOnChange(of: deadlineAlerts.tapVersion) { _ in openDeadlineFeedIfNeeded() }
         .nmOnChange(of: deadlineLocks.appIsLocked) { _ in openDeadlineFeedIfNeeded() }
         .onReceive(NotificationCenter.default.publisher(for: .nanoMuseAccountSwitched)) { _ in
+            libraryGeneration += 1 // Drop the previous account's previews and pending library scan.
             deviceChats.load()
             if let id = chatPath.last, id.hasPrefix(deviceChatPrefix),
                !deviceChats.chats.contains(where: { deviceChatPrefix + $0.id == id }) {
@@ -1011,6 +1013,7 @@ struct NanoMuseHomeView: View {
             )
         case .library:
             NanoMuseLibraryRoom(chrome: chrome, sessionId: main.isDraft ? nil : main.chatId)
+                .id(libraryGeneration)
         }
     }
 
