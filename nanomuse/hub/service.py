@@ -1082,6 +1082,7 @@ class HubService:
         started = False
         stopped = False
         final = ""
+        run_assistant_ids: set[str] = set()
         while True:
             try:
                 # On Python 3.11 wait_for can lose sign-out cancellation if the
@@ -1108,8 +1109,15 @@ class HubService:
                         str(ev.get("code") or "failed"),
                         str(ev.get("text") or "The model turn failed"),
                     )
-                if ev.get("type") == "assistant" and ev.get("text") and not ev.get("quiet"):
-                    final = str(ev["text"])
+                if ev.get("type") == "assistant" and not ev.get("quiet"):
+                    eid = ev.get("id")
+                    if kind == "event":
+                        if isinstance(eid, str) and eid:
+                            run_assistant_ids.add(eid)
+                        if ev.get("text"):
+                            final = str(ev["text"])
+                    elif isinstance(eid, str) and eid in run_assistant_ids and ev.get("text"):
+                        final = str(ev["text"])
                 elif ev.get("type") == "notice" and ev.get("text") == STOPPED_NOTICE:
                     stopped = True
                 await self._forward_event(call, ev, fresh=kind == "event")
@@ -1123,7 +1131,7 @@ class HubService:
                     break
         if stopped:
             raise _RunStopped
-        return final or self.svc.ui.last_assistant_text.get(thread.id, "")
+        return final
 
     async def _forward_event(
         self, call: IncomingCall | LiveTurn, ev: dict[str, Any], *, fresh: bool = True
