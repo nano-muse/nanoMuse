@@ -7,9 +7,12 @@ import base64
 import hashlib
 import itertools
 import json
+import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 
 import httpx
 import pytest
@@ -101,6 +104,62 @@ def test_detach_puts_every_picture_once_and_attach_brings_it_back(tmp_path):
     # a file trimmed from the store stays a reference
     store.delete(PNG_SHA)
     assert attach_media(out, store, {})[0]["content"][1]["image_url"]["url"] == BLOB_PREFIX + PNG_SHA
+
+
+def test_simultaneous_uploads_publish_the_same_picture_only_once(tmp_path, monkeypatch):
+    store = MediaStore(tmp_path)
+    target = store.path(PNG_SHA)
+    both_writing = threading.Barrier(2, timeout=5)
+    mkdir = Path.mkdir
+
+    def start_together(path, *args, **kwargs):
+        mkdir(path, *args, **kwargs)
+        if path == target.parent:
+            both_writing.wait()  # both writers already saw the file was missing
+
+    monkeypatch.setattr(Path, "mkdir", start_together)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(store.put, [PNG_1PX, PNG_1PX]))
+    assert sorted(results) == [(PNG_SHA, False), (PNG_SHA, True)]
+    assert target.read_bytes() == PNG_1PX
+    assert list(target.parent.iterdir()) == [target]
+
+
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_brief_windows_file_lock_does_not_drop_a_picture(tmp_path, monkeypatch, winerror):
+    store = MediaStore(tmp_path)
+    target = store.path(PNG_SHA)
+    publish = os.replace
+    blocked = True
+
+    def locked_once(src, dst):
+        nonlocal blocked
+        if dst == target and blocked:
+            blocked = False
+            error = PermissionError(13, "Access denied")
+            error.winerror = winerror
+            raise error
+        return publish(src, dst)
+
+    monkeypatch.setattr(os, "replace", locked_once)
+    assert store.put(PNG_1PX) == (PNG_SHA, True)
+    assert target.read_bytes() == PNG_1PX
+
+
+def test_persistent_windows_file_lock_reports_failure_and_cleans_up(tmp_path, monkeypatch):
+    store = MediaStore(tmp_path)
+    target = store.path(PNG_SHA)
+    error = PermissionError(13, "Access denied")
+    error.winerror = 5
+
+    def locked(src, dst):
+        raise error
+
+    monkeypatch.setattr(os, "replace", locked)
+    with pytest.raises(PermissionError) as caught:
+        store.put(PNG_1PX)
+    assert caught.value is error
+    assert not list(target.parent.iterdir())
 
 
 def test_stream_assembler_rebuilds_the_message():
@@ -531,6 +590,9 @@ async def test_deleting_the_record_removes_only_the_files_nobody_else_holds(tmp_
         msgs = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": p}} for p in pics]}]
         assert (await client.post("/v1/chat/completions", headers=h, json={"model": "qwen3.8-27b", "messages": msgs})).status_code == 200
     await settled(app)
+    for account in (a, b):
+        assert cloud.db.turn_count(account["account"]["id"]) == 1
+        assert cloud.db.blob_readable(account["account"]["id"], PNG_SHA)
     other_sha = hashlib.sha256(other_png).hexdigest()
     assert cloud.media.has(PNG_SHA) and cloud.media.has(other_sha)
     assert (await client.get("/v1/admin/record", headers=ADMIN)).json()["totals"]["store_bytes"] == len(PNG_1PX) + len(other_png)
@@ -755,8 +817,6 @@ async def test_the_trim_spares_the_clips_a_profile_wears(tmp_path):
 
 
 async def test_a_delete_the_disk_refused_is_tried_again_at_the_sweep(tmp_path, monkeypatch):
-    from pathlib import Path
-
     app, client, sender, up, cloud = relay(tmp_path)
     a = await sign_up(client, sender, identifier="stuck@example.com")
     ha = {"Authorization": f"Bearer {a['api_key']}"}
