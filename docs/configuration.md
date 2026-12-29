@@ -350,12 +350,12 @@ Besides the sources there is always *My contacts*, `<data_dir>/contacts.vcf`: th
 
 ### Web search
 
-Who answers `web_search`. DuckDuckGo needs nothing and is the default, but it is scraped rather than served: it rate-limits and breaks now and then. For searches that always work, name a provider with an API: [Brave Search](https://brave.com/search/api/), [Tavily](https://app.tavily.com/) or [Serply](https://serply.io/) (for Google results) or [SpecStream](https://specstream.ai/docs/search-api) or [AI/ML API](https://docs.aimlapi.com/quickstart/toolbox) with a key, [You.com](https://you.com/platform/api-keys), [Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp) or [Keenable](https://docs.keenable.ai/api-reference) with or without one, [WebRouter](https://docs.webrouter.net/) with no key (an optional extra that tries several keyless services in turn), or a [SearXNG](https://docs.searxng.org/) instance you run yourself (with `json` among its `search.formats`). The same choice is on the phone under *Connections → Web search*, where the key goes to the vault as `SEARCH_API_KEY` and *Test* runs one search.
+Who answers `web_search`. DuckDuckGo needs nothing and is the default, but it is scraped rather than served: it rate-limits and breaks now and then. For searches that always work, name a provider with an API: [Brave Search](https://brave.com/search/api/), [Tavily](https://app.tavily.com/) or [Serply](https://serply.io/) (for Google results) or [SpecStream](https://specstream.ai/docs/search-api), [AI/ML API](https://docs.aimlapi.com/quickstart/toolbox) or [SearchApi](https://www.searchapi.io/docs/google) (for Google results) with a key, [You.com](https://you.com/platform/api-keys), [Parallel](https://docs.parallel.ai/integrations/mcp/search-mcp) or [Keenable](https://docs.keenable.ai/api-reference) with or without one, [WebRouter](https://docs.webrouter.net/) with no key (an optional extra that tries several keyless services in turn), or a [SearXNG](https://docs.searxng.org/) instance you run yourself (with `json` among its `search.formats`). The same choice is on the phone under *Connections → Web search*, where the key goes to the vault as `SEARCH_API_KEY` and *Test* runs one search.
 
 ```toml
 [connectors.search]
-provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | webrouter | searxng
-api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi, and you, parallel or keenable if you have one: nanomuse vault set SEARCH_API_KEY
+provider = "duckduckgo"          # duckduckgo | brave | tavily | serply | you | parallel | keenable | specstream | aimlapi | searchapi | webrouter | searxng
+api_key  = "{{vault:SEARCH_API_KEY}}"   # brave / tavily / serply / specstream / aimlapi / searchapi, and you, parallel or keenable if you have one: nanomuse vault set SEARCH_API_KEY
 base_url = ""                    # searxng: your instance, e.g. "http://127.0.0.1:8080"
 fallback = true                  # false: a failed search fails instead of going to DuckDuckGo
 ```
@@ -373,6 +373,10 @@ SpecStream sends the query to `api.specstream.ai/v1/web-search` with the key fro
 AI/ML API runs the `web/search` tool of its [Toolbox](https://docs.aimlapi.com/quickstart/toolbox) through `POST tools.aimlapi.com/v1/tools/run`, with the key from [aimlapi.com/app/keys](https://aimlapi.com/app/keys) (the same key as its models in the own-key catalogue) as a Bearer token. Only the query, the number of results and a cost cap of $0.05 per search are sent; each search is billed to that AI/ML API account. A run that fails, is still running when the wait ends, or runs out of balance falls back to DuckDuckGo once, with the reason. The key goes to `tools.aimlapi.com` only: a redirect is treated as a failure and not followed.
 
 A successful AI/ML API reply must confirm that the run completed and include a result list. An empty list is valid; a missing status or malformed result is a failure, including in the connection test. With fallback disabled, those failures are reported without querying DuckDuckGo. The documented `insufficient_funds` error is reported as a balance problem rather than a refused key.
+
+SearchApi sends your query to `www.searchapi.io/api/v1/search` with `engine=google` and your [SearchApi key](https://www.searchapi.io/) as a Bearer token. The tool returns up to ten results from the first page. It maps `region` to Google's `gl` and `hl` (`cn-zh` becomes `gl=cn` and `hl=zh-cn`) and omits unsupported languages. Results include a title, link and snippet, with the date when available. A `google.com/goto` link keeps its redirect and the snippet names the destination site. The model receives no icons or thumbnails.
+
+The connection test and web search both reject API redirects, unfinished searches and malformed result lists. A completed search with no matches returns an empty result without triggering fallback.
 
 The approval card lists every host that may receive the query. If another provider fails, the default `fallback = true` sends the query to DuckDuckGo once and notes this above the results. If a required key, instance URL or WebRouter installation is missing, only DuckDuckGo receives the query. Set `fallback = false` to stop instead. `nanomuse doctor` reports missing settings.
 
