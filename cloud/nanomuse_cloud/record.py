@@ -32,8 +32,10 @@ import re
 import secrets
 import tempfile
 import threading
+import time
 import zlib
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -179,6 +181,7 @@ class MediaStore:
     def __init__(self, root: str | Path | None = None):
         self._tmp: tempfile.TemporaryDirectory | None = None
         self._retry_lock = threading.Lock()
+        self._publish_lock = threading.Lock()
         if root is None or root == "":
             self._tmp = tempfile.TemporaryDirectory(prefix="nanomuse-media-")
             root = self._tmp.name
@@ -202,10 +205,34 @@ class MediaStore:
             return sha, False
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_name(f".{sha}.{secrets.token_hex(4)}.part")
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, target)
-        return sha, True
+        part = tmp.open("xb")
+        published = False
+        try:
+            with part:
+                part.write(data)
+            published = self._publish(tmp, target)
+            return sha, published
+        finally:
+            if not published:
+                with suppress(OSError):
+                    tmp.unlink()
+
+    def _publish(self, tmp: Path, target: Path) -> bool:
+        # Accounts write in parallel. Only serialize the final check and rename:
+        # Windows can deny replacing a file another writer has just published.
+        delays = iter((0.01, 0.04, 0.1))
+        while True:
+            with self._publish_lock:
+                if target.is_file():
+                    return False
+                try:
+                    os.replace(tmp, target)
+                    return True
+                except PermissionError as exc:
+                    delay = next(delays, None)
+                    if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                        raise
+            time.sleep(delay)  # a short Windows file lock should not stall other uploads
 
     def read(self, sha: str) -> bytes | None:
         try:

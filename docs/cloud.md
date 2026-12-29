@@ -291,6 +291,10 @@ The timestamp is captured when the reply finishes. Records from the same account
 are saved in that order, including replies with media, while other accounts can
 record independently. A failed write does not block that account's later turns.
 
+If two accounts send the same picture at once, each keeps its own reference
+to one file. After one account deletes its record, the other can still open
+the picture.
+
 **Who reads it.** The account's devices: `GET /v1/turns` (newest first; paged
 with `before` and `before_id`; `conversation=` for one chat), `GET
 /v1/turns/{id}`, and the files at `GET /v1/blobs/{sha256}`; a file opens
