@@ -1223,6 +1223,8 @@
     <string name="nm_wait_busy">正在等待模型回复，已等待 %1$d 秒</string>
     <string name="nm_wait_queued">前面还有 %1$d 个，已等待 %2$d 秒</string>
     <string name="nm_wait_next">下一个就到你，已等待 %1$d 秒</string>
+    <string name="nm_group_fallback_default">遇到限流、服务繁忙、网络或服务器错误时，先在当前模型上重试，无法重试或仍失败再切换模型。</string>
+    <string name="nm_group_fallback_always">任何错误（包括身份验证失败）都可触发切换。能重试时先重试当前模型。</string>
     <string name="nm_wait_retrying">服务繁忙，正在自动重试（%1$d/%2$d）…</string>
     <string name="nm_wait_retrying_countdown">服务繁忙，%3$d 秒后自动重试（%1$d/%2$d）…</string>
     <string name="nm_wait_relay_retrying">服务繁忙，正在自动重试（已等待 %1$d 秒）…</string>

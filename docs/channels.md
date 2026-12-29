@@ -1,15 +1,12 @@
 # Chat apps
 
-Your nanoMuse inside the chat apps you already use: Feishu (飞书 / Lark), DingTalk
-(钉钉), WeCom (企业微信) and Telegram. Write to the bot from your phone and the same
-Muse answers: one conversation per chat, the reply typed out as it comes, tool work
-shown as a status line, approvals answered with a word or a button. Chats you mark
-*deliver here* also get what the Muse does on its own: check-ins, reminders, the result
-of a background task, the question it needs you to answer.
+Run `nanomuse serve` on one computer that stays on. This Python runtime hosts the bot
+for Feishu (飞书 / Lark), DingTalk (钉钉), WeCom (企业微信) or [Telegram](#telegram).
+The Android, iPhone and desktop apps do not host bots. Neither does the relay, even
+when you host it yourself.
 
-Nothing needs a public address. Each vendor offers a long connection the bot opens from
-inside your network (Telegram: long polling), so the runtime behind your router or on a
-laptop is enough. The vendors' own SDKs do the socket work; they are optional extras:
+The runtime connects out to each service, so it needs no public address. Telegram
+uses long polling and needs no extra packages. Other services use optional SDKs:
 
 ```sh
 pip install 'nanomuse[feishu]'      # lark-oapi
@@ -25,7 +22,7 @@ If a Feishu or DingTalk message fails after reaching the runtime, the runtime lo
 
 ## Where to find it
 
-* **App**: Settings → *Chat apps* (「聊天入口」). One card per app: the switch, the
+* **Web app served by `nanomuse serve`**: Settings → *Chat apps* (「聊天入口」). One card per app: the switch, the
   credentials, who may talk to it, the paired chats and their *deliver here* switch,
   a *Send a test message* button and the setup steps with a link to the vendor console.
 * **Terminal**: `nanomuse channels status | pending | approve <code> | deny <code> |
@@ -50,6 +47,18 @@ If a Feishu or DingTalk message fails after reaching the runtime, the runtime lo
   What the app saves wins per field. Secrets set in the app go to the vault
   (`{{vault:CHANNEL_TELEGRAM_BOT_TOKEN}}` stays in the file) and are never shown
   again; a secret field only says whether something is set.
+
+## Connecting your own client
+
+Use the [runtime API](app.md#api) with `server.auth = true` and the runtime's bearer
+token, not a nanoMuse Cloud key. `POST /api/threads/{id}/send` queues a message.
+Read the reply with `GET /api/threads/{id}/events` or subscribe to [live events](app.md#websocket).
+Send the user's decision to `POST /api/approvals/{id}` in the `approved` field.
+Webhooks acknowledge a trigger, and `nanomuse mcp` exposes tools. Neither returns a chat reply.
+
+For remote access use Tailscale or a TLS reverse proxy that forwards WebSocket
+upgrades on `/ws`. Send the auth frame within ten seconds. Keep tokens out of URLs.
+See the [web client](https://github.com/nano-muse/nanoMuse/blob/main/web/src/api.ts).
 
 ## Setting up each app
 
@@ -117,11 +126,15 @@ A new incoming message supplies a fresh frame.
 
 ### Telegram
 
-1. In Telegram talk to **@BotFather**, send `/newbot`, copy the token into the app.
-2. Direct messages work at once. For a group, add the bot to it; with BotFather's
+1. Send `/newbot` to **@BotFather**. In the runtime's web app, open **Settings → Chat apps → Telegram**,
+   enter the bot token, enable the bot and save.
+2. Message the bot privately. By default, the first message gets a pairing code.
+   Approve it in *Chat apps* or run `nanomuse channels approve <code>`, then send your question.
+   Turn on *Deliver here* if you also want background results.
+3. For a group, add the bot to it; with BotFather's
    *Group Privacy* on (the default) it only hears @-mentions and replies to its own
    messages, which matches the *mention* policy.
-3. If `api.telegram.org` is out of reach from the computer, set **Proxy**
+4. If `api.telegram.org` is out of reach from the computer, set **Proxy**
    (`socks5://…` or `http://…`).
 
 Telegram shows “typing…” while nanoMuse prepares a reply, even before the first word.
@@ -159,6 +172,10 @@ the app, so everything else (memory, goals, the Sentinel, skills) is the same Mu
 Attachments (photos, files, voice notes) are saved under the workspace's `attachments/`
 and attached to the message.
 
+To see eligible chats on other devices, sign the runtime and devices in to the same
+account on the same relay and enable conversation and side chat sync. The runtime
+still handles the bot's messages. Switching relays does not transfer your account.
+
 While the run works:
 
 * text streams into the reply as the model writes (where the vendor allows edits);
@@ -176,10 +193,9 @@ both.
 
 ## Deliver here
 
-Switch *Deliver here* on for a paired chat and it also receives what the Muse does
-without being asked, the same events the phone app turns into notifications: a
-background run's final words (quiet ones excepted), an approval that is waiting (answer
-it from the chat), a question that needs you. One Muse may deliver to several chats;
+Switch *Deliver here* on for a paired chat to receive this runtime's background
+results (except quiet runs), pending approvals and questions. It does not forward
+every notification from your other devices. One Muse may deliver to several chats;
 each decides for itself. `POST /api/channels/deliver {"text": …}` sends a line to all
 of them, useful from a script or a reminder.
 

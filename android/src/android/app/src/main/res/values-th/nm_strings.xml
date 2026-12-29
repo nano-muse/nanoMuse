@@ -1538,6 +1538,8 @@
     <string name="nm_sync_media_sub">เปิดไว้เป็นค่าเริ่มต้น ซิงก์รูปภาพ ภาพหน้าจอ และไฟล์เสียงหรือวิดีโอในแชตระหว่างอุปกรณ์ ปิดเพื่อซิงก์เฉพาะข้อความและชื่อไฟล์</string>
     <string name="nm_sync_media_title">ซิงก์รูปภาพและไฟล์สื่อ</string>
     <string name="nm_wait_relay_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d วินาที)…</string>
+    <string name="nm_group_fallback_default">ลองโมเดลถัดไปเมื่อถึงขีดจำกัดคำขอ บริการไม่ว่าง หรือเกิดข้อผิดพลาดของเครือข่ายหรือเซิร์ฟเวอร์ หากทำได้ ให้ลองโมเดลปัจจุบันอีกครั้งก่อน</string>
+    <string name="nm_group_fallback_always">ลองโมเดลถัดไปเมื่อเกิดข้อผิดพลาดใด ๆ รวมถึงเมื่อยืนยันตัวตนไม่สำเร็จ หากทำได้ ให้ลองโมเดลปัจจุบันอีกครั้งก่อน</string>
     <string name="nm_wait_retrying">โมเดลไม่ว่าง กำลังลองใหม่อัตโนมัติ (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">โมเดลไม่ว่าง จะลองใหม่อัตโนมัติใน %3$d วินาที (%1$d/%2$d)…</string>
     <string name="nm_version_downloading">กำลังดาวน์โหลดอัปเดต (%1$d%%)…</string>

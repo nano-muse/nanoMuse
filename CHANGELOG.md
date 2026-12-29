@@ -10,6 +10,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
@@ -42,6 +43,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed a timed-out or cancelled shell command blocking later commands in the same chat or mixing its output into their results. Long scripts no longer keep executing later lines because the input pipe is full. For #1134.
 - Added a warning in Appearance and the voice picker when Android has no visible speech engine. `android-speak` now distinguishes missing engines from ones that have not started.
 - Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.
+- Corrected the fallback descriptions in Model Groups and explained when a busy model is retried on Android and desktop. For #1160.
 - Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
 - Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 - Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.

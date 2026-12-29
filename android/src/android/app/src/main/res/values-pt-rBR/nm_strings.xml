@@ -1543,6 +1543,8 @@
     <string name="nm_sync_media_sub">Ativado por padrão. Sincroniza fotos, capturas de tela e arquivos de áudio e vídeo dos seus chats entre dispositivos. Desative para sincronizar apenas texto e nomes de arquivo.</string>
     <string name="nm_sync_media_title">Sincronizar imagens e mídia</string>
     <string name="nm_wait_relay_retrying">Modelo ocupado, tentando novamente (%1$d s)…</string>
+    <string name="nm_group_fallback_default">Tentar o próximo modelo se o limite de solicitações for atingido, o serviço estiver ocupado ou ocorrer um erro de rede ou servidor. Se possível, tentar de novo com o modelo atual primeiro.</string>
+    <string name="nm_group_fallback_always">Tentar o próximo modelo em caso de qualquer erro, inclusive falha de autenticação. Se possível, tentar de novo com o modelo atual primeiro.</string>
     <string name="nm_wait_retrying">Modelo ocupado, tentando novamente (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Modelo ocupado, tentando novamente em %3$d s (%1$d/%2$d)…</string>
     <string name="nm_version_downloading">Baixando atualização (%1$d%%)…</string>

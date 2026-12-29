@@ -1542,6 +1542,8 @@
     <string name="nm_sync_media_sub">Naka-on bilang default. Sini-sync ang mga larawan, screenshot, at audio o video media sa iyong mga chat sa mga device. I-off upang text at mga pangalan ng file lang ang i-sync.</string>
     <string name="nm_sync_media_title">I-sync ang mga larawan at media</string>
     <string name="nm_wait_relay_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d s)…</string>
+    <string name="nm_group_fallback_default">Subukan ang susunod na modelo kapag naabot ang limitasyon sa mga kahilingan, abala ang serbisyo o may error sa network o server. Kung maaari, subukan muna ulit ang kasalukuyang modelo.</string>
+    <string name="nm_group_fallback_always">Subukan ang susunod na modelo sa anumang error, kahit mabigo ang pagpapatunay. Kung maaari, subukan muna ulit ang kasalukuyang modelo.</string>
     <string name="nm_wait_retrying">Abala ang modelo, awtomatikong sumusubok muli (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Abala ang modelo, susubok muli sa %3$d s (%1$d/%2$d)…</string>
     <string name="nm_version_downloading">Dina-download ang update (%1$d%%)…</string>

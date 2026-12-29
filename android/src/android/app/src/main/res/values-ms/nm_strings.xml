@@ -1538,6 +1538,8 @@
     <string name="nm_sync_media_sub">Aktif secara lalai. Menyegerakkan foto, tangkapan skrin, serta media audio dan video dalam sembang merentas peranti. Matikan untuk menyegerakkan teks dan nama fail sahaja.</string>
     <string name="nm_sync_media_title">Segerakkan imej dan media</string>
     <string name="nm_wait_relay_retrying">Model sibuk, cuba semula secara automatik (%1$d s)…</string>
+    <string name="nm_group_fallback_default">Cuba model seterusnya jika had permintaan dicapai, perkhidmatan sibuk atau berlaku ralat rangkaian atau pelayan. Jika boleh, cuba semula model semasa dahulu.</string>
+    <string name="nm_group_fallback_always">Cuba model seterusnya jika berlaku sebarang ralat, termasuk kegagalan pengesahan. Jika boleh, cuba semula model semasa dahulu.</string>
     <string name="nm_wait_retrying">Model sibuk, cuba semula secara automatik (%1$d/%2$d)…</string>
     <string name="nm_wait_retrying_countdown">Model sibuk, cuba semula dalam %3$d s (%1$d/%2$d)…</string>
     <string name="nm_version_downloading">Memuat turun kemas kini (%1$d%%)…</string>
