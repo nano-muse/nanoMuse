@@ -1,8 +1,8 @@
 # 聊天入口
 
-你可以在平时使用的聊天软件中与 nanoMuse 对话，目前支持飞书 / Lark、钉钉、企业微信和 Telegram。用手机给机器人发消息，就能使用同一个 nanoMuse：每个聊天各自对应一段对话，回复会随生成进度显示，执行工具时会显示状态，需要审批时可以回复文字或点击按钮。开启「推送到这里」的聊天还会收到主动消息，包括问候、提醒、后台任务结果，以及需要你回答的问题。
+在一台常开的电脑上运行 `nanomuse serve`，就能通过这个 Python 运行时接入飞书 / Lark、钉钉、企业微信或 [Telegram](#telegram) 机器人。Android、iPhone 和桌面客户端都不托管机器人，公共或自建的中继服务器也不托管。
 
-这些入口都不需要公网地址。机器人会从你的网络内部主动建立长连接，让双方持续收发消息；Telegram 使用长轮询，也就是发送请求并等待新消息后再继续请求。因此，在路由器后面的电脑或笔记本上运行 nanoMuse 就可以使用。连接由各厂商的 SDK（软件开发工具包）处理，这些 SDK 是按需安装的可选依赖：
+运行时主动连接聊天平台，不需要公网地址。Telegram 使用长轮询，无需额外安装依赖。其他平台按需安装对应的 SDK：
 
 ```sh
 pip install 'nanomuse[feishu]'      # lark-oapi
@@ -17,7 +17,7 @@ Docker 镜像已包含全部 SDK。未安装对应 SDK 时，应用会显示安�
 
 ## 设置入口 {#where-to-find-it}
 
-* **应用**：进入设置 → 聊天入口。每种聊天软件各有一张卡片，包含开关、连接凭据、允许联系机器人的用户、已配对的聊天、每个聊天的「推送到这里」开关，以及「发一条测试消息」按钮。卡片还提供设置步骤和厂商控制台链接。
+* **`nanomuse serve` 提供的网页**：进入设置 → 聊天入口。每种聊天软件各有一张卡片，包含开关、连接凭据、允许联系机器人的用户、已配对的聊天、每个聊天的「推送到这里」开关，以及「发一条测试消息」按钮。卡片还提供设置步骤和厂商控制台链接。
 * **终端**：使用 `nanomuse channels status | pending | approve <code> | deny <code> | login feishu [--lark] | test <name>`。如果 `nanomuse serve` 正在运行，命令会调用它的 API（供程序访问功能的接口）；否则直接修改 `<data_dir>/channels/` 中的文件，由服务在启动或点击「重新加载」时读取。
 * **API**：提供 `GET /api/channels`、`PUT /api/channels/<name>`、`POST /api/channels/pairing/<code>/approve|deny`、`PUT|DELETE /api/channels/<name>/chats/<sender>`、`POST /api/channels/<name>/test`、`POST /api/channels/deliver {text}`、`POST /api/channels/reload`。飞书另有 `POST /api/channels/feishu/login` 和 `GET /api/channels/feishu/login/<device_code>`。
 * **config.toml**：手动配置服务器时，也可以添加 `[channels.<name>]` 配置段：
@@ -31,6 +31,12 @@ Docker 镜像已包含全部 SDK。未安装对应 SDK 时，应用会显示安�
   ```
 
   每个字段都以应用中保存的值为优先。在应用中输入的密钥会存入保险库（专门保存敏感凭据的位置），文件中只留下 `{{vault:CHANNEL_TELEGRAM_BOT_TOKEN}}` 这样的占位符。保存后不会再次显示密钥，字段只提示是否已设置。
+
+## 接入自己的客户端 {#connecting-your-own-client}
+
+调用[运行时 API](app.md#api) 时，保持 `server.auth = true`，使用运行时的 Bearer 令牌，不要用 nanoMuse Cloud 的密钥。`POST /api/threads/{id}/send` 将消息加入队列，通过 `GET /api/threads/{id}/events` 或[实时事件](app.md#websocket)读取回复。用户做出审批决定后，用 `POST /api/approvals/{id}` 的 `approved` 字段提交。Webhook 只确认触发任务，`nanomuse mcp` 提供工具，两者都不返回聊天回复。
+
+远程访问可用 Tailscale，或用支持 `/ws` WebSocket 升级的 TLS 反向代理。连接后十秒内发送认证帧，不要把令牌放进网址。可参考[网页客户端代码](https://github.com/nano-muse/nanoMuse/blob/main/web/src/api.ts)。
 
 ## 配置各聊天软件 {#setting-up-each-app}
 
@@ -78,9 +84,10 @@ Docker 镜像已包含全部 SDK。未安装对应 SDK 时，应用会显示安�
 
 ### Telegram {#telegram}
 
-1. 在 Telegram 中找到「@BotFather」，发送 `/newbot`，将得到的 token（机器人访问令牌）复制到 nanoMuse。
-2. 私聊可以直接使用。群聊需要先添加机器人。BotFather 的「Group Privacy」默认开启，此时机器人只会收到 @ 它的消息和对它自己消息的回复，与 *mention* 策略一致。
-3. 如果运行 nanoMuse 的电脑无法访问 `api.telegram.org`，设置「代理」，格式为 `socks5://…` 或 `http://…`。
+1. 给「@BotFather」发送 `/newbot`。在运行时的网页上打开「设置 → 聊天入口 → Telegram」，填入机器人令牌，开启并保存。
+2. 私聊机器人，默认会收到配对码。在「聊天入口」批准配对，或运行 `nanomuse channels approve <code>`，再发送问题。如需接收后台任务结果，打开「推送到这里」。
+3. 群聊需要先添加机器人。BotFather 的「Group Privacy」默认开启，此时机器人只会收到 @ 它的消息和对它自己消息的回复，与 *mention* 策略一致。
+4. 如果运行 nanoMuse 的电脑无法访问 `api.telegram.org`，设置「代理」，格式为 `socks5://…` 或 `http://…`。
 
 nanoMuse 开始准备回复时，Telegram 就会显示「正在输入」。等待你回答或审批时，提示会暂停。
 回复先发送，再随文字生成不断编辑原消息。超过 Telegram 的 4096 字符限制时会拆分为多条。审批消息包含两个可直接点击的按钮。
@@ -100,6 +107,8 @@ nanoMuse 开始准备回复时，Telegram 就会显示「正在输入」。等�
 
 每个聊天对应智能体的一段独立对话，id 为 `channel-<app>-<chat id>`，在应用抽屉中的标题类似「飞书 · Ann」或「Telegram · Team」。聊天软件收到的消息与 nanoMuse 应用中输入的消息使用同一个处理入口，因此记忆、目标、哨兵（Sentinel，检查操作风险和权限的组件）及技能等能力相同。照片、文件、语音等附件会保存在工作区的 `attachments/` 目录，并附在消息上。
 
+要在其他设备上查看可同步的聊天，请让运行时和设备在同一台中继服务器上登录同一账号，开启对话同步和旁聊同步。机器人收到的消息仍由这台运行时处理。更换中继服务器不会迁移账号。
+
 任务执行时：
 
 * 平台允许编辑消息时，回复会随模型输出逐段显示。
@@ -112,7 +121,7 @@ nanoMuse 开始准备回复时，Telegram 就会显示「正在输入」。等�
 
 ## 推送到这里 {#deliver-here}
 
-为已配对聊天开启「推送到这里」后，它还会接收主动消息，也就是手机应用会显示为通知的那些事件：后台任务的最终回复，设置为安静的任务除外；等待你决定的审批，可直接在聊天中回答；以及需要你回答的问题。同一个 nanoMuse 可以推送到多个聊天，每个聊天独立设置。`POST /api/channels/deliver {"text": …}` 会给所有启用推送的聊天发送文字，适合从脚本或提醒任务中调用。
+为已配对聊天开启「推送到这里」，可以收到这个运行时的后台任务结果（静默任务除外）、待审批的操作和需要你回答的问题。其他设备的通知不会全部转发到这里。每个聊天独立设置。`POST /api/channels/deliver {"text": …}` 会给所有启用推送的聊天发送文字，适合从脚本或提醒任务中调用。
 
 ## 安全 {#security}
 
