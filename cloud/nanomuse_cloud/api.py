@@ -1018,12 +1018,12 @@ def create_app(
         request: Request,
         caller: Caller = Depends(caller_dep),
     ) -> dict:
-        """Upsert one synced living document with optional optimistic CAS on ``base_rev``."""
+        """Write a document against ``base_rev``. An omitted revision means create."""
         body = await _json(request)
         device = str(body.get("device", "") or "")
         base_rev_raw = body.get("base_rev")
-        if base_rev_raw is not None and not isinstance(base_rev_raw, int):
-            raise CloudError(400, "bad_request", "base_rev must be an integer")
+        if base_rev_raw is not None and (type(base_rev_raw) is not int or base_rev_raw < 0):
+            raise CloudError(400, "bad_request", "base_rev must be a non-negative integer")
         content = body.get("content")
         if not isinstance(content, str):
             raise CloudError(400, "bad_request", "content must be a string")

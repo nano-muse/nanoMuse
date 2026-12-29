@@ -25,7 +25,7 @@ async def test_docs_crud_cas_idempotency_and_filters():
 
     r0 = await client.get("/v1/me/docs", headers=auth(key))
     assert r0.status_code == 200
-    assert r0.json() == {"rev": 0, "docs": {}}
+    assert r0.json() == {"rev": 0, "docs": []}
 
     r1 = await client.put(
         "/v1/me/docs/soul",
@@ -70,18 +70,58 @@ async def test_docs_crud_cas_idempotency_and_filters():
     r_inc = await client.get("/v1/me/docs?since_rev=1", headers=auth(key))
     assert r_inc.status_code == 200
     assert r_inc.json()["rev"] == 2
-    assert list(r_inc.json()["docs"].keys()) == ["user"]
+    assert r_inc.json()["docs"] == [
+        {
+            "name": "user",
+            "rev": 2,
+            "content": "- Call them: Boss\n",
+            "sha256": r2.json()["sha256"],
+            "updated_at": r2.json()["updated_at"],
+            "device": "phone",
+        }
+    ]
+    r_current = await client.get("/v1/me/docs?since_rev=2", headers=auth(key))
+    assert r_current.json() == {"rev": 2, "docs": []}
 
     # Meta-only pull omits content.
     r_meta = await client.get("/v1/me/docs?meta=true", headers=auth(key))
     assert r_meta.status_code == 200
-    assert "content" not in r_meta.json()["docs"]["soul"]
+    docs = r_meta.json()["docs"]
+    assert [(d["name"], d["rev"]) for d in docs] == [("soul", 1), ("user", 2)]
+    assert all("content" not in d for d in docs)
 
     # Delete one doc, then all docs.
     rd1 = await client.delete("/v1/me/docs/user", headers=auth(key))
     assert rd1.status_code == 200 and rd1.json()["deleted"] == 1
     rd_all = await client.delete("/v1/me/docs", headers=auth(key))
     assert rd_all.status_code == 200 and rd_all.json()["deleted"] == 1
+
+
+async def test_second_device_cannot_replace_an_unseen_profile_document():
+    _, client, sender, *_ = make()
+    key = await signed_in(client, sender)
+    path = "/v1/me/docs/user"
+    current = {"content": "Current profile", "device": "phone"}
+    first = await client.put(path, headers=auth(key), json=current)
+    assert first.status_code == 200
+    replay = await client.put(path, headers=auth(key), json=current)
+    assert replay.json()["changed"] is False
+
+    stale = {"content": "Old profile", "device": "desktop"}
+    for invalid in (True, -1):
+        rejected = await client.put(path, headers=auth(key), json={**stale, "base_rev": invalid})
+        assert rejected.status_code == 400
+    conflict = await client.put(path, headers=auth(key), json=stale)
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "doc_conflict"
+    pulled = (await client.get("/v1/me/docs", headers=auth(key))).json()
+    [doc] = pulled["docs"]
+    assert doc == conflict.json()["error"]["current"]
+    assert doc["name"] == "user" and doc["content"] == current["content"]
+    assert doc["rev"] == first.json()["rev"] == pulled["rev"]
+    edit = {"content": "Edited profile", "device": "desktop", "base_rev": doc["rev"]}
+    saved = await client.put(path, headers=auth(key), json=edit)
+    assert saved.status_code == 200 and saved.json()["rev"] == doc["rev"] + 1
 
 
 async def test_docs_reject_secrets_oversize_and_unknown_name():

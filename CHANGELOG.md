@@ -6,6 +6,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Fixed profile documents such as `USER.md` missing on other devices. Uploading a different copy without a revision now reports a conflict. For #1169.
+
 ### Runtime
 
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
