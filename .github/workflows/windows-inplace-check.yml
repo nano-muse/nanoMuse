@@ -1,0 +1,47 @@
+name: Windows 1.0.12 current-user upgrade check
+on:
+  push:
+    branches: [build/win-current-user-1.0.12-1229]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reproduce the missing uninstaller on the published 1.0.12
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./.github/windows-inplace.ps1 -Phase Reproduce
+      - name: Check the Windows installer build and commit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for ($i = 0; $i -lt 60; $i++) {
+            $run = gh api repos/nano-muse/nanoMuse/actions/runs/52498149660 | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $run.head_sha -ne '47d01f8cb4a6444aef90a27b09a127c971c9e779') { throw 'Unexpected build' }
+            if ($run.status -eq 'completed') {
+              if ($run.conclusion -ne 'success') { throw 'Build did not pass' }
+              return
+            }
+            Start-Sleep -Seconds 15
+          }
+          throw 'Build not ready'
+      - name: Fetch the same installer after its all-users upgrade test
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: nanomuse-desktop-windows-x64
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: 52498149660
+      - name: Repair in place without an uninstaller and reopen the original profile
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./.github/windows-inplace.ps1 -Phase Repair
