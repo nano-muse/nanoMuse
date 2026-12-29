@@ -142,6 +142,64 @@ def test_relay_run_ignores_prior_bubble_update_but_keeps_current_run_patch() -> 
     assert asyncio.run(run_with_current_bubble_retry_patch()) == "Current answer\n\nRetried once."
 
 
+def test_relay_run_ignores_earlier_same_turn_bubble_update_after_later_reply() -> None:
+    """Liking/patching an earlier interim bubble from the same run must not overwrite
+    a later reply in that run, while patching the latest reply itself still updates it."""
+
+    async def run() -> str:
+        bus = EventBus()
+        ui = SimpleNamespace(last_assistant_text={})
+        hub = HubService.__new__(HubService)
+        hub.svc = SimpleNamespace(bus=bus, ui=ui)
+        thread = SimpleNamespace(id="t1", busy=False, inbox=asyncio.Queue())
+
+        async def record_event(_payload: dict[str, Any]) -> None:
+            return None
+
+        call = SimpleNamespace(event=record_event)
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        queue.put_nowait({"kind": "thread", "thread": {"id": "t1", "busy": True, "queued": 0}})
+        queue.put_nowait(
+            {
+                "kind": "event",
+                "event": {
+                    "id": "step-1",
+                    "thread": "t1",
+                    "type": "assistant",
+                    "text": "Interim",
+                },
+            }
+        )
+        queue.put_nowait(
+            {
+                "kind": "event",
+                "event": {
+                    "id": "step-2",
+                    "thread": "t1",
+                    "type": "assistant",
+                    "text": "Final answer",
+                    "final": True,
+                },
+            }
+        )
+        queue.put_nowait(
+            {
+                "kind": "update",
+                "event": {
+                    "id": "step-1",
+                    "thread": "t1",
+                    "type": "assistant",
+                    "text": "Interim",
+                    "feedback": "up",
+                },
+            }
+        )
+        queue.put_nowait({"kind": "thread", "thread": {"id": "t1", "busy": False, "queued": 0}})
+        return await hub._relay_run(thread, call, queue)
+
+    assert asyncio.run(run()) == "Final answer"
+
+
 def test_task_with_an_empty_reply_does_not_return_the_previous_answer(
     hub_server, monkeypatch: pytest.MonkeyPatch
 ) -> None:

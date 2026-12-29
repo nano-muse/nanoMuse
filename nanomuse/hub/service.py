@@ -1082,7 +1082,7 @@ class HubService:
         started = False
         stopped = False
         final = ""
-        run_assistant_ids: set[str] = set()
+        final_id: str | None = None
         while True:
             try:
                 # On Python 3.11 wait_for can lose sign-out cancellation if the
@@ -1109,14 +1109,12 @@ class HubService:
                         str(ev.get("code") or "failed"),
                         str(ev.get("text") or "The model turn failed"),
                     )
-                if ev.get("type") == "assistant" and not ev.get("quiet"):
+                if ev.get("type") == "assistant" and ev.get("text") and not ev.get("quiet"):
                     eid = ev.get("id")
                     if kind == "event":
-                        if isinstance(eid, str) and eid:
-                            run_assistant_ids.add(eid)
-                        if ev.get("text"):
-                            final = str(ev["text"])
-                    elif isinstance(eid, str) and eid in run_assistant_ids and ev.get("text"):
+                        final = str(ev["text"])
+                        final_id = eid if isinstance(eid, str) and eid else None
+                    elif isinstance(eid, str) and eid == final_id:
                         final = str(ev["text"])
                 elif ev.get("type") == "notice" and ev.get("text") == STOPPED_NOTICE:
                     stopped = True
