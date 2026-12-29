@@ -100,6 +100,49 @@ class DeviceConversationsTest {
         }
     }
 
+    @Test fun aLateErrorAfterAcceptanceStillRequiresStatusForThatTurn() {
+        var disk = "[]"
+        val desk = Device("desk", "Desk", "computer", "", "", true, listOf("task.status"), 0)
+        val calls = mutableListOf<String>()
+        val service = DeviceConversations(
+            devices = { listOf(desk) }, load = { disk }, persist = { disk = it },
+            sender = { it.run() },
+            invoke = { _, action, args, onEvent ->
+                calls += action
+                if (action == "task") {
+                    onEvent?.invoke(JSONObject().put("stage", "accepted").put("turn_id", args.getString("turn_id")))
+                    throw HubException("busy", "late error")
+                }
+                JSONObject().put("state", "completed").put("text", "Done")
+            },
+        )
+        val id = service.create(desk).getString("id")
+        assertEquals("accepted", DeviceConversations.pending(service.send(id, "hello"))?.getString("state"))
+        assertEquals("Done", DeviceConversations.turns(service.refresh(id).first).single().getString("answer"))
+        assertEquals(listOf("task", "task.status"), calls)
+    }
+
+    @Test fun aStoreFailureWhileSavingTheRejectionDoesNotEscapeTheWorker() {
+        var disk = "[]"
+        var writable = true
+        val desk = Device("desk", "Desk", "computer", "", "", true, listOf("task.status"), 0)
+        val service = DeviceConversations(
+            devices = { listOf(desk) }, load = { disk },
+            persist = {
+                check(writable) { "Could not save the rejection" }
+                disk = it
+            },
+            sender = { it.run() },
+            invoke = { _, _, _, onEvent ->
+                onEvent?.invoke(JSONObject().put("stage", "accepted").put("turn_id", "another-turn"))
+                writable = false
+                throw HubException("denied", "not accepted")
+            },
+        )
+        val id = service.create(desk).getString("id")
+        assertEquals("unknown", DeviceConversations.pending(service.send(id, "hello"))?.getString("state"))
+    }
+
     @Test fun aFailedAcceptedTurnCannotRecreateItsMissingContext() {
         for (state in listOf("failed", "cancelled", "interrupted")) {
             var disk = "[]"

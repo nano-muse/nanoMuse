@@ -45,4 +45,16 @@ class DeviceChatDraftTest {
         draft.restore("First prompt")
         assertEquals("Newer prompt", draft.text)
     }
+
+    @Test fun aSendDoesNotSaveItsTemporaryBlankOrUndoAnExplicitClear() {
+        val draft = DeviceChatDraft()
+        draft.load("First prompt")
+        draft.clearSubmitted()
+        assertNull(draft.flushOnClose())
+        draft.edit("A follow-up")
+        draft.edit("")
+        draft.restore("First prompt")
+        assertEquals("", draft.text)
+        assertEquals("", draft.flushOnClose())
+    }
 }

@@ -67,6 +67,7 @@ import io.github.nanomuse.cloud.NanoMuseCloud
 import io.github.nanomuse.hub.Device
 import io.github.nanomuse.hub.DeviceConversations
 import io.github.nanomuse.hub.Hub
+import io.github.nanomuse.hub.HubStatus
 import io.github.nanomuse.ui.chat.NM_CHAT_COMPOSER_BOTTOM_GAP
 import io.github.nanomuse.ui.chat.NmChatBottomLayout
 import io.github.nanomuse.ui.chat.rememberChatBackgroundColor
@@ -125,11 +126,14 @@ internal fun DeviceChatScreen(
     var error by remember(account, chatId) { mutableStateOf(false) }
     var sending by remember(account, chatId) { mutableStateOf(false) }
 
-    val pendingTurn = row?.let { DeviceConversations.pending(it) }
+    val chat = row
+    val pendingTurn = chat?.let { DeviceConversations.pending(it) }
     val pending = pendingTurn != null
-    val device = devices.find { it.id == row?.optString("device") }
-    val online = device?.online == true
-    val deviceName = device?.name ?: row?.optString("name").orEmpty()
+    val target = chat?.let { DeviceConversations.target(it, pendingTurn) }
+    val device = devices.find { it.id == target }
+    val online = device?.online == true && hubStatus == HubStatus.CONNECTED
+    val deviceName = device?.name ?: pendingTurn?.optJSONObject("destination")?.optString("name")
+        ?: chat?.optString("name").orEmpty()
 
     LaunchedEffect(service, chatId) {
         runCatching {
@@ -162,9 +166,10 @@ internal fun DeviceChatScreen(
     // Saving waits for the stored draft to arrive: run on the first frame, this effect would
     // write the empty initial field over the saved draft before the load came back.
     LaunchedEffect(service, chatId, draft.text) {
-        if (!draft.canSave) return@LaunchedEffect
         delay(400)
-        runCatching { withContext(Dispatchers.IO) { service.saveDraft(chatId, draft.text) } }
+        if (!draft.canSave) return@LaunchedEffect
+        val text = draft.text
+        runCatching { withContext(Dispatchers.IO) { service.saveDraft(chatId, text) } }
             .onFailure { error = true }
     }
 
@@ -230,9 +235,10 @@ internal fun DeviceChatScreen(
         }
     }
 
-    val maySend = draft.text.trimStart().startsWith("@") ||
-        (online && device != null && "task.status" in device.actions &&
-            DeviceConversations.turns(row!!).none { !it.has("destination") && it.optString("error") == "context_lost" })
+    val maySend = chat != null && hubStatus == HubStatus.CONNECTED &&
+        (draft.text.trimStart().startsWith("@") ||
+            (online && "task.status" in device.actions &&
+                DeviceConversations.turns(chat).none { !it.has("destination") && it.optString("error") == "context_lost" }))
 
     val background = rememberChatBackgroundColor()
     val listState = rememberLazyListState()
@@ -274,7 +280,7 @@ internal fun DeviceChatScreen(
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.nm_back),
                                 tint = ChatColors.primaryText,
                             )
                         }
@@ -290,7 +296,9 @@ internal fun DeviceChatScreen(
                             )
                             Text(
                                 text = stringResource(
-                                    if (pending) R.string.nm_coding_working else hubStatus.peerLabel(online)
+                                    if (online && pendingTurn?.optString("state") == "accepted") {
+                                        R.string.nm_coding_working
+                                    } else hubStatus.peerLabel(online)
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ChatColors.secondaryText,
@@ -392,11 +400,11 @@ internal fun DeviceChatScreen(
                                 )
                             }
                             if (pending) {
-                                InputCircleButton(onClick = { stop() }) {
+                                InputCircleButton(onClick = { if (online) stop() }) {
                                     Icon(
                                         imageVector = Icons.Filled.Stop,
                                         contentDescription = stringResource(R.string.nm_coding_stop),
-                                        tint = ChatColors.primaryText,
+                                        tint = if (online) ChatColors.primaryText else ChatColors.disabledText,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }

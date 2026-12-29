@@ -18,6 +18,7 @@ internal class DeviceChatDraft {
 
     private var loaded = false
     private var edited = false
+    private var clearedForSend = false
 
     /** Apply the stored draft unless the user already typed something newer in this window. */
     fun load(saved: String) {
@@ -28,21 +29,26 @@ internal class DeviceChatDraft {
 
     fun edit(value: String) {
         edited = true
+        clearedForSend = false
         text = value
     }
 
     /** The sent text leaves the composer at once; the sent copy is saved separately. */
     fun clearSubmitted() {
+        clearedForSend = true
         text = ""
     }
 
     /** Put the prompt back after a failed send unless something newer was typed meanwhile. */
     fun restore(submitted: String) {
-        if (text.isEmpty()) text = submitted
+        if (clearedForSend) {
+            clearedForSend = false
+            text = submitted
+        }
     }
 
-    /** Whether the field holds something the store should keep, not a blank first frame. */
-    val canSave: Boolean get() = loaded || edited
+    /** Neither a blank first frame nor the temporary blank during a send is a user edit. */
+    val canSave: Boolean get() = !clearedForSend && (loaded || edited)
 
     /** The value to write when the chat closes, or null when nothing was loaded or typed. */
     fun flushOnClose(): String? = if (canSave) text else null

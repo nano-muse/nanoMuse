@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -20,6 +21,7 @@ internal class DeviceConversations(
     private val load: () -> String,
     private val persist: (String) -> Unit,
     private val invoke: (String, String, JSONObject, ((JSONObject) -> Unit)?) -> JSONObject,
+    private val sender: Executor = senders,
 ) {
 
     fun list(): List<JSONObject> = synchronized(lock) { deduplicateEmpty(read()) }
@@ -119,17 +121,28 @@ internal class DeviceConversations(
         // rest on a worker, and let the caller (the composer, the Stop button) go on.
         val accepted = CountDownLatch(1)
         val args = args(remoteConversation, turn).put("text", prompt).put("new_conversation", first).put("stream", true)
-        senders.execute {
+        sender.execute {
             try {
-                val result = call(device, "task", args, onEvent = { event ->
-                    if (event.optString("stage") == "accepted") {
-                        runCatching { reconcile(id, turn, JSONObject().put("state", "accepted")) }
-                        accepted.countDown()
+                val result = try {
+                    call(device, "task", args, onEvent = { event ->
+                        if (event.optString("stage") == "accepted" && event.optString("turn_id") == turn) {
+                            try {
+                                reconcile(id, turn, JSONObject().put("state", "accepted"))
+                            } finally {
+                                accepted.countDown()
+                            }
+                        }
+                    })
+                } catch (error: HubException) {
+                    // A later transport error cannot undo an observed acceptance. Ask for
+                    // the result by turn ID rather than recreating a bound conversation.
+                    if (accepted.count != 0L && error.code in definiteFailures) {
+                        val failure = JSONObject().put("state", "failed").put("error", error.code)
+                        reconcile(id, turn, failure, rejectedBeforeAcceptance = true)
                     }
-                })
+                    return@execute
+                }
                 reconcile(id, turn, result)
-            } catch (error: HubException) {
-                if (error.code in definiteFailures) reconcile(id, turn, JSONObject().put("state", "failed").put("error", error.code), rejectedBeforeAcceptance = true)
             } catch (_: Exception) {
                 // The account changed or the store refused the write: the turn keeps its state
                 // and refresh() reports whatever the target knows.
@@ -214,6 +227,8 @@ internal class DeviceConversations(
         update { rows ->
             rows.onEach { chat ->
                 if (chat.getString("id") == id) turns(chat).find { it.getString("id") == turn && unsettled(it) }?.let {
+                    // A concurrent status poll can observe acceptance before the event arrives.
+                    if (rejectedBeforeAcceptance && it.optString("state") == "accepted") return@let
                     it.put("state", state)
                     if (rejectedBeforeAcceptance) it.put("rejectedBeforeAcceptance", true)
                     if (result.has("text")) it.put("answer", result.optString("text"))

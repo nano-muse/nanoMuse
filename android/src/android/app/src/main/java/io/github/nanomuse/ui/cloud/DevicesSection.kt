@@ -161,7 +161,7 @@ fun DevicesSection(
     }
     MuseCaption(stringResource(R.string.nm_devices_how))
     var openDeviceChat by remember { mutableStateOf<String?>(null) }
-    DeviceConversationPanel(others, onOpenChat = { openDeviceChat = it })
+    DeviceConversationPanel(others, chatOpen = openDeviceChat != null, onOpenChat = { openDeviceChat = it })
     openDeviceChat?.let { chatId ->
         DeviceChatOverlay(devices = others, chatId = chatId, onBack = { openDeviceChat = null })
     }

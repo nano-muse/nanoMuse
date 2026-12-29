@@ -848,11 +848,11 @@ the device-chat section in the drawer scroll when their lists are long. Offline 
 keep the conversation and its draft, but sending waits for a compatible online device. Drafts
 are saved per conversation, including text edited while an earlier request is still running.
 
-A device chat opens full-screen like a main chat: sending clears the composer at once and shows
-the prompt and Stop button while the device works, and the reply settles through the chat's
-progress updates. Typing made before the stored draft loads is kept, the last edit is saved when
-the chat closes, and a reply already stored on this phone stays visible if the device goes
-offline before the next check.
+Device chats open full screen. Sending clears the composer immediately. Once the device accepts
+the task, you can follow progress and stop it while it runs. If the device has not responded
+after 15 seconds, the chat checks the same task without sending it again. Loading a draft keeps
+any new edits, and closing the chat saves the last edit. Replies saved on this phone stay
+visible if the other device goes offline.
 
 Start a message with `@Device name` to send its text directly to that device over the Hub. The local model does not spend a turn deciding how to delegate. The remote device uses its own model, tools and configuration. This is one task, not a persistent execution destination for subsequent messages.
 

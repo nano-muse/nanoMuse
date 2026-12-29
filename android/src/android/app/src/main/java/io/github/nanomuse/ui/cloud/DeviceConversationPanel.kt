@@ -32,6 +32,7 @@ import org.json.JSONObject
 @Composable
 internal fun DeviceConversationPanel(
     devices: List<Device>,
+    chatOpen: Boolean,
     onOpenChat: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -42,16 +43,9 @@ internal fun DeviceConversationPanel(
     var error by remember(account) { mutableStateOf(false) }
     var choosingDevice by remember(account) { mutableStateOf(false) }
 
-    fun save(row: JSONObject) {
-        val id = row.getString("id")
-        rows = if (rows.any { it.getString("id") == id }) {
-            rows.map { if (it.getString("id") == id) row else it }
-        } else {
-            rows + row
-        }
-    }
-
-    LaunchedEffect(service) {
+    // Refresh the first prompt shown in the list when the full-screen chat closes.
+    LaunchedEffect(service, chatOpen) {
+        if (chatOpen) return@LaunchedEffect
         runCatching { withContext(Dispatchers.IO) { service.list() } }
             .onSuccess { rows = it }
             .onFailure { error = true }
@@ -85,7 +79,6 @@ internal fun DeviceConversationPanel(
                 error = false
                 try {
                     val row = withContext(Dispatchers.IO) { service.openOrCreate(target) }
-                    save(row)
                     onOpenChat(row.getString("id"))
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
