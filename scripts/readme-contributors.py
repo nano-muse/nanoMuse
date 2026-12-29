@@ -11,6 +11,8 @@ README; the maintainers, who have their own table above, and the bots are left o
     scripts/readme-contributors.py --check    # exit 1 when a README is behind (CI style)
     scripts/readme-contributors.py --from-json contributors.json   # offline: the API's JSON
 
+GitHub's live list can lag a merge. A refresh that would remove a contributor waits for
+the next run. Use ``--from-json`` with a reviewed snapshot for an intentional removal.
 Set ``GITHUB_TOKEN`` for a higher rate limit; the call works without one. Run it before a
 release, together with the other README steps in CONTRIBUTING.md.
 """
@@ -20,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.request
 from pathlib import Path
@@ -93,8 +96,8 @@ def rewrite(text: str, block: str) -> str:
     """``text`` with the part between the markers replaced by ``block``."""
     start = text.find(START)
     end = text.find(END)
-    if start < 0 or end < 0 or end < start:
-        raise ValueError("no contributors block")
+    if text.count(START) != 1 or text.count(END) != 1 or end < start:
+        raise ValueError("expected one contributors block")
     return text[: start + len(START)] + "\n" + block + "\n" + text[end:]
 
 
@@ -111,30 +114,37 @@ def main(argv: list[str] | None = None) -> int:
         people = fetch(os.environ.get("GITHUB_TOKEN"))
     block = render(people)
 
-    behind: list[Path] = []
+    # Check every translation before writing the first one. GitHub IDs survive renames.
+    updates: dict[Path, str] = {}
+    listed: set[str] = set()
     for path in readmes(args.root):
         text = path.read_text(encoding="utf-8")
         try:
             new = rewrite(text, block)
-        except ValueError:
-            print(f"{path.relative_to(args.root)}: no contributors block", file=sys.stderr)
+        except ValueError as exc:
+            print(f"{path.relative_to(args.root)}: {exc}", file=sys.stderr)
             return 2
-        if new == text:
-            continue
-        behind.append(path)
-        if not args.check:
-            path.write_text(new, encoding="utf-8")
+        inside = text.partition(START)[2].partition(END)[0]
+        listed.update(re.findall(r"https://avatars\.githubusercontent\.com/u/([0-9]+)\b", inside))
+        if new != text:
+            updates[path] = new
 
     names = ", ".join(p["login"] for p in community(people)) or "nobody yet"
     if args.check:
-        if behind:
-            files = ", ".join(str(p.relative_to(args.root)) for p in behind)
-            print(f"{len(behind)} README(s) behind: {files}")
+        if updates:
+            files = ", ".join(str(p.relative_to(args.root)) for p in updates)
+            print(f"{len(updates)} README(s) behind: {files}")
             return 1
         print(f"contributors current ({names})")
         return 0
-    if behind:
-        print(f"updated {len(behind)} README(s): {names}")
+    missing = listed - {str(p["id"]) for p in community(people)}
+    if missing and not args.from_json:
+        print(f"Refresh deferred: GitHub omitted contributor IDs {', '.join(sorted(missing))}.")
+        return 0
+    if updates:
+        for path, new in updates.items():
+            path.write_text(new, encoding="utf-8")
+        print(f"updated {len(updates)} README(s): {names}")
     else:
         print(f"nothing to do ({names})")
     return 0
