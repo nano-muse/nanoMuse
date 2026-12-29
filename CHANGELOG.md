@@ -29,7 +29,6 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
-- Corrected the fallback descriptions in Model Groups and explained when a busy model is retried on Android and desktop. For #1160.
 - Fixed native Gemini image requests failing with HTTP 400 when the model rejected the text output limit. For #1131.
 - Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.
 - Fixed `android-a11y-cli status` to report the accessibility service and overlay permission separately. For #1106.
@@ -39,6 +38,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed a timed-out or cancelled shell command blocking later commands in the same chat or mixing its output into their results. Long scripts no longer keep executing later lines because the input pipe is full. For #1134.
 - Added a warning in Appearance and the voice picker when Android has no visible speech engine. `android-speak` now distinguishes missing engines from ones that have not started.
 - Fixed Gemini tool calls failing with a missing `thought_signature` error on model ids without `gemini-3` in the name, such as Gemini 4 or a rerouted Gemini 2.5.
+- Corrected the fallback descriptions in Model Groups and explained when a busy model is retried on Android and desktop. For #1160.
 - Returned nanoMuse Cloud's WizShot web form and its HTTPS input requirements when `nanomuse-media video` is used on that model, instead of accepting a local path and ending in a generic `video_failed`.
 - Added a Japanese Ideas list and translated the Enter key label in the hands overlay as エンター.
 - Added a photo picker and preview under Settings → Avatar. Each account keeps its own photo on this phone, and the synced avatar stays unchanged. For #1100.
