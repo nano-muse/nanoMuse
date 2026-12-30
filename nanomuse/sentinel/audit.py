@@ -512,7 +512,7 @@ class AuditLog:
         except ImportError:  # Windows has no fcntl
             _lock_windows(fh)
         else:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)  # type: ignore[attr-defined]
 
     @staticmethod
     def _unlock_file(fh: IO[str]) -> None:
@@ -522,7 +522,7 @@ class AuditLog:
             except ImportError:  # Windows has no fcntl
                 _unlock_windows(fh)
             else:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)  # type: ignore[attr-defined]
         except OSError:
             pass  # closing the file releases the lock either way
         finally:
