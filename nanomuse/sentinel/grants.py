@@ -22,10 +22,14 @@ grant the store records is stamped with the policy's current fingerprint
 live fingerprint still equals its stamp. Changing the policy pauses the
 standing permissions given under it instead of silently extending them to
 a policy they were never given under; changing it back revives them,
-because a mismatched grant is skipped, never deleted. Grants recorded
-before the binding existed carry no stamp, and a wired store does not
-honour them: after an upgrade, a standing permission has to be given once
-more. A store without a fingerprint provider behaves exactly as before.
+because a mismatched grant is skipped, never deleted. A paused grant
+stays in the list, marked ``paused``, and can be revoked there: revoking
+one deletes it outright, so restoring the old policy afterwards does not
+bring it back. Grants recorded before the binding existed carry no
+stamp, and a wired store does not honour them: after an upgrade, a
+standing permission has to be given once more, and until it is, it sits
+in the list paused like any other. A store without a fingerprint
+provider behaves exactly as before.
 """
 
 from __future__ import annotations
@@ -75,6 +79,11 @@ class Grant:
     # module docstring); None on grants recorded before the binding
     # existed, and on every grant from a store with no provider wired.
     config_fingerprint: str | None = None
+    # Derived, never persisted: True while the store that listed this
+    # grant judges it paused (its stamp does not match the live policy
+    # fingerprint), so it settles nothing. The store refreshes it on
+    # every listing; a grant read any other way may carry a stale value.
+    paused: bool = False
 
     def active(self, now: float, conversation_id: str | None) -> bool:
         if self.scope == "conversation":
@@ -245,6 +254,12 @@ class GrantStore:
         self.path.write_text(json.dumps({"version": 2, "grants": keep}, indent=1), "utf-8")
 
     # ------------------------------------------------------------------ queries
+    def _is_paused(self, grant: Grant) -> bool:
+        """Whether ``grant`` is paused under the configuration binding:
+        a provider is wired and the live fingerprint differs from the
+        grant's stamp (an unstamped grant differs from everything)."""
+        return self._fingerprint is not None and grant.config_fingerprint != self._fingerprint()
+
     def _honoured(self, grant: Grant) -> bool:
         """Whether ``grant`` still counts under the store's configuration binding.
 
@@ -254,11 +269,11 @@ class GrantStore:
         that stamped nothing, is skipped and the skip is logged once
         per grant, so a retired permission is visible in the log. The
         grant itself is left in place: it counts again if the
-        configuration returns to what it was when it was given.
+        configuration returns to what it was when it was given. It
+        stays listed, marked paused, and revocable meanwhile (see
+        :meth:`active` and :meth:`revoke`).
         """
-        if self._fingerprint is None:
-            return True
-        if grant.config_fingerprint == self._fingerprint():
+        if not self._is_paused(grant):
             return True
         mark = (grant.key, grant.config_fingerprint)
         if mark not in self._mismatch_logged:
@@ -302,12 +317,23 @@ class GrantStore:
         return None
 
     def active(self, conversation_id: str | None = None) -> list[Grant]:
+        """Every grant the person can see and revoke, paused ones included.
+
+        A paused grant (see :meth:`_is_paused`) settles nothing, but it
+        is still a standing permission on record: hiding it would leave
+        no way to take it back before the old policy returns and revives
+        it. Each grant's ``paused`` flag is refreshed here, so a listing
+        can mark the ones that are not in force. Expired grants are the
+        only ones left out (a conversation grant is listed for its
+        conversation's lifetime, as before).
+        """
         now = time.time()
-        return [
-            g
-            for g in self._grants
-            if (g.active(now, conversation_id) or g.scope == "conversation") and self._honoured(g)
+        listed = [
+            g for g in self._grants if g.active(now, conversation_id) or g.scope == "conversation"
         ]
+        for g in listed:
+            g.paused = self._is_paused(g)
+        return listed
 
     # ------------------------------------------------------------------ mutations
     def add(
@@ -354,6 +380,8 @@ class GrantStore:
         return first
 
     def revoke(self, key: str) -> bool:
+        """Take a grant back, paused or not: it is deleted, not skipped,
+        so restoring the policy it was given under cannot revive it."""
         before = len(self._grants)
         self._grants = [g for g in self._grants if g.key != key]
         if len(self._grants) != before:

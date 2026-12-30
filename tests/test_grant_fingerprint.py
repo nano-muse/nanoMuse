@@ -138,10 +138,12 @@ def test_a_configuration_change_pauses_a_grant_and_changing_back_revives_it():
     store.add("web_fetch", "example.com", "always")
     policy.settings = SentinelSettings(mode="strict")
     assert store.match("web_fetch:example.com") is None
-    assert store.active() == [], "a paused grant is not listed either"
+    (paused,) = store.active()
+    assert paused.key == "web_fetch:example.com" and paused.paused is True
     policy.settings = SentinelSettings()
     assert store.match("web_fetch:example.com") is not None, "skipped, not deleted: it revives"
-    assert [g.key for g in store.active()] == ["web_fetch:example.com"]
+    (revived,) = store.active()
+    assert revived.key == "web_fetch:example.com" and revived.paused is False
 
 
 def test_the_stamp_is_persisted_and_judged_on_reload(tmp_path: Path):
@@ -182,7 +184,8 @@ def test_a_v2_file_without_stamps_is_not_honoured_by_a_bound_store(tmp_path: Pat
     )
     bound = GrantStore(path, fingerprint=lambda: policy_fingerprint(SentinelSettings()))
     assert bound.match("echo") is None, "an unstamped grant has to be given once more"
-    assert bound.active() == []
+    (paused,) = bound.active()
+    assert paused.key == "echo" and paused.paused is True, "listed paused, so it can be revoked"
     bare = GrantStore(path)
     assert bare.match("echo") is not None, "a store with no provider behaves as before"
 
@@ -334,3 +337,61 @@ async def test_cross_device_target_grant_binds_one_action_and_pauses_on_policy_c
     )
     assert (await restarted.guard(call("sender", host="example.com"), Sender())).ok
     assert asks(ui2) == 1
+
+
+# ------------------------------------------- paused grants stay visible and revocable
+
+
+def test_a_paused_grant_stays_listed_marked_paused_and_revocable(tmp_path: Path):
+    path = tmp_path / "approvals.json"
+    policy = LivePolicy()
+    store = GrantStore(path, fingerprint=policy.provider)
+    store.add("web_fetch", "example.com", "always")
+    policy.settings = SentinelSettings(mode="strict")
+    assert store.match("web_fetch:example.com") is None, "paused still settles nothing"
+    (listed,) = store.active()
+    assert listed.key == "web_fetch:example.com", "a paused grant stays in the list"
+    assert listed.paused is True
+    assert listed.to_dict()["paused"] is True
+    assert store.revoke("web_fetch:example.com") is True, "revocable while paused"
+    assert store.active() == []
+    policy.settings = SentinelSettings()
+    assert store.match("web_fetch:example.com") is None, "revoked while paused: no revival"
+    assert json.loads(path.read_text("utf-8"))["grants"] == [], "gone from disk too"
+
+
+def test_an_unstamped_legacy_grant_is_listed_paused_and_revocable(tmp_path: Path):
+    # The upgrade case: a grant written before the binding existed.
+    path = tmp_path / "approvals.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "grants": [
+                    {
+                        "key": "echo",
+                        "tool": "echo",
+                        "target": None,
+                        "scope": "always",
+                        "granted_at": time.time(),
+                        "expires_at": None,
+                    }
+                ],
+            }
+        ),
+        "utf-8",
+    )
+    bound = GrantStore(path, fingerprint=lambda: policy_fingerprint(SentinelSettings()))
+    assert bound.match("echo") is None
+    (listed,) = bound.active()
+    assert listed.key == "echo" and listed.paused is True
+    assert bound.revoke("echo") is True
+    assert bound.active() == []
+
+
+def test_a_honoured_grant_is_listed_not_paused():
+    store = GrantStore(fingerprint=LivePolicy().provider)
+    store.add("echo", None, "always")
+    (listed,) = store.active()
+    assert listed.paused is False
+    assert listed.to_dict()["paused"] is False

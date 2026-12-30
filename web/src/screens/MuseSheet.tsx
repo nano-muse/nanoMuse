@@ -1123,6 +1123,7 @@ function GrantList({ grants, onRevoke }: { grants: Grant[]; onRevoke: (g: Grant)
                     <div className="text-[13.5px] font-medium truncate">{grantSubject(g.tool, g.target)}</div>
                     <div className="text-[11.5px] text-muted">
                       {g.tool} · {grantUntil(g, t)} · {t("granted {time}", { time: timeShort(g.granted_at) })}
+                      {g.paused ? ` · ${t("paused")}` : ""}
                     </div>
                   </div>
                   <button
