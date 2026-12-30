@@ -221,13 +221,23 @@ class ReminderStore:
         if occurrence and item.repeat:
             after = max(now.astimezone(UTC), datetime.fromisoformat(occurrence).astimezone(UTC))
         nxt = next_check_in(item.repeat, after) if item.repeat else None
-        self._conn.execute(
+        cur = self._conn.execute(
             "UPDATE reminders SET next_at = ?, status = ?, last_fired_at = ?, fired = fired + 1 "
-            "WHERE id = ?",
-            (_iso(nxt) if nxt else "", "active" if nxt else "done", _iso(now), reminder_id),
+            "WHERE id = ? AND status = 'active' AND next_at = ?",
+            (
+                _iso(nxt) if nxt else "",
+                "active" if nxt else "done",
+                _iso(now),
+                reminder_id,
+                item.next_at,
+            ),
         )
         self._conn.commit()
-        return self.get(reminder_id)
+        # A competing writer may have cancelled, deleted or advanced the row.
+        refreshed = self.get(reminder_id)
+        if not cur.rowcount and refreshed is not None and refreshed.status != "active":
+            return None
+        return refreshed
 
     # ------------------------------------------------------------------ read
     def get(self, reminder_id: str) -> Reminder | None:
