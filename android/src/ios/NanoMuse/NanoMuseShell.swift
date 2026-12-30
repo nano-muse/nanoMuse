@@ -418,7 +418,7 @@ struct NanoMuseHomeView: View {
     private var visibleMainChat: String? {
         guard tab == .chat, chatPath.isEmpty, !drawerOpen, !showClassic, !showNanoMuseSettings,
               !showCoding, !showRoutines, editingRoutine == nil, !showDevices, !chooseChatDestination,
-              !showSystemFiles, !showSharedFolders, !showChatFiles, !main.isDraft else { return nil }
+              !showSystemFiles, !showSharedFolders, !showChatFiles, spaces.preview == nil, !main.isDraft else { return nil }
         return main.chatId
     }
 
@@ -495,6 +495,7 @@ struct NanoMuseHomeView: View {
                 onAllChats: { showClassic = true },
                 onSettings: { showNanoMuseSettings = true }
             )
+            .id(libraryGeneration)
         }
     }
 
@@ -508,7 +509,7 @@ struct NanoMuseHomeView: View {
             onOpenRoutines: { showRoutines = true }
         )
         .sheet(item: $spaces.preview) { space in
-            MinisHTMLPreviewView(fileURL: space.files.page, space: space)
+            NanoMuseSpaceSheet(space: space)
         }
         .alert(AppLocalized("File Not Found"), isPresented: $spaces.missing) {
             Button(AppLocalized("OK"), role: .cancel) {}
@@ -587,8 +588,12 @@ struct NanoMuseHomeView: View {
         }
         .nmOnChange(of: outreach.tapRevision) { _ in openDeadlineFeedIfNeeded() }
         .nmOnChange(of: deadlineAlerts.tapVersion) { _ in openDeadlineFeedIfNeeded() }
-        .nmOnChange(of: deadlineLocks.appIsLocked) { _ in openDeadlineFeedIfNeeded() }
+        .nmOnChange(of: deadlineLocks.appIsLocked) { locked in
+            if locked { spaces.preview = nil }
+            openDeadlineFeedIfNeeded()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .nanoMuseAccountSwitched)) { _ in
+            drawerOpen = false
             spaces.reload()
             libraryGeneration += 1 // Drop the previous account's previews and pending library scan.
             deviceChats.load()
@@ -1413,6 +1418,7 @@ struct NanoMuseDrawer: View {
 
     @ObservedObject private var hub = NanoMuseHub.shared
     @ObservedObject private var sync = NanoMuseSync.shared
+    @ObservedObject private var locks = SessionLockStore.shared
     @StateObject private var rename = NanoMuseRenamePrompt()
     @State private var sessions: [ChatSession] = []
     @State private var query = ""
@@ -1535,8 +1541,10 @@ struct NanoMuseDrawer: View {
             .padding(.trailing, 10)
             .padding(.top, 14)
 
-            let visibleIds = Set(sessions.map(\.id))
-            let pins = spaces.pins.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+            let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let pins = spaces.pins.filter { search.isEmpty || (!locks.isVisuallyLocked($0.sessionId) && $0.name.localizedCaseInsensitiveContains(search)) }
+            let origin = spaces.generation
             if pins.isEmpty && filtered.isEmpty && filteredDeviceChats.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Image(systemName: "bubble.left.and.bubble.right")
@@ -1556,18 +1564,13 @@ struct NanoMuseDrawer: View {
                     ForEach(pins, id: \.self) { id in
                         Button {
                             close()
-                            spaces.open(id)
+                            spaces.open(id, origin: origin)
                         } label: {
-                            HStack(spacing: 12) {
-                                NanoMuseSpaceIcon(id: id, visible: visibleIds.contains(id.sessionId))
-                                Text(id.name).foregroundStyle(.primary).lineLimit(1)
-                                Spacer(minLength: 0)
-                            }
-                            .contentShape(Rectangle())
+                            pinRow(id, session: byID[id.sessionId])
                         }
                         .listRowBackground(Color.clear)
                         .contextMenu {
-                            Button { spaces.change(id, pin: false) } label: {
+                            Button { spaces.change(id, pin: false, origin: origin) } label: {
                                 Label(AppLocalized("Unpin from sidebar"), systemImage: "pin.slash")
                             }
                         }
@@ -1681,6 +1684,26 @@ struct NanoMuseDrawer: View {
         }
         .alert(AppLocalized("Could not save the device chat."), isPresented: $deviceChatSaveError) {
             Button(AppLocalized("OK"), role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private func pinRow(_ id: NanoMuseSpaceID, session: ChatSession?) -> some View {
+        if locks.isVisuallyLocked(id.sessionId) {
+            Label(AppLocalized("Locked"), systemImage: "lock.fill")
+        } else {
+            HStack(spacing: 12) {
+                NanoMuseSpaceIcon(id: id, visible: session != nil && !locks.isLocked(id.sessionId))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(id.name).foregroundStyle(.primary).lineLimit(1)
+                    if let session {
+                        let title = session.title ?? ""
+                        Text(title.isEmpty ? AppLocalized("Untitled chat") : title)
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
         }
     }
 

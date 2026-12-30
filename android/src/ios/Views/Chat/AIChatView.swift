@@ -5914,7 +5914,8 @@ private extension UIView {
 // `__swift_instantiateConcreteTypeFromMangledNameV2` into runtime
 // metadata recursion and crashed with EXC_BAD_ACCESS at the stack
 // guard region on iOS 26.
-private struct SessionLockGateOverlay: View {
+// nanoMuse: Library pages and sidebar pins use the owning chat's existing unlock flow.
+struct SessionLockGateOverlay: View {
     let sessionId: String?
 
     @ObservedObject private var store = SessionLockStore.shared
