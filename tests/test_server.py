@@ -2737,6 +2737,91 @@ def test_quiet_hours_push_the_next_pass_out(server):
     assert Profile.from_dict({"proactive": False}).proactivity == "off"
 
 
+def test_manual_run_does_not_strand_a_routine_on_a_claimed_slot(server, monkeypatch):
+    from nanomuse.reminders import store
+
+    client, service, llm = server
+    service.next_goal_pass_at = None
+    slot = datetime(datetime.now().year + 1, 1, 15, 8)
+    first = slot.astimezone(UTC)
+    second = (slot + timedelta(days=1)).astimezone(UTC)
+    third = (slot + timedelta(days=2)).astimezone(UTC)
+    now = first - timedelta(minutes=10)
+    monkeypatch.setattr(store, "_now", lambda: now)
+    schedule = store.next_check_in
+    monkeypatch.setattr(
+        store, "next_check_in", lambda spec, after=None: schedule(spec, after or now)
+    )
+    response = client.post(
+        "/api/reminders", json={"text": "stretch", "repeat": "daily 08:00", "kind": "task"}
+    )
+    assert response.status_code == 200
+    rid = response.json()["id"]
+    assert response.json()["next_at"] == first.isoformat()
+
+    now = first - timedelta(minutes=5)
+    llm.script.append(LLMResponse(content="Ran early."))
+    assert client.post(f"/api/reminders/{rid}/fire").status_code == 200
+    wait_idle(service)
+    assert service.next_wake_at() == second
+
+    # The old slot cannot be claimed again, but tomorrow's slot must still run.
+    now = first
+    client.portal.call(service._run_due_reminders)
+    assert service.app.reminders.get(rid).fired == 1
+    now = second
+    llm.script.append(LLMResponse(content="Ran on schedule."))
+    client.portal.call(service._run_due_reminders)
+    wait_idle(service)
+    assert service.app.reminders.get(rid).fired == 2
+    assert service.next_wake_at() == third
+    rows = service.deliveries._conn.execute(
+        "SELECT occurrence, status, finalized FROM scheduled_deliveries "
+        "WHERE source_id = ? ORDER BY occurrence",
+        (rid,),
+    )
+    assert [tuple(row) for row in rows] == [(t.isoformat(), "done", 1) for t in (first, second)]
+
+
+def test_restart_advances_an_already_counted_early_slot_only_once(server):
+    _, service, llm = server
+    reminders = service.app.reminders
+    outbox = service.deliveries
+    item = reminders.create("stretch", repeat="daily 08:00")
+    slot = datetime.fromisoformat(item.next_at)
+    early = slot - timedelta(minutes=5)
+    delivery = outbox.claim(
+        f"reminder:{item.id}:{item.next_at}",
+        kind="reminder",
+        source_id=item.id,
+        occurrence=item.next_at,
+        thread="main",
+        text=item.text,
+        label="stretch",
+    )
+    assert delivery is not None
+    outbox.complete(delivery.id)
+    # Older versions counted the run but scheduled the same occurrence again.
+    stale = reminders.mark_fired(item.id, early)
+    assert stale is not None and stale.next_at == item.next_at
+    outbox.finalized(delivery.id)
+
+    # A count alone is not proof that the current slot was consumed.
+    other = reminders.create("read", repeat="daily 08:00")
+    untouched = reminders.mark_fired(other.id, early)
+    service._recover_deliveries()
+    service._recover_deliveries()
+
+    recovered = reminders.get(item.id)
+    assert recovered is not None and recovered.fired == 1
+    assert recovered.last_fired_at == stale.last_fired_at
+    following = datetime.fromisoformat(recovered.next_at).astimezone()
+    assert following.date() == slot.astimezone().date() + timedelta(days=1)
+    assert (following.hour, following.minute) == (8, 0)
+    assert reminders.get(other.id) == untouched
+    assert not llm.calls and not outbox.pending()
+
+
 def test_reminders_fire_in_their_chat_and_are_pushed_once(server, monkeypatch):
     client, service, llm = server
     pushed: list[dict[str, Any]] = []
@@ -4481,3 +4566,32 @@ def test_default_followup_notification_requires_existing_enabled_subscription(se
     service._notify_due_followup(now)
     service._notify_due_followup(now)
     assert len(sent) == 1 and "Private appointment" not in str(sent)
+
+
+def test_reminder_api_rejects_dates_outside_the_utc_range(server):
+    client, service, _ = server
+    response = client.post(
+        "/api/reminders",
+        json={"text": "new year", "at": "9999-12-31T23:59:59-01:00"},
+    )
+    assert response.status_code == 400
+    assert "UTC" in response.json()["detail"]
+    assert client.get("/api/reminders?all=1").json() == []
+    assert service.app.reminders.list(None) == []
+
+
+def test_latest_utc_reminder_can_be_listed_and_does_not_block_earlier_wakes(server):
+    client, service, _ = server
+    service.profile.proactivity = "off"
+    # The local year is 10000 east of UTC. The saved time must still be usable.
+    end = "9999-12-31T23:59:59+00:00"
+    response = client.post("/api/reminders", json={"text": "far future", "at": end})
+    assert response.status_code == 200 and response.json()["next_at"] == end
+    item = service.app.reminders.get(response.json()["id"])
+    assert item is not None and "9999" in item.render()
+    wake = client.get("/api/upcoming").json()["next_wake_at"]
+    assert datetime.fromisoformat(wake) == datetime.fromisoformat(end)
+
+    earlier = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    client.post("/api/reminders", json={"text": "call", "at": earlier.isoformat()})
+    assert service.next_wake_at() == earlier

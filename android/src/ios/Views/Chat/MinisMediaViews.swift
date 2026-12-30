@@ -1077,17 +1077,28 @@ struct MinisHTMLPreviewView: View {
     // nanoMuse: keep a Library page tied to its chat when adding it to the Home Screen.
     private let sourceSessionId: String?
 
-    init(fileURL: URL, sourceSessionId: String? = nil, onExpand: ((WebViewHolder) -> Void)? = nil) {
-        self.sourceSessionId = sourceSessionId
+    // nanoMuse: only a resolved space opts in. Ordinary chat HTML never receives a handler.
+    init(fileURL: URL, space: NanoMuseSpacePreview? = nil, onExpand: ((WebViewHolder) -> Void)? = nil) {
+        self.sourceSessionId = space?.id.sessionId
         self.fileURL = fileURL
         self.onExpand = onExpand
-        _holder = StateObject(wrappedValue: WebViewHolder(url: fileURL, localFile: true))
+        _holder = StateObject(wrappedValue: {
+            let holder = WebViewHolder(url: fileURL, localFile: true)
+            if let space {
+                let bridge = NanoMuseSpaceBridge(space)
+                bridge.install(in: holder.webView)
+                holder.onDocumentChange = { bridge.documentChanged() }
+            }
+            return holder
+        }())
     }
 
     var body: some View {
         NavigationView {
             ReusableWebView(webView: holder.webView)
                 .onAppear { holder.startIfNeeded() }
+                // nanoMuse: do not commit pending space saves after the sheet closes.
+                .onDisappear { holder.onDocumentChange?() }
                 .ignoresSafeArea()
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

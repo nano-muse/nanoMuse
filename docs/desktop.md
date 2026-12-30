@@ -467,6 +467,8 @@ The desktop keeps one previous log as `desktop.log.1`. When `desktop.log` reache
 
 If the saved desktop port is occupied, that launch uses a temporary fallback without replacing the saved port. Once the original port is free, the next launch returns to it and its browser settings. Settings changed while using the fallback belong to that temporary origin.
 
+If the window cannot reach its local service (`ERR_ADDRESS_UNREACHABLE`), nanoMuse retries once. If it still fails, check whether a proxy, VPN or firewall blocks direct connections to `127.0.0.1` and `localhost`, then reopen nanoMuse. On Windows the desktop runtime (`nanomuse mcp`) also checks local connections before starting its event loop. Startup logs and copied error details mask the launch token.
+
 Staging the desktop harness on Windows accepts checkout and temporary-directory paths containing spaces. The staging script keeps each npm and pnpm argument intact when calling their command shims.
 
 If two problem reports produce screenshots within the same second, the later screenshot receives a numbered filename instead of replacing the earlier one.

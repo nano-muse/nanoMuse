@@ -236,10 +236,6 @@ extension AIChatViewModel {
             return FileToolResult(output: "Error: Missing required 'path' parameter", success: false)
         }
 
-        guard let hostURL = await resolvePathForDirectRead(path) else {
-            return FileToolResult(output: "Error: Invalid path: \(path)", success: false)
-        }
-
         let offset = max(1, (dict["offset"] as? Int) ?? 1)
         let maxLines = dict["lines"] as? Int  // nil means no line limit
         // T-FILEREAD-CAP: hard upper bound on returned content length.
@@ -254,16 +250,26 @@ extension AIChatViewModel {
         let maxLength = min(requested, kMaxFileReadChars)
         let direction = (dict["direction"] as? String)?.lowercased() ?? "head"
 
-        guard FileManager.default.fileExists(atPath: hostURL.path) else {
-            return FileToolResult(output: "Error: No such file: \(path)", success: false)
-        }
-
-        // Check for binary content (null bytes in first 512 bytes)
+        // nanoMuse: bind the revision to this exact read, independent of the active shell mount.
         let fileData: Data
+        let space = NanoMuseSpaceFiles.forAgent(base: Self.minisPersistentBase, sessionId: sessionId, path: path)
+        let state: NanoMuseSpaceFiles.Snapshot?
         do {
-            fileData = try Data(contentsOf: hostURL)
+            state = try space?.snapshot()
+            if let state {
+                fileData = Data(state.text.utf8)
+            } else {
+                guard let hostURL = await resolvePathForDirectRead(path) else {
+                    return FileToolResult(output: "Error: Invalid path: \(path)", success: false)
+                }
+                guard FileManager.default.fileExists(atPath: hostURL.path) else {
+                    return FileToolResult(output: "Error: No such file: \(path)", success: false)
+                }
+                fileData = try Data(contentsOf: hostURL)
+            }
         } catch {
-            return FileToolResult(output: "Error reading \(path): \(error.localizedDescription)", success: false)
+            let detail = (error as? NanoMuseSpaceFiles.Failure)?.rawValue ?? error.localizedDescription
+            return FileToolResult(output: "Error reading \(path): \(detail)", success: false)
         }
 
         let sampleSize = min(fileData.count, 512)
@@ -352,6 +358,8 @@ extension AIChatViewModel {
 
         let rangeInfo = "showing lines \(effectiveStart)-\(effectiveEnd) of \(totalLines)"
         var header = "[\(path) | \(fileData.count) bytes | \(totalLines) lines | \(rangeInfo)"
+        // nanoMuse: include on every page, even for a missing document.
+        if let state { header += " | space_revision=\(state.revision)" }
         if wasTruncated {
             header += " | truncated at \(maxLength) chars"
             if let nextOffset {
@@ -393,6 +401,17 @@ extension AIChatViewModel {
                 output: "Error: \(path) is inside a read-only mounted folder and cannot be modified. Toggle writability in Settings → Mount External Folders if this is a mistake.",
                 success: false
             )
+        }
+
+        // nanoMuse: compare against the original session's revision before any direct write.
+        if let space = NanoMuseSpaceFiles.forAgent(base: Self.minisPersistentBase, sessionId: sessionId, path: path) {
+            guard dict["append"] as? Bool != true else {
+                return FileToolResult(output: "Error: Cannot append to space state", success: false)
+            }
+            let revision = dict["space_revision"] as? String ?? ""
+            let result = space.agentWrite(expected: revision, content: content)
+            if result.success { ensureFakefsMetadata(for: path, isDirectory: false) }
+            return FileToolResult(output: result.output, success: result.success)
         }
 
         // If the target is under /var/minis/mounts/ (user-mounted external
@@ -586,6 +605,13 @@ extension AIChatViewModel {
                 output: "Error: \(path) is inside a read-only mounted folder and cannot be modified. Toggle writability in Settings → Mount External Folders if this is a mistake.",
                 success: false
             )
+        }
+
+        // nanoMuse: check the revision even if the old string still matches after a page save.
+        if let space = NanoMuseSpaceFiles.forAgent(base: Self.minisPersistentBase, sessionId: sessionId, path: path) {
+            let result = space.agentEdit(expected: dict["space_revision"] as? String ?? "", draft: json,
+                                         old: oldString, new: newString, all: dict["replace_all"] as? Bool ?? false)
+            return FileToolResult(output: result.output, success: result.success)
         }
 
         guard let hostURL = await resolvePathForDirectRead(path) else {

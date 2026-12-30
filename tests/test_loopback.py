@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+from pathlib import Path
 
 import pytest
 
@@ -86,3 +87,43 @@ def test_install_and_check_are_windows_only(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(loopback, "_pair", pair)
     monkeypatch.setattr(loopback, "_preferred", None)
     assert loopback.check().startswith(loopback.MARKER)
+
+
+def test_mcp_reports_a_blocked_loopback_before_starting_the_operator(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    import typer
+
+    from nanomuse import cli
+    from nanomuse.bridge import mcp_server
+    from nanomuse.config import Settings
+
+    monkeypatch.setattr(loopback, "check", lambda: f"{loopback.MARKER} {loopback.EXPLANATION}")
+    settings = Settings()
+    settings.agent.workspace = tmp_path
+    monkeypatch.setattr(cli, "load_settings", lambda _: settings)
+    monkeypatch.setattr(mcp_server, "hands_tools", lambda _: pytest.fail("operator started"))
+    monkeypatch.setattr(cli, "_run_async", lambda _: pytest.fail("event loop started"))
+
+    with pytest.raises(typer.Exit) as info:
+        cli.mcp()
+    assert info.value.exit_code == 78
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert loopback.MARKER in captured.err
+    assert "127.0.0.1" in captured.err
+
+
+def test_unrelated_commands_do_not_probe_the_desktop_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanomuse import cli
+
+    monkeypatch.setattr(loopback, "check", lambda: pytest.fail("unexpected loopback probe"))
+    seen: list[str] = []
+
+    async def work() -> None:
+        seen.append("ran")
+
+    cli._run_async(work())
+    assert seen == ["ran"]

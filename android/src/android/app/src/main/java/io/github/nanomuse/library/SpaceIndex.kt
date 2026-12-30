@@ -14,7 +14,8 @@ object SpaceIndex {
 
     private fun root(workspace: File): File? {
         val spaces = File(workspace, "spaces")
-        if (workspace.parentFile?.let(::directory) != true || !directory(workspace)) return null
+        val session = workspace.parentFile ?: return null
+        if (session.parentFile?.let(::directory) != true || !directory(session) || !directory(workspace)) return null
         return spaces.takeIf(::directory)
     }
 

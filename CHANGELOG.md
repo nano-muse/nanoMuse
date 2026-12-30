@@ -12,6 +12,11 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### Runtime
 
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
+- Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
+- Fixed late completions restarting cancelled routines or counting a run twice.
+- Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
+- Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
+- Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Fixed a task reporting success when a tool in the same reply had failed. The model now sees the failure and decides again before the task ends.
 - Fixed step-limit summaries that came back empty or were cut off before they began. A cut-off summary gets one more try, and its usage and audit entry are now saved like any other reply.
@@ -19,12 +24,14 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed a task ending early when a model returned empty replies between working steps. Only two empty replies in a row end the task now, and a goal run that ends without an answer is recorded as failed.
 - Fixed a repeated request in a new message being treated as a loop because of calls from earlier turns.
 - Clarified that `nanomuse goals shadow` counts runs where a goal was marked done but needed a new plan. The ledger does not show who marked it done. For #1197.
+- Fixed remote tasks returning an older answer when the current task had none. Background notes no longer appear in the other device's progress updates.
 - Fixed an answer being replaced by "Task finished with status" when the model wrote it beside a `terminate` call without a summary.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
 - Added Ainestra Cloud as an optional chat provider for your own key, with `deepseek-v4-pro` as the default.
 - Added HaryAI as an optional chat provider for your own key, with `deepseek-flash` as the default. Requests go through HaryAI, a third-party gateway.
+- Added Voight as an optional chat provider for your own key, with `qwen/qwen4-35b-a3b` as the default. Requests go through Voight, a third-party inference service.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 - Added SearchApi as an optional source of Google results with your own key. The connection test and web search both reject incomplete replies. DuckDuckGo remains the default.
@@ -38,12 +45,17 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Added one retry when the desktop window could not reach its local service. Persistent failures now explain what to check, and startup diagnostics hide the launch token. For #1195.
 - Fixed desktop chat rejecting a PNG, JPEG, GIF or WebP image labeled as another of these formats. This also covered images picked or dropped without a type and older attachments uploaded during sync. For #1155.
 - Fixed pictures sent from the desktop showing up as file names on phones even with media sync on. For #1144.
 - Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
 - Moved the Asana connector on desktop, Android and iPhone to Asana MCP v2. Old connections now prompt for a new sign-in using your own Asana MCP app's client ID and secret. For #1138.
 - Fixed nanoMuse waiting two minutes and failing to open on Windows when only the uninstaller was missing or empty.
 - Fixed a Windows startup failure during updates. The installer now checks the installed files and retries an incomplete copy before launching nanoMuse.
+
+### Android and iOS
+
+- Added a shared `state.json` for each space and its chat agent. Conflicting saves now keep the first change and return the second as a draft. Leaving or reloading a space cancels pending saves. For #957.
 
 ### Android
 
