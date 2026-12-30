@@ -293,9 +293,7 @@ async def test_one_unreachable_mailbox_does_not_block_the_other(settings, monkey
     email.imap_host = "imap.main.example"
     email.address = "main@example.com"
     email.accounts = [
-        EmailAccountSettings(
-            name="work", imap_host="imap.work.example", address="work@example.com"
-        )
+        EmailAccountSettings(name="work", imap_host="imap.work.example", address="work@example.com")
     ]
     now = datetime.now().astimezone().replace(hour=12)
     quote = "The print shop needs the cover proof before it can start."
