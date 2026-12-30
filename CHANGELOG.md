@@ -8,6 +8,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Fixed profile documents such as `USER.md` missing on other devices. Uploading a different copy without a revision now reports a conflict. For #1169.
 - Fixed a missing chat record on Windows when two accounts sent the same picture at once.
+- Added optional recovery of a Hub result after a disconnect. The Python client can ask for the original answer without running the action again. The relay caches a result only when the caller requests recovery on the original call. For #931.
 
 ### Runtime
 
@@ -25,6 +26,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed summaries without tools sending native tool messages to models that use prompt-based tool calling.
 - Fixed a task ending early when a model returned empty replies between working steps. Only two empty replies in a row end the task now, and a goal run that ends without an answer is recorded as failed.
 - Fixed a repeated request in a new message being treated as a loop because of calls from earlier turns.
+- Clarified that `nanomuse goals shadow` counts runs where a goal was marked done but needed a new plan. The ledger does not show who marked it done. For #1197.
 - Fixed remote tasks returning an older answer when the current task had none. Background notes no longer appear in the other device's progress updates.
 - Fixed an answer being replaced by "Task finished with status" when the model wrote it beside a `terminate` call without a summary.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.

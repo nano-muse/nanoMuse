@@ -6,14 +6,18 @@ import asyncio
 import json
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
+from nanomuse.cli import app as cli_app
 from nanomuse.config import Settings
+from nanomuse.goals import GoalStore
 from nanomuse.goals.evaluation import Contract, Criterion, Evidence, observation
 from nanomuse.goals.shadow import GoalShadowLedger
 from nanomuse.llm import MockLLM
@@ -780,7 +784,9 @@ def test_feed_ignores_goal_shadow_notice_before_background_event(settings: Setti
     assert all("{goal}" not in str(entry.get("title", "")) for entry in feed_after)
 
 
-def test_external_done_during_agent_run_triggers_snapshot_notice(settings: Settings) -> None:
+def test_external_done_during_agent_run_triggers_snapshot_notice(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Documented M4-1 limitation: without GoalStore run attribution, an external done
     written while agent.run is still executing is captured by the pre/post status snapshot."""
     service, goal = _make_service(settings)
@@ -788,8 +794,8 @@ def test_external_done_during_agent_run_triggers_snapshot_notice(settings: Setti
     original_run = service.threads[MAIN_THREAD].agent.run
 
     async def run_with_external_done(*args: Any, **kwargs: Any) -> str:
-        # Simulate another actor marking the goal done while this run is in flight.
-        service.app.goals.set_status(goal.id, "done")
+        with closing(GoalStore(settings.goals_db)) as external:
+            external.set_status(goal.id, "done")
         return await original_run(*args, **kwargs)
 
     service.threads[MAIN_THREAD].agent.run = run_with_external_done  # type: ignore[method-assign]
@@ -798,6 +804,19 @@ def test_external_done_during_agent_run_triggers_snapshot_notice(settings: Setti
     notices = _notices(service)
     assert len(notices) == 1
     assert notices[0]["text"] == GOAL_SHADOW_MISMATCH_NOTICE
+
+    # The mismatch is real, but this run did not mark the goal done.
+    monkeypatch.setattr("nanomuse.cli._settings", lambda _: settings)
+    runner = CliRunner()
+    report = runner.invoke(cli_app, ["goals", "shadow"])
+    assert report.exit_code == 0, report.output
+    assert "False completions" not in report.stdout
+    assert "who marked the goal done" in " ".join(report.stdout.split())
+    raw = runner.invoke(cli_app, ["goals", "shadow", "--json"])
+    assert raw.exit_code == 0, raw.output
+    data = json.loads(raw.stdout)
+    assert data["false_completions"] == 1
+    assert data["recent_discrepancies"][0]["verdict"] == "contradicted"
 
 
 def test_goal_shadow_eval_disabled_is_silent(settings: Settings) -> None:
@@ -829,8 +848,6 @@ def test_notice_is_local_persisted_and_not_in_model_history_or_sync(settings: Se
         ev.get("code") == "goal_shadow_notice" or ev.get("text") == text
         for ev, _wire in sync._unsynced(thread, "cid-test")
     )
-    from nanomuse.goals import GoalStore
-
     fresh_store = GoalStore(settings.goals_db)
     try:
         assert fresh_store.get(goal.id).status == "done"

@@ -137,6 +137,10 @@ class HubClient:
         self.on_docs = on_docs
         self.on_sync = on_sync
         self.devices: list[dict[str, Any]] = []
+        # what the relay understands beyond the frames every version has
+        # (`welcome.server.features`, relay 0.31); empty while disconnected, so a
+        # stale list from a previous session is never trusted
+        self.features: list[str] = []
         self.connected = asyncio.Event()
         self.state = "stopped"
         self.state_detail = ""
@@ -261,6 +265,7 @@ class HubClient:
                 self._set_state("disconnected", str(exc))
             finally:
                 self.connected.clear()
+                self.features = []
                 self._fail_all("disconnected", "the hub connection dropped")
                 # the calls this session was carrying out can answer nobody now: the relay
                 # told their callers `device_offline` the moment the socket went. A side
@@ -339,6 +344,11 @@ class HubClient:
         kind = frame.get("type")
         if kind == "welcome":
             self.devices = list(frame.get("devices") or [])
+            server = frame.get("server")
+            features = server.get("features") if isinstance(server, dict) else None
+            self.features = (
+                [f for f in features if isinstance(f, str)] if isinstance(features, list) else []
+            )
             self.connected.set()
             self._set_state("connected", str(frame.get("device_id") or self.device_id))
             self._devices_changed()
@@ -379,7 +389,7 @@ class HubClient:
         elif kind in ("result", "event", "error"):
             call_id = str(frame.get("id") or "")
             p = self._pending.get(call_id)
-            if p is None:
+            if p is None or p.done.done():
                 if kind == "error" and not call_id:
                     logger.warning("hub error: {} {}", frame.get("code"), frame.get("message"))
                 return
@@ -389,8 +399,7 @@ class HubClient:
                     p.tasks.add(t)
                     t.add_done_callback(p.tasks.discard)
                 return
-            if not p.done.done():
-                p.done.set_result(frame)
+            p.done.set_result(frame)
 
     async def _deliver(self, p: _Pending, body: dict[str, Any]) -> None:
         assert p.on_event is not None
@@ -431,12 +440,15 @@ class HubClient:
         try:
             await ws.send(json.dumps(frame, ensure_ascii=False, separators=(",", ":")))
         except ConnectionClosed as exc:
+            # A write can notice the loss before the reader leaves _session.
+            if self._ws is ws:
+                self.connected.clear()
+                self.features = []
             raise HubError("disconnected", "the hub connection dropped") from exc
 
     def _fail_all(self, code: str, message: str) -> None:
-        pending = list(self._pending.values())
-        self._pending.clear()
-        for p in pending:
+        # Each call owns its id until it returns, including while it waits to reconnect.
+        for p in self._pending.values():
             if not p.done.done():
                 p.done.set_result({"type": "error", "code": code, "message": message})
 
@@ -448,27 +460,73 @@ class HubClient:
         args: dict[str, Any] | None = None,
         timeout: float = 120.0,
         on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        call_id: str | None = None,
+        retries: int = 0,
     ) -> dict[str, Any]:
         """Ask device ``to`` to carry out ``action``; the result body, or :class:`HubError`.
-        ``on_event`` gets every progress frame (tool steps, approvals, images) meanwhile."""
-        call_id = uuid.uuid4().hex[:16]
+        ``on_event`` gets every progress frame (tool steps, approvals, images) meanwhile.
+
+        Positive ``retries`` asks a supporting relay to keep this result for
+        recovery within the original timeout (docs/hub.md). A refused or timed
+        out call is never retried. An explicit ``call_id`` stays reserved through
+        reconnect.
+        """
+        call_id = call_id or uuid.uuid4().hex[:16]
+        if call_id in self._pending:
+            raise HubError("duplicate_call", "a call with that id is still waiting")
+        request = {"type": "call", "id": call_id, "to": to, "action": action, "args": args or {}}
+        keep_result = retries > 0 and self.connected.is_set() and "result_replay" in self.features
+        initial = {**request, "keep_result": True} if keep_result else request
         loop = asyncio.get_running_loop()
-        p = _Pending(done=loop.create_future(), on_event=on_event)
-        self._pending[call_id] = p
+        deadline = loop.time() + timeout
+        attempts = 0
         try:
-            try:
-                await self._send(
-                    {"type": "call", "id": call_id, "to": to, "action": action, "args": args or {}}
-                )
+            while True:
+                if attempts > 0:
+                    if not keep_result:
+                        raise HubError(
+                            "result_unavailable",
+                            "the outcome is uncertain: the original relay did not offer "
+                            "result_replay, so the call was not sent again",
+                        )
+                    # No await between checking this welcome and _send taking the socket.
+                    await self._wait_to_retry(deadline, timeout)
+                p = _Pending(done=loop.create_future(), on_event=on_event)
+                self._pending[call_id] = p
+                # Without a socket the first request cannot have gone out. Recovering
+                # a recycled id in that case could return a previous call's answer.
+                can_recover = attempts > 0 or self._ws is not None
                 try:
-                    frame = await asyncio.wait_for(p.done, timeout)
-                except TimeoutError:
-                    raise HubError(
-                        "timeout", f"no answer from the device within {int(timeout)} s"
-                    ) from None
+                    await self._send({**request, "retry": True} if attempts else initial)
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        raise HubError(
+                            "timeout", f"no answer from the device within {int(timeout)} s"
+                        )
+                    try:
+                        frame = await asyncio.wait_for(p.done, remaining)
+                    except TimeoutError:
+                        raise HubError(
+                            "timeout", f"no answer from the device within {int(timeout)} s"
+                        ) from None
+                except HubError as exc:
+                    if not can_recover or exc.code != "disconnected" or attempts >= retries:
+                        raise
+                    attempts += 1
+                    continue
+                finally:
+                    if not p.done.done():
+                        p.done.cancel()
+                    for t in list(p.tasks):
+                        if not t.done():
+                            t.cancel()
                 if frame.get("type") == "error":
+                    code = str(frame.get("code") or "error")
+                    if code == "disconnected" and attempts < retries:
+                        attempts += 1
+                        continue
                     raise HubError(
-                        str(frame.get("code") or "error"),
+                        code,
                         str(frame.get("message") or "the hub refused the call"),
                     )
                 if not frame.get("ok"):
@@ -476,11 +534,8 @@ class HubClient:
                         str(frame.get("error") or "failed"),
                         str(frame.get("message") or "the device could not do it"),
                     )
-            finally:
-                self._pending.pop(call_id, None)
-                for t in list(p.tasks):
-                    if not t.done():
-                        t.cancel()
+                body = frame.get("body")
+                return body if isinstance(body, dict) else {}
         except (HubError, asyncio.CancelledError) as exc:
             if action == "task" and (
                 isinstance(exc, asyncio.CancelledError) or exc.code == "timeout"
@@ -499,8 +554,34 @@ class HubClient:
                         timeout=stop_wait,
                     )
             raise
-        body = frame.get("body")
-        return body if isinstance(body, dict) else {}
+        finally:
+            self._pending.pop(call_id, None)
+
+    async def _wait_to_retry(self, deadline: float, timeout: float) -> None:
+        """An older relay would dispatch a retry as a new call. Check the new welcome."""
+        loop = asyncio.get_running_loop()
+        ready = asyncio.create_task(self.connected.wait())
+        stopped = asyncio.create_task(self._stop.wait())
+        try:
+            done, _ = await asyncio.wait(
+                (ready, stopped),
+                timeout=deadline - loop.time(),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            ready.cancel()
+            stopped.cancel()
+            await asyncio.gather(ready, stopped, return_exceptions=True)
+        if stopped in done or self._stop.is_set():
+            raise HubError("closed", "the hub connection was closed")
+        if ready not in done or loop.time() >= deadline:
+            raise HubError("timeout", f"no answer from the device within {int(timeout)} s")
+        if "result_replay" not in self.features:
+            raise HubError(
+                "result_unavailable",
+                "the outcome of the dropped call is uncertain: the relay does not "
+                "keep finished results (no result_replay), so the call was not sent again",
+            )
 
     async def request_devices(self) -> None:
         await self._send({"type": "devices"})

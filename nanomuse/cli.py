@@ -587,7 +587,7 @@ def goals_shadow(
         f"{rich_escape(kind)} {count}" for kind, count in sorted(summary["by_verdict"].items())
     )
     table.add_row("By verdict", verdicts or "-")
-    table.add_row("False completions (done + replan)", str(summary["false_completions"]))
+    table.add_row("Runs: goal done, replan advised", str(summary["false_completions"]))
     table.add_row("Unknown verdict runs", str(summary["unknown_runs"]))
     kinds = ", ".join(
         f"{rich_escape(kind)} {count}" for kind, count in summary["evidence_kinds"].items()
@@ -597,6 +597,8 @@ def goals_shadow(
     table.add_row("Observation loss", str(summary["observation_loss"]))
     table.add_row("Skipped records", str(summary["skipped_records"]))
     console.print(table)
+    if summary["false_completions"] or summary["recent_discrepancies"]:
+        console.print("The ledger does not record who marked the goal done.")
 
     if summary["total_runs"] == 0:
         console.print("No shadow runs recorded.")
