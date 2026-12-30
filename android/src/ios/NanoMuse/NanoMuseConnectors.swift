@@ -420,7 +420,7 @@ enum NanoMuseConnectors {
             entry.oauth = config
             add(connector, entry)
             do {
-                try await MCPOAuthController.shared.authorize(server: id, oauth: config)
+                try await MCPOAuthController.shared.authorize(server: id, oauth: config, allowedScopes: fixedScope)
                 return .connected
             } catch {
                 if case MCPOAuthController.OAuthError.cancelled = error { return .cancelled }
@@ -928,7 +928,7 @@ private struct NanoMuseConnectorSheet: View {
             return AppLocalized("Open to everyone, no sign-in needed.")
         case .key(_, _, _, let hint):
             return String(format: AppLocalized("Needs a key from the service: %@. It is kept in the MCP entry on this phone only."), hint)
-        case .oauth(true, _):
+        case .oauth(true, _, _):
             return ""
         case .oauth:
             return String(format: AppLocalized("Signs in with your %@ account in the browser; nanoMuse registers itself with the service, so there is nothing to type. The token stays on this phone."), connector.name)

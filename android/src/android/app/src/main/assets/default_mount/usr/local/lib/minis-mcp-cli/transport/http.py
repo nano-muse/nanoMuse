@@ -203,6 +203,9 @@ class HTTPTransport:
         # canonical server URI into the bridge file; reuse it verbatim.
         if tokens.get("resource"):
             form["resource"] = tokens["resource"]
+        allowed_scopes = tokens.get("allowed_scopes")
+        if isinstance(allowed_scopes, str) and allowed_scopes.strip():
+            form["scope"] = allowed_scopes.strip()
         try:
             # nanoMuse: OAuth providers may default to form responses without Accept.
             resp = httpx.post(token_endpoint, data=form,
@@ -222,6 +225,16 @@ class HTTPTransport:
         access = payload.get("access_token")
         if not isinstance(access, str) or not access.strip():
             return None
+        if isinstance(allowed_scopes, str) and allowed_scopes.strip():
+            granted = payload.get("scope")
+            if granted is not None:
+                if not isinstance(granted, str):
+                    return None
+                granted_tokens = granted.split()
+                if granted_tokens:
+                    allowed_set = {s.lower() for s in allowed_scopes.split()}
+                    if any(s.lower() not in allowed_set for s in granted_tokens):
+                        return None
         import time as _time
         new_tokens = dict(tokens)
         new_tokens["access_token"] = access

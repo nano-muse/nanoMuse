@@ -234,6 +234,17 @@ final class MCPOAuthController: NSObject, ObservableObject {
         canonicalResourceURI(MCPStore.shared.servers.first(where: { $0.id == server })?.url)
     }
 
+    private static func pinnedScope(server: String) -> String? {
+        guard let entry = NanoMuseConnectorsCatalogue.shared.connectors.first(where: { $0.serverId == server }) else { return nil }
+        let savedURL = MCPStore.shared.servers.first(where: { $0.id == server })?.url
+        if let savedURL, savedURL != entry.url, savedURL != entry.retiredURL { return nil }
+        if case .oauth(_, _, let s) = entry.auth {
+            let trimmed = s?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (trimmed?.isEmpty == false) ? trimmed : nil
+        }
+        return nil
+    }
+
     // MARK: - Guest bridge file
 
     /// Host URL of the guest-visible token bridge for `server`
@@ -246,7 +257,7 @@ final class MCPOAuthController: NSObject, ObservableObject {
 
     /// Write the bridge file the guest transport reads. Includes refresh
     /// material so the daemon can renew tokens without the app's help.
-    private static func materializeBridge(server: String, oauth: MCPOAuthConfig, tokens: StoredTokens) {
+    private static func materializeBridge(server: String, oauth: MCPOAuthConfig, tokens: StoredTokens, allowedScopes: String? = nil) {
         var obj: [String: Any] = [
             "access_token": tokens.accessToken,
             "expires_at": Int(tokens.expiresAt),
@@ -262,6 +273,11 @@ final class MCPOAuthController: NSObject, ObservableObject {
         // without recomputing or hardcoding it.
         if let resource = resourceURI(server: server) {
             obj["resource"] = resource
+        }
+        let pinned = allowedScopes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let effectiveAllowed = (pinned?.isEmpty == false ? pinned : nil) ?? pinnedScope(server: server) {
+            obj["allowed_scopes"] = effectiveAllowed
+            obj["scope"] = effectiveAllowed
         }
         do {
             let url = bridgeFileURL(server: server)
@@ -281,7 +297,7 @@ final class MCPOAuthController: NSObject, ObservableObject {
     /// Run the interactive authorization for `server`. Presents the system
     /// auth sheet; on success stores tokens (Keychain) and materializes the
     /// guest bridge file.
-    func authorize(server: String, oauth: MCPOAuthConfig) async throws {
+    func authorize(server: String, oauth: MCPOAuthConfig, allowedScopes: String? = nil) async throws {
         guard !oauth.clientId.trimmingCharacters(in: .whitespaces).isEmpty else {
             throw OAuthError.badConfig(AppLocalized("Client ID is required."))
         }
@@ -373,11 +389,15 @@ final class MCPOAuthController: NSObject, ObservableObject {
         let encodedForm = Data(form.map { "\($0.key)=\(Self.formEncode($0.value))" }
             .joined(separator: "&").utf8)
         let req = NanoMuseMcpOAuthTokens.request(endpoint: URL(string: oauth.tokenEndpoint)!, form: encodedForm)
+        let pinned = allowedScopes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveAllowedScopes = (pinned?.isEmpty == false ? pinned : nil) ?? Self.pinnedScope(server: server)
         let tokens: NanoMuseMcpOAuthTokens.Tokens
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             tokens = try NanoMuseMcpOAuthTokens.parse(
-                status: (resp as? HTTPURLResponse)?.statusCode ?? 0, data: data)
+                status: (resp as? HTTPURLResponse)?.statusCode ?? 0,
+                data: data,
+                allowedScopes: effectiveAllowedScopes)
         } catch {
             let code = (error as? NanoMuseMcpOAuthTokens.Failure)?.code ?? "connection_failed"
             logger.error("[Authorize] token exchange failed: \(code)")
@@ -392,7 +412,7 @@ final class MCPOAuthController: NSObject, ObservableObject {
             expiresAt: expiresIn > 0 ? Date().timeIntervalSince1970 + expiresIn : 0
         )
         Self.keychainSet(try JSONEncoder().encode(stored), account: "\(server)#tokens")
-        Self.materializeBridge(server: server, oauth: oauth, tokens: stored)
+        Self.materializeBridge(server: server, oauth: oauth, tokens: stored, allowedScopes: effectiveAllowedScopes)
         logger.info("[Authorize] '\(server)' OK (hasRefresh=\(stored.refreshToken != nil), expiresIn=\(Int(expiresIn))s)")
     }
 

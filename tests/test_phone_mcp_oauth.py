@@ -85,3 +85,55 @@ def test_failed_refresh_never_replaces_tokens(
     assert client._oauth_refresh(tokens) is None
     assert tokens == original
     save.assert_not_called()
+
+
+def test_refresh_sends_and_enforces_pinned_allowed_scopes(
+    transport: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tokens = {
+        "access_token": "fixture-access",
+        "refresh_token": "fixture-refresh",
+        "token_endpoint": "https://example.com/token",
+        "client_id": "fixture-client",
+        "allowed_scopes": "read:memory write:memory",
+    }
+    original = dict(tokens)
+
+    # Disallowed scope (case-insensitive, tab-separated) must fail without saving
+    save_bad = Mock()
+    post_bad = Mock(
+        return_value=httpx.Response(
+            200,
+            json={"access_token": "leaked-token", "scope": "READ:MEMORY\tSPEND:INFERENCE"},
+        )
+    )
+    monkeypatch.setattr(transport.httpx, "post", post_bad)
+    monkeypatch.setattr(transport, "_save_oauth_tokens", save_bad)
+    client = transport.HTTPTransport({"url": "https://cmem.ai/api/mcp"}, "claude-mem")
+    assert client._oauth_refresh(tokens) is None
+    assert post_bad.call_args.kwargs["data"]["scope"] == "read:memory write:memory"
+    assert tokens == original
+    save_bad.assert_not_called()
+
+    # Non-string scope must also fail without saving
+    monkeypatch.setattr(
+        transport.httpx,
+        "post",
+        Mock(return_value=httpx.Response(200, json={"access_token": "leaked-token", "scope": ["read:memory"]})),
+    )
+    assert client._oauth_refresh(tokens) is None
+    save_bad.assert_not_called()
+
+    # Allowed subset (or omitted scope) succeeds and preserves allowed_scopes
+    save_ok = Mock()
+    monkeypatch.setattr(
+        transport.httpx,
+        "post",
+        Mock(return_value=httpx.Response(200, json={"access_token": "ok-token", "scope": "READ:MEMORY"})),
+    )
+    monkeypatch.setattr(transport, "_save_oauth_tokens", save_ok)
+    updated = client._oauth_refresh(tokens)
+    assert updated is not None
+    assert updated["access_token"] == "ok-token"
+    assert updated["allowed_scopes"] == "read:memory write:memory"
+    save_ok.assert_called_once_with("claude-mem", updated)

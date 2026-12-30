@@ -53,7 +53,7 @@ class MCPOAuthController(private val context: Context) {
      * to 5 min) for the loopback callback, verifies state, exchanges the code,
      * and persists tokens. Never throws — returns a [Result].
      */
-    suspend fun authorize(server: String, serverUrl: String?, oauth: MCPOAuthConfig): Result {
+    suspend fun authorize(server: String, serverUrl: String?, oauth: MCPOAuthConfig, allowedScopes: String? = null): Result {
         if (!oauth.isConfigured) {
             return Result.Failed("OAuth is not fully configured (client id + endpoints required).")
         }
@@ -112,7 +112,7 @@ class MCPOAuthController(private val context: Context) {
                 return@withContext Result.Failed("State mismatch in the OAuth callback.")
             }
 
-            exchangeCode(server, oauth, redirect, resource, code, pkce.verifier)
+            exchangeCode(server, oauth, redirect, resource, code, pkce.verifier, allowedScopes)
         }
     }
 
@@ -123,6 +123,7 @@ class MCPOAuthController(private val context: Context) {
         resource: String?,
         code: String,
         verifier: String,
+        allowedScopes: String? = null,
     ): Result {
         val body = buildTokenExchangeBody(
             code = code,
@@ -137,7 +138,7 @@ class MCPOAuthController(private val context: Context) {
             val request = McpOAuthTokens.request(oauth.tokenEndpoint, body)
             http.newCall(request).execute().use { resp ->
                 // nanoMuse: Reject OAuth errors even on HTTP 200; never expose response text.
-                val tokens = McpOAuthTokens.parse(resp.code, resp.body?.string().orEmpty())
+                val tokens = McpOAuthTokens.parse(resp.code, resp.body?.string().orEmpty(), allowedScopes = allowedScopes)
                 val expiresIn = tokens.expiresIn
                 val expiresAt = if (expiresIn > 0) System.currentTimeMillis() + expiresIn * 1000 else 0L
                 MCPOAuthStore.setTokens(
