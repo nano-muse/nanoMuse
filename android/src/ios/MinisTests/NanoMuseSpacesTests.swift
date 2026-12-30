@@ -12,13 +12,43 @@ final class NanoMuseSpacesTests: XCTestCase {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let pins = NanoMuseSpacePins(defaults: defaults, accountDirectory: NanoMuseAccountData.dirName("a"))
-        pins.items = [NanoMuseSpaceID(sessionId: "chat", name: "catalog")]
+        let pins = NanoMuseSpacePins(defaults: defaults, accountDirectory: NanoMuseAccountData.dirName(NanoMuseAccountData.local))
+        let user = NanoMuseSpacePins(defaults: defaults, accountDirectory: NanoMuseAccountData.dirName("a"))
+        pins.items = [NanoMuseSpaceID(sessionId: "local-chat", name: "catalog")]
         let saved = defaults.dictionaryRepresentation().filter { NanoMuseAccountData.isAccountPref($0.key) }
         for key in saved.keys { defaults.removeObject(forKey: key) }
         XCTAssertTrue(pins.items.isEmpty)
+        XCTAssertTrue(user.items.isEmpty)
+        user.items = [NanoMuseSpaceID(sessionId: "user-chat", name: "catalog")]
+        XCTAssertTrue(pins.items.isEmpty)
+        for key in defaults.dictionaryRepresentation().keys where NanoMuseAccountData.isAccountPref(key) {
+            defaults.removeObject(forKey: key)
+        }
         for (key, value) in saved { defaults.set(value, forKey: key) }
-        XCTAssertEqual(pins.items.first?.name, "catalog")
+        XCTAssertEqual(pins.items.first?.sessionId, "local-chat")
+        XCTAssertTrue(user.items.isEmpty)
+    }
+
+    @MainActor
+    func testAnOldMenuCannotChangePinsAfterAccountReload() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = NanoMuseSpaceID(sessionId: "old-chat", name: "catalog")
+        let account = NanoMuseAccountData.dirName(NanoMuseAccountData.shared.current)
+        let storage = NanoMuseSpacePins(defaults: defaults, accountDirectory: account)
+        storage.items = [id]
+        let store = NanoMuseSpaceStore(defaults: defaults)
+        let oldMenu = store.generation
+        store.reload()
+        store.change(id, pin: false, origin: oldMenu)
+        XCTAssertEqual(store.pins, [id])
+        XCTAssertEqual(storage.items, [id])
+        store.change(id, pin: false, origin: store.generation)
+        XCTAssertTrue(storage.items.isEmpty)
+        store.change(id, pin: true, origin: oldMenu)
+        XCTAssertTrue(store.pins.isEmpty)
+        XCTAssertTrue(storage.items.isEmpty)
     }
 
     func testNamesAndMinisLinks() throws {

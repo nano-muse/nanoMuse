@@ -10,6 +10,13 @@ struct NanoMuseSpacePreview: Identifiable {
         guard id.valid, await ChatStore.shared.getSession(id.sessionId) != nil else { return false }
         return account == NanoMuseAccountData.shared.current && NanoMuseSync.shared.shows(id.sessionId)
     }
+
+    /// A lock or account switch can happen while the page is waiting for a file operation.
+    @MainActor
+    var accessible: Bool {
+        let locks = SessionLockStore.shared
+        return account == NanoMuseAccountData.shared.current && !locks.appIsLocked && !locks.isVisuallyLocked(id.sessionId)
+    }
 }
 
 /// The user content controller owns this handler. It holds no reference back to the web view.
@@ -81,7 +88,7 @@ final class NanoMuseSpaceBridge: NSObject, WKScriptMessageHandlerWithReply {
         // Keep the order of calls even if the page sends a second write without awaiting the first.
         previous = Task { [weak self, weak web = message.webView, previous, preview, document] in
             await previous?.value
-            guard await preview.visible(), self?.document === document,
+            guard await preview.visible(), preview.accessible, self?.document === document,
                   web?.window != nil, preview.files.accepts(web?.url, mainFrame: true) else {
                 replyHandler(nil, "unavailable")
                 return
@@ -90,7 +97,7 @@ final class NanoMuseSpaceBridge: NSObject, WKScriptMessageHandlerWithReply {
                 let result = try await Task.detached(priority: .userInitiated) {
                     try preview.files.handle(request, document: document)
                 }.value
-                guard self?.document === document else { replyHandler(nil, "unavailable"); return }
+                guard self?.document === document, preview.accessible else { replyHandler(nil, "unavailable"); return }
                 replyHandler(result, nil)
             } catch let error as NanoMuseSpaceFiles.Failure {
                 replyHandler(nil, error.rawValue)
