@@ -194,7 +194,7 @@ Electron 外壳将 dsh Host 作为子进程启动，再把 harness 的网页应�
 
 保存的桌面端口被占用时，本次启动临时使用备用端口，不修改原设置。原端口空闲后，下次启动会重新使用它及对应的浏览器设置。临时端口下修改的设置属于该临时 origin，即由协议、主机和端口共同确定的页面来源。
 
-如果代理客户端把所有连接都接管（Proxifier，或 Clash / V2Ray / Surge 等开着 TUN 模式、游戏加速器）或安全软件拦截本机回环连接，应用会在启动时说明原因，而不是加载窗口失败并显示 `ERR_ADDRESS_UNREACHABLE`。请让 `127.0.0.1` 和 `localhost` 直连，或把 nanoMuse 加入它的例外。
+窗口连不上本机服务（`ERR_ADDRESS_UNREACHABLE`）时，nanoMuse 会重试一次。如果仍然失败，请检查代理、VPN 或防火墙是否拦截了本机连接，确认 `127.0.0.1` 和 `localhost` 可以直连后，重新打开 nanoMuse。Windows 上的桌面运行时（`nanomuse mcp`）也会在启动事件循环前检查本机连接。启动日志和复制的错误详情会隐藏启动令牌。
 
 Windows 的桌面环境准备脚本支持带空格的源码和临时目录路径，调用 npm、pnpm 命令脚本时会完整保留各参数。
 

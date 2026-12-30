@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+from pathlib import Path
 
 import pytest
 
@@ -88,39 +89,37 @@ def test_install_and_check_are_windows_only(monkeypatch: pytest.MonkeyPatch) -> 
     assert loopback.check().startswith(loopback.MARKER)
 
 
-def test_run_async_reports_a_blocked_loopback_without_a_traceback(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_mcp_reports_a_blocked_loopback_before_starting_the_operator(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    """Windows with an intercepted loopback: no event loop is made, so no asyncio destructor
-    traceback and no unawaited-coroutine warning; the explanation goes to stderr."""
-    import inspect
-
     import typer
 
     from nanomuse import cli
+    from nanomuse.bridge import mcp_server
+    from nanomuse.config import Settings
 
     monkeypatch.setattr(loopback, "check", lambda: f"{loopback.MARKER} {loopback.EXPLANATION}")
+    settings = Settings()
+    settings.agent.workspace = tmp_path
+    monkeypatch.setattr(cli, "load_settings", lambda _: settings)
+    monkeypatch.setattr(mcp_server, "hands_tools", lambda _: pytest.fail("operator started"))
+    monkeypatch.setattr(cli, "_run_async", lambda _: pytest.fail("event loop started"))
 
-    async def serve() -> None:  # pragma: no cover - never runs
-        raise AssertionError("the coroutine must not run when loopback is blocked")
-
-    coro = serve()
     with pytest.raises(typer.Exit) as info:
-        cli._run_async(coro)
+        cli.mcp()
     assert info.value.exit_code == 78
-    assert inspect.getcoroutinestate(coro) == inspect.CORO_CLOSED
     captured = capsys.readouterr()
     assert captured.out == ""
     assert loopback.MARKER in captured.err
     assert "127.0.0.1" in captured.err
 
 
-def test_run_async_runs_normally_when_loopback_works(
+def test_unrelated_commands_do_not_probe_the_desktop_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from nanomuse import cli
 
-    monkeypatch.setattr(loopback, "check", lambda: "")
+    monkeypatch.setattr(loopback, "check", lambda: pytest.fail("unexpected loopback probe"))
     seen: list[str] = []
 
     async def work() -> None:

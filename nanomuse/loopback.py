@@ -28,13 +28,9 @@ TIMEOUT_S = 3.0
 MARKER = "loopback blocked:"
 
 EXPLANATION = (
-    "nanoMuse cannot connect to itself: a connection from this computer to 127.0.0.1 never "
-    "completes (nor one to ::1). Something on this machine intercepts local connections: "
-    "usually a proxy client that routes every connection (Proxifier; Clash, V2Ray or Surge in "
-    "TUN mode; a game accelerator) or security software. Make 127.0.0.1 and localhost connect "
-    "directly (Proxifier: Profile → Proxification Rules → Localhost → Direct; Clash: turn TUN "
-    "mode off or exclude 127.0.0.1), or add nanoMuse to its exceptions, then start nanoMuse "
-    "again."
+    "nanoMuse could not open a local connection on 127.0.0.1 or ::1. Check whether a "
+    "proxy (such as Proxifier or a VPN in TUN mode) or a firewall is blocking local "
+    "connections. Allow direct connections to localhost, then restart nanoMuse."
 )
 
 _families: tuple[int, ...] = (socket.AF_INET, socket.AF_INET6)
@@ -109,7 +105,7 @@ def socketpair(
         if _preferred != fam:
             if fam != family or errors:
                 logger.warning(
-                    "loopback: {} is intercepted on this machine, using {}",
+                    "loopback: {} unavailable on this machine, using {}",
                     _LOOPBACK[family],
                     _LOOPBACK[fam],
                 )

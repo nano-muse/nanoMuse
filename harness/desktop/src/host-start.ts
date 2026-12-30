@@ -14,6 +14,8 @@
 //
 // Nothing here touches Electron, so `npm test` can run it with fake timers.
 
+import { createInterface } from "node:readline";
+
 /** After this long without the address the loading page says the start is slow, not failed. */
 export const SLOW_MS = 120_000;
 /** After this long the shell asks whether to keep waiting; another CAP_MS per "Keep waiting". */
@@ -109,6 +111,19 @@ export class HostStartWatch {
   state(): WaitState {
     const now = this.now();
     return { waitedMs: now - this.startedAt, silentMs: now - this.lastLineAt, tail: [...this.lines] };
+  }
+
+  /** Parse the launch address only once the full line is in. Loggers never see its token. */
+  read(input: NodeJS.ReadableStream, kind: "stdout" | "stderr", log: (safe: string) => void | false): void {
+    const lines = createInterface({ input, crlfDelay: Infinity });
+    lines.on("error", (error) => this.error(error));
+    lines.on("line", (line) => {
+      if (!line.trim()) return;
+      const safe = maskToken(line);
+      if (log(safe) === false) return;
+      if (kind === "stdout") this.stdout(`${line}\n`);
+      else this.stderr(safe);
+    });
   }
 
   /** A chunk of the Host's stdout: the address may arrive split across chunks. */

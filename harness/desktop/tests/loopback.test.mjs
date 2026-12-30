@@ -1,17 +1,7 @@
-// The loopback self-test before the Host starts (src/loopback.ts): a machine whose loopback
-// is intercepted must fail with the explanation, not Chromium's ERR_ADDRESS_UNREACHABLE.
-// Run after `tsc -p tsconfig.json`.
+// The shell uses the result of loading the actual Host window. No test listener is needed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isLoopbackUnreachable, loopbackBlockedText, loopbackWorks } from "../out/loopback.js";
-
-test("a listener on 127.0.0.1 accepts a connection from this machine", async () => {
-  assert.equal(await loopbackWorks("127.0.0.1"), true);
-});
-
-test("an address this machine does not hold does not connect", async () => {
-  assert.equal(await loopbackWorks("192.0.2.1", 300), false);
-});
+import { isLoopbackUnreachable, loopbackBlockedText } from "../out/loopback.js";
 
 test("a load failure naming ERR_ADDRESS_UNREACHABLE is recognized", () => {
   assert.equal(isLoopbackUnreachable(new Error("ERR_ADDRESS_UNREACHABLE (-109) loading 'http://127.0.0.1:38421/?token=x'")), true);
@@ -20,14 +10,19 @@ test("a load failure naming ERR_ADDRESS_UNREACHABLE is recognized", () => {
   assert.equal(isLoopbackUnreachable(new Error("ERR_ABORTED (-3) loading 'http://127.0.0.1:38421/'")), false);
 });
 
-test("the blocked-loopback text names the cause and the fix in both languages", () => {
+test("the URL and message text cannot change an unrelated error into a loopback failure", () => {
+  assert.equal(isLoopbackUnreachable({ code: "ERR_ADDRESS_UNREACHABLE", url: "https://example.invalid/" }), false);
+  assert.equal(isLoopbackUnreachable({ code: "ERR_ABORTED", message: "ERR_ADDRESS_UNREACHABLE" }), false);
+  assert.equal(isLoopbackUnreachable("ERR_CONNECTION_REFUSED loading http://127.0.0.1:1/?token=ERR_ADDRESS_UNREACHABLE"), false);
+  assert.equal(isLoopbackUnreachable(null), false);
+});
+
+test("the loopback text suggests checking direct connections in both languages", () => {
   const en = loopbackBlockedText(false);
   const zh = loopbackBlockedText(true);
   assert.match(en, /127\.0\.0\.1/);
-  assert.match(en, /Proxifier/);
-  assert.match(en, /TUN/);
+  assert.match(en, /localhost/);
   assert.match(zh, /127\.0\.0\.1/);
-  assert.match(zh, /Proxifier/);
-  assert.match(zh, /TUN/);
+  assert.match(zh, /localhost/);
   assert.notEqual(en, zh);
 });

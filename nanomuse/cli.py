@@ -160,18 +160,6 @@ def _settings(config: Path | None, auto: bool = False) -> Settings:
 
 def _run_async(coro: Coroutine[Any, Any, Any]) -> None:
     """Run a coroutine, turning failures into a short message instead of a traceback."""
-    import sys
-
-    from nanomuse import loopback
-
-    # Windows with an intercepted loopback: asyncio's event loop cannot make its self-pipe
-    # (a loopback socket pair), so it would die with a traceback from the loop's destructor
-    # and an unawaited-coroutine warning. Say what is wrong before a loop is created.
-    problem = loopback.check()
-    if problem:
-        coro.close()
-        print(f"nanoMuse: {problem}", file=sys.stderr, flush=True)
-        raise typer.Exit(78)
     try:
         asyncio.run(coro)
     except KeyboardInterrupt:
@@ -1806,6 +1794,7 @@ def mcp(config: ConfigOpt = None) -> None:
     Another host, such as nanoMuse on DeepSeek Harness (docs/harness.md), connects here. The connectors config.toml turns on (mailbox, calendar, contacts) are served too. Nothing is printed on stdout but the protocol; the hands, gui and connectors sections of the config are read when it exists."""
     import sys
 
+    from nanomuse import loopback
     from nanomuse.bridge.mcp_server import connector_tools, hands_tools, serve
     from nanomuse.config import Settings
 
@@ -1816,6 +1805,12 @@ def mcp(config: ConfigOpt = None) -> None:
     except (tomllib.TOMLDecodeError, ValidationError) as exc:
         print(f"nanomuse mcp: config.toml is not usable: {exc}", file=sys.stderr)
         raise typer.Exit(1) from exc
+    # Windows needs a local socket pair for asyncio. Check before hands_tools contacts
+    # the operator and before creating a coroutine that a broken loop could never await.
+    problem = loopback.check()
+    if problem:
+        print(f"nanomuse mcp: {problem}", file=sys.stderr, flush=True)
+        raise typer.Exit(78)
     try:
         settings.agent.workspace.mkdir(parents=True, exist_ok=True)
     except OSError:
