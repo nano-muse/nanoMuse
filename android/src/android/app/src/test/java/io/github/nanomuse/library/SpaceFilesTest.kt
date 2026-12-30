@@ -4,7 +4,6 @@ import io.github.nanomuse.account.AccountScope
 import java.io.File
 import java.nio.file.Files
 import java.util.Base64
-import javax.imageio.ImageIO
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -225,7 +224,7 @@ class SpaceFilesTest {
         icon.writeBytes(png.copyOf(png.size - 1))
         assertNull(files.icon())
         icon.writeBytes(png)
-        assertEquals(1, ImageIO.read(files.icon()!!.inputStream()).width)
+        assertArrayEquals(png, files.icon())
         icon.writeBytes(png + ByteArray(SpaceFiles.ICON_LIMIT) + png.takeLast(12).toByteArray())
         assertNull(files.icon())
         assertTrue(icon.delete())
