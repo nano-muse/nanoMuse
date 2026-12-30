@@ -154,11 +154,15 @@ def parse_dt(value: str, params: dict[str, str], default_tz: tzinfo) -> tuple[da
     """
     value = value.strip()
     if params.get("VALUE") == "DATE" or (len(value) == 8 and value.isdigit()):
+        if not re.fullmatch(r"[0-9]{8}", value):
+            raise ValueError(f"bad DATE: {value!r}")
         d = datetime.strptime(value, "%Y%m%d")
         return d.replace(tzinfo=default_tz), True
-    utc = value.endswith("Z")
+    if not re.fullmatch(r"[0-9]{8}[Tt][0-9]{6}(?:[Zz])?", value):
+        raise ValueError(f"bad DATE-TIME: {value!r}")
+    utc = value[-1] in "Zz"
     core = value[:-1] if utc else value
-    dt = datetime.strptime(core[:15], "%Y%m%dT%H%M%S")
+    dt = datetime.strptime(core.upper(), "%Y%m%dT%H%M%S")
     if utc:
         return dt.replace(tzinfo=ZoneInfo("UTC")), False
     return dt.replace(tzinfo=zone(params.get("TZID"), default_tz)), False
