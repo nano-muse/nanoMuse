@@ -59,7 +59,9 @@ NANOMUSE_LIVE=1 NANOMUSE_GOAL_EVAL_OUTPUT=./goal-eval-output \
 
 提示不改变目标状态，不进入动态、模型历史或跨设备同步。服务将提示与任务完成记录一起保存到 `scheduled-deliveries.db`。重启时若仍开启核验，服务会补发尚未显示的提示。保存提示失败时会重试一次，仍失败则记录错误，任务保持完成。
 
-`nanomuse goals shadow` 以只读方式读取账本，不会创建或修改文件。报告包含运行数与各结论计数、目标状态为完成且建议为 `replan`（排除 `unknown` 结论）的虚假完成数、`unknown` 结论数、`file.sha256.v1` 与 `file.bytes.v1` 证据数、冲突数、账本全局的 `observation_loss`、损坏的快照行数，以及最近未达到 `verified` 的已完成运行。可用 `--goal-id` 将运行与冲突计数限定到单个目标（冲突按首个认领该运行的 goal 统计，`observation_loss` 保持全局口径），用 `--limit` 指定最近记录条数，用 `--json` 输出机器可读结果。`goal-shadow.db` 不存在时报告零值，不创建文件或目录。
+`nanomuse goals shadow` 以只读方式读取账本，不会创建或修改文件。它统计目标为 `done` 且核验建议重新规划（`replan`）的运行次数，排除结论为 `unknown` 的记录。同一目标可以计入多次，即使它在运行前就已完成。账本没有记录是谁把目标标记为完成。为兼容已有脚本，`--json` 仍用 `false_completions` 表示这个计数。
+
+报告还包含运行数与各结论计数、`file.sha256.v1` 与 `file.bytes.v1` 证据数、冲突数、账本全局的 `observation_loss`、损坏的快照行数，以及最近目标为 `done` 但未通过核验（`verified`）的运行记录。可用 `--goal-id` 将运行与冲突计数限定到单个目标（冲突按首个认领该运行的目标统计，`observation_loss` 保持全局口径），用 `--limit` 指定最近记录条数，用 `--json` 输出机器可读结果。`goal-shadow.db` 不存在时报告零值，不创建文件或目录。
 
 `NanoMuseApp` 默认从 `GoalStore`（`goals.db` 的 `goal_contracts` 附表，通过命令行 `nanomuse goals contract show | set | clear` 维护）读取宿主确认的评估合约，并为带合约的目标采集工作区只读文件证据（`file.sha256.v1` 用于校验已知期望的 `sha256`/`digest`，`file.bytes.v1` 用于校验 `size_bytes`/`bytes`；`workspace://` 与 `file://` 对象会在工作区内逐级检查并打开，POSIX 上通过目录描述符逐级锁定并禁止路径中的任何软链接，无目录描述符的平台（如 Windows）退化为逐级尽力检查，在流式读取过程中严格限制 16 MiB 上限，若读取期间文件被修改则丢弃该条证据；正常完成或普通失败路径的证据采集在后台工作线程执行，不阻塞事件循环）。硬链接也会被排除，避免读取工作区外文件的别名。发布证据前会重新打开路径，确认它仍然指向同一份未改变的文件；父目录被替换或移走时，该判据保持未知。工作区采集器核验的是本次运行结束后产物的当前状态，因此 `verified` 只表示工作区当前已满足合约条件，不代表该文件一定由这一次运行创建。对话侧的 `goals` 工具不提供写合约操作（通过 `shell` 执行命令仍受哨兵审批约束）；超出工作区、超过大小上限或通过软链接逃逸的目标不会产生证据，未挂载合约的目标仍按原有逻辑记为 `contract_missing` 与 `unknown`，调用方也可继续自行覆盖 `goal_contract_provider` 或 `goal_evidence_collector`。
 
