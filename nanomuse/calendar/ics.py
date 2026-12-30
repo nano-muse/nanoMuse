@@ -407,9 +407,9 @@ def _window_rule(text: str, anchor: datetime, earliest: datetime) -> tuple[str, 
 def _rrule_for(ev: Event) -> str:
     """The RRULE with an UNTIL that dateutil accepts next to an aware dtstart."""
     rule = ev.rrule if ev.rrule.upper().startswith("RRULE:") else f"RRULE:{ev.rrule}"
-    m = re.search(r"UNTIL=(\d{8}(?:T\d{6}Z?)?)", rule)
+    m = re.search(r"UNTIL=(\d{8}(?:T\d{6}Z?)?)", rule, re.IGNORECASE)
     if m:
-        raw = m.group(1)
+        raw = m.group(1).upper()
         if len(raw) == 8:
             # a date-only UNTIL: the end of that day in the event's zone
             until = datetime.combine(

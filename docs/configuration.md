@@ -313,6 +313,8 @@ Any calendar that offers a private iCalendar link (Google (*Settings → Integra
 
 The agenda includes dates added to a recurring event with `RDATE`, including all-day dates. Duplicate dates appear once, and `EXDATE` still removes an occurrence. `RDATE` entries with their own duration (`VALUE=PERIOD`) are not supported and are skipped.
 
+The recurrence cutoff `UNTIL` includes the final day for all-day events, whether the rule uses uppercase or lowercase letters.
+
 ```toml
 [connectors.calendar]
 enabled         = true
