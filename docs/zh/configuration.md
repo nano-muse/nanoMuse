@@ -532,6 +532,25 @@ reads_private_data = false
 
 内置技能使用的三个中国服务通过 MCP 提供，`config/config.example.toml` 含有相应配置：高德地图是托管服务，`AMAP_KEY` 放保险库；12306 使用 `npx -y 12306-mcp`，无需 key，只能查票；快递100 是托管服务，使用 `KUAIDI100_KEY`，按快递单号付费。哪些服务已在手机根文件系统中实际运行，以及其他可选服务，见 [services.md](services.md)。
 
+## `[cost]` {#cost}
+
+要在 Python 运行时估算费用，可以设置月预算，也可以为至少一个模型填写单价。默认两项都没设置，不记账。把 `model-name` 换成模型 ID，按每百万 token 的美元价格填写输入和输出单价。下面的金额仅作示例。
+
+```toml
+[cost]
+monthly_budget_usd = 10    # 0 disables the monthly budget
+mode = "off"               # off | warn | hard
+device_id = ""             # defaults to "this-device"
+
+[cost.prices."model-name"]
+input_per_million = 0.1
+output_per_million = 0.5
+```
+
+任务结束时，运行时会把[统计到的用量](runtime-budgets.md)写入 `data_dir` 下的 `cost_ledger.jsonl`，每个有用量的模型记一行。命令行和服务器使用同一数据目录时共用账本，目录不同则各自计费。没填单价的模型按零元计，修改单价不会重算以前的费用。估算结果可能与服务商账单不同。
+
+`off` 只记账。月预算大于零时，`warn` 在费用达到预算后生成一条提醒，每月一次，可通过 `MonthlyBudgetGate.pending_alert()` 读取，任务继续执行。`hard` 按本地时间计算当月已入账的费用，达到预算后拒绝新任务。已经开始的任务仍可能产生费用。读取提醒和临时放行一个任务（`override_once()`）都只提供 Python 接口，App 没有对应的通知或审批入口。
+
 ## `[server]` {#server}
 
 ```toml
@@ -559,6 +578,7 @@ start_grace      = 4             # seconds the services may take before the app 
 | `memory.db`、`goals.db` | SQLite 数据库 |
 | `vault.enc`、`vault.key` | 加密的敏感信息和加密密钥，也可使用 `NANOMUSE_VAULT_KEY` |
 | `audit.jsonl` | 只追加、不覆盖的审计日志 |
+| `cost_ledger.jsonl` | 可选的模型用量和预估费用记录 |
 | `approvals.json` | 已授予 24 小时或永久的权限，包含工具、目标、范围、到期时间 |
 | `app-settings.json` | 应用连接页的设置，覆盖 `config.toml`，只有 `{{vault:NAME}}` 引用，没有真实密钥 |
 | `chatgpt.json` | ChatGPT 登录 token，权限 0600，`nanomuse chatgpt logout` 可删除 |
