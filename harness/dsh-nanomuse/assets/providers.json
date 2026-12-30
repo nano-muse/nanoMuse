@@ -670,6 +670,29 @@
       "verified": "2026-12"
     },
     {
+      "id": "voight",
+      "name": "Voight",
+      "name_zh": "Voight",
+      "protocol": "openai",
+      "base_url": "https://gateway.voight.xyz/v1",
+      "key_url": "https://dashboard.voight.xyz/keys",
+      "auth": [
+        "key"
+      ],
+      "regions": [
+        "global"
+      ],
+      "capabilities": [
+        "chat"
+      ],
+      "defaults": {
+        "chat": "qwen/qwen4-35b-a3b"
+      },
+      "note": "Voight is a third-party inference service. It passes your messages and their context to the provider serving the selected model. Chat only. The default is qwen/qwen4-35b-a3b. Charges come out of your prepaid balance.",
+      "note_zh": "Voight 是第三方推理服务，会将你的消息和上下文转发给提供所选模型的服务商。仅支持对话，默认模型是 qwen/qwen4-35b-a3b，费用从预付余额扣除。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",
