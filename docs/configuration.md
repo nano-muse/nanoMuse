@@ -493,33 +493,33 @@ Three Chinese services the built-in skills know come as MCP servers, and `config
 
 ## `[cost]`
 
+To track estimated spending in the Python runtime, set a monthly budget or add a
+model price. Both are unset by default. Replace `model-name` with the model ID and
+enter your own USD rates per million tokens. The numbers below are examples.
+
 ```toml
 [cost]
-monthly_budget_usd = 0     # 0: no monthly budget set
-mode               = "off" # off | warn | hard
-device_id          = ""    # empty: this device is recorded as "this-device"
+monthly_budget_usd = 10    # 0 disables the monthly budget
+mode = "off"               # off | warn | hard
+device_id = ""             # defaults to "this-device"
 
 [cost.prices."model-name"]
-input_per_million  = 0
-output_per_million = 0
+input_per_million = 0.1
+output_per_million = 0.5
 ```
 
-The cost ledger over real runs. Each finished task's metered usage (the agent loop already
-meters every call for `[agent.budget]`) lands in a ledger persisted as `cost_ledger.jsonl`
-in the data directory, priced by this section's own per-million-token table; a model with
-no price entry records zero rather than guessing. Three views sum the same entries by
-task, by device and by model, and a monthly budget raises one alert record per month when
-spending reaches it. Recording is on only when a monthly budget or at least one price is
-set; with neither, no ledger is kept and nothing changes. The recorder and its gate belong
-to the app that created them: two apps running in one process keep separate ledgers, and
-one app's spend does not count against another app's budget. A task whose calls ran on
-more than one model (a nested call on the hands model, for example) is recorded as one
-entry per model, each priced by the model that made those calls.
+When a task ends, the runtime records its [metered usage](runtime-budgets.md) in
+`cost_ledger.jsonl` under `data_dir`, one row per model with usage. The CLI and server
+share charges when they use the same data directory. Separate directories keep separate
+totals. A model without a price counts as zero, and changing prices does not reprice
+earlier entries. The estimate can differ from your provider's bill.
 
-`mode` is the budget gate. `off` records only. `warn` raises the alert and work continues.
-`hard` refuses a new task before it starts once the month's recorded spend reaches the
-budget; one approved task at a time can be let past it. The gate reads only recorded
-spend, so with no monthly budget set there is nothing to gate on in any mode.
+`off` records only. With a positive budget, `warn` makes one alert per month available
+through `MonthlyBudgetGate.pending_alert()` and lets tasks continue. `hard` refuses
+new tasks once the total recorded for the current local month reaches the budget.
+Tasks already running can still add charges. The alert and the one-task exception
+(`override_once()`) are Python APIs only. The apps have no notification or approval
+control for this budget.
 
 ## `[server]`
 
@@ -555,6 +555,7 @@ but metered or unknown networks wait for a manual download. See [desktop.md](des
 | `memory.db`, `goals.db` | SQLite |
 | `vault.enc`, `vault.key` | encrypted secrets and the key (or `NANOMUSE_VAULT_KEY`) |
 | `audit.jsonl` | append-only audit log |
+| `cost_ledger.jsonl` | optional model usage and estimated costs |
 | `approvals.json` | permissions you granted for 24 hours or always (tool + target, scope, expiry) |
 | `app-settings.json` | what was changed in the app's Connections screen, layered over `config.toml` (no secrets, only `{{vault:NAME}}` references) |
 | `chatgpt.json` | the ChatGPT sign-in's tokens (mode 0600; `nanomuse chatgpt logout` removes it) |

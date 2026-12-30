@@ -791,10 +791,9 @@ class CostSettings(BaseModel):
 
     Recording is on only when a monthly budget or at least one price is
     set; with neither, no ledger is kept and nothing changes.  ``mode``
-    is the gate: ``off`` records only, ``warn`` raises the ledger's
-    alert at the budget line, ``hard`` refuses new tasks once the
-    month's recorded spend reaches the budget (one approved task at a
-    time can be let past it).
+    is the gate: ``off`` records only, ``warn`` exposes the alert via
+    the Python API, ``hard`` refuses new tasks once the month's
+    recorded spend reaches the budget.
     """
 
     monthly_budget_usd: float = Field(default=0, ge=0, allow_inf_nan=False)

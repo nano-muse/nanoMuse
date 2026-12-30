@@ -8,8 +8,8 @@ same posture the audit log takes with lines written before signing: a
 damaged tail never makes the whole ledger unreadable.
 
 A CLI and a server can be alive at the same time against the same
-file, so an open ledger does not freeze at what it replayed: before
-recording and before any total is read it picks up complete lines
+file, so an open ledger does not freeze at what it replayed: on each
+write and before any view is read it picks up complete lines
 other writers appended since it last looked, under a lock file beside
 the ledger so appends never interleave.  Two live writers therefore
 share one monthly budget instead of each spending against its own
@@ -19,6 +19,7 @@ stale copy.
 from __future__ import annotations
 
 import json
+import math
 import sys
 import time
 from collections.abc import Iterator
@@ -26,7 +27,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any
 
-from nanomuse.cost.ledger import CostLedger, LedgerEntry, PriceEntry, field_row
+from nanomuse.cost.ledger import BudgetAlert, CostLedger, LedgerEntry, PriceEntry, field_row
 
 LOCK_WAIT_S = 10.0
 
@@ -39,7 +40,7 @@ class PersistentCostLedger(CostLedger):
     recorded.  Budget alerts are recomputed during replay, so a month
     that crossed its budget before the restart still shows its alert.
     Entries another live writer appends to the same file are folded in
-    on the next record or total read.
+    on the next record or read.
     """
 
     def __init__(
@@ -52,30 +53,19 @@ class PersistentCostLedger(CostLedger):
         self.path = Path(path)
         self.skipped_lines = 0
         self._offset = 0
-        self._lock_depth = 0
+        self._file_id: tuple[int, int] | None = None
         with self._locked():
             self._sync()
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
         """An exclusive lock on a lock file beside the ledger, cross-process."""
-        if self._lock_depth:
-            # Already holding it: budget checks during a sync or a
-            # record read totals, and flock would deadlock on itself.
-            self._lock_depth += 1
-            try:
-                yield
-            finally:
-                self._lock_depth -= 1
-            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         handle = open(self.path.with_suffix(self.path.suffix + ".lock"), "a+", encoding="utf-8")
         try:
             self._flock(handle)
-            self._lock_depth = 1
             yield
         finally:
-            self._lock_depth = 0
             self._unlock(handle)
 
     @staticmethod
@@ -121,78 +111,82 @@ class PersistentCostLedger(CostLedger):
     def _sync(self) -> None:
         """Fold in complete lines appended since the last look.  Caller holds the lock.
 
-        Only bytes up to the last newline are consumed, so a writer
-        caught mid-append leaves a partial tail for the next sync
-        instead of a skipped line.  If the file shrank (rotated or
-        replaced), start over from the beginning.
+        Count a complete final JSON object even without a newline. Leave
+        an unfinished object for the next read until a newline seals it.
         """
         try:
-            size = self.path.stat().st_size
-        except OSError:
-            return
-        if size < self._offset:
+            stat = self.path.stat()
+            file_id = stat.st_dev, stat.st_ino
+            size = stat.st_size
+        except FileNotFoundError:
+            file_id = None
+            size = 0
+        if file_id != self._file_id or size < self._offset:
+            self._file_id = file_id
             self._offset = 0
-            self.entries = []
-            self.alerts = []
-            self._alerted_months = set()
+            self.skipped_lines = 0
+            self._reset()
         if size == self._offset:
             return
         with self.path.open("rb") as handle:
             handle.seek(self._offset)
-            chunk = handle.read()
-        complete, sep, _tail = chunk.rpartition(b"\n")
-        if not sep:
-            return
-        self._offset += len(complete) + 1
-        for raw in complete.splitlines():
-            line = raw.decode("utf-8", "replace").strip()
-            if not line:
-                continue
-            try:
-                row: dict[str, Any] = json.loads(line)
-                entry = LedgerEntry(
-                    task_id=str(row["task_id"]),
-                    device_id=str(row["device_id"]),
-                    model=str(row["model"]),
-                    input_tokens=int(row["input_tokens"]),
-                    output_tokens=int(row["output_tokens"]),
-                    cost_usd=float(row["cost_usd"]),
-                    month=str(row["month"]),
-                )
-            except (ValueError, KeyError, TypeError):
-                self.skipped_lines += 1
-                continue
-            self.entries.append(entry)
-            # Recompute the alert state for this month without alerting twice.
-            self._check_budget(entry.month)
+            for raw in handle:
+                if raw.strip():
+                    try:
+                        entry = self._parse(raw)
+                    except (ValueError, KeyError, TypeError, OverflowError):
+                        if not raw.endswith(b"\n"):
+                            break
+                        self.skipped_lines += 1
+                    else:
+                        super()._append(entry)
+                self._offset += len(raw)
+
+    @staticmethod
+    def _parse(raw: bytes) -> LedgerEntry:
+        row: dict[str, Any] = json.loads(raw.decode("utf-8"))
+        entry = LedgerEntry(
+            task_id=str(row["task_id"]),
+            device_id=str(row["device_id"]),
+            model=str(row["model"]),
+            input_tokens=int(row["input_tokens"]),
+            output_tokens=int(row["output_tokens"]),
+            cost_usd=float(row["cost_usd"]),
+            month=str(row["month"]),
+        )
+        if not math.isfinite(entry.cost_usd) or entry.cost_usd < 0:
+            raise ValueError("invalid ledger cost")
+        return entry
+
+    @property
+    def entries(self) -> list[LedgerEntry]:
+        with self._locked():
+            self._sync()
+            return super().entries
+
+    @property
+    def alerts(self) -> list[BudgetAlert]:
+        with self._locked():
+            self._sync()
+            return super().alerts
 
     def month_total(self, month: str) -> float:
         with self._locked():
             self._sync()
             return super().month_total(month)
 
-    def record(
-        self,
-        *,
-        task_id: str,
-        device_id: str,
-        model: str,
-        input_tokens: int,
-        output_tokens: int,
-        month: str,
-    ) -> LedgerEntry:
+    def _append(self, entry: LedgerEntry) -> None:
+        line = json.dumps(field_row(entry), ensure_ascii=False, allow_nan=False).encode("utf-8")
         with self._locked():
             self._sync()
-            entry = super().record(
-                task_id=task_id,
-                device_id=device_id,
-                model=model,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                month=month,
-            )
-            line = json.dumps(field_row(entry), ensure_ascii=False) + "\n"
-            with self.path.open("a", encoding="utf-8") as handle:
-                handle.write(line)
-            self._offset += len(line.encode("utf-8"))
-            return entry
+            with self.path.open("a+b") as handle:
+                # A crash can leave half a line. Seal it before the next charge,
+                # so replay can skip it without discarding the new row as well.
+                if handle.tell():
+                    handle.seek(-1, 2)
+                    if handle.read(1) != b"\n":
+                        handle.write(b"\n")
+                handle.write(line + b"\n")
+            # The writer sees only what it successfully persisted, just like
+            # any other reader. Binary I/O keeps byte offsets exact on Windows.
+            self._sync()

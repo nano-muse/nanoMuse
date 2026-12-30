@@ -108,14 +108,14 @@ input_usd_per_million = 0
 output_usd_per_million = 0
 
 # ------------------------------------------------------------------------------
-# Cost ledger: what real runs cost, and a monthly budget gate over them.
+# Cost ledger: estimated model costs and an optional monthly budget.
 # ------------------------------------------------------------------------------
 [cost]
 # Recording is on only when a monthly budget or at least one price below is
 # set; with neither, no ledger is kept and nothing changes.
 monthly_budget_usd = 0           # 0: no monthly budget
-mode = "off"                     # off: record only; warn: alert at the budget
-                                 # line; hard: refuse new tasks at the line
+mode = "off"                     # off: record only; warn: Python alert only
+                                 # hard: refuse new tasks at the budget
 # device_id = ""                 # empty: the ledger calls this device "this-device"
 
 # Per-million-token rates for one model, in USD. A model with no entry here

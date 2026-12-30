@@ -11,6 +11,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Fixed a task reporting success when a tool in the same reply had failed. The model now sees the failure and decides again before the task ends.
@@ -414,9 +415,6 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Pinned browser connections to the public addresses that passed validation, blocking DNS rebinding to local services. Agent-written HTML and SVG files no longer ran scripts or opened network connections, and screen actions without a device-reported element required approval instead of trusting the model's label.
 
 - Kept routine and goal recovery idempotent when a restart happened between source and delivery commits, and stopped retrying current Responses API prompt, policy and image input errors as transient provider failures.
-- **The cost ledger now records real runs, and the monthly budget can refuse work.** Each finished task's metered usage lands in a ledger persisted under the data directory (on when the `[cost]` settings set a monthly budget or a price), priced by the ledger's own table. The budget gate has three modes: `off` records only, `warn` raises the alert and work continues, `hard` refuses new tasks once the month's recorded spend reaches the budget, with room for one approved task at a time past it. Reconciliation against a real vendor bill is still undone; the prices remain the person's own table.
-
-- Scoped each app's cost recorder and budget gate to that app, and priced each call in a task by the model that made it, so a nested call on another model no longer counts at the parent model's rates.
 
 - Fixed browser-enabled Docker builds failing because the Playwright driver could not load `libatomic.so.1`, and added a Chromium startup check alongside the standard image build in CI.
 
