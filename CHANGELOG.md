@@ -62,6 +62,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android and iOS
 
+- Added sidebar pins and optional icons for spaces. Pins stay on this device and respect the original chat lock. For #957.
 - Added a shared `state.json` for each space and its chat agent. Conflicting saves now keep the first change and return the second as a draft. Leaving or reloading a space cancels pending saves. For #957.
 
 ### Android

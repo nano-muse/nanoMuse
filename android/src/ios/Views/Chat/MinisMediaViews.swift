@@ -1077,6 +1077,12 @@ struct MinisHTMLPreviewView: View {
     // nanoMuse: keep a Library page tied to its chat when adding it to the Home Screen.
     private let sourceSessionId: String?
 
+    // nanoMuse: a standalone Home Screen shortcut cannot enforce a space's chat lock.
+    private var canAddToHomeScreen: Bool {
+        guard let sourceSessionId else { return true }
+        return !SessionLockStore.shared.isLocked(sourceSessionId)
+    }
+
     // nanoMuse: only a resolved space opts in. Ordinary chat HTML never receives a handler.
     init(fileURL: URL, space: NanoMuseSpacePreview? = nil, onExpand: ((WebViewHolder) -> Void)? = nil) {
         self.sourceSessionId = space?.id.sessionId
@@ -1131,7 +1137,8 @@ struct MinisHTMLPreviewView: View {
                             showShareSheet: $showShareSheet,
                             // nanoMuse: the Library sheet has no fullscreen action.
                             onExpand: onExpand.map { expand in { expand(holder) } },
-                            onAddToHomeScreen: { showAddToHomeSheet = true }
+                            // nanoMuse: only offer shortcuts for unprotected spaces.
+                            onAddToHomeScreen: canAddToHomeScreen ? { showAddToHomeSheet = true } : nil
                         )
                     }
                 }

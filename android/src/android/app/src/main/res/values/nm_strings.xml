@@ -151,6 +151,8 @@
     <string name="nm_library_media">Media</string>
     <string name="nm_library_spaces">Spaces</string>
     <string name="nm_library_empty_spaces_body">Ask me to create a space for a page you want to reopen.</string>
+    <string name="nm_space_pin">Pin to sidebar</string>
+    <string name="nm_space_unpin">Unpin from sidebar</string>
     <string name="nm_library_space_unavailable">This space is no longer available.</string>
     <string name="nm_library_empty_artifacts_title">Nothing created yet</string>
     <string name="nm_library_empty_artifacts_body">Documents, tables and pages I write for you will show up here.</string>

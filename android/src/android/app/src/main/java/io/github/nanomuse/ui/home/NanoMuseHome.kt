@@ -84,10 +84,15 @@ import io.github.nanomuse.ui.avatar.rememberAgentMood
 import io.github.nanomuse.ui.feed.FeedTab
 import io.github.nanomuse.ui.feed.FeedUi
 import io.github.nanomuse.ui.goals.GoalsTab
+import io.github.nanomuse.ui.guard.rememberProtectedSessionAction
 import io.github.nanomuse.ui.header.openSoulSettings
 import io.github.nanomuse.ui.header.rememberNanoMuseStatusLine
 import io.github.nanomuse.ui.ideas.IdeasTab
+import io.github.nanomuse.account.AccountData
+import io.github.nanomuse.library.SpaceId
 import io.github.nanomuse.ui.library.LibraryTab
+import io.github.nanomuse.ui.library.SpacePreview
+import io.github.nanomuse.ui.library.rememberPinnedSpaces
 import io.github.nanomuse.ui.onboarding.FirstRunSetup
 import io.github.nanomuse.ui.onboarding.FirstRunSetupScreen
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -383,7 +388,21 @@ fun NanoMuseHome(
     // and still be one branch of the phase switch below.
     // nanoMuse: the frosted pill bar blurs this shell's content; the shell is the haze source.
     val hazeState = rememberHazeState()
+    val spaceAccount = currentCloudAccount?.takeIf { it.isNotBlank() } ?: AccountData.key(context)
+    val pins = rememberPinnedSpaces(spaceAccount)
     val homeShell: @Composable () -> Unit = {
+    var space by remember(pins, signedIn, hiddenSessions) { mutableStateOf<SpaceId?>(null) }
+    val authorize = rememberProtectedSessionAction()
+    val openSpace: (SpaceId) -> Unit = { id ->
+        authorize(id.sessionId) {
+            if (pins.account == AccountData.key(context)) space = id
+        }
+    }
+    space?.let { id ->
+        androidx.compose.runtime.key(pins, id) {
+            SpacePreview(id, pins.account, chatRepository) { space = null }
+        }
+    }
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = drawerState.isOpen || tab == HomeTab.CHAT,
@@ -394,6 +413,9 @@ fun NanoMuseHome(
                 drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
             ) {
                 SideChatDrawer(
+                    pins = pins,
+                    showSpaceIcons = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open,
+                    onOpenSpace = { closeDrawer(); openSpace(it) },
                     agentName = agentName,
                     chatRepository = chatRepository,
                     mainSessionId = mainSessionId,
@@ -586,8 +608,10 @@ fun NanoMuseHome(
                                     onAllRoutines = { navController.safeNavigate(Routes.SCHEDULED_TASKS) },
                                     bottomInset = bottom,
                                 )
-                                HomeTab.LIBRARY -> androidx.compose.runtime.key(currentCloudAccount, signedIn, hiddenSessions) {
+                                HomeTab.LIBRARY -> androidx.compose.runtime.key(spaceAccount, signedIn, hiddenSessions) {
                                     LibraryTab(
+                                        pins = pins,
+                                        onOpenSpace = openSpace,
                                         header = header,
                                         chatRepository = chatRepository,
                                         onPreview = { item ->

@@ -270,6 +270,11 @@ struct NanoMuseLibraryEntry: Identifiable, Hashable {
     var sessionId: String?
     var sessionTitle: String?
 
+    var space: NanoMuseSpaceID? {
+        guard kind == .space, let sessionId else { return nil }
+        return NanoMuseSpaceID(sessionId: sessionId, name: name)
+    }
+
     var symbol: String {
         switch url.pathExtension.lowercased() {
         case "png", "jpg", "jpeg", "gif", "bmp", "webp", "heic", "svg": return "photo"
@@ -364,10 +369,12 @@ enum NanoMuseLibraryIndex {
 struct NanoMuseLibraryRoom: View {
     var chrome: NanoMuseRoomChrome
     var sessionId: String?
+    @ObservedObject var spaces: NanoMuseSpaceStore
+    @ObservedObject private var locks = SessionLockStore.shared
 
     @State private var entries: [NanoMuseLibraryEntry] = []
+    @State private var iconRefresh = 0
     @State private var segment = NanoMuseLibraryEntry.Kind.artifact
-    @State private var missingSpace = false
     @State private var loading = false
     @State private var preview: NanoMuseLibraryEntry?
     @State private var shareItem: NanoMuseShareTarget?
@@ -415,17 +422,37 @@ struct NanoMuseLibraryRoom: View {
                 }
             } else {
                 List {
+                    let origin = spaces.generation
                     ForEach(shown) { entry in
-                        Button { open(entry) } label: { row(entry) }
+                        let locked = entry.space.map { locks.isVisuallyLocked($0.sessionId) } ?? false
+                        Button { open(entry, origin: origin) } label: {
+                            if locked {
+                                Label(AppLocalized("Locked"), systemImage: "lock.fill")
+                            } else {
+                                row(entry)
+                            }
+                        }
                             .listRowBackground(ChatColors.background)
                             .contextMenu {
-                                Button {
-                                    shareItem = NanoMuseShareTarget(url: entry.url)
-                                } label: {
-                                    Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
+                                if !locked, let id = entry.space {
+                                    let pinned = spaces.pins.contains(id)
+                                    Button { spaces.change(id, pin: !pinned, origin: origin) } label: {
+                                        Label(pinned ? AppLocalized("Unpin from sidebar") : AppLocalized("Pin to sidebar"),
+                                              systemImage: pinned ? "pin.slash" : "pin")
+                                    }
+                                }
+                                if !locked {
+                                    Button {
+                                        guard spaces.current(origin) else { return }
+                                        if let id = entry.space, locks.isVisuallyLocked(id.sessionId) { return }
+                                        shareItem = NanoMuseShareTarget(url: entry.url)
+                                    } label: {
+                                        Label(AppLocalized("Share"), systemImage: "square.and.arrow.up")
+                                    }
                                 }
                                 if let sid = entry.sessionId {
                                     Button {
+                                        guard spaces.current(origin), NanoMuseSync.shared.shows(sid) else { return }
                                         NotificationCenter.default.post(name: .nanoMuseOpenChat, object: sid)
                                     } label: {
                                         Label(AppLocalized("Open conversation"), systemImage: "bubble.left")
@@ -441,19 +468,8 @@ struct NanoMuseLibraryRoom: View {
         // Plain rows on the chat's canvas, as Android's LibraryTab and docs/design.md.
         .background(ChatColors.background.ignoresSafeArea())
         .task(id: segment == .space) { await refresh() }
-        .alert(AppLocalized("File Not Found"), isPresented: $missingSpace) {
-            Button(AppLocalized("OK"), role: .cancel) {}
-        }
         .sheet(item: $preview) { entry in
-            if entry.kind == .space, let sessionId = entry.sessionId {
-                let id = NanoMuseSpaceID(sessionId: sessionId, name: entry.name)
-                let files = NanoMuseSpaceFiles(base: AIChatViewModel.minisPersistentBase, id: id)
-                let space = NanoMuseSpacePreview(files: files, account: NanoMuseAccountData.shared.current)
-                MinisHTMLPreviewView(fileURL: entry.url, space: space)
-            } else {
-                NanoMuseQuickLook(url: entry.url)
-                    .ignoresSafeArea()
-            }
+            NanoMuseQuickLook(url: entry.url).ignoresSafeArea()
         }
         .sheet(item: $shareItem) { target in
             NanoMuseShareSheet(items: [target.url])
@@ -462,10 +478,14 @@ struct NanoMuseLibraryRoom: View {
 
     private func row(_ entry: NanoMuseLibraryEntry) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.symbol)
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .frame(width: 28)
+            if let id = entry.space {
+                NanoMuseSpaceIcon(id: id, visible: !locks.isLocked(id.sessionId)).id(iconRefresh)
+            } else {
+                Image(systemName: entry.symbol)
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name).font(.body).foregroundStyle(.primary).lineLimit(1)
                 Text(subtitle(entry)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -483,20 +503,11 @@ struct NanoMuseLibraryRoom: View {
         return "\(origin) · \(size) · \(NanoMuseDrawer.when(entry.modified))"
     }
 
-    private func open(_ entry: NanoMuseLibraryEntry) {
-        guard entry.kind == .space else { preview = entry; return }
-        Task {
-            guard let sid = entry.sessionId, await ChatStore.shared.getSession(sid) != nil,
-                  NanoMuseSync.shared.shows(sid),
-                  let link = NanoMuseSpaces.minisURL(name: entry.name),
-                  let file = resolveMinisFileURL(url: link, sessionId: sid),
-                  file.path == entry.url.path,
-                  NanoMuseSpaces.contains(workspace: AIChatViewModel.minisWorkspacePersistentDir(for: sid),
-                                          file: file) else {
-                missingSpace = true
-                await refresh()
-                return
-            }
+    private func open(_ entry: NanoMuseLibraryEntry, origin: Int) {
+        guard spaces.current(origin) else { return }
+        if let id = entry.space {
+            spaces.open(id, origin: origin) { await refresh() }
+        } else {
             preview = entry
         }
     }
@@ -512,6 +523,7 @@ struct NanoMuseLibraryRoom: View {
         }.value
         guard !Task.isCancelled, spacesOnly == (segment == .space) else { return }
         entries = found
+        if spacesOnly { iconRefresh += 1 }
         loading = false
     }
 }

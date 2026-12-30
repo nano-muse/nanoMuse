@@ -6,6 +6,7 @@ import com.openminis.app.logging.AppLogger
 import com.openminis.app.scheduled.ScheduledTask
 import com.openminis.app.scheduled.ScheduledTaskManager
 import io.github.nanomuse.cloud.NanoMuseCloud
+import io.github.nanomuse.library.SpacePins
 import io.github.nanomuse.sync.SessionOwner
 import io.github.nanomuse.sync.SyncDatabase
 import kotlinx.coroutines.CoroutineScope
@@ -212,6 +213,14 @@ object AccountData {
         val localIds = dao.sessionsOf(AccountScope.LOCAL)
         if (localIds.isNotEmpty()) {
             dao.putOwners(localIds.map { SessionOwner(it, account) })
+        }
+        // First sign-in moves the chats directly, without the usual preference stash.
+        val p = prefs(ctx)
+        val localKey = SpacePins.key(AccountScope.LOCAL)
+        val accountKey = SpacePins.key(account)
+        if (accountKey != localKey) p.getString(localKey, null)?.let { local ->
+            val moved = SpacePins.inherit(p.getString(accountKey, null), local, localIds.toSet())
+            p.edit().remove(localKey).putString(accountKey, moved).apply()
         }
         runCatching { reconcile(ctx, account) }
         reloadStores(ctx)

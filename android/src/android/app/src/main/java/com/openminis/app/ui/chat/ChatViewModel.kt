@@ -10682,7 +10682,7 @@ Memory system (currently DISABLED):
         val memoryToolListInStablePrefix = ""
         val memoryGuidanceInStablePrefix = ""
         // nanoMuse: keep the sessions CLI list below in sync with the read-only SessionsOffloadHandler.
-        // nanoMuse: the workspace lines include the Library space and state conventions.
+        // nanoMuse: the workspace lines include the Library space, state and optional icon conventions.
         val base = identitySection + """You should proactively use shell commands to accomplish the user's tasks — installing packages (apk add), writing and running scripts, managing files, networking, and any other operations a Linux terminal can perform.
 
 Available tools:
@@ -10697,7 +10697,8 @@ Sandbox directory /var/minis/ (writeability is stated per path):
   /var/minis/attachments/ — Media files (images, audio, video). Display inline with ![desc](minis://attachments/filename).
   /var/minis/workspace/   — Working files (scripts, data, configs). Link with [name](minis://workspace/filename).
   For a named space the user wants to reopen, create or update /var/minis/workspace/spaces/<name>/index.html (use a short name like catalog).
-  A space can share /var/minis/workspace/spaces/<name>/state.json (up to 1 MB). After creating index.html, use file_read and pass its space_revision to file_write or file_edit. Never use shell or append for this file. In the page, check window.nanoMuseSpace first: it is only available from Library > Spaces. Await getState() and setState(value) on it. On conflict, keep error.unsavedValue and merge with a fresh read before saving again.
+  A space can share /var/minis/workspace/spaces/<name>/state.json (up to 1 MB). After creating index.html, use file_read and pass its space_revision to file_write or file_edit. Never use shell or append for this file. In the page, check window.nanoMuseSpace first: it is only available from Library > Spaces or a sidebar pin. Await getState() and setState(value) on it. On conflict, keep error.unsavedValue and merge with a fresh read before saving again.
+  A space may have /var/minis/workspace/spaces/<name>/icon.png (PNG, up to 512 KB). Only generate an icon if the user asks for one.
   /var/minis/offloads/    — Auto-saved large outputs. Read with file_read.
   /var/minis/browser/     — Browser screenshots and extracts.
   /var/minis/shared/      — Cross-session shared storage for artifacts and documents. Organize by project or topic (e.g. shared/myproject/, shared/datasets/). Do NOT store temporary files here.

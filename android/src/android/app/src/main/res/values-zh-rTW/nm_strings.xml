@@ -142,6 +142,8 @@
     <string name="nm_library_media">影音內容</string>
     <string name="nm_library_spaces">空間</string>
     <string name="nm_library_empty_spaces_body">想日後再開啟某個頁面嗎？讓我為它建立一個空間。</string>
+    <string name="nm_space_pin">釘選到側邊欄</string>
+    <string name="nm_space_unpin">取消釘選</string>
     <string name="nm_library_space_unavailable">這個空間已無法開啟。</string>
     <string name="nm_library_empty_artifacts_title">還沒有建立任何內容</string>
     <string name="nm_library_empty_artifacts_body">我為你寫的文件、表格和頁面會顯示在這裡。</string>

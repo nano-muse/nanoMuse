@@ -68,6 +68,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.nanomuse.library.SpaceId
+import io.github.nanomuse.ui.library.PinnedSpaces
+import io.github.nanomuse.ui.library.SpaceIcon
 import com.openminis.app.R
 import com.openminis.app.data.db.ChatSessionEntity
 import com.openminis.app.data.repository.ChatRepository
@@ -78,6 +81,7 @@ import io.github.nanomuse.chat.protectedDrawerSessions
 import io.github.nanomuse.chat.resolveChatRowActivity
 import io.github.nanomuse.chat.sortSideChatsByActivity
 import io.github.nanomuse.cloud.NanoMuseCloud
+import io.github.nanomuse.feed.FeedFlow
 import io.github.nanomuse.guard.RiskGate
 import io.github.nanomuse.guard.SessionAccess
 import io.github.nanomuse.hub.DeviceConversations
@@ -105,6 +109,9 @@ import java.util.Date
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SideChatDrawer(
+    pins: PinnedSpaces,
+    showSpaceIcons: Boolean,
+    onOpenSpace: (SpaceId) -> Unit,
     agentName: String,
     chatRepository: ChatRepository,
     mainSessionId: String?,
@@ -435,7 +442,17 @@ fun SideChatDrawer(
             }
         }
 
-        if (sideChats.isEmpty() && visibleDeviceChats.isEmpty()) {
+        val hidden by ConversationSync.hidden.collectAsState()
+        val feed by FeedFlow.hidden.collectAsState()
+        val spaces = remember(pins.items, hidden, feed, query) {
+            pins.items.filter {
+                it.sessionId !in hidden && it.sessionId !in feed &&
+                    (query.isBlank() || it.name.contains(query, ignoreCase = true))
+            }
+        }
+        val names = remember(spaces) { spaces.groupingBy { it.name }.eachCount() }
+        val sessionById = remember(sessions) { sessions.associateBy { it.id } }
+        if (sideChats.isEmpty() && visibleDeviceChats.isEmpty() && spaces.isEmpty()) {
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp),
                 verticalArrangement = Arrangement.Center,
@@ -464,6 +481,35 @@ fun SideChatDrawer(
             }
         } else {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
+                items(spaces, key = { "space/${it.sessionId}/${it.name}" }) { id ->
+                    var menu by remember(pins) { mutableStateOf(false) }
+                    val source = sessionById[id.sessionId]
+                    Box {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .combinedClickable(onClick = { onOpenSpace(id) }, onLongClick = { menu = true })
+                                .padding(horizontal = 26.dp, vertical = 8.dp),
+                        ) {
+                            SpaceIcon(id, pins.account, 30.dp, visible = showSpaceIcons && source != null)
+                            Column(Modifier.weight(1f)) {
+                                Text(id.name, color = nmInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (names[id.name] != 1 && id.sessionId !in protectedSessions) {
+                                    source?.title?.takeIf { it.isNotBlank() }?.let {
+                                        Text(it, color = nmMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.nm_space_unpin)) },
+                                onClick = { menu = false; pins.change(id, false) },
+                            )
+                        }
+                    }
+                }
                 items(sideChats, key = { it.id }) { session ->
                     SideChatRow(
                         session = session,

@@ -1,7 +1,9 @@
 package io.github.nanomuse.library
 
+import io.github.nanomuse.account.AccountScope
 import java.io.File
 import java.nio.file.Files
+import java.util.Base64
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -68,6 +70,7 @@ class SpaceFilesTest {
         fun rejected() {
             assertThrows(Exception::class.java) { files.snapshot().text }
             assertThrows(Exception::class.java) { files.handle("set:missing:1") }
+            assertNull(files.icon())
             assertEquals("42", other.snapshot().text)
         }
         val state = File(files.page.parent, "state.json")
@@ -209,5 +212,54 @@ class SpaceFilesTest {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    @Test fun iconOnlyReadsSmallPngFiles() {
+        val files = space()
+        val png = Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        val icon = File(files.page.parent, "icon.png")
+        assertNull(files.icon())
+        icon.writeText("broken")
+        assertNull(files.icon())
+        icon.writeBytes(png.copyOf(png.size - 1))
+        assertNull(files.icon())
+        icon.writeBytes(png)
+        assertArrayEquals(png, files.icon())
+        icon.writeBytes(png + ByteArray(SpaceFiles.ICON_LIMIT) + png.takeLast(12).toByteArray())
+        assertNull(files.icon())
+        assertTrue(icon.delete())
+        val target = temp.newFile("elsewhere").apply { writeBytes(png) }
+        Files.createSymbolicLink(icon.toPath(), target.toPath())
+        assertNull(files.icon())
+    }
+
+    @Test fun pinsPreserveSessionAndOrderAcrossRestartsAndStayAccountScoped() {
+        val pins = (0..999).map { SpaceId("chat$it", "同名") }
+        val saved = SpacePins.encode(pins + pins.first() + SpaceId("..", "invalid"))
+        assertEquals(pins, SpacePins.decode(saved))
+        assertTrue(SpacePins.decode("bad").isEmpty())
+        assertTrue(AccountScope.isAccountPref(SpacePins.key("a")))
+        assertNotEquals(SpacePins.key("a"), SpacePins.key("b"))
+        assertNotEquals(SpacePins.key("a"), SpacePins.key(AccountScope.LOCAL))
+    }
+
+    @Test fun firstSignInKeepsOnlyPinsForChatsThatActuallyMove() {
+        val first = SpaceId("chat1", "同名")
+        val second = SpaceId("chat2", "同名")
+        val stale = SpaceId("removed", "old")
+        val local = SpacePins.encode(listOf(second, first, stale))
+        val owned = SpacePins.encode(listOf(first))
+        assertEquals(listOf(second), SpacePins.decode(SpacePins.inherit(null, local, setOf("chat2"))))
+        assertEquals(listOf(first, second), SpacePins.decode(SpacePins.inherit(owned, local, setOf("chat1", "chat2"))))
+        assertEquals(listOf(first), SpacePins.decode(SpacePins.inherit(owned, local, emptySet())))
+    }
+
+    @Test fun iconSamplingBoundsDecodedPixelsIndependentlyOfFileSize() {
+        assertNull(SpaceFiles.iconSampleSize(0, 160))
+        assertNull(SpaceFiles.iconSampleSize(16384, 16384))
+        assertNull(SpaceFiles.iconSampleSize(Int.MAX_VALUE, 100))
+        assertEquals(1, SpaceFiles.iconSampleSize(160, 160))
+        assertEquals(4, SpaceFiles.iconSampleSize(321, 16))
+        assertEquals(32, SpaceFiles.iconSampleSize(4096, 4096))
     }
 }

@@ -73,6 +73,7 @@ final class NanoMuseSpaceFilesTests: XCTestCase {
         func rejected() {
             XCTAssertThrowsError(try files.snapshot().text)
             XCTAssertThrowsError(try files.handle("set:missing:1"))
+            XCTAssertNil(files.icon())
             XCTAssertEqual(try other.snapshot().text, "42")
         }
         let folder = files.page.deletingLastPathComponent()
@@ -205,5 +206,39 @@ final class NanoMuseSpaceFilesTests: XCTestCase {
         XCTAssertEqual(try agent.snapshot().text, "[1,2]")
         XCTAssertTrue(agent.agentEdit(expected: saved, draft: patch, old: "1", new: "3", all: false).success)
         XCTAssertEqual(try agent.snapshot().text, "[3,2]")
+    }
+
+    func testIconSizeTypeAndLink() throws {
+        let files = try space()
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        let icon = files.page.deletingLastPathComponent().appendingPathComponent("icon.png")
+        XCTAssertNil(files.icon())
+        try Data("broken".utf8).write(to: icon)
+        XCTAssertNil(files.icon())
+        try png.dropLast().write(to: icon)
+        XCTAssertNil(files.icon())
+        try png.write(to: icon)
+        XCTAssertEqual(files.icon(), png)
+        try (png + Data(count: NanoMuseSpaceFiles.iconLimit) + png.suffix(12)).write(to: icon)
+        XCTAssertNil(files.icon())
+        try FileManager.default.removeItem(at: icon)
+        let target = files.base.appendingPathComponent("elsewhere")
+        try png.write(to: target)
+        try FileManager.default.createSymbolicLink(at: icon, withDestinationURL: target)
+        XCTAssertNil(files.icon())
+    }
+
+    func testPinOrderPersistenceAndAccounts() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let pins = (0..<1000).map { NanoMuseSpaceID(sessionId: "chat\($0)", name: "同名") }
+        let storage = NanoMuseSpacePins(defaults: defaults, accountDirectory: "a")
+        storage.items = pins + [pins[0], NanoMuseSpaceID(sessionId: "..", name: "other")]
+        let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
+        XCTAssertEqual(NanoMuseSpacePins(defaults: reopened, accountDirectory: "a").items, pins)
+        XCTAssertTrue(NanoMuseSpacePins(defaults: reopened, accountDirectory: "b").items.isEmpty)
+        storage.items = Array(pins.dropFirst())
+        XCTAssertEqual(storage.items.first, pins[1])
     }
 }

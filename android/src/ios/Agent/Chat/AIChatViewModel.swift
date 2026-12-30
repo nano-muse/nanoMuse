@@ -1872,9 +1872,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             + "Shared directory /var/minis/ (bidirectional read/write between shell and app):\n"
             + "  /var/minis/attachments/ — Media files (images, audio, video). Display inline with ![desc](minis://attachments/filename).\n"
             + "  /var/minis/workspace/   — Working files (scripts, data, configs). Link with [name](minis://workspace/filename).\n"
-            // nanoMuse: the Library space and state conventions.
+            // nanoMuse: the Library space, state and optional local icon.
             + "  For a named space the user wants to reopen, create or update /var/minis/workspace/spaces/<name>/index.html (use a short name like catalog).\n"
-            + "  A space can share /var/minis/workspace/spaces/<name>/state.json (up to 1 MB). After creating index.html, use file_read and pass its space_revision to file_write or file_edit. Never use shell or append for this file. In the page, check window.nanoMuseSpace first: it is only available from Library > Spaces. Await getState() and setState(value) on it. On conflict, keep error.unsavedValue and merge with a fresh read before saving again.\n"
+            + "  A space can share /var/minis/workspace/spaces/<name>/state.json (up to 1 MB). After creating index.html, use file_read and pass its space_revision to file_write or file_edit. Never use shell or append for this file. In the page, check window.nanoMuseSpace first: it is only available from Library > Spaces or a sidebar pin. Await getState() and setState(value) on it. On conflict, keep error.unsavedValue and merge with a fresh read before saving again.\n"
+            + "  /var/minis/workspace/spaces/<name>/icon.png is optional (PNG, up to 512 KB). Without it the app shows the first character of the name. Do not generate an icon unless the user asks for one.\n"
             + "  /var/minis/offloads/    — Auto-saved large outputs. Read with file_read.\n"
             + "  /var/minis/browser/     — Browser screenshots and extracts.\n"
             + "  /var/minis/shared/      — Cross-session shared storage for artifacts and documents. Organize by project or topic (e.g. shared/myproject/, shared/datasets/). Do NOT store temporary files here.\n"

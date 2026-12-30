@@ -148,6 +148,8 @@
     <string name="nm_library_media">미디어</string>
     <string name="nm_library_spaces">공간</string>
     <string name="nm_library_empty_spaces_body">나중에 다시 열고 싶은 페이지가 있다면 공간을 만들어 달라고 요청하세요.</string>
+    <string name="nm_space_pin">사이드바에 고정</string>
+    <string name="nm_space_unpin">사이드바에서 고정 해제</string>
     <string name="nm_library_space_unavailable">이 공간은 더 이상 열 수 없습니다.</string>
     <string name="nm_library_empty_artifacts_title">아직 만든 것이 없습니다</string>
     <string name="nm_library_empty_artifacts_body">제가 써 드리는 문서, 표, 페이지가 여기에 표시돼요.</string>

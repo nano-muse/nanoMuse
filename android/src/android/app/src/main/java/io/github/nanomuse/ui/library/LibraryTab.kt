@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import com.openminis.app.R
@@ -79,11 +81,14 @@ import io.github.nanomuse.library.LibraryEntry
 import io.github.nanomuse.library.LibraryIndex
 import io.github.nanomuse.library.LibraryKind
 import io.github.nanomuse.account.AccountData
+import io.github.nanomuse.guard.AppAccess
+import io.github.nanomuse.guard.SessionAccess
 import io.github.nanomuse.library.SpaceFiles
 import io.github.nanomuse.library.SpaceId
 import io.github.nanomuse.library.SpaceIndex
 import io.github.nanomuse.ui.home.relativeDay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -95,6 +100,8 @@ import kotlinx.coroutines.withContext
 fun LibraryTab(
     header: @Composable () -> Unit,
     chatRepository: ChatRepository,
+    pins: PinnedSpaces,
+    onOpenSpace: (SpaceId) -> Unit,
     onPreview: (FileItem) -> Unit,
     onOpenSession: (String) -> Unit,
     bottomInset: Dp = 0.dp,
@@ -105,7 +112,6 @@ fun LibraryTab(
     val kind = LibraryKind.entries.getOrElse(segment) { LibraryKind.ARTIFACT }
     val spaces = kind == LibraryKind.SPACE
     var entries by remember(spaces) { mutableStateOf<List<LibraryEntry>?>(null) }
-    var preview by remember { mutableStateOf<LibraryEntry?>(null) }
 
     // Rescan whenever the tab comes back to the foreground: the agent may have written
     // something while the user was in the chat.
@@ -114,8 +120,6 @@ fun LibraryTab(
             entries = LibraryIndex.scan(context, chatRepository, spacesOnly = spaces)
         }
     }
-
-    preview?.let { SpacePreview(it, chatRepository) { preview = null } }
 
     val shown = remember(entries, kind) {
         entries.orEmpty().filter { it.kind == kind }
@@ -173,8 +177,9 @@ fun LibraryTab(
             }
         } else {
             items(shown, key = { it.item.file.absolutePath }) { entry ->
-                LibraryRow(entry = entry, onClick = {
-                    if (spaces) preview = entry else onPreview(entry.item)
+                val space = if (spaces) entry.sessionId?.let { SpaceId(it, entry.displayName) } else null
+                LibraryRow(entry, space, pins, onClick = {
+                    if (space != null) onOpenSpace(space) else onPreview(entry.item)
                 }, onOpenSession = onOpenSession)
             }
         }
@@ -183,17 +188,34 @@ fun LibraryTab(
 
 /** Resolve the same link as chat, scoped to the session that produced this row. */
 @Composable
-private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: () -> Unit) {
+internal fun SpacePreview(id: SpaceId, account: String, chats: ChatRepository, dismiss: () -> Unit) {
     val context = LocalContext.current
-    val id = SpaceId(entry.sessionId.orEmpty(), entry.displayName)
-    val account = remember(entry) { AccountData.key(context) }
+    val protected by SessionAccess.protected.collectAsState()
+    val sid = id.sessionId
+    fun accessible() = !AppAccess.locked.value && !SessionAccess.isLocked(sid) &&
+        account == AccountData.key(context)
+    if (sid in protected) {
+        // A pinned page can be open without its original chat on screen.
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(sid, lifecycle) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) SessionAccess.leave(sid)
+                if (!accessible()) dismiss()
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer); SessionAccess.leave(sid) }
+        }
+        LaunchedEffect(sid) {
+            while (accessible()) delay(1000)
+            dismiss()
+        }
+    }
     val scope = rememberCoroutineScope()
     var holder by remember(id, account) { mutableStateOf<WebViewHolder?>(null) }
     LaunchedEffect(id, account) {
-        val sid = id.sessionId
-        suspend fun visible() = account == AccountData.key(context) &&
+        suspend fun visible() = accessible() &&
             chats.getSession(sid) != null && sid !in LibraryIndex.hiddenSessions(context) &&
-            account == AccountData.key(context)
+            accessible()
 
         val files = withContext(Dispatchers.IO) {
             runCatching {
@@ -202,10 +224,10 @@ private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: ()
                 if (!SpaceIndex.contains(files.workspace, files.page)) return@runCatching null
                 val link = "minis://workspace/spaces/${Uri.encode(id.name)}/index.html"
                 val action = ChatLinkResolver.resolve(link, sid, context) as? ChatLinkAction.SandboxFile
-                files.takeIf { action?.item?.file == it.page && it.page == entry.item.file }
+                files.takeIf { action?.item?.file == it.page }
             }.getOrNull()
         }
-        holder = files?.let {
+        holder = files?.takeIf { accessible() }?.let {
             runCatching {
                 WebViewHolder(context.applicationContext, Uri.fromFile(it.page).toString()).apply {
                     installSpaceBridge(this, it, scope, ::visible)
@@ -219,7 +241,7 @@ private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: ()
     }
     holder?.let { web ->
         DisposableEffect(web) { onDispose { web.destroy() } }
-        WebPreviewBottomSheet(web, onDismiss = dismiss, fallbackTitle = id.name, pinSessionId = id.sessionId)
+        WebPreviewBottomSheet(web, onDismiss = dismiss, fallbackTitle = id.name, pinSessionId = sid.takeUnless { it in protected })
     }
 }
 
@@ -271,7 +293,10 @@ private fun iconFor(item: FileItem): ImageVector = when (item.iconRes) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryRow(entry: LibraryEntry, onClick: () -> Unit, onOpenSession: (String) -> Unit) {
+private fun LibraryRow(
+    entry: LibraryEntry, space: SpaceId?, pins: PinnedSpaces,
+    onClick: () -> Unit, onOpenSession: (String) -> Unit,
+) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     val item = entry.item
@@ -290,7 +315,9 @@ private fun LibraryRow(entry: LibraryEntry, onClick: () -> Unit, onOpenSession: 
                     .background(io.github.nanomuse.ui.home.MuseTones.fill),
                 contentAlignment = Alignment.Center,
             ) {
-                if (item.isImageFile) {
+                if (space != null) {
+                    SpaceIcon(space, pins.account, 46.dp)
+                } else if (item.isImageFile) {
                     AsyncImage(model = item.file, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 } else {
                     Icon(iconFor(item), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
@@ -324,6 +351,13 @@ private fun LibraryRow(entry: LibraryEntry, onClick: () -> Unit, onOpenSession: 
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (space != null) {
+                val pinned = space in pins.items
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (pinned) R.string.nm_space_unpin else R.string.nm_space_pin)) },
+                    onClick = { menu = false; pins.change(space, !pinned) },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.nm_library_share)) },
                 onClick = {

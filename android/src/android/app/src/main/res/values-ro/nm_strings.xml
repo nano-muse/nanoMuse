@@ -154,6 +154,8 @@
     <string name="nm_library_media">Media</string>
     <string name="nm_library_spaces">Spații</string>
     <string name="nm_library_empty_spaces_body">Cere-mi să creez un spațiu pentru o pagină pe care vrei să o redeschizi.</string>
+    <string name="nm_space_pin">Fixează în bara laterală</string>
+    <string name="nm_space_unpin">Desprinde din bara laterală</string>
     <string name="nm_library_space_unavailable">Acest spațiu nu mai este disponibil.</string>
     <string name="nm_library_empty_artifacts_title">Nimic creat încă</string>
     <string name="nm_library_empty_artifacts_body">Documentele, tabelele și paginile pe care le scriu pentru tine vor apărea aici.</string>
