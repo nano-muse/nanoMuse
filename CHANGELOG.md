@@ -8,6 +8,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Fixed profile documents such as `USER.md` missing on other devices. Uploading a different copy without a revision now reports a conflict. For #1169.
 - Fixed a missing chat record on Windows when two accounts sent the same picture at once.
+- Added optional recovery of a Hub result after a disconnect. The Python client can ask for the original answer without running the action again. The relay caches a result only when the caller requests recovery on the original call. For #931.
 
 ### Runtime
 

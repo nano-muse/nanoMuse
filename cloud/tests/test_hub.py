@@ -9,6 +9,7 @@ import hashlib
 import json
 import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,7 +18,7 @@ from starlette.websockets import WebSocketDisconnect
 from nanomuse_cloud.api import create_app
 from nanomuse_cloud.config import Settings
 from nanomuse_cloud.db import Database
-from nanomuse_cloud.hub import SEND_QUEUE_FRAMES, Connection
+from nanomuse_cloud.hub import SEND_QUEUE_FRAMES, Connection, Hub
 from nanomuse_cloud.senders import LogSender
 from nanomuse_cloud.service import Cloud
 
@@ -1385,7 +1386,7 @@ def test_a_pushed_event_reaches_the_devices_that_can_answer_it(client, monkeypat
     with connect(client, a) as pc, connect(client, keys[0]) as phone, connect(client, keys[1]) as old, connect(client, b) as stranger:
         pc.send_json(hello("computer", "pc-1", "desk", actions=("info", "approve")))
         welcome = pc.receive_json()
-        assert welcome["server"]["features"] == ["event_push"]
+        assert welcome["server"]["features"] == ["event_push", "result_replay"]
         phone.send_json(hello("phone", "phone-1", "Pixel", actions=("info", "approve", "approve.any")))
         assert _skip_devices(phone)["type"] == "welcome"
         old.send_json(hello("phone", "phone-2", "Old", actions=("info", "approve")))
@@ -1425,3 +1426,383 @@ def test_a_pushed_event_reaches_the_devices_that_can_answer_it(client, monkeypat
         assert _skip_devices(phone)["body"] == card
         pc.send_json({"type": "event", "to": "*", "body": card})
         assert _skip_devices(pc)["code"] == "rate_limited"
+
+
+@pytest.fixture
+def replay_pair() -> tuple[Hub, Connection, Connection]:
+    hub = Hub(Mock())
+    pc = _conn(_StalledSocket())
+    phone = Connection(ws=_StalledSocket(), account_id=pc.account_id, key_hash="", device_id="phone-1", name="Phone", kind="phone")
+    hub.online[pc.account_id] = {pc.device_id: pc, phone.device_id: phone}
+    return hub, pc, phone
+
+
+@pytest.mark.parametrize("flags", [{}, {"keep_result": False}, {"keep_result": "true"}])
+@pytest.mark.parametrize("dropped", [False, True])
+async def test_plain_calls_are_not_fingerprinted_or_cached(
+    monkeypatch: pytest.MonkeyPatch, replay_pair: tuple[Hub, Connection, Connection], flags: dict, dropped: bool
+) -> None:
+    hub, pc, phone = replay_pair
+    monkeypatch.setattr("nanomuse_cloud.hub._request_fingerprint", Mock(side_effect=AssertionError("plain call was fingerprinted")))
+    action = "file.get" if dropped else "screen"
+    call = {"type": "call", "id": "plain", "to": pc.device_id, "action": action}
+    await hub.route(phone, {**call, **flags})
+    assert json.loads(pc.queue.popleft()[0]) == {"type": "call", "id": "plain", "from": phone.brief(), "action": action, "args": {}}
+    retry = {**call, "retry": True}
+    await hub.route(phone, retry)
+    assert json.loads(phone.queue.popleft()[0])["code"] == "result_unavailable"
+    if dropped:
+        await hub._fail_pending_for(phone)
+    assert not hub.dropped
+    result = {"type": "result", "id": "plain", "ok": True, "body": {"data": "sample"}}
+    await hub.route(pc, result)
+    if dropped:
+        assert json.loads(pc.queue.popleft()[0])["code"] == "unknown_call"
+    else:
+        assert json.loads(phone.queue.popleft()[0])["body"] == result["body"]
+    assert not hub.answered
+    await hub.route(phone, {**retry, "keep_result": True})
+    assert json.loads(phone.queue.popleft()[0])["code"] == "result_unavailable"
+    assert not pc.queue
+
+
+async def test_replay_limits_use_utf8_bytes_and_do_not_limit_delivery(
+    monkeypatch: pytest.MonkeyPatch, replay_pair: tuple[Hub, Connection, Connection]
+) -> None:
+    hub, pc, phone = replay_pair
+    monkeypatch.setattr("nanomuse_cloud.hub.ANSWER_CACHE_ITEM_BYTES", 512)
+    monkeypatch.setattr("nanomuse_cloud.hub.ANSWER_CACHE_BYTES", 800)
+
+    async def finish(call_id: str, count: int, *, dropped: bool = False) -> None:
+        await hub.route(phone, {"type": "call", "id": call_id, "to": pc.device_id, "action": "info", "keep_result": True})
+        dispatched = json.loads(pc.queue.popleft()[0])
+        assert dispatched["id"] == call_id and "keep_result" not in dispatched
+        if dropped:
+            await hub._fail_pending_for(phone)
+        body = {"text": "界" * count}
+        await hub.route(pc, {"type": "result", "id": call_id, "ok": True, "body": body})
+        if dropped:
+            assert not phone.queue
+        else:
+            assert json.loads(phone.queue.popleft()[0])["body"] == body
+
+    async def recover(call_id: str) -> dict:
+        await hub.route(phone, {"type": "call", "id": call_id, "to": pc.device_id, "action": "info", "retry": True})
+        assert not pc.queue
+        return json.loads(phone.queue.popleft()[0])
+
+    # Two normal results fit, but a third must displace the oldest one. An
+    # oversized result, even one arriving late, must not displace either.
+    await finish("a1", 90)
+    await finish("a2", 90, dropped=True)
+    await finish("a3", 90)
+    await finish("a4", 150)
+    await finish("a5", 150, dropped=True)
+    for call_id in ("a1", "a4", "a5"):
+        assert (await recover(call_id))["code"] == "result_unavailable"
+    for call_id in ("a2", "a3"):
+        assert (await recover(call_id))["body"] == {"text": "界" * 90}
+
+    # A caller can still recycle a finished id. If its new result is
+    # too big, the old answer must not be returned in its place.
+    await finish("a2", 150)
+    assert (await recover("a2"))["code"] == "result_unavailable"
+
+
+async def test_a_late_answer_stays_with_its_original_call_until_expiry(
+    monkeypatch: pytest.MonkeyPatch, replay_pair: tuple[Hub, Connection, Connection]
+) -> None:
+    hub, pc, phone = replay_pair
+    call = {"type": "call", "id": "same", "to": pc.device_id, "action": "info"}
+    await hub.route(phone, {**call, "keep_result": True})
+    assert json.loads(pc.queue.popleft()[0])["id"] == "same"
+    await hub._fail_pending_for(phone)
+
+    # The same caller reconnects while the target is still working.
+    await hub.route(phone, call)
+    assert json.loads(phone.queue.popleft()[0])["code"] == "duplicate_call"
+    retry = {**call, "retry": True}
+    await hub.route(phone, retry)
+    assert json.loads(phone.queue.popleft()[0])["code"] == "result_unavailable"
+    await hub.route(pc, {"type": "result", "id": "same", "ok": False, "error": "cancelled"})
+    assert not phone.queue
+    del hub.online[pc.account_id][pc.device_id]
+    await hub.route(phone, {**retry, "action": "screen"})
+    assert json.loads(phone.queue.popleft()[0])["code"] == "retry_mismatch"
+    await hub.route(phone, retry)
+    assert json.loads(phone.queue.popleft()[0])["error"] == "cancelled"
+
+    monkeypatch.setattr("nanomuse_cloud.hub.ANSWER_CACHE_TTL_S", 0)
+    await hub.route(phone, retry)
+    assert json.loads(phone.queue.popleft()[0])["code"] == "result_unavailable"
+    assert not pc.queue
+
+
+def _pair(client, phone_id="phone-1", pc_id="pc-1"):
+    """Two connected devices of one account, hellos exchanged, broadcasts drained."""
+    phone_key = sign_up(client, "13800138000")
+    pc_key = sign_up(client, "13800138000")
+    phone = connect(client, phone_key)
+    pc = connect(client, pc_key)
+    phone.__enter__()
+    pc.__enter__()
+    phone.send_json(hello("phone", phone_id, "Pixel"))
+    _skip_devices(phone)
+    pc.send_json(hello("computer", pc_id, "desk", actions=("info", "shell", "screen")))
+    _skip_devices(pc)
+    # Drain the arrival broadcasts on both sides with a ping each: whatever
+    # devices frames are still queued are skipped on the way to the pong,
+    # and nothing is left waiting when the test's first call goes out.
+    for ws in (phone, pc):
+        ws.send_json({"type": "ping"})
+        assert _skip_devices(ws)["type"] == "pong"
+    return phone, pc
+
+
+def _call_and_answer(phone, pc, call_id, body=None):
+    phone.send_json({"type": "call", "id": call_id, "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "keep_result": True})
+    call = pc.receive_json()
+    assert call["type"] == "call" and call["id"] == call_id
+    pc.send_json({"type": "result", "id": call_id, "ok": True, "body": body or {"stdout": "Linux\n"}})
+    res = phone.receive_json()
+    assert res["type"] == "result" and res["ok"] is True
+    return res
+
+
+def test_a_finished_call_replays_instead_of_running_again(client):
+    phone, pc = _pair(client)
+    try:
+        first = _call_and_answer(phone, pc, "c1")
+        # The caller asks again with the same id (it dropped before reading the
+        # answer): the kept result comes back, and the target sees nothing.
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True})
+        replay = phone.receive_json()
+        assert replay["type"] == "result" and replay["body"] == first["body"]
+        phone.send_json({"type": "ping"})
+        assert _skip_devices(phone)["type"] == "pong"
+    finally:
+        phone.__exit__(None, None, None)
+        pc.__exit__(None, None, None)
+
+
+def test_a_kept_answer_replays_while_the_target_is_offline(client):
+    """A kept answer is served from the relay's own record: the target going
+    offline after answering must not make the replay fail with device_offline."""
+    phone, pc = _pair(client)
+    try:
+        first = _call_and_answer(phone, pc, "c1")
+        pc.__exit__(None, None, None)
+        pc = None
+        # wait until the relay has seen the target leave (its broadcast says so)
+        for _ in range(50):
+            frame = phone.receive_json()
+            if frame["type"] == "devices" and not {d["id"]: d["online"] for d in frame["devices"]}.get("pc-1", True):
+                break
+        else:
+            raise AssertionError("the relay never saw the target leave")
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True})
+        replay = _skip_devices(phone)
+        assert replay["type"] == "result" and replay["body"] == first["body"]
+    finally:
+        phone.__exit__(None, None, None)
+        if pc is not None:
+            pc.__exit__(None, None, None)
+
+
+def test_a_retry_with_different_args_is_refused_not_replayed(client):
+    """Recovery is bound to the original request: the same id re-sent as a retry
+    with different arguments must be refused, never answered with the old result,
+    and the refusal must not spend the kept answer."""
+    phone, pc = _pair(client)
+    try:
+        first = _call_and_answer(phone, pc, "c1")
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "reboot"}, "retry": True})
+        err = phone.receive_json()
+        assert err["type"] == "error" and err["code"] == "retry_mismatch"
+        # the target never saw the mismatched retry
+        pc.send_json({"type": "ping"})
+        assert _skip_devices(pc)["type"] == "pong"
+        # a faithful retry still replays afterwards
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True})
+        replay = phone.receive_json()
+        assert replay["type"] == "result" and replay["body"] == first["body"]
+    finally:
+        phone.__exit__(None, None, None)
+        pc.__exit__(None, None, None)
+
+
+def test_a_retry_while_the_first_call_is_still_running_fails_closed(client):
+    """An in-flight call has no result to recover yet: a retry of it gets a clear
+    failure, not a second dispatch, and the first call still answers normally."""
+    phone, pc = _pair(client)
+    try:
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "keep_result": True})
+        assert pc.receive_json()["type"] == "call"
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True})
+        err = phone.receive_json()
+        assert err["type"] == "error" and err["code"] == "result_unavailable"
+        pc.send_json({"type": "ping"})
+        assert _skip_devices(pc)["type"] == "pong"  # no second call reached the target
+        pc.send_json({"type": "result", "id": "c1", "ok": True, "body": {"stdout": "Linux\n"}})
+        assert phone.receive_json()["type"] == "result"
+    finally:
+        phone.__exit__(None, None, None)
+        pc.__exit__(None, None, None)
+
+
+def test_a_retry_after_the_caller_dropped_mid_call_does_not_run_it_again(client):
+    """The caller drops while the target is still working, reconnects and retries
+    before any answer exists: the retry fails closed and dispatches nothing. The
+    late answer is still kept, and a later faithful retry replays it."""
+    phone_key = sign_up(client, "13800138000")
+    pc_key = sign_up(client, "13800138000")
+    phone = connect(client, phone_key)
+    pc = connect(client, pc_key)
+    phone.__enter__()
+    pc.__enter__()
+    try:
+        phone.send_json(hello("phone", "phone-1", "Pixel"))
+        _skip_devices(phone)
+        pc.send_json(hello("computer", "pc-1", "desk", actions=("info", "shell", "screen")))
+        _skip_devices(pc)
+        for ws in (phone, pc):
+            ws.send_json({"type": "ping"})
+            assert _skip_devices(ws)["type"] == "pong"
+
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "keep_result": True})
+        assert pc.receive_json()["type"] == "call"  # the one and only execution starts
+        phone.__exit__(None, None, None)  # the caller drops mid-flight
+
+        phone = connect(client, phone_key)
+        phone.__enter__()
+        phone.send_json(hello("phone", "phone-1", "Pixel"))
+        _skip_devices(phone)
+        phone.send_json({"type": "ping"})
+        assert _skip_devices(phone)["type"] == "pong"
+
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True})
+        err = _skip_devices(phone)
+        assert err["type"] == "error" and err["code"] == "result_unavailable"
+
+        # The pong follows processing of the late result on this socket.
+        pc.send_json({"type": "result", "id": "c1", "ok": True, "body": {"n": 1}})
+        pc.send_json({"type": "ping"})
+        assert _skip_devices(pc)["type"] == "pong"  # no second call reached the target
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True})
+        replay = _skip_devices(phone)
+        assert replay["type"] == "result" and replay["body"] == {"n": 1}
+    finally:
+        phone.__exit__(None, None, None)
+        pc.__exit__(None, None, None)
+
+
+def test_a_replayed_call_belongs_to_its_caller(client):
+    phone, pc = _pair(client)
+    try:
+        _call_and_answer(phone, pc, "c1")
+        # Another device of the same account reusing the id gets a fresh execution,
+        # not the first caller's answer.
+        pc.send_json({"type": "call", "id": "c1", "to": "phone-1", "action": "info", "args": {}})
+        call = phone.receive_json()
+        assert call["type"] == "call" and call["id"] == "c1"
+        phone.send_json({"type": "result", "id": "c1", "ok": True, "body": {"name": "Pixel"}})
+        res = pc.receive_json()
+        assert res["type"] == "result" and res["body"] == {"name": "Pixel"}
+    finally:
+        phone.__exit__(None, None, None)
+        pc.__exit__(None, None, None)
+
+
+def test_a_call_still_waiting_is_still_a_duplicate(client):
+    phone, pc = _pair(client)
+    try:
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {}})
+        assert pc.receive_json()["type"] == "call"
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {}})
+        err = phone.receive_json()
+        assert err["code"] == "duplicate_call"
+        pc.send_json({"type": "result", "id": "c1", "ok": True, "body": {}})
+        assert phone.receive_json()["type"] == "result"
+    finally:
+        phone.__exit__(None, None, None)
+        pc.__exit__(None, None, None)
+
+
+def test_fifty_dropped_calls_never_run_twice(client):
+    """Chaos: 50 calls over one pair of connections, each dropped at a random
+    point, each re-sent with the same id. Every call whose answer reached the
+    relay runs exactly once on the target and reaches its caller exactly once.
+    One pair of keys serves all 50 calls: asking for a fresh sign-in code per
+    call would hit the relay's own rate limit, which the sign-in tests already
+    cover, and opening a fresh pair per call would hit its connection limit."""
+    import random
+
+    rng = random.Random(20261027)
+    phone_key = sign_up(client, "13800138000")
+    pc_key = sign_up(client, "13800138000")
+
+    def drain(ws):
+        ws.send_json({"type": "ping"})
+        assert _skip_devices(ws)["type"] == "pong"
+
+    phone = connect(client, phone_key)
+    pc = connect(client, pc_key)
+    phone.__enter__()
+    pc.__enter__()
+    try:
+        phone.send_json(hello("phone", "phone-1", "Pixel"))
+        _skip_devices(phone)
+        pc.send_json(hello("computer", "pc-1", "desk", actions=("info", "shell", "screen")))
+        _skip_devices(pc)
+        drain(phone)
+        drain(pc)
+
+        executions: dict[str, int] = {}
+        for i in range(50):
+            call_id = f"chaos-{i}"
+            mode = rng.choice(["clean", "drop-after-answer", "replay-twice", "drop-caller-first"])
+            phone.send_json(
+                {"type": "call", "id": call_id, "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "keep_result": True}
+            )
+            call = pc.receive_json()
+            assert call["type"] == "call"
+            executions[call_id] = executions.get(call_id, 0) + 1
+            if mode == "drop-caller-first":
+                # The caller leaves before the answer; the answer is still kept, and
+                # the same device reconnecting with the same key and re-sending the
+                # id as a retry replays it.
+                phone.__exit__(None, None, None)
+                pc.send_json({"type": "result", "id": call_id, "ok": True, "body": {"n": i}})
+                phone = connect(client, phone_key)
+                phone.__enter__()
+                phone.send_json(hello("phone", "phone-1", "Pixel"))
+                _skip_devices(phone)
+                drain(phone)
+                drain(pc)
+                phone.send_json(
+                    {"type": "call", "id": call_id, "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True}
+                )
+                res = phone.receive_json()
+                assert res["type"] == "result" and res["body"] == {"n": i}
+            else:
+                pc.send_json({"type": "result", "id": call_id, "ok": True, "body": {"n": i}})
+                res = phone.receive_json()
+                assert res["type"] == "result" and res["body"] == {"n": i}
+                if mode in ("drop-after-answer", "replay-twice"):
+                    phone.send_json(
+                        {"type": "call", "id": call_id, "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True}
+                    )
+                    replay = phone.receive_json()
+                    assert replay["type"] == "result" and replay["body"] == {"n": i}
+                if mode == "replay-twice":
+                    phone.send_json(
+                        {"type": "call", "id": call_id, "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True}
+                    )
+                    replay = phone.receive_json()
+                    assert replay["type"] == "result" and replay["body"] == {"n": i}
+            # Nothing else is waiting for either side: no duplicate delivery.
+            drain(phone)
+        assert executions == {f"chaos-{i}": 1 for i in range(50)}
+    finally:
+        phone.__exit__(None, None, None)
+        pc.__exit__(None, None, None)
