@@ -97,7 +97,7 @@ A space is a nonempty `spaces/<name>/index.html` file. Start the folder name wit
 
 On iPhone and Android, the list shows the 600 most recently edited spaces in your visible chats. Switching accounts refreshes the list and closes any open preview. Two chats can have spaces with the same name. Each opens through `minis://workspace/spaces/<name>/index.html` in its own chat’s workspace.
 
-Long-press a space in Library and choose **Pin to sidebar**. Pins appear above the side chats in the order you pinned them. They stay on this device for this account. If the page or chat is gone, tapping the pin shows an error. Long-press the pin to choose **Unpin from sidebar**.
+Long-press a space in Library and choose **Pin to sidebar**. Pins appear above the side chats in the order you pinned them. They stay on this device for this account. If the page or chat is gone, tapping the pin shows an error. Long-press the pin to choose **Unpin from sidebar**. A pin uses the same chat lock as its original conversation.
 
 To use your own icon, save a PNG up to 512 KB as `icon.png` next to `index.html`. Library and the sidebar crop it to a square around the center. Without a usable icon, they show the first character of the space name.
 
