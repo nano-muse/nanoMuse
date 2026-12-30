@@ -17,6 +17,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.
 - Fixed memory tidy-up accepting a merge that added a negation such as `not` or `no` when none of the original entries used it. For #1211.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
+- Fixed calendar descriptions showing part of a quoted parameter instead of the event text.
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
 - Fixed late completions restarting cancelled routines or counting a run twice.
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.

@@ -17,7 +17,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dateutil.rrule import rruleset, rrulestr
 
-_LINE_RE = re.compile(r"^(?P<name>[A-Za-z0-9-]+)(?P<params>(?:;[^:]*)?):(?P<value>.*)$", re.S)
 _DURATION_RE = re.compile(
     r"^(?P<sign>[+-])?P(?:(?P<weeks>\d+)W)?(?:(?P<days>\d+)D)?"
     r"(?:T(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+)S)?)?$"
@@ -122,12 +121,53 @@ def unescape(value: str) -> str:
     return "".join(out)
 
 
+def _split_unquoted(raw: str, separator: str) -> list[str] | None:
+    """Split on a delimiter that is outside double quotes, or return None if a quote is open."""
+    parts: list[str] = []
+    start = 0
+    quoted = False
+    for index, char in enumerate(raw):
+        if char == '"':
+            quoted = not quoted
+        elif char == separator and not quoted:
+            parts.append(raw[start:index])
+            start = index + 1
+    if quoted:
+        return None
+    parts.append(raw[start:])
+    return parts
+
+
+def _content_line(line: str) -> tuple[str, str, str] | None:
+    """Split ``name[;params]:value`` without treating colons inside quoted params as delimiters."""
+    end = 0
+    while end < len(line) and line[end].isascii() and (line[end].isalnum() or line[end] == "-"):
+        end += 1
+    if end == 0 or end == len(line):
+        return None
+    if line[end] == ":":
+        return line[:end], "", line[end + 1 :]
+    if line[end] != ";":
+        return None
+    quoted = False
+    for index in range(end, len(line)):
+        char = line[index]
+        if char == '"':
+            quoted = not quoted
+        elif char == ":" and not quoted:
+            return line[:end], line[end:index], line[index + 1 :]
+    return None
+
+
 def _params(raw: str) -> dict[str, str]:
     params: dict[str, str] = {}
-    for part in raw.lstrip(";").split(";"):
+    parts = _split_unquoted(raw.lstrip(";"), ";")
+    if parts is None:
+        return params
+    for part in parts:
         if "=" in part:
             k, v = part.split("=", 1)
-            params[k.upper()] = v.strip('"')
+            params[k.strip().upper()] = v.strip().strip('"')
     return params
 
 
@@ -195,10 +235,11 @@ def parse_ics(text: str, default_tz: tzinfo, calendar: str = "") -> list[Event]:
         components.clear()
 
     for line in unfold(text):
-        m = _LINE_RE.match(line)
-        if not m:
+        parsed = _content_line(line)
+        if parsed is None:
             continue
-        name, params, value = m.group("name").upper(), _params(m.group("params")), m.group("value")
+        raw_name, raw_params, value = parsed
+        name, params = raw_name.upper(), _params(raw_params)
         if name == "METHOD" and props is None:
             cancellation = value.upper().strip() == "CANCEL"
         if name == "BEGIN":
