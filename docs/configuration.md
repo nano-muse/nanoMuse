@@ -329,6 +329,8 @@ name = "Family"
 url  = "~/family.ics"
 ```
 
+Across clock changes, repeating timed events with an explicit end keep their elapsed duration. In `DURATION`, days and weeks follow the local calendar while hours, minutes and seconds measure elapsed time.
+
 The `calendar` tool reads (agenda, search, free time) and *drafts*: an event it proposes is written as `calendar/<date>-<title>.ics` in the workspace, and the app shows it as a card with an *Add to calendar* button. It never writes to your calendar itself. Today's and tomorrow's events are in the system prompt; the Feed shows them under *Today*. `nanomuse calendar add NAME URL` does the same as the Connections screen.
 
 ### Contacts
