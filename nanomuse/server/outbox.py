@@ -6,7 +6,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -83,11 +83,13 @@ class DeliveryOutbox:
         label: str,
     ) -> Delivery | None:
         delivery_id = "d_" + uuid.uuid4().hex
-        try:
-            self._conn.execute(
+        # End our own write transaction even on a duplicate. Leave an enclosing
+        # transaction under the caller's control.
+        with nullcontext() if self._conn.in_transaction else self._conn:
+            cur = self._conn.execute(
                 "INSERT INTO scheduled_deliveries "
                 "(id,source_key,kind,source_id,occurrence,thread,text,label,created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
+                "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(source_key) DO NOTHING",
                 (
                     delivery_id,
                     source_key,
@@ -100,10 +102,7 @@ class DeliveryOutbox:
                     _now(),
                 ),
             )
-            self._conn.commit()
-        except sqlite3.IntegrityError:
-            return None
-        return self.get(delivery_id)
+        return self.get(delivery_id) if cur.rowcount else None
 
     def get(self, delivery_id: str) -> Delivery | None:
         row = self._conn.execute(
