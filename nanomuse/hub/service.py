@@ -1186,7 +1186,13 @@ class HubService:
                 await call.event(
                     {"stage": "approval_result", "approval_id": ev.get("id"), "status": status}
                 )
-        elif etype == "assistant" and fresh and ev.get("text") and not ev.get("final"):
+        elif (
+            etype == "assistant"
+            and fresh
+            and ev.get("text")
+            and not ev.get("final")
+            and not ev.get("quiet")
+        ):
             await call.event({"stage": "text", "text": ev["text"], "interim": True})
         elif etype == "artifact" and fresh and ev.get("path"):
             await self._forward_artifact(call, str(ev["path"]))

@@ -61,7 +61,9 @@ def test_relay_run_does_not_fallback_to_cached_or_quiet_last_assistant_text() ->
             }
         )
         queue.put_nowait({"kind": "thread", "thread": {"id": "t1", "busy": False, "queued": 0}})
-        return await hub._relay_run(thread, call, queue)
+        result = await hub._relay_run(thread, call, queue)
+        assert forwarded == []
+        return result
 
     assert asyncio.run(run()) == ""
 
