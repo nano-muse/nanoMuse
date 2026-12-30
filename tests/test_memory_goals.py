@@ -6,6 +6,7 @@ import pytest
 
 from nanomuse.goals import GoalStore
 from nanomuse.memory import MemoryStore
+from nanomuse.memory.consolidate import plan
 from nanomuse.memory.store import content_hash, tokenize
 
 
@@ -199,6 +200,79 @@ def test_memory_search_weighs_rare_words_over_common_ones(tmp_path: Path):
     store.add("喜欢京都的豆腐料理")
     store.add("喜欢大阪的章鱼烧")
     assert store.search("京都 美食")[0].content == "喜欢京都的豆腐料理"
+
+
+def test_user_add_claims_an_existing_agent_memory(tmp_path: Path) -> None:
+    store = MemoryStore(tmp_path / "m.db")
+    agent = store.add("Prefers window seats", "preference", model="trial-model", confidence=0.6)
+    store.put_vectors("embed", {agent.id: (content_hash(agent.content), [1.0])})
+    assert store.search("window") == [agent]
+
+    user = store.add("Prefers window seats", "profile", source="user")
+
+    assert user.id == agent.id and store.count() == 1
+    assert user.source == "user" and user.category == "preference"
+    assert user.model == "" and user.confidence is None
+    assert user.created_at == agent.created_at and user.updated_at == agent.updated_at
+    assert store.get(agent.id) == user and store.search("window") == [user]
+    assert store.indexed_count("embed") == 1
+    assert store.history() == []
+    ops, skipped = plan(
+        store.all(),
+        f'[{{"op":"drop","id":"{agent.id}","reason":"duplicate"}}]',
+    )
+    assert ops == [] and any("the user wrote it" in reason for reason in skipped)
+
+
+def test_repeating_a_user_add_keeps_the_row_unchanged(tmp_path: Path) -> None:
+    store = MemoryStore(tmp_path / "m.db")
+    first = store.add("Prefers window seats", "preference", source="user")
+    before = store.get(first.id)
+    assert before is not None
+
+    again = store.add("Prefers window seats", "profile", source="user")
+
+    assert again.id == before.id and store.count() == 1
+    assert (again.content, again.category, again.source) == (
+        before.content,
+        before.category,
+        before.source,
+    )
+    assert again.created_at == before.created_at and again.updated_at == before.updated_at
+    assert store.history() == []
+    assert store.add("Prefers window seats", source="agent").source == "user"
+
+
+def test_a_legacy_memory_without_an_author_column_gains_ownership(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE memories (id TEXT PRIMARY KEY, content TEXT NOT NULL, category TEXT NOT NULL "
+        "DEFAULT 'general', created_at TEXT NOT NULL)"
+    )
+    conn.execute(
+        "INSERT INTO memories VALUES ('m_old', 'Old fact', 'profile', '2026-01-01T00:00:00+00:00')"
+    )
+    conn.commit()
+    conn.close()
+
+    store = MemoryStore(path)
+    old = store.get("m_old")
+    assert old is not None and old.source == "agent"
+    claimed = store.add("Old fact", source="user")
+
+    assert claimed.id == "m_old" and claimed.source == "user" and store.count() == 1
+    ops, skipped = plan(
+        store.all(),
+        '[{"op":"drop","id":"m_old","reason":"duplicate"}]',
+    )
+    assert ops == [] and any("the user wrote it" in reason for reason in skipped)
+    store.close()
+    reopened = MemoryStore(path)
+    assert reopened.get("m_old") == claimed
+    assert claimed.model == "" and claimed.confidence is None
 
 
 def test_memory_replace_drop_and_restore_are_logged(tmp_path: Path):

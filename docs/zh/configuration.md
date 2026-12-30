@@ -551,6 +551,23 @@ output_per_million = 0.5
 
 `off` 只记账。月预算大于零时，`warn` 在费用达到预算后生成一条提醒，每月一次，可通过 `MonthlyBudgetGate.pending_alert()` 读取，任务继续执行。`hard` 按本地时间计算当月已入账的费用，达到预算后拒绝新任务。已经开始的任务仍可能产生费用。读取提醒和临时放行一个任务（`override_once()`）都只提供 Python 接口，App 没有对应的通知或审批入口。
 
+## `[decider]` {#decider}
+
+要了解有多少任务会达到指定的难度阈值，可以设置 `enabled = true`。评分不会改变 Python 运行时执行任务所用的模型，也不影响哨兵的权限判断。默认不发起评分请求，也不写评分日志。
+
+```toml
+[decider]
+enabled = false
+mode = "shadow"
+threshold = 0.6
+timeout_seconds = 1.5
+model = ""
+```
+
+开启后，每个通过月预算检查的任务都会先向本轮使用的服务商额外请求一次评分。请求只发送任务开头最多 2,000 个字符，不附带对话历史、附件或工具。`model` 留空时使用本轮模型，也可以指定同一服务商的其他模型。评分可能产生额外费用，也会增加等待时间。运行时最多等待 `timeout_seconds` 秒；请求失败或回复格式不正确时，任务照常继续。
+
+`data_dir` 下的 `decider-log.jsonl` 会记录等待时间、所发文本的哈希值，以及失败类别或 0 到 1 之间的难度分数。分数达到 `threshold` 时，`would_choose` 记为 `escalated`，低于阈值则记为 `default`。评分日志不保存任务原文或模型回复。评分不占用[单次任务预算](runtime-budgets.md)。启用[费用账本](#cost)后，收到回复的评分请求会以 `decider:task_difficulty` 记入当月费用，即使回复格式不正确。超时未收到回复时，账本不会记这笔费用，但服务商仍可能收费。
+
 ## `[server]` {#server}
 
 ```toml
@@ -579,6 +596,7 @@ start_grace      = 4             # seconds the services may take before the app 
 | `vault.enc`、`vault.key` | 加密的敏感信息和加密密钥，也可使用 `NANOMUSE_VAULT_KEY` |
 | `audit.jsonl` | 只追加、不覆盖的审计日志 |
 | `cost_ledger.jsonl` | 可选的模型用量和预估费用记录 |
+| `decider-log.jsonl` | 可选的任务难度评分和失败类别记录 |
 | `approvals.json` | 已授予 24 小时或永久的权限，包含工具、目标、范围、到期时间 |
 | `app-settings.json` | 应用连接页的设置，覆盖 `config.toml`，只有 `{{vault:NAME}}` 引用，没有真实密钥 |
 | `chatgpt.json` | ChatGPT 登录 token，权限 0600，`nanomuse chatgpt logout` 可删除 |

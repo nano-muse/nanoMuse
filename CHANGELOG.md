@@ -12,11 +12,14 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
+- Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
 - Fixed late completions restarting cancelled routines or counting a run twice.
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
+- Added the model and its confidence, when known, to memory recall. Close matches now favor entries you wrote. Undoing an explicit correction restores your original wording and its priority. For #932.
 - Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
 - Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.

@@ -489,7 +489,7 @@ class NanoMuseApp:
         )
         if self.memory is not None:
             tools.add(
-                Remember(store=self.memory),
+                Remember(store=self.memory, model=s.llm.model),
                 Recall(store=self.memory),
                 Forget(store=self.memory),
                 ProfileDoc(docs=self.docs),

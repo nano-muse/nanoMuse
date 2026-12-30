@@ -7,7 +7,10 @@ embeddings); when an embedding endpoint is available (``embeddings.py``) a secon
 ranking by meaning is fused in. Memories can always be listed and *forgotten* by the
 user. Every change is logged with the text it replaced, so it can be undone: the
 tidy-up's merges, rewrites and drops (see ``consolidate.py``), and a forget from the
-chat, the app or the command line alike.
+chat, the app or the command line alike. Each line also carries its provenance: which
+model wrote it and how sure the writer was (``MemoryItem.model`` / ``confidence``),
+so a conflict between two lines can be resolved by a stated rule
+(:func:`resolve_conflict`) instead of a silent merge.
 """
 
 from __future__ import annotations
@@ -46,11 +49,70 @@ class MemoryItem:
     content: str
     category: str
     created_at: str
-    source: str
+    source: str = "agent"  # also the default for old change logs without a source
     updated_at: str = ""
+    #: which model wrote this line (a plain model id, never a key or an address);
+    #: empty for lines a person wrote and for lines written before provenance existed
+    model: str = ""
+    #: how sure the writer was that this is a durable fact about the user, 0.0 to 1.0;
+    #: None means unknown (old lines, lines a person wrote by hand, which count as 1.0
+    #: when a conflict is resolved)
+    confidence: float | None = None
 
     def render(self) -> str:
         return f"[{self.id}] ({self.category}) {self.content}"
+
+
+#: words that mark a line as an explicit correction of an older fact, in either language
+_NEGATION_MARKERS: tuple[str, ...] = (
+    "no longer",
+    "not anymore",
+    "never again",
+    "moved from",
+    "changed from",
+    "no more",
+    "不再",
+    "不是",
+    "已经搬",
+    "改叫",
+    "不再是",
+    "以前是",
+)
+
+
+def _negates(content: str) -> bool:
+    lowered = content.lower()
+    return any(marker in lowered for marker in _NEGATION_MARKERS)
+
+
+def _effective_time(item: MemoryItem) -> str:
+    return item.updated_at or item.created_at
+
+
+def resolve_conflict(a: MemoryItem, b: MemoryItem) -> tuple[MemoryItem, str]:
+    """Which of two conflicting lines wins, and why. Pure function, no storage.
+
+    Order: a line the person wrote beats one a model wrote; an explicit correction
+    beats a plain statement; a newer fact beats an older inference; a higher
+    confidence beats a lower one. When nothing separates them, both are kept and
+    the caller must not merge them silently.
+    """
+    if (a.source == "user") != (b.source == "user"):
+        return (a, "user-overrides") if a.source == "user" else (b, "user-overrides")
+    if _negates(a.content) != _negates(b.content):
+        return (a, "negation") if _negates(a.content) else (b, "negation")
+    if _effective_time(a) != _effective_time(b):
+        return (a, "newer") if _effective_time(a) > _effective_time(b) else (b, "newer")
+    a_conf = 1.0 if a.source == "user" else a.confidence
+    b_conf = 1.0 if b.source == "user" else b.confidence
+    if a_conf is not None and b_conf is not None and a_conf != b_conf:
+        return (a, "higher-confidence") if a_conf > b_conf else (b, "higher-confidence")
+    return (a, "keep-both")
+
+
+def _check_confidence(confidence: float | None) -> None:
+    if confidence is not None and not 0.0 <= confidence <= 1.0:
+        raise ValueError("memory confidence must be between 0.0 and 1.0")
 
 
 @dataclass
@@ -122,10 +184,18 @@ class MemoryStore:
             """
         )
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(memories)")}
+        if "source" not in columns:
+            self._conn.execute(
+                "ALTER TABLE memories ADD COLUMN source TEXT NOT NULL DEFAULT 'agent'"
+            )
         if "updated_at" not in columns:
             self._conn.execute(
                 "ALTER TABLE memories ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"
             )
+        if "model" not in columns:
+            self._conn.execute("ALTER TABLE memories ADD COLUMN model TEXT NOT NULL DEFAULT ''")
+        if "confidence" not in columns:
+            self._conn.execute("ALTER TABLE memories ADD COLUMN confidence REAL")
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS memory_log (
@@ -160,43 +230,97 @@ class MemoryStore:
         self._conn.close()
 
     # ------------------------------------------------------------------ CRUD
-    def add(self, content: str, category: str = "general", source: str = "agent") -> MemoryItem:
+    def _duplicate(self, content: str, category: str, source: str) -> MemoryItem | None:
+        # An approval note belongs to its scope, even if its text matches a fact
+        # or a note about another permission.
+        if category == "approval_feedback":
+            return self.approval_feedback(source)
+        row = self._conn.execute(
+            "SELECT * FROM memories WHERE content = ? AND category <> 'approval_feedback' "
+            "ORDER BY source = 'user' DESC LIMIT 1",
+            (content,),
+        ).fetchone()
+        return self._row(row) if row else None
+
+    def add(
+        self,
+        content: str,
+        category: str = "general",
+        source: str = "agent",
+        model: str = "",
+        confidence: float | None = None,
+    ) -> MemoryItem:
         content = content.strip()
         if not content:
             raise ValueError("memory content is empty")
-        # De-duplicate exact matches.
-        row = self._conn.execute("SELECT * FROM memories WHERE content = ?", (content,)).fetchone()
-        if row:
-            return self._row(row)
+        _check_confidence(confidence)
+        existing = self._duplicate(content, category, source)
+        if source == "user":
+            model, confidence = "", None
+            if existing is not None and existing.source != "user":
+                # Confirm only the exact wording. Keep the id, category, dates and
+                # embedding; the previous model's estimate is not the user's.
+                self._conn.execute(
+                    "UPDATE memories SET source = 'user', model = '', confidence = NULL "
+                    "WHERE id = ? AND content = ? AND category <> 'approval_feedback'",
+                    (existing.id, content),
+                )
+                existing = self._duplicate(content, category, source)
+                self._conn.commit()
+        if existing is not None:
+            return existing
         item = MemoryItem(
             id="m_" + uuid.uuid4().hex[:8],
             content=content,
             category=category or "general",
             created_at=_now(),
             source=source,
+            model=model,
+            confidence=confidence,
         )
         self._insert(item)
         self._conn.commit()
         return item
 
     def update(
-        self, memory_id: str, content: str, category: str | None = None
+        self,
+        memory_id: str,
+        content: str,
+        category: str | None = None,
+        model: str | None = None,
+        confidence: float | None = None,
     ) -> MemoryItem | None:
-        """Change what a memory says (the fact moved on); keeps its id and age."""
+        """Change what a memory says (the fact moved on); keeps its id and age.
+
+        ``model`` and ``confidence`` are only rewritten when given: passing nothing
+        keeps the provenance the line already had."""
         content = content.strip()
         if not content:
             raise ValueError("memory content is empty")
+        _check_confidence(confidence)
         item = self.get(memory_id)
         if item is None:
             return None
         was_feedback = item.category == "approval_feedback"
         item.content = content
         item.category = category or item.category
+        if model is not None:
+            item.model = model
+        if confidence is not None:
+            item.confidence = confidence
         item.updated_at = _now()
         with self._conn:
             self._conn.execute(
-                "UPDATE memories SET content = ?, category = ?, updated_at = ? WHERE id = ?",
-                (item.content, item.category, item.updated_at, item.id),
+                "UPDATE memories SET content = ?, category = ?, updated_at = ?, model = ?, "
+                "confidence = ? WHERE id = ?",
+                (
+                    item.content,
+                    item.category,
+                    item.updated_at,
+                    item.model,
+                    item.confidence,
+                    item.id,
+                ),
             )
             # Keep vectors for a label-only edit, never for an approval note or old text.
             self._conn.execute(
@@ -276,7 +400,7 @@ class MemoryStore:
         if not query:
             return []
         needle = query.casefold()
-        rows = self._conn.execute("SELECT * FROM memories")
+        rows = self._conn.execute("SELECT * FROM memories WHERE category <> 'approval_feedback'")
         return [self._row(row) for row in rows if needle in row["content"].casefold()]
 
     def forget_matching(self, query: str) -> int:
@@ -432,22 +556,51 @@ class MemoryStore:
         category: str = "",
         action: str = "merge",
         reason: str = "",
+        model: str | None = None,
+        confidence: float | None = None,
     ) -> MemoryChange | None:
         """Put one memory in the place of ``ids`` and log the change.
 
-        The new memory is added by the user if any of the old ones was; its age is the
-        oldest of them, so a merged fact does not look freshly learned.
+        A rewrite by ``remember`` gets the agent's own provenance, even when it
+        corrects a handwritten line or the model name is unknown. The old source
+        stays in the log for undo. A tidy-up merge keeps the oldest age and the
+        protection of any handwritten input. Otherwise it inherits the first
+        input's provenance unless the caller supplies it.
         """
         before = [m for m in (self.get(i) for i in ids) if m is not None]
-        if not before or not content.strip():
+        content = content.strip()
+        if not before or not content:
             return None
+        if category == "approval_feedback" or any(
+            m.category == "approval_feedback" for m in before
+        ):
+            return None
+        _check_confidence(confidence)
+        if len(before) == 1 and before[0].content == content:
+            # Changing a category does not change who wrote the text.
+            old = before[0]
+            source, new_model, new_confidence = old.source, old.model, old.confidence
+        elif action == "rewrite":
+            source = "agent"
+            new_model = model or ""
+            new_confidence = confidence
+        elif any(m.source == "user" for m in before):
+            source = "user"
+            new_model = ""
+            new_confidence = None
+        else:
+            source = "agent"
+            new_model = model if model is not None else before[0].model
+            new_confidence = confidence if confidence is not None else before[0].confidence
         after = MemoryItem(
             id="m_" + uuid.uuid4().hex[:8],
-            content=content.strip(),
+            content=content,
             category=category or before[0].category,
             created_at=min(m.created_at for m in before),
-            source="user" if any(m.source == "user" for m in before) else "agent",
+            source=source,
             updated_at=_now(),
+            model=new_model,
+            confidence=new_confidence,
         )
         for m in before:
             self._conn.execute("DELETE FROM memories WHERE id = ?", (m.id,))
@@ -458,15 +611,20 @@ class MemoryStore:
         return change
 
     def drop(self, memory_id: str, reason: str = "") -> MemoryChange | None:
-        """Forget one memory in a way that can be undone."""
+        """Apply a tidy-up drop. A person may have confirmed the line since planning."""
         item = self.get(memory_id)
         if item is None:
             return None
-        self._conn.execute("DELETE FROM memories WHERE id = ?", (item.id,))
-        self._forget_vectors([item.id])
-        change = self._log("drop", [item], None, reason)
-        self._conn.commit()
-        return change
+        with self._conn:
+            removed = self._conn.execute(
+                "DELETE FROM memories WHERE id = ? AND source <> 'user' "
+                "AND category <> 'approval_feedback'",
+                (item.id,),
+            )
+            if not removed.rowcount:
+                return None
+            self._forget_vectors([item.id])
+            return self._log("drop", [item], None, reason)
 
     def history(self, limit: int = 50) -> list[MemoryChange]:
         rows = self._conn.execute(
@@ -483,14 +641,26 @@ class MemoryStore:
         if change.restored:
             return change
         if change.after is not None:
-            self._conn.execute("DELETE FROM memories WHERE id = ?", (change.after.id,))
-            self._forget_vectors([change.after.id])
+            # An exact manual confirmation keeps the same id but now belongs to
+            # the user independently of the earlier rewrite or merge.
+            removed = self._conn.execute(
+                "DELETE FROM memories WHERE id = ? AND source = ?",
+                (change.after.id, change.after.source),
+            )
+            if removed.rowcount:
+                self._forget_vectors([change.after.id])
         for m in change.before:
-            exists = self._conn.execute(
-                "SELECT 1 FROM memories WHERE id = ? OR content = ?", (m.id, m.content)
-            ).fetchone()
-            if exists is None:
-                self._insert(m)
+            if self.get(m.id) is not None:
+                continue
+            duplicate = self._duplicate(m.content, m.category, m.source)
+            if duplicate is not None:
+                # A model may have saved the old wording again since the change.
+                # Undo restores the handwritten original, never the reverse.
+                if m.source != "user" or duplicate.source != "agent":
+                    continue
+                self._conn.execute("DELETE FROM memories WHERE id = ?", (duplicate.id,))
+                self._forget_vectors([duplicate.id])
+            self._insert(m)
         self._conn.execute("UPDATE memory_log SET restored = 1 WHERE id = ?", (change.id,))
         self._conn.commit()
         change.restored = True
@@ -587,8 +757,18 @@ class MemoryStore:
 
     def _insert(self, item: MemoryItem) -> None:
         self._conn.execute(
-            "INSERT INTO memories (id, content, category, created_at, source, updated_at) VALUES (?,?,?,?,?,?)",
-            (item.id, item.content, item.category, item.created_at, item.source, item.updated_at),
+            "INSERT INTO memories (id, content, category, created_at, source, updated_at, model, "
+            "confidence) VALUES (?,?,?,?,?,?,?,?)",
+            (
+                item.id,
+                item.content,
+                item.category,
+                item.created_at,
+                item.source,
+                item.updated_at,
+                item.model,
+                item.confidence,
+            ),
         )
 
     def _log(
@@ -617,6 +797,7 @@ class MemoryStore:
 
     @staticmethod
     def _row(row: sqlite3.Row) -> MemoryItem:
+        fields = set(row.keys())
         return MemoryItem(
             id=row["id"],
             content=row["content"],
@@ -624,6 +805,8 @@ class MemoryStore:
             created_at=row["created_at"],
             source=row["source"],
             updated_at=row["updated_at"] or "",
+            model=row["model"] if "model" in fields else "",
+            confidence=row["confidence"] if "confidence" in fields else None,
         )
 
     @staticmethod
@@ -639,4 +822,12 @@ class MemoryStore:
         )
 
 
-__all__ = ["MemoryChange", "MemoryItem", "MemoryStore", "content_hash", "similarity", "tokenize"]
+__all__ = [
+    "MemoryChange",
+    "MemoryItem",
+    "MemoryStore",
+    "content_hash",
+    "resolve_conflict",
+    "similarity",
+    "tokenize",
+]
