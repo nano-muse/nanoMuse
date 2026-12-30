@@ -11,6 +11,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed a user-confirmed memory remaining agent-owned when the exact text already existed. The existing row keeps its id and category and is now protected from the tidy-up; repeating the user's add changes nothing.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Fixed a task reporting success when a tool in the same reply had failed. The model now sees the failure and decides again before the task ends.

@@ -122,6 +122,10 @@ class MemoryStore:
             """
         )
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(memories)")}
+        if "source" not in columns:
+            self._conn.execute(
+                "ALTER TABLE memories ADD COLUMN source TEXT NOT NULL DEFAULT 'agent'"
+            )
         if "updated_at" not in columns:
             self._conn.execute(
                 "ALTER TABLE memories ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"
@@ -167,7 +171,17 @@ class MemoryStore:
         # De-duplicate exact matches.
         row = self._conn.execute("SELECT * FROM memories WHERE content = ?", (content,)).fetchone()
         if row:
-            return self._row(row)
+            existing = self._row(row)
+            if source == "user" and existing.source != "user":
+                # The user has now asserted the same fact themselves. Keep the row,
+                # its category and its dates, but its ownership must protect it from
+                # the agent's tidy-up. An already user-owned row is left untouched.
+                self._conn.execute(
+                    "UPDATE memories SET source = 'user' WHERE id = ?", (existing.id,)
+                )
+                self._conn.commit()
+                existing.source = "user"
+            return existing
         item = MemoryItem(
             id="m_" + uuid.uuid4().hex[:8],
             content=content,
