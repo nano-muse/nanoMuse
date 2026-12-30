@@ -521,6 +521,36 @@ Tasks already running can still add charges. The alert and the one-task exceptio
 (`override_once()`) are Python APIs only. The apps have no notification or approval
 control for this budget.
 
+## `[decider]`
+
+To see how often a task would reach a difficulty threshold, set `enabled = true`.
+The Python runtime keeps the task's model and Sentinel permissions unchanged.
+By default there is no scoring request or log.
+
+```toml
+[decider]
+enabled = false
+mode = "shadow"
+threshold = 0.6
+timeout_seconds = 1.5
+model = ""
+```
+
+When enabled, each task that passes the monthly budget check starts with one extra
+request. It sends up to 2,000 characters of task text to the provider in use for that
+turn, without conversation history, attachments or tools. Leave `model` empty to use
+the current model or name another model on the same provider. This can cost extra
+and delay the task. The runtime waits up to `timeout_seconds` for a score and
+continues without one if the request fails or the reply is invalid.
+
+`decider-log.jsonl` in `data_dir` records the wait, a hash of the submitted text
+and either a failure category or a score from 0 to 1. `would_choose` is `escalated`
+at or above `threshold` and `default` below it. The log contains no task text or
+model reply. Scoring is separate from [task budgets](runtime-budgets.md).
+With the [cost ledger](#cost) enabled, completed scoring calls count toward monthly
+spending as `decider:task_difficulty`, even for invalid replies. A timeout without
+a reply leaves no charge in the ledger, though the provider may still bill you.
+
 ## `[server]`
 
 ```toml
@@ -556,6 +586,7 @@ but metered or unknown networks wait for a manual download. See [desktop.md](des
 | `vault.enc`, `vault.key` | encrypted secrets and the key (or `NANOMUSE_VAULT_KEY`) |
 | `audit.jsonl` | append-only audit log |
 | `cost_ledger.jsonl` | optional model usage and estimated costs |
+| `decider-log.jsonl` | optional task difficulty scores and failure categories |
 | `approvals.json` | permissions you granted for 24 hours or always (tool + target, scope, expiry) |
 | `app-settings.json` | what was changed in the app's Connections screen, layered over `config.toml` (no secrets, only `{{vault:NAME}}` references) |
 | `chatgpt.json` | the ChatGPT sign-in's tokens (mode 0600; `nanomuse chatgpt logout` removes it) |
