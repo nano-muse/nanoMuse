@@ -26,6 +26,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed an overflow when a reminder time with a UTC offset fell outside the range of dates that can be stored.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
+- Fixed a reminder failing to save when its randomly assigned ID was already in use.
 - Added Ainestra Cloud as an optional chat provider for your own key, with `deepseek-v4-pro` as the default.
 - Added HaryAI as an optional chat provider for your own key, with `deepseek-flash` as the default. Requests go through HaryAI, a third-party gateway.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.

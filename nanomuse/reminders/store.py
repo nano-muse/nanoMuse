@@ -17,6 +17,7 @@ from __future__ import annotations
 import builtins  # ``list`` is a method name below; the class body needs the type
 import sqlite3
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,6 +28,7 @@ KINDS = ("remind", "task")
 STATUSES = ("active", "done", "cancelled")
 # how long finished one-offs stay in the list
 _KEEP_DONE = timedelta(days=7)
+_ID_ATTEMPTS = 5
 
 
 def _now() -> datetime:
@@ -167,13 +169,20 @@ class ReminderStore:
                 now_local = _now().astimezone().strftime("%Y-%m-%d %H:%M")
                 raise ValueError(f"{at} is in the past; it is now {now_local}")
             first = parsed
-        rid = "r_" + uuid.uuid4().hex[:6]
-        self._conn.execute(
-            "INSERT INTO reminders (id,text,kind,thread,status,next_at,repeat,created_at,"
-            "last_fired_at,fired) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (rid, text, kind, thread or "main", "active", _iso(first), repeat, _iso(_now()), "", 0),
-        )
-        self._conn.commit()
+        when, created = _iso(first), _iso(_now())
+        # Keep short public IDs. Only an ID conflict merits another draw.
+        with nullcontext() if self._conn.in_transaction else self._conn:
+            for _ in range(_ID_ATTEMPTS):
+                rid = "r_" + uuid.uuid4().hex[:6]
+                cur = self._conn.execute(
+                    "INSERT INTO reminders (id,text,kind,thread,status,next_at,repeat,created_at,"
+                    "last_fired_at,fired) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                    (rid, text, kind, thread or "main", "active", when, repeat, created, "", 0),
+                )
+                if cur.rowcount:
+                    break
+            else:
+                raise sqlite3.IntegrityError("could not allocate a unique reminder ID")
         return self.get(rid)  # type: ignore[return-value]
 
     def cancel(self, reminder_id: str) -> Reminder | None:
