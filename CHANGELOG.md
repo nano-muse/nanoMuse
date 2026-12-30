@@ -23,6 +23,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added the model and its confidence, when known, to memory recall. Close matches now favor entries you wrote. Undoing an explicit correction restores your original wording and its priority. For #932.
 - Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
 - Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.
+- Fixed timed calendar events with no duration disappearing at the start of an agenda or search window.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Fixed a task reporting success when a tool in the same reply had failed. The model now sees the failure and decides again before the task ends.
 - Fixed step-limit summaries that came back empty or were cut off before they began. A cut-off summary gets one more try, and its usage and audit entry are now saved like any other reply.
