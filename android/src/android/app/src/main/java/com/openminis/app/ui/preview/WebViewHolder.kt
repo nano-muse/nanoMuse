@@ -45,6 +45,8 @@ class WebViewHolder(
         private set
 
     private var mobileUserAgent: String = ""
+    // nanoMuse: a Library preview retires queued state requests on navigation or dismissal.
+    internal var onDocumentChange: (() -> Unit)? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     val webView: WebView = WebView(appContext).apply {
@@ -124,6 +126,8 @@ class WebViewHolder(
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                // nanoMuse: reloading the same URL also starts a new document.
+                onDocumentChange?.invoke()
                 isLoading = true
                 currentUrl = url
                 AppLogger.debug(TAG, "onPageStarted url=${url.take(160)}")
@@ -402,6 +406,9 @@ class WebViewHolder(
      * doesn't linger. Safe to call multiple times.
      */
     fun destroy() {
+        // nanoMuse: retire the space before detaching the preview.
+        onDocumentChange?.invoke()
+        onDocumentChange = null
         try {
             detach()
             webView.stopLoading()

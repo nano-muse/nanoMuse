@@ -396,7 +396,11 @@ def _parse_when(value: str | None) -> datetime | None:
         when = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return when.astimezone()  # a naive stamp is local time
+    try:
+        return when.astimezone()  # a naive stamp is local time
+    except (OSError, OverflowError, ValueError):
+        # A valid UTC wake time can lie outside the range of local dates.
+        return when if when.tzinfo else None
 
 
 _ACTIVE_DELIVERY_HOSTS: dict[str, str] = {}
@@ -2068,6 +2072,17 @@ class MuseService:
         """Finish source acknowledgements, replay pending shadow notices, then replay work."""
         for delivery in self.deliveries.unfinalized():
             self._finalize_delivery(delivery)
+        # Older hosts sometimes scheduled the slot they had just completed early.
+        # Only a finalized outbox row proves it must not be queued or counted again.
+        for item in self.app.reminders.list("active"):
+            if (
+                item.repeating
+                and item.fired
+                and item.last_fired_at
+                and item.last_fired_at < item.next_at
+                and self.deliveries.was_finalized(item.delivery_key, since=item.created_at)
+            ):
+                self.app.reminders.advance_finalized_slot(item)
         if self.app.shadow_goals.enabled:
             try:
                 notices = self.deliveries.pending_shadow_notices()
@@ -2288,7 +2303,7 @@ class MuseService:
         template = prompts.REMINDER_PROMPT if item.kind == "remind" else prompts.ROUTINE_PROMPT
         label = ("Reminder: " if item.kind == "remind" else "Routine: ") + _short(item.text)
         delivery = self._claim_delivery(
-            f"reminder:{item.id}:{item.next_at}",
+            item.delivery_key,
             kind="reminder",
             source_id=item.id,
             occurrence=item.next_at,

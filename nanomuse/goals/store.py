@@ -83,15 +83,21 @@ def next_check_in(spec: str, after: datetime | None = None) -> datetime | None:
         anchor = now.weekday()  # "weekly" alone: same weekday as today
     day = now.date()
     for _ in range(62):  # two months is enough to hit any monthly anchor
-        candidate = datetime(day.year, day.month, day.day, hour, minute, tzinfo=now.tzinfo)
         fits = (
             cadence == "daily"
             or (cadence == "weekdays" and day.weekday() < 5)
             or (cadence == "weekly" and day.weekday() == anchor)
             or (cadence == "monthly" and day.day == (anchor or 1))
         )
-        if fits and candidate > now:
-            return candidate
+        if fits:
+            wall = datetime(day.year, day.month, day.day, hour, minute)
+            candidate = wall.astimezone()
+            # A missing or repeated local time has two possible offsets. Keep the
+            # starting offset for those slots, as before, and compare actual instants.
+            if candidate != wall.replace(fold=1).astimezone():
+                candidate = wall.replace(tzinfo=now.tzinfo).astimezone()
+            if candidate > now:
+                return candidate
         day += timedelta(days=1)
     return None
 

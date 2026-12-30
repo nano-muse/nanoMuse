@@ -13,6 +13,11 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
+- Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
+- Fixed late completions restarting cancelled routines or counting a run twice.
+- Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
+- Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
+- Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Fixed a task reporting success when a tool in the same reply had failed. The model now sees the failure and decides again before the task ends.
 - Fixed step-limit summaries that came back empty or were cut off before they began. A cut-off summary gets one more try, and its usage and audit entry are now saved like any other reply.
@@ -42,6 +47,12 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed pictures sent from the desktop showing up as file names on phones even with media sync on. For #1144.
 - Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
 - Moved the Asana connector on desktop, Android and iPhone to Asana MCP v2. Old connections now prompt for a new sign-in using your own Asana MCP app's client ID and secret. For #1138.
+- Fixed nanoMuse waiting two minutes and failing to open on Windows when only the uninstaller was missing or empty.
+- Fixed a Windows startup failure during updates. The installer now checks the installed files and retries an incomplete copy before launching nanoMuse.
+
+### Android and iOS
+
+- Added a shared `state.json` for each space and its chat agent. Conflicting saves now keep the first change and return the second as a draft. Leaving or reloading a space cancels pending saves. For #957.
 
 ### Android
 

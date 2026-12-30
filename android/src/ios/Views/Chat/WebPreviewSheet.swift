@@ -28,6 +28,8 @@ final class WebViewHolder: NSObject, ObservableObject {
     @Published var loadError: WebLoadError?
 
     private var observations: [NSKeyValueObservation] = []
+    // nanoMuse: Library previews retire pending state operations on navigation or dismissal.
+    var onDocumentChange: (() -> Void)?
 
     /// Pending navigation request — deferred until `startIfNeeded()` is
     /// called by the hosting SwiftUI view in `.onAppear`. See the comment
@@ -373,6 +375,8 @@ extension WebViewHolder: WKNavigationDelegate {
     // timeout — the server response never arrives); `didFail` covers failures
     // after a response started. A real load starting/finishing clears it.
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        // nanoMuse: even a reload of the same URL starts a different document.
+        onDocumentChange?()
         if loadError != nil { loadError = nil }
     }
 

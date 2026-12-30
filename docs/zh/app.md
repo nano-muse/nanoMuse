@@ -78,10 +78,12 @@ nanomuse serve --port 9000 --no-qr
 **目标**。分为定期检查的「追踪」和逐步执行的其他「目标」。每行显示随计划推进填充的进度圆圈、下次跟进或最近更新或到期日，以及完成步数。智能体或用户都可创建，用户使用「+」。目标可分健康、财务、职业、学习、人际、家庭、居家、旅行、创作，选填到期日期和跟进周期。计划步骤可为待办、进行中、完成或受阻，并可写备注。「现在就推进」会执行一轮后台任务并将结果发送到主要聊天；「现在跟我确认进度」立即发送跟进提醒。
 
 - *目标日期*：卡片显示「5 天后到期」或「原定 9 月 12 日到期」。后台选择任务时优先逾期目标，并告知模型。
-- *跟进*：例如每天 08:00、工作日 07:30、每周一 09:00、每月 1 日。到时只发短消息，说明目标、下一小步并询问进度，不执行任务。用户主动设置的跟进在所有主动性档位有效，但会避开免打扰时段。「日程」显示后续安排。
+- *跟进*：例如每天 08:00、工作日 07:30、每周一 09:00、每月 1 日。到时只发短消息，说明目标、下一小步并询问进度，不执行任务。用户主动设置的跟进在所有主动性档位有效，但会避开免打扰时段。「日程」显示后续安排。例程和跟进按计划日期的本地时间计算，例如切换夏令时后，每天 08:00 的计划仍在本地 08:00 到期。
 - *计划变更*：模型发现计划不合适时，先提出剩余步骤的新方案和理由，不直接修改。提案卡片出现在目标页顶部及目标详情。「采用 nanoMuse 的计划」保留已完成步骤，替换剩余部分；「保留我的计划」维持原样。两种选择都会留下备注。
 
 **提醒和例程**。你可以在聊天中要求，例如六点提醒打电话、每工作日 07:30 提供天气，也可从「日程」添加。提醒只在指定时间向原聊天发一条短消息；例程会使用工具执行任务，例如读收件箱、检查网页或运行脚本，再汇报。周期格式为 `daily 08:00`、`weekdays 07:30`、`weekly mon 09:00`、`monthly 1 09:00`。用户明确设置的时间不受主动性或免打扰影响，聊天繁忙时排队等待，不会丢弃。已触发项在「最近完成」保留一周。终端可用 `nanomuse reminders list | add | cancel`。
+
+手动提前运行也算本次执行。例如，每天 08:00 的例程在 07:55 提前完成，下一次是次日 08:00。如果旧版把已完成的这次任务仍列为下次执行，运行时启动时会直接排到下一次，不重复执行。取消例程后，已排队的任务仍可能完成，但不会让例程恢复执行。
 
 提醒、例程、目标推进、目标检查和触发器，在进入聊天队列前会先写入数据目录的 `scheduled-deliveries.db` 持久投递队列。运行结束后才标为已触发，完成、失败或停止都算结束。崩溃或重启使排队中、运行中的任务未能结束时，下次启动会重新排入一次；已完成的同一次投递不会重复。因此会修改外部数据的例程，在重做前应检查原修改是否已发生。
 
@@ -104,7 +106,23 @@ hub 自动重连时，设备触发器会保留上次观察到的在线状态。�
 
 列表会查找 `spaces/<name>/index.html`，跳过空文件和符号链接。文件夹名以字母、汉字等文字或数字开头，中间可以有空格，也可以用下划线和连字符。
 
-iPhone 和 Android 显示当前可见对话中最近修改的 600 个空间。切换账号时，已打开的空间预览会关闭，列表会刷新。不同对话可以有同名空间，点开后通过 `minis://workspace/spaces/<name>/index.html` 进入各自的工作区。网页版使用运行时的工作区和上面介绍的沙箱预览。空间不共享状态，也不跨设备同步。
+iPhone 和 Android 显示当前可见对话中最近修改的 600 个空间。切换账号时，已打开的空间预览会关闭，列表会刷新。不同对话可以有同名空间，点开后通过 `minis://workspace/spaces/<name>/index.html` 进入各自的工作区。
+
+在手机上从「空间」打开页面后，页面和原对话的智能体可以共用一份 UTF-8 编码的 JSON 文档 `spaces/<name>/state.json`。智能体用现有文件工具读写，页面用下面的方法。Android 的系统 WebView 需要支持在文档开始加载时注入脚本和收发网页消息。
+
+```js
+const space = window.nanoMuseSpace
+if (space) {
+  const state = await space.getState() ?? { count: 0 }
+  await space.setState({ ...state, count: state.count + 1 })
+}
+```
+
+两个方法都返回 Promise。文件不存在时，读取返回 `null`。每次写入会替换整份文档（最大 1 MB）。JSON 损坏、值无法序列化、文件过大或路径不安全时，Promise 会以错误结束。读取失败会保留原文件。空间跳过符号链接。智能体修改文件后，页面可以再次调用 `getState()`，也可以重新打开页面。已打开的页面不会自动收到更新。
+
+编辑前先读取。页面会记住读取时的版本，智能体把 `file_read` 返回的 `space_revision` 传给 `file_write` 或 `file_edit`。文件已变动时，后一次保存会报 `conflict`，保留先保存的内容。页面可从 `error.unsavedValue` 取回草稿。智能体会收到本地草稿路径，里面保存了拟写入的文档或编辑请求。请先重读最新状态，合并修改后再保存。直接用 Shell 写入会绕过这项检查。
+
+页面只能读写当前空间的状态。关闭、离开或重新加载页面时，尚未完成的保存会取消。普通聊天预览和网页版不提供这个接口。网页版使用运行时的工作区和上面介绍的沙箱预览。空间不跨设备同步。
 
 **形象**。聊天顶部的龙下方显示当前聊天状态：正在做什么，或等待你回答。各状态图位于 `web/public/avatars/dragon-*.webp`，待命时静候，工作时戴耳机在小电脑前输入，等待时看水晶球，完成时抱星星，工具失败或拒绝时出现汗滴。点击形象也会有回应。[形象工作室](avatar.md)绘制的面孔使用相同状态；设置中可换成整体呼吸、摇摆或跳动的 emoji。Android 还可用自己的短视频作形象，仅保留在该手机，见 [avatar.md](avatar.md#your-own-clip)。开启 `prefers-reduced-motion` 后全部动画停止。
 
@@ -253,7 +271,7 @@ Android 和 iPhone 都能自己检查这些公开来源，电脑关机也可以�
 | DELETE | `/api/feed/posts/{id}` | 删除指定文章。 |
 | GET | `/api/upcoming` | 返回 `{proactivity, proactive, interval_minutes, effective_interval_minutes, quiet_hours, quiet_until, next_pass_at, next_wake_at, followups[], waiting_followup, queue[{goal_id, title, category, due, overdue, next_step, progress}], check_ins[{goal_id, title, at, cadence}], reminders[], triggers{items[], available{mail, event, hook, device}, mail_checked_at, mail_error, mail_poll_minutes}, busy}`。`next_wake_at` 为提醒、目标检查或后台任务中最近的待执行时间，供能够设置系统闹钟的宿主使用，见 [local-runtime.md](local-runtime.md#waking-up)。 |
 | POST | `/api/tick` | 立即唤醒调度器，检查并执行已到期工作，返回 `{ok, next_wake_at}`。Android 的系统闹钟触发后调用此接口。 |
-| GET / POST | `/api/reminders[?all=1]` | 获取活跃提醒，带参数时获取最近全部提醒；或创建 `{text, at ("YYYY-MM-DD HH:MM") or repeat ("daily 08:00", …), kind (remind · task), thread}`。 |
+| GET / POST | `/api/reminders[?all=1]` | 获取活跃提醒，带参数时获取最近全部提醒；或创建 `{text, at ("YYYY-MM-DD HH:MM") or repeat ("daily 08:00", …), kind (remind · task), thread}`。时间超出 UTC 存储范围时，接口返回 HTTP 400，不创建提醒。已保存的时间若超出本地日期范围，终端和提醒工具会显示 UTC 时间。 |
 | POST / DELETE | `/api/reminders/{id}/fire`、`/api/reminders/{id}` | 立即在原聊天发送提醒；或取消该提醒。 |
 | GET / POST | `/api/triggers` | 列出触发器及各类型连接器是否可用；或创建 `{kind (mail · event · hook · device), text, match, lead_minutes, thread}`。hook 类型返回其 `url`。 |
 | POST / DELETE | `/api/triggers/{id}/fire`、`/api/triggers/{id}` | 通过样例事件立即执行触发器；或取消它。 |
