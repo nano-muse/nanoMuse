@@ -198,6 +198,14 @@ class SpaceFiles(private val filesDir: File, val id: SpaceId) {
     companion object {
         const val STATE_LIMIT = 1024 * 1024
         const val ICON_LIMIT = 512 * 1024
+        /** A small compressed PNG can still describe a very large bitmap. */
+        internal fun iconSampleSize(width: Int, height: Int): Int? {
+            if (width !in 1..16384 || height !in 1..16384 || width.toLong() * height > 4096L * 4096) return null
+            var sample = 1
+            while (maxOf(width, height) > 160 * sample) sample *= 2
+            return sample
+        }
+
         private val state = Paths.get("state.json")
         private val png = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
         private val end = byteArrayOf(0, 0, 0, 0, 73, 69, 78, 68, -82, 66, 96, -126) // IEND

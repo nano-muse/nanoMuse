@@ -242,4 +242,24 @@ class SpaceFilesTest {
         assertNotEquals(SpacePins.key("a"), SpacePins.key("b"))
         assertNotEquals(SpacePins.key("a"), SpacePins.key(AccountScope.LOCAL))
     }
+
+    @Test fun firstSignInKeepsOnlyPinsForChatsThatActuallyMove() {
+        val first = SpaceId("chat1", "同名")
+        val second = SpaceId("chat2", "同名")
+        val stale = SpaceId("removed", "old")
+        val local = SpacePins.encode(listOf(second, first, stale))
+        val owned = SpacePins.encode(listOf(first))
+        assertEquals(listOf(second), SpacePins.decode(SpacePins.inherit(null, local, setOf("chat2"))))
+        assertEquals(listOf(first, second), SpacePins.decode(SpacePins.inherit(owned, local, setOf("chat1", "chat2"))))
+        assertEquals(listOf(first), SpacePins.decode(SpacePins.inherit(owned, local, emptySet())))
+    }
+
+    @Test fun iconSamplingBoundsDecodedPixelsIndependentlyOfFileSize() {
+        assertNull(SpaceFiles.iconSampleSize(0, 160))
+        assertNull(SpaceFiles.iconSampleSize(16384, 16384))
+        assertNull(SpaceFiles.iconSampleSize(Int.MAX_VALUE, 100))
+        assertEquals(1, SpaceFiles.iconSampleSize(160, 160))
+        assertEquals(4, SpaceFiles.iconSampleSize(321, 16))
+        assertEquals(32, SpaceFiles.iconSampleSize(4096, 4096))
+    }
 }

@@ -81,6 +81,7 @@ import io.github.nanomuse.chat.protectedDrawerSessions
 import io.github.nanomuse.chat.resolveChatRowActivity
 import io.github.nanomuse.chat.sortSideChatsByActivity
 import io.github.nanomuse.cloud.NanoMuseCloud
+import io.github.nanomuse.feed.FeedFlow
 import io.github.nanomuse.guard.RiskGate
 import io.github.nanomuse.guard.SessionAccess
 import io.github.nanomuse.hub.DeviceConversations
@@ -441,10 +442,16 @@ fun SideChatDrawer(
             }
         }
 
-        val spaces = remember(pins.items, query) {
-            pins.items.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
+        val hidden by ConversationSync.hidden.collectAsState()
+        val feed by FeedFlow.hidden.collectAsState()
+        val spaces = remember(pins.items, hidden, feed, query) {
+            pins.items.filter {
+                it.sessionId !in hidden && it.sessionId !in feed &&
+                    (query.isBlank() || it.name.contains(query, ignoreCase = true))
+            }
         }
-        val visibleIds = remember(sessions) { sessions.mapTo(hashSetOf()) { it.id } }
+        val names = remember(spaces) { spaces.groupingBy { it.name }.eachCount() }
+        val sessionById = remember(sessions) { sessions.associateBy { it.id } }
         if (sideChats.isEmpty() && visibleDeviceChats.isEmpty() && spaces.isEmpty()) {
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp),
@@ -475,17 +482,25 @@ fun SideChatDrawer(
         } else {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
                 items(spaces, key = { "space/${it.sessionId}/${it.name}" }) { id ->
-                    var menu by remember { mutableStateOf(false) }
+                    var menu by remember(pins) { mutableStateOf(false) }
+                    val source = sessionById[id.sessionId]
                     Box {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .combinedClickable(onClick = { onOpenSpace(id) }, onLongClick = { menu = true })
                                 .padding(horizontal = 26.dp, vertical = 8.dp),
                         ) {
-                            SpaceIcon(id, 30.dp, visible = showSpaceIcons && id.sessionId in visibleIds)
-                            Text(id.name, color = nmInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            SpaceIcon(id, pins.account, 30.dp, visible = showSpaceIcons && source != null)
+                            Column(Modifier.weight(1f)) {
+                                Text(id.name, color = nmInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (names[id.name] != 1 && id.sessionId !in protectedSessions) {
+                                    source?.title?.takeIf { it.isNotBlank() }?.let {
+                                        Text(it, color = nmMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(

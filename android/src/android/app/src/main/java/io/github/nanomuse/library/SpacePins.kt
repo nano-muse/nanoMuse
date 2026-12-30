@@ -7,6 +7,10 @@ import org.json.JSONObject
 object SpacePins {
     fun key(account: String) = "space_pins.$account"
 
+    /** Only the local chats transferred into this account take their sidebar pins with them. */
+    fun inherit(existing: String?, local: String, transferred: Set<String>): String =
+        encode((decode(existing) + decode(local).filter { it.sessionId in transferred }).distinct())
+
     fun decode(raw: String?): List<SpaceId> {
         val items = runCatching { JSONArray(raw ?: return emptyList()) }.getOrNull() ?: return emptyList()
         return (0 until items.length()).mapNotNull { i ->
