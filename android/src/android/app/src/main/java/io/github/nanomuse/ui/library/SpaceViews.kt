@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.nanomuse.account.AccountData
+import io.github.nanomuse.guard.SessionAccess
 import io.github.nanomuse.library.SpaceFiles
 import io.github.nanomuse.library.SpaceId
 import io.github.nanomuse.library.SpacePins
@@ -50,9 +52,11 @@ class PinnedSpaces(private val context: Context, val account: String) {
 
     fun observe(): () -> Unit {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
-            if (changed == key) items = SpacePins.decode(prefs.getString(key, null))
+            if (changed == null || changed == key) items = SpacePins.decode(prefs.getString(key, null))
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
+        // A sign-in can restore the preferences between composition and registration.
+        items = SpacePins.decode(prefs.getString(key, null))
         return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 }
@@ -66,24 +70,24 @@ internal fun rememberPinnedSpaces(account: String): PinnedSpaces {
 }
 
 @Composable
-internal fun SpaceIcon(id: SpaceId, size: Dp, visible: Boolean = true) {
+internal fun SpaceIcon(id: SpaceId, account: String, size: Dp, visible: Boolean = true) {
     val context = LocalContext.current
-    key(id, visible) {
+    val protected by SessionAccess.protected.collectAsState()
+    val show = visible && id.sessionId !in protected
+    key(account, id, show) {
         val bitmap by produceState<ImageBitmap?>(null) {
-            if (visible && id.valid) value = withContext(Dispatchers.IO) {
+            if (show && id.valid) value = withContext(Dispatchers.IO) {
+                if (AccountData.key(context) != account) return@withContext null
                 val data = SpaceFiles(context.filesDir, id).icon() ?: return@withContext null
                 runCatching {
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(data, 0, data.size, options)
-                    if (options.outMimeType != "image/png" ||
-                        options.outWidth !in 1..16384 || options.outHeight !in 1..16384) return@runCatching null
+                    if (options.outMimeType != "image/png") return@runCatching null
+                    options.inSampleSize = SpaceFiles.iconSampleSize(options.outWidth, options.outHeight)
+                        ?: return@runCatching null
                     options.inJustDecodeBounds = false
-                    options.inSampleSize = 1
-                    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 160) {
-                        options.inSampleSize *= 2
-                    }
                     BitmapFactory.decodeByteArray(data, 0, data.size, options)?.asImageBitmap()
-                }.getOrNull()
+                }.getOrNull()?.takeIf { account == AccountData.key(context) }
             }
         }
         val icon = bitmap

@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import com.openminis.app.R
@@ -79,11 +81,14 @@ import io.github.nanomuse.library.LibraryEntry
 import io.github.nanomuse.library.LibraryIndex
 import io.github.nanomuse.library.LibraryKind
 import io.github.nanomuse.account.AccountData
+import io.github.nanomuse.guard.AppAccess
+import io.github.nanomuse.guard.SessionAccess
 import io.github.nanomuse.library.SpaceFiles
 import io.github.nanomuse.library.SpaceId
 import io.github.nanomuse.library.SpaceIndex
 import io.github.nanomuse.ui.home.relativeDay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -185,13 +190,32 @@ fun LibraryTab(
 @Composable
 internal fun SpacePreview(id: SpaceId, account: String, chats: ChatRepository, dismiss: () -> Unit) {
     val context = LocalContext.current
+    val protected by SessionAccess.protected.collectAsState()
+    val sid = id.sessionId
+    fun accessible() = !AppAccess.locked.value && !SessionAccess.isLocked(sid) &&
+        account == AccountData.key(context)
+    if (sid in protected) {
+        // A pinned page can be open without its original chat on screen.
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(sid, lifecycle) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) SessionAccess.leave(sid)
+                if (!accessible()) dismiss()
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer); SessionAccess.leave(sid) }
+        }
+        LaunchedEffect(sid) {
+            while (accessible()) delay(1000)
+            dismiss()
+        }
+    }
     val scope = rememberCoroutineScope()
     var holder by remember(id, account) { mutableStateOf<WebViewHolder?>(null) }
     LaunchedEffect(id, account) {
-        val sid = id.sessionId
-        suspend fun visible() = account == AccountData.key(context) &&
+        suspend fun visible() = accessible() &&
             chats.getSession(sid) != null && sid !in LibraryIndex.hiddenSessions(context) &&
-            account == AccountData.key(context)
+            accessible()
 
         val files = withContext(Dispatchers.IO) {
             runCatching {
@@ -203,7 +227,7 @@ internal fun SpacePreview(id: SpaceId, account: String, chats: ChatRepository, d
                 files.takeIf { action?.item?.file == it.page }
             }.getOrNull()
         }
-        holder = files?.let {
+        holder = files?.takeIf { accessible() }?.let {
             runCatching {
                 WebViewHolder(context.applicationContext, Uri.fromFile(it.page).toString()).apply {
                     installSpaceBridge(this, it, scope, ::visible)
@@ -217,7 +241,7 @@ internal fun SpacePreview(id: SpaceId, account: String, chats: ChatRepository, d
     }
     holder?.let { web ->
         DisposableEffect(web) { onDispose { web.destroy() } }
-        WebPreviewBottomSheet(web, onDismiss = dismiss, fallbackTitle = id.name, pinSessionId = id.sessionId)
+        WebPreviewBottomSheet(web, onDismiss = dismiss, fallbackTitle = id.name, pinSessionId = sid.takeUnless { it in protected })
     }
 }
 
@@ -292,7 +316,7 @@ private fun LibraryRow(
                 contentAlignment = Alignment.Center,
             ) {
                 if (space != null) {
-                    SpaceIcon(space, 46.dp)
+                    SpaceIcon(space, pins.account, 46.dp)
                 } else if (item.isImageFile) {
                     AsyncImage(model = item.file, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 } else {

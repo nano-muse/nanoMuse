@@ -84,6 +84,7 @@ import io.github.nanomuse.ui.avatar.rememberAgentMood
 import io.github.nanomuse.ui.feed.FeedTab
 import io.github.nanomuse.ui.feed.FeedUi
 import io.github.nanomuse.ui.goals.GoalsTab
+import io.github.nanomuse.ui.guard.rememberProtectedSessionAction
 import io.github.nanomuse.ui.header.openSoulSettings
 import io.github.nanomuse.ui.header.rememberNanoMuseStatusLine
 import io.github.nanomuse.ui.ideas.IdeasTab
@@ -391,6 +392,12 @@ fun NanoMuseHome(
     val pins = rememberPinnedSpaces(spaceAccount)
     val homeShell: @Composable () -> Unit = {
     var space by remember(pins, signedIn, hiddenSessions) { mutableStateOf<SpaceId?>(null) }
+    val authorize = rememberProtectedSessionAction()
+    val openSpace: (SpaceId) -> Unit = { id ->
+        authorize(id.sessionId) {
+            if (pins.account == AccountData.key(context)) space = id
+        }
+    }
     space?.let { id ->
         androidx.compose.runtime.key(pins, id) {
             SpacePreview(id, pins.account, chatRepository) { space = null }
@@ -408,7 +415,7 @@ fun NanoMuseHome(
                 SideChatDrawer(
                     pins = pins,
                     showSpaceIcons = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open,
-                    onOpenSpace = { closeDrawer(); space = it },
+                    onOpenSpace = { closeDrawer(); openSpace(it) },
                     agentName = agentName,
                     chatRepository = chatRepository,
                     mainSessionId = mainSessionId,
@@ -604,7 +611,7 @@ fun NanoMuseHome(
                                 HomeTab.LIBRARY -> androidx.compose.runtime.key(spaceAccount, signedIn, hiddenSessions) {
                                     LibraryTab(
                                         pins = pins,
-                                        onOpenSpace = { space = it },
+                                        onOpenSpace = openSpace,
                                         header = header,
                                         chatRepository = chatRepository,
                                         onPreview = { item ->
