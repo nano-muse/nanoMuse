@@ -344,9 +344,11 @@ class MemoryStore:
         self, limit: int | None = 1000, *, include_approval_feedback: bool = False
     ) -> list[MemoryItem]:
         """A bounded listing. Approval notes are recalled by the gate, not the general index."""
+        # Preserve insertion order for ties in the legacy list and keyword search.
+        # Otherwise the page index can break ties by a randomly assigned ID.
         rows = self._conn.execute(
             "SELECT * FROM memories WHERE (? OR category <> 'approval_feedback') "
-            "ORDER BY created_at DESC LIMIT ?",
+            "ORDER BY created_at DESC, rowid ASC LIMIT ?",
             (include_approval_feedback, -1 if limit is None else limit),
         ).fetchall()
         return [self._row(r) for r in rows]
