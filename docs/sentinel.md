@@ -262,8 +262,12 @@ in the loop, and the in-process Sentinel stays in charge of everything else
 When it is on, the app spawns the gatekeeper as a child process at startup
 and stops it at shutdown. An app that asked for it does not start without
 it: no key, a platform that cannot name its peer, or a child that will not
-start all stop startup rather than letting the agent run ungated. The key is
-handed over on a file descriptor at spawn on Linux and macOS; on Windows,
+start all stop startup rather than letting the agent run ungated. The web
+server follows the same rule: it refuses to open when the gatekeeper cannot
+start, and if the failure only lands after the server has opened its socket,
+`/api/health` reports `ok: false` with the reason instead of reporting
+healthy. The key is handed over on a file descriptor at spawn on Linux and
+macOS; on Windows,
 and in production generally, the child reads it from the OS keychain
 instead (service nanomuse-gatekeeper, account audit-signing, provisioned
 by `nanomuse gatekeeper-keygen`; on Windows that is Credential Manager,

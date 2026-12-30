@@ -284,6 +284,31 @@ def test_a_key_file_with_a_broad_acl_is_refused_on_windows(
         log.record("tool_call", tool="shell")
 
 
+def test_an_existing_key_file_wins_over_minting_a_keychain_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """keyring ships with the runtime now; an install that signed its chain
+    with the key file must keep that key instead of minting a fresh keychain
+    key that would break verification of the lines already written."""
+    import types
+
+    monkeypatch.delenv("NANOMUSE_AUDIT_KEY", raising=False)
+    minted: list[str] = []
+    fake = types.ModuleType("keyring")
+    fake.get_password = lambda service, account: None  # type: ignore[attr-defined]
+    fake.set_password = lambda service, account, value: minted.append(value)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    key_file = tmp_path / "audit.key"
+    key_file.write_text(KEY.hex(), encoding="utf-8")
+    if sys.platform != "win32":
+        os.chmod(key_file, 0o600)
+    log = AuditLog(tmp_path / "audit.jsonl")
+    log.record("tool_call", tool="shell")
+    assert log.key_source == "file"
+    assert minted == []
+    assert AuditLog(tmp_path / "audit.jsonl").verify().ok
+
+
 def test_the_environment_key_is_used_when_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

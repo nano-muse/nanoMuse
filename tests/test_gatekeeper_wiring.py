@@ -383,6 +383,28 @@ async def test_unattended_run_asks_nobody_either_way(tmp_path: Path):
         assert not [e for e in gate.ui.events if e[0] == "approval"], on
 
 
+async def test_unattended_local_person_and_background_either_way(tmp_path: Path):
+    """unattended_local x gatekeeper on/off x local/background: a locally
+    requested step the policy would ask about runs without a prompt, a
+    background run is refused without one, and consulting the gatekeeper
+    changes neither answer."""
+    settings = SentinelSettings(mode="unattended_local", always_ask_tools=["sender"])
+    async for on, gate in _both_ways(tmp_path / "ul", settings, HeadlessUI):
+        token = gate.begin_task("local request", run="person")
+        try:
+            local = await gate.guard(call("sender", host="example.com"), Sender())
+        finally:
+            gate.end_task(token)
+        assert local.ok, on
+        token = gate.begin_task("scheduled job", run="schedule")
+        try:
+            background = await gate.guard(call("sender", host="example.com"), Sender())
+        finally:
+            gate.end_task(token)
+        assert not background.ok, on
+        assert not [e for e in gate.ui.events if e[0] == "approval"], on
+
+
 async def test_repeated_sensitive_action_asks_again_either_way(tmp_path: Path):
     async for on, gate in _both_ways(tmp_path / "rep", SentinelSettings(), ScopedUI):
         tool = _SensitiveEcho()
@@ -400,3 +422,68 @@ async def test_write_retry_identity_is_enforced_either_way(tmp_path: Path):
         changed = await gate.guard(call("echo", text="x"), tool, retry_identity="file-identity-2")
         assert not changed.ok, on
         assert "retry" in (changed.error or ""), on
+
+
+# ---------------------------------------------------------------------------
+# The web app when the gatekeeper cannot start: it must not present as
+# healthy. Within the startup grace the server refuses to open at all;
+# past it, /api/health reports ok=false with the reason, and tool calls
+# still fail closed.
+
+
+def _web_service(tmp_path: Path, start_grace: float):
+    import os
+
+    from nanomuse.llm import MockLLM
+    from nanomuse.server import create_app
+    from nanomuse.server.service import MuseService
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        sentinel=SentinelSettings(
+            gatekeeper=True,
+            gatekeeper_socket=Path("/tmp") / f"nanomuse-gk-web-{os.getpid()}.sock",
+        ),
+    )
+    settings.agent.workspace = tmp_path / "workspace"
+    settings.llm.api_key = "test"
+    settings.llm.stream = False
+    settings.server.token = "secret-token"
+    settings.server.start_grace = start_grace
+    settings.ensure_dirs()
+    service = MuseService(settings, llm=MockLLM([]))
+    return service, create_app(settings, service)
+
+
+def test_the_web_app_does_not_open_without_its_gatekeeper(tmp_path: Path):
+    from fastapi.testclient import TestClient
+
+    from nanomuse.sentinel.gatekeeper import GatekeeperUnavailable
+
+    _drop_spawn_key()  # the keychain must really be empty for this
+    service, app = _web_service(tmp_path, start_grace=30)
+    with pytest.raises(GatekeeperUnavailable), TestClient(app):
+        pass
+    assert "gatekeeper" in service.startup_error
+
+
+def test_health_reports_a_gatekeeper_that_failed_after_the_grace(tmp_path: Path):
+    import time
+
+    from fastapi.testclient import TestClient
+
+    _drop_spawn_key()  # the keychain must really be empty for this
+    service, app = _web_service(tmp_path, start_grace=0)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        deadline = time.time() + 30
+        health = client.get("/api/health").json()
+        while health["ok"] and time.time() < deadline:
+            time.sleep(0.1)
+            health = client.get("/api/health").json()
+        assert health["ok"] is False
+        assert "gatekeeper" in health["error"]
+        # and a tool call still fails closed, with the reason said plainly
+        result = client.portal.call(service.app.sentinel.guard, call("echo", text="hi"), Echo())
+        assert not result.ok
+        assert "gatekeeper is unavailable" in (result.error or "")
+        assert "tell the user" in (result.error or "")

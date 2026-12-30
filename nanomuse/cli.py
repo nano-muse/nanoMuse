@@ -406,10 +406,20 @@ def serve(
             f"[red]server dependencies missing: {exc}[/red]  →  pip install 'nanomuse[server]'"
         )
         raise typer.Exit(1) from exc
+    from nanomuse.sentinel.gatekeeper import GatekeeperUnavailable
+
     try:
         _serve(settings, host=host, port=port, print_qr=not no_qr)
     except KeyboardInterrupt:  # pragma: no cover
         console.print("\n[yellow]stopped[/yellow]")
+    except GatekeeperUnavailable as exc:
+        console.print(
+            f"[red]✗[/red] the gatekeeper could not start, so nanoMuse will not run "
+            f"without it: {exc}\n"
+            "Provision its key with `nanomuse gatekeeper-keygen`, or turn "
+            "[sentinel] gatekeeper off."
+        )
+        raise typer.Exit(1) from exc
     except PermissionError as exc:
         console.print(
             f"[red]the data directory is not writable[/red] ({settings.data_dir}): {exc.strerror or exc}\n"
