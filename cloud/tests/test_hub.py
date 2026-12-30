@@ -1437,6 +1437,35 @@ def replay_pair() -> tuple[Hub, Connection, Connection]:
     return hub, pc, phone
 
 
+@pytest.mark.parametrize("flags", [{}, {"keep_result": False}, {"keep_result": "true"}])
+@pytest.mark.parametrize("dropped", [False, True])
+async def test_plain_calls_are_not_fingerprinted_or_cached(
+    monkeypatch: pytest.MonkeyPatch, replay_pair: tuple[Hub, Connection, Connection], flags: dict, dropped: bool
+) -> None:
+    hub, pc, phone = replay_pair
+    monkeypatch.setattr("nanomuse_cloud.hub._request_fingerprint", Mock(side_effect=AssertionError("plain call was fingerprinted")))
+    action = "file.get" if dropped else "screen"
+    call = {"type": "call", "id": "plain", "to": pc.device_id, "action": action}
+    await hub.route(phone, {**call, **flags})
+    assert json.loads(pc.queue.popleft()[0]) == {"type": "call", "id": "plain", "from": phone.brief(), "action": action, "args": {}}
+    retry = {**call, "retry": True}
+    await hub.route(phone, retry)
+    assert json.loads(phone.queue.popleft()[0])["code"] == "result_unavailable"
+    if dropped:
+        await hub._fail_pending_for(phone)
+    assert not hub.dropped
+    result = {"type": "result", "id": "plain", "ok": True, "body": {"data": "sample"}}
+    await hub.route(pc, result)
+    if dropped:
+        assert json.loads(pc.queue.popleft()[0])["code"] == "unknown_call"
+    else:
+        assert json.loads(phone.queue.popleft()[0])["body"] == result["body"]
+    assert not hub.answered
+    await hub.route(phone, {**retry, "keep_result": True})
+    assert json.loads(phone.queue.popleft()[0])["code"] == "result_unavailable"
+    assert not pc.queue
+
+
 async def test_replay_limits_use_utf8_bytes_and_do_not_limit_delivery(
     monkeypatch: pytest.MonkeyPatch, replay_pair: tuple[Hub, Connection, Connection]
 ) -> None:
@@ -1445,8 +1474,9 @@ async def test_replay_limits_use_utf8_bytes_and_do_not_limit_delivery(
     monkeypatch.setattr("nanomuse_cloud.hub.ANSWER_CACHE_BYTES", 800)
 
     async def finish(call_id: str, count: int, *, dropped: bool = False) -> None:
-        await hub.route(phone, {"type": "call", "id": call_id, "to": pc.device_id, "action": "info"})
-        assert json.loads(pc.queue.popleft()[0])["id"] == call_id
+        await hub.route(phone, {"type": "call", "id": call_id, "to": pc.device_id, "action": "info", "keep_result": True})
+        dispatched = json.loads(pc.queue.popleft()[0])
+        assert dispatched["id"] == call_id and "keep_result" not in dispatched
         if dropped:
             await hub._fail_pending_for(phone)
         body = {"text": "界" * count}
@@ -1473,7 +1503,7 @@ async def test_replay_limits_use_utf8_bytes_and_do_not_limit_delivery(
     for call_id in ("a2", "a3"):
         assert (await recover(call_id))["body"] == {"text": "界" * 90}
 
-    # A legacy caller can still recycle a finished id. If its new result is
+    # A caller can still recycle a finished id. If its new result is
     # too big, the old answer must not be returned in its place.
     await finish("a2", 150)
     assert (await recover("a2"))["code"] == "result_unavailable"
@@ -1484,7 +1514,7 @@ async def test_a_late_answer_stays_with_its_original_call_until_expiry(
 ) -> None:
     hub, pc, phone = replay_pair
     call = {"type": "call", "id": "same", "to": pc.device_id, "action": "info"}
-    await hub.route(phone, call)
+    await hub.route(phone, {**call, "keep_result": True})
     assert json.loads(pc.queue.popleft()[0])["id"] == "same"
     await hub._fail_pending_for(phone)
 
@@ -1530,7 +1560,7 @@ def _pair(client, phone_id="phone-1", pc_id="pc-1"):
 
 
 def _call_and_answer(phone, pc, call_id, body=None):
-    phone.send_json({"type": "call", "id": call_id, "to": "pc-1", "action": "shell", "args": {"command": "uname"}})
+    phone.send_json({"type": "call", "id": call_id, "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "keep_result": True})
     call = pc.receive_json()
     assert call["type"] == "call" and call["id"] == call_id
     pc.send_json({"type": "result", "id": call_id, "ok": True, "body": body or {"stdout": "Linux\n"}})
@@ -1606,7 +1636,7 @@ def test_a_retry_while_the_first_call_is_still_running_fails_closed(client):
     failure, not a second dispatch, and the first call still answers normally."""
     phone, pc = _pair(client)
     try:
-        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}})
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "keep_result": True})
         assert pc.receive_json()["type"] == "call"
         phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True})
         err = phone.receive_json()
@@ -1639,7 +1669,7 @@ def test_a_retry_after_the_caller_dropped_mid_call_does_not_run_it_again(client)
             ws.send_json({"type": "ping"})
             assert _skip_devices(ws)["type"] == "pong"
 
-        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}})
+        phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "keep_result": True})
         assert pc.receive_json()["type"] == "call"  # the one and only execution starts
         phone.__exit__(None, None, None)  # the caller drops mid-flight
 
@@ -1731,7 +1761,9 @@ def test_fifty_dropped_calls_never_run_twice(client):
         for i in range(50):
             call_id = f"chaos-{i}"
             mode = rng.choice(["clean", "drop-after-answer", "replay-twice", "drop-caller-first"])
-            phone.send_json({"type": "call", "id": call_id, "to": "pc-1", "action": "shell", "args": {"command": "uname"}})
+            phone.send_json(
+                {"type": "call", "id": call_id, "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "keep_result": True}
+            )
             call = pc.receive_json()
             assert call["type"] == "call"
             executions[call_id] = executions.get(call_id, 0) + 1

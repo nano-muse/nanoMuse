@@ -466,20 +466,29 @@ class HubClient:
         """Ask device ``to`` to carry out ``action``; the result body, or :class:`HubError`.
         ``on_event`` gets every progress frame (tool steps, approvals, images) meanwhile.
 
-        ``retries`` allows recovery of a dropped call's result using the same id
-        within the original timeout (docs/hub.md). A refused or timed out call
-        is never retried. An explicit ``call_id`` stays reserved through reconnect.
+        Positive ``retries`` asks a supporting relay to keep this result for
+        recovery within the original timeout (docs/hub.md). A refused or timed
+        out call is never retried. An explicit ``call_id`` stays reserved through
+        reconnect.
         """
         call_id = call_id or uuid.uuid4().hex[:16]
         if call_id in self._pending:
             raise HubError("duplicate_call", "a call with that id is still waiting")
         request = {"type": "call", "id": call_id, "to": to, "action": action, "args": args or {}}
+        keep_result = retries > 0 and self.connected.is_set() and "result_replay" in self.features
+        initial = {**request, "keep_result": True} if keep_result else request
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         attempts = 0
         try:
             while True:
                 if attempts > 0:
+                    if not keep_result:
+                        raise HubError(
+                            "result_unavailable",
+                            "the outcome is uncertain: the original relay did not offer "
+                            "result_replay, so the call was not sent again",
+                        )
                     # No await between checking this welcome and _send taking the socket.
                     await self._wait_to_retry(deadline, timeout)
                 p = _Pending(done=loop.create_future(), on_event=on_event)
@@ -488,7 +497,7 @@ class HubClient:
                 # a recycled id in that case could return a previous call's answer.
                 can_recover = attempts > 0 or self._ws is not None
                 try:
-                    await self._send({**request, "retry": True} if attempts else request)
+                    await self._send({**request, "retry": True} if attempts else initial)
                     remaining = deadline - loop.time()
                     if remaining <= 0:
                         raise HubError(

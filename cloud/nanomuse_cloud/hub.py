@@ -9,7 +9,7 @@ command's approval, which is decided on the device that would carry it out.
 Frames are JSON text. From a device:
 
     {"type":"hello", "key": "nm_…"?, "device": {"id","name","kind","os","version","actions":[…], "llm"?: {"provider","model"}}}
-    {"type":"call",   "id","to","action","args","retry"?}  ask another device, or recover a result
+    {"type":"call",   "id","to","action","args","keep_result"?,"retry"?}  ask another device, or recover a result
     {"type":"result", "id","ok", "body" | "error","message"}   the answer to a call received
     {"type":"event",  "id","body"}                        progress on a call still running
     {"type":"event",  "to","body"}                        no id: pushed to a device, or "*" (0.31)
@@ -58,9 +58,7 @@ log = logging.getLogger("nanomuse_cloud.hub")
 KINDS = ("phone", "computer", "web")
 HELLO_TIMEOUT_S = 15
 CALL_TTL_S = 15 * 60
-#: how long a finished call's result is kept for replay (docs/hub.md): a caller that
-#: lost the connection after the answer reached the relay re-sends the same call id
-#: and gets the kept answer instead of a second execution on the target
+# Only calls that explicitly ask for keep_result can be recovered (docs/hub.md).
 ANSWER_CACHE_TTL_S = 300
 ANSWER_CACHE_MAX = 256
 # Files and screenshots can fill a frame. Keep small results for recovery
@@ -250,7 +248,7 @@ class Pending:
     caller: str
     target: str
     account_id: str
-    fingerprint: str = ""
+    fingerprint: str = ""  # empty for ordinary calls, which never enter either replay cache
     started: int = field(default_factory=now)
 
 
@@ -272,7 +270,7 @@ class Dropped:
 
     caller: str
     target: str
-    fingerprint: str = ""
+    fingerprint: str
     dropped_at: int = field(default_factory=now)
 
 
@@ -744,6 +742,8 @@ class Hub:
                     )
             elif p.caller == gone.device_id:
                 self.pending.pop(key, None)
+                if not p.fingerprint:
+                    continue
                 # The target may still answer: remember the call briefly so its
                 # late result is kept for the caller when it comes back.
                 self.dropped[key] = Dropped(caller=p.caller, target=p.target, fingerprint=p.fingerprint)
@@ -811,12 +811,11 @@ class Hub:
             return
         raw_args = frame.get("args")
         args: dict = raw_args if isinstance(raw_args, dict) else {}
-        fingerprint = _request_fingerprint(to, action, args)
         if frame.get("retry"):
             # A retry is recovery only, never a fresh dispatch: it is bound to
             # the original request and answered from the relay's own records,
             # so it neither needs the target online nor can run anything again.
-            await self._recover(conn, call_id, fingerprint)
+            await self._recover(conn, call_id, to, action, args)
             return
         target = self.online.get(conn.account_id, {}).get(to)
         if target is None or target.closed:
@@ -841,15 +840,20 @@ class Hub:
         # A plain call may reuse a finished id, but cannot claim a late answer
         # from a target still working for a disconnected caller.
         self.answered.pop(key, None)
+        fingerprint = _request_fingerprint(to, action, args) if frame.get("keep_result") is True else ""
         self.pending[key] = Pending(call_id=call_id, caller=conn.device_id, target=to, account_id=conn.account_id, fingerprint=fingerprint)
         await target.send({"type": "call", "id": call_id, "from": conn.brief(), "action": action, "args": args})
 
-    async def _recover(self, conn: Connection, call_id: str, fingerprint: str) -> None:
+    async def _recover(self, conn: Connection, call_id: str, to: str, action: str, args: dict) -> None:
         """A retry only reads the original caller's result, even if the target is offline."""
         key = (conn.account_id, call_id)
         self._expire_replays()
         original = self.answered.get(key) or self.pending.get(key) or self.dropped.get(key)
-        if original is not None and (original.caller != conn.device_id or original.fingerprint != fingerprint):
+        if (
+            original is not None
+            and original.fingerprint
+            and (original.caller != conn.device_id or original.fingerprint != _request_fingerprint(to, action, args))
+        ):
             await conn.send(
                 {
                     "type": "error",
@@ -892,7 +896,8 @@ class Hub:
         if finished:
             self.pending.pop(key, None)
             self.dropped.pop(key, None)
-            self._remember_answer(key, original, out)
+            if original.fingerprint:
+                self._remember_answer(key, original, out)
         # A late answer belongs to the old socket. Only an explicit retry
         # should deliver it on the caller's new connection.
         if pending is not None:

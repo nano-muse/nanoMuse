@@ -22,7 +22,7 @@ Android、桌面版和 iPhone 都可从「新建对话」创建独立的设备�
 
 断线后用新的 Hub 调用查询 `task.status {conversation, turn_id}`。状态包括 `accepted`、`completed`、`failed`、`cancelled`、`interrupted` 和 `unknown`。完成结果包含 `text`，失败包含 `error`，有说明时还包含 `message`。执行中的结果可带近期进度和未过期审批的 `events` 快照。发起端替换快照，并按轮次 ID 保存最终回复。
 
-查不到记录表示送达情况未确定。目标设备重启后，已接收但没有最终记录的任务显示为中断，部分操作可能已经执行。恢复时不重发。使用 `stop {conversation, turn_id}` 请求停止指定轮次，`stopped` 表示请求是否到达正在执行的任务，最终状态确认停止结果。已请求停止的轮次结束后保存为 `cancelled`，晚到的回复不能把它改为 `completed`。Android 的持久对话只接受本轮已保存用户消息之后、下一条用户消息之前的回复。会话正在运行或压缩、发送未启动、结果为空或出错时，均报告失败，不复用旧回复。审批沿用既有权限范围。hub 不会把对话和调用结果写入磁盘，但会在[内存中短暂缓存结果](#frames)。
+查不到记录表示送达情况未确定。目标设备重启后，已接收但没有最终记录的任务显示为中断，部分操作可能已经执行。恢复时不重发。使用 `stop {conversation, turn_id}` 请求停止指定轮次，`stopped` 表示请求是否到达正在执行的任务，最终状态确认停止结果。已请求停止的轮次结束后保存为 `cancelled`，晚到的回复不能把它改为 `completed`。Android 的持久对话只接受本轮已保存用户消息之后、下一条用户消息之前的回复。会话正在运行或压缩、发送未启动、结果为空或出错时，均报告失败，不复用旧回复。审批沿用既有权限范围。hub 不会把对话和调用结果写入磁盘，只有发起设备明确要求[断线后找回结果](#frames)时才会在内存中缓存结果。
 
 在手机、电脑和浏览器中登录同一个 nanoMuse Cloud 账号后，这些设备就能发现彼此。手机和电脑各自运行智能体，并使用本机的操作工具，也就是「手」：手机可以访问 App 和沙箱，电脑可以使用 shell（系统命令）和屏幕。无论连接哪个网络，设备都能向账号下的其他设备请求操作。网页控制台自身没有操作工具，它负责把请求交给其他设备。
 
@@ -149,7 +149,7 @@ hub 通过 `WS /v1/hub` 传输 JSON 文本帧，使用 `Authorization: Bearer nm
 ← welcome  {device_id, devices:[…], server:{version,frame_limit,time,features?}}   features: ["event_push", "result_replay"]
 ← devices  {devices:[{id,name,kind,os,version,actions[],online,last_seen,controllable,ip}]}
 
-→ call     {id, to, action, args, retry?}   retry: true 只查询原调用的结果
+→ call     {id, to, action, args, keep_result?, retry?}   首次调用用 keep_result: true，查询结果用 retry: true
 ← call     {id, from:{id,name,kind}, action, args}          (delivered to the target)
 → event    {id, body}          ← event  {id, from, body}    progress, approvals, images
 → event    {to, body}          ← event  {from, body}        no id: a push to a device or "*" (relay 0.31, below)
@@ -183,11 +183,13 @@ hub 通过 `WS /v1/hub` 传输 JSON 文本帧，使用 `Authorization: Bearer nm
 
 每条连接分别排队、按顺序发送，因此向某台设备发消息不会阻塞等待它读取。接收方停止读取并积压到 512 帧或 32 MB 后，连接以 `4009` 关闭，一台卡住的手机不会拖住呼叫它的电脑。无人回答的 `call` 在 15 分钟后向调用方返回 `timeout`。中继在收到 call 或 ping 时检查超时，持续发送 ping 的调用方会在截止后一分钟内得知结果。`forget` 无法移除仍在线的设备，会返回 `device_online`。
 
-**断线后找回结果**。Python 客户端默认在断线时立即报错。使用 `HubClient.call(..., retries=1)` 时，客户端会在原有时限内等到重连，再查询一次原调用的结果。如果首次发送时就没有连接，客户端直接返回 `disconnected`，不会查询。新连接的 `welcome.server.features` 必须包含 `result_replay`。旧版中继可能把查询当成新调用，再次执行操作，所以客户端不会向它发送查询，而是返回 `result_unavailable`。
+**断线后找回结果**。中继默认只转发调用，不计算请求指纹，也不缓存结果。Python 客户端默认在断线时立即报错。使用 `HubClient.call(..., retries=1)` 可为这次调用开启结果恢复。如果 `welcome.server.features` 包含 `result_replay`，客户端会在首次 `call` 中加入 `"keep_result": true`。只有布尔值 `true` 才生效。中继不会把这个标志或 `retry` 转发给目标设备。
 
-查询时，在原 `call` 上加 `"retry": true`。无论目标设备是否在线，中继都不会把查询转给它。中继核对账号、发起设备、调用 ID，以及根据 `to`、`action` 和 `args` 计算的请求指纹。全部一致才返回原 `result`，发起设备或请求不同则返回 `retry_mismatch`。普通调用可以复用已完成的 ID，原结果随之作废。仍在使用的 ID 会返回 `duplicate_call`，包括发起端正在重连、目标设备还可能答复的情况。
+断线后，客户端可在原有时限内等到重连，再查询一次原调用的结果。首次连接和重连时，中继都必须声明支持 `result_replay`。如果任一连接不支持，首次调用仍正常发送，但断线后客户端会返回 `result_unavailable`，表示结果未知，不会再次发送调用。如果首次发送时就没有连接，客户端直接返回 `disconnected`。
 
-中继在内存中缓存结果，最多可在 5 分钟内找回。发起设备断线后才到达的结果也能找回，目标设备答复后离线不影响查询。整个中继最多缓存 256 条结果，按 UTF-8 编码的帧计算，合计不超过 16 MiB，超限时先移除最早的结果。超过 1 MiB 的帧照常转发，但不缓存。调用仍在执行、结果缺失、过期或被移除时，会返回 `result_unavailable`。这表示结果未知，操作可能已经执行。
+查询时，把原 `call` 的 `keep_result` 换成 `"retry": true`。不能等到查询时才要求缓存。无论目标设备是否在线，中继都不会把查询转给它。中继核对账号、发起设备、调用 ID，以及根据 `to`、`action` 和 `args` 计算的请求指纹。全部一致才返回原 `result`，发起设备或请求不同则返回 `retry_mismatch`。普通调用可以复用已完成的 ID，原结果随之作废。仍在使用的 ID 会返回 `duplicate_call`，包括发起端正在重连、目标设备还可能答复的情况。
+
+结果缓存在内存中，最多可在 5 分钟内找回。发起设备断线后才到达的结果也能找回，目标设备答复后离线不影响查询。整个中继最多缓存 256 条结果，按 UTF-8 编码的帧计算，合计不超过 16 MiB，超限时先移除最早的结果。超过 1 MiB 的帧照常转发，但不缓存。调用仍在执行、结果缺失、过期或被移除时，会返回 `result_unavailable`。这表示结果未知，操作可能已经执行。
 
 设备 ID 按安装实例生成，例如 `phone-…`、`pc-…`；设备名称供用户辨认，可在设备上修改。`web` 设备不能作为调用目标，也不会被持久记录。`file.get`、`file.put`、`screen` 使用 base64 编码的 `data` 和 `mime` 传输文件内容；桌面版拒绝超过 8 MB 的文件，中继拒绝超过 `HUB_FRAME_LIMIT` 的帧。
 

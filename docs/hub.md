@@ -28,7 +28,7 @@ The target saves the session binding and turn before executing and emits `event 
 
 After a disconnect, send `task.status {conversation, turn_id}` as a new Hub call. Its `state` is `accepted`, `completed`, `failed`, `cancelled`, `interrupted` or `unknown`. Completed results carry `text`; failures carry `error` and may carry `message`. An accepted result can include an `events` snapshot of recent progress and pending approvals with their remaining timeout. The initiator replaces its snapshot and reconciles the final answer by turn ID.
 
-A missing record means delivery is uncertain. An accepted turn without a terminal record after executor restart is interrupted and may already have had effects. Recovery never resends the turn. `stop {conversation, turn_id}` requests cancellation of the exact live turn. Its `stopped` field acknowledges the request, and the terminal state confirms the outcome. Once a stopped turn ends, it is retained as `cancelled`; late answer text cannot change it to `completed`. On Android, a persistent reply must follow the user message saved for that turn and precede the next user message. A busy or compacting session, a send that did not start, or an empty or errored result reports failure instead of reusing an older reply. Approval scopes follow the existing task rules. The hub does not write transcripts or results to disk. It can briefly [cache a result in memory](#frames).
+A missing record means delivery is uncertain. An accepted turn without a terminal record after executor restart is interrupted and may already have had effects. Recovery never resends the turn. `stop {conversation, turn_id}` requests cancellation of the exact live turn. Its `stopped` field acknowledges the request, and the terminal state confirms the outcome. Once a stopped turn ends, it is retained as `cancelled`; late answer text cannot change it to `completed`. On Android, a persistent reply must follow the user message saved for that turn and precede the next user message. A busy or compacting session, a send that did not start, or an empty or errored result reports failure instead of reusing an older reply. Approval scopes follow the existing task rules. The hub does not write transcripts or results to disk. Only a caller that explicitly requests [result recovery](#frames) asks the hub to cache a result in memory.
 
 Sign in to the same nanoMuse Cloud account on a phone, a computer and a browser,
 and they see each other. Each device runs its own Muse with its own hands (the
@@ -300,7 +300,7 @@ the key in `hello` instead).
 ← welcome  {device_id, devices:[…], server:{version,frame_limit,time,features?}}   features: ["event_push", "result_replay"]
 ← devices  {devices:[{id,name,kind,os,version,actions[],online,last_seen,controllable,ip}]}
 
-→ call     {id, to, action, args, retry?}   retry: true requests only the original result
+→ call     {id, to, action, args, keep_result?, retry?}   keep_result: true on the first call, retry: true for recovery
 ← call     {id, from:{id,name,kind}, action, args}          (delivered to the target)
 → event    {id, body}          ← event  {id, from, body}    progress, approvals, images
 → event    {to, body}          ← event  {from, body}        no id: a push to a device or "*" (relay 0.31, below)
@@ -374,14 +374,22 @@ when a call or a `ping` arrives, so a caller that pings hears it within a
 minute of the deadline); `forget` of a device that is connected right now is
 refused with `device_online`.
 
-**Recovering a lost result.** The Python client normally reports a disconnect
-at once. `HubClient.call(..., retries=1)` asks for the original result once
-after reconnecting, within the original timeout. If there was no connection
-for the first send, the call fails with `disconnected` without a retry. The new connection's
-`welcome.server.features` must list `result_replay`. Older relays would run
-the action again, so the client sends them no retry and reports `result_unavailable`.
+**Recovering a lost result.** By default, the relay forwards a call without
+fingerprinting the request or caching its result. The Python client reports a
+disconnect immediately. `HubClient.call(..., retries=1)` opts in for that call:
+if `welcome.server.features` lists `result_replay`, the client sends
+`"keep_result": true` on the original `call`. Only that boolean value opts in.
+Neither this flag nor `retry` reaches the target.
 
-For recovery, send the same `call` with `"retry": true`. The relay never
+After a disconnect the client can ask once for the result within the original
+timeout. Both the original connection and the new one must have advertised
+`result_replay`. Otherwise, the first call still goes out normally, but a
+disconnect leaves its outcome uncertain: the client reports `result_unavailable`
+without sending another call. If there was no connection for the first send,
+the call fails with `disconnected`.
+
+To recover the result, send the same `call` with `"retry": true` instead of
+`keep_result`. A retry cannot opt in after the fact. The relay never
 forwards it, even if the target is online. It returns the original `result`
 only to the same account and calling device, matching the call ID and a
 fingerprint of `to`, `action` and `args`. A different request or calling
@@ -389,7 +397,7 @@ device gets `retry_mismatch`. A plain call can reuse a finished ID and
 discards the old result. An ID still in use returns `duplicate_call`, including
 while the caller reconnects and the target may still answer.
 
-Results are available for up to five minutes in memory, even if they arrive
+Cached results are available for up to five minutes in memory, even if they arrive
 after the caller disconnects or the target later goes offline. The relay
 caches at most 256 results and 16 MiB of UTF-8 frames in total, evicting the
 oldest first. Frames over 1 MiB are forwarded as usual but skipped by the

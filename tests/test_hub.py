@@ -744,7 +744,8 @@ async def test_call_id_stays_reserved_until_the_call_finishes(
     client._on_frame({"type": "welcome", "server": {"features": ["result_replay"]}})
     first = asyncio.create_task(client.call("phone-1", "info", call_id="same", retries=1))
     try:
-        request = await asyncio.wait_for(frames.get(), 1)
+        request = {"type": "call", "id": "same", "to": "phone-1", "action": "info", "args": {}}
+        assert await asyncio.wait_for(frames.get(), 1) == {**request, "keep_result": True}
         if reconnect is not None:
             client.connected.clear()
             client._fail_all("disconnected", "connection dropped")
@@ -770,6 +771,38 @@ async def test_call_id_stays_reserved_until_the_call_finishes(
         first.cancel()
         await asyncio.gather(first, return_exceptions=True)
         assert not client._pending
+
+
+@pytest.mark.parametrize(
+    ("retries", "features", "error"),
+    [
+        (0, ["result_replay"], "disconnected"),
+        (1, ["event_push"], "result_unavailable"),
+        (1, None, "result_unavailable"),
+    ],
+)
+async def test_a_plain_call_cannot_be_recovered_on_a_newer_relay(
+    monkeypatch: pytest.MonkeyPatch, retries: int, features: list[str] | None, error: str
+) -> None:
+    client = HubClient("", "", "pc-1", "Desk", actions=[])
+    server = {"features": features} if features is not None else {}
+    client._on_frame({"type": "welcome", "server": server})
+    sent: list[dict[str, Any]] = []
+
+    async def send(frame: dict[str, Any]) -> None:
+        sent.append(frame)
+        client.connected.clear()
+        client._fail_all("disconnected", "connection dropped")
+        # Even an immediate reconnect cannot opt the original call in retroactively.
+        client._on_frame({"type": "welcome", "server": {"features": ["result_replay"]}})
+
+    monkeypatch.setattr(client, "_send", send)
+    with pytest.raises(HubError) as failed:
+        await client.call("phone-1", "screen", call_id="plain", retries=retries, timeout=1)
+    assert failed.value.code == error
+    assert sent == [
+        {"type": "call", "id": "plain", "to": "phone-1", "action": "screen", "args": {}}
+    ]
 
 
 async def test_a_call_started_offline_cannot_recover_a_previous_result() -> None:
@@ -804,7 +837,8 @@ async def test_stopping_the_client_ends_recovery_after_a_failed_write() -> None:
     client._ws = ClosedSocket()
     client._on_frame({"type": "welcome", "server": {"features": ["result_replay"]}})
     first = asyncio.create_task(client.call("phone-1", "info", retries=1))
-    assert "retry" not in await asyncio.wait_for(sent.get(), 1)
+    original = await asyncio.wait_for(sent.get(), 1)
+    assert original["keep_result"] is True and "retry" not in original
     assert not client.connected.is_set()
     await client.stop()
     with pytest.raises(HubError) as stopped:
@@ -825,6 +859,7 @@ def test_a_dropped_call_is_retried_with_the_same_id(relay: FakeRelay) -> None:
         def handler(frame: dict[str, Any]) -> list[dict[str, Any]]:
             seen.append(str(frame.get("id")))
             flags.append(bool(frame.get("retry")))
+            assert ("keep_result" in frame) == (retries > 0 and len(seen) == 1)
             if len(seen) == 1:
                 loop = asyncio.get_running_loop()
                 loop.create_task(relay.ws.close(1011, "chaos"))
@@ -869,6 +904,7 @@ def test_a_retry_with_no_kept_result_fails_closed_on_the_client(relay: FakeRelay
         def handler(frame: dict[str, Any]) -> list[dict[str, Any]]:
             flags.append(bool(frame.get("retry")))
             if len(flags) == 1:
+                assert frame["keep_result"] is True
                 loop = asyncio.get_running_loop()
                 loop.create_task(relay.ws.close(1011, "chaos"))
                 return []
@@ -918,6 +954,7 @@ def test_a_retry_against_an_older_relay_is_not_sent_again(
 
         def handler(frame: dict[str, Any]) -> list[dict[str, Any]]:
             flags.append(bool(frame.get("retry")))
+            assert frame["keep_result"] is True
             # the reconnect lands on an older relay than the first connection
             relay.features = older_features
             loop = asyncio.get_running_loop()
