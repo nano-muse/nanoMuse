@@ -802,6 +802,16 @@ class CostSettings(BaseModel):
     prices: dict[str, PriceSettings] = Field(default_factory=dict)
 
 
+class DeciderSettings(BaseModel):
+    """Optional difficulty scoring on the current provider, for observation only."""
+
+    enabled: bool = False
+    mode: Literal["shadow"] = "shadow"
+    threshold: float = Field(default=0.6, ge=0, le=1)
+    timeout_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
+    model: str = ""
+
+
 class Settings(BaseModel):
     data_dir: Path = DEFAULT_DATA_DIR
     log_level: str = "INFO"
@@ -824,6 +834,7 @@ class Settings(BaseModel):
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     server: ServerSettings = Field(default_factory=ServerSettings)
     cost: CostSettings = Field(default_factory=CostSettings)
+    decider: DeciderSettings = Field(default_factory=DeciderSettings)
     # Where the settings came from (informational).
     source: str | None = None
 
@@ -854,6 +865,10 @@ class Settings(BaseModel):
     @property
     def cost_ledger_file(self) -> Path:
         return self.data_dir / "cost_ledger.jsonl"
+
+    @property
+    def decider_log_file(self) -> Path:
+        return self.data_dir / "decider-log.jsonl"
 
     @property
     def reminders_db(self) -> Path:
