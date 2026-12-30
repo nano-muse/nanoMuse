@@ -54,6 +54,7 @@ Android、iPhone 和桌面版都在 设置 → 模型 配置；网页控制台�
 | Hopscotch | ● | | | | 海外 | [hopscotchlabs.ai](https://platform.hopscotchlabs.ai/keys) |
 | Ainestra Cloud | ● | | | | 海外 | [ainestracloud.com](https://ainestracloud.com) |
 | HaryAI | ● | | | | 海外 | [haryai.com](https://haryai.com/zh/dashboard) |
+| Voight | ● | | | | 海外 | [voight.xyz](https://dashboard.voight.xyz/keys) |
 | Ollama / LM Studio / vLLM（本机） | ● | | | | 都可以 | 不需要 key |
 
 视频一栏只有百炼，是因为 nanoMuse 当前接入的是百炼视频 API（程序调用服务的接口）。其他厂商的视频模型使用各自的任务接口，本轮尚未接入。图片方面，OpenRouter 使用 Image API，例如 `openai/gpt-image-2`；Gemini 使用 `gemini-2.5-flash-image`。
@@ -93,6 +94,7 @@ Android、iPhone 和桌面版都在 设置 → 模型 配置；网页控制台�
 - **Hopscotch**。在 [Hopscotch](https://platform.hopscotchlabs.ai/keys) 申请 key，仅用于对话。对话请求经由 `https://api.hopscotchlabs.ai/v1` 转发给所选模型的服务商。默认模型是 `z-ai/glm-5.3`。用 key 访问 `https://api.hopscotchlabs.ai/v1/models` 查看模型列表，填写时请保留「服务商/模型」的完整 id。部分模型不接受 nanoMuse 发送的 `temperature` 参数，遇到这个报错时可切回默认模型。详见[接入说明](https://docs.hopscotchlabs.ai/integrations/overview)。
 - **Ainestra Cloud**。在 [Ainestra Cloud](https://ainestracloud.com) 申请 key，仅用于对话。你的消息和上下文会经由 `https://api.ainestracloud.com/v1` 转发给所选模型的服务商（[隐私政策](https://ainestracloud.com/privacy/)）。默认模型是 `deepseek-v4-pro`。用 key 访问 `https://api.ainestracloud.com/v1/models` 查看模型列表。详见[接入文档](https://docs.ainestracloud.com/getting-started/overview/)。
 - **HaryAI**。在 [HaryAI](https://haryai.com/zh/dashboard) 申请 key，仅用于对话，费用从预付余额扣除。你的消息和上下文会经由 `https://api.haryai.com/v1` 转发给所选模型的服务商（[隐私政策](https://haryai.com/zh/legal/privacy)）。默认模型是 `deepseek-flash`。用 key 访问 `https://api.haryai.com/v1/models` 查看模型列表，选择对话模型。详见 [API 文档](https://haryai.com/zh/docs/api)。
+- **Voight**。在 [Voight](https://dashboard.voight.xyz/keys) 申请 key，仅用于对话，费用从预付余额扣除。Voight 会通过 `https://gateway.voight.xyz/v1` 将你的消息和上下文转发给提供所选模型的服务商。网关会记录哪些信息，详见[官方说明](https://docs.voight.xyz/gateway/models/trust)。默认模型是 `qwen/qwen4-35b-a3b`，也可以从[公开列表](https://gateway.voight.xyz/v1/models)选择其他对话模型。
 
 **将 key 填入 nanoMuse**。
 
