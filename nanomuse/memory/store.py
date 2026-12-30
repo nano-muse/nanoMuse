@@ -534,32 +534,39 @@ class MemoryStore:
     ) -> MemoryChange | None:
         """Put one memory in the place of ``ids`` and log the change.
 
-        The new memory is added by the user if any of the old ones was; its age is the
-        oldest of them, so a merged fact does not look freshly learned. What provenance
-        the new line carries depends on the action. A merge (the tidy-up putting
-        existing lines together) inherits it from the first replaced line unless the
-        caller says otherwise, so a merge does not silently launder where a fact came
-        from. A rewrite is a new statement by its own writer, so its provenance is the
-        caller's alone: a model the caller did not name stays unknown, and a
-        confidence the caller did not give stays unknown instead of inheriting the
-        replaced line's score.
+        A rewrite by ``remember`` gets the agent's own provenance, even when it
+        corrects a handwritten line or the model name is unknown. The old source
+        stays in the log for undo. A tidy-up merge keeps the oldest age and the
+        protection of any handwritten input. Otherwise it inherits the first
+        input's provenance unless the caller supplies it.
         """
         before = [m for m in (self.get(i) for i in ids) if m is not None]
-        if not before or not content.strip():
+        content = content.strip()
+        if not before or not content:
             return None
         _check_confidence(confidence)
-        if action == "rewrite":
+        if len(before) == 1 and before[0].content == content:
+            # Changing a category does not change who wrote the text.
+            old = before[0]
+            source, new_model, new_confidence = old.source, old.model, old.confidence
+        elif action == "rewrite":
+            source = "agent"
             new_model = model or ""
             new_confidence = confidence
+        elif any(m.source == "user" for m in before):
+            source = "user"
+            new_model = ""
+            new_confidence = None
         else:
+            source = "agent"
             new_model = model if model is not None else before[0].model
             new_confidence = confidence if confidence is not None else before[0].confidence
         after = MemoryItem(
             id="m_" + uuid.uuid4().hex[:8],
-            content=content.strip(),
+            content=content,
             category=category or before[0].category,
             created_at=min(m.created_at for m in before),
-            source="user" if any(m.source == "user" for m in before) else "agent",
+            source=source,
             updated_at=_now(),
             model=new_model,
             confidence=new_confidence,
@@ -601,11 +608,22 @@ class MemoryStore:
             self._conn.execute("DELETE FROM memories WHERE id = ?", (change.after.id,))
             self._forget_vectors([change.after.id])
         for m in change.before:
-            exists = self._conn.execute(
-                "SELECT 1 FROM memories WHERE id = ? OR content = ?", (m.id, m.content)
+            if self.get(m.id) is not None:
+                continue
+            feedback = m.category == "approval_feedback"
+            duplicate = self._conn.execute(
+                "SELECT id, source FROM memories WHERE content = ? "
+                "AND (category = 'approval_feedback') = ? ORDER BY source = 'user' DESC LIMIT 1",
+                (m.content, feedback),
             ).fetchone()
-            if exists is None:
-                self._insert(m)
+            if duplicate is not None:
+                # A model may have saved the old wording again since the change.
+                # Undo restores the handwritten original, never the reverse.
+                if feedback or m.source != "user" or duplicate["source"] != "agent":
+                    continue
+                self._conn.execute("DELETE FROM memories WHERE id = ?", (duplicate["id"],))
+                self._forget_vectors([duplicate["id"]])
+            self._insert(m)
         self._conn.execute("UPDATE memory_log SET restored = 1 WHERE id = ?", (change.id,))
         self._conn.commit()
         change.restored = True

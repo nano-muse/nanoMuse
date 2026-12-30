@@ -95,6 +95,62 @@ async def test_remember_replace_updates_provenance(tmp_path: Path):
     assert item.model == "new-model" and item.confidence == 0.8
 
 
+async def test_repeating_or_recategorizing_a_handwritten_line_preserves_its_writer() -> None:
+    store = MemoryStore(":memory:")
+    original = store.add("Prefers window seats", source="user")
+    tool = Remember(store=store, model="trial-model")
+    result = await tool.execute(content=f" {original.content} ", replaces=original.id)
+    assert result.output.startswith("Kept")
+    assert store.all() == [original] and not store.history()
+
+    await tool.execute(
+        content=original.content, replaces=original.id, category="preference", confidence=0.5
+    )
+    (edited,) = store.all()
+    assert edited.category == "preference"
+    assert (edited.source, edited.model, edited.confidence) == ("user", "", None)
+    store.restore(store.history()[0].id)
+    assert store.all() == [original]
+
+
+@pytest.mark.parametrize("writer", ["trial-model", ""])
+async def test_explicit_correction_of_a_handwritten_line_and_undo(
+    tmp_path: Path, writer: str
+) -> None:
+    store = MemoryStore(tmp_path / "m.db")
+    original = store.add(
+        "Prefers window seats on weekday flights lasting over three hours",
+        category="preference",
+        source="user",
+    )
+    wording = original.content.replace("window", "aisle")
+    result = await Remember(store=store, model=writer).execute(
+        content=wording, replaces=original.id, confidence=0.5
+    )
+    assert result.output.startswith("Updated")
+    (corrected,) = store.all()
+    assert corrected.content == wording and corrected.category == original.category
+    assert (corrected.source, corrected.model, corrected.confidence) == ("agent", writer, 0.5)
+    (first,) = store.history()
+    assert first.before == [original] and first.after == corrected
+
+    # A subsequent correction can supersede the agent's wording without naming an id.
+    tool = Remember(store=store, model="next-model")
+    result = await tool.execute(content="No longer " + wording.lower())
+    assert result.output.startswith("Updated")
+    second, previous = store.history()
+    assert previous == first and second.before == [corrected]
+    store.restore(second.id)
+    assert store.all() == [corrected]
+    store.restore(first.id)
+    assert store.all() == [original]
+
+    result = await tool.execute(content="No longer " + original.content.lower())
+    assert "user-overrides" in result.output
+    assert store.all() == [original]
+    assert all(change.restored for change in store.history())
+
+
 @pytest.mark.asyncio
 async def test_remember_keeps_user_written_twin(tmp_path: Path):
     store = MemoryStore(tmp_path / "m.db")

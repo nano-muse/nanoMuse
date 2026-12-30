@@ -11,6 +11,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added the model and its confidence, when known, to memory recall. Close matches now favor entries you wrote. Undoing an explicit correction restores your original wording and its priority. For #932.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Fixed a task reporting success when a tool in the same reply had failed. The model now sees the failure and decides again before the task ends.
@@ -414,9 +415,6 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Pinned browser connections to the public addresses that passed validation, blocking DNS rebinding to local services. Agent-written HTML and SVG files no longer ran scripts or opened network connections, and screen actions without a device-reported element required approval instead of trusting the model's label.
 
 - Kept routine and goal recovery idempotent when a restart happened between source and delivery commits, and stopped retrying current Responses API prompt, policy and image input errors as transient provider failures.
-- **A memory line says who wrote it and how sure they were.** Each stored fact now carries the model that wrote it and a confidence between 0 and 1 (unknown for older lines and lines written by hand), kept through merges, drops and restores; conflicting lines are resolved by a stated rule (a line the person wrote wins, then an explicit correction, then the newer fact, then the higher confidence) instead of a silent merge. Old databases upgrade in place.
-- **A remembered fact says who wrote it when it is read back.** The remember tool now records the model running at the time and an optional confidence, and recall shows both; when a new wording matches a line the person wrote, or an explicit correction of it, the existing line is kept instead of silently rewritten.
-- **A memory's provenance names the writer of the run that wrote it.** A turn that ran on a one-time model override was recorded under the configured default model, because the tool kept the model it was built with; it now records the run's own execution model. A rewrite that gave no confidence inherited the replaced line's score; an ungiven confidence now stays unknown, in a rewrite's record and in the conflict rule alike. The conflict rule's answer is now honoured on every ground: an existing line the rule picks is kept, and when the rule separates nothing both lines are kept, instead of the new wording replacing the existing line anyway.
 
 - Fixed browser-enabled Docker builds failing because the Playwright driver could not load `libatomic.so.1`, and added a Chromium startup check alongside the standard image build in CI.
 

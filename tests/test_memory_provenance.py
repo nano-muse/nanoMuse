@@ -123,6 +123,47 @@ def test_a_merge_inherits_provenance(tmp_path: Path) -> None:
     store.close()
 
 
+def test_mixed_merge_keeps_the_handwritten_source_and_its_protection(tmp_path: Path) -> None:
+    store = MemoryStore(tmp_path / "mem.db")
+    agent = store.add("likes window seats", model="trial-model", confidence=0.5)
+    manual = store.add("prefers a window seat on flights", source="user")
+    change = store.replace([agent.id, manual.id], "likes window seats on flights")
+    assert change is not None and change.after is not None
+    merged = change.after
+    assert (merged.source, merged.model, merged.confidence) == ("user", "", None)
+    assert resolve_conflict(agent, merged) == (merged, "user-overrides")
+    store.restore(change.id)
+    assert store.get(agent.id) == agent and store.get(manual.id) == manual
+
+
+def test_undo_prefers_manual_source_when_the_old_text_has_been_added_again(
+    tmp_path: Path,
+) -> None:
+    from nanomuse.memory.store import content_hash
+
+    store = MemoryStore(tmp_path / "mem.db")
+    old = store.add("likes window seats", category="preference", source="user")
+    change = store.replace([old.id], "likes aisle seats", action="rewrite", model="trial-model")
+    assert change is not None
+    duplicate = store.add(old.content, model="later-model", confidence=0.9)
+    store.put_vectors("embed", {duplicate.id: (content_hash(duplicate.content), [0.1])})
+    store.restore(change.id)
+    assert store.all() == [old]
+    assert store.vectors("embed") == {}
+    (logged,) = store.history()
+    assert logged.restored and logged.before == [old] and logged.after == change.after
+
+
+def test_undo_never_replaces_a_manual_copy_with_an_old_agent_line(tmp_path: Path) -> None:
+    store = MemoryStore(tmp_path / "mem.db")
+    old = store.add("likes window seats", model="trial-model")
+    change = store.replace([old.id], "likes aisle seats", action="rewrite")
+    assert change is not None
+    manual = store.add(old.content, source="user")
+    store.restore(change.id)
+    assert store.all() == [manual]
+
+
 def test_a_restore_keeps_provenance(tmp_path: Path) -> None:
     store = MemoryStore(tmp_path / "mem.db")
     item = store.add("lives in Berlin", model="qwen3.6-27b", confidence=0.8)

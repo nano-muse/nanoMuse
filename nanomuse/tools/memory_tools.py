@@ -85,7 +85,7 @@ class Remember(BaseTool):
     async def execute(
         self,
         content: str = "",
-        category: str = "general",
+        category: str = "",
         replaces: str = "",
         confidence: float | None = None,
         **_: Any,
@@ -96,6 +96,8 @@ class Remember(BaseTool):
                 old = self.store.get(replaces)
                 if old is None:
                     return ToolResult.fail(f"no memory with id {replaces}")
+                if content.strip() == old.content and (not category or category == old.category):
+                    return ToolResult(output=f"Kept {old.id}: {old.content}")
                 change = self.store.replace(
                     [replaces],
                     content,
