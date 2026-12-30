@@ -1617,7 +1617,26 @@ def audit(
 
     s = _settings(config)
     if verify:
-        report = AuditLog(s.audit_file).verify()
+        # Verification that cannot start (no log, no usable signing key, an
+        # unreadable path) is one clear line and exit 2, the same split the
+        # module entry point makes: 1 means the chain itself failed, 2 means
+        # it could not be checked at all. Never a traceback, and never a
+        # missing log reported as a clean check of zero entries.
+        if not s.audit_file.exists():
+            console.print(
+                f"[red]cannot verify: audit log not found:[/red] "
+                f"{rich_escape(str(s.audit_file))}\n"
+                "Check the data directory, or [bold]sentinel.audit_file[/bold] in config.toml."
+            )
+            raise typer.Exit(2)
+        try:
+            report = AuditLog(s.audit_file).verify()
+        except (RuntimeError, ValueError, OSError) as exc:
+            console.print(
+                f"[red]cannot verify audit log[/red] {rich_escape(str(s.audit_file))}: "
+                f"{rich_escape(str(exc))}"
+            )
+            raise typer.Exit(2) from exc
         console.print(
             f"checked={report.checked} unsigned={report.unsigned} "
             f"corrupt={len(report.corrupt)} broken={len(report.broken)} "

@@ -403,3 +403,12 @@ def test_appending_to_a_large_existing_log_chains_onto_its_tail(tmp_path: Path) 
     report = reopened.verify()
     assert report.checked == 3001
     assert report.last_seq == 3001
+
+
+def test_module_verify_names_a_missing_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "audit.jsonl"
+    assert _main(["--verify", str(missing)]) == 2
+    out = capsys.readouterr().out
+    assert "not found" in out and str(missing) in out

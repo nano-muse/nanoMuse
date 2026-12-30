@@ -655,11 +655,15 @@ def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nanomuse.sentinel.audit")
     parser.add_argument("--verify", metavar="PATH", required=True, help="audit log to check")
     args = parser.parse_args(argv)
-    log = AuditLog(Path(args.verify))
+    path = Path(args.verify)
+    if not path.exists():
+        print(f"audit verify: cannot verify: audit log not found: {path}")
+        return 2
+    log = AuditLog(path)
     try:
         report = log.verify()
-    except (RuntimeError, PermissionError, ValueError) as exc:
-        print(f"audit verify: {exc}")
+    except (RuntimeError, ValueError, OSError) as exc:
+        print(f"audit verify: cannot verify audit log {path}: {exc}")
         return 2
     print(
         f"audit verify: ok={report.ok} checked={report.checked} "

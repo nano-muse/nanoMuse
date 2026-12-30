@@ -15,6 +15,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed a repeated sync overwriting a pending edit to a profile document, including files with no final newline. For #1226.
 - Fixed a delayed reminder resetting the next check-in after you changed or disabled it. For #1227.
 - Kept screenshot captions and other runtime prompts with their original exchange when trimming long chats, including reopened chats. For #1228.
+- Signed the audit log with a hash chain (`seq`, `prev`, `entry_hash`, HMAC-SHA256), so `nanomuse audit --verify` reports any line edited, deleted or reordered after the fact; lines written before signing verify as unsigned. The signing key is never the vault key: it comes from `NANOMUSE_AUDIT_KEY`, the OS keychain, or its own `audit.key` file next to the log (mode 600 on POSIX, access list checked on Windows). Appends take an exclusive lock on `audit.jsonl.lock` and re-read the chain tail under it, so instances and processes writing the same log produce one chain instead of forking it. Verification that cannot start, such as a missing log or no usable key, now prints one clear error and exits with code 2 instead of a traceback. For #927.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Added optional Python subtask records and per-role execution limits. Subtasks can use the model key saved in the vault. Cancelled or interrupted work is no longer reported as complete, and restarting a server leaves other servers’ live tasks alone. For #923, #924 and #925.
@@ -400,7 +401,6 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Kept the person's request in view during long turns with the default settings, so a task with many tool calls no longer forgets what it was asked, and the wrap-up at the step limit sees the turn's work.
 
 - Kept the previous request and the newest work in view in the turn after a long one, so "carry on" or "send that report" no longer arrives with no context.
-- Fixed the signed audit chain forking when two instances or processes appended to the same log: appends now take an exclusive lock on a sidecar lock file and re-read the chain tail under it, so interleaved writers produce one chain that verifies.
 
 - Prevented failed coding runs from retrying in a new conversation after a tool had already started or returned a result.
 
@@ -453,7 +453,6 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Pinned browser connections to the public addresses that passed validation, blocking DNS rebinding to local services. Agent-written HTML and SVG files no longer ran scripts or opened network connections, and screen actions without a device-reported element required approval instead of trusting the model's label.
 
 - Kept routine and goal recovery idempotent when a restart happened between source and delivery commits, and stopped retrying current Responses API prompt, policy and image input errors as transient provider failures.
-- **The audit log is signed, so tampering with it is found.** Every entry in `<data_dir>/audit.jsonl` now carries a hash-chain link (`seq`, `prev`, `entry_hash`, HMAC-SHA256 over the entry), and `nanomuse audit --verify` reports any line edited, deleted or reordered after the fact; lines written before signing verify as unsigned. The signing key is never the vault key: it is injected, read from the OS keychain, or kept in its own `audit.key` file next to the log (mode 600 on POSIX; on Windows the file's access list is checked instead, and a file open to a broad group is refused). The chain is tamper-evident, not unforgeable: anyone holding the device and the key can re-sign it, and the docs say so.
 
 - Fixed browser-enabled Docker builds failing because the Playwright driver could not load `libatomic.so.1`, and added a Chromium startup check alongside the standard image build in CI.
 

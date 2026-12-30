@@ -218,10 +218,16 @@ Every entry carries a hash-chain link (`seq`, `prev`, `entry_hash`,
 HMAC-SHA256 over the entry), so editing, deleting or reordering a line
 after the fact is found by `nanomuse audit --verify`. Lines written before
 signing have no hash fields and verify as unsigned. The signing key is
-never the vault key: it is injected, read from the OS keychain, or kept in
+never the vault key: it is injected, set through `NANOMUSE_AUDIT_KEY`
+(64 hex characters), read from the OS keychain, or kept in
 its own `audit.key` file next to the log (mode 600 on POSIX; on Windows
 the file's access list is read instead, since Windows has no mode bits,
-and a file open to a broad group is refused). The chain is
+and a file open to a broad group is refused). Verification never mints a
+key: on a machine without one it says so instead of failing every line.
+The exit code says which happened: 0 when the chain checks out, 1 when a
+line is corrupt or broken, and 2 when verification cannot start at all,
+such as a missing log or no usable key, which prints one clear error
+rather than a traceback or a clean report over zero entries. The chain is
 tamper-evident, not unforgeable: anyone who holds the device and the key
 can re-sign a whole chain, and this page says so out loud.
 
