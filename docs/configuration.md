@@ -565,7 +565,55 @@ max_tool_calls     = 0     # cap on one subtask's tool calls; 0 means no cap of 
 
 The squad's task ledger, `squad.db` in the data directory. When a squad is formed with a store, each dispatch is written down as an assignment under a root for the squad, past four enqueue guards: the parent must still be open, work never flows back to an ancestor, an open brief is never handed out twice under the same parent, and depth stays within `max_depth`. `max_per_root` caps the size of one task tree and counts assignments only; money stays with the `[cost]` ledger and its monthly budget gate, the second of the two levels. Assignments carry a seven-state lifecycle and a terminal state is written once, by settling, never revised: the settle is one conditional update, so two connections settling the same assignment cannot both write a terminal state. When the server starts with a ledger on disk it reconciles it once, and only abandoned work is reconciled: each server registers itself as an owner in the ledger and heartbeats while it runs, so an assignment belonging to another live server sharing the same `squad.db` is left exactly as it is and that server's eventual result is the one that lands. An abandoned assignment (its owner stopped, or went silent after a crash) that the cost ledger shows already spent on a model call is settled as interrupted and never handed out again, one that had already started but has no finished cost record is settled as failed with the outcome uncertain and is never handed out again automatically, and only one that never started, with no such record, is spared exactly one restart. Forming a squad, recording a dispatch, and the reconcile are all that exist so far; nothing runs a recorded assignment yet.
 
-With `execute` on, a dispatch also runs, provided the caller that formed the squad handed it an agent factory (`nanomuse.team.runner.build_factory`) beside the store: a fresh agent is built for the role's preset, the assignment moves to running, and the answer settles it, with a result frame back to the steward carrying the assignment id and a short summary. The server does not form an executing squad yet, so the switch alone changes nothing until that wiring exists. The presets give research and verify a read-only tool face on the cheap model tier, and execute the full face on the default tier; read-only is judged per call from the tools' own risk assessments, and a read-only subtask's calls pass a gate in front of the Sentinel that only adds refusals. A dispatch that names no mode is a consult: it runs read-only whatever role it was given, and only an explicit `mode = "work"` in the dispatch body lets the execute preset act. Notify dispatches are recorded and never run. A subtask whose tool calls make no progress (the same error `stall_after_errors` times with no successful call yet, or past `max_tool_calls` when set) is stopped and settled as stalled, with the counts in its events. A subtask's model calls are recorded in the cost ledger under its assignment id, so the reconcile's evidence check sees them; sends and file writes a subtask makes still leave no line there. A subtask also inherits the Sentinel taint of the conversation it was dispatched from: if that conversation had read private data, the subtask's outbound calls to hosts outside `egress_allowlist` need approval just as the parent conversation's would, and clearing the parent conversation does not clear a subtask that already received its brief.
+With `execute` on, a dispatch also runs, provided the caller that formed the squad handed it an agent factory (`nanomuse.team.runner.build_factory`) beside the store: a fresh agent is built for the role's preset, the assignment moves to running, and the answer settles it, with a result frame back to the steward carrying the assignment id and a short summary. The server does not form an executing squad yet, so the switch alone changes nothing until that wiring exists. The presets give research and verify a read-only tool face on the cheap model tier, and execute the full face on the default tier; read-only is judged per call from the tools' own risk assessments, and a read-only subtask's calls pass a gate in front of the Sentinel that only adds refusals. A dispatch that names no mode is a consult: it runs read-only whatever role it was given, and only an explicit `mode = "work"` in the dispatch body lets the execute preset act. Notify dispatches are recorded and never run. A subtask whose tool calls make no progress (the same error `stall_after_errors` times with no successful call yet, or past `max_tool_calls` when set) is stopped and settled as stalled, with the counts in its events. A subtask's model calls are recorded in the cost ledger under its assignment id, so the reconcile's evidence check sees them; sends and file writes a subtask makes still leave no line there. A subtask also inherits the Sentinel taint of the conversation it was dispatched from: if that conversation had read private data, the subtask's outbound calls to hosts outside `egress_allowlist` need approval just as the parent conversation's would, and clearing the parent conversation does not clear a subtask that already received its brief. The assignment settles by the run's actual outcome: a subtask that ends with `terminate` status failure settles as failed with the outcome `terminate_failure`, summary and all, and a successful finish inside the tool-call cap settles as completed, because the cap is the number of calls allowed and only a call past it stalls the run.
+
+The Python wiring, with `execute = true` above and a model configured under `[llm]`. The store is the ledger, `build_factory` is the agent factory (hand it the same store and a read-only refusal also lands in the assignment's events), and `Squad.form` puts the two together. A dispatch then runs, `wait_idle` waits for it, and the settled assignment is read back from the store. The tool collection here is a small one; a caller with the app's own collection hands that in instead, and the presets narrow it per role. `HeadlessUI(approve=False)` is the script form, where an approval request is refused; a caller inside the app passes the app's own UI and Sentinel, so approvals still ask the person.
+
+```python
+import asyncio
+from pathlib import Path
+
+from nanomuse.config import load_settings
+from nanomuse.sentinel import AuditLog, Sentinel
+from nanomuse.team.runner import build_factory
+from nanomuse.team.squad import Squad
+from nanomuse.team.store import SquadStore
+from nanomuse.tools import Files, Terminate, ToolCollection, WebSearch
+from nanomuse.ui import HeadlessUI
+
+
+async def main() -> None:
+    settings = load_settings()
+    settings.ensure_dirs()
+    store = SquadStore(settings.squad_db)
+    audit = AuditLog(settings.audit_file)
+    ui = HeadlessUI(approve=False)
+    factory = build_factory(
+        settings,
+        tools=ToolCollection(
+            Terminate(),
+            Files(workspace=Path(settings.agent.workspace)),
+            WebSearch(),
+        ),
+        sentinel=Sentinel(settings.sentinel, audit, ui),
+        ui=ui,
+        audit=audit,
+        store=store,
+    )
+    squad = Squad.form(store=store, execute=settings.squad.execute, factory=factory)
+    squad.dispatch(
+        "research",
+        "read the notes",
+        {"task": "Read the workspace notes and report what they say.", "mode": "work"},
+    )
+    await squad.wait_idle()
+    for child in store.children(squad.root_assignment_id or ""):
+        print(child.status, child.result)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
 
 ## `[server]`
 

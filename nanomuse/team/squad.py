@@ -45,6 +45,12 @@ there as everywhere.  Two tightenings ride along:
 - ``notify`` assignments are recorded and never run by the squad:
   there is no notification executor here, and the ledger says so by
   leaving them queued.
+- the assignment settles by the run's actual outcome: a subtask that
+  ends with ``terminate`` status failure settles failed with the
+  outcome ``terminate_failure``, however good its summary is, and a
+  successful finish inside the tool-call cap settles completed; the
+  stall watch (``nanomuse.team.runner``) only settles a run that
+  made no progress or tried a call past its cap.
 - a run carries the parent conversation's Sentinel context: the
   conversation a dispatch happens in (or the one the squad was formed
   with) is captured at dispatch and handed to the factory, so the
@@ -552,7 +558,17 @@ class Squad:
                 "tool_calls",
                 f"{watch.calls} call(s), {watch.successes} successful",
             )
-        if watch is not None and watch.stalled:
+        terminate_failed = (watch is not None and watch.terminate_status == "failure") or (
+            handle is not None and handle.stop_reason == "terminate_failure"
+        )
+        if terminate_failed:
+            # The actual outcome, ahead of the summary's presence and
+            # of any stall: the subtask reported failure, so the
+            # assignment failed, with the summary kept as its result.
+            settled = self._settle(
+                assignment.id, "failed", outcome="terminate_failure", result=final
+            )
+        elif watch is not None and watch.stalled:
             store.append_event(assignment.id, "stalled", watch.stalled_reason)
             settled = self._settle(assignment.id, "failed", outcome="stalled", result=final)
         elif final:

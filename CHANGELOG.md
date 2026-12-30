@@ -388,6 +388,8 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Kept the previous request and the newest work in view in the turn after a long one, so "carry on" or "send that report" no longer arrives with no context.
 - Made squad ledger terminal states atomic and kept uncertain work from restarting automatically. Settling an assignment is now one conditional update, so two connections cannot both settle it or write conflicting terminal events, and the startup reconcile now settles work that had already started without a finished cost record as failed with the outcome uncertain, instead of sparing it for a retry; only work that never started is spared one restart.
 - Carried the parent conversation's Sentinel taint into squad subtasks, so an outbound call that would have needed approval in the parent conversation also needs approval in a subtask that received private work from it.
+- Fixed squad assignments settling by the summary instead of the outcome. A subtask that ended with a failed `terminate` now settles as failed with the outcome `terminate_failure`, summary kept as its result, and a successful finish that used the whole tool-call cap now settles as completed instead of stalled; only a call past the cap stalls a run, and that call no longer runs. For #924.
+- Added a working Python example of the squad agent factory to the configuration guide, wiring the store, `build_factory` and an executing squad through one dispatch, with a test that runs the example as written. For #924.
 
 - Prevented failed coding runs from retrying in a new conversation after a tool had already started or returned a result.
 

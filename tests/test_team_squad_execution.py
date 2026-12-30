@@ -402,7 +402,91 @@ async def test_a_tool_call_cap_stops_a_run_that_keeps_working(
     await squad.wait_idle()
     (child,) = store.children(squad.root_assignment_id or "")
     assert child.status == "failed" and child.outcome == "stalled"
-    assert len(llm.calls) == 2
+    # two calls are the cap and both ran; the third was past it, so it
+    # was refused before running and the run stalled unfinished
+    assert len(llm.calls) == 3
+    events = {e.kind: e.detail for e in store.events(child.id)}
+    assert events["tool_calls"] == "2 call(s), 2 successful"
+    assert "tool call cap reached (2)" in events["stalled"]
+
+
+async def test_a_failed_terminate_with_a_summary_settles_failed_not_completed(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """The summary is the report, not the outcome: a subtask that ends
+    with ``terminate`` status failure has failed, however useful its
+    summary is, and the ledger and the result frame say so."""
+    script = [
+        LLMResponse(
+            tool_calls=[tc("terminate", status="failure", summary="could not find the note")]
+        )
+    ]
+    llm = MockLLM(script)
+    store = make_store(tmp_path)
+    squad = Squad.form(store=store, execute=True, factory=make_factory(settings, llm))
+    assert squad.dispatch("research", "read note", {"task": "read note.txt", "mode": "work"})
+    await squad.wait_idle()
+    (child,) = store.children(squad.root_assignment_id or "")
+    assert child.status == "failed" and child.outcome == "terminate_failure"
+    assert child.result == "could not find the note"
+    (frame,) = [f for f in squad.bus.drain("steward") if f.kind == "result"]
+    assert frame.body["status"] == "failed" and frame.body["outcome"] == "terminate_failure"
+    assert frame.body["summary"] == "could not find the note"
+
+
+async def test_success_on_the_last_allowed_tool_call_is_not_stalled(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """Using the whole cap is allowed: a run whose last allowed call is
+    the successful ``terminate`` completed inside its budget, so the
+    cap does not turn it into a stall."""
+    workspace = Path(settings.agent.workspace)
+    workspace.mkdir(parents=True, exist_ok=True)
+    (workspace / "note.txt").write_text("data", encoding="utf-8")
+    script = [
+        LLMResponse(tool_calls=[tc("files", action="read", path="note.txt")]),
+        LLMResponse(tool_calls=[tc("terminate", status="success", summary="read it: data")]),
+    ]
+    llm = MockLLM(script)
+    store = make_store(tmp_path)
+    factory = make_factory(
+        settings, llm, stall_policy=StallPolicy(after_errors=3, max_tool_calls=2)
+    )
+    squad = Squad.form(store=store, execute=True, factory=factory)
+    assert squad.dispatch("research", "read note", {"task": "read it", "mode": "work"})
+    await squad.wait_idle()
+    (child,) = store.children(squad.root_assignment_id or "")
+    assert child.status == "completed" and child.result == "read it: data"
+    events = {e.kind: e.detail for e in store.events(child.id)}
+    assert "stalled" not in events
+    assert events["tool_calls"] == "2 call(s), 2 successful"
+
+
+async def test_using_the_whole_cap_then_answering_is_not_stalled(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """The cap counts calls allowed, not calls that end the run: after
+    exactly ``max_tool_calls`` successful calls the subtask may still
+    answer, and only a further call is past the cap."""
+    workspace = Path(settings.agent.workspace)
+    workspace.mkdir(parents=True, exist_ok=True)
+    (workspace / "note.txt").write_text("data", encoding="utf-8")
+    script = [
+        LLMResponse(tool_calls=[tc("files", action="read", path="note.txt")]),
+        LLMResponse(tool_calls=[tc("files", action="read", path="note.txt")]),
+        LLMResponse(content="read it twice: data"),
+    ]
+    llm = MockLLM(script)
+    store = make_store(tmp_path)
+    factory = make_factory(
+        settings, llm, stall_policy=StallPolicy(after_errors=3, max_tool_calls=2)
+    )
+    squad = Squad.form(store=store, execute=True, factory=factory)
+    assert squad.dispatch("research", "read note", {"task": "read it", "mode": "work"})
+    await squad.wait_idle()
+    (child,) = store.children(squad.root_assignment_id or "")
+    assert child.status == "completed" and child.result == "read it twice: data"
+    assert "stalled" not in [e.kind for e in store.events(child.id)]
 
 
 async def test_a_subtasks_model_calls_are_recorded_under_its_assignment_id(
@@ -682,3 +766,40 @@ async def test_subtask_spend_lands_in_the_parent_budget_without_a_global_recorde
     # 2 USD spent against a 1 USD monthly budget: the parent gate refuses.
     with pytest.raises(CostGateBlocked):
         recorder.preflight()
+
+
+# ---------------------------------------------------------------------- documented example
+
+
+def test_the_documented_python_factory_example_runs(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The example in docs/configuration.md, executed as written.
+
+    Only the two things a test cannot have are swapped: the settings
+    come from the fixture (with ``[squad] execute`` on) instead of the
+    reader's configuration, and the model slot answers with a
+    MockLLM instead of a provider.  The store, the factory, the squad
+    and the dispatch are the example's own, so a renamed argument or
+    a moved class breaks this test, not the reader.
+    """
+    docs = Path(__file__).resolve().parent.parent / "docs" / "configuration.md"
+    blocks = docs.read_text(encoding="utf-8").split("```python")[1:]
+    (example,) = [block.split("```")[0] for block in blocks if "build_factory" in block]
+
+    settings.squad.execute = True
+    monkeypatch.setattr("nanomuse.config.load_settings", lambda: settings)
+    script = [
+        LLMResponse(tool_calls=[tc("terminate", status="success", summary="the notes say friday")])
+    ]
+    monkeypatch.setattr(
+        "nanomuse.llm.factory.create_llm",
+        lambda slot, data_dir=None: MockLLM(script),
+    )
+
+    exec(compile(example, "docs/configuration.md", "exec"), {"__name__": "__main__"})
+
+    assert "completed the notes say friday" in capsys.readouterr().out
+    assert settings.squad_db.exists()

@@ -35,14 +35,20 @@ Two guards live here, both tightening, neither bypassing:
 - the *stall watch* counts tool calls as the subtask makes them:
   successful calls, and failures by their error signature.  A run
   with no successful call that meets the same error
-  ``after_errors`` times in a row is going nowhere; so is a run past
-  its tool-call cap when one is set.  Either way the watch turns the
-  current call's result into a stop, the agent loop ends, and the
-  executor settles the assignment failed as stalled, with the counts
-  written to the assignment's events.  The main loop's own stuck
-  detection is a different signal (repeated replies) and is left
-  alone.  Calls the Sentinel refuses never reach a tool, so they are
-  not the watch's evidence.
+  ``after_errors`` times in a row is going nowhere; so is a run that
+  tries a call past its tool-call cap when one is set (the cap is
+  the number of calls allowed, so using it up and then answering is
+  finishing inside the budget, and the call past it never runs).
+  Either way the watch turns the current call's result into a stop,
+  the agent loop ends, and the executor settles the assignment
+  failed as stalled, with the counts written to the assignment's
+  events.  The main loop's own stuck detection is a different signal
+  (repeated replies) and is left alone.  Calls the Sentinel refuses
+  never reach a tool, so they are not the watch's evidence.  The
+  ``terminate`` call is exempt from the cap and never stalls: its
+  status is the run's actual outcome, which the watch records for
+  the executor, so a failed terminate with a summary settles failed
+  and a successful one on the last allowed call settles completed.
 - the *read-only gate* wraps the Sentinel for read-only presets.
   ``guard`` first asks the preset layer whether the call only reads
   (``nanomuse.team.presets.is_read_only_call``) and refuses it on the
@@ -91,6 +97,10 @@ class StallWatch:
         self.calls = 0
         self.successes = 0
         self.stalled_reason = ""
+        # The status of the run's terminate call, once it made one:
+        # "success" or "failure".  The executor settles by this actual
+        # outcome, never by whether a summary came with it.
+        self.terminate_status = ""
         self._streak_signature: tuple[str, str] | None = None
         self._streak = 0
 
@@ -98,9 +108,34 @@ class StallWatch:
     def stalled(self) -> bool:
         return bool(self.stalled_reason)
 
-    def record(self, tool_name: str, result: ToolResult) -> bool:
+    def over_cap(self, tool_name: str) -> bool:
+        """Whether this call would pass the cap, checked before it runs.
+
+        The cap is the number of calls allowed: a call that would pass
+        it is refused here and never executes, so the run stalls
+        unfinished instead of doing one call too many.  ``terminate``
+        is always allowed through, at any count: reporting the
+        outcome is not work past the cap.
+        """
+        if tool_name == "terminate" or not self.policy.max_tool_calls:
+            return False
+        if self.calls < self.policy.max_tool_calls:
+            return False
+        self.stalled_reason = f"tool call cap reached ({self.policy.max_tool_calls})"
+        return True
+
+    def record(self, tool_name: str, result: ToolResult, *, terminate_status: str = "") -> bool:
         """Count one finished call.  True means: stop the run here."""
         self.calls += 1
+        if terminate_status:
+            # The run ended by its own report.  Record the actual
+            # outcome and never stall it: the cap and the error streak
+            # judge work in progress, not a finished run.  A failed
+            # terminate is not a successful call.
+            self.terminate_status = terminate_status
+            if terminate_status == "success":
+                self.successes += 1
+            return False
         if result.ok:
             self.successes += 1
             self._streak = 0
@@ -115,7 +150,12 @@ class StallWatch:
                     f" in a row (last from {tool_name})"
                 )
                 return True
-        if self.policy.max_tool_calls and self.calls >= self.policy.max_tool_calls:
+        if self.policy.max_tool_calls and self.calls > self.policy.max_tool_calls:
+            # Past the cap, not at it: exactly ``max_tool_calls`` calls
+            # is the budget used up, which the run may still answer
+            # from.  The tracked tool refuses the call past the cap
+            # before it runs (``over_cap``); this keeps the same rule
+            # for a call recorded any other way.
             self.stalled_reason = f"tool call cap reached ({self.policy.max_tool_calls})"
             return True
         return False
@@ -152,8 +192,16 @@ class _TrackedTool(BaseTool):
         return self._inner.assess(args)
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        if self._watch.over_cap(self._inner.name):
+            return ToolResult(output=f"(subtask stopped: {self._watch.stalled_reason})", stop=True)
         result = await safe_execute(self._inner, kwargs)
-        if not self._watch.record(self._inner.name, result):
+        terminate_status = ""
+        if self._inner.name == "terminate" and result.ok and result.stop:
+            # The status the model reported, with the tool's own
+            # default: anything but an explicit failure is success,
+            # the same reading the agent loop gives it.
+            terminate_status = "failure" if kwargs.get("status") == "failure" else "success"
+        if not self._watch.record(self._inner.name, result, terminate_status=terminate_status):
             return result
         note = f"(subtask stopped: {self._watch.stalled_reason})"
         if result.ok:
@@ -217,6 +265,16 @@ class SubtaskRun:
 
     async def run(self, task: str) -> str:
         return str(await self.agent.run(task))
+
+    @property
+    def stop_reason(self) -> str:
+        """Why the agent loop stopped, when the agent records it.
+
+        ``terminate_failure`` is the loop's own reading of a failed
+        ``terminate``; the executor settles by it beside the watch's
+        record, so the actual outcome wins however the run was built.
+        """
+        return str(getattr(self.agent, "last_stop_reason", "") or "")
 
 
 # The factory the squad's executor calls: preset and assignment in,
