@@ -653,7 +653,7 @@ if __name__ == "__main__":
 [tool_bridge]
 enabled          = false # on: the tool list shrinks to a direct core plus find_tools and use_tool
 auto             = false # engage by context window instead of by hand (never engages today, see below)
-window_threshold = 0     # a known context window below this many tokens engages auto
+window_threshold = 0     # read only once a window source exists; inert today, like auto
 ```
 
 The tool bridge, experimental and off by default. A run carries the whole tool list on every model call, and with the full tool set that list is long; a model with a small context window spends a real share of it just reading the tools. With the bridge on, the list the model sees keeps a direct core (`terminate`, `ask_user`, `files`, `shell`, `python_execute`, `web_search`, `web_fetch`) plus two meta tools, `find_tools` and `use_tool`, and everything else is reached by name: `find_tools(query)` searches a word index over the bridged tools' names, one-line purposes and keywords and returns the full schema of the best three matches, or says plainly that nothing matches, since there is no near miss it would rather invent; and `use_tool(name, arguments)` runs one of them. Discovery and execution follow the tool collection as it stands at the time of the call: MCP tools join the collection after the agent is built, and they are reachable through the bridge from then on, while a tool removed from the collection can no longer be found or run through it. While the collection does not change, every call in a conversation sends the same bytes.
@@ -664,7 +664,7 @@ Two kinds of tool never go through the bridge and stay listed directly beside th
 
 Inside a squad preset the bridge reaches only the tools the preset's face holds, because the bridge is built over the collection the agent was given, and the named call still passes the preset's read-only gate and risk ceiling in front of the Sentinel. The envelope presents the named call's own assessment and family risk, so those layers judge the call the model named, not the envelope around it.
 
-The switch is one function. `enabled` on is on. Otherwise `auto` engages the bridge only when the selected model's context window is known and below `window_threshold`, and no window is known today: the provider catalogue records capabilities, not context windows, so `auto` never engages until a window source exists. That is deliberate; a guessed window would switch the bridge on a fiction.
+The switch is one function, and `enabled` is the supported way to turn the bridge on: `enabled` on is on. The other setting, `auto`, would engage the bridge only when the selected model's context window is known and below `window_threshold`, and no window is known today: the runtime returns no window for any model, because the provider catalogue records capabilities, not context windows, and the `[llm]` settings record none either. So `auto` never engages with the current runtime, whatever threshold is set, and a run with only `auto` on carries exactly the tool list a run with the bridge off carries. That is deliberate; a guessed window would switch the bridge on a fiction. Until a window source exists, `auto` and `window_threshold` are inert, and wanting the bridge means setting `enabled`.
 
 The bridge buys context headroom for small-window and cheaper models. It does not save money: a bridged call costs what the direct call costs, and a find first is one short schema listing more. It exists so a model with little room can still reach the whole tool set.
 

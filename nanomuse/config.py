@@ -979,8 +979,8 @@ class ToolBridgeSettings(BaseModel):
     ``window_threshold``.  Nothing in the repository today records a
     model's window (the provider catalogue carries capabilities, not
     windows), so the window is always unknown, auto never engages,
-    and the bridge stays off until either ``enabled`` is set or a
-    window source exists.  That is deliberate: a guessed window
+    and the bridge stays off until a window source exists.  Setting
+    ``enabled`` by hand is the supported way on today.  That is deliberate: a guessed window
     would switch the bridge on and off on a fiction.
     """
 

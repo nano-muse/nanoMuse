@@ -53,6 +53,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 - Added SearchApi as an optional source of Google results with your own key. The connection test and web search both reject incomplete replies. DuckDuckGo remains the default.
+- Clarified the tool bridge switch: `enabled` is the supported way on, while `auto` never engages with the current runtime because no model's context window is recorded anywhere, so `auto` and `window_threshold` are inert and a run with only `auto` on carries the bridge-off tool list. Tests now pin that, and manual lookup including `profile_doc`. For #926.
 
 ### Web
 

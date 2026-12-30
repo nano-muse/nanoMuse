@@ -59,6 +59,12 @@ for.
 The switch is one function (:func:`bridge_active`) over the
 ``[tool_bridge]`` settings, and it is off by default: off, the
 agent's tool list is byte for byte what it has always been.  The
+supported way on is the manual ``enabled`` setting.  ``auto`` would
+engage the bridge for a known context window below a threshold,
+but :func:`context_window` returns None for every model today (the
+repository records no model's window), so auto never engages and a
+run with only auto on is a run with the bridge off, tool list and
+all.  No window is guessed to fill the gap.  The
 bridge object is built once, when the agent is built, but it reads
 the agent's tool collection as it stands at each discovery and
 each execution, because the collection is not finished when the

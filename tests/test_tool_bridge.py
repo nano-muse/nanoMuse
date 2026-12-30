@@ -19,6 +19,7 @@ from nanomuse.agent.core import MuseAgent
 from nanomuse.config import Settings, ToolBridgeSettings
 from nanomuse.llm.mock import MockLLM
 from nanomuse.memory import MemoryStore
+from nanomuse.persona_docs import PersonaDocStore
 from nanomuse.schema import Function, LLMResponse, RiskLevel, ToolCall, ToolResult
 from nanomuse.sentinel import AuditLog, Sentinel
 from nanomuse.team.presets import read_only_face
@@ -26,6 +27,7 @@ from nanomuse.team.runner import _GuardedSentinel
 from nanomuse.tools import (
     Files,
     Forget,
+    ProfileDoc,
     Recall,
     Remember,
     Shell,
@@ -295,6 +297,31 @@ def test_no_window_source_exists_in_the_repository(settings: Settings) -> None:
     assert build_tool_bridge(registry(settings), CountingGuard(), settings) is not None
 
 
+def test_manual_enabled_finds_and_runs_profile_doc(settings: Settings) -> None:
+    """The supported way on is enabled by hand, and manual lookup
+    reaches the whole bridged set, profile_doc included: it is not
+    on the list the model carries, find_tools returns its schema,
+    and use_tool runs it through the guard."""
+    settings.tool_bridge.enabled = True
+    coll = registry(settings)
+    coll.add(ProfileDoc(docs=PersonaDocStore(settings.data_dir)))
+    guard = CountingGuard()
+    bridge = build_tool_bridge(coll, guard, settings)
+    assert bridge is not None
+    assert "profile_doc" not in bridge.names()
+    assert "profile_doc" in bridge.bridged_names
+    find = bridge.get("find_tools")
+    use = bridge.get("use_tool")
+    assert find is not None and use is not None
+    payload = json.loads(asyncio_run(find.execute(query="living documents profile")).output)
+    assert "profile_doc" in [m["name"] for m in payload["matches"]]
+    result = asyncio_run(
+        use.execute(name="profile_doc", arguments={"action": "read", "doc": "user"})
+    )
+    assert result.ok
+    assert [name for name, _args in guard.calls] == ["profile_doc"]
+
+
 # ------------------------------------------------------------------ the agent
 
 
@@ -328,6 +355,25 @@ def test_bridge_off_leaves_the_agents_list_and_dispatch_untouched(settings: Sett
     assert agent._bridge is None
     asyncio_run(agent.run("hello"))
     assert llm.calls[0]["tools"] == coll.to_params()
+
+
+def test_auto_alone_leaves_the_agents_list_exactly_as_off(settings: Settings) -> None:
+    """context_window() returns None for every model today, so auto
+    never engages, however the threshold is set: the agent builds
+    no bridge and the model sees the bridge-off tool list, byte for
+    byte.  Wanting the bridge means setting enabled (pinned above
+    and in the bridged-call test below)."""
+    assert context_window(settings) is None
+    settings.tool_bridge.auto = True
+    settings.tool_bridge.window_threshold = 1_000_000  # any real window is below this
+    coll = registry(settings)
+    agent, llm = make_agent(settings, [LLMResponse(content="done")], coll)
+    assert agent._bridge is None
+    asyncio_run(agent.run("hello"))
+    assert llm.calls[0]["tools"] == coll.to_params()
+    listed = [p["function"]["name"] for p in llm.calls[0]["tools"]]
+    assert "find_tools" not in listed and "use_tool" not in listed
+    assert "remember" in listed  # the bridged tail is listed directly, as when off
 
 
 def test_a_bridged_call_runs_through_the_same_sentinel_and_audit(settings: Settings) -> None:
