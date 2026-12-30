@@ -34,7 +34,11 @@ def _now() -> datetime:
 
 
 def _iso(value: datetime) -> str:
-    return value.astimezone(UTC).isoformat(timespec="seconds")
+    try:
+        utc = value.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError("reminder time is outside the supported UTC range") from exc
+    return utc.isoformat(timespec="seconds")
 
 
 def parse_when(value: str) -> datetime | None:

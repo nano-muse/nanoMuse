@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -113,4 +114,61 @@ def test_reminders_tool(tmp_path: Path):
     assert create.risk == RiskLevel.MODERATE
     assert tool.assess({"action": "list"}).risk == RiskLevel.SAFE
     assert tool.assess({"action": "cancel", "reminder_id": "r_x"}).risk == RiskLevel.MODERATE
+    store.close()
+
+
+def test_date_that_cannot_be_stored_in_utc_is_rejected_before_insert(tmp_path: Path):
+    store = ReminderStore(tmp_path / "r.db")
+    at = "9999-12-31T23:59:59-01:00"
+    assert parse_when(at) is not None, "the input is valid ISO time; UTC is the limit"
+    with pytest.raises(ValueError, match="UTC"):
+        store.create("new year", at=at)
+    assert store.list(None) == []
+    assert store._conn.execute("SELECT count(*) FROM reminders").fetchone()[0] == 0
+
+    for value, stored in (
+        ("9999-12-31T23:59:59+00:00", "9999-12-31T23:59:59+00:00"),
+        ("9999-12-31T22:59:59-01:00", "9999-12-31T23:59:59+00:00"),
+        ("9999-12-31T23:59:59+01:00", "9999-12-31T22:59:59+00:00"),
+    ):
+        item = store.create("near the edge", at=value)
+        assert item.next_at == stored
+    store.close()
+
+
+def test_unrelated_date_validation_and_repeat_precedence_are_unchanged(tmp_path: Path):
+    fixed = datetime(2026, 9, 23, 12, 0, tzinfo=UTC)
+    store = ReminderStore(tmp_path / "r.db")
+    with patch("nanomuse.reminders.store._now", return_value=fixed):
+        with pytest.raises(ValueError, match="could not read"):
+            store.create("empty", at="")
+        with pytest.raises(ValueError, match="could not read"):
+            store.create("bad day", at="2026-02-30 12:00")
+        with pytest.raises(ValueError, match="in the past"):
+            store.create("one minute late", at="2026-09-23T11:59:00+00:00")
+        within = store.create("within tolerance", at="2026-09-23T11:59:01+00:00")
+        assert within.next_at == "2026-09-23T11:59:01+00:00"
+        routine = store.create(
+            "repeat wins",
+            at="9999-12-31T23:59:59-01:00",
+            repeat="daily 08:00",
+        )
+        assert routine.repeat == "daily 08:00"
+        assert routine.next_at
+    store.close()
+
+
+def test_reminder_tool_reports_an_unstorable_utc_date_without_side_effects(tmp_path: Path):
+    store = ReminderStore(tmp_path / "r.db")
+    changes: list[int] = []
+    tool = Reminders(store=store)
+    tool.on_change = lambda: changes.append(1)
+
+    result = asyncio.run(
+        tool.execute(action="create", text="new year", at="9999-12-31T23:59:59-01:00")
+    )
+
+    assert not result.ok and "UTC" in (result.error or "")
+    assert changes == []
+    assert store.list(None) == []
     store.close()
