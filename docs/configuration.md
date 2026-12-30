@@ -491,6 +491,36 @@ A server that does not answer is logged and skipped, and the agent starts withou
 
 Three Chinese services the built-in skills know come as MCP servers, and `config/config.example.toml` has the block for each: 高德地图 (hosted, `AMAP_KEY` in the vault), 12306 (`npx -y 12306-mcp`, no key; trains, query only) and 快递100 (hosted, `KUAIDI100_KEY`; parcels, paid per tracking number). Which of them have actually been run inside the phone's root file system, and what else is out there: [services.md](services.md).
 
+## `[cost]`
+
+To track estimated spending in the Python runtime, set a monthly budget or add a
+model price. Both are unset by default. Replace `model-name` with the model ID and
+enter your own USD rates per million tokens. The numbers below are examples.
+
+```toml
+[cost]
+monthly_budget_usd = 10    # 0 disables the monthly budget
+mode = "off"               # off | warn | hard
+device_id = ""             # defaults to "this-device"
+
+[cost.prices."model-name"]
+input_per_million = 0.1
+output_per_million = 0.5
+```
+
+When a task ends, the runtime records its [metered usage](runtime-budgets.md) in
+`cost_ledger.jsonl` under `data_dir`, one row per model with usage. The CLI and server
+share charges when they use the same data directory. Separate directories keep separate
+totals. A model without a price counts as zero, and changing prices does not reprice
+earlier entries. The estimate can differ from your provider's bill.
+
+`off` records only. With a positive budget, `warn` makes one alert per month available
+through `MonthlyBudgetGate.pending_alert()` and lets tasks continue. `hard` refuses
+new tasks once the total recorded for the current local month reaches the budget.
+Tasks already running can still add charges. The alert and the one-task exception
+(`override_once()`) are Python APIs only. The apps have no notification or approval
+control for this budget.
+
 ## `[server]`
 
 ```toml
@@ -525,6 +555,7 @@ but metered or unknown networks wait for a manual download. See [desktop.md](des
 | `memory.db`, `goals.db` | SQLite |
 | `vault.enc`, `vault.key` | encrypted secrets and the key (or `NANOMUSE_VAULT_KEY`) |
 | `audit.jsonl` | append-only audit log |
+| `cost_ledger.jsonl` | optional model usage and estimated costs |
 | `approvals.json` | permissions you granted for 24 hours or always (tool + target, scope, expiry) |
 | `app-settings.json` | what was changed in the app's Connections screen, layered over `config.toml` (no secrets, only `{{vault:NAME}}` references) |
 | `chatgpt.json` | the ChatGPT sign-in's tokens (mode 0600; `nanomuse chatgpt logout` removes it) |
