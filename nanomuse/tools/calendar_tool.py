@@ -195,7 +195,7 @@ class Calendar(BaseTool):
         n = 2
         while True:
             try:
-                with path.open("x", encoding="utf-8") as fh:
+                with path.open("x", encoding="utf-8", newline="") as fh:
                     fh.write(ics)
                 break
             except FileExistsError:
