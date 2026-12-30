@@ -349,6 +349,7 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 ```toml
 [connectors.calendar]
 enabled         = true
+# 刷新会重建损坏的缓存条目。订阅读取失败时保留已有的有效快照。
 refresh_minutes = 30          # how often feeds are re-read in the background
 day_start       = "09:00"     # working hours, for "when am I free"
 day_end         = "18:00"
