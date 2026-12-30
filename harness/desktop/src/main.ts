@@ -21,6 +21,7 @@ import { maskProxyUrl, proxyEnv, trustedRelayHosts, validProxyUrl } from "./prox
 import { HostStartWatch, maskToken, shouldRestartHost, waitedText, type WaitState } from "./host-start";
 import { chooseHostPort } from "./host-port";
 import { closedDuringLoad } from "./load-close";
+import { isLoopbackUnreachable, loopbackBlockedText, loopbackWorks } from "./loopback";
 import { rotateLogIfNeeded } from "./log-rotate";
 import { HostWork } from "./host-work";
 import { ProtectedExit, type ExitDialog, type ExitIntent, type WorkItem, type WorkSource } from "./protected-exit";
@@ -294,15 +295,21 @@ function loginShellPath(): string | undefined {
 }
 
 /** Start the Host and resolve with the web app's URL (its one-time token included). */
-function startHost(): Promise<string> {
+async function startHost(): Promise<string> {
   const dshDir = join(resourcesDir(), "dsh");
   const bin = join(dshDir, "node_modules", "@deepseek-ai", "dsh", "lib", "bin.js");
   if (!existsSync(bin)) {
-    return Promise.reject(new Error(`the harness is not bundled: ${bin} is missing (run scripts/prepare-dsh.mjs)`));
+    throw new Error(`the harness is not bundled: ${bin} is missing (run scripts/prepare-dsh.mjs)`);
   }
   const home = harnessHome();
   mkdirSync(home, { recursive: true });
   ensureProfile(home, dshDir, log);
+  // The Host binds only 127.0.0.1; when something on this machine swallows loopback
+  // connections the window would fail with ERR_ADDRESS_UNREACHABLE (src/loopback.ts).
+  if (!(await loopbackWorks("127.0.0.1"))) {
+    log("loopback: 127.0.0.1 does not connect on this machine");
+    throw new Error(loopbackBlockedText(zh));
+  }
   return new Promise<string>((resolve, reject) => {
     const fallbackTemps = [join(app.getPath("userData"), "sandbox-temp")];
     if (process.env.LOCALAPPDATA) fallbackTemps.unshift(join(process.env.LOCALAPPDATA, "nanoMuse", "sandbox-temp"));
@@ -2081,6 +2088,10 @@ async function loadHost(win: BrowserWindow, url: string): Promise<void> {
   } catch (exc) {
     if (closedDuringLoad(win)) {
       return;
+    }
+    if (isLoopbackUnreachable(exc)) {
+      log(`window: loopback unreachable while loading the host: ${String((exc as Error).message ?? exc)}`);
+      throw new Error(loopbackBlockedText(zh));
     }
     throw exc;
   }

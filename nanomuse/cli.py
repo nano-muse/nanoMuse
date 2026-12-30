@@ -160,6 +160,18 @@ def _settings(config: Path | None, auto: bool = False) -> Settings:
 
 def _run_async(coro: Coroutine[Any, Any, Any]) -> None:
     """Run a coroutine, turning failures into a short message instead of a traceback."""
+    import sys
+
+    from nanomuse import loopback
+
+    # Windows with an intercepted loopback: asyncio's event loop cannot make its self-pipe
+    # (a loopback socket pair), so it would die with a traceback from the loop's destructor
+    # and an unawaited-coroutine warning. Say what is wrong before a loop is created.
+    problem = loopback.check()
+    if problem:
+        coro.close()
+        print(f"nanoMuse: {problem}", file=sys.stderr, flush=True)
+        raise typer.Exit(78)
     try:
         asyncio.run(coro)
     except KeyboardInterrupt:

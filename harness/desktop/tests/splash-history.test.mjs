@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import * as load_close_1 from "../out/load-close.js";
+import * as loopback_1 from "../out/loopback.js";
 
 // The window opens on loading.html and then loads the Host; a back press (a mouse's side
 // button too) must not return to the splash, which never moves on by itself.
@@ -24,7 +25,7 @@ function fakeWindow(destroyed = false) {
 }
 
 function run(win) {
-  const context = vm.createContext({ win, load_close_1 });
+  const context = vm.createContext({ win, load_close_1, loopback_1, log: () => {}, zh: false });
   vm.runInContext(loadHost, context);
   return vm.runInContext("loadHost(win, 'http://127.0.0.1:1/')", context);
 }
@@ -65,6 +66,13 @@ test("a live window's aborted navigation still rejects startup", async () => {
   const aborted = Object.assign(new Error("Navigation replaced"), { code: "ERR_ABORTED" });
   win.loadURL = async () => { throw aborted; };
   await assert.rejects(run(win), (error) => error === aborted);
+  assert.deepEqual(win.calls, []);
+});
+
+test("an unreachable loopback explains the interception instead of the raw load error", async () => {
+  const win = fakeWindow();
+  win.loadURL = async () => { throw new Error("ERR_ADDRESS_UNREACHABLE (-109) loading 'http://127.0.0.1:38421/?token=x'"); };
+  await assert.rejects(run(win), (error) => /127\.0\.0\.1/.test(error.message) && /Proxifier/.test(error.message));
   assert.deepEqual(win.calls, []);
 });
 

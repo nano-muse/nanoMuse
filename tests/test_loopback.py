@@ -86,3 +86,45 @@ def test_install_and_check_are_windows_only(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(loopback, "_pair", pair)
     monkeypatch.setattr(loopback, "_preferred", None)
     assert loopback.check().startswith(loopback.MARKER)
+
+
+def test_run_async_reports_a_blocked_loopback_without_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Windows with an intercepted loopback: no event loop is made, so no asyncio destructor
+    traceback and no unawaited-coroutine warning; the explanation goes to stderr."""
+    import inspect
+
+    import typer
+
+    from nanomuse import cli
+
+    monkeypatch.setattr(loopback, "check", lambda: f"{loopback.MARKER} {loopback.EXPLANATION}")
+
+    async def serve() -> None:  # pragma: no cover - never runs
+        raise AssertionError("the coroutine must not run when loopback is blocked")
+
+    coro = serve()
+    with pytest.raises(typer.Exit) as info:
+        cli._run_async(coro)
+    assert info.value.exit_code == 78
+    assert inspect.getcoroutinestate(coro) == inspect.CORO_CLOSED
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert loopback.MARKER in captured.err
+    assert "127.0.0.1" in captured.err
+
+
+def test_run_async_runs_normally_when_loopback_works(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanomuse import cli
+
+    monkeypatch.setattr(loopback, "check", lambda: "")
+    seen: list[str] = []
+
+    async def work() -> None:
+        seen.append("ran")
+
+    cli._run_async(work())
+    assert seen == ["ran"]

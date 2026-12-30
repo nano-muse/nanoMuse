@@ -37,6 +37,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Fixed Windows startup failing with `ERR_ADDRESS_UNREACHABLE` when a proxy client or security software intercepts loopback connections. The app checks the connection to `127.0.0.1` before starting the host and explains how to let loopback connect directly, and the runtime's commands report the same explanation instead of an asyncio traceback. For #1195.
 - Fixed desktop chat rejecting a PNG, JPEG, GIF or WebP image labeled as another of these formats. This also covered images picked or dropped without a type and older attachments uploaded during sync. For #1155.
 - Fixed pictures sent from the desktop showing up as file names on phones even with media sync on. For #1144.
 - Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
