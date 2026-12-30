@@ -12,6 +12,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### Runtime
 
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
+- Fixed the Memory page hiding memories beyond the first 1,000. It now shows the full count and loads older entries with a stable cursor, while `/api/memory` keeps its array response.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
 - Fixed late completions restarting cancelled routines or counting a run twice.

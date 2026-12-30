@@ -15,6 +15,9 @@ export function MemoryScreen() {
   const { state, toast, openThread, setTab } = useStore();
   // null until the first answer: the empty state must not flash while the list is on its way
   const [items, setItems] = useState<MemoryItem[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [changes, setChanges] = useState<MemoryChange[]>([]);
   const [content, setContent] = useState("");
@@ -31,10 +34,12 @@ export function MemoryScreen() {
   const load = () => {
     if (!active.current) return Promise.resolve();
     const mine = ++loadGen.current;
-    return Promise.all([api.memory(), api.memoryChanges()])
-      .then(([nextItems, nextChanges]) => {
+    return Promise.all([api.memoryPage(), api.memoryChanges()])
+      .then(([page, nextChanges]) => {
         if (loadGen.current !== mine) return;
-        setItems(nextItems);
+        setItems(page.items);
+        setTotal(page.total);
+        setNextCursor(page.next_cursor);
         setChanges(nextChanges);
         setLoadError(null);
       })
@@ -53,6 +58,26 @@ export function MemoryScreen() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.memoryVersion]);
+
+  const loadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    const mine = loadGen.current;
+    setLoadingMore(true);
+    try {
+      const page = await api.memoryPage(nextCursor);
+      if (loadGen.current !== mine) return;
+      setItems((previous) => {
+        const seen = new Set((previous ?? []).map((m) => m.id));
+        return [...(previous ?? []), ...page.items.filter((m) => !seen.has(m.id))];
+      });
+      setTotal(page.total);
+      setNextCursor(page.next_cursor);
+    } catch (e) {
+      if (loadGen.current === mine) toast((e as Error).message);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const grouped = useMemo(() => {
     const map = new Map<string, MemoryItem[]>();
@@ -222,6 +247,27 @@ export function MemoryScreen() {
             </ul>
           </section>
         ))}
+
+        {(items?.length ?? 0) > 0 && total > 0 && (
+          <div className="flex flex-col items-center gap-2">
+            <p className="text-[12px] text-muted">
+              {t("Showing {shown} of {total} memories", { shown: items?.length ?? 0, total })}
+            </p>
+            {nextCursor !== null && (
+              <button
+                type="button"
+                data-testid="memory-load-more"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+                className="flex items-center gap-1.5 rounded-full bg-surface-2 px-4 py-2 text-[13px] font-medium text-fg/80 disabled:opacity-50"
+              >
+                {loadingMore
+                  ? t("Loading…")
+                  : t("Load more memories · {n} more", { n: total - (items?.length ?? 0) })}
+              </button>
+            )}
+          </div>
+        )}
 
         {changes.length > 0 && (
           <section>

@@ -9,7 +9,7 @@
     DELETE /api/approvals/grants/{key}    revoke one (key = "tool" or "tool:target")
     GET  /api/goals  POST /api/goals  GET|PATCH|DELETE /api/goals/{id}  POST /api/goals/{id}/advance|steps|check-in
     POST /api/goals/{id}/proposal/accept  DELETE /api/goals/{id}/proposal   the agent's plan change
-    GET  /api/memory  POST /api/memory  DELETE /api/memory/{id}
+    GET  /api/memory  GET /api/memory/page  POST /api/memory  DELETE /api/memory/{id}
     POST /api/memory/tidy (?dry_run=1)   GET /api/memory/changes   POST /api/memory/changes/{id}/restore
     GET  /api/ideas (?refresh=1)
     GET  /api/activity                   audit tail + approvals granted
@@ -65,7 +65,9 @@ still carries one gets a 401 with a message saying where the token goes now.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import json
 import mimetypes
 import os
 import secrets
@@ -248,6 +250,26 @@ class TriggerBody(BaseModel):
 class MemoryBody(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
     category: str = "profile"
+
+
+def _memory_cursor(item: Any) -> str:
+    raw = json.dumps([item.created_at, item.id], separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _read_memory_cursor(cursor: str) -> tuple[str, str]:
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        data = json.loads(raw)
+        if not (
+            isinstance(data, list)
+            and len(data) == 2
+            and all(isinstance(part, str) and part for part in data)
+        ):
+            raise ValueError
+        return data[0], data[1]
+    except (ValueError, UnicodeError):
+        raise HTTPException(422, "invalid memory cursor") from None
 
 
 class SentinelReviewBody(BaseModel):
@@ -995,6 +1017,23 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         if svc.app.memory is None:
             return []
         return [m.__dict__ for m in svc.app.memory.all(include_approval_feedback=True)]
+
+    @app.get("/api/memory/page", dependencies=dep)
+    async def page_memory(
+        limit: int = Query(100, ge=1, le=500),
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        if svc.app.memory is None:
+            return {"items": [], "total": 0, "next_cursor": None}
+        before = _read_memory_cursor(cursor) if cursor else None
+        rows = svc.app.memory.page(limit + 1, before=before, include_approval_feedback=True)
+        more = len(rows) > limit
+        rows = rows[:limit]
+        return {
+            "items": [m.__dict__ for m in rows],
+            "total": svc.app.memory.count(include_approval_feedback=True),
+            "next_cursor": _memory_cursor(rows[-1]) if more and rows else None,
+        }
 
     @app.post("/api/memory", dependencies=dep)
     async def add_memory(body: MemoryBody) -> dict[str, Any]:

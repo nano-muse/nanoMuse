@@ -201,6 +201,23 @@ def test_memory_search_weighs_rare_words_over_common_ones(tmp_path: Path):
     assert store.search("京都 美食")[0].content == "喜欢京都的豆腐料理"
 
 
+def test_memory_pages_have_a_stable_order_when_rows_change(tmp_path: Path):
+    store = MemoryStore(tmp_path / "m.db")
+    for i in range(5):
+        store.add(f"Fact {i}", "general")
+    with store._conn:
+        store._conn.execute("UPDATE memories SET created_at = '2026-01-01T00:00:00+00:00'")
+
+    first = store.page(2)
+    second = store.page(2, before=(first[-1].created_at, first[-1].id))
+    store.add("A newer fact", "general")
+    after_insert = store.page(2, before=(first[-1].created_at, first[-1].id))
+    assert [m.id for m in second] == [m.id for m in after_insert]
+    assert not {m.id for m in first} & {m.id for m in second}
+    assert len({m.id for m in first + second}) == 4
+    assert [m.id for m in first + second] == sorted([m.id for m in first + second], reverse=True)
+
+
 def test_memory_replace_drop_and_restore_are_logged(tmp_path: Path):
     store = MemoryStore(tmp_path / "m.db")
     a = store.add("Prefers window seats", "preference")

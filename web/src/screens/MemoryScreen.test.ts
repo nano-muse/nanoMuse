@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { setLocaleSetting } from "../i18n";
-import type { MemoryChange, MemoryItem } from "../types";
+import type { MemoryChange, MemoryItem, MemoryPage } from "../types";
 import { MemoryScreen } from "./MemoryScreen";
 
 const store = vi.hoisted(() => ({
@@ -43,6 +43,10 @@ const forgetChange: MemoryChange = {
   restored: false,
 };
 
+function pageOf(items: MemoryItem[], next_cursor: string | null = null): MemoryPage {
+  return { items, total: items.length, next_cursor };
+}
+
 let screen: ReactTestRenderer;
 
 function renderedText(): string {
@@ -60,7 +64,7 @@ function renderedText(): string {
 beforeEach(() => {
   store.state = { profile: null, memoryVersion: 0 };
   store.toast.mockClear();
-  vi.spyOn(api, "memory").mockResolvedValue([]);
+  vi.spyOn(api, "memoryPage").mockResolvedValue(pageOf([]));
   vi.spyOn(api, "memoryChanges").mockResolvedValue([forgetChange]);
 });
 
@@ -99,7 +103,7 @@ describe("MemoryScreen reload race", () => {
   };
 
   it("keeps the loaded list and undo history when a refresh fails", async () => {
-    vi.mocked(api.memory).mockResolvedValue([remembered]);
+    vi.mocked(api.memoryPage).mockResolvedValue(pageOf([remembered]));
     await act(async () => { screen = create(createElement(MemoryScreen)); });
     vi.mocked(api.memoryChanges).mockRejectedValueOnce(new Error("refresh offline"));
     store.state = { ...store.state, memoryVersion: 1 };
@@ -111,16 +115,16 @@ describe("MemoryScreen reload race", () => {
 
   it("ignores failed loads after a newer answer or after leaving the page", async () => {
     await act(async () => { screen = create(createElement(MemoryScreen)); });
-    const older = deferred<MemoryItem[]>();
-    const latest = deferred<MemoryItem[]>();
-    vi.mocked(api.memory).mockImplementationOnce(() => older.promise);
+    const older = deferred<MemoryPage>();
+    const latest = deferred<MemoryPage>();
+    vi.mocked(api.memoryPage).mockImplementationOnce(() => older.promise);
     store.state = { ...store.state, memoryVersion: 1 };
     await act(async () => { screen.update(createElement(MemoryScreen)); });
     store.state = { ...store.state, memoryVersion: 2 };
     await act(async () => { screen.update(createElement(MemoryScreen)); });
     await act(async () => { older.reject(new Error("old failure")); });
     expect(store.toast).not.toHaveBeenCalled();
-    vi.mocked(api.memory).mockImplementationOnce(() => latest.promise);
+    vi.mocked(api.memoryPage).mockImplementationOnce(() => latest.promise);
     store.state = { ...store.state, memoryVersion: 3 };
     await act(async () => { screen.update(createElement(MemoryScreen)); });
     act(() => screen.unmount());
@@ -130,18 +134,18 @@ describe("MemoryScreen reload race", () => {
 
   it("does not restore a forgotten memory from a pending older list", async () => {
     vi.stubGlobal("window", { confirm: () => true });
-    vi.mocked(api.memory).mockResolvedValue([remembered]);
+    vi.mocked(api.memoryPage).mockResolvedValue(pageOf([remembered]));
     vi.spyOn(api, "forgetMemory").mockResolvedValue({ ok: true });
     await act(async () => { screen = create(createElement(MemoryScreen)); });
-    const older = deferred<MemoryItem[]>();
-    vi.mocked(api.memory).mockImplementationOnce(() => older.promise).mockResolvedValue([]);
+    const older = deferred<MemoryPage>();
+    vi.mocked(api.memoryPage).mockImplementationOnce(() => older.promise).mockResolvedValue(pageOf([]));
     store.state = { ...store.state, memoryVersion: 1 };
     await act(async () => { screen.update(createElement(MemoryScreen)); });
     await act(async () => { screen.root.findByProps({ "aria-label": "Forget" }).props.onClick(); });
     expect(renderedText()).not.toContain(remembered.content);
-    await act(async () => { older.resolve([remembered]); });
+    await act(async () => { older.resolve(pageOf([remembered])); });
     expect(renderedText()).not.toContain(remembered.content);
-    expect(api.memory).toHaveBeenCalledTimes(3);
+    expect(api.memoryPage).toHaveBeenCalledTimes(3);
   });
 
   it("a slower earlier load does not land over a newer one", async () => {
@@ -154,9 +158,9 @@ describe("MemoryScreen reload race", () => {
     const newer: MemoryItem[] = [
       { id: "memory-new", content: "Newer snapshot sentence", category: "profile", created_at: "2026-10-21T12:00:00Z", source: "user" },
     ];
-    const first = deferred<MemoryItem[]>();
-    const second = deferred<MemoryItem[]>();
-    vi.mocked(api.memory)
+    const first = deferred<MemoryPage>();
+    const second = deferred<MemoryPage>();
+    vi.mocked(api.memoryPage)
       .mockImplementationOnce(() => first.promise)
       .mockImplementationOnce(() => second.promise);
     await act(async () => {
@@ -167,14 +171,38 @@ describe("MemoryScreen reload race", () => {
       screen.update(createElement(MemoryScreen));
     });
     await act(async () => {
-      second.resolve(newer);
+      second.resolve(pageOf(newer));
     });
     expect(renderedText()).toContain("Newer snapshot sentence");
     await act(async () => {
-      first.resolve(older);
+      first.resolve(pageOf(older));
     });
     expect(renderedText()).toContain("Newer snapshot sentence");
     expect(renderedText()).not.toContain("Older snapshot sentence");
-    expect(api.memory).toHaveBeenCalledTimes(2);
+    expect(api.memoryPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads the next memory page and updates the shown count", async () => {
+    setLocaleSetting("en");
+    const second: MemoryItem = {
+      id: "remembered-2",
+      content: "Load this older memory",
+      category: "profile",
+      created_at: "2026-10-19T12:00:00Z",
+      source: "user",
+    };
+    vi.mocked(api.memoryPage)
+      .mockResolvedValueOnce({ items: [remembered], total: 2, next_cursor: "cursor-1" })
+      .mockResolvedValueOnce({ items: [second], total: 2, next_cursor: null });
+    await act(async () => {
+      screen = create(createElement(MemoryScreen));
+    });
+    expect(renderedText()).toContain("Showing 1 of 2 memories");
+    await act(async () => {
+      await screen.root.findByProps({ "data-testid": "memory-load-more" }).props.onClick();
+    });
+    expect(api.memoryPage).toHaveBeenLastCalledWith("cursor-1");
+    expect(renderedText()).toContain(second.content);
+    expect(renderedText()).toContain("Showing 2 of 2 memories");
   });
 });

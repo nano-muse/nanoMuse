@@ -224,6 +224,33 @@ class MemoryStore:
         ).fetchall()
         return [self._row(r) for r in rows]
 
+    def page(
+        self,
+        limit: int = 100,
+        *,
+        before: tuple[str, str] | None = None,
+        include_approval_feedback: bool = False,
+    ) -> list[MemoryItem]:
+        """A stable page ordered by (created_at DESC, id DESC).
+
+        ``before`` is the (created_at, id) of the previous page's final row. The
+        created_at tie-breaker keeps rows added or removed between page requests
+        from moving an already-seen id onto the next page.
+        """
+        if limit <= 0:
+            return []
+        where = "(? OR category <> 'approval_feedback')"
+        args: list[Any] = [include_approval_feedback]
+        if before is not None:
+            created_at, memory_id = before
+            where += " AND (created_at < ? OR (created_at = ? AND id < ?))"
+            args.extend((created_at, created_at, memory_id))
+        rows = self._conn.execute(
+            f"SELECT * FROM memories WHERE {where} ORDER BY created_at DESC, id DESC LIMIT ?",
+            (*args, limit),
+        ).fetchall()
+        return [self._row(row) for row in rows]
+
     def approval_feedback(self, scope: str) -> MemoryItem | None:
         row = self._conn.execute(
             "SELECT * FROM memories WHERE category='approval_feedback' AND source=? LIMIT 1",

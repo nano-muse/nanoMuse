@@ -1316,6 +1316,34 @@ def test_memory_api(server):
     assert client.delete("/api/memory/m_nope").status_code == 404
 
 
+def test_memory_page_api_returns_every_row_with_a_stable_cursor(server):
+    client, service, _ = server
+    store = service.app.memory
+    for i in range(5):
+        store.add(f"Paged fact {i}", "general")
+
+    seen: list[str] = []
+    cursor: str | None = None
+    while True:
+        query = "/api/memory/page?limit=2" + (f"&cursor={cursor}" if cursor else "")
+        page = client.get(query).json()
+        assert page["total"] == store.count(include_approval_feedback=True)
+        seen.extend(
+            item["id"] for item in page["items"] if item["content"].startswith("Paged fact")
+        )
+        if page["next_cursor"] is None:
+            break
+        cursor = page["next_cursor"]
+
+    assert len(seen) == len(set(seen))
+    assert set(seen) == {
+        item.id for item in store.all(limit=None) if item.content.startswith("Paged fact")
+    }
+    legacy = client.get("/api/memory").json()
+    assert isinstance(legacy, list)
+    assert client.get("/api/memory/page?cursor=not-a-cursor").status_code == 422
+
+
 def test_memory_tidy_from_the_app_and_on_schedule(server):
     client, service, llm = server
     store = service.app.memory
