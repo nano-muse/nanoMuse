@@ -14,7 +14,6 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.
-- Fixed the Memory page hiding memories beyond the first 1,000. It now shows the full count and loads older entries with a stable cursor, while `/api/memory` keeps its array response.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
 - Fixed late completions restarting cancelled routines or counting a run twice.
@@ -43,6 +42,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Web
 
+- Fixed the web app hiding older memories after the first 1,000. The Memory page shows the total and lets you load older entries in batches of 100. For #1210.
 - Fixed previews and model requests using the wrong image type when an attachment had a misleading file name. Unreadable pictures no longer block the other attachments.
 - Added masked request header fields for remote MCP servers in Connections. Values stay in the vault and only header names appear after saving.
 - Added Japanese (日本語) to the web console and its built-in Ideas list. Auto now picks the first supported language in the browser's list, including English.

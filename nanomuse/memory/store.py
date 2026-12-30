@@ -183,6 +183,9 @@ class MemoryStore:
             )
             """
         )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS memories_page ON memories(created_at DESC, id DESC)"
+        )
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(memories)")}
         if "source" not in columns:
             self._conn.execute(
@@ -358,7 +361,7 @@ class MemoryStore:
         """A stable page ordered by (created_at DESC, id DESC).
 
         ``before`` is the (created_at, id) of the previous page's final row. The
-        created_at tie-breaker keeps rows added or removed between page requests
+        ID tie-breaker keeps rows added or removed between page requests
         from moving an already-seen id onto the next page.
         """
         if limit <= 0:
@@ -366,9 +369,8 @@ class MemoryStore:
         where = "(? OR category <> 'approval_feedback')"
         args: list[Any] = [include_approval_feedback]
         if before is not None:
-            created_at, memory_id = before
-            where += " AND (created_at < ? OR (created_at = ? AND id < ?))"
-            args.extend((created_at, created_at, memory_id))
+            where += " AND (created_at, id) < (?, ?)"
+            args.extend(before)
         rows = self._conn.execute(
             f"SELECT * FROM memories WHERE {where} ORDER BY created_at DESC, id DESC LIMIT ?",
             (*args, limit),

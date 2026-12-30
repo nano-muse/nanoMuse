@@ -205,4 +205,56 @@ describe("MemoryScreen reload race", () => {
     expect(renderedText()).toContain(second.content);
     expect(renderedText()).toContain("Showing 2 of 2 memories");
   });
+
+  it("does not append a stale page while the first page is refreshing", async () => {
+    const replacement = { ...remembered, id: "new", content: "Replacement" };
+    const reload = deferred<MemoryPage>();
+    const old = deferred<MemoryPage>();
+    vi.mocked(api.memoryPage)
+      .mockResolvedValueOnce({ items: [remembered], total: 2, next_cursor: "old" })
+      .mockImplementationOnce(() => reload.promise)
+      .mockImplementationOnce(() => old.promise);
+    await act(async () => { screen = create(createElement(MemoryScreen)); });
+    store.state = { ...store.state, memoryVersion: 1 };
+    await act(async () => { screen.update(createElement(MemoryScreen)); });
+    act(() => { screen.root.findByProps({ "data-testid": "memory-load-more" }).props.onClick(); });
+    await act(async () => { reload.resolve(pageOf([replacement])); });
+    await act(async () => { old.resolve(pageOf([remembered])); });
+    expect(renderedText()).toContain(replacement.content);
+    expect(renderedText()).not.toContain(remembered.content);
+    expect(api.memoryPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes when another client deletes a displayed item between pages", async () => {
+    const older = { ...remembered, id: "older", content: "Older memory" };
+    vi.mocked(api.memoryPage)
+      .mockResolvedValueOnce({ items: [remembered], total: 2, next_cursor: "cursor" })
+      .mockResolvedValueOnce(pageOf([older]))
+      .mockResolvedValueOnce(pageOf([older]));
+    await act(async () => { screen = create(createElement(MemoryScreen)); });
+    await act(async () => { screen.root.findByProps({ "data-testid": "memory-load-more" }).props.onClick(); });
+    expect(renderedText()).toContain(older.content);
+    expect(renderedText()).not.toContain(remembered.content);
+    expect(renderedText()).toContain("Showing 1 of 1");
+  });
+
+  it("lets a refreshed list load more without waiting for the old request to finish", async () => {
+    const old = deferred<MemoryPage>();
+    const last = { ...remembered, id: "last", content: "Another memory" };
+    vi.mocked(api.memoryPage)
+      .mockResolvedValueOnce({ items: [remembered], total: 2, next_cursor: "old" })
+      .mockImplementationOnce(() => old.promise)
+      .mockResolvedValueOnce({ items: [remembered], total: 2, next_cursor: "new" })
+      .mockResolvedValueOnce({ items: [last], total: 2, next_cursor: null });
+    await act(async () => { screen = create(createElement(MemoryScreen)); });
+    const more = () => screen.root.findByProps({ "data-testid": "memory-load-more" });
+    act(() => { more().props.onClick(); });
+    store.state = { ...store.state, memoryVersion: 1 };
+    await act(async () => { screen.update(createElement(MemoryScreen)); });
+    expect(more().props.disabled).toBe(false);
+    await act(async () => { more().props.onClick(); });
+    await act(async () => { old.resolve(pageOf([])); });
+    expect(renderedText()).toContain(last.content);
+    expect(renderedText()).toContain("Showing 2 of 2 memories");
+  });
 });

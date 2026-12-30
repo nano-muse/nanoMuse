@@ -101,6 +101,8 @@ from nanomuse.server.update import UpdateCheck
 if TYPE_CHECKING:
     from starlette.types import Scope
 
+    from nanomuse.memory import MemoryItem
+
 STATIC_DIR = Path(__file__).parent / "static"
 ARTIFACT_CSP = (
     "sandbox; "
@@ -252,19 +254,19 @@ class MemoryBody(BaseModel):
     category: str = "profile"
 
 
-def _memory_cursor(item: Any) -> str:
+def _memory_cursor(item: MemoryItem) -> str:
     raw = json.dumps([item.created_at, item.id], separators=(",", ":")).encode()
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
 def _read_memory_cursor(cursor: str) -> tuple[str, str]:
     try:
-        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        raw = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True)
         data = json.loads(raw)
         if not (
             isinstance(data, list)
             and len(data) == 2
-            and all(isinstance(part, str) and part for part in data)
+            and all(isinstance(part, str) and part.encode() for part in data)
         ):
             raise ValueError
         return data[0], data[1]
@@ -1021,11 +1023,11 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
     @app.get("/api/memory/page", dependencies=dep)
     async def page_memory(
         limit: int = Query(100, ge=1, le=500),
-        cursor: str | None = None,
+        cursor: str | None = Query(None, min_length=1, max_length=512, pattern=r"^[\w-]+$"),
     ) -> dict[str, Any]:
+        before = _read_memory_cursor(cursor) if cursor else None
         if svc.app.memory is None:
             return {"items": [], "total": 0, "next_cursor": None}
-        before = _read_memory_cursor(cursor) if cursor else None
         rows = svc.app.memory.page(limit + 1, before=before, include_approval_feedback=True)
         more = len(rows) > limit
         rows = rows[:limit]

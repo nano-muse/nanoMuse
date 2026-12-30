@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { PageBar } from "../components/BackBar";
 import { LoadError } from "../components/LoadError";
-import { useT } from "../i18n";
+import { intlLocale, useT } from "../i18n";
 import { useStore } from "../store";
-import type { MemoryChange, MemoryItem } from "../types";
+import type { MemoryChange, MemoryItem, MemoryPage } from "../types";
 import { relativeTime } from "../util";
 
 const CATEGORIES = ["profile", "preference", "people", "routine", "constraint", "general"];
@@ -14,10 +14,11 @@ const CATEGORIES = ["profile", "preference", "people", "routine", "constraint", 
 export function MemoryScreen() {
   const { state, toast, openThread, setTab } = useStore();
   // null until the first answer: the empty state must not flash while the list is on its way
-  const [items, setItems] = useState<MemoryItem[] | null>(null);
-  const [total, setTotal] = useState(0);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [listing, setListing] = useState<MemoryPage | null>(null);
+  const items = listing?.items ?? null;
+  const total = listing?.total ?? 0;
+  const nextCursor = listing?.next_cursor ?? null;
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [changes, setChanges] = useState<MemoryChange[]>([]);
   const [content, setContent] = useState("");
@@ -34,12 +35,11 @@ export function MemoryScreen() {
   const load = () => {
     if (!active.current) return Promise.resolve();
     const mine = ++loadGen.current;
+    setLoading(true);
     return Promise.all([api.memoryPage(), api.memoryChanges()])
       .then(([page, nextChanges]) => {
         if (loadGen.current !== mine) return;
-        setItems(page.items);
-        setTotal(page.total);
-        setNextCursor(page.next_cursor);
+        setListing(page);
         setChanges(nextChanges);
         setLoadError(null);
       })
@@ -47,6 +47,9 @@ export function MemoryScreen() {
         if (loadGen.current !== mine) return;
         if (items === null) setLoadError(e.message);
         else toast(e.message);
+      })
+      .finally(() => {
+        if (loadGen.current === mine) setLoading(false);
       });
   };
   useEffect(() => {
@@ -60,28 +63,35 @@ export function MemoryScreen() {
   }, [state.memoryVersion]);
 
   const loadMore = async () => {
-    if (!nextCursor || loadingMore) return;
-    const mine = loadGen.current;
-    setLoadingMore(true);
+    if (!nextCursor || loading || !items) return;
+    const mine = ++loadGen.current;
+    setLoading(true);
     try {
       const page = await api.memoryPage(nextCursor);
       if (loadGen.current !== mine) return;
-      setItems((previous) => {
-        const seen = new Set((previous ?? []).map((m) => m.id));
-        return [...(previous ?? []), ...page.items.filter((m) => !seen.has(m.id))];
-      });
-      setTotal(page.total);
-      setNextCursor(page.next_cursor);
+      const seen = new Set(items.map((m) => m.id));
+      const next = [...items, ...page.items.filter((m) => !seen.has(m.id))];
+      // A change from another client can affect rows already displayed. A
+      // cursor only gives us the older rows, so get a fresh list in that case.
+      if (page.total !== total || (!page.next_cursor && next.length !== page.total)) {
+        await load();
+        return;
+      }
+      setListing({ ...page, items: next });
     } catch (e) {
       if (loadGen.current === mine) toast((e as Error).message);
     } finally {
-      setLoadingMore(false);
+      if (loadGen.current === mine) setLoading(false);
     }
   };
 
   const grouped = useMemo(() => {
     const map = new Map<string, MemoryItem[]>();
-    for (const m of items ?? []) map.set(m.category, [...(map.get(m.category) ?? []), m]);
+    for (const m of items ?? []) {
+      const group = map.get(m.category);
+      if (group) group.push(m);
+      else map.set(m.category, [m]);
+    }
     return [...map.entries()].sort((a, b) => b[1].length - a[1].length);
   }, [items]);
 
@@ -103,7 +113,10 @@ export function MemoryScreen() {
     if (!window.confirm(t("Forget “{text}”?", { text: m.content.slice(0, 60) }))) return;
     try {
       await api.forgetMemory(m.id);
-      setItems((prev) => prev?.filter((x) => x.id !== m.id) ?? prev);
+      setListing((previous) => {
+        if (!previous?.items.some((item) => item.id === m.id)) return previous;
+        return { ...previous, items: previous.items.filter((item) => item.id !== m.id), total: previous.total - 1 };
+      });
       // Retire reads from before the deletion and refresh its undo entry as well.
       await load();
     } catch (e) {
@@ -248,22 +261,24 @@ export function MemoryScreen() {
           </section>
         ))}
 
-        {(items?.length ?? 0) > 0 && total > 0 && (
+        {items && items.length > 0 && total > 0 && (
           <div className="flex flex-col items-center gap-2">
-            <p className="text-[12px] text-muted">
-              {t("Showing {shown} of {total} memories", { shown: items?.length ?? 0, total })}
+            <p role="status" className="text-[12px] text-muted">
+              {t("Showing {shown} of {total} memories", {
+                shown: items.length.toLocaleString(intlLocale()), total: total.toLocaleString(intlLocale()),
+              })}
             </p>
             {nextCursor !== null && (
               <button
                 type="button"
                 data-testid="memory-load-more"
-                disabled={loadingMore}
+                disabled={loading}
                 onClick={() => void loadMore()}
                 className="flex items-center gap-1.5 rounded-full bg-surface-2 px-4 py-2 text-[13px] font-medium text-fg/80 disabled:opacity-50"
               >
-                {loadingMore
+                {loading
                   ? t("Loading…")
-                  : t("Load more memories · {n} more", { n: total - (items?.length ?? 0) })}
+                  : t("Load more memories · {n} more", { n: (total - items.length).toLocaleString(intlLocale()) })}
               </button>
             )}
           </div>
