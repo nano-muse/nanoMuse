@@ -9,6 +9,7 @@ import hashlib
 import json
 import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,7 +18,7 @@ from starlette.websockets import WebSocketDisconnect
 from nanomuse_cloud.api import create_app
 from nanomuse_cloud.config import Settings
 from nanomuse_cloud.db import Database
-from nanomuse_cloud.hub import SEND_QUEUE_FRAMES, Connection
+from nanomuse_cloud.hub import SEND_QUEUE_FRAMES, Connection, Hub
 from nanomuse_cloud.senders import LogSender
 from nanomuse_cloud.service import Cloud
 
@@ -1427,6 +1428,86 @@ def test_a_pushed_event_reaches_the_devices_that_can_answer_it(client, monkeypat
         assert _skip_devices(pc)["code"] == "rate_limited"
 
 
+@pytest.fixture
+def replay_pair() -> tuple[Hub, Connection, Connection]:
+    hub = Hub(Mock())
+    pc = _conn(_StalledSocket())
+    phone = Connection(ws=_StalledSocket(), account_id=pc.account_id, key_hash="", device_id="phone-1", name="Phone", kind="phone")
+    hub.online[pc.account_id] = {pc.device_id: pc, phone.device_id: phone}
+    return hub, pc, phone
+
+
+async def test_replay_limits_use_utf8_bytes_and_do_not_limit_delivery(
+    monkeypatch: pytest.MonkeyPatch, replay_pair: tuple[Hub, Connection, Connection]
+) -> None:
+    hub, pc, phone = replay_pair
+    monkeypatch.setattr("nanomuse_cloud.hub.ANSWER_CACHE_ITEM_BYTES", 512)
+    monkeypatch.setattr("nanomuse_cloud.hub.ANSWER_CACHE_BYTES", 800)
+
+    async def finish(call_id: str, count: int, *, dropped: bool = False) -> None:
+        await hub.route(phone, {"type": "call", "id": call_id, "to": pc.device_id, "action": "info"})
+        assert json.loads(pc.queue.popleft()[0])["id"] == call_id
+        if dropped:
+            await hub._fail_pending_for(phone)
+        body = {"text": "界" * count}
+        await hub.route(pc, {"type": "result", "id": call_id, "ok": True, "body": body})
+        if dropped:
+            assert not phone.queue
+        else:
+            assert json.loads(phone.queue.popleft()[0])["body"] == body
+
+    async def recover(call_id: str) -> dict:
+        await hub.route(phone, {"type": "call", "id": call_id, "to": pc.device_id, "action": "info", "retry": True})
+        assert not pc.queue
+        return json.loads(phone.queue.popleft()[0])
+
+    # Two normal results fit, but a third must displace the oldest one. An
+    # oversized result, even one arriving late, must not displace either.
+    await finish("a1", 90)
+    await finish("a2", 90, dropped=True)
+    await finish("a3", 90)
+    await finish("a4", 150)
+    await finish("a5", 150, dropped=True)
+    for call_id in ("a1", "a4", "a5"):
+        assert (await recover(call_id))["code"] == "result_unavailable"
+    for call_id in ("a2", "a3"):
+        assert (await recover(call_id))["body"] == {"text": "界" * 90}
+
+    # A legacy caller can still recycle a finished id. If its new result is
+    # too big, the old answer must not be returned in its place.
+    await finish("a2", 150)
+    assert (await recover("a2"))["code"] == "result_unavailable"
+
+
+async def test_a_late_answer_stays_with_its_original_call_until_expiry(
+    monkeypatch: pytest.MonkeyPatch, replay_pair: tuple[Hub, Connection, Connection]
+) -> None:
+    hub, pc, phone = replay_pair
+    call = {"type": "call", "id": "same", "to": pc.device_id, "action": "info"}
+    await hub.route(phone, call)
+    assert json.loads(pc.queue.popleft()[0])["id"] == "same"
+    await hub._fail_pending_for(phone)
+
+    # The same caller reconnects while the target is still working.
+    await hub.route(phone, call)
+    assert json.loads(phone.queue.popleft()[0])["code"] == "duplicate_call"
+    retry = {**call, "retry": True}
+    await hub.route(phone, retry)
+    assert json.loads(phone.queue.popleft()[0])["code"] == "result_unavailable"
+    await hub.route(pc, {"type": "result", "id": "same", "ok": False, "error": "cancelled"})
+    assert not phone.queue
+    del hub.online[pc.account_id][pc.device_id]
+    await hub.route(phone, {**retry, "action": "screen"})
+    assert json.loads(phone.queue.popleft()[0])["code"] == "retry_mismatch"
+    await hub.route(phone, retry)
+    assert json.loads(phone.queue.popleft()[0])["error"] == "cancelled"
+
+    monkeypatch.setattr("nanomuse_cloud.hub.ANSWER_CACHE_TTL_S", 0)
+    await hub.route(phone, retry)
+    assert json.loads(phone.queue.popleft()[0])["code"] == "result_unavailable"
+    assert not pc.queue
+
+
 def _pair(client, phone_id="phone-1", pc_id="pc-1"):
     """Two connected devices of one account, hellos exchanged, broadcasts drained."""
     phone_key = sign_up(client, "13800138000")
@@ -1570,14 +1651,13 @@ def test_a_retry_after_the_caller_dropped_mid_call_does_not_run_it_again(client)
         assert _skip_devices(phone)["type"] == "pong"
 
         phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True})
-        time.sleep(0.5)  # let the relay route the retry before probing the target
-        pc.send_json({"type": "ping"})
-        assert _skip_devices(pc)["type"] == "pong"  # no second call reached the target
         err = _skip_devices(phone)
         assert err["type"] == "error" and err["code"] == "result_unavailable"
 
-        # the original call's late answer is kept, and a faithful retry replays it
+        # The pong follows processing of the late result on this socket.
         pc.send_json({"type": "result", "id": "c1", "ok": True, "body": {"n": 1}})
+        pc.send_json({"type": "ping"})
+        assert _skip_devices(pc)["type"] == "pong"  # no second call reached the target
         phone.send_json({"type": "call", "id": "c1", "to": "pc-1", "action": "shell", "args": {"command": "uname"}, "retry": True})
         replay = _skip_devices(phone)
         assert replay["type"] == "result" and replay["body"] == {"n": 1}

@@ -28,7 +28,7 @@ The target saves the session binding and turn before executing and emits `event 
 
 After a disconnect, send `task.status {conversation, turn_id}` as a new Hub call. Its `state` is `accepted`, `completed`, `failed`, `cancelled`, `interrupted` or `unknown`. Completed results carry `text`; failures carry `error` and may carry `message`. An accepted result can include an `events` snapshot of recent progress and pending approvals with their remaining timeout. The initiator replaces its snapshot and reconciles the final answer by turn ID.
 
-A missing record means delivery is uncertain. An accepted turn without a terminal record after executor restart is interrupted and may already have had effects. Recovery never resends the turn. `stop {conversation, turn_id}` requests cancellation of the exact live turn. Its `stopped` field acknowledges the request, and the terminal state confirms the outcome. Once a stopped turn ends, it is retained as `cancelled`; late answer text cannot change it to `completed`. On Android, a persistent reply must follow the user message saved for that turn and precede the next user message. A busy or compacting session, a send that did not start, or an empty or errored result reports failure instead of reusing an older reply. Approval scopes follow the existing task rules. The relay forwards calls without storing the transcript or results.
+A missing record means delivery is uncertain. An accepted turn without a terminal record after executor restart is interrupted and may already have had effects. Recovery never resends the turn. `stop {conversation, turn_id}` requests cancellation of the exact live turn. Its `stopped` field acknowledges the request, and the terminal state confirms the outcome. Once a stopped turn ends, it is retained as `cancelled`; late answer text cannot change it to `completed`. On Android, a persistent reply must follow the user message saved for that turn and precede the next user message. A busy or compacting session, a send that did not start, or an empty or errored result reports failure instead of reusing an older reply. Approval scopes follow the existing task rules. The hub does not write transcripts or results to disk. It can briefly [cache a result in memory](#frames).
 
 Sign in to the same nanoMuse Cloud account on a phone, a computer and a browser,
 and they see each other. Each device runs its own Muse with its own hands (the
@@ -297,10 +297,10 @@ the key in `hello` instead).
 → hello    {device:{id,name,kind,os,version,actions[],llm?}}   kind: phone | computer | web
            llm (relay 0.28, optional): {provider, model}, the ids the device runs its model under ("cloud",
            "openrouter", a model id); plain ids only, never a key or a URL; kept on the device row for the operator
-← welcome  {device_id, devices:[…], server:{version,frame_limit,time,features?}}   features (relay 0.31): ["event_push", "result_replay"]
+← welcome  {device_id, devices:[…], server:{version,frame_limit,time,features?}}   features: ["event_push", "result_replay"]
 ← devices  {devices:[{id,name,kind,os,version,actions[],online,last_seen,controllable,ip}]}
 
-→ call     {id, to, action, args, retry?}   retry: this is a re-send of a call whose answer was lost; a kept answer replays (below)
+→ call     {id, to, action, args, retry?}   retry: true requests only the original result
 ← call     {id, from:{id,name,kind}, action, args}          (delivered to the target)
 → event    {id, body}          ← event  {id, from, body}    progress, approvals, images
 → event    {to, body}          ← event  {from, body}        no id: a push to a device or "*" (relay 0.31, below)
@@ -374,43 +374,28 @@ when a call or a `ping` arrives, so a caller that pings hears it within a
 minute of the deadline); `forget` of a device that is connected right now is
 refused with `device_online`.
 
-A finished call is remembered, briefly, so a retry never runs it twice.
-When a `result` reaches the relay, the relay keeps it for five minutes (at
-most 256 finished calls across the relay) keyed by the account, the call id
-and the device that made the call, together with a fingerprint of the
-request itself (its target, action and arguments). A caller that lost the
-connection after the answer reached the relay re-sends the `call` with the
-same id and `"retry": true` and gets the kept result back; the target
-never sees the call again, and the replay comes from the relay's own
-record, so it works even while the target is offline. The same holds when
-the caller left before the answer arrived: the relay remembers the
-dropped call briefly, and a late answer from its target is kept for
-replay. A retry is recovery only, and it is bound to the original
-request: a re-send whose target, action or arguments differ from the
-original, or that comes from another device, is refused with
-`retry_mismatch` and the kept result is not handed out. When the relay
-has no kept answer for a retry, because the call is still running, its
-caller dropped mid-flight, or the relay never saw it, the retry fails
-with `result_unavailable` and nothing is dispatched: the outcome is
-uncertain, and running the call again could carry the action out twice.
-The flag matters: a plain re-send is a new call with a recycled id, as
-before, and it discards the kept answer. A different device reusing the
-id with a plain re-send gets a fresh execution, and a call still waiting
-answers `duplicate_call` as before. The boundary is honest: an answer
-that never reached the relay cannot be replayed, so a caller whose
-answer was lost on the way to the relay hears `result_unavailable` and
-must decide for itself whether to ask again under a fresh id. The
-runtime's client retries a dropped call with the same id only when asked
-(`retries` on `HubClient.call`); by default a dropped call fails at once.
-`welcome.server.features` lists `result_replay` on a relay that keeps
-finished answers. An older relay does not know the retry flag and would
-forward the re-sent call to the target a second time, so the client checks
-the features of the relay it reconnected to before re-sending: when
-`result_replay` is missing, it does not send the call again and reports the
-outcome as uncertain with `result_unavailable`. A relay without
-this binding (one that predates it) still replays by id alone; the
-fingerprint is computed by the relay from the call frame itself, so no
-client change is needed for the binding to apply.
+**Recovering a lost result.** The Python client normally reports a disconnect
+at once. `HubClient.call(..., retries=1)` asks for the original result once
+after reconnecting, within the original timeout. If there was no connection
+for the first send, the call fails with `disconnected` without a retry. The new connection's
+`welcome.server.features` must list `result_replay`. Older relays would run
+the action again, so the client sends them no retry and reports `result_unavailable`.
+
+For recovery, send the same `call` with `"retry": true`. The relay never
+forwards it, even if the target is online. It returns the original `result`
+only to the same account and calling device, matching the call ID and a
+fingerprint of `to`, `action` and `args`. A different request or calling
+device gets `retry_mismatch`. A plain call can reuse a finished ID and
+discards the old result. An ID still in use returns `duplicate_call`, including
+while the caller reconnects and the target may still answer.
+
+Results are available for up to five minutes in memory, even if they arrive
+after the caller disconnects or the target later goes offline. The relay
+caches at most 256 results and 16 MiB of UTF-8 frames in total, evicting the
+oldest first. Frames over 1 MiB are forwarded as usual but skipped by the
+cache. If the call is still running or its result is missing, expired or
+evicted, `result_unavailable` means the outcome is uncertain. The action
+may already have happened.
 
 Device ids are per installation (`phone-…`, `pc-…`); names are for people and
 can be changed on the device. A `web` device is never a target and is not

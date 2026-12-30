@@ -22,6 +22,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
 
 from nanomuse.cloud import CloudClient, hub_url, model_url
 from nanomuse.config import Settings, apply_app_settings, load_app_settings, save_app_settings
@@ -725,6 +726,93 @@ def test_abandoned_task_bounds_the_stop_send(monkeypatch: pytest.MonkeyPatch, ca
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("reconnect", [None, [], ["result_replay"]])
+async def test_call_id_stays_reserved_until_the_call_finishes(
+    monkeypatch: pytest.MonkeyPatch, reconnect: list[str] | None
+) -> None:
+    client = HubClient("", "", "pc-1", "Desk", actions=[])
+    frames: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    monkeypatch.setattr(client, "_send", frames.put)
+    waiting = asyncio.Event()
+    connected = client.connected.wait
+
+    async def wait_for_welcome() -> bool:
+        waiting.set()
+        return await connected()
+
+    monkeypatch.setattr(client.connected, "wait", wait_for_welcome)
+    client._on_frame({"type": "welcome", "server": {"features": ["result_replay"]}})
+    first = asyncio.create_task(client.call("phone-1", "info", call_id="same", retries=1))
+    try:
+        request = await asyncio.wait_for(frames.get(), 1)
+        if reconnect is not None:
+            client.connected.clear()
+            client._fail_all("disconnected", "connection dropped")
+            await asyncio.wait_for(waiting.wait(), 1)
+
+        with pytest.raises(HubError) as duplicate:
+            await client.call("phone-1", "info", call_id="same", timeout=0.1)
+        assert duplicate.value.code == "duplicate_call"
+        assert frames.empty()
+
+        if reconnect is not None:
+            client._on_frame({"type": "welcome", "server": {"features": reconnect}})
+            if not reconnect:
+                with pytest.raises(HubError) as unavailable:
+                    await asyncio.wait_for(first, 1)
+                assert unavailable.value.code == "result_unavailable"
+                assert frames.empty()
+                return
+            assert await asyncio.wait_for(frames.get(), 1) == {**request, "retry": True}
+        client._on_frame({"type": "result", "id": "same", "ok": True, "body": {"n": 1}})
+        assert await asyncio.wait_for(first, 1) == {"n": 1}
+    finally:
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        assert not client._pending
+
+
+async def test_a_call_started_offline_cannot_recover_a_previous_result() -> None:
+    client = HubClient("", "", "pc-1", "Desk", actions=[])
+
+    class Relay:
+        async def send(self, text: str) -> None:
+            pytest.fail("a call that never went out cannot have a result to recover")
+
+    def reconnect() -> None:
+        client._ws = Relay()
+        client._on_frame({"type": "welcome", "server": {"features": ["result_replay"]}})
+
+    asyncio.get_running_loop().call_soon(reconnect)
+    with pytest.raises(HubError) as failure:
+        await client.call("phone-1", "info", call_id="recycled", retries=1, timeout=1)
+    assert failure.value.code == "disconnected"
+
+
+async def test_stopping_the_client_ends_recovery_after_a_failed_write() -> None:
+    sent: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    class ClosedSocket:
+        async def send(self, text: str) -> None:
+            sent.put_nowait(json.loads(text))
+            raise ConnectionClosed(None, None)
+
+        async def close(self, code: int, reason: str) -> None:
+            pass
+
+    client = HubClient("", "", "pc-1", "Desk", actions=[])
+    client._ws = ClosedSocket()
+    client._on_frame({"type": "welcome", "server": {"features": ["result_replay"]}})
+    first = asyncio.create_task(client.call("phone-1", "info", retries=1))
+    assert "retry" not in await asyncio.wait_for(sent.get(), 1)
+    assert not client.connected.is_set()
+    await client.stop()
+    with pytest.raises(HubError) as stopped:
+        await asyncio.wait_for(first, 1)
+    assert stopped.value.code == "closed"
+    assert sent.empty() and not client._pending
+
+
 def test_a_dropped_call_is_retried_with_the_same_id(relay: FakeRelay) -> None:
     """The socket dies after the call went out: with retries the client re-sends the
     same call id after reconnecting, so a relay that kept the finished answer replays
@@ -879,7 +967,6 @@ def test_client_refuses_to_hammer_on_bad_key(relay: FakeRelay) -> None:
 def test_a_paused_hub_is_waited_out_not_hammered(monkeypatch: pytest.MonkeyPatch) -> None:
     """4003 with the reason `hub_paused` (docs/hub.md): the client waits a minute before the
     next try instead of reconnecting on the 1 s backoff; a plain 4003 keeps the backoff."""
-    from websockets.exceptions import ConnectionClosed
     from websockets.frames import Close
 
     async def scenario(reason: str) -> tuple[str, str, float]:
