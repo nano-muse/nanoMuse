@@ -12,7 +12,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### Runtime
 
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
-- Fixed early manual runs stalling recurring reminders and late completions restarting cancelled routines or counting a run twice.
+- Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
+- Fixed late completions restarting cancelled routines or counting a run twice.
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
 - Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
 - Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.

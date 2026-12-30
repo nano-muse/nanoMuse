@@ -2783,6 +2783,45 @@ def test_manual_run_does_not_strand_a_routine_on_a_claimed_slot(server, monkeypa
     assert [tuple(row) for row in rows] == [(t.isoformat(), "done", 1) for t in (first, second)]
 
 
+def test_restart_advances_an_already_counted_early_slot_only_once(server):
+    _, service, llm = server
+    reminders = service.app.reminders
+    outbox = service.deliveries
+    item = reminders.create("stretch", repeat="daily 08:00")
+    slot = datetime.fromisoformat(item.next_at)
+    early = slot - timedelta(minutes=5)
+    delivery = outbox.claim(
+        f"reminder:{item.id}:{item.next_at}",
+        kind="reminder",
+        source_id=item.id,
+        occurrence=item.next_at,
+        thread="main",
+        text=item.text,
+        label="stretch",
+    )
+    assert delivery is not None
+    outbox.complete(delivery.id)
+    # Older versions counted the run but scheduled the same occurrence again.
+    stale = reminders.mark_fired(item.id, early)
+    assert stale is not None and stale.next_at == item.next_at
+    outbox.finalized(delivery.id)
+
+    # A count alone is not proof that the current slot was consumed.
+    other = reminders.create("read", repeat="daily 08:00")
+    untouched = reminders.mark_fired(other.id, early)
+    service._recover_deliveries()
+    service._recover_deliveries()
+
+    recovered = reminders.get(item.id)
+    assert recovered is not None and recovered.fired == 1
+    assert recovered.last_fired_at == stale.last_fired_at
+    following = datetime.fromisoformat(recovered.next_at).astimezone()
+    assert following.date() == slot.astimezone().date() + timedelta(days=1)
+    assert (following.hour, following.minute) == (8, 0)
+    assert reminders.get(other.id) == untouched
+    assert not llm.calls and not outbox.pending()
+
+
 def test_reminders_fire_in_their_chat_and_are_pushed_once(server, monkeypatch):
     client, service, llm = server
     pushed: list[dict[str, Any]] = []

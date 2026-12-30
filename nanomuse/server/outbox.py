@@ -213,6 +213,15 @@ class DeliveryOutbox:
         )
         self._conn.commit()
 
+    def was_finalized(self, source_key: str, *, since: str) -> bool:
+        """Ignore earlier deliveries if a deleted source's short ID has been reused."""
+        row = self._conn.execute(
+            "SELECT 1 FROM scheduled_deliveries WHERE source_key=? AND created_at>=? "
+            "AND status='done' AND finalized=1",
+            (source_key, since),
+        ).fetchone()
+        return row is not None
+
     def close(self) -> None:
         self._conn.close()
 

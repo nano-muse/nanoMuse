@@ -85,6 +85,10 @@ class Reminder:
     def repeating(self) -> bool:
         return bool(self.repeat)
 
+    @property
+    def delivery_key(self) -> str:
+        return f"reminder:{self.id}:{self.next_at}"
+
     def to_dict(self) -> dict[str, object]:
         return {
             "id": self.id,
@@ -243,6 +247,18 @@ class ReminderStore:
         if not cur.rowcount and refreshed is not None and refreshed.status != "active":
             return None
         return refreshed
+
+    def advance_finalized_slot(self, item: Reminder) -> None:
+        """Repair a routine already counted by an older host without counting it again."""
+        nxt = next_check_in(item.repeat, datetime.fromisoformat(item.next_at))
+        if nxt is None:
+            return
+        with self._conn:
+            self._conn.execute(
+                "UPDATE reminders SET next_at = ? WHERE id = ? AND created_at = ? "
+                "AND status = 'active' AND next_at = ? AND repeat = ?",
+                (_iso(nxt), item.id, item.created_at, item.next_at, item.repeat),
+            )
 
     # ------------------------------------------------------------------ read
     def get(self, reminder_id: str) -> Reminder | None:
