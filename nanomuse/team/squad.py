@@ -67,7 +67,13 @@ there as everywhere.  Two tightenings ride along:
   enforces the frozen ceiling in front of the Sentinel for every
   role; no approval inside an assignment can lift it, because the
   ceiling bounds the whole assignment where an approval settles one
-  action.
+  action.  The preset enters here, at dispatch: dispatch passes the
+  effective preset's ceiling as the enqueue ``level`` and the store
+  composes it against the parent's.  Writing to the store directly
+  (``SquadStore.enqueue``) does not apply a preset: the ledger
+  records the role as a label and freezes only the level its caller
+  names, so dispatch is the supported path for handing out work
+  under a preset's ceiling.
 
 Execution is off unless all three pieces are present (store, factory,
 ``execute``), and neither the server nor the companion forms an

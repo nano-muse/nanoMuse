@@ -50,7 +50,11 @@ recorded only; nothing in the squad runs them.
 Every preset also carries a *ceiling*: the highest tool risk its
 assignments may touch, frozen into the assignment's level at
 enqueue (the store composes it against the parent's level, tighter
-wins, so a ceiling can only narrow down a tree).  Research and
+wins, so a ceiling can only narrow down a tree).  The ceiling is
+applied by ``Squad.dispatch``, which passes it as the enqueue
+level; the store itself resolves no preset from a role name, so an
+assignment written to the store directly carries only the level
+its caller named.  Research and
 verify cap at ``safe``, the same line as their read-only face.
 Execute caps at ``sensitive``, the top of the scale, which is no cap
 of this layer's own: the role exists to do the full range of work,

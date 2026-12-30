@@ -5,7 +5,9 @@ Everything runs on MockLLM and a temporary workspace; no network, no
 real model.  The store-level tests pin the composition rule (tighter
 wins, unnamed inherits, never widens down a chain) and the freeze
 (a level written at enqueue does not move afterwards).  The
-execution tests build the production factory over the real tool
+supported-path tests pin where the preset ceiling enters (dispatch
+applies it, a direct store assignment does not get one from its
+role label).  The execution tests build the production factory over the real tool
 classes and a Sentinel that counts how often it was consulted, so a
 ceiling refusal is asserted to be a short circuit, not a Sentinel
 decision.
@@ -141,6 +143,42 @@ def test_a_tighter_squad_ceiling_bounds_the_whole_tree(tmp_path: Path) -> None:
     assert levels == {"write it": "moderate", "look up": "safe"}
     with pytest.raises(ValueError):
         Squad.form(store=store, ceiling="whenever")
+
+
+def test_a_direct_store_assignment_gets_no_preset_ceiling(tmp_path: Path) -> None:
+    """The supported path is Squad.dispatch (pinned above): it names
+    the role preset's ceiling at enqueue.  The store itself is a
+    ledger: it records the role as a label and looks no preset up,
+    so a direct assignment freezes at only what its caller names,
+    composed against its parent.  This pins that documented
+    behaviour so it cannot drift silently in either direction."""
+    store = make_store(tmp_path)
+    root = store.create_root(origin="user", brief="root", level="sensitive")
+    # role says research, whose preset caps at safe, but no level is
+    # named: the assignment inherits the root's level untouched
+    direct = store.enqueue(
+        parent_id=root.id, origin="user", brief="look up", mode="work", role="research"
+    )
+    assert direct.level == "sensitive"
+    # a direct caller wanting a bound names the level itself, and
+    # composition against the parent still only tightens
+    named = store.enqueue(
+        parent_id=root.id,
+        origin="user",
+        brief="look up, bounded",
+        mode="work",
+        role="research",
+        level="safe",
+    )
+    assert named.level == "safe"
+    # under a parent that froze no level, a direct assignment naming
+    # none carries no level at all: no ceiling layer when it runs,
+    # whatever its role label says
+    bare_root = store.create_root(origin="user", brief="bare root")
+    bare = store.enqueue(
+        parent_id=bare_root.id, origin="user", brief="check", mode="consult", role="verify"
+    )
+    assert bare.level == ""
 
 
 # ---------------------------------------------------------------------- measured risk

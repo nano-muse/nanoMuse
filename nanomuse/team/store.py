@@ -43,7 +43,14 @@ parent's.  The empty string means no level was recorded (a row from
 before levels, or a caller that set none), and execution applies no
 ceiling to such an assignment.  Only the named level and the
 parent's frozen one enter the composition: changing a preset or a
-setting afterwards cannot move a level already written.
+setting afterwards cannot move a level already written.  The store
+never looks a role preset up: ``role`` is a label it records, not a
+key it resolves, so an assignment written here directly carries no
+preset ceiling from its role name.  The preset enters one layer up,
+where ``Squad.dispatch`` names the effective preset's ceiling as
+the enqueue level; that is the supported path for handing out
+squad work, and a direct caller wanting a bound names ``level``
+itself.
 
 The lifecycle is seven states: ``queued``, ``running``, ``waiting``,
 ``needs_input`` and the three terminal states ``completed``,
@@ -682,6 +689,14 @@ class SquadStore:
         assignment_id: str | None = None,
     ) -> Assignment:
         """Hand work out under an open parent, past the four guards.
+
+        ``role`` is recorded as a label only: no role preset is
+        looked up here, so the frozen level is the tighter of the
+        parent's and the ``level`` named by the caller, and naming
+        none inherits the parent's (or stays unnamed, with no
+        ceiling at run time, when the parent froze none).  Squad
+        work that should carry its preset's ceiling goes through
+        ``Squad.dispatch``, which names that ceiling here.
 
         The duplicate check, the per-root limit and the insert run in
         one immediate transaction: a second connection enqueueing at
