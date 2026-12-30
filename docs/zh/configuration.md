@@ -354,6 +354,7 @@ day_start       = "09:00"     # working hours, for "when am I free"
 day_end         = "18:00"
 
 [[connectors.calendar.feeds]]
+# 新增订阅名称会触发刷新。移除订阅后不再显示对应事件。
 name = "Work"
 url  = "{{vault:CALENDAR_WORK}}"   # the link is the secret: nanomuse vault set CALENDAR_WORK
 

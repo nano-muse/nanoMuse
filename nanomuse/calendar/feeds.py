@@ -74,6 +74,14 @@ class CalendarFeeds:
         self.states: dict[str, FeedState] = {}
         self._lock = asyncio.Lock()
         self._load_cache()
+        self._sync_states()
+
+    def _sync_states(self) -> None:
+        wanted = {feed.name for feed in self.settings.feeds}
+        self._synced_names = wanted
+        for name in list(self.states):
+            if name not in wanted:
+                del self.states[name]
 
     # ------------------------------------------------------------------ cache
     def _load_cache(self) -> None:
@@ -119,10 +127,24 @@ class CalendarFeeds:
 
     @property
     def fetched_at(self) -> float:
-        return max((s.fetched_at for s in self.states.values()), default=0.0)
+        return max(
+            (
+                self.states[feed.name].fetched_at
+                for feed in self.settings.feeds
+                if feed.name in self.states
+            ),
+            default=0.0,
+        )
 
     def stale(self) -> bool:
-        return time.time() - self.fetched_at > self.settings.refresh_minutes * 60
+        if not self.settings.feeds:
+            return True
+        now = time.time()
+        limit = self.settings.refresh_minutes * 60
+        return any(
+            feed.name not in self.states or now - self.states[feed.name].fetched_at > limit
+            for feed in self.settings.feeds
+        )
 
     def _url(self, raw: str) -> str:
         url = raw
@@ -159,12 +181,9 @@ class CalendarFeeds:
         if not self.settings.enabled:
             return self.status()
         async with self._lock:
+            self._sync_states()
             if not force and not self.stale():
                 return self.status()
-            wanted = {f.name for f in self.settings.feeds}
-            for name in list(self.states):
-                if name not in wanted:
-                    del self.states[name]
             texts: dict[str, str] = {}
             for feed in self.settings.feeds:
                 state = self.states.setdefault(feed.name, FeedState(feed.name))
@@ -214,8 +233,11 @@ class CalendarFeeds:
     def events(self, start: datetime, end: datetime) -> list[Occurrence]:
         """Occurrences overlapping [start, end) across every feed, sorted."""
         all_events: list[Event] = []
-        for state in self.states.values():
-            all_events.extend(state.events)
+        wanted = {feed.name for feed in self.settings.feeds}
+        for name, state in self.states.items():
+            # With no feeds configured, keep states populated directly by callers.
+            if name in wanted or (not wanted and not self._synced_names):
+                all_events.extend(state.events)
         # in the user's zone, so the app and the model read the same clock as the user
         # (a Google feed hands out UTC; an all-day occurrence has no zone to convert)
         return [
