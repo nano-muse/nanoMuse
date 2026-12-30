@@ -1023,12 +1023,7 @@ def reminders_list(
     table.add_column("text")
     table.add_column("status")
     for r in items:
-        when = r.repeat or (
-            datetime.fromisoformat(r.next_at).astimezone().strftime("%Y-%m-%d %H:%M")
-            if r.next_at
-            else "-"
-        )
-        table.add_row(r.id, when, r.kind, r.text, r.status)
+        table.add_row(r.id, r.display_time or "-", r.kind, r.text, r.status)
     console.print(table)
 
 

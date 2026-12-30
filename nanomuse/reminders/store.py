@@ -55,14 +55,17 @@ def parse_when(value: str) -> datetime | None:
             parsed = datetime.strptime(text, fmt)
         except ValueError:
             continue
-        if parsed.tzinfo is None:
-            parsed = parsed.astimezone()  # local
-        return parsed
+        break
+    else:
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return None
     try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
+        return parsed if parsed.tzinfo else parsed.astimezone()
+    except (OSError, OverflowError, ValueError):
+        # Some local dates fall outside the platform's timezone conversion range.
         return None
-    return parsed if parsed.tzinfo else parsed.astimezone()
 
 
 @dataclass
@@ -96,17 +99,19 @@ class Reminder:
             "fired": self.fired,
         }
 
+    @property
+    def display_time(self) -> str:
+        if self.repeat or not self.next_at:
+            return self.repeat
+        try:
+            return datetime.fromisoformat(self.next_at).astimezone().strftime("%Y-%m-%d %H:%M")
+        except (OSError, OverflowError, ValueError):
+            return self.next_at
+
     def render(self) -> str:
-        when = self.repeat or (self.next_at and _local(self.next_at)) or "(no time)"
+        when = self.display_time or "(no time)"
         what = "remind" if self.kind == "remind" else "do"
         return f"[{self.id}] {when} · {what}: {self.text} ({self.status})"
-
-
-def _local(iso: str) -> str:
-    try:
-        return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M")
-    except ValueError:
-        return iso
 
 
 class ReminderStore:

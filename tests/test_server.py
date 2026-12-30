@@ -4539,3 +4539,20 @@ def test_reminder_api_rejects_dates_outside_the_utc_range(server):
     assert "UTC" in response.json()["detail"]
     assert client.get("/api/reminders?all=1").json() == []
     assert service.app.reminders.list(None) == []
+
+
+def test_latest_utc_reminder_can_be_listed_and_does_not_block_earlier_wakes(server):
+    client, service, _ = server
+    service.profile.proactivity = "off"
+    # The local year is 10000 east of UTC. The saved time must still be usable.
+    end = "9999-12-31T23:59:59+00:00"
+    response = client.post("/api/reminders", json={"text": "far future", "at": end})
+    assert response.status_code == 200 and response.json()["next_at"] == end
+    item = service.app.reminders.get(response.json()["id"])
+    assert item is not None and "9999" in item.render()
+    wake = client.get("/api/upcoming").json()["next_wake_at"]
+    assert datetime.fromisoformat(wake) == datetime.fromisoformat(end)
+
+    earlier = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    client.post("/api/reminders", json={"text": "call", "at": earlier.isoformat()})
+    assert service.next_wake_at() == earlier

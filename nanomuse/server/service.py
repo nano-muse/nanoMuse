@@ -396,7 +396,11 @@ def _parse_when(value: str | None) -> datetime | None:
         when = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return when.astimezone()  # a naive stamp is local time
+    try:
+        return when.astimezone()  # a naive stamp is local time
+    except (OSError, OverflowError, ValueError):
+        # A valid UTC wake time can lie outside the range of local dates.
+        return when if when.tzinfo else None
 
 
 _ACTIVE_DELIVERY_HOSTS: dict[str, str] = {}
