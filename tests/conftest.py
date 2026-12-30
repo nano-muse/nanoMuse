@@ -18,6 +18,24 @@ from nanomuse.config import Settings
 EXAMPLE_HOST_ADDRESS = "93.184.216.34"
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """``--lab-root``: where the lab instance's tests run.
+
+    The lab's tests must never be pointed at a real installation, so the path
+    has to be under /tmp. Without the option, a directory under /tmp is made for
+    the run.
+    """
+    parser.addoption(
+        "--lab-root",
+        action="store",
+        default=None,
+        help=(
+            "The directory the lab instance's tests run in. It must be under /tmp: "
+            "these tests must never be pointed at a real installation."
+        ),
+    )
+
+
 def _is_example_host(host: bytes | str | None) -> bool:
     if not isinstance(host, str):
         return False
