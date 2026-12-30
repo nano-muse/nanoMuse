@@ -191,16 +191,18 @@ def test_a_forget_can_be_undone_with_provenance(tmp_path: Path) -> None:
     store.close()
 
 
-def test_an_old_log_entry_without_provenance_restores(tmp_path: Path) -> None:
+@pytest.mark.parametrize("has_source", [False, True])
+def test_an_old_log_entry_without_provenance_restores(tmp_path: Path, has_source: bool) -> None:
     store = MemoryStore(tmp_path / "mem.db")
     before = {
         "id": "m_old",
         "content": "lives in Berlin",
         "category": "fact",
         "created_at": "2026-01-01T00:00:00+00:00",
-        "source": "agent",
         "updated_at": "",
     }
+    if has_source:
+        before["source"] = "user"
     store._conn.execute(
         "INSERT INTO memory_log (id, at, action, before, after, reason, restored) "
         "VALUES ('c_1', '2026-01-02T00:00:00+00:00', 'drop', ?, NULL, '', 0)",
@@ -211,7 +213,54 @@ def test_an_old_log_entry_without_provenance_restores(tmp_path: Path) -> None:
     assert restored is not None
     back = store.get("m_old")
     assert back is not None and back.model == "" and back.confidence is None
+    assert back.source == ("user" if has_source else "agent")
     store.close()
+
+
+def test_confirmed_rewrite_keeps_its_priority_across_undo() -> None:
+    store = MemoryStore(":memory:")
+    original = store.add("Prefers window seats", model="first-model")
+    first = store.replace(
+        [original.id], "Prefers aisle seats", action="rewrite", model="second-model", confidence=0.8
+    )
+    assert first is not None and first.after is not None
+    confirmed = store.add(first.after.content, source="user")
+    assert store.history() == [first]
+    assert confirmed.id == first.after.id and confirmed.updated_at == first.after.updated_at
+    assert (confirmed.source, confirmed.model, confirmed.confidence) == ("user", "", None)
+
+    later = store.replace([confirmed.id], "No seat preference", action="rewrite", model="third")
+    assert later is not None and later.before == [confirmed]
+    store.restore(later.id)
+    assert store.all() == [confirmed]
+    # Undoing the earlier rewrite must not delete the user's later confirmation.
+    store.restore(first.id)
+    assert store.get(original.id) == original and store.get(confirmed.id) == confirmed
+    assert store.history()[-1].after == first.after
+
+
+def test_confirmation_and_undo_do_not_claim_or_remove_matching_approval_notes() -> None:
+    store = MemoryStore(":memory:")
+    text = "Ask before sharing a report"
+    store.remember_approval_feedback("scope-one", text)
+    first = store.approval_feedback("scope-one")
+    assert first is not None
+    agent = store.add(text, model="trial-model", confidence=0.7)
+    assert agent.id != first.id
+    manual = store.add(text, source="user")
+    assert manual.id == agent.id and manual.source == "user"
+    assert store.approval_feedback("scope-one") == first
+    assert store.forget_matching(text) == 1
+    assert store.approval_feedback("scope-one") == first
+    store.restore(store.history()[0].id)
+    assert store.all() == [manual]
+
+    assert store.forget(first.id)
+    store.remember_approval_feedback("scope-two", text)
+    store.restore(store.history()[0].id)
+    assert store.approval_feedback("scope-one") == first
+    assert store.approval_feedback("scope-two") is not None
+    assert store.all() == [manual]
 
 
 def test_a_line_the_person_wrote_wins() -> None:

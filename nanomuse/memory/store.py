@@ -49,7 +49,7 @@ class MemoryItem:
     content: str
     category: str
     created_at: str
-    source: str
+    source: str = "agent"  # also the default for old change logs without a source
     updated_at: str = ""
     #: which model wrote this line (a plain model id, never a key or an address);
     #: empty for lines a person wrote and for lines written before provenance existed
@@ -184,6 +184,10 @@ class MemoryStore:
             """
         )
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(memories)")}
+        if "source" not in columns:
+            self._conn.execute(
+                "ALTER TABLE memories ADD COLUMN source TEXT NOT NULL DEFAULT 'agent'"
+            )
         if "updated_at" not in columns:
             self._conn.execute(
                 "ALTER TABLE memories ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"
@@ -226,6 +230,18 @@ class MemoryStore:
         self._conn.close()
 
     # ------------------------------------------------------------------ CRUD
+    def _duplicate(self, content: str, category: str, source: str) -> MemoryItem | None:
+        # An approval note belongs to its scope, even if its text matches a fact
+        # or a note about another permission.
+        if category == "approval_feedback":
+            return self.approval_feedback(source)
+        row = self._conn.execute(
+            "SELECT * FROM memories WHERE content = ? AND category <> 'approval_feedback' "
+            "ORDER BY source = 'user' DESC LIMIT 1",
+            (content,),
+        ).fetchone()
+        return self._row(row) if row else None
+
     def add(
         self,
         content: str,
@@ -238,10 +254,21 @@ class MemoryStore:
         if not content:
             raise ValueError("memory content is empty")
         _check_confidence(confidence)
-        # De-duplicate exact matches.
-        row = self._conn.execute("SELECT * FROM memories WHERE content = ?", (content,)).fetchone()
-        if row:
-            return self._row(row)
+        existing = self._duplicate(content, category, source)
+        if source == "user":
+            model, confidence = "", None
+            if existing is not None and existing.source != "user":
+                # Confirm only the exact wording. Keep the id, category, dates and
+                # embedding; the previous model's estimate is not the user's.
+                self._conn.execute(
+                    "UPDATE memories SET source = 'user', model = '', confidence = NULL "
+                    "WHERE id = ? AND content = ? AND category <> 'approval_feedback'",
+                    (existing.id, content),
+                )
+                existing = self._duplicate(content, category, source)
+                self._conn.commit()
+        if existing is not None:
+            return existing
         item = MemoryItem(
             id="m_" + uuid.uuid4().hex[:8],
             content=content,
@@ -373,7 +400,7 @@ class MemoryStore:
         if not query:
             return []
         needle = query.casefold()
-        rows = self._conn.execute("SELECT * FROM memories")
+        rows = self._conn.execute("SELECT * FROM memories WHERE category <> 'approval_feedback'")
         return [self._row(row) for row in rows if needle in row["content"].casefold()]
 
     def forget_matching(self, query: str) -> int:
@@ -544,6 +571,10 @@ class MemoryStore:
         content = content.strip()
         if not before or not content:
             return None
+        if category == "approval_feedback" or any(
+            m.category == "approval_feedback" for m in before
+        ):
+            return None
         _check_confidence(confidence)
         if len(before) == 1 and before[0].content == content:
             # Changing a category does not change who wrote the text.
@@ -580,15 +611,20 @@ class MemoryStore:
         return change
 
     def drop(self, memory_id: str, reason: str = "") -> MemoryChange | None:
-        """Forget one memory in a way that can be undone."""
+        """Apply a tidy-up drop. A person may have confirmed the line since planning."""
         item = self.get(memory_id)
         if item is None:
             return None
-        self._conn.execute("DELETE FROM memories WHERE id = ?", (item.id,))
-        self._forget_vectors([item.id])
-        change = self._log("drop", [item], None, reason)
-        self._conn.commit()
-        return change
+        with self._conn:
+            removed = self._conn.execute(
+                "DELETE FROM memories WHERE id = ? AND source <> 'user' "
+                "AND category <> 'approval_feedback'",
+                (item.id,),
+            )
+            if not removed.rowcount:
+                return None
+            self._forget_vectors([item.id])
+            return self._log("drop", [item], None, reason)
 
     def history(self, limit: int = 50) -> list[MemoryChange]:
         rows = self._conn.execute(
@@ -605,24 +641,25 @@ class MemoryStore:
         if change.restored:
             return change
         if change.after is not None:
-            self._conn.execute("DELETE FROM memories WHERE id = ?", (change.after.id,))
-            self._forget_vectors([change.after.id])
+            # An exact manual confirmation keeps the same id but now belongs to
+            # the user independently of the earlier rewrite or merge.
+            removed = self._conn.execute(
+                "DELETE FROM memories WHERE id = ? AND source = ?",
+                (change.after.id, change.after.source),
+            )
+            if removed.rowcount:
+                self._forget_vectors([change.after.id])
         for m in change.before:
             if self.get(m.id) is not None:
                 continue
-            feedback = m.category == "approval_feedback"
-            duplicate = self._conn.execute(
-                "SELECT id, source FROM memories WHERE content = ? "
-                "AND (category = 'approval_feedback') = ? ORDER BY source = 'user' DESC LIMIT 1",
-                (m.content, feedback),
-            ).fetchone()
+            duplicate = self._duplicate(m.content, m.category, m.source)
             if duplicate is not None:
                 # A model may have saved the old wording again since the change.
                 # Undo restores the handwritten original, never the reverse.
-                if feedback or m.source != "user" or duplicate["source"] != "agent":
+                if m.source != "user" or duplicate.source != "agent":
                     continue
-                self._conn.execute("DELETE FROM memories WHERE id = ?", (duplicate["id"],))
-                self._forget_vectors([duplicate["id"]])
+                self._conn.execute("DELETE FROM memories WHERE id = ?", (duplicate.id,))
+                self._forget_vectors([duplicate.id])
             self._insert(m)
         self._conn.execute("UPDATE memory_log SET restored = 1 WHERE id = ?", (change.id,))
         self._conn.commit()

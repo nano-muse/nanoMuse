@@ -94,7 +94,7 @@ class Remember(BaseTool):
         try:
             if replaces:
                 old = self.store.get(replaces)
-                if old is None:
+                if old is None or old.category == "approval_feedback":
                     return ToolResult.fail(f"no memory with id {replaces}")
                 if content.strip() == old.content and (not category or category == old.category):
                     return ToolResult(output=f"Kept {old.id}: {old.content}")

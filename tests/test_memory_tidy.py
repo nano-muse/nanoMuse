@@ -9,7 +9,7 @@ import pytest
 from nanomuse.llm import MockLLM
 from nanomuse.memory import MemoryStore, tidy
 from nanomuse.memory.consolidate import plan
-from nanomuse.schema import LLMResponse
+from nanomuse.schema import LLMResponse, Message
 from nanomuse.tools.memory_tools import Remember
 
 
@@ -74,6 +74,21 @@ def test_plan_stays_within_the_budget_and_keeps_cjk_honest(tmp_path: Path):
     drops = "".join(f'{{"op":"drop","id":"{ids[f"line {i}"]}","reason":"x"}},' for i in range(5))
     ops, skipped = plan(items, f"[{drops[:-1]}]")
     assert len(ops) == 4 and "enough for one pass" in skipped[0]
+
+
+async def test_tidy_cannot_drop_a_memory_confirmed_while_the_model_was_answering() -> None:
+    store = MemoryStore(":memory:")
+    agent = store.add("Prefers window seats", model="trial-model")
+    store.add("Prefers morning flights")
+
+    def confirm_during_tidy(messages: list[Message]) -> LLMResponse:
+        store.add(agent.content, source="user")
+        return LLMResponse(content=f'[{{"op":"drop","id":"{agent.id}"}}]')
+
+    result = await tidy(store, MockLLM([confirm_during_tidy]))
+    assert result.changed == 0 and not store.history()
+    kept = store.get(agent.id)
+    assert kept is not None and kept.source == "user"
 
 
 @pytest.mark.asyncio

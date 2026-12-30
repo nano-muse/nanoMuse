@@ -83,6 +83,24 @@ async def test_remember_without_model_leaves_provenance_unknown(tmp_path: Path):
     assert "written by" not in recall.output
 
 
+async def test_confirmed_memory_is_recalled_without_model_or_approval_metadata() -> None:
+    store = MemoryStore(":memory:")
+    text = "Ask before sharing a report"
+    store.remember_approval_feedback("scope-one", text)
+    feedback = store.approval_feedback("scope-one")
+    assert feedback is not None
+
+    tool = Remember(store=store, model="trial-model")
+    await tool.execute(content=text, confidence=0.7)
+    confirmed = store.add(text, source="user")
+    result = await Recall(store=store).execute(query="report")
+    assert result.output == confirmed.render()
+
+    attempt = await tool.execute(content="Ask before sharing", replaces=feedback.id)
+    assert attempt.error and store.approval_feedback("scope-one") == feedback
+    assert store.all() == [confirmed] and not store.history()
+
+
 @pytest.mark.asyncio
 async def test_remember_replace_updates_provenance(tmp_path: Path):
     store = MemoryStore(tmp_path / "m.db")
