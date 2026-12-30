@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from nanomuse.calendar.ics import Event, Occurrence, day_bounds, expand, parse_ics
+from nanomuse.calendar.ics import Event, Occurrence, day_bounds, expand, parse_ics, unfold
 from nanomuse.logger import logger
 from nanomuse.private import keep_private
 
@@ -27,6 +27,23 @@ if TYPE_CHECKING:
     from nanomuse.vault import CredentialVault
 
 MAX_FEED_BYTES = 8 * 1024 * 1024
+
+
+def _complete_calendar(text: str) -> bool:
+    """Whether every calendar component in the download has a matching end."""
+    stack: list[str] = []
+    calendars = 0
+    for raw in unfold(text):
+        line = raw.lstrip("\ufeff").strip().upper()
+        if line.startswith("BEGIN:"):
+            component = line[6:].strip()
+            stack.append(component)
+            if component == "VCALENDAR":
+                calendars += 1
+        elif line.startswith("END:"):
+            if not stack or stack.pop() != line[4:].strip():
+                return False
+    return calendars > 0 and not stack
 
 
 @dataclass
@@ -172,8 +189,10 @@ class CalendarFeeds:
                 try:
                     url = self._url(feed.url)
                     text = await self._read(url)
-                    if "BEGIN:VCALENDAR" not in text[:2000]:
+                    if "BEGIN:VCALENDAR" not in text[:2000].upper():
                         raise ValueError("not an iCalendar file (no BEGIN:VCALENDAR)")
+                    if not _complete_calendar(text):
+                        raise ValueError("incomplete iCalendar file")
                     state.events = parse_ics(text, self.tz, calendar=feed.name)
                     state.error = ""
                     texts[feed.name] = text
