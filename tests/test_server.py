@@ -2737,6 +2737,52 @@ def test_quiet_hours_push_the_next_pass_out(server):
     assert Profile.from_dict({"proactive": False}).proactivity == "off"
 
 
+def test_manual_run_does_not_strand_a_routine_on_a_claimed_slot(server, monkeypatch):
+    from nanomuse.reminders import store
+
+    client, service, llm = server
+    service.next_goal_pass_at = None
+    slot = datetime(datetime.now().year + 1, 1, 15, 8)
+    first = slot.astimezone(UTC)
+    second = (slot + timedelta(days=1)).astimezone(UTC)
+    third = (slot + timedelta(days=2)).astimezone(UTC)
+    now = first - timedelta(minutes=10)
+    monkeypatch.setattr(store, "_now", lambda: now)
+    schedule = store.next_check_in
+    monkeypatch.setattr(
+        store, "next_check_in", lambda spec, after=None: schedule(spec, after or now)
+    )
+    response = client.post(
+        "/api/reminders", json={"text": "stretch", "repeat": "daily 08:00", "kind": "task"}
+    )
+    assert response.status_code == 200
+    rid = response.json()["id"]
+    assert response.json()["next_at"] == first.isoformat()
+
+    now = first - timedelta(minutes=5)
+    llm.script.append(LLMResponse(content="Ran early."))
+    assert client.post(f"/api/reminders/{rid}/fire").status_code == 200
+    wait_idle(service)
+    assert service.next_wake_at() == second
+
+    # The old slot cannot be claimed again, but tomorrow's slot must still run.
+    now = first
+    client.portal.call(service._run_due_reminders)
+    assert service.app.reminders.get(rid).fired == 1
+    now = second
+    llm.script.append(LLMResponse(content="Ran on schedule."))
+    client.portal.call(service._run_due_reminders)
+    wait_idle(service)
+    assert service.app.reminders.get(rid).fired == 2
+    assert service.next_wake_at() == third
+    rows = service.deliveries._conn.execute(
+        "SELECT occurrence, status, finalized FROM scheduled_deliveries "
+        "WHERE source_id = ? ORDER BY occurrence",
+        (rid,),
+    )
+    assert [tuple(row) for row in rows] == [(t.isoformat(), "done", 1) for t in (first, second)]
+
+
 def test_reminders_fire_in_their_chat_and_are_pushed_once(server, monkeypatch):
     client, service, llm = server
     pushed: list[dict[str, Any]] = []

@@ -202,7 +202,12 @@ class ReminderStore:
         if occurrence and item.next_at != occurrence:
             return item
         now = now or _now()
-        nxt = next_check_in(item.repeat, now.astimezone()) if item.repeat else None
+        # An early manual run already claimed this slot in the outbox. Scheduling
+        # the same key again would leave the routine stuck on that slot.
+        after = now
+        if occurrence and item.repeat:
+            after = max(now.astimezone(UTC), datetime.fromisoformat(occurrence).astimezone(UTC))
+        nxt = next_check_in(item.repeat, after) if item.repeat else None
         self._conn.execute(
             "UPDATE reminders SET next_at = ?, status = ?, last_fired_at = ?, fired = fired + 1 "
             "WHERE id = ?",
