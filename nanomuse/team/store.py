@@ -456,21 +456,21 @@ class SquadStore:
         if status is not None:
             sql += " WHERE status = ?"
             params = (status,)
-        rows = self._conn.execute(sql + " ORDER BY created_at, id", params).fetchall()
+        rows = self._conn.execute(sql + " ORDER BY created_at, rowid", params).fetchall()
         return [self._row_to_assignment(row) for row in rows]
 
     def open_assignments(self) -> builtins.list[Assignment]:
         """Every assignment with no terminal state yet, oldest first."""
         marks = ", ".join("?" for _ in TERMINAL_STATUSES)
         rows = self._conn.execute(
-            f"SELECT * FROM assignments WHERE status NOT IN ({marks}) ORDER BY created_at, id",
+            f"SELECT * FROM assignments WHERE status NOT IN ({marks}) ORDER BY created_at, rowid",
             tuple(sorted(TERMINAL_STATUSES)),
         ).fetchall()
         return [self._row_to_assignment(row) for row in rows]
 
     def children(self, parent_id: str) -> builtins.list[Assignment]:
         rows = self._conn.execute(
-            "SELECT * FROM assignments WHERE parent_id = ? ORDER BY created_at, id",
+            "SELECT * FROM assignments WHERE parent_id = ? ORDER BY created_at, rowid",
             (parent_id,),
         ).fetchall()
         return [self._row_to_assignment(row) for row in rows]
