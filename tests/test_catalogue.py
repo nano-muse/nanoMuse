@@ -9,7 +9,7 @@ from nanomuse.llm import catalogue
 from nanomuse.llm.factory import create_llm
 
 
-def test_the_packaged_file_is_read_once_and_has_the_thirty_four_providers():
+def test_the_packaged_file_is_read_once_and_has_the_expected_providers():
     cat = catalogue.load()
     assert cat.source.endswith("providers.json")
     assert len(cat.providers) == 35
