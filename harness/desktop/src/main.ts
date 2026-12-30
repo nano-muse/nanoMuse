@@ -21,6 +21,7 @@ import { maskProxyUrl, proxyEnv, trustedRelayHosts, validProxyUrl } from "./prox
 import { HostStartWatch, maskToken, shouldRestartHost, waitedText, type WaitState } from "./host-start";
 import { chooseHostPort } from "./host-port";
 import { closedDuringLoad } from "./load-close";
+import { isLoopbackUnreachable, loopbackBlockedText } from "./loopback";
 import { rotateLogIfNeeded } from "./log-rotate";
 import { HostWork } from "./host-work";
 import { ProtectedExit, type ExitDialog, type ExitIntent, type WorkItem, type WorkSource } from "./protected-exit";
@@ -185,7 +186,8 @@ function ownResources(): string {
   return join(app.getAppPath(), "resources");
 }
 
-function log(line: string): void {
+function log(message: string): void {
+  const line = maskToken(message);
   const stamped = `${new Date().toISOString().slice(11, 19)} ${line}`;
   logs.push(stamped);
   if (logs.length > 200) logs.shift();
@@ -359,20 +361,11 @@ function startHost(): Promise<string> {
         });
         startWatch = watch;
         let readyAt: number | undefined;
-        proc.stdout?.setEncoding("utf8");
-        proc.stdout?.on("data", (chunk: string) => {
-          watch.stdout(chunk);
-          for (const line of chunk.split("\n")) if (line.trim()) log(`dsh: ${maskToken(line)}`);
-        });
-        proc.stderr?.setEncoding("utf8");
-        proc.stderr?.on("data", (chunk: string) => {
-          const lines = chunk.split("\n").filter((line) => line.trim());
-          const kept = process.platform === "linux" ? lines.filter((line) => !glibCritical(line)) : lines;
-          if (kept.length) {
-            hostStderr = (hostStderr + kept.join("\n") + "\n").slice(-65_536);
-            watch.stderr(kept.join("\n"));
-          }
-          for (const line of kept) log(`dsh! ${line}`);
+        watch.read(proc.stdout, "stdout", (line) => log(`dsh: ${line}`));
+        watch.read(proc.stderr, "stderr", (line) => {
+          if (process.platform === "linux" && glibCritical(line)) return false;
+          hostStderr = (hostStderr + line + "\n").slice(-65_536);
+          log(`dsh! ${line}`);
         });
         proc.on("error", (exc) => watch.error(exc));
         proc.on("exit", (code, signal) => {
@@ -611,7 +604,7 @@ function details(message: string): string {
 }
 
 async function reportStartupFailure(exc: unknown): Promise<void> {
-  const message = String((exc as Error).message ?? exc);
+  const message = maskToken(String((exc as Error)?.message ?? exc));
   for (;;) {
     const { response } = await dialog.showMessageBox({
       type: "error",
@@ -2033,9 +2026,9 @@ function createWindow(): BrowserWindow {
       void loadHost(win, hostUrl).catch((exc) => log(`window: reload after renderer crash failed: ${String(exc)}`));
     }
   });
-  win.webContents.on("did-fail-load", (_event, code, desc, url) => {
+  win.webContents.on("did-fail-load", (_event, code, desc) => {
     if (code === -3) return; // ERR_ABORTED on normal navigation replacement
-    log(`window: did-fail-load (${code} ${desc}) url=${url}`);
+    log(`window: did-fail-load (${code} ${desc})`);
     reveal();
   });
   win.on("enter-full-screen", () => sendToWindow(win, "nanomuse:fullscreen", true));
@@ -2076,15 +2069,24 @@ function createWindow(): BrowserWindow {
  * while the page was still coming up. Any other rejection still fails the start.
  */
 async function loadHost(win: BrowserWindow, url: string): Promise<void> {
-  try {
-    await win.loadURL(url);
-  } catch (exc) {
-    if (closedDuringLoad(win)) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await win.loadURL(url);
+      if (!win.isDestroyed()) win.webContents.navigationHistory.clear();
       return;
+    } catch (exc) {
+      if (closedDuringLoad(win)) return;
+      if (!isLoopbackUnreachable(exc)) {
+        const message = String((exc as Error)?.message ?? exc);
+        const safe = maskToken(message);
+        throw safe === message ? exc : new Error(safe);
+      }
+      if (attempt !== 0) throw new Error(loopbackBlockedText(zh));
+      log("window: local host unreachable, retrying once");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (quitting || sessionEnding || closedDuringLoad(win) || url !== hostUrl) return;
     }
-    throw exc;
   }
-  if (!win.isDestroyed()) win.webContents.navigationHistory.clear();
 }
 
 async function boot(): Promise<void> {
@@ -2111,7 +2113,7 @@ async function boot(): Promise<void> {
     hostUrl = await startHost();
   } catch (exc) {
     log(`start failed: ${String(exc)}`);
-    await mainWindow?.webContents.executeJavaScript(`window.__failed && window.__failed(${JSON.stringify(String((exc as Error).message ?? exc))})`).catch(() => undefined);
+    await mainWindow?.webContents.executeJavaScript(`window.__failed && window.__failed(${JSON.stringify(maskToken(String((exc as Error)?.message ?? exc)))})`).catch(() => undefined);
     throw exc;
   }
   log(`ready: ${hostUrl.replace(/token=\S+/, "token=…")}`);

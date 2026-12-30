@@ -180,6 +180,19 @@ test('HaryAI is offered for own-key chat without unverified media capabilities',
   }
 })
 
+test('Voight is offered for own-key chat without unverified media capabilities', () => {
+  const provider = catalogue.find((p) => p.id === 'voight')
+  assert.ok(provider)
+  assert.equal(provider.name, 'Voight')
+  assert.equal(baseUrlFor(provider, 'global'), 'https://gateway.voight.xyz/v1')
+  assert.equal(provider.defaults.chat, 'qwen/qwen4-35b-a3b')
+  assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
+  assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'voight'))
+  for (const capability of ['vision', 'image', 'video']) {
+    assert.ok(!providersWith(catalogue, capability, 'global').some((p) => p.id === 'voight'))
+  }
+})
+
 test('loadCatalogue reads the asset next to lib/ and gives an empty list for a missing file', async () => {
   assert.ok((await loadCatalogue()).length >= 15)
   assert.deepEqual(await loadCatalogue('/nonexistent/providers.json'), [])

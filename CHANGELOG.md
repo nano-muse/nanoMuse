@@ -25,12 +25,14 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed summaries without tools sending native tool messages to models that use prompt-based tool calling.
 - Fixed a task ending early when a model returned empty replies between working steps. Only two empty replies in a row end the task now, and a goal run that ends without an answer is recorded as failed.
 - Fixed a repeated request in a new message being treated as a loop because of calls from earlier turns.
+- Fixed remote tasks returning an older answer when the current task had none. Background notes no longer appear in the other device's progress updates.
 - Fixed an answer being replaced by "Task finished with status" when the model wrote it beside a `terminate` call without a summary.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
 - Added Ainestra Cloud as an optional chat provider for your own key, with `deepseek-v4-pro` as the default.
 - Added HaryAI as an optional chat provider for your own key, with `deepseek-flash` as the default. Requests go through HaryAI, a third-party gateway.
+- Added Voight as an optional chat provider for your own key, with `qwen/qwen4-35b-a3b` as the default. Requests go through Voight, a third-party inference service.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 - Added SearchApi as an optional source of Google results with your own key. The connection test and web search both reject incomplete replies. DuckDuckGo remains the default.
@@ -44,6 +46,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Added one retry when the desktop window could not reach its local service. Persistent failures now explain what to check, and startup diagnostics hide the launch token. For #1195.
 - Fixed desktop chat rejecting a PNG, JPEG, GIF or WebP image labeled as another of these formats. This also covered images picked or dropped without a type and older attachments uploaded during sync. For #1155.
 - Fixed pictures sent from the desktop showing up as file names on phones even with media sync on. For #1144.
 - Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.

@@ -121,6 +121,9 @@ Two kinds of request travel over the hub:
   sentence and not an empty result. On nanoMuse Desktop a chat of the conversation that
   was archived since the last delivery is brought back when a task arrives, as opening the
   chat and typing in it does.
+  The Python runtime sends only visible replies from the current task. If the task
+  finishes without a reply, it returns an empty string. Reacting to an older message
+  does not change the result.
   `stream: true` says the caller draws each `text` in place of the text since the last `tool`;
   nanoMuse Desktop then also sends `text {text, interim, partial: true}` with the text of the
   message the model is writing, at most every 250 ms, and the finished message as before. A

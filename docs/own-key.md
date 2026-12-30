@@ -79,6 +79,7 @@ short videos.
 | Hopscotch | ● | | | | outside mainland China | [hopscotchlabs.ai](https://platform.hopscotchlabs.ai/keys) |
 | Ainestra Cloud | ● | | | | outside mainland China | [ainestracloud.com](https://ainestracloud.com) |
 | HaryAI | ● | | | | outside mainland China | [haryai.com](https://haryai.com/en/dashboard) |
+| Voight | ● | | | | outside mainland China | [voight.xyz](https://dashboard.voight.xyz/keys) |
 | Ollama / LM Studio / vLLM (on your machine) | ● | | | | both | no key |
 
 Only Bailian has a dot under *Clips* because nanoMuse's clip generation speaks
@@ -127,6 +128,7 @@ or paste it into a chat.**
 - **Hopscotch.** Get a [key](https://platform.hopscotchlabs.ai/keys) for chat. Hopscotch forwards your requests from `https://api.hopscotchlabs.ai/v1` to the selected model provider. The default is `z-ai/glm-5.3`. Use your key to list models at `https://api.hopscotchlabs.ai/v1/models` and enter the full `provider/model` id. Some models reject the `temperature` parameter nanoMuse sends. If you get that error, switch back to the default. See the [integration guide](https://docs.hopscotchlabs.ai/integrations/overview).
 - **Ainestra Cloud.** Get a [key](https://ainestracloud.com) for chat. Ainestra Cloud forwards your messages and their context from `https://api.ainestracloud.com/v1` to the selected model provider ([privacy policy](https://ainestracloud.com/privacy/)). The default is `deepseek-v4-pro`. Use your key to list models at `https://api.ainestracloud.com/v1/models`. See the [API docs](https://docs.ainestracloud.com/en/getting-started/overview/).
 - **HaryAI.** Get a [key](https://haryai.com/en/dashboard) for chat. Charges come out of your prepaid balance. HaryAI forwards your messages and their context from `https://api.haryai.com/v1` to the selected model provider ([privacy policy](https://haryai.com/en/legal/privacy)). The default is `deepseek-flash`. Use your key to list models at `https://api.haryai.com/v1/models` and choose a chat model. See the [API docs](https://haryai.com/en/docs/api).
+- **Voight.** Get a [key](https://dashboard.voight.xyz/keys) for chat. Charges come out of your prepaid balance. Voight forwards your messages and their context from `https://gateway.voight.xyz/v1` to the provider serving the selected model. See [what the gateway logs](https://docs.voight.xyz/gateway/models/trust). The default is `qwen/qwen4-35b-a3b`. You can also choose a chat model from the [public list](https://gateway.voight.xyz/v1/models).
 
 **Paste it into nanoMuse.**
 
