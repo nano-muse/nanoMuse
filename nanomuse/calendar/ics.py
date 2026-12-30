@@ -277,7 +277,7 @@ def _event(
     if stamp:
         try:
             revision_time = parse_dt(stamp[1], stamp[0], tz)[0].astimezone(UTC)
-        except ValueError:
+        except (ValueError, OverflowError):
             pass
     text = lambda key: unescape(fields[key][1]).strip() if key in fields else ""  # noqa: E731
     return Event(
