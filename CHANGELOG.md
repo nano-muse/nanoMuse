@@ -23,6 +23,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed summaries without tools sending native tool messages to models that use prompt-based tool calling.
 - Fixed a task ending early when a model returned empty replies between working steps. Only two empty replies in a row end the task now, and a goal run that ends without an answer is recorded as failed.
 - Fixed a repeated request in a new message being treated as a loop because of calls from earlier turns.
+- Fixed remote tasks returning an older answer when the current task had none. Background notes no longer appear in the other device's progress updates.
 - Fixed an answer being replaced by "Task finished with status" when the model wrote it beside a `terminate` call without a summary.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.

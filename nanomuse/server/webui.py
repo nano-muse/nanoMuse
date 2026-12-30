@@ -141,6 +141,7 @@ class WebUI:
         else:
             self.model_once.pop(thread, None)
         self.last_assistant_event.pop(thread, None)
+        self.last_assistant_text.pop(thread, None)
         self._step_text.pop(thread, None)
         self._artifacts[thread] = {}
         self._browser_card.pop(thread, None)
