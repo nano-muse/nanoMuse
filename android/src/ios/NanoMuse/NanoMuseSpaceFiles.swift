@@ -12,6 +12,26 @@ struct NanoMuseSpaceID: Hashable {
     }
 }
 
+/// Only a short rename is ordered with retiring the document. The preview never waits for
+/// the background JSON work, file reads or temporary writes.
+final class NanoMuseSpaceDocument: @unchecked Sendable {
+    private let lock = NSLock()
+    private var active = true
+
+    func retire() {
+        lock.lock()
+        defer { lock.unlock() }
+        active = false
+    }
+
+    func whileActive<T>(_ block: () throws -> T) throws -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        guard active else { throw NanoMuseSpaceFiles.Failure.unavailable }
+        return try block()
+    }
+}
+
 /// File operations are relative to a held directory descriptor. Replacing any component
 /// with a link while the page is open cannot redirect a read or an atomic rename.
 struct NanoMuseSpaceFiles {
@@ -132,7 +152,8 @@ struct NanoMuseSpaceFiles {
     // Both file tools and all preview instances use the same compare-and-replace lock.
     private static let writer = NSLock()
 
-    private func save(expected: String, change: (String) throws -> String) throws -> String {
+    private func save(expected: String, document: NanoMuseSpaceDocument? = nil,
+                      change: (String) throws -> String) throws -> String {
         Self.writer.lock()
         defer { Self.writer.unlock() }
         return try inSpace { dir in
@@ -145,15 +166,19 @@ struct NanoMuseSpaceFiles {
             try create(temp, data: data, in: dir)
             defer { unlinkat(dir, temp, 0) }
             _ = try regularSize("state.json", in: dir)
-            guard renameat(dir, temp, dir, "state.json") == 0 else { throw Failure.unavailable }
+            func commit() throws {
+                guard renameat(dir, temp, dir, "state.json") == 0 else { throw Failure.unavailable }
+            }
+            if let document { try document.whileActive(commit) } else { try commit() }
             return Self.revision(data)
         }
     }
 
-    func handle(_ request: String) throws -> String {
+    func handle(_ request: String, document: NanoMuseSpaceDocument = NanoMuseSpaceDocument()) throws -> String {
         if request == "get" {
             let current = try snapshot()
-            return current.revision + ":" + current.text
+            let response = current.revision + ":" + current.text
+            return try document.whileActive { response }
         }
         guard request.utf8.count <= Self.stateLimit + 69 else { throw Failure.tooLarge }
         guard request.hasPrefix("set:"), let split = request.dropFirst(4).firstIndex(of: ":") else {
@@ -161,7 +186,7 @@ struct NanoMuseSpaceFiles {
         }
         let expected = String(request[..<split].dropFirst(4))
         guard (1...64).contains(expected.utf8.count) else { throw Failure.invalidRequest }
-        return try save(expected: expected) { _ in String(request[request.index(after: split)...]) }
+        return try save(expected: expected, document: document) { _ in String(request[request.index(after: split)...]) }
     }
 
     struct AgentResult {

@@ -110,15 +110,17 @@ iPhone 和 Android 显示当前可见对话中最近修改的 600 个空间。�
 
 ```js
 const space = window.nanoMuseSpace
-const state = await space.getState() ?? { count: 0 }
-await space.setState({ ...state, count: state.count + 1 })
+if (space) {
+  const state = await space.getState() ?? { count: 0 }
+  await space.setState({ ...state, count: state.count + 1 })
+}
 ```
 
 两个方法都返回 Promise。文件不存在时，读取返回 `null`。每次写入会替换整份文档（最大 1 MB）。JSON 损坏、值无法序列化、文件过大或路径不安全时，Promise 会以错误结束。读取失败会保留原文件。空间跳过符号链接。智能体修改文件后，页面可以再次调用 `getState()`，也可以重新打开页面。已打开的页面不会自动收到更新。
 
 编辑前先读取。页面会记住读取时的版本，智能体把 `file_read` 返回的 `space_revision` 传给 `file_write` 或 `file_edit`。文件已变动时，后一次保存会报 `conflict`，保留先保存的内容。页面可从 `error.unsavedValue` 取回草稿。智能体会收到本地草稿路径，里面保存了拟写入的文档或编辑请求。请先重读最新状态，合并修改后再保存。直接用 Shell 写入会绕过这项检查。
 
-页面桥只读写当前空间的状态。普通聊天预览和网页版没有这个桥。网页版使用运行时的工作区和上面介绍的沙箱预览。空间不跨设备同步。
+页面只能读写当前空间的状态。关闭、离开或重新加载页面时，尚未完成的保存会取消。普通聊天预览和网页版不提供这个接口。网页版使用运行时的工作区和上面介绍的沙箱预览。空间不跨设备同步。
 
 **形象**。聊天顶部的龙下方显示当前聊天状态：正在做什么，或等待你回答。各状态图位于 `web/public/avatars/dragon-*.webp`，待命时静候，工作时戴耳机在小电脑前输入，等待时看水晶球，完成时抱星星，工具失败或拒绝时出现汗滴。点击形象也会有回应。[形象工作室](avatar.md)绘制的面孔使用相同状态；设置中可换成整体呼吸、摇摆或跳动的 emoji。Android 还可用自己的短视频作形象，仅保留在该手机，见 [avatar.md](avatar.md#your-own-clip)。开启 `prefers-reduced-motion` 后全部动画停止。
 

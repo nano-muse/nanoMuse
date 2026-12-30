@@ -208,7 +208,7 @@ private fun SpacePreview(entry: LibraryEntry, chats: ChatRepository, dismiss: ()
         holder = files?.let {
             runCatching {
                 WebViewHolder(context.applicationContext, Uri.fromFile(it.page).toString()).apply {
-                    installSpaceBridge(webView, it, scope, ::visible)
+                    installSpaceBridge(this, it, scope, ::visible)
                 }
             }.getOrNull()
         }

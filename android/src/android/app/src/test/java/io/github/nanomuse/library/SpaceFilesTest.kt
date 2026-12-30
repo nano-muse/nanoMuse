@@ -166,6 +166,22 @@ class SpaceFilesTest {
         assertEquals("missing:null", page.handle("get"))
     }
 
+    @Test fun closingOrReloadingRetiresQueuedRequestsEvenAtTheSameRevision() {
+        val page = space()
+        val old = SpaceDocument()
+        val revision = page.handle("set:missing:1", old)
+        old.retire()
+        for (request in listOf("get", "set:$revision:2")) {
+            val error = assertThrows(SpaceFiles.Failure::class.java) { page.handle(request, old) }
+            assertEquals("unavailable", error.code)
+        }
+        assertEquals(listOf("index.html", "state.json"), page.page.parentFile!!.list()!!.sorted())
+        val fresh = SpaceDocument()
+        assertEquals("$revision:1", page.handle("get", fresh))
+        page.handle("set:$revision:3", fresh)
+        assertEquals("3", agent(page).snapshot().text)
+    }
+
     @Test fun simultaneousSavesCannotBothCommit() {
         val page = space()
         val agent = agent(page)

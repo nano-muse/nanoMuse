@@ -23,6 +23,19 @@ data class SpaceId(val sessionId: String, val name: String) {
     val valid get() = SessionStorage.validId(sessionId) && SpaceIndex.validName(name)
 }
 
+/** A navigation or dismissal retires just this document, including its queued saves. */
+internal class SpaceDocument {
+    private var active = true
+
+    @Synchronized fun retire() { active = false }
+
+    // Order retirement with the final rename. All reads, JSON checks and temp writes run outside.
+    @Synchronized fun <T> whileActive(block: () -> T): T {
+        if (!active) throw SpaceFiles.Failure("unavailable")
+        return block()
+    }
+}
+
 /** Only native callers choose the session and folder. Never resolve a page-supplied path. */
 class SpaceFiles(private val filesDir: File, val id: SpaceId) {
     init { require(id.valid) }
@@ -99,7 +112,11 @@ class SpaceFiles(private val filesDir: File, val id: SpaceId) {
     }
 
     // Both file tools and all preview instances use the same compare-and-replace lock.
-    private fun save(expected: String, change: (String) -> String): String = synchronized(writer) {
+    private fun save(
+        expected: String,
+        document: SpaceDocument? = null,
+        change: (String) -> String,
+    ): String = synchronized(writer) {
         inSpace { dir ->
             val current = snapshot(dir)
             if (current.revision != expected) throw Failure("conflict")
@@ -112,7 +129,8 @@ class SpaceFiles(private val filesDir: File, val id: SpaceId) {
             create(dir, temp, bytes)
             try {
                 dir.regularSize(state)
-                dir.move(temp, dir, state)
+                if (document != null) document.whileActive { dir.move(temp, dir, state) }
+                else dir.move(temp, dir, state)
             } finally {
                 runCatching { dir.deleteFile(temp) }
             }
@@ -120,12 +138,16 @@ class SpaceFiles(private val filesDir: File, val id: SpaceId) {
         }
     }
 
-    fun handle(request: String): String {
-        if (request == "get") return snapshot().let { "${it.revision}:${it.text}" }
+    internal fun handle(request: String, document: SpaceDocument = SpaceDocument()): String {
+        if (request == "get") {
+            val current = snapshot()
+            val response = "${current.revision}:${current.text}"
+            return document.whileActive { response }
+        }
         if (!request.startsWith("set:")) throw Failure("invalid_request")
         val split = request.indexOf(':', 4)
         if (split !in 5..68) throw Failure("invalid_request")
-        return save(request.substring(4, split)) { request.substring(split + 1) }
+        return save(request.substring(4, split), document) { request.substring(split + 1) }
     }
 
     data class AgentResult(val success: Boolean, val output: String)
@@ -136,7 +158,7 @@ class SpaceFiles(private val filesDir: File, val id: SpaceId) {
 
     private fun agentSave(expected: String, draft: String, change: (String) -> String): AgentResult {
         return try {
-            val saved = save(expected, change)
+            val saved = save(expected, change = change)
             AgentResult(true, "Saved state.json | space_revision=$saved")
         } catch (e: Failure) {
             if (e.code != "conflict") return AgentResult(false, "Error: ${e.code}")

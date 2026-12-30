@@ -173,6 +173,25 @@ final class NanoMuseSpaceFilesTests: XCTestCase {
         XCTAssertEqual(try page.handle("get"), "missing:null")
     }
 
+    func testClosingOrReloadingRetiresQueuedRequestsEvenAtTheSameRevision() throws {
+        let page = try space()
+        let old = NanoMuseSpaceDocument()
+        let revision = try page.handle("set:missing:1", document: old)
+        old.retire()
+        for request in ["get", "set:\(revision):2"] {
+            XCTAssertThrowsError(try page.handle(request, document: old)) { error in
+                XCTAssertEqual(error as? NanoMuseSpaceFiles.Failure, .unavailable)
+            }
+        }
+        let folder = page.page.deletingLastPathComponent()
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertEqual(names.sorted(), ["index.html", "state.json"])
+        let fresh = NanoMuseSpaceDocument()
+        XCTAssertEqual(try page.handle("get", document: fresh), "\(revision):1")
+        _ = try page.handle("set:\(revision):3", document: fresh)
+        XCTAssertEqual(try agent(page).snapshot().text, "3")
+    }
+
     func testStaleEditIsKeptEvenWhenTheOldStringStillMatches() throws {
         let page = try space()
         let agent = try agent(page)

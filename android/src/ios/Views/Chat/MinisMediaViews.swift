@@ -1084,7 +1084,11 @@ struct MinisHTMLPreviewView: View {
         self.onExpand = onExpand
         _holder = StateObject(wrappedValue: {
             let holder = WebViewHolder(url: fileURL, localFile: true)
-            if let space { NanoMuseSpaceBridge(space).install(in: holder.webView) }
+            if let space {
+                let bridge = NanoMuseSpaceBridge(space)
+                bridge.install(in: holder.webView)
+                holder.onDocumentChange = { bridge.documentChanged() }
+            }
             return holder
         }())
     }
@@ -1093,6 +1097,8 @@ struct MinisHTMLPreviewView: View {
         NavigationView {
             ReusableWebView(webView: holder.webView)
                 .onAppear { holder.startIfNeeded() }
+                // nanoMuse: do not commit pending space saves after the sheet closes.
+                .onDisappear { holder.onDocumentChange?() }
                 .ignoresSafeArea()
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

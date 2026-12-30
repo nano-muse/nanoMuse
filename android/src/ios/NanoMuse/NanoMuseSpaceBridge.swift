@@ -17,8 +17,15 @@ struct NanoMuseSpacePreview: Identifiable {
 final class NanoMuseSpaceBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let preview: NanoMuseSpacePreview
     private var previous: Task<Void, Never>?
+    private var document = NanoMuseSpaceDocument()
 
     init(_ preview: NanoMuseSpacePreview) { self.preview = preview }
+
+    func documentChanged() {
+        document.retire()
+        document = NanoMuseSpaceDocument()
+        previous = nil
+    }
 
     func install(in webView: WKWebView) {
         guard let data = try? JSONEncoder().encode(preview.files.page.path),
@@ -72,13 +79,18 @@ final class NanoMuseSpaceBridge: NSObject, WKScriptMessageHandlerWithReply {
             return
         }
         // Keep the order of calls even if the page sends a second write without awaiting the first.
-        previous = Task { [previous, preview] in
+        previous = Task { [weak self, weak web = message.webView, previous, preview, document] in
             await previous?.value
-            guard await preview.visible() else { replyHandler(nil, "unavailable"); return }
+            guard await preview.visible(), self?.document === document,
+                  web?.window != nil, preview.files.accepts(web?.url, mainFrame: true) else {
+                replyHandler(nil, "unavailable")
+                return
+            }
             do {
                 let result = try await Task.detached(priority: .userInitiated) {
-                    try preview.files.handle(request)
+                    try preview.files.handle(request, document: document)
                 }.value
+                guard self?.document === document else { replyHandler(nil, "unavailable"); return }
                 replyHandler(result, nil)
             } catch let error as NanoMuseSpaceFiles.Failure {
                 replyHandler(nil, error.rawValue)

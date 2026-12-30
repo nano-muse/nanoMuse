@@ -1,10 +1,11 @@
 package io.github.nanomuse.ui.library
 
 import android.net.Uri
-import android.webkit.WebView
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.openminis.app.ui.preview.WebViewHolder
+import io.github.nanomuse.library.SpaceDocument
 import io.github.nanomuse.library.SpaceFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,7 @@ import java.util.UUID
 
 /** Attach only to a fresh space preview, before WebViewHolder starts its first load. */
 internal fun installSpaceBridge(
-    web: WebView,
+    holder: WebViewHolder,
     files: SpaceFiles,
     scope: CoroutineScope,
     visible: suspend () -> Boolean,
@@ -29,6 +30,12 @@ internal fun installSpaceBridge(
     val token = UUID.randomUUID().toString()
     val serial = Mutex()
     val origins = setOf("file://")
+    val web = holder.webView
+    var document = SpaceDocument()
+    holder.onDocumentChange = {
+        document.retire()
+        document = SpaceDocument()
+    }
     WebViewCompat.addWebMessageListener(web, "nmSpaceMessages", origins) { view, message, _, main, reply ->
         if (message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
         val data = message.data ?: return@addWebMessageListener
@@ -42,13 +49,15 @@ internal fun installSpaceBridge(
             reply.postMessage("$request:error:unavailable")
             return@addWebMessageListener
         }
+        val source = document
         scope.launch {
             val result = serial.withLock {
+                if (document !== source) return@launch
                 withContext(Dispatchers.IO) {
                     try {
                         if (!visible()) throw SpaceFiles.Failure("unavailable")
                         if (data.length - end > SpaceFiles.STATE_LIMIT + 70) throw SpaceFiles.Failure("too_large")
-                        "ok:" + files.handle(data.substring(end + 1))
+                        "ok:" + files.handle(data.substring(end + 1), source)
                     } catch (e: SpaceFiles.Failure) {
                         "error:${e.code}"
                     } catch (_: Exception) {
@@ -57,7 +66,7 @@ internal fun installSpaceBridge(
                 }
             }
             // The reply proxy belongs to the initiating document, even after navigation.
-            reply.postMessage("$request:$result")
+            if (document === source) reply.postMessage("$request:$result")
         }
     }
     WebViewCompat.addDocumentStartJavaScript(web, spaceScript(files.page.path, token), origins)
