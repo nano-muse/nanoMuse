@@ -163,6 +163,7 @@ The bridge is limited to that space. Closing, leaving or reloading the page canc
   **Calendar**: a private `.ics` link or file, working hours and *Read again*;
   links live in the vault as `CALENDAR_<NAME>`, today's events appear in the Feed,
   and a drafted event opens with *Add to calendar*.
+  Drafts take dates (`YYYY-MM-DD`) or local times (`YYYY-MM-DD HH:MM`, also with a `T` separator). Use the same format for both ends and omit time zone offsets.
   **Contacts**: a `.vcf` upload, path or link (vault: `CONTACTS_<NAME>`), counts and
   search; *My contacts* is the book the agent fills from chat.
   **Browser**: on/off, with the install hint when Playwright is missing.

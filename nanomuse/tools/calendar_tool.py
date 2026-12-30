@@ -29,7 +29,9 @@ def _parse_when(value: str, tz: Any) -> tuple[datetime, bool]:
     v = value.strip().replace("T", " ")
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
         return datetime.combine(date.fromisoformat(v), datetime.min.time(), tzinfo=tz), True
-    dt = datetime.strptime(v[:16], "%Y-%m-%d %H:%M")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", v):
+        raise ValueError("date and time must be formatted as 'YYYY-MM-DD HH:MM' or 'YYYY-MM-DD'")
+    dt = datetime.strptime(v, "%Y-%m-%d %H:%M")
     return dt.replace(tzinfo=tz), False
 
 
@@ -166,26 +168,33 @@ class Calendar(BaseTool):
             return ToolResult.fail("draft needs a title and a start")
         tz = self.feeds.tz
         start, all_day = _parse_when(str(args["start"]), tz)
-        if args.get("end"):
-            end, _ = _parse_when(str(args["end"]), tz)
-            if all_day:
-                end = end + timedelta(days=1)  # DTEND is exclusive for all-day events
-        elif all_day:
-            end = start + timedelta(days=1)
-        else:
-            end = start + timedelta(
-                minutes=int_arg(args.get("duration_minutes"), 60, 1, 14 * 24 * 60)
+        try:
+            if args.get("end"):
+                end, end_all_day = _parse_when(str(args["end"]), tz)
+                if end_all_day != all_day:
+                    return ToolResult.fail(
+                        "start and end must both be dates or both include a time"
+                    )
+                if all_day:
+                    end = end + timedelta(days=1)  # DTEND is exclusive for all-day events
+            elif all_day:
+                end = start + timedelta(days=1)
+            else:
+                end = start + timedelta(
+                    minutes=int_arg(args.get("duration_minutes"), 60, 1, 14 * 24 * 60)
+                )
+            if end <= start:
+                return ToolResult.fail("the end must be after the start")
+            ics = make_ics(
+                title,
+                start,
+                end,
+                all_day=all_day,
+                location=html.unescape(str(args.get("location") or "")),
+                description=html.unescape(str(args.get("notes") or "")),
             )
-        if end <= start:
-            return ToolResult.fail("the end must be after the start")
-        ics = make_ics(
-            title,
-            start,
-            end,
-            all_day=all_day,
-            location=html.unescape(str(args.get("location") or "")),
-            description=html.unescape(str(args.get("notes") or "")),
-        )
+        except OverflowError:
+            return ToolResult.fail("the event is outside the supported date range")
         folder = self.workspace / "calendar"
         folder.mkdir(parents=True, exist_ok=True)
         # the name is the day and the title's slug: two proposals that share both must not
