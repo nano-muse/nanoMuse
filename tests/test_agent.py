@@ -958,6 +958,44 @@ async def test_context_window_keeps_the_work_before_the_only_boundary(settings: 
     ]
 
 
+class Shooter(BaseTool):
+    name: str = "shot"
+    description: str = "capture a screenshot for the context window test"
+    parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+    async def execute(self, **_: Any) -> ToolResult:
+        return ToolResult(output="captured", images=["/workspace/shot.png"])
+
+
+async def test_context_window_does_not_start_at_an_internal_screenshot_note(
+    settings: Settings,
+):
+    settings.agent.max_context_messages = 4
+    script = [
+        LLMResponse(tool_calls=[tc("shot")]),
+        LLMResponse(tool_calls=[tc("shot")]),
+        LLMResponse(content="Done."),
+        LLMResponse(content="Second."),
+    ]
+    agent, llm, *_ = make_agent(settings, script, extra_tools=[Shooter()])
+    assert await agent.run("look at the phone and tap send") == "Done."
+    assert await agent.run("now send it") == "Second."
+
+    messages = llm.calls[-1]["messages"]
+    notes = [
+        index
+        for index, message in enumerate(messages)
+        if (message.content or "").startswith(
+            "[The screenshot that goes with the tool result above."
+        )
+    ]
+    assert notes, "the screenshot note should still reach the model"
+    for note in notes:
+        assert any(message.role == Role.TOOL for message in messages[:note]), (
+            "a screenshot note arrived without the tool result above it"
+        )
+
+
 @pytest.mark.parametrize(
     ("limit", "steps", "calls_per_step"),
     [(4, 2, 2), (80, 27, 2), (1, 1, 2), (3, 2, 1), (3, 2, 2), (0, 2, 2)],

@@ -468,6 +468,15 @@ class MuseAgent:
         )
 
     # ------------------------------------------------------------------ context window
+    @staticmethod
+    def _is_user_turn(message: Message) -> bool:
+        """A real person's message, not a note this runtime added to its own history."""
+        return (
+            message.role == Role.USER
+            and not message.meta.get("wrap_up")
+            and not message.meta.get("internal")
+        )
+
     def context_messages(self) -> list[Message]:
         """The window the model sees: the newest ``max_context_messages`` (never starting
         inside a tool exchange), with pictures only on the newest ``max_context_images``
@@ -483,17 +492,17 @@ class MuseAgent:
             # Never start in the middle of a tool exchange: advance to the next user message.
             # The step-limit wrap-up prompt is not a boundary: cutting there would leave the
             # next turn only the wrap-up, none of the work it sums up.
-            while cutoff < len(msgs) and (
-                msgs[cutoff].role != Role.USER or msgs[cutoff].meta.get("wrap_up")
-            ):
+            while cutoff < len(msgs) and not self._is_user_turn(msgs[cutoff]):
                 cutoff += 1
-            if cutoff >= len(msgs) or all(m.role != Role.USER for m in msgs[cutoff + 1 :]):
+            if cutoff >= len(msgs) or not any(self._is_user_turn(m) for m in msgs[cutoff + 1 :]):
                 # A single long turn can fill the window, and after one the next user
                 # message is the only boundary left: cutting there would leave the model
                 # nothing of the work before it. Keep the newest messages instead, with the
                 # leading tool exchange whole, even if that takes a few over the limit.
                 cutoff = slice(-limit, None).indices(len(msgs))[0]
-                while 0 < cutoff < len(msgs) and msgs[cutoff].role == Role.TOOL:
+                while 0 < cutoff < len(msgs) and (
+                    msgs[cutoff].role == Role.TOOL or msgs[cutoff].meta.get("internal")
+                ):
                     cutoff -= 1
             window = list(msgs[cutoff:])
         return keep_newest_images(window, self.settings.agent.max_context_images)
@@ -873,7 +882,9 @@ class MuseAgent:
                         if response.reasoning and response.reasoning.strip()
                         else "(Your reply was empty. Continue the task, or call `terminate` if it is done.)"
                     )
-                    self.messages.append(Message.user(nudge))
+                    nudge_message = Message.user(nudge)
+                    nudge_message.meta["internal"] = True
+                    self.messages.append(nudge_message)
                     continue
 
                 empty_replies = 0  # only replies in a row count, and this one asked for a tool
@@ -970,15 +981,17 @@ class MuseAgent:
                 ):
                     # A tool result cannot carry an image, so the picture (the phone's screen)
                     # follows as a user message; models without vision get the text alone.
-                    self.messages.append(
-                        Message.user(
-                            "[The screenshot that goes with the tool result above.]",
-                            images=pictures[-2:],
-                        )
+                    screenshot = Message.user(
+                        "[The screenshot that goes with the tool result above.]",
+                        images=pictures[-2:],
                     )
+                    screenshot.meta["internal"] = True
+                    self.messages.append(screenshot)
                 if self._is_stuck():
                     logger.warning("agent seems stuck; nudging")
-                    self.messages.append(Message.user(prompts.STUCK_PROMPT))
+                    stuck = Message.user(prompts.STUCK_PROMPT)
+                    stuck.meta["internal"] = True
+                    self.messages.append(stuck)
             else:
                 # Step budget exhausted: ask for a wrap-up without tools.
                 # The window is taken before the prompt joins the history: as the newest
