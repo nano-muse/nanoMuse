@@ -12,6 +12,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed a second server starting on the same squad ledger settling the first server's live assignments as interrupted and losing their results. Each server now heartbeats as an owner in the ledger, and the startup reconcile only settles work whose owner is gone. For #923.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.

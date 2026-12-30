@@ -10,6 +10,7 @@ never re-runs an assignment that already acted on the outside world.
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -220,25 +221,37 @@ def test_a_root_tree_size_cap_counts_assignments_and_refuses_past_it(tmp_path: P
 
 
 def test_reconcile_spares_an_unacted_assignment_exactly_once(tmp_path: Path) -> None:
+    # A restart is a new store over the same ledger with the old
+    # owner gone; reconciling through the store that still owns the
+    # work would be reconciling live work, which never happens.
     store = make_store(tmp_path)
     root = make_root(store)
-    first = reconcile_on_startup(store)
-    assert first.retry_marked == [root.id] and first.interrupted == []
-    kept = store.get(root.id)
-    assert kept is not None and kept.status == "queued"  # still open, only marked
-    assert store.retry_marks(root.id) == 1
+    store.close()
 
-    second = reconcile_on_startup(store)
+    restarted = make_store(tmp_path)
+    first = reconcile_on_startup(restarted)
+    assert first.retry_marked == [root.id] and first.interrupted == []
+    kept = restarted.get(root.id)
+    assert kept is not None and kept.status == "queued"  # still open, only marked
+    assert restarted.retry_marks(root.id) == 1
+    restarted.close()
+
+    restarted_again = make_store(tmp_path)
+    second = reconcile_on_startup(restarted_again)
     assert second.interrupted == [root.id] and second.retry_marked == []
-    kept = store.get(root.id)
+    kept = restarted_again.get(root.id)
     assert kept is not None
     assert kept.status == "failed" and kept.outcome == "interrupted" and kept.settled_at != ""
+    restarted_again.close()
 
 
 def test_reconcile_interrupts_at_once_what_already_acted(tmp_path: Path) -> None:
     store = make_store(tmp_path)
     acted = make_root(store, brief="already sent something")
     quiet = store.create_root(origin="user", brief="never started")
+    store.close()
+
+    store = make_store(tmp_path)
     report = reconcile_on_startup(store, evidence=lambda a: a.id == acted.id)
     assert report.interrupted == [acted.id]
     assert report.retry_marked == [quiet.id]
@@ -358,8 +371,12 @@ def test_reconcile_never_retries_work_that_started_without_a_finished_cost_recor
     store = make_store(tmp_path)
     root = make_root(store, brief="already ran, cost record never finished")
     store.transition(root.id, "running")
-    # No finished cost record exists for it: the evidence check, which
+    store.close()
+
+    # The server restarted; the assignment's owner is gone.  No
+    # finished cost record exists for it: the evidence check, which
     # reads finished cost records only, can only say it found none.
+    store = make_store(tmp_path)
     report = reconcile_on_startup(store, evidence=lambda a: False)
     assert report.retry_marked == []
     assert report.uncertain == [root.id]
@@ -378,6 +395,125 @@ def test_reconcile_never_retries_work_that_started_without_a_finished_cost_recor
     assert second.interrupted == [] and second.retry_marked == [] and second.uncertain == []
     kept = store.get(root.id)
     assert kept is not None and kept.status == "failed" and kept.outcome == "uncertain"
+
+
+def test_a_second_live_server_does_not_reconcile_the_first_servers_work(
+    tmp_path: Path,
+) -> None:
+    # Two servers share one ledger.  The first is alive and working;
+    # the second starting up must leave that work alone, and the
+    # first server's eventual result must land in the ledger.
+    first = make_store(tmp_path)
+    root = make_root(first, brief="live work on the first server")
+    first.transition(root.id, "running")
+    child = first.enqueue(parent_id=root.id, origin="user", brief="queued behind it")
+
+    second = SquadStore(tmp_path / "squad.db")
+    report = reconcile_on_startup(second, evidence=lambda a: False)
+    assert report.interrupted == []
+    assert report.uncertain == []
+    assert report.retry_marked == []
+    assert report.live == [root.id, child.id]
+    kept = second.get(root.id)
+    assert kept is not None and kept.status == "running" and not kept.terminal
+    kept_child = second.get(child.id)
+    assert kept_child is not None and kept_child.status == "queued"
+    assert second.retry_marks(child.id) == 0
+
+    settled = first.settle(root.id, "completed", outcome="done", result="the real result")
+    assert settled.status == "completed" and settled.result == "the real result"
+    kept = second.get(root.id)
+    assert kept is not None
+    assert kept.status == "completed" and kept.outcome == "done"
+    assert kept.result == "the real result"
+    first.close()
+    second.close()
+
+
+def test_reconcile_recovers_work_whose_owner_is_gone(tmp_path: Path) -> None:
+    # The owner stopping (here a clean close; a crash looks the same
+    # once its heartbeat goes stale) leaves the work abandoned, and
+    # the next startup reconciles it exactly as before: started work
+    # with no finished cost record is uncertain, never retried.
+    first = make_store(tmp_path)
+    root = make_root(first, brief="started, then its server stopped")
+    first.transition(root.id, "running")
+    first.close()
+
+    second = SquadStore(tmp_path / "squad.db")
+    report = reconcile_on_startup(second, evidence=lambda a: False)
+    assert report.uncertain == [root.id]
+    assert report.interrupted == [] and report.retry_marked == []
+    kept = second.get(root.id)
+    assert kept is not None and kept.status == "failed" and kept.outcome == "uncertain"
+    second.close()
+
+
+def test_reconcile_recovers_work_whose_owner_stopped_heartbeating(
+    tmp_path: Path,
+) -> None:
+    # A crash leaves the owner row behind but stops its heartbeat;
+    # once the silence passes the lease the work is abandoned and
+    # the next startup reconciles it, uncertain as ever.
+    first = make_store(tmp_path)
+    root = make_root(first, brief="started, then its server crashed")
+    first.transition(root.id, "running")
+    first._stop_heartbeat()  # the crash: no clean close, no deregister
+    with sqlite3.connect(tmp_path / "squad.db") as conn:
+        conn.execute(
+            "UPDATE owners SET heartbeat_at = heartbeat_at - 3600 WHERE owner_id = ?",
+            (first.owner_id,),
+        )
+
+    second = SquadStore(tmp_path / "squad.db")
+    report = reconcile_on_startup(second, evidence=lambda a: False)
+    assert report.uncertain == [root.id]
+    assert report.live == []
+    kept = second.get(root.id)
+    assert kept is not None and kept.status == "failed" and kept.outcome == "uncertain"
+    second.close()
+
+
+def test_a_ledger_written_before_owners_still_reconciles(tmp_path: Path) -> None:
+    # The old schema: no owner_id column, no owners table.  Opening
+    # it adds both in place, and its rows read as abandoned, exactly
+    # as a restart treated them before owners existed.
+    with sqlite3.connect(tmp_path / "squad.db") as conn:
+        conn.executescript(
+            """
+            CREATE TABLE assignments (
+                id TEXT PRIMARY KEY,
+                parent_id TEXT REFERENCES assignments(id),
+                depth INTEGER NOT NULL,
+                origin TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT '',
+                brief TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'queued',
+                outcome TEXT NOT NULL DEFAULT '',
+                result TEXT NOT NULL DEFAULT '',
+                level TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                settled_at TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                assignment_id TEXT NOT NULL REFERENCES assignments(id),
+                kind TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                at TEXT NOT NULL
+            );
+            INSERT INTO assignments (id, parent_id, depth, origin, mode, brief, created_at)
+            VALUES ('a_legacy', NULL, 0, 'user', 'work', 'from before owners', '2026-01-01');
+            """
+        )
+
+    store = make_store(tmp_path)
+    report = reconcile_on_startup(store)
+    assert report.retry_marked == ["a_legacy"]
+    kept = store.get("a_legacy")
+    assert kept is not None and kept.status == "queued" and kept.owner_id == store.owner_id
+    store.close()
 
 
 # ---------------------------------------------------------------------- squad wiring
@@ -436,18 +572,58 @@ def test_a_squad_without_a_store_records_nothing(tmp_path: Path) -> None:
 async def test_the_server_reconciles_the_ledger_once_at_start(tmp_path: Path) -> None:
     store = make_store(tmp_path)
     root = make_root(store)
+    # The previous run is over: its owner is gone, so the work it
+    # left queued is abandoned and this startup reconciles it.
+    store.close()
     service = MuseService(Settings(data_dir=tmp_path), llm=MockLLM([]))
     assert service.squad_store is not None
-    assert store.retry_marks(root.id) == 0
+    assert service.squad_store.retry_marks(root.id) == 0
     await service.start()
     try:
         assert service.squad_reconcile is not None
         assert service.squad_reconcile.retry_marked == [root.id]
-        assert store.retry_marks(root.id) == 1
+        assert service.squad_store.retry_marks(root.id) == 1
         await service.start()
-        assert store.retry_marks(root.id) == 1
+        assert service.squad_store.retry_marks(root.id) == 1
     finally:
         await service.stop()
+
+
+async def test_a_second_live_server_leaves_the_first_servers_work_alone(
+    tmp_path: Path,
+) -> None:
+    store = make_store(tmp_path)
+    root = make_root(store, brief="the first server is on it")
+    store.close()
+
+    first = MuseService(Settings(data_dir=tmp_path), llm=MockLLM([]))
+    await first.start()
+    try:
+        assert first.squad_store is not None
+        first.squad_store.transition(root.id, "running")
+
+        second = MuseService(Settings(data_dir=tmp_path), llm=MockLLM([]))
+        await second.start()
+        try:
+            assert second.squad_reconcile is not None
+            assert second.squad_reconcile.live == [root.id]
+            assert second.squad_reconcile.interrupted == []
+            assert second.squad_reconcile.uncertain == []
+            assert second.squad_reconcile.retry_marked == []
+            kept = second.squad_store.get(root.id) if second.squad_store else None
+            assert kept is not None and kept.status == "running"
+
+            settled = first.squad_store.settle(
+                root.id, "completed", outcome="done", result="the real result"
+            )
+            assert settled.result == "the real result"
+            kept = second.squad_store.get(root.id) if second.squad_store else None
+            assert kept is not None
+            assert kept.status == "completed" and kept.result == "the real result"
+        finally:
+            await second.stop()
+    finally:
+        await first.stop()
 
 
 def test_no_ledger_on_disk_wires_and_reconciles_nothing(tmp_path: Path) -> None:
