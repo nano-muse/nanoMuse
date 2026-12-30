@@ -113,6 +113,8 @@ nanomuse triggers cancel t_1a2b3c
 
 ## 日历 {#calendar}
 
+`calendar free` 计算空档时会忽略全天事件、标为空闲的事件和零时长事件。夏令时切换当天也按实际经过的分钟数计算。
+
 ```bash
 nanomuse calendar add Work "https://calendar.google.com/calendar/ical/…/basic.ics"   # link goes to the vault as CALENDAR_WORK
 nanomuse calendar add Family ~/family.ics                                            # or an .ics file on disk

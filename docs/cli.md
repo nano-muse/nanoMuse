@@ -105,6 +105,8 @@ A trigger fires when something happens rather than at a time: `mail` needs the e
 
 ## Calendar
 
+`calendar free` ignores all-day events, events marked as free and events with no duration. It measures gaps in elapsed minutes, including on days when the clock changes.
+
 ```bash
 nanomuse calendar add Work "https://calendar.google.com/calendar/ical/…/basic.ics"   # link goes to the vault as CALENDAR_WORK
 nanomuse calendar add Family ~/family.ics                                            # or an .ics file on disk

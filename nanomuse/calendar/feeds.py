@@ -56,7 +56,8 @@ class Slot:
 
     @property
     def minutes(self) -> int:
-        return int((self.end - self.start).total_seconds() // 60)
+        elapsed = self.end.astimezone(UTC) - self.start.astimezone(UTC)
+        return int(elapsed.total_seconds() // 60)
 
 
 class CalendarFeeds:
@@ -251,20 +252,26 @@ class CalendarFeeds:
         h0, m0 = (int(p) for p in day_start.split(":"))
         h1, m1 = (int(p) for p in day_end.split(":"))
         base, _ = day_bounds(day, self.tz)
-        cursor = base.replace(hour=h0, minute=m0)
-        close = base.replace(hour=h1, minute=m1)
+        # Compare instants, since a local hour can repeat or disappear.
+        cursor = base.replace(hour=h0, minute=m0).astimezone(UTC)
+        close = base.replace(hour=h1, minute=m1).astimezone(UTC)
+        minimum = timedelta(minutes=min_minutes)
         busy = sorted(
-            (o.start, o.end)
+            (o.start.astimezone(UTC), o.end.astimezone(UTC))
             for o in self.agenda(day)
-            if not o.all_day and o.end > cursor and o.start < close
+            if not o.all_day and not o.transparent
         )
         slots: list[Slot] = []
         for b_start, b_end in busy:
-            if b_start - cursor >= timedelta(minutes=min_minutes):
-                slots.append(Slot(cursor, min(b_start, close)))
-            cursor = max(cursor, b_end)
-        if close - cursor >= timedelta(minutes=min_minutes):
-            slots.append(Slot(cursor, close))
+            if b_start >= close:
+                break
+            if b_end <= cursor or b_end <= b_start:
+                continue
+            if b_start - cursor >= minimum:
+                slots.append(Slot(cursor.astimezone(self.tz), b_start.astimezone(self.tz)))
+            cursor = b_end
+        if close - cursor >= minimum:
+            slots.append(Slot(cursor.astimezone(self.tz), close.astimezone(self.tz)))
         return slots
 
     def render(self, items: list[Occurrence], today: date | None = None) -> str:
