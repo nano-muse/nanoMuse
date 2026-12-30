@@ -44,6 +44,10 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed nanoMuse waiting two minutes and failing to open on Windows when only the uninstaller was missing or empty.
 - Fixed a Windows startup failure during updates. The installer now checks the installed files and retries an incomplete copy before launching nanoMuse.
 
+### Android and iOS
+
+- Added a shared `state.json` for each space and its chat agent. Conflicting saves now keep the first change and return the second as a draft. Leaving or reloading a space cancels pending saves. For #957.
+
 ### Android
 
 - Corrected the format of mislabeled or resized chat images when sending and syncing them.
