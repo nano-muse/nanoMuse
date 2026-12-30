@@ -156229,6 +156229,12 @@
     },
     "Unlock" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperren"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -156239,6 +156245,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Desbloquear"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouiller"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ロックを解除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "잠금 해제"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разблокировать"
           }
         },
         "zh-Hans" : {
@@ -156315,6 +156345,12 @@
     },
     "Unlock this chat session" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Chat entsperren"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -156325,6 +156361,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Desbloquear esta sesión de chat"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouiller cette conversation"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットのロックを解除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅의 잠금 해제"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разблокировать этот чат"
           }
         },
         "zh-Hans" : {
