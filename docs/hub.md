@@ -28,7 +28,7 @@ The target saves the session binding and turn before executing and emits `event 
 
 After a disconnect, send `task.status {conversation, turn_id}` as a new Hub call. Its `state` is `accepted`, `completed`, `failed`, `cancelled`, `interrupted` or `unknown`. Completed results carry `text`; failures carry `error` and may carry `message`. An accepted result can include an `events` snapshot of recent progress and pending approvals with their remaining timeout. The initiator replaces its snapshot and reconciles the final answer by turn ID.
 
-A missing record means delivery is uncertain. An accepted turn without a terminal record after executor restart is interrupted and may already have had effects. Recovery never resends the turn. `stop {conversation, turn_id}` requests cancellation of the exact live turn. Its `stopped` field acknowledges the request, and the terminal state confirms the outcome. Once a stopped turn ends, it is retained as `cancelled`; late answer text cannot change it to `completed`. On Android, a persistent reply must follow the user message saved for that turn and precede the next user message. A busy or compacting session, a send that did not start, or an empty or errored result reports failure instead of reusing an older reply. Approval scopes follow the existing task rules. The relay forwards calls without storing the transcript or results.
+A missing record means delivery is uncertain. An accepted turn without a terminal record after executor restart is interrupted and may already have had effects. Recovery never resends the turn. `stop {conversation, turn_id}` requests cancellation of the exact live turn. Its `stopped` field acknowledges the request, and the terminal state confirms the outcome. Once a stopped turn ends, it is retained as `cancelled`; late answer text cannot change it to `completed`. On Android, a persistent reply must follow the user message saved for that turn and precede the next user message. A busy or compacting session, a send that did not start, or an empty or errored result reports failure instead of reusing an older reply. Approval scopes follow the existing task rules. The hub does not write transcripts or results to disk. Only a caller that explicitly requests [result recovery](#frames) asks the hub to cache a result in memory.
 
 Sign in to the same nanoMuse Cloud account on a phone, a computer and a browser,
 and they see each other. Each device runs its own Muse with its own hands (the
@@ -300,15 +300,16 @@ the key in `hello` instead).
 → hello    {device:{id,name,kind,os,version,actions[],llm?}}   kind: phone | computer | web
            llm (relay 0.28, optional): {provider, model}, the ids the device runs its model under ("cloud",
            "openrouter", a model id); plain ids only, never a key or a URL; kept on the device row for the operator
-← welcome  {device_id, devices:[…], server:{version,frame_limit,time,features?}}   features (relay 0.31): ["event_push"]
+← welcome  {device_id, devices:[…], server:{version,frame_limit,time,features?}}   features: ["event_push", "result_replay"]
 ← devices  {devices:[{id,name,kind,os,version,actions[],online,last_seen,controllable,ip}]}
 
-→ call     {id, to, action, args}
+→ call     {id, to, action, args, keep_result?, retry?}   keep_result: true on the first call, retry: true for recovery
 ← call     {id, from:{id,name,kind}, action, args}          (delivered to the target)
 → event    {id, body}          ← event  {id, from, body}    progress, approvals, images
 → event    {to, body}          ← event  {from, body}        no id: a push to a device or "*" (relay 0.31, below)
 → result   {id, ok, body | error, message}                  ← result (to the caller)
 ← error    {code, message, id?}   device_offline · not_controllable · self_call · duplicate_call · unknown_call · timeout
+                                  retry_mismatch · result_unavailable
                                   too_large · rate_limited · bad_frame · device_online · bad_key · bad_device
 
 → devices  {}        → rename {name}        → forget {device_id}        → ping  ← pong
@@ -375,6 +376,37 @@ answers within 15 minutes fails with `timeout` to its caller (the relay checks
 when a call or a `ping` arrives, so a caller that pings hears it within a
 minute of the deadline); `forget` of a device that is connected right now is
 refused with `device_online`.
+
+**Recovering a lost result.** By default, the relay forwards a call without
+fingerprinting the request or caching its result. The Python client reports a
+disconnect immediately. `HubClient.call(..., retries=1)` opts in for that call:
+if `welcome.server.features` lists `result_replay`, the client sends
+`"keep_result": true` on the original `call`. Only that boolean value opts in.
+Neither this flag nor `retry` reaches the target.
+
+After a disconnect the client can ask once for the result within the original
+timeout. Both the original connection and the new one must have advertised
+`result_replay`. Otherwise, the first call still goes out normally, but a
+disconnect leaves its outcome uncertain: the client reports `result_unavailable`
+without sending another call. If there was no connection for the first send,
+the call fails with `disconnected`.
+
+To recover the result, send the same `call` with `"retry": true` instead of
+`keep_result`. A retry cannot opt in after the fact. The relay never
+forwards it, even if the target is online. It returns the original `result`
+only to the same account and calling device, matching the call ID and a
+fingerprint of `to`, `action` and `args`. A different request or calling
+device gets `retry_mismatch`. A plain call can reuse a finished ID and
+discards the old result. An ID still in use returns `duplicate_call`, including
+while the caller reconnects and the target may still answer.
+
+Cached results are available for up to five minutes in memory, even if they arrive
+after the caller disconnects or the target later goes offline. The relay
+caches at most 256 results and 16 MiB of UTF-8 frames in total, evicting the
+oldest first. Frames over 1 MiB are forwarded as usual but skipped by the
+cache. If the call is still running or its result is missing, expired or
+evicted, `result_unavailable` means the outcome is uncertain. The action
+may already have happened.
 
 Device ids are per installation (`phone-…`, `pc-…`); names are for people and
 can be changed on the device. A `web` device is never a target and is not

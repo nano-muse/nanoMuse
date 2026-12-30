@@ -9,7 +9,7 @@ command's approval, which is decided on the device that would carry it out.
 Frames are JSON text. From a device:
 
     {"type":"hello", "key": "nm_…"?, "device": {"id","name","kind","os","version","actions":[…], "llm"?: {"provider","model"}}}
-    {"type":"call",   "id","to","action","args"}         ask another device to do something
+    {"type":"call",   "id","to","action","args","keep_result"?,"retry"?}  ask another device, or recover a result
     {"type":"result", "id","ok", "body" | "error","message"}   the answer to a call received
     {"type":"event",  "id","body"}                        progress on a call still running
     {"type":"event",  "to","body"}                        no id: pushed to a device, or "*" (0.31)
@@ -37,6 +37,7 @@ inside `body`, under the frame limit.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -57,6 +58,13 @@ log = logging.getLogger("nanomuse_cloud.hub")
 KINDS = ("phone", "computer", "web")
 HELLO_TIMEOUT_S = 15
 CALL_TTL_S = 15 * 60
+# Only calls that explicitly ask for keep_result can be recovered (docs/hub.md).
+ANSWER_CACHE_TTL_S = 300
+ANSWER_CACHE_MAX = 256
+# Files and screenshots can fill a frame. Keep small results for recovery
+# without letting a few large transfers use the entire replay cache.
+ANSWER_CACHE_ITEM_BYTES = 1024 * 1024
+ANSWER_CACHE_BYTES = 16 * 1024 * 1024
 _ID = re.compile(r"^[A-Za-z0-9._:-]{4,80}$")
 
 # What one socket may send: frames and bytes per second, sustained, with twice that as a
@@ -95,7 +103,7 @@ APPROVE_ANY = "approve.any"
 PUSHES_PER_MINUTE = 30
 PUSH_BODY_BYTES = 16 * 1024
 # what this relay understands beyond the frames every version has; `welcome.server.features`
-FEATURES = ["event_push"]
+FEATURES = ["event_push", "result_replay"]
 
 
 class Bucket:
@@ -226,13 +234,44 @@ class Connection:
             log.debug("close %s: %s", self.device_id[:12], e)
 
 
+def _request_fingerprint(to: str, action: str, args: dict) -> str:
+    """A stable hash of what a call asks for: its target, its action and its
+    arguments. A kept answer is bound to the request that produced it, so a
+    retry replays only when it asks for exactly the same thing."""
+    raw = json.dumps({"to": to, "action": action, "args": args}, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 @dataclass
 class Pending:
     call_id: str
     caller: str
     target: str
     account_id: str
+    fingerprint: str = ""  # empty for ordinary calls, which never enter either replay cache
     started: int = field(default_factory=now)
+
+
+@dataclass
+class Answered:
+    """An immutable copy of a finished result, in its wire encoding."""
+
+    caller: str
+    fingerprint: str
+    frame: bytes
+    stored: int = field(default_factory=now)
+
+
+@dataclass
+class Dropped:
+    """A call whose caller left while it was still running: who made it, who is
+    carrying it out, and the fingerprint of what was asked, so its late answer
+    is kept for the same recovery a finished call gets."""
+
+    caller: str
+    target: str
+    fingerprint: str
+    dropped_at: int = field(default_factory=now)
 
 
 class Hub:
@@ -243,6 +282,12 @@ class Hub:
         self.online: dict[str, dict[str, Connection]] = {}
         # keyed (account, call id): ids are the callers' own and only unique within an account
         self.pending: dict[tuple[str, str], Pending] = {}
+        # finished calls, for replay: the same key, plus the caller device that made it
+        self.answered: dict[tuple[str, str], Answered] = {}
+        # calls whose caller left before the answer: (account, call id) to a
+        # Dropped record, so a late answer from that target is still kept for
+        # replay instead of refused as unknown
+        self.dropped: dict[tuple[str, str], Dropped] = {}
         # for the operator's self-check: frames dropped and sockets closed for flooding, ever
         self.dropped_total = 0
         self.flood_closes = 0
@@ -266,6 +311,7 @@ class Hub:
             "online": self.online_count(),
             "accounts_online": sum(1 for v in self.online.values() if v),
             "pending_calls": len(self.pending),
+            "answered_cache": len(self.answered),
             "dropped_frames": self.dropped_total,
             "flood_closes": self.flood_closes,
             "slow_closes": self.slow_closes,
@@ -696,6 +742,14 @@ class Hub:
                     )
             elif p.caller == gone.device_id:
                 self.pending.pop(key, None)
+                if not p.fingerprint:
+                    continue
+                # The target may still answer: remember the call briefly so its
+                # late result is kept for the caller when it comes back.
+                self.dropped[key] = Dropped(caller=p.caller, target=p.target, fingerprint=p.fingerprint)
+                while len(self.dropped) > ANSWER_CACHE_MAX:
+                    oldest = min(self.dropped.items(), key=lambda kv: kv[1].dropped_at)[0]
+                    del self.dropped[oldest]
 
     @staticmethod
     async def _close(ws: WebSocket, code: int, reason: str) -> None:
@@ -755,6 +809,14 @@ class Hub:
         if not call_id or not to or not action:
             await conn.send({"type": "error", "id": call_id, "code": "bad_frame", "message": "call needs id, to and action"})
             return
+        raw_args = frame.get("args")
+        args: dict = raw_args if isinstance(raw_args, dict) else {}
+        if frame.get("retry"):
+            # A retry is recovery only, never a fresh dispatch: it is bound to
+            # the original request and answered from the relay's own records,
+            # so it neither needs the target online nor can run anything again.
+            await self._recover(conn, call_id, to, action, args)
+            return
         target = self.online.get(conn.account_id, {}).get(to)
         if target is None or target.closed:
             await conn.send({"type": "error", "id": call_id, "code": "device_offline", "message": "That device is not connected"})
@@ -768,33 +830,92 @@ class Hub:
             await conn.send({"type": "error", "id": call_id, "code": "self_call", "message": "That is this device"})
             return
         await self._sweep()
-        if (conn.account_id, call_id) in self.pending:
+        key = (conn.account_id, call_id)
+        if key in self.pending or key in self.dropped:
             # the id of a call still waiting: a second one would take its place and the first
             # answer would land on the wrong call (or on none). Ids are the caller's to make
             # unique; this one is refused and the first call goes on.
             await conn.send({"type": "error", "id": call_id, "code": "duplicate_call", "message": "A call with that id is still waiting"})
             return
-        self.pending[(conn.account_id, call_id)] = Pending(call_id=call_id, caller=conn.device_id, target=to, account_id=conn.account_id)
-        args = frame.get("args") if isinstance(frame.get("args"), dict) else {}
+        # A plain call may reuse a finished id, but cannot claim a late answer
+        # from a target still working for a disconnected caller.
+        self.answered.pop(key, None)
+        fingerprint = _request_fingerprint(to, action, args) if frame.get("keep_result") is True else ""
+        self.pending[key] = Pending(call_id=call_id, caller=conn.device_id, target=to, account_id=conn.account_id, fingerprint=fingerprint)
         await target.send({"type": "call", "id": call_id, "from": conn.brief(), "action": action, "args": args})
+
+    async def _recover(self, conn: Connection, call_id: str, to: str, action: str, args: dict) -> None:
+        """A retry only reads the original caller's result, even if the target is offline."""
+        key = (conn.account_id, call_id)
+        self._expire_replays()
+        original = self.answered.get(key) or self.pending.get(key) or self.dropped.get(key)
+        if (
+            original is not None
+            and original.fingerprint
+            and (original.caller != conn.device_id or original.fingerprint != _request_fingerprint(to, action, args))
+        ):
+            await conn.send(
+                {
+                    "type": "error",
+                    "id": call_id,
+                    "code": "retry_mismatch",
+                    "message": "That call id belongs to a different request; nothing was run again",
+                }
+            )
+            return
+        if isinstance(original, Answered):
+            await conn.send(json.loads(original.frame))
+            return
+        await conn.send(
+            {
+                "type": "error",
+                "id": call_id,
+                "code": "result_unavailable",
+                "message": "No kept result for that call; it may still be running, so it was not run again",
+            }
+        )
 
     async def _answer(self, conn: Connection, frame: dict) -> None:
         call_id = str(frame.get("id") or "")
-        p = self.pending.get((conn.account_id, call_id))
-        if p is None or p.target != conn.device_id:
+        key = (conn.account_id, call_id)
+        finished = frame.get("type") == "result"
+        pending = self.pending.get(key)
+        original: Pending | Dropped | None = pending
+        if pending is None and finished:
+            dropped = self.dropped.get(key)
+            if dropped is not None and now() - dropped.dropped_at < ANSWER_CACHE_TTL_S:
+                original = dropped
+        if original is None or original.target != conn.device_id:
             # Unknown or not this device's call: nothing to deliver to. Tell the sender once.
             await conn.send(
                 {"type": "error", "id": call_id, "code": "unknown_call", "message": "No call with that id is waiting on this device"}
             )
             return
-        caller = self.online.get(p.account_id, {}).get(p.caller)
-        if frame.get("type") == "result":
-            self.pending.pop((conn.account_id, call_id), None)
-        if caller is None:
-            return
         out = {k: v for k, v in frame.items() if k in ("type", "id", "ok", "body", "error", "message")}
         out["from"] = conn.brief()
-        await caller.send(out)
+        if finished:
+            self.pending.pop(key, None)
+            self.dropped.pop(key, None)
+            if original.fingerprint:
+                self._remember_answer(key, original, out)
+        # A late answer belongs to the old socket. Only an explicit retry
+        # should deliver it on the caller's new connection.
+        if pending is not None:
+            caller = self.online.get(pending.account_id, {}).get(pending.caller)
+            if caller is not None:
+                await caller.send(out)
+
+    def _remember_answer(self, key: tuple[str, str], original: Pending | Dropped, frame: dict) -> None:
+        raw = json.dumps(frame, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(raw) > min(ANSWER_CACHE_ITEM_BYTES, ANSWER_CACHE_BYTES):
+            return
+        self._expire_replays()
+        self.answered[key] = Answered(original.caller, original.fingerprint, raw)
+        # The dict is in completion order. Replays never renew a result's lifetime.
+        size = sum(len(answer.frame) for answer in self.answered.values())
+        while len(self.answered) > ANSWER_CACHE_MAX or size > ANSWER_CACHE_BYTES:
+            oldest = next(iter(self.answered))
+            size -= len(self.answered.pop(oldest).frame)
 
     async def _push(self, conn: Connection, frame: dict) -> None:
         """An event with no call behind it, to one device or to every device of the account
@@ -837,6 +958,16 @@ class Hub:
                 caller = self.online.get(p.account_id, {}).get(p.caller)
                 if caller:
                     await caller.send({"type": "error", "id": p.call_id, "code": "timeout", "message": "the device did not answer in time"})
+        self._expire_replays()
+
+    def _expire_replays(self) -> None:
+        answer_cutoff = now() - ANSWER_CACHE_TTL_S
+        for key, answered in list(self.answered.items()):
+            if answered.stored <= answer_cutoff:
+                del self.answered[key]
+        for key, dropped in list(self.dropped.items()):
+            if dropped.dropped_at <= answer_cutoff:
+                del self.dropped[key]
 
 
 _LLM_ID = re.compile(r"^[A-Za-z0-9._:/ -]{1,80}$")
