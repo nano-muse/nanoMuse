@@ -183,6 +183,9 @@ class MemoryStore:
             )
             """
         )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS memories_page ON memories(created_at DESC, id DESC)"
+        )
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(memories)")}
         if "source" not in columns:
             self._conn.execute(
@@ -341,12 +344,40 @@ class MemoryStore:
         self, limit: int | None = 1000, *, include_approval_feedback: bool = False
     ) -> list[MemoryItem]:
         """A bounded listing. Approval notes are recalled by the gate, not the general index."""
+        # Preserve insertion order for ties in the legacy list and keyword search.
+        # Otherwise the page index can break ties by a randomly assigned ID.
         rows = self._conn.execute(
             "SELECT * FROM memories WHERE (? OR category <> 'approval_feedback') "
-            "ORDER BY created_at DESC LIMIT ?",
+            "ORDER BY created_at DESC, rowid ASC LIMIT ?",
             (include_approval_feedback, -1 if limit is None else limit),
         ).fetchall()
         return [self._row(r) for r in rows]
+
+    def page(
+        self,
+        limit: int = 100,
+        *,
+        before: tuple[str, str] | None = None,
+        include_approval_feedback: bool = False,
+    ) -> list[MemoryItem]:
+        """A stable page ordered by (created_at DESC, id DESC).
+
+        ``before`` is the (created_at, id) of the previous page's final row. The
+        ID tie-breaker keeps rows added or removed between page requests
+        from moving an already-seen id onto the next page.
+        """
+        if limit <= 0:
+            return []
+        where = "(? OR category <> 'approval_feedback')"
+        args: list[Any] = [include_approval_feedback]
+        if before is not None:
+            where += " AND (created_at, id) < (?, ?)"
+            args.extend(before)
+        rows = self._conn.execute(
+            f"SELECT * FROM memories WHERE {where} ORDER BY created_at DESC, id DESC LIMIT ?",
+            (*args, limit),
+        ).fetchall()
+        return [self._row(row) for row in rows]
 
     def approval_feedback(self, scope: str) -> MemoryItem | None:
         row = self._conn.execute(

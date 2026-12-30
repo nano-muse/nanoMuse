@@ -29,6 +29,7 @@ import type {
   MediaSlotData,
   MemoryChange,
   MemoryItem,
+  MemoryPage,
   NudgesView,
   ProvidersView,
   PushInfo,
@@ -291,6 +292,11 @@ export const api = {
   dismissProposal: (id: string) => request<Goal>(`/api/goals/${id}/proposal`, { method: "DELETE" }),
   deleteGoal: (id: string) => request<{ ok: boolean }>(`/api/goals/${id}`, { method: "DELETE" }),
   memory: () => request<MemoryItem[]>("/api/memory"),
+  memoryPage: (cursor?: string, limit = 100) => {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (cursor) query.set("cursor", cursor);
+    return request<MemoryPage>(`/api/memory/page?${query}`);
+  },
   addMemory: (content: string, category: string) =>
     request<MemoryItem>("/api/memory", json({ content, category })),
   forgetMemory: (id: string) => request<{ ok: boolean }>(`/api/memory/${id}`, { method: "DELETE" }),

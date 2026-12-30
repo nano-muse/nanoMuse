@@ -202,6 +202,39 @@ def test_memory_search_weighs_rare_words_over_common_ones(tmp_path: Path):
     assert store.search("京都 美食")[0].content == "喜欢京都的豆腐料理"
 
 
+def test_memory_page_index_does_not_reorder_tied_search_results(tmp_path: Path):
+    store = MemoryStore(tmp_path / "m.db")
+    # Force an exact tie. The page index puts the higher ID first, whereas
+    # older clients and keyword search have always seen the first insert first.
+    with store._conn:
+        store._conn.executemany(
+            "INSERT INTO memories(id, content, created_at) "
+            "VALUES (?, ?, '2026-01-01T00:00:00+00:00')",
+            [("m_00000001", "Kyoto food"), ("m_00000002", "Kyoto parks")],
+        )
+    assert store.page(1)[0].content == "Kyoto parks"
+    assert store.all(limit=1)[0].content == "Kyoto food"
+    assert store.search("Kyoto", limit=1)[0].content == "Kyoto food"
+    store.close()
+
+
+def test_memory_pages_have_a_stable_order_when_rows_change(tmp_path: Path):
+    store = MemoryStore(tmp_path / "m.db")
+    for i in range(5):
+        store.add(f"Fact {i}", "general")
+    with store._conn:
+        store._conn.execute("UPDATE memories SET created_at = '2026-01-01T00:00:00+00:00'")
+
+    first = store.page(2)
+    second = store.page(2, before=(first[-1].created_at, first[-1].id))
+    store.add("A newer fact", "general")
+    after_insert = store.page(2, before=(first[-1].created_at, first[-1].id))
+    assert [m.id for m in second] == [m.id for m in after_insert]
+    assert not {m.id for m in first} & {m.id for m in second}
+    assert len({m.id for m in first + second}) == 4
+    assert [m.id for m in first + second] == sorted([m.id for m in first + second], reverse=True)
+
+
 def test_user_add_claims_an_existing_agent_memory(tmp_path: Path) -> None:
     store = MemoryStore(tmp_path / "m.db")
     agent = store.add("Prefers window seats", "preference", model="trial-model", confidence=0.6)

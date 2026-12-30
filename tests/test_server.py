@@ -1316,6 +1316,57 @@ def test_memory_api(server):
     assert client.delete("/api/memory/m_nope").status_code == 404
 
 
+def test_memory_page_api_returns_every_row_with_a_stable_cursor(server):
+    client, service, _ = server
+    store = service.app.memory
+    for i in range(5):
+        store.add(f"Paged fact {i}", "general")
+
+    seen: list[str] = []
+    cursor: str | None = None
+    while True:
+        query = "/api/memory/page?limit=2" + (f"&cursor={cursor}" if cursor else "")
+        page = client.get(query).json()
+        assert page["total"] == store.count(include_approval_feedback=True)
+        seen.extend(
+            item["id"] for item in page["items"] if item["content"].startswith("Paged fact")
+        )
+        if page["next_cursor"] is None:
+            break
+        cursor = page["next_cursor"]
+
+    assert len(seen) == len(set(seen))
+    assert set(seen) == {
+        item.id for item in store.all(limit=None) if item.content.startswith("Paged fact")
+    }
+    legacy = client.get("/api/memory").json()
+    assert isinstance(legacy, list)
+    assert client.get("/api/memory/page?cursor=not-a-cursor").status_code == 422
+
+
+def test_memory_page_crosses_legacy_limit_even_if_the_cursor_row_is_forgotten(server):
+    client, service, _ = server
+    store = service.app.memory
+    with store._conn:
+        store._conn.executemany(
+            "INSERT INTO memories (id, content, created_at) VALUES (?, ?, ?)",
+            [(f"m_{i:04}", f"Note {i}", "2026-01-01T00:00:00+00:00") for i in range(1005)],
+        )
+    store.remember_approval_feedback("test", "Only on request")
+    assert len(client.get("/api/memory").json()) == 1000
+    page = client.get("/api/memory/page?limit=500").json()
+    assert page["total"] == 1006 and page["items"][0]["category"] == "approval_feedback"
+    ids = [m["id"] for m in page["items"]]
+    assert client.delete(f"/api/memory/{ids[-1]}").status_code == 200
+    store.add("New entry")
+    while cursor := page["next_cursor"]:
+        page = client.get("/api/memory/page", params={"cursor": cursor, "limit": 500}).json()
+        ids.extend(item["id"] for item in page["items"])
+    assert ids[1:] == [f"m_{i:04}" for i in reversed(range(1005))]
+    for params in ({"limit": 0}, {"limit": 501}, {"cursor": ""}, {"cursor": "a" * 513}):
+        assert client.get("/api/memory/page", params=params).status_code == 422
+
+
 def test_memory_tidy_from_the_app_and_on_schedule(server):
     client, service, llm = server
     store = service.app.memory

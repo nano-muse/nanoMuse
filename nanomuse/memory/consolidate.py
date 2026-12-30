@@ -137,11 +137,14 @@ def _objects(text: str) -> list[dict[str, Any]]:
 
 _CONNECTIVE_WORDS = frozenset(
     "and with from moved now since previously formerly also both prefers likes the for his her "
-    "their is was has not no lives works uses".split()
+    "their is was has lives works uses".split()
 )
 _CONNECTIVE_CHARS = frozenset(
-    "在从搬到现以前和与并且喜欢不的了是住工作用曾经后来已改为，、。；：（）"
+    "在从搬到现以前和与并且喜欢的了是住工作用曾经后来已改为，、。；：（）"
 )
+# Free connectors stop the model inventing facts. Polarity is not a connector:
+# a negation absent from every source would turn a fact into the opposite one.
+_NEGATIONS = frozenset({"not", "no", "不", "没", "无"})
 _CJK_RE = re.compile(r"[\u3400-\u9fff]")
 _LETTER_RE = re.compile(r"[^\W\d_]")
 
@@ -167,12 +170,13 @@ def _no_new_words(merged: str, sources: list[MemoryItem]) -> bool:
     """A merged line may rephrase, not add: every word must come from one of the sources.
 
     Short words and digits are let through (articles, "in", "a 10k"), and so is a
-    handful of connective words the model needs to join two lines. CJK is checked by
-    character, since a bigram across a junction is new by construction. Words are
-    Unicode words, so a Russian or Greek line is judged like an English one, and a word
-    that only differs from a source's by its ending passes (``_same_stem``). When there
-    is nothing to compare, letters on one side that make no word we can read, the answer
-    is no: a guard that cannot judge must not approve (#270).
+    handful of connective words the model needs to join two lines. Negations are not
+    connectors: one absent from every source is rejected even when it is short. CJK is
+    checked by character, since a bigram across a junction is new by construction.
+    Words are Unicode words, so a Russian or Greek line is judged like an English one,
+    and a word that only differs from a source's by its ending passes (``_same_stem``).
+    When there is nothing to compare, letters on one side that make no word we can
+    read, the answer is no: a guard that cannot judge must not approve (#270).
     """
     allowed: set[str] = set()
     allowed_chars: set[str] = set()
@@ -187,9 +191,7 @@ def _no_new_words(merged: str, sources: list[MemoryItem]) -> bool:
     new_words = {
         t
         for t in got - allowed
-        if len(t) > 2
-        and not t.isdigit()
-        and t not in _CONNECTIVE_WORDS
+        if (t in _NEGATIONS or (len(t) > 2 and not t.isdigit() and t not in _CONNECTIVE_WORDS))
         and not _CJK_RE.search(t)
         and not _same_stem(t, allowed)
     }

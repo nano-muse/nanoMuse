@@ -795,6 +795,12 @@ export interface MemoryItem {
   updated_at?: string;
 }
 
+export interface MemoryPage {
+  items: MemoryItem[];
+  total: number;
+  next_cursor: string | null;
+}
+
 /** One entry of the memory log: a tidy-up merge or drop, a forget, or an update the agent made. Undoable. */
 export interface MemoryChange {
   id: string;

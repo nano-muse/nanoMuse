@@ -467,6 +467,9 @@ const zhCN: Record<string, string> = {
 
   // ── Memory ────────────────────────────────────────────────────────────────────────
   Memory: "记忆",
+  "Showing {shown} of {total} memories": "已显示 {shown} 条，共 {total} 条记忆",
+  "Load more memories · {n} more": "加载更多记忆 · 还有 {n} 条",
+  "Loading…": "加载中…",
   "What {name} remembers about you. Read it, add to it, or make {name} forget; nothing here is hidden from you.":
     "{name} 对你的了解都在这里。你可以翻看、补充，或让 {name} 忘掉，没有什么是瞒着你的。",
   "Tell {name} something to remember, e.g. “I'm vegetarian” or “My sister's birthday is 14 May”":
