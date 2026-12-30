@@ -17,6 +17,7 @@ from __future__ import annotations
 import builtins  # ``list`` is a method name below; the class body needs the type
 import sqlite3
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,6 +28,7 @@ KINDS = ("remind", "task")
 STATUSES = ("active", "done", "cancelled")
 # how long finished one-offs stay in the list
 _KEEP_DONE = timedelta(days=7)
+_ID_ATTEMPTS = 5
 
 
 def _now() -> datetime:
@@ -34,7 +36,11 @@ def _now() -> datetime:
 
 
 def _iso(value: datetime) -> str:
-    return value.astimezone(UTC).isoformat(timespec="seconds")
+    try:
+        utc = value.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError("reminder time is outside the supported UTC range") from exc
+    return utc.isoformat(timespec="seconds")
 
 
 def parse_when(value: str) -> datetime | None:
@@ -49,14 +55,17 @@ def parse_when(value: str) -> datetime | None:
             parsed = datetime.strptime(text, fmt)
         except ValueError:
             continue
-        if parsed.tzinfo is None:
-            parsed = parsed.astimezone()  # local
-        return parsed
+        break
+    else:
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return None
     try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
+        return parsed if parsed.tzinfo else parsed.astimezone()
+    except (OSError, OverflowError, ValueError):
+        # Some local dates fall outside the platform's timezone conversion range.
         return None
-    return parsed if parsed.tzinfo else parsed.astimezone()
 
 
 @dataclass
@@ -76,6 +85,10 @@ class Reminder:
     def repeating(self) -> bool:
         return bool(self.repeat)
 
+    @property
+    def delivery_key(self) -> str:
+        return f"reminder:{self.id}:{self.next_at}"
+
     def to_dict(self) -> dict[str, object]:
         return {
             "id": self.id,
@@ -90,17 +103,19 @@ class Reminder:
             "fired": self.fired,
         }
 
+    @property
+    def display_time(self) -> str:
+        if self.repeat or not self.next_at:
+            return self.repeat
+        try:
+            return datetime.fromisoformat(self.next_at).astimezone().strftime("%Y-%m-%d %H:%M")
+        except (OSError, OverflowError, ValueError):
+            return self.next_at
+
     def render(self) -> str:
-        when = self.repeat or (self.next_at and _local(self.next_at)) or "(no time)"
+        when = self.display_time or "(no time)"
         what = "remind" if self.kind == "remind" else "do"
         return f"[{self.id}] {when} · {what}: {self.text} ({self.status})"
-
-
-def _local(iso: str) -> str:
-    try:
-        return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M")
-    except ValueError:
-        return iso
 
 
 class ReminderStore:
@@ -163,13 +178,20 @@ class ReminderStore:
                 now_local = _now().astimezone().strftime("%Y-%m-%d %H:%M")
                 raise ValueError(f"{at} is in the past; it is now {now_local}")
             first = parsed
-        rid = "r_" + uuid.uuid4().hex[:6]
-        self._conn.execute(
-            "INSERT INTO reminders (id,text,kind,thread,status,next_at,repeat,created_at,"
-            "last_fired_at,fired) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (rid, text, kind, thread or "main", "active", _iso(first), repeat, _iso(_now()), "", 0),
-        )
-        self._conn.commit()
+        when, created = _iso(first), _iso(_now())
+        # Keep short public IDs. Only an ID conflict merits another draw.
+        with nullcontext() if self._conn.in_transaction else self._conn:
+            for _ in range(_ID_ATTEMPTS):
+                rid = "r_" + uuid.uuid4().hex[:6]
+                cur = self._conn.execute(
+                    "INSERT INTO reminders (id,text,kind,thread,status,next_at,repeat,created_at,"
+                    "last_fired_at,fired) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                    (rid, text, kind, thread or "main", "active", when, repeat, created, "", 0),
+                )
+                if cur.rowcount:
+                    break
+            else:
+                raise sqlite3.IntegrityError("could not allocate a unique reminder ID")
         return self.get(rid)  # type: ignore[return-value]
 
     def cancel(self, reminder_id: str) -> Reminder | None:
@@ -202,14 +224,41 @@ class ReminderStore:
         if occurrence and item.next_at != occurrence:
             return item
         now = now or _now()
-        nxt = next_check_in(item.repeat, now.astimezone()) if item.repeat else None
-        self._conn.execute(
+        # An early manual run already claimed this slot in the outbox. Scheduling
+        # the same key again would leave the routine stuck on that slot.
+        after = now
+        if occurrence and item.repeat:
+            after = max(now.astimezone(UTC), datetime.fromisoformat(occurrence).astimezone(UTC))
+        nxt = next_check_in(item.repeat, after) if item.repeat else None
+        cur = self._conn.execute(
             "UPDATE reminders SET next_at = ?, status = ?, last_fired_at = ?, fired = fired + 1 "
-            "WHERE id = ?",
-            (_iso(nxt) if nxt else "", "active" if nxt else "done", _iso(now), reminder_id),
+            "WHERE id = ? AND status = 'active' AND next_at = ?",
+            (
+                _iso(nxt) if nxt else "",
+                "active" if nxt else "done",
+                _iso(now),
+                reminder_id,
+                item.next_at,
+            ),
         )
         self._conn.commit()
-        return self.get(reminder_id)
+        # A competing writer may have cancelled, deleted or advanced the row.
+        refreshed = self.get(reminder_id)
+        if not cur.rowcount and refreshed is not None and refreshed.status != "active":
+            return None
+        return refreshed
+
+    def advance_finalized_slot(self, item: Reminder) -> None:
+        """Repair a routine already counted by an older host without counting it again."""
+        nxt = next_check_in(item.repeat, datetime.fromisoformat(item.next_at))
+        if nxt is None:
+            return
+        with self._conn:
+            self._conn.execute(
+                "UPDATE reminders SET next_at = ? WHERE id = ? AND created_at = ? "
+                "AND status = 'active' AND next_at = ? AND repeat = ?",
+                (_iso(nxt), item.id, item.created_at, item.next_at, item.repeat),
+            )
 
     # ------------------------------------------------------------------ read
     def get(self, reminder_id: str) -> Reminder | None:

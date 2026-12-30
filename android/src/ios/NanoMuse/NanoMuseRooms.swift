@@ -445,8 +445,11 @@ struct NanoMuseLibraryRoom: View {
             Button(AppLocalized("OK"), role: .cancel) {}
         }
         .sheet(item: $preview) { entry in
-            if entry.kind == .space {
-                MinisHTMLPreviewView(fileURL: entry.url, sourceSessionId: entry.sessionId)
+            if entry.kind == .space, let sessionId = entry.sessionId {
+                let id = NanoMuseSpaceID(sessionId: sessionId, name: entry.name)
+                let files = NanoMuseSpaceFiles(base: AIChatViewModel.minisPersistentBase, id: id)
+                let space = NanoMuseSpacePreview(files: files, account: NanoMuseAccountData.shared.current)
+                MinisHTMLPreviewView(fileURL: entry.url, space: space)
             } else {
                 NanoMuseQuickLook(url: entry.url)
                     .ignoresSafeArea()
