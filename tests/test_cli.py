@@ -368,17 +368,17 @@ def test_audit_verify_names_a_missing_log_instead_of_reporting_success(tmp_path,
     monkeypatch.delenv("NANOMUSE_AUDIT_KEY", raising=False)
     missing = tmp_path / "nope" / "audit.jsonl"
     result = _audit_verify(tmp_path, monkeypatch, missing)
-    out = plain(result.output)
+    out = " ".join(plain(result.output).split())  # rich wraps at CI width
     assert result.exit_code == 2, out
     assert "cannot verify" in out and "not found" in out
-    assert str(missing) in out.replace("\n", "")  # rich wraps long paths
+    assert str(missing) in out.replace(" ", "")  # rich wraps long paths
     assert "Traceback" not in out
 
 
 def test_audit_verify_without_a_key_is_a_clear_error_not_a_traceback(tmp_path, monkeypatch):
     monkeypatch.delenv("NANOMUSE_AUDIT_KEY", raising=False)
     result = _audit_verify(tmp_path, monkeypatch, _signed_log(tmp_path))
-    out = plain(result.output)
+    out = " ".join(plain(result.output).split())  # rich wraps at CI width
     assert result.exit_code == 2, out
     assert "cannot verify" in out and "no audit signing key" in out
     assert "Traceback" not in out
@@ -387,7 +387,7 @@ def test_audit_verify_without_a_key_is_a_clear_error_not_a_traceback(tmp_path, m
 def test_audit_verify_with_a_malformed_environment_key_names_it(tmp_path, monkeypatch):
     monkeypatch.setenv("NANOMUSE_AUDIT_KEY", "not hex")
     result = _audit_verify(tmp_path, monkeypatch, _signed_log(tmp_path))
-    out = plain(result.output)
+    out = " ".join(plain(result.output).split())  # rich wraps at CI width
     assert result.exit_code == 2, out
     assert "cannot verify" in out and "NANOMUSE_AUDIT_KEY" in out and "64 hex" in out
     assert "Traceback" not in out
@@ -396,15 +396,15 @@ def test_audit_verify_with_a_malformed_environment_key_names_it(tmp_path, monkey
 def test_audit_verify_pointed_at_a_directory_is_a_clear_error(tmp_path, monkeypatch):
     monkeypatch.delenv("NANOMUSE_AUDIT_KEY", raising=False)
     result = _audit_verify(tmp_path, monkeypatch, tmp_path)  # a directory, not a log
-    out = plain(result.output)
+    out = " ".join(plain(result.output).split())  # rich wraps at CI width
     assert result.exit_code == 2, out
-    assert "cannot verify" in out and str(tmp_path) in out.replace("\n", "")
+    assert "cannot verify" in out and str(tmp_path) in out.replace(" ", "")
     assert "Traceback" not in out
 
 
 def test_audit_verify_still_reports_a_good_chain(tmp_path, monkeypatch):
     monkeypatch.setenv("NANOMUSE_AUDIT_KEY", bytes(range(32)).hex())
     result = _audit_verify(tmp_path, monkeypatch, _signed_log(tmp_path))
-    out = plain(result.output)
+    out = " ".join(plain(result.output).split())  # rich wraps at CI width
     assert result.exit_code == 0, out
     assert "checked=1" in out
