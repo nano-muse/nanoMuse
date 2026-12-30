@@ -87,14 +87,19 @@ With `agent.goal_shadow_eval` on, the service checks whether a goal with a confi
 
 The notice does not change the goal, appear in Feed, enter model history or sync to other devices. The service saves it with the completed task in `scheduled-deliveries.db` and retries pending notices on restart while evaluation is on. If it still cannot save a notice after one retry, it logs the error and keeps the task complete.
 
-`nanomuse goals shadow` reads the ledger without creating or changing it. It reports run and
-verdict counts, done runs whose decision was `replan` (excluding `unknown` verdicts) as false
-completions, unknown verdicts, `file.sha256.v1` and `file.bytes.v1` evidence counts, conflicts,
-ledger-wide `observation_loss`, corrupted snapshot rows and recent done runs that were not
-`verified`. Use `--goal-id` to filter run and conflict counts to one goal (conflicts are attributed to the
-goal that first claimed the run, and `observation_loss` remains ledger-wide), `--limit` to choose how many recent rows to show and `--json` for
-machine-readable output. A missing `goal-shadow.db` reports zero counts and does not create the
-file or its directory.
+`nanomuse goals shadow` reads the ledger without creating or changing it. It counts runs where
+the goal was `done` and the evaluator recommended `replan`, excluding `unknown` verdicts.
+The same goal can count more than once, even if it was already done when a run started.
+The ledger does not record who marked it done. For compatibility, `--json` keeps the field
+name `false_completions` for this count.
+
+The report also shows run and verdict counts, `file.sha256.v1` and `file.bytes.v1` evidence
+counts, conflicts, ledger-wide `observation_loss`, corrupted snapshot rows and recent runs
+where the goal was `done` but not `verified`. Use `--goal-id` to filter run and conflict counts
+to one goal (conflicts are attributed to the goal that first claimed the run, and
+`observation_loss` remains ledger-wide), `--limit` to choose how many recent rows to show
+and `--json` for machine-readable output. A missing `goal-shadow.db` reports zero counts and
+does not create the file or its directory.
 
 `NanoMuseApp` loads host-confirmed contracts from `GoalStore` (`goals.db` table
 `goal_contracts`, managed through `nanomuse goals contract show | set | clear`) and
