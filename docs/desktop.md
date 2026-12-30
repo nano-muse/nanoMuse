@@ -98,6 +98,13 @@ The Windows x64 app checks for a newer stable release after starting and every s
 hours. Settings shows the running app's version and the same update state as the
 corner menu, with **Check now** to refresh immediately.
 
+If you open nanoMuse during installation, it waits while setup copies and checks the
+files. Setup retries once if a file is missing. A missing uninstaller no longer prevents
+nanoMuse from opening. If setup was interrupted or a startup file is missing, quit
+nanoMuse from the tray and run the Windows installer again in the same folder.
+You can keep your chats and settings. A replacement
+installer with the same version number does not trigger an automatic update.
+
 Updates download in the background by default when Windows reports an unmetered
 internet connection. **Download updates automatically** in Settings saves your choice
 across restarts. Switching it off stops new automatic downloads, while a download
@@ -459,6 +466,8 @@ In the chat column, **More → Archived chats** opens the archive in that column
 The desktop keeps one previous log as `desktop.log.1`. When `desktop.log` reaches 10 MiB, the next entry starts a new log and replaces the older backup. If rotation fails, logging still attempts to append the entry and retries rotation later.
 
 If the saved desktop port is occupied, that launch uses a temporary fallback without replacing the saved port. Once the original port is free, the next launch returns to it and its browser settings. Settings changed while using the fallback belong to that temporary origin.
+
+If the window cannot reach its local service (`ERR_ADDRESS_UNREACHABLE`), nanoMuse retries once. If it still fails, check whether a proxy, VPN or firewall blocks direct connections to `127.0.0.1` and `localhost`, then reopen nanoMuse. On Windows the desktop runtime (`nanomuse mcp`) also checks local connections before starting its event loop. Startup logs and copied error details mask the launch token.
 
 Staging the desktop harness on Windows accepts checkout and temporary-directory paths containing spaces. The staging script keeps each npm and pnpm argument intact when calling their command shims.
 

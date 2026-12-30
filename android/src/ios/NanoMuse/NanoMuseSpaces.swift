@@ -21,8 +21,9 @@ enum NanoMuseSpaces {
 
     private static func root(_ workspace: URL) -> URL? {
         let spaces = workspace.appendingPathComponent("spaces", isDirectory: true)
-        guard directory(workspace.deletingLastPathComponent()), directory(workspace),
-              directory(spaces) else { return nil }
+        let session = workspace.deletingLastPathComponent()
+        guard directory(session.deletingLastPathComponent()), directory(session),
+              directory(workspace), directory(spaces) else { return nil }
         return spaces
     }
 

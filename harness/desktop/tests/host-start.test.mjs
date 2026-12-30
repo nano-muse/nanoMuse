@@ -4,6 +4,7 @@
 // (issue #217: a Windows first start announced its address 126 s in, six seconds after the
 // 120 s deadline had failed it). Run after `tsc -p tsconfig.json`.
 import assert from "node:assert/strict";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { ADDRESS, CAP_MS, HostStartWatch, maskToken, shouldRestartHost, SLOW_MS, TAIL_LINES, waitedText } from "../out/host-start.js";
 
@@ -67,6 +68,22 @@ test("the address settles the wait, even when it arrives split across chunks", a
 test("the address line is matched the way dsh-web-app prints it", () => {
   assert.equal(ADDRESS.exec("dsh web: http://127.0.0.1:38421/?token=xyz")?.[1], "http://127.0.0.1:38421/?token=xyz");
   assert.equal(ADDRESS.exec("dsh web: opening the default browser; pass --no-open to disable"), null);
+});
+
+test("a split launch URL reaches the window intact but stays out of logs and copied diagnostics", async () => {
+  const { w } = watch(clock());
+  const out = new PassThrough();
+  const err = new PassThrough();
+  const logged = [];
+  w.read(out, "stdout", (line) => { logged.push(line); });
+  w.read(err, "stderr", (line) => { logged.push(line); });
+  err.write("warning: http://127.0.0.1:1/?tok");
+  err.end("en=sample\r\n");
+  out.write("dsh web: http://127.0.0.1:1/?token=sam");
+  out.end("ple\r\n");
+  assert.deepEqual(await w.done, { kind: "ready", url: "http://127.0.0.1:1/?token=sample" });
+  assert.deepEqual(logged, ["warning: http://127.0.0.1:1/?token=…", "dsh web: http://127.0.0.1:1/?token=…"]);
+  assert.deepEqual(w.state().tail, [`! ${logged[0]}`, logged[1]]);
 });
 
 test("126 s to the address is a slow start that succeeds, not a failure (issue #217)", async () => {

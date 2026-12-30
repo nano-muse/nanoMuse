@@ -355,15 +355,16 @@ def test_goal_categories_due_dates_and_check_ins(tmp_path: Path):
     assert parse_check_in("monthly 15") == ("monthly", 15, 9, 0)
     assert parse_check_in("daily") == ("daily", None, 9, 0)
     assert parse_check_in("fortnightly") is None
-    tz = datetime.now().astimezone().tzinfo
-    base = datetime(2026, 9, 22, 12, 0, tzinfo=tz)  # a Tuesday
-    assert next_check_in("daily 08:00", base) == datetime(2026, 9, 23, 8, 0, tzinfo=tz)
-    assert next_check_in("daily 18:00", base) == datetime(2026, 9, 22, 18, 0, tzinfo=tz)
-    assert next_check_in("weekly mon 09:00", base) == datetime(2026, 9, 28, 9, 0, tzinfo=tz)
-    assert next_check_in("weekly 09:00", base) == datetime(2026, 9, 29, 9, 0, tzinfo=tz)
-    friday_night = datetime(2026, 9, 25, 20, 0, tzinfo=tz)
-    assert next_check_in("weekdays 07:30", friday_night) == datetime(2026, 9, 28, 7, 30, tzinfo=tz)
-    assert next_check_in("monthly 1 09:00", base) == datetime(2026, 10, 1, 9, 0, tzinfo=tz)
+    base = datetime(2026, 9, 22, 12, 0).astimezone()  # a Tuesday
+    assert next_check_in("daily 08:00", base) == datetime(2026, 9, 23, 8, 0).astimezone()
+    assert next_check_in("daily 18:00", base) == datetime(2026, 9, 22, 18, 0).astimezone()
+    assert next_check_in("weekly mon 09:00", base) == datetime(2026, 9, 28, 9, 0).astimezone()
+    assert next_check_in("weekly 09:00", base) == datetime(2026, 9, 29, 9, 0).astimezone()
+    friday_night = datetime(2026, 9, 25, 20, 0).astimezone()
+    assert (
+        next_check_in("weekdays 07:30", friday_night) == datetime(2026, 9, 28, 7, 30).astimezone()
+    )
+    assert next_check_in("monthly 1 09:00", base) == datetime(2026, 10, 1, 9, 0).astimezone()
 
 
 def test_goal_proposals_are_the_users_call(tmp_path: Path):
@@ -445,20 +446,20 @@ def test_goal_categories_due_and_check_ins(tmp_path: Path):
     assert g.category == "finance" and g.due == "" and g.next_check_in == "" and not g.overdue
 
     # cadences
-    tz = datetime.now().astimezone().tzinfo
-    wed = datetime(2026, 9, 23, 12, 0, tzinfo=tz)  # a Wednesday, noon
+    wed = datetime(2026, 9, 23, 12, 0).astimezone()  # a Wednesday, noon
     assert parse_check_in("weekly mon 09:00") == ("weekly", 0, 9, 0)
     assert parse_check_in("daily") == ("daily", None, 9, 0)
     assert parse_check_in("monthly 15 18:30") == ("monthly", 15, 18, 30)
     assert parse_check_in("fortnightly") is None
-    assert next_check_in("daily 08:00", wed) == datetime(2026, 9, 24, 8, 0, tzinfo=tz)
-    assert next_check_in("daily 18:00", wed) == datetime(2026, 9, 23, 18, 0, tzinfo=tz)
-    assert next_check_in("weekdays 08:00", datetime(2026, 9, 25, 9, 0, tzinfo=tz)) == datetime(
-        2026, 9, 28, 8, 0, tzinfo=tz
+    assert next_check_in("daily 08:00", wed) == datetime(2026, 9, 24, 8, 0).astimezone()
+    assert next_check_in("daily 18:00", wed) == datetime(2026, 9, 23, 18, 0).astimezone()
+    assert (
+        next_check_in("weekdays 08:00", datetime(2026, 9, 25, 9, 0).astimezone())
+        == datetime(2026, 9, 28, 8, 0).astimezone()
     )  # Friday after 08:00 -> Monday
-    assert next_check_in("weekly mon 09:00", wed) == datetime(2026, 9, 28, 9, 0, tzinfo=tz)
-    assert next_check_in("weekly", wed) == datetime(2026, 9, 30, 9, 0, tzinfo=tz)
-    assert next_check_in("monthly 1 09:00", wed) == datetime(2026, 10, 1, 9, 0, tzinfo=tz)
+    assert next_check_in("weekly mon 09:00", wed) == datetime(2026, 9, 28, 9, 0).astimezone()
+    assert next_check_in("weekly", wed) == datetime(2026, 9, 30, 9, 0).astimezone()
+    assert next_check_in("monthly 1 09:00", wed) == datetime(2026, 10, 1, 9, 0).astimezone()
 
     # due check-ins: one in the past is picked up, then moved to the next occurrence
     h = store.create("Meditate", check_in="daily 06:00")
@@ -550,19 +551,19 @@ def test_goal_check_ins(tmp_path: Path):
     assert parse_check_in("weekdays") == ("weekdays", None, 9, 0)
     assert parse_check_in("every other tuesday") is None
 
-    tz = datetime.now().astimezone().tzinfo
     # Wednesday 2026-01-07 10:00
-    now = datetime(2026, 1, 7, 10, 0, tzinfo=tz)
-    assert next_check_in("daily 08:00", now) == datetime(2026, 1, 8, 8, 0, tzinfo=tz)
-    assert next_check_in("daily 12:00", now) == datetime(2026, 1, 7, 12, 0, tzinfo=tz)
+    now = datetime(2026, 1, 7, 10, 0).astimezone()
+    assert next_check_in("daily 08:00", now) == datetime(2026, 1, 8, 8, 0).astimezone()
+    assert next_check_in("daily 12:00", now) == datetime(2026, 1, 7, 12, 0).astimezone()
     # Friday evening → Monday for weekdays
-    friday = datetime(2026, 1, 9, 20, 0, tzinfo=tz)
-    assert next_check_in("weekdays 07:30", friday) == datetime(2026, 1, 12, 7, 30, tzinfo=tz)
-    assert next_check_in("weekly mon 09:00", now) == datetime(2026, 1, 12, 9, 0, tzinfo=tz)
-    assert next_check_in("weekly", now) == datetime(2026, 1, 14, 9, 0, tzinfo=tz)  # same weekday
-    assert next_check_in("monthly 1 09:00", now) == datetime(2026, 2, 1, 9, 0, tzinfo=tz)
-    assert next_check_in("monthly 31", datetime(2026, 2, 1, tzinfo=tz)) == datetime(
-        2026, 3, 31, 9, 0, tzinfo=tz
+    friday = datetime(2026, 1, 9, 20, 0).astimezone()
+    assert next_check_in("weekdays 07:30", friday) == datetime(2026, 1, 12, 7, 30).astimezone()
+    assert next_check_in("weekly mon 09:00", now) == datetime(2026, 1, 12, 9, 0).astimezone()
+    assert next_check_in("weekly", now) == datetime(2026, 1, 14, 9, 0).astimezone()  # same weekday
+    assert next_check_in("monthly 1 09:00", now) == datetime(2026, 2, 1, 9, 0).astimezone()
+    assert (
+        next_check_in("monthly 31", datetime(2026, 2, 1).astimezone())
+        == datetime(2026, 3, 31, 9, 0).astimezone()
     )
 
     store = GoalStore(tmp_path / "g.db")

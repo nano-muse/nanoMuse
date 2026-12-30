@@ -4,6 +4,8 @@ import android.content.Context
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.AgentToolParam
 import com.openminis.app.sandbox.PRootKernel
+// nanoMuse: coordinate space state with the page.
+import io.github.nanomuse.library.SpaceFiles
 import io.github.nanomuse.sandbox.FeedSandboxScope
 import org.json.JSONObject
 import java.io.File
@@ -58,18 +60,21 @@ object FileReadTool {
             val file = PRootKernel.resolveSessionHostPath(sessionId, path, context)
                 ?: return ToolExecutionResult("Error: Cannot resolve path: $path", false, toolTitle = toolTitle)
 
-            if (!file.exists()) {
+            // nanoMuse: bind the revision and the returned text to one read of the original session.
+            val state = SpaceFiles.forAgent(context.filesDir, sessionId, file)?.snapshot()
+
+            if (state == null && !file.exists()) {
                 return ToolExecutionResult("Error: File not found: $path", false, toolTitle = toolTitle)
             }
 
-            if (file.isDirectory) {
+            if (state == null && file.isDirectory) {
                 return ToolExecutionResult("Error: Path is a directory: $path", false, toolTitle = toolTitle)
             }
 
-            val size = file.length()
+            val size = state?.text?.toByteArray()?.size?.toLong() ?: file.length()
 
             // Binary detection: check first 8192 bytes for null bytes
-            val isBinary = file.inputStream().use { input ->
+            val isBinary = state == null && file.inputStream().use { input ->
                 val buf = ByteArray(minOf(8192, size.toInt()))
                 val read = input.read(buf)
                 if (read > 0) buf.take(read).any { it == 0.toByte() } else false
@@ -82,7 +87,8 @@ object FileReadTool {
                 )
             }
 
-            val allLines = file.readLines()
+            // nanoMuse: never reopen state.json after computing its revision.
+            val allLines = state?.text?.lines() ?: file.readLines()
             val totalLines = allLines.size
 
             val requestedLines = if (args.has("lines")) args.optInt("lines") else null
@@ -151,6 +157,8 @@ object FileReadTool {
 
             var header = "[$path | $size bytes | $totalLines lines | " +
                 "showing $effectiveStart-$effectiveEnd of $totalLines"
+            // nanoMuse: include on every page, even for a missing document.
+            if (state != null) header += " | space_revision=${state.revision}"
             if (wasTruncated) {
                 header += " | truncated at $maxLength chars"
                 // Named to match the tool's own `offset` parameter so the model

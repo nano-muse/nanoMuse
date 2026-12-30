@@ -21,12 +21,14 @@ import { maskProxyUrl, proxyEnv, trustedRelayHosts, validProxyUrl } from "./prox
 import { HostStartWatch, maskToken, shouldRestartHost, waitedText, type WaitState } from "./host-start";
 import { chooseHostPort } from "./host-port";
 import { closedDuringLoad } from "./load-close";
+import { isLoopbackUnreachable, loopbackBlockedText } from "./loopback";
 import { rotateLogIfNeeded } from "./log-rotate";
 import { HostWork } from "./host-work";
 import { ProtectedExit, type ExitDialog, type ExitIntent, type WorkItem, type WorkSource } from "./protected-exit";
 import { WindowsUpdates, RestartNsisUpdater } from "./windows-updates";
 import { windowsNetworkCost } from "./windows-network-cost";
 import { windowsSandboxTempEnvironment } from "./windows-sandbox-temp";
+import { waitForWindowsInstall } from "./windows-install";
 
 /**
  * nanoMuse Desktop — the nanoMuse desktop, built on DeepSeek Harness.
@@ -56,6 +58,12 @@ const zh = (app.getLocale() || "").toLowerCase().startsWith("zh");
 const T = {
   starting: zh ? "正在启动…" : "Starting…",
   notReady: zh ? "nanoMuse 没能启动" : "nanoMuse could not start",
+  incompleteInstall: zh
+    ? "安装文件不完整。请退出 nanoMuse，重新下载 Windows 安装包，安装到原位置。无需卸载或删除聊天记录。"
+    : "Some files are missing. Quit nanoMuse, download the Windows installer again and run it in the same location. You can keep your chats and settings.",
+  installPending: zh
+    ? "安装尚未完成。请等安装结束后再打开 nanoMuse。如果安装已中断，请重新运行安装包，安装到原位置。"
+    : "Installation has not finished. Open nanoMuse after setup finishes. If setup was interrupted, run the installer again in the same folder.",
   stopped: zh ? "nanoMuse 的后台停止了" : "nanoMuse's host stopped",
   stillStarting: zh ? "nanoMuse 还在启动" : "nanoMuse is still starting",
   stillStartingDetail: (waited: string) =>
@@ -178,7 +186,8 @@ function ownResources(): string {
   return join(app.getAppPath(), "resources");
 }
 
-function log(line: string): void {
+function log(message: string): void {
+  const line = maskToken(message);
   const stamped = `${new Date().toISOString().slice(11, 19)} ${line}`;
   logs.push(stamped);
   if (logs.length > 200) logs.shift();
@@ -352,20 +361,11 @@ function startHost(): Promise<string> {
         });
         startWatch = watch;
         let readyAt: number | undefined;
-        proc.stdout?.setEncoding("utf8");
-        proc.stdout?.on("data", (chunk: string) => {
-          watch.stdout(chunk);
-          for (const line of chunk.split("\n")) if (line.trim()) log(`dsh: ${maskToken(line)}`);
-        });
-        proc.stderr?.setEncoding("utf8");
-        proc.stderr?.on("data", (chunk: string) => {
-          const lines = chunk.split("\n").filter((line) => line.trim());
-          const kept = process.platform === "linux" ? lines.filter((line) => !glibCritical(line)) : lines;
-          if (kept.length) {
-            hostStderr = (hostStderr + kept.join("\n") + "\n").slice(-65_536);
-            watch.stderr(kept.join("\n"));
-          }
-          for (const line of kept) log(`dsh! ${line}`);
+        watch.read(proc.stdout, "stdout", (line) => log(`dsh: ${line}`));
+        watch.read(proc.stderr, "stderr", (line) => {
+          if (process.platform === "linux" && glibCritical(line)) return false;
+          hostStderr = (hostStderr + line + "\n").slice(-65_536);
+          log(`dsh! ${line}`);
         });
         proc.on("error", (exc) => watch.error(exc));
         proc.on("exit", (code, signal) => {
@@ -604,7 +604,7 @@ function details(message: string): string {
 }
 
 async function reportStartupFailure(exc: unknown): Promise<void> {
-  const message = String((exc as Error).message ?? exc);
+  const message = maskToken(String((exc as Error)?.message ?? exc));
   for (;;) {
     const { response } = await dialog.showMessageBox({
       type: "error",
@@ -2026,9 +2026,9 @@ function createWindow(): BrowserWindow {
       void loadHost(win, hostUrl).catch((exc) => log(`window: reload after renderer crash failed: ${String(exc)}`));
     }
   });
-  win.webContents.on("did-fail-load", (_event, code, desc, url) => {
+  win.webContents.on("did-fail-load", (_event, code, desc) => {
     if (code === -3) return; // ERR_ABORTED on normal navigation replacement
-    log(`window: did-fail-load (${code} ${desc}) url=${url}`);
+    log(`window: did-fail-load (${code} ${desc})`);
     reveal();
   });
   win.on("enter-full-screen", () => sendToWindow(win, "nanomuse:fullscreen", true));
@@ -2069,24 +2069,51 @@ function createWindow(): BrowserWindow {
  * while the page was still coming up. Any other rejection still fails the start.
  */
 async function loadHost(win: BrowserWindow, url: string): Promise<void> {
-  try {
-    await win.loadURL(url);
-  } catch (exc) {
-    if (closedDuringLoad(win)) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await win.loadURL(url);
+      if (!win.isDestroyed()) win.webContents.navigationHistory.clear();
       return;
+    } catch (exc) {
+      if (closedDuringLoad(win)) return;
+      if (!isLoopbackUnreachable(exc)) {
+        const message = String((exc as Error)?.message ?? exc);
+        const safe = maskToken(message);
+        throw safe === message ? exc : new Error(safe);
+      }
+      if (attempt !== 0) throw new Error(loopbackBlockedText(zh));
+      log("window: local host unreachable, retrying once");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (quitting || sessionEnding || closedDuringLoad(win) || url !== hostUrl) return;
     }
-    throw exc;
   }
-  if (!win.isDestroyed()) win.webContents.navigationHistory.clear();
 }
 
 async function boot(): Promise<void> {
   if (!mainWindow) mainWindow = createWindow();
   try {
+    if (process.platform === "win32" && app.isPackaged) {
+      let waiting = false;
+      const problem = await waitForWindowsInstall(resourcesDir(), () => {
+        waiting = true;
+        log("install: waiting for the Windows installer to finish");
+        void mainWindow?.webContents.executeJavaScript("window.__installing?.(true)").catch(() => undefined);
+      });
+      if (quitting || sessionEnding) return;
+      if (problem) {
+        if ("pending" in problem) {
+          log("install: timed out waiting for Windows setup to verify the installation");
+          throw new Error(T.installPending);
+        }
+        log(`install: missing or empty ${problem.missing}`);
+        throw new Error(T.incompleteInstall);
+      }
+      if (waiting) void mainWindow?.webContents.executeJavaScript("window.__installing?.(false)").catch(() => undefined);
+    }
     hostUrl = await startHost();
   } catch (exc) {
     log(`start failed: ${String(exc)}`);
-    await mainWindow?.webContents.executeJavaScript(`window.__failed && window.__failed(${JSON.stringify(String((exc as Error).message ?? exc))})`).catch(() => undefined);
+    await mainWindow?.webContents.executeJavaScript(`window.__failed && window.__failed(${JSON.stringify(maskToken(String((exc as Error)?.message ?? exc)))})`).catch(() => undefined);
     throw exc;
   }
   log(`ready: ${hostUrl.replace(/token=\S+/, "token=…")}`);

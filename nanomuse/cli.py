@@ -1023,12 +1023,7 @@ def reminders_list(
     table.add_column("text")
     table.add_column("status")
     for r in items:
-        when = r.repeat or (
-            datetime.fromisoformat(r.next_at).astimezone().strftime("%Y-%m-%d %H:%M")
-            if r.next_at
-            else "-"
-        )
-        table.add_row(r.id, when, r.kind, r.text, r.status)
+        table.add_row(r.id, r.display_time or "-", r.kind, r.text, r.status)
     console.print(table)
 
 
@@ -1794,6 +1789,7 @@ def mcp(config: ConfigOpt = None) -> None:
     Another host, such as nanoMuse on DeepSeek Harness (docs/harness.md), connects here. The connectors config.toml turns on (mailbox, calendar, contacts) are served too. Nothing is printed on stdout but the protocol; the hands, gui and connectors sections of the config are read when it exists."""
     import sys
 
+    from nanomuse import loopback
     from nanomuse.bridge.mcp_server import connector_tools, hands_tools, serve
     from nanomuse.config import Settings
 
@@ -1804,6 +1800,12 @@ def mcp(config: ConfigOpt = None) -> None:
     except (tomllib.TOMLDecodeError, ValidationError) as exc:
         print(f"nanomuse mcp: config.toml is not usable: {exc}", file=sys.stderr)
         raise typer.Exit(1) from exc
+    # Windows needs a local socket pair for asyncio. Check before hands_tools contacts
+    # the operator and before creating a coroutine that a broken loop could never await.
+    problem = loopback.check()
+    if problem:
+        print(f"nanomuse mcp: {problem}", file=sys.stderr, flush=True)
+        raise typer.Exit(78)
     try:
         settings.agent.workspace.mkdir(parents=True, exist_ok=True)
     except OSError:
