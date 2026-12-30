@@ -241,6 +241,42 @@ def test_the_guard_judges_every_script_and_refuses_what_it_cannot_judge():
     assert not _no_new_words("住在北京，养了三只猫", [item("住在上海"), item("搬到北京")])
 
 
+def test_merge_guard_refuses_negation_absent_from_the_sources():
+    from nanomuse.memory import MemoryItem
+    from nanomuse.memory.consolidate import _no_new_words
+
+    def item(memory_id: str, content: str) -> MemoryItem:
+        return MemoryItem(
+            id=memory_id, content=content, category="fact", created_at="", source="agent"
+        )
+
+    english = [item("m_1", "Prefers coffee"), item("m_2", "Lives in Paris")]
+    assert not _no_new_words("Prefers not coffee and lives in Paris", english)
+    assert not _no_new_words("Prefers no coffee and lives in Paris", english)
+    ops, skipped = plan(
+        english,
+        '[{"op":"merge","ids":["m_1","m_2"],"content":"Prefers not coffee and lives in Paris"}]',
+    )
+    assert ops == [] and any("adds words" in reason for reason in skipped)
+
+    chinese = [item("m_3", "喜欢咖啡"), item("m_4", "住在巴黎")]
+    for negation in ("不", "没", "无"):
+        assert not _no_new_words(f"{negation}喜欢咖啡，住在巴黎", chinese)
+
+    # A negation already in a source remains legal in a merge that keeps it.
+    assert _no_new_words(
+        "Does not eat meat and lives in Paris",
+        [
+            item("m_5", "Does not eat meat"),
+            item("m_6", "Lives in Paris"),
+        ],
+    )
+    assert _no_new_words(
+        "不喜欢咖啡，住在巴黎",
+        [item("m_7", "不喜欢咖啡"), item("m_8", "住在巴黎")],
+    )
+
+
 def test_tokens_and_similarity_cover_cyrillic_and_the_other_alphabets():
     from nanomuse.memory.store import similarity, tokenize
 
