@@ -12,10 +12,6 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- Fixed calendar events disappearing at midnight or across daylight saving changes. Free time now counts elapsed minutes and ignores events marked as free or lasting zero minutes. For #1215, #1216, #1220 and #1225.
-- Fixed calendar text and date parsing, including quoted parameters and multiline drafts. Invalid dates and out-of-range searches now return a clear error. For #1214, #1217, #1218, #1219, #1224, #1234 and #1235.
-- Fixed incomplete downloads, damaged entries and interrupted writes losing other saved calendar events. For #1221, #1222 and #1236.
-- Fixed calendars with similar names overwriting each other's links, and removed or replaced subscriptions still showing old events. Reconnect any link already overwritten by an older version. For #1223, #1232 and #1233.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.
@@ -24,6 +20,10 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
 - Fixed late completions restarting cancelled routines or counting a run twice.
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
+- Fixed calendar events disappearing at midnight or across daylight saving changes. Free time now counts elapsed minutes and ignores events marked as free or lasting zero minutes. For #1215, #1216, #1220 and #1225.
+- Fixed calendar text and date parsing, including quoted parameters and multiline drafts. Invalid dates and out-of-range searches now return a clear error. For #1214, #1217, #1218, #1219, #1224, #1234 and #1235.
+- Fixed incomplete downloads, damaged entries and interrupted writes losing other saved calendar events. For #1221, #1222 and #1236.
+- Fixed calendars with similar names overwriting each other's links, and removed or replaced subscriptions still showing old events. Reconnect any link already overwritten by an older version. For #1223, #1232 and #1233.
 - Added the model and its confidence, when known, to memory recall. Close matches now favor entries you wrote. Undoing an explicit correction restores your original wording and its priority. For #932.
 - Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
 - Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.
