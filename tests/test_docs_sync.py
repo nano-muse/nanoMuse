@@ -122,6 +122,54 @@ async def test_docs_sync_stops_quietly_on_404_and_resets_on_forget(tmp_path: Pat
 
 
 @pytest.mark.asyncio
+async def test_pull_does_not_overwrite_an_unsent_edit_with_a_known_revision(
+    tmp_path: Path,
+) -> None:
+    cloud = _FakeCloud()
+    cloud.rev = 2
+    soul = "Concise and warm.\n"
+    user = "- Address as Lin\n"
+    cloud.docs["soul"] = {
+        "name": "soul",
+        "rev": 1,
+        "content": soul,
+        "sha256": doc_sha256(soul),
+        "updated_at": 1_700_000_001.0,
+        "device": "phone-1",
+    }
+    cloud.docs["user"] = {
+        "name": "user",
+        "rev": 2,
+        "content": user,
+        "sha256": doc_sha256(user),
+        "updated_at": 1_700_000_002.0,
+        "device": "phone-1",
+    }
+    store = PersonaDocStore(tmp_path)
+    engine = DocsSyncEngine(cloud, store, device_id="pc-1")
+    assert await engine.sync_all() is True
+
+    # The edit is written locally while its debounced push has not run yet.
+    store.write("user", user + "- Uses metric units\n", notify=False)
+    # Another device saves a different document. The docs frame makes this
+    # device pull from rev 0, which includes the unchanged USER.md revision.
+    cloud.rev = 3
+    changed_soul = "Concise, warm, no exclamation marks.\n"
+    cloud.docs["soul"] = {
+        "name": "soul",
+        "rev": 3,
+        "content": changed_soul,
+        "sha256": doc_sha256(changed_soul),
+        "updated_at": 1_700_000_003.0,
+        "device": "phone-1",
+    }
+    assert await engine.sync_all() is True
+
+    assert "metric" in store.read("user")
+    assert "metric" in cloud.docs["user"]["content"]
+
+
+@pytest.mark.asyncio
 async def test_doc_upload_does_not_hide_a_delayed_frame_for_another_document(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

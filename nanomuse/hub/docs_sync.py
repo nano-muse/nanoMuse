@@ -161,6 +161,11 @@ class DocsSyncEngine:
             remote_rev = int(item.get("rev") or 0)
             remote_sha = str(item.get("sha256") or doc_sha256(remote_text))
             remote_ts = float(item.get("updated_at") or 0.0)
+            # Our own write may be newer than this pull's cursor. Its echo must
+            # not undo an edit still waiting for the debounce timer.
+            known = self.revs.get(name, 0)
+            if remote_rev < known or (remote_rev == known and remote_sha == self.hashes.get(name)):
+                continue
             self.revs[name] = remote_rev
             local = self.store.get(name)
             if local.sha256 == remote_sha:
