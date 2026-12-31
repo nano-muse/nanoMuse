@@ -25,7 +25,7 @@ Windows 上保存的运行时配置、凭据和日历缓存等私有文件，会
 | 变量 | 对应设置 |
 |---|---|
 | `NANOMUSE_LLM_PROVIDER`、`NANOMUSE_LLM_MODEL`、`NANOMUSE_LLM_BASE_URL`、`NANOMUSE_LLM_API_KEY`、`NANOMUSE_LLM_TOOL_MODE`、`NANOMUSE_LLM_VISION`、`NANOMUSE_LLM_IMAGE_MODEL`、`NANOMUSE_LLM_VIDEO_MODEL`、`NANOMUSE_LLM_VIDEO_BASE_URL` | `[llm]`。其中 `video_base_url` 指位于其他服务地址的异步视频 API；展示站网关等转发服务会在这里设置自己的地址。异步 API 在创建任务后另行查询生成结果 |
-| `DEEPSEEK_API_KEY`、`OPENAI_API_KEY` | 当 `llm.api_key` 为空时使用。`base_url` 属于 `*.deepseek.com` 时用 DeepSeek key，其他服务地址，包括 OpenAI、OpenRouter、网关、vLLM，使用 OpenAI key |
+| `DEEPSEEK_API_KEY`、`OPENAI_API_KEY` | `llm.api_key` 为空时，DeepSeek 的地址使用 DeepSeek key，其他兼容 OpenAI 的地址使用 OpenAI key。AI API 和 QuickSilver Pro 需单独填写各自的 key，不会沿用其他服务的 key。 |
 | `NANOMUSE_DATA_DIR` | `data_dir`，默认 `~/.nanomuse` |
 | `NANOMUSE_WORKSPACE` | `agent.workspace`。当前目录中有 `./workspace` 时默认使用它，否则使用 `<data_dir>/workspace` |
 | `NANOMUSE_SENTINEL_MODE` | `sentinel.mode` |

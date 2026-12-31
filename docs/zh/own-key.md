@@ -55,6 +55,8 @@ Android、iPhone 和桌面版都在 设置 → 模型 配置；网页控制台�
 | Ainestra Cloud | ● | | | | 海外 | [ainestracloud.com](https://ainestracloud.com) |
 | HaryAI | ● | | | | 海外 | [haryai.com](https://haryai.com/zh/dashboard) |
 | Voight | ● | | | | 海外 | [voight.xyz](https://dashboard.voight.xyz/keys) |
+| AI API (aiapi.network) | ● | | | | 海外 | [aiapi.network](https://aiapi.network/keys) |
+| QuickSilver Pro | ● | | | | 海外 | [quicksilverpro.io](https://quicksilverpro.io/dashboard/) |
 | Ollama / LM Studio / vLLM（本机） | ● | | | | 都可以 | 不需要 key |
 
 视频一栏只有百炼，是因为 nanoMuse 当前接入的是百炼视频 API（程序调用服务的接口）。其他厂商的视频模型使用各自的任务接口，本轮尚未接入。图片方面，OpenRouter 使用 Image API，例如 `openai/gpt-image-2`；Gemini 使用 `gemini-2.5-flash-image`。
@@ -95,6 +97,8 @@ Android、iPhone 和桌面版都在 设置 → 模型 配置；网页控制台�
 - **Ainestra Cloud**。在 [Ainestra Cloud](https://ainestracloud.com) 申请 key，仅用于对话。你的消息和上下文会经由 `https://api.ainestracloud.com/v1` 转发给所选模型的服务商（[隐私政策](https://ainestracloud.com/privacy/)）。默认模型是 `deepseek-v4-pro`。用 key 访问 `https://api.ainestracloud.com/v1/models` 查看模型列表。详见[接入文档](https://docs.ainestracloud.com/getting-started/overview/)。
 - **HaryAI**。在 [HaryAI](https://haryai.com/zh/dashboard) 申请 key，仅用于对话，费用从预付余额扣除。你的消息和上下文会经由 `https://api.haryai.com/v1` 转发给所选模型的服务商（[隐私政策](https://haryai.com/zh/legal/privacy)）。默认模型是 `deepseek-flash`。用 key 访问 `https://api.haryai.com/v1/models` 查看模型列表，选择对话模型。详见 [API 文档](https://haryai.com/zh/docs/api)。
 - **Voight**。在 [Voight](https://dashboard.voight.xyz/keys) 申请 key，仅用于对话，费用从预付余额扣除。Voight 会通过 `https://gateway.voight.xyz/v1` 将你的消息和上下文转发给提供所选模型的服务商。网关会记录哪些信息，详见[官方说明](https://docs.voight.xyz/gateway/models/trust)。默认模型是 `qwen/qwen4-35b-a3b`，也可以从[公开列表](https://gateway.voight.xyz/v1/models)选择其他对话模型。
+- **AI API (aiapi.network)**。在 [AI API](https://aiapi.network/keys) 申请 key，仅用于对话，费用从预付余额扣除，每把 key 都可以设置每月限额。你的消息和上下文会经由 `https://api.aiapi.network/v1` 转发给运行所选模型的独立服务商。它会保留哪些数据，详见[数据说明](https://docs.aiapi.network/data)。默认模型是 `deepseek-v4.1-flash`。用 key 访问 `https://api.aiapi.network/v1/models` 查看模型列表，选择 `type` 为 `text` 的模型。详见 [API 文档](https://docs.aiapi.network)。
+- **QuickSilver Pro**。在 [QuickSilver Pro](https://quicksilverpro.io/dashboard/) 申请 key，仅用于对话，费用从预付余额扣除。QuickSilver Pro 会通过 `https://api.quicksilverpro.io/v1` 将你的消息和上下文转发给提供所选模型的服务商（[隐私政策](https://quicksilverpro.io/privacy/)）。默认模型是 `deepseek-v4.1-flash-1214`，也可以从[模型列表](https://quicksilverpro.io/models/)选择其他对话模型。详见[接入文档](https://quicksilverpro.io/docs/)。
 
 **将 key 填入 nanoMuse**。
 

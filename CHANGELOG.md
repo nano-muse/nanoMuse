@@ -47,6 +47,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added Ainestra Cloud as an optional chat provider for your own key, with `deepseek-v4-pro` as the default.
 - Added HaryAI as an optional chat provider for your own key, with `deepseek-flash` as the default. Requests go through HaryAI, a third-party gateway.
 - Added Voight as an optional chat provider for your own key, with `qwen/qwen4-35b-a3b` as the default. Requests go through Voight, a third-party inference service.
+- Added AI API (aiapi.network) as an optional chat provider for your own key, with `deepseek-v4.1-flash` as the default. Requests go through AI API, a third-party gateway.
+- Added QuickSilver Pro as an optional chat provider for your own key, with `deepseek-v4.1-flash-1214` as the default. Requests go through QuickSilver Pro, a third-party gateway.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 - Added SearchApi as an optional source of Google results with your own key. The connection test and web search both reject incomplete replies. DuckDuckGo remains the default.

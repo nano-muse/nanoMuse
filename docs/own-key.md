@@ -80,6 +80,8 @@ short videos.
 | Ainestra Cloud | ● | | | | outside mainland China | [ainestracloud.com](https://ainestracloud.com) |
 | HaryAI | ● | | | | outside mainland China | [haryai.com](https://haryai.com/en/dashboard) |
 | Voight | ● | | | | outside mainland China | [voight.xyz](https://dashboard.voight.xyz/keys) |
+| AI API (aiapi.network) | ● | | | | outside mainland China | [aiapi.network](https://aiapi.network/keys) |
+| QuickSilver Pro | ● | | | | outside mainland China | [quicksilverpro.io](https://quicksilverpro.io/dashboard/) |
 | Ollama / LM Studio / vLLM (on your machine) | ● | | | | both | no key |
 
 Only Bailian has a dot under *Clips* because nanoMuse's clip generation speaks
@@ -129,6 +131,8 @@ or paste it into a chat.**
 - **Ainestra Cloud.** Get a [key](https://ainestracloud.com) for chat. Ainestra Cloud forwards your messages and their context from `https://api.ainestracloud.com/v1` to the selected model provider ([privacy policy](https://ainestracloud.com/privacy/)). The default is `deepseek-v4-pro`. Use your key to list models at `https://api.ainestracloud.com/v1/models`. See the [API docs](https://docs.ainestracloud.com/en/getting-started/overview/).
 - **HaryAI.** Get a [key](https://haryai.com/en/dashboard) for chat. Charges come out of your prepaid balance. HaryAI forwards your messages and their context from `https://api.haryai.com/v1` to the selected model provider ([privacy policy](https://haryai.com/en/legal/privacy)). The default is `deepseek-flash`. Use your key to list models at `https://api.haryai.com/v1/models` and choose a chat model. See the [API docs](https://haryai.com/en/docs/api).
 - **Voight.** Get a [key](https://dashboard.voight.xyz/keys) for chat. Charges come out of your prepaid balance. Voight forwards your messages and their context from `https://gateway.voight.xyz/v1` to the provider serving the selected model. See [what the gateway logs](https://docs.voight.xyz/gateway/models/trust). The default is `qwen/qwen4-35b-a3b`. You can also choose a chat model from the [public list](https://gateway.voight.xyz/v1/models).
+- **AI API (aiapi.network).** Get a [key](https://aiapi.network/keys) for chat. Charges come out of your prepaid balance, and each key can have a monthly limit. AI API forwards your messages and their context from `https://api.aiapi.network/v1` to an independent provider that runs the selected model. See [what it keeps](https://docs.aiapi.network/data). The default is `deepseek-v4.1-flash`. Use your key to list models at `https://api.aiapi.network/v1/models` and choose one whose `type` is `text`. See the [API docs](https://docs.aiapi.network).
+- **QuickSilver Pro.** Get a [key](https://quicksilverpro.io/dashboard/) for chat. Charges come out of your prepaid balance. QuickSilver Pro forwards your messages and their context from `https://api.quicksilverpro.io/v1` to the provider serving the selected model ([privacy policy](https://quicksilverpro.io/privacy/)). The default is `deepseek-v4.1-flash-1214`. You can also choose a chat model from the [model list](https://quicksilverpro.io/models/). See the [API docs](https://quicksilverpro.io/docs/).
 
 **Paste it into nanoMuse.**
 
