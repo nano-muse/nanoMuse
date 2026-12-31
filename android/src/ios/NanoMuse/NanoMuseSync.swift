@@ -963,7 +963,7 @@ final class NanoMuseSync: ObservableObject {
             try await pushChanges(token: token, restoring: missing, canRedirect: canRedirect)
         }
         if oversized {
-            throw NanoMuseCloudError(code: "sync_oversized", message: AppLocalized("Excluded (too large)"), status: 0)
+            throw NanoMuseCloudError(code: "sync_oversized", message: AppLocalized("Some chat content was too large to sync. It stays on this iPhone."), status: 0)
         }
     }
 
@@ -1262,8 +1262,8 @@ final class NanoMuseSync: ObservableObject {
                         reply = try await fillingHomeTail(cid, in: reply, token: token)
                         guard generation == epoch, active else { return }
                     } else if includeSides, !store.checkedMainTail, store.cursor > 0, store.cursorIncludesSides == true,
-                              let cid = store.mainCid, let entry = store.entries.values.first(where: { $0.cid == cid }),
-                              entry.needsMainTailRepair(remoteMids: store.remoteMids) {
+                              let cid = store.mainCid,
+                              store.entries.values.contains(where: { $0.cid == cid && $0.kind == "main" }) {
                         // Repair an existing table once, without rewinding its cursor or clearing receipts.
                         reply = try await fillingHomeTail(cid, in: reply, token: token)
                         guard generation == epoch, active else { return }

@@ -84,8 +84,6 @@ enum SyncReceiptsChecks {
         precondition(NanoMuseSyncRecovery.shouldResume(enabled: false, relayEnabled: true, unconfirmedOff: false))
 
         // A phone can already have local messages when side chats occupy the entire first page.
-        var entry = NanoMuseSyncEntry(cid: "home", kind: "main", knownMids: ["local"])
-        precondition(entry.needsMainTailRepair(remoteMids: ["side": "other"]))
         let original: [String: Any] = ["cursor": 304, "messages": [["cid": "side", "mid": "last", "seq": 304]]]
         let home: [String: Any] = ["cursor": 306, "messages": [
             ["cid": "home", "mid": "first", "seq": 2], ["cid": "home", "mid": "first", "seq": 2],
@@ -97,8 +95,13 @@ enum SyncReceiptsChecks {
         let rows = filled?["messages"] as? [[String: Any]]
         precondition(rows?.compactMap { $0["mid"] as? String } == ["first", "second", "last"])
         precondition(NanoMuseSyncRecovery.fillingHome("home", snapshot: original, home: [:]) == nil)
-        entry.knownMids.insert("first")
-        precondition(!entry.needsMainTailRepair(remoteMids: ["first": "other"]))
+        // Even an already delivered newer message doesn't prove that the old tail arrived.
+        let recent = ["cid": "home", "mid": "recent", "seq": 306] as [String: Any]
+        let partial: [String: Any] = ["cursor": 306, "messages": [recent]]
+        let catchUp: [String: Any] = ["messages": [["cid": "home", "mid": "first", "seq": 2], recent]]
+        let repaired = NanoMuseSyncRecovery.fillingHome("home", snapshot: partial, home: catchUp)
+        let repairedRows = repaired?["messages"] as? [[String: Any]]
+        precondition(repairedRows?.compactMap { $0["mid"] as? String } == ["first", "recent"])
     }
 
     static func main() throws {

@@ -137481,6 +137481,65 @@
         }
       }
     },
+    "Some chat content was too large to sync. It stays on this iPhone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some chat content was too large to sync. It stays on this iPhone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分聊天内容过大，无法同步，仍保留在这台 iPhone 上。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Chatinhalte waren zu groß für die Synchronisierung. Sie bleiben auf diesem iPhone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parte del contenido del chat era demasiado grande para sincronizarse. Se conserva en este iPhone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certains contenus de la conversation étaient trop volumineux pour être synchronisés. Ils restent sur cet iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一部のチャット内容はサイズが大きすぎるため、同期できませんでした。この iPhone には残っています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일부 대화 내용이 너무 커서 동기화되지 않았습니다. 해당 내용은 이 iPhone에 그대로 남아 있습니다."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Часть переписки слишком велика для синхронизации. Она остаётся на этом iPhone."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分聊天內容過大，無法同步，仍保留在這部 iPhone 上。"
+          }
+        }
+      }
+    },
     "Sync conversations between my devices" : {
       "extractionState" : "manual",
       "localizations" : {

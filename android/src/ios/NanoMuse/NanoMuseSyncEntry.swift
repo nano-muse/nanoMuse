@@ -113,10 +113,6 @@ struct NanoMuseSyncEntry: Codable {
         pushedUpdatedAt = nil
     }
 
-    func needsMainTailRepair(remoteMids: [String: String]) -> Bool {
-        kind == "main" && !knownMids.contains { remoteMids[$0] != nil }
-    }
-
     func needsHeader(title: String, restoring: Set<String>) -> Bool {
         pushedTitle != title || restoring.contains(cid)
     }
