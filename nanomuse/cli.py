@@ -803,17 +803,25 @@ def calendar_feeds(config: ConfigOpt = None) -> None:
 def calendar_add(name: str, url: str, config: ConfigOpt = None) -> None:
     """Connect a calendar by its private .ics link (or a path to an .ics file).
 
-    The link is kept in the vault; app-settings.json refers to it as {{vault:CALENDAR_NAME}}.
+    The link is kept in the vault; app-settings.json refers to it by a placeholder.
     """
-    import re
-
+    from nanomuse.calendar.vault_keys import (
+        allocate_calendar_vault_key,
+        calendar_toml_feeds,
+    )
     from nanomuse.config import apply_app_settings, load_app_settings, save_app_settings
     from nanomuse.vault import CredentialVault
 
+    name = name.strip()
+    if not name:
+        console.print("[red]the calendar needs a name[/red]")
+        raise typer.Exit(1)
     s = _settings(config)
-    secret = "CALENDAR_" + (re.sub(r"[^A-Z0-9]+", "_", name.upper()).strip("_") or "FEED")
-    CredentialVault(s.vault_file, s.vault_key_file).set(secret, url.strip())
     data = load_app_settings(s.data_dir)
+    toml_feeds = calendar_toml_feeds(s, data)
+    vault = CredentialVault(s.vault_file, s.vault_key_file)
+    secret = allocate_calendar_vault_key(name, data, s, toml_feeds, vault.names())
+    vault.set(secret, url.strip())
     cal = dict(data.get("calendar") or {})
     feeds = [f for f in cal.get("feeds") or [] if f.get("name") != name]
     feeds.append({"name": name, "url": f"{{{{vault:{secret}}}}}"})
@@ -833,23 +841,31 @@ def calendar_add(name: str, url: str, config: ConfigOpt = None) -> None:
 @calendar_app.command("remove")
 def calendar_remove(name: str, config: ConfigOpt = None) -> None:
     """Disconnect a calendar added with `calendar add` (feeds in config.toml are removed there)."""
-    import re
-
+    from nanomuse.calendar.vault_keys import (
+        calendar_toml_feeds,
+        feed_placeholder_key,
+        referenced_vault_keys,
+    )
     from nanomuse.config import load_app_settings, save_app_settings
     from nanomuse.vault import CredentialVault
 
+    name = name.strip()
     s = _settings(config)
     data = load_app_settings(s.data_dir)
     cal = dict(data.get("calendar") or {})
     feeds = cal.get("feeds") or []
-    if not any(f.get("name") == name for f in feeds):
+    toml_feeds = calendar_toml_feeds(s, data)
+    removed = next((f for f in feeds if f.get("name") == name), None)
+    if removed is None:
         console.print(f"[red]no calendar '{name}' was added from the app or the CLI[/red]")
         raise typer.Exit(1)
     cal["feeds"] = [f for f in feeds if f.get("name") != name]
     data["calendar"] = cal
     save_app_settings(s.data_dir, data)
-    secret = "CALENDAR_" + (re.sub(r"[^A-Z0-9]+", "_", name.upper()).strip("_") or "FEED")
-    CredentialVault(s.vault_file, s.vault_key_file).delete(secret)
+    secret = feed_placeholder_key(removed)
+    if secret:
+        if secret not in referenced_vault_keys(data, s, toml_feeds):
+            CredentialVault(s.vault_file, s.vault_key_file).delete(secret)
     console.print(f"removed {name}")
 
 
