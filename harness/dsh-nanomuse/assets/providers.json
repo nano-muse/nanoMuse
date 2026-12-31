@@ -693,6 +693,23 @@
       "verified": "2026-12"
     },
     {
+      "id": "aiapi-network",
+      "name": "AI API (aiapi.network)",
+      "name_zh": "AI API (aiapi.network)",
+      "protocol": "openai",
+      "base_url": "https://api.aiapi.network/v1",
+      "key_url": "https://aiapi.network/keys",
+      "auth": ["key"],
+      "regions": ["global"],
+      "capabilities": ["chat"],
+      "defaults": {
+        "chat": "deepseek-v4.1-flash"
+      },
+      "note": "AI API (aiapi.network) is a third-party gateway. It forwards your messages and their context to an independent provider that runs the selected model. Chat only. The default is deepseek-v4.1-flash. Charges come out of your prepaid balance.",
+      "note_zh": "AI API (aiapi.network) 是第三方网关，会将你的消息和上下文转发给运行所选模型的独立服务商。仅支持对话，默认模型是 deepseek-v4.1-flash，费用从预付余额扣除。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",
