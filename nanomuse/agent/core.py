@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from nanomuse import prompts
-from nanomuse.agent.context import fit_context
+from nanomuse.agent.context import fit_context, is_runtime_note
 from nanomuse.calendar import CalendarFeeds
 from nanomuse.config import LLMSettings, Settings
 from nanomuse.contacts import ContactBook
@@ -63,7 +63,13 @@ _REASONING_ONLY_NUDGE = (
     "Write your final response directly outside thinking tags.)"
 )
 _LEGACY_INTERNAL_NOTES = frozenset(
-    {_SCREENSHOT_NOTE, _EMPTY_REPLY_NUDGE, _REASONING_ONLY_NUDGE, prompts.STUCK_PROMPT}
+    {
+        _SCREENSHOT_NOTE,
+        _EMPTY_REPLY_NUDGE,
+        _REASONING_ONLY_NUDGE,
+        prompts.STUCK_PROMPT,
+        prompts.MAX_STEPS_PROMPT,
+    }
 )
 
 
@@ -483,11 +489,7 @@ class MuseAgent:
     @staticmethod
     def _is_user_turn(message: Message) -> bool:
         """A real person's message, not a note this runtime added to its own history."""
-        return (
-            message.role == Role.USER
-            and not message.meta.get("wrap_up")
-            and not message.meta.get("internal")
-        )
+        return message.role == Role.USER and not is_runtime_note(message)
 
     def _mark_legacy_internal_notes(self) -> None:
         """Older sessions saved these notes without the marker that keeps them out of
@@ -498,7 +500,7 @@ class MuseAgent:
                 message.role == Role.USER
                 and message.content in _LEGACY_INTERNAL_NOTES
                 and not message.meta.get("user_request")
-                and not message.meta.get("internal")
+                and not is_runtime_note(message)
             ):
                 message.meta["internal"] = True
 
@@ -526,9 +528,7 @@ class MuseAgent:
                 # leading tool exchange whole, even if that takes a few over the limit.
                 cutoff = slice(-limit, None).indices(len(msgs))[0]
                 while 0 < cutoff < len(msgs) and (
-                    msgs[cutoff].role == Role.TOOL
-                    or msgs[cutoff].meta.get("internal")
-                    or msgs[cutoff].meta.get("wrap_up")
+                    msgs[cutoff].role == Role.TOOL or is_runtime_note(msgs[cutoff])
                 ):
                     cutoff -= 1
             window = list(msgs[cutoff:])

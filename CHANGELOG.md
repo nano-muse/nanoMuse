@@ -14,7 +14,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Fixed a repeated sync overwriting a pending edit to a profile document, including files with no final newline. For #1226.
 - Fixed a delayed reminder resetting the next check-in after you changed or disabled it. For #1227.
-- Fixed the context window starting at an internal note such as a screenshot caption, leaving the note without the tool result it refers to. This also repairs conversations saved by an earlier version when they are loaded. Trimming now cuts only at a person's message and keeps a synthetic note with its exchange.
+- Kept screenshot captions and other runtime prompts with their original exchange when trimming long chats, including reopened chats. For #1228.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.

@@ -1030,6 +1030,7 @@ async def test_context_window_does_not_start_at_an_internal_screenshot_note(
         "(Your reply contained only internal thinking with no visible answer. "
         "Write your final response directly outside thinking tags.)",
         prompts.STUCK_PROMPT,
+        prompts.MAX_STEPS_PROMPT,
     ],
 )
 def test_loading_an_old_session_marks_its_runtime_notes(settings: Settings, tmp_path, note: str):

@@ -193,6 +193,25 @@ def test_context_budget_preserves_constraints_pairs_and_saved_history():
     assert "shortened" in packed[-1].content
 
 
+@pytest.mark.parametrize("marker", ["internal", "wrap_up"])
+def test_context_budget_evicts_a_runtime_note_with_its_exchange(marker: str) -> None:
+    call = ToolCall(function=Function(name="shot"))
+    note = Message.user("See the result above.", images=["shot.png"])
+    note.meta[marker] = True
+    request = Message.user("Now look at a different window.")
+    policy = Message.system("policy")
+    history = [
+        policy,
+        Message.assistant(tool_calls=[call]),
+        Message.tool("captured", call.id),
+        note,
+        request,
+    ]
+    # The picture fits alone. It is still part of the exchange that has to go.
+    limit = budgets.estimate_tokens([policy, note, request])
+    assert fit_context(history, None, limit, [request]) == [policy, request]
+
+
 def test_indivisible_context_is_refused_instead_of_dropping_instructions():
     request = Message.user("Do not send. " * 1000)
     with pytest.raises(budgets.BudgetExceeded, match="context"):
