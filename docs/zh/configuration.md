@@ -348,6 +348,8 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 日程会包含通过 `RDATE` 额外加入重复事件的日期，也支持全天日期。同一天重复列出时只显示一次，`EXDATE` 仍可排除某一次。带独立持续时间的 `RDATE`，即 `VALUE=PERIOD`，暂不支持，会被跳过。
 
+对于全天事件，无论重复规则使用大写还是小写，`UNTIL` 指定的截止日都包含在内。
+
 ```toml
 [connectors.calendar]
 enabled         = true
