@@ -54,6 +54,18 @@ from nanomuse.ui import UI
 MAX_SANDBOX_WRITE_RETRIES = 2
 SANDBOX_WRITE_RETRY_DELAYS = (0.2, 0.5)
 
+# Notes this runtime adds to its own history. A session saved by an older version
+# carries them without ``meta["internal"]``; loading it marks them from their text.
+_SCREENSHOT_NOTE = "[The screenshot that goes with the tool result above.]"
+_EMPTY_REPLY_NUDGE = "(Your reply was empty. Continue the task, or call `terminate` if it is done.)"
+_REASONING_ONLY_NUDGE = (
+    "(Your reply contained only internal thinking with no visible answer. "
+    "Write your final response directly outside thinking tags.)"
+)
+_LEGACY_INTERNAL_NOTES = frozenset(
+    {_SCREENSHOT_NOTE, _EMPTY_REPLY_NUDGE, _REASONING_ONLY_NUDGE, prompts.STUCK_PROMPT}
+)
+
 
 def _format_retry_summary(retries: list[dict[str, Any]]) -> str:
     parts = []
@@ -477,6 +489,19 @@ class MuseAgent:
             and not message.meta.get("internal")
         )
 
+    def _mark_legacy_internal_notes(self) -> None:
+        """Older sessions saved these notes without the marker that keeps them out of
+        the window's start. They are matched by exact text and left out when a
+        ``user_request`` marker says the person sent the same words."""
+        for message in self.messages:
+            if (
+                message.role == Role.USER
+                and message.content in _LEGACY_INTERNAL_NOTES
+                and not message.meta.get("user_request")
+                and not message.meta.get("internal")
+            ):
+                message.meta["internal"] = True
+
     def context_messages(self) -> list[Message]:
         """The window the model sees: the newest ``max_context_messages`` (never starting
         inside a tool exchange), with pictures only on the newest ``max_context_images``
@@ -878,9 +903,9 @@ class MuseAgent:
                             self.last_stop_reason = "empty_reply"
                         break
                     nudge = (
-                        "(Your reply contained only internal thinking with no visible answer. Write your final response directly outside thinking tags.)"
+                        _REASONING_ONLY_NUDGE
                         if response.reasoning and response.reasoning.strip()
-                        else "(Your reply was empty. Continue the task, or call `terminate` if it is done.)"
+                        else _EMPTY_REPLY_NUDGE
                     )
                     nudge_message = Message.user(nudge)
                     nudge_message.meta["internal"] = True
@@ -981,10 +1006,7 @@ class MuseAgent:
                 ):
                     # A tool result cannot carry an image, so the picture (the phone's screen)
                     # follows as a user message; models without vision get the text alone.
-                    screenshot = Message.user(
-                        "[The screenshot that goes with the tool result above.]",
-                        images=pictures[-2:],
-                    )
+                    screenshot = Message.user(_SCREENSHOT_NOTE, images=pictures[-2:])
                     screenshot.meta["internal"] = True
                     self.messages.append(screenshot)
                 if self._is_stuck():
@@ -1168,6 +1190,7 @@ class MuseAgent:
     def load_session(self, path: Path) -> int:
         data = json.loads(Path(path).read_text("utf-8"))
         self.messages = [Message.model_validate(m) for m in data.get("messages", [])]
+        self._mark_legacy_internal_notes()
         self.turns = int(data.get("turns", 0))
         self._repair_dangling_tool_calls()
         return len(self.messages)
