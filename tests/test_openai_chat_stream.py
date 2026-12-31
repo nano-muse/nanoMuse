@@ -304,3 +304,22 @@ async def test_sdk_handles_json_and_stream_errors_without_echoing_input(
         assert "private detail" not in str(failure.value)
     finally:
         await llm.close()
+
+
+async def test_stream_tool_call_extra_content_round_trips():
+    """Gemini 3 thought_signature arrives under extra_content.google and must be
+    sent back verbatim with the tool result, or the next turn fails with 400."""
+    from nanomuse.schema import Message
+
+    extra = {"google": {"thought_signature": "sig-123"}}
+    tc = NS(
+        index=0,
+        id="call_1",
+        function=NS(name="shell", arguments="{}"),
+        extra_content=extra,
+    )
+    chunks = [_chunk("", tool_calls=[tc]), _chunk(None, finish="tool_calls")]
+    resp = await _llm(chunks)._ask_stream({"model": "m", "messages": []}, None)
+    assert resp.tool_calls[0].extra_content == extra
+    wire = Message.assistant(tool_calls=resp.tool_calls).to_openai()
+    assert wire["tool_calls"][0]["extra_content"] == extra

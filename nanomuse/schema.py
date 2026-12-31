@@ -104,6 +104,10 @@ class ToolCall(BaseModel):
     id: str = Field(default_factory=new_id)
     type: Literal["function"] = "function"
     function: Function
+    # Provider extras that must round-trip verbatim (e.g. Google Gemini 3
+    # thought_signature under extra_content.google); dropping them makes
+    # the next tool-result turn fail with HTTP 400.
+    extra_content: dict[str, Any] | None = None
 
     @property
     def name(self) -> str:
@@ -173,6 +177,7 @@ class Message(BaseModel):
                         "name": tc.function.name,
                         "arguments": tc.function.wire_arguments(),
                     },
+                    **({"extra_content": tc.extra_content} if tc.extra_content else {}),
                 }
                 for tc in self.tool_calls
             ]

@@ -99,6 +99,18 @@ _RETRYABLE = (
 )
 
 
+def _extra_content(obj: Any) -> dict[str, Any] | None:
+    value = getattr(obj, "extra_content", None)
+    if isinstance(value, dict) and value:
+        return value
+    extra = getattr(obj, "model_extra", None)
+    if isinstance(extra, dict):
+        value = extra.get("extra_content")
+        if isinstance(value, dict) and value:
+            return value
+    return None
+
+
 class OpenAIChatLLM(BaseLLM):
     name = "openai"
     supports_native_tools = True
@@ -243,7 +255,10 @@ class OpenAIChatLLM(BaseLLM):
         tool_calls = [
             ToolCall(
                 id=tc.id or new_id(),
-                function=Function(name=tc.function.name, arguments=tc.function.arguments or "{}"),
+                function=Function(
+                    name=tc.function.name, arguments=tc.function.arguments or "{}"
+                ),
+                extra_content=_extra_content(tc),
             )
             for tc in (msg.tool_calls or [])
             if getattr(tc, "function", None) is not None
@@ -313,9 +328,15 @@ class OpenAIChatLLM(BaseLLM):
                         next_unindexed = idx + 1
                     else:
                         idx = max(tool_acc) if tool_acc else 0
-                    acc = tool_acc.setdefault(idx, {"id": None, "name": "", "arguments": ""})
+                    acc = tool_acc.setdefault(
+                        idx,
+                        {"id": None, "name": "", "arguments": "", "extra_content": None},
+                    )
                     if tc.id:
                         acc["id"] = tc.id
+                    extra = _extra_content(tc)
+                    if extra:
+                        acc["extra_content"] = extra
                     if tc.function is not None:
                         if tc.function.name:
                             acc["name"] += tc.function.name
@@ -355,6 +376,7 @@ class OpenAIChatLLM(BaseLLM):
             ToolCall(
                 id=acc["id"] or new_id(),
                 function=Function(name=acc["name"], arguments=acc["arguments"] or "{}"),
+                extra_content=acc.get("extra_content"),
             )
             for _, acc in sorted(tool_acc.items())
             if acc["name"]
