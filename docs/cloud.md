@@ -543,7 +543,9 @@ once a day ([#713](https://github.com/nano-muse/nanoMuse/issues/713)).
 
 A new device starts with the most recent 300 messages in the selected scope.
 If side chats fill that page and older messages exist, it also requests the
-latest 300 messages from the main chat. Older history stays on the relay.
+latest 300 messages from the main chat, even if the iPhone already has local
+messages. After an upgrade, an iPhone that has only local receipts for the
+main chat checks this tail once. Older history stays on the relay.
 After a disconnect, clients check for missed changes when the hub reconnects.
 A reconnect also checks for changes to the profile and shared documents.
 Clients that sync providers check their catalogues as well.
@@ -562,6 +564,11 @@ conversations' messages are trimmed first (their titles stay) and new side
 conversations past the cap are refused with `conversation_limit`. Turning the switch off on any device tells
 the relay, which deletes everything stored and refuses the other devices with
 `sync_off` until the switch is turned on again; their switches follow.
+While sync is off, the iPhone checks the account switch at sign-in, on return
+to the foreground, on reconnect and once a minute in the foreground.
+If another device turns sync back on, the iPhone pulls pending changes and
+keeps its receipts. A local request to turn sync off that has not been
+confirmed by the relay keeps the phone paused.
 *Delete synced conversations* on the same page empties the store and leaves the
 switch as it is. Nobody but the account's devices can read the store: the
 operator's admin page shows counts only (accounts with it on and off, how many

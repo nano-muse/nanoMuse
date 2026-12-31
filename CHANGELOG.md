@@ -99,6 +99,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### iOS
 
+- Fixed iPhone conversation sync staying paused after another device turned it back on, and missing recent main messages when side chats filled the first page. For #1238.
 - Fixed mislabeled pictures in chat history and after resizing or syncing an attachment.
 - Omitted the text output limit when requesting images through the native Gemini provider. For #1131.
 - Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.

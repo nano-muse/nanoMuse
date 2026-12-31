@@ -90,6 +90,10 @@ final class NanoMuseSync: ObservableObject {
         /// Whether this table has pulled at least once: a push waits for that (C8 — a device that
         /// has never pulled pulls first, so its main joins the account's instead of racing it).
         var pulled = false
+        /// An offline attempt to switch off must not be undone by a later state read.
+        var unconfirmedOff = false
+        /// Old clients could advance past the main history when side chats filled the tail.
+        var checkedMainTail = false
         /// Message id (lowercase) → the name of the device it was written on, for the texts
         /// that came down from elsewhere (the bubble's "From {device}").
         var remoteMids: [String: String] = [:]
@@ -115,6 +119,8 @@ final class NanoMuseSync: ObservableObject {
             mainCid = try c.decodeIfPresent(String.self, forKey: .mainCid)
             pendingDeletes = try c.decodeIfPresent([String].self, forKey: .pendingDeletes) ?? []
             pulled = try c.decodeIfPresent(Bool.self, forKey: .pulled) ?? (cursor > 0)
+            unconfirmedOff = try c.decodeIfPresent(Bool.self, forKey: .unconfirmedOff) ?? false
+            checkedMainTail = try c.decodeIfPresent(Bool.self, forKey: .checkedMainTail) ?? false
             remoteMids = try c.decodeIfPresent([String: String].self, forKey: .remoteMids) ?? [:]
             deferred = try c.decodeIfPresent([Pending].self, forKey: .deferred) ?? []
             mainSession = try c.decodeIfPresent(String.self, forKey: .mainSession)
@@ -170,6 +176,7 @@ final class NanoMuseSync: ObservableObject {
     private var pushAgain = false
     private var pushDebounce: Task<Void, Never>?
     private var pullTimer: Timer?
+    private var recovery = NanoMuseSyncRecovery()
     /// 401: nothing more until the account changes.
     private var haltedAccount: String?
     private var observers: [NSObjectProtocol] = []
@@ -185,7 +192,9 @@ final class NanoMuseSync: ObservableObject {
 
     /// The local switch; the relay's own is `serverEnabled`.
     var enabled: Bool {
-        get { UserDefaults.standard.object(forKey: Keys.enabled) == nil ? true : UserDefaults.standard.bool(forKey: Keys.enabled) }
+        get {
+            !store.unconfirmedOff && (UserDefaults.standard.object(forKey: Keys.enabled) == nil || UserDefaults.standard.bool(forKey: Keys.enabled))
+        }
         set { UserDefaults.standard.set(newValue, forKey: Keys.enabled) }
     }
 
@@ -334,6 +343,13 @@ final class NanoMuseSync: ObservableObject {
     /// sign-in sat on an empty draft while the other device's main chat waited on the relay.
     func accountChanged() {
         generation += 1
+        recovery = NanoMuseSyncRecovery()
+        pullTimer?.invalidate()
+        pullTimer = nil
+        serverEnabled = nil
+        serverMediaEnabled = nil
+        conversationCount = 0
+        messageCount = 0
         load()
         if accountKey.isEmpty {
             // signed out: what the relay said about the account's conversations is forgotten and
@@ -353,7 +369,7 @@ final class NanoMuseSync: ObservableObject {
     /// follows (the pull schedules the push).
     private func signedIn() {
         haltedAccount = nil
-        guard started, active else { return }
+        guard started, NanoMuseCloud.isSignedIn else { return }
         pull()
         if inForeground { startPullTimer() }
     }
@@ -420,7 +436,7 @@ final class NanoMuseSync: ObservableObject {
 
     private func foregrounded() {
         inForeground = true
-        guard active else { return }
+        guard NanoMuseCloud.isSignedIn else { return }
         pull()
         startPullTimer()
     }
@@ -448,7 +464,7 @@ final class NanoMuseSync: ObservableObject {
         guard (frame["what"] as? String ?? "conversations") == "conversations" else { return }
         if let from = frame["from"] as? String, from == NanoMuseHub.shared.deviceId { return }
         let cursor = (frame["cursor"] as? Int) ?? Int((frame["cursor"] as? Double) ?? 0)
-        if cursor > store.cursor { pull() }
+        if !enabled || cursor > store.cursor { pull() }
     }
 
     // MARK: - Hooks from the chat
@@ -524,31 +540,52 @@ final class NanoMuseSync: ObservableObject {
 
     // MARK: - Data controls
 
-    /// Reads the relay's switch and counts.
+    /// A remote re-enable resumes pending changes. Only a local switch-on clears receipts.
     func refreshState() async {
-        guard NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
+        guard !clearing, NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
+        load()
         let epoch = generation
+        let account = accountKey
+        guard loaded, store.account == account, !account.isEmpty, haltedAccount != account,
+              recovery.beginRead(epoch) else { return }
         do {
             let reply = try await NanoMuseCloud.call("GET", "/v1/sync/state", body: nil, token: token)
-            guard generation == epoch else { return }
+            guard recovery.finishRead(epoch), generation == epoch, accountKey == account,
+                  NanoMuseCloud.apiKey == token, haltedAccount != account, !clearing,
+                  let on = reply["enabled"] as? Bool else { return }
+            let resume = NanoMuseSyncRecovery.shouldResume(enabled: enabled, relayEnabled: on, unconfirmedOff: store.unconfirmedOff)
+            if store.unconfirmedOff && on { return }
+            if !on && enabled { generation += 1 }
             apply(state: reply)
             lastError = nil
+            if resume, started { pull() }
         } catch {
-            if generation == epoch { note(error) }
+            if recovery.finishRead(epoch), generation == epoch, accountKey == account, NanoMuseCloud.apiKey == token { note(error) }
         }
     }
 
     /// The switch: off → the relay deletes everything and this phone stops; on → an empty store,
     /// this phone's conversations go up again.
     func setEnabled(_ on: Bool) async {
+        guard !clearing, NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
+        load()
+        guard loaded, store.account == accountKey else { return }
         generation += 1
-        enabled = on
-        guard NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
         let epoch = generation
+        recovery.beginChange(epoch)
+        defer { recovery.finishChange(epoch) }
+        if !on {
+            enabled = false
+            store.unconfirmedOff = true
+            pushDebounce?.cancel()
+            save()
+        }
         do {
             let reply = try await NanoMuseCloud.call("PUT", "/v1/sync/state", body: ["enabled": on], token: token)
-            guard generation == epoch else { return }
+            guard generation == epoch, NanoMuseCloud.apiKey == token, reply["enabled"] as? Bool == on else { return }
+            store.unconfirmedOff = false
             apply(state: reply)
+            save()
             lastError = nil
             if on {
                 load()
@@ -557,11 +594,9 @@ final class NanoMuseSync: ObservableObject {
                 // everything this phone has goes up — the full backfill, oldest first.
                 store.pulled = false
                 save()
-                foregrounded()
-            } else {
-                pullTimer?.invalidate()
-                pullTimer = nil
+                pull()
             }
+            if inForeground { startPullTimer() }
         } catch {
             if generation == epoch { note(error) }
         }
@@ -573,6 +608,8 @@ final class NanoMuseSync: ObservableObject {
         revision += 1
         guard NanoMuseCloud.isSignedIn, let token = NanoMuseCloud.apiKey else { return }
         let epoch = generation
+        recovery.beginChange(epoch)
+        defer { recovery.finishChange(epoch) }
         do {
             let reply = try await NanoMuseCloud.call("PUT", "/v1/sync/state", body: ["media_enabled": on], token: token)
             guard generation == epoch else { return }
@@ -609,6 +646,10 @@ final class NanoMuseSync: ObservableObject {
 
     private func apply(state reply: [String: Any]) {
         if let on = reply["enabled"] as? Bool {
+            if !on && store.unconfirmedOff {
+                store.unconfirmedOff = false
+                save()
+            }
             serverEnabled = on
             enabled = on
         }
@@ -1124,28 +1165,27 @@ final class NanoMuseSync: ObservableObject {
         return rows.contains { $0["cid"] as? String == cid && $0["deleted"] as? Bool != true } ? nil : cid
     }
 
-    private func fillingHomeTail(_ reply: [String: Any], token: String) async throws -> [String: Any] {
-        guard let cid = Self.missingHome(in: reply) else { return reply }
-        let epoch = generation
-        let local = store.entries.first(where: { $0.value.cid == cid })?.key ?? ownMainSessionId()
-        if let local, await ChatStore.shared.messageCount(sessionId: local) > 0 { return reply }
-        guard generation == epoch else { return reply }
+    private func fillingHomeTail(_ cid: String, in reply: [String: Any], token: String) async throws -> [String: Any] {
         let path = Self.pullPath(since: 0, sideChats: false, tail: Self.tail)
         let home = try await NanoMuseCloud.call("GET", path, body: nil, token: token)
-        let rows = reply["messages"] as? [[String: Any]] ?? []
-        let seen = Set(rows.compactMap { $0["mid"] as? String })
-        let extra = (home["messages"] as? [[String: Any]] ?? []).filter {
-            $0["cid"] as? String == cid && !seen.contains($0["mid"] as? String ?? "")
+        guard let filled = NanoMuseSyncRecovery.fillingHome(cid, snapshot: reply, home: home) else {
+            throw URLError(.badServerResponse)
         }
-        // Keep the original all-scope cursor. A side message may have arrived during this GET.
-        var filled = reply
-        filled["messages"] = extra + rows
         return filled
     }
 
     /// What the other devices wrote since our cursor, applied in `seq` order.
     func pull() {
-        guard active, let token = NanoMuseCloud.apiKey else { return }
+        guard !clearing, NanoMuseCloud.isSignedIn, haltedAccount != accountKey else { return }
+        if !enabled {
+            let epoch = generation
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == epoch, !self.enabled else { return }
+                await self.refreshState()
+            }
+            return
+        }
+        guard let token = NanoMuseCloud.apiKey else { return }
         if pulling || pushing { pullAgain = true; return }
         load()
         guard loaded, store.account == accountKey else { return }
@@ -1173,14 +1213,25 @@ final class NanoMuseSync: ObservableObject {
                     let path = Self.pullPath(since: plan.since, sideChats: includeSides, tail: plan.tail)
                     var reply = try await NanoMuseCloud.call("GET", path, body: nil, token: token)
                     guard generation == epoch, active else { return }
-                    if includeSides, !store.pulled, store.cursor == 0, plan.tail != nil {
-                        reply = try await fillingHomeTail(reply, token: token)
+                    guard let cursor = reply["cursor"] as? Int, cursor >= plan.since,
+                          reply["messages"] is [[String: Any]], reply["conversations"] is [[String: Any]] else {
+                        throw URLError(.badServerResponse)
+                    }
+                    // A local draft or previous empty pull does not prove we have the main history.
+                    if includeSides, store.cursor == 0, plan.tail != nil, let cid = Self.missingHome(in: reply) {
+                        reply = try await fillingHomeTail(cid, in: reply, token: token)
+                        guard generation == epoch, active else { return }
+                    } else if includeSides, !store.checkedMainTail, store.cursor > 0, store.cursorIncludesSides == true,
+                              let cid = store.mainCid, let entry = store.entries.values.first(where: { $0.cid == cid }),
+                              entry.needsMainTailRepair(remoteMids: store.remoteMids) {
+                        // Repair an existing table once, without rewinding its cursor or clearing receipts.
+                        reply = try await fillingHomeTail(cid, in: reply, token: token)
                         guard generation == epoch, active else { return }
                     }
                     let changed = await apply(changes: reply, emptyAtPullStart: &emptyAtPullStart)
                     guard generation == epoch else { return }
                     touched = touched || changed
-                    let cursor = (reply["cursor"] as? Int) ?? Int((reply["cursor"] as? Double) ?? 0)
+                    store.checkedMainTail = true
                     if let replay = plan.replayFrom, cursor > replay {
                         // Keep the previous cursor durable until the gap is read. On a network
                         // failure, the next pull can safely replay the tail and the gap again.
@@ -1639,6 +1690,7 @@ final class NanoMuseSync: ObservableObject {
                 return
             }
             if cloud.status == 409 && cloud.code == "sync_off" {
+                generation += 1
                 enabled = false
                 serverEnabled = false
                 lastError = nil
