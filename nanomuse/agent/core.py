@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from nanomuse import prompts
-from nanomuse.agent.context import fit_context
+from nanomuse.agent.context import fit_context, is_runtime_note
 from nanomuse.calendar import CalendarFeeds
 from nanomuse.config import LLMSettings, Settings
 from nanomuse.contacts import ContactBook
@@ -53,6 +53,24 @@ from nanomuse.ui import UI
 
 MAX_SANDBOX_WRITE_RETRIES = 2
 SANDBOX_WRITE_RETRY_DELAYS = (0.2, 0.5)
+
+# Notes this runtime adds to its own history. A session saved by an older version
+# carries them without ``meta["internal"]``; loading it marks them from their text.
+_SCREENSHOT_NOTE = "[The screenshot that goes with the tool result above.]"
+_EMPTY_REPLY_NUDGE = "(Your reply was empty. Continue the task, or call `terminate` if it is done.)"
+_REASONING_ONLY_NUDGE = (
+    "(Your reply contained only internal thinking with no visible answer. "
+    "Write your final response directly outside thinking tags.)"
+)
+_LEGACY_INTERNAL_NOTES = frozenset(
+    {
+        _SCREENSHOT_NOTE,
+        _EMPTY_REPLY_NUDGE,
+        _REASONING_ONLY_NUDGE,
+        prompts.STUCK_PROMPT,
+        prompts.MAX_STEPS_PROMPT,
+    }
+)
 
 
 def _format_retry_summary(retries: list[dict[str, Any]]) -> str:
@@ -477,6 +495,24 @@ class MuseAgent:
         )
 
     # ------------------------------------------------------------------ context window
+    @staticmethod
+    def _is_user_turn(message: Message) -> bool:
+        """A real person's message, not a note this runtime added to its own history."""
+        return message.role == Role.USER and not is_runtime_note(message)
+
+    def _mark_legacy_internal_notes(self) -> None:
+        """Older sessions saved these notes without the marker that keeps them out of
+        the window's start. They are matched by exact text and left out when a
+        ``user_request`` marker says the person sent the same words."""
+        for message in self.messages:
+            if (
+                message.role == Role.USER
+                and message.content in _LEGACY_INTERNAL_NOTES
+                and not message.meta.get("user_request")
+                and not is_runtime_note(message)
+            ):
+                message.meta["internal"] = True
+
     def context_messages(self) -> list[Message]:
         """The window the model sees: the newest ``max_context_messages`` (never starting
         inside a tool exchange), with pictures only on the newest ``max_context_images``
@@ -492,17 +528,17 @@ class MuseAgent:
             # Never start in the middle of a tool exchange: advance to the next user message.
             # The step-limit wrap-up prompt is not a boundary: cutting there would leave the
             # next turn only the wrap-up, none of the work it sums up.
-            while cutoff < len(msgs) and (
-                msgs[cutoff].role != Role.USER or msgs[cutoff].meta.get("wrap_up")
-            ):
+            while cutoff < len(msgs) and not self._is_user_turn(msgs[cutoff]):
                 cutoff += 1
-            if cutoff >= len(msgs) or all(m.role != Role.USER for m in msgs[cutoff + 1 :]):
+            if cutoff >= len(msgs) or not any(self._is_user_turn(m) for m in msgs[cutoff + 1 :]):
                 # A single long turn can fill the window, and after one the next user
                 # message is the only boundary left: cutting there would leave the model
                 # nothing of the work before it. Keep the newest messages instead, with the
                 # leading tool exchange whole, even if that takes a few over the limit.
                 cutoff = slice(-limit, None).indices(len(msgs))[0]
-                while 0 < cutoff < len(msgs) and msgs[cutoff].role == Role.TOOL:
+                while 0 < cutoff < len(msgs) and (
+                    msgs[cutoff].role == Role.TOOL or is_runtime_note(msgs[cutoff])
+                ):
                     cutoff -= 1
             window = list(msgs[cutoff:])
         return keep_newest_images(window, self.settings.agent.max_context_images)
@@ -880,11 +916,13 @@ class MuseAgent:
                             self.last_stop_reason = "empty_reply"
                         break
                     nudge = (
-                        "(Your reply contained only internal thinking with no visible answer. Write your final response directly outside thinking tags.)"
+                        _REASONING_ONLY_NUDGE
                         if response.reasoning and response.reasoning.strip()
-                        else "(Your reply was empty. Continue the task, or call `terminate` if it is done.)"
+                        else _EMPTY_REPLY_NUDGE
                     )
-                    self.messages.append(Message.user(nudge))
+                    nudge_message = Message.user(nudge)
+                    nudge_message.meta["internal"] = True
+                    self.messages.append(nudge_message)
                     continue
 
                 empty_replies = 0  # only replies in a row count, and this one asked for a tool
@@ -981,15 +1019,14 @@ class MuseAgent:
                 ):
                     # A tool result cannot carry an image, so the picture (the phone's screen)
                     # follows as a user message; models without vision get the text alone.
-                    self.messages.append(
-                        Message.user(
-                            "[The screenshot that goes with the tool result above.]",
-                            images=pictures[-2:],
-                        )
-                    )
+                    screenshot = Message.user(_SCREENSHOT_NOTE, images=pictures[-2:])
+                    screenshot.meta["internal"] = True
+                    self.messages.append(screenshot)
                 if self._is_stuck():
                     logger.warning("agent seems stuck; nudging")
-                    self.messages.append(Message.user(prompts.STUCK_PROMPT))
+                    stuck = Message.user(prompts.STUCK_PROMPT)
+                    stuck.meta["internal"] = True
+                    self.messages.append(stuck)
             else:
                 # Step budget exhausted: ask for a wrap-up without tools.
                 # The window is taken before the prompt joins the history: as the newest
@@ -1166,6 +1203,7 @@ class MuseAgent:
     def load_session(self, path: Path) -> int:
         data = json.loads(Path(path).read_text("utf-8"))
         self.messages = [Message.model_validate(m) for m in data.get("messages", [])]
+        self._mark_legacy_internal_notes()
         self.turns = int(data.get("turns", 0))
         self._repair_dangling_tool_calls()
         return len(self.messages)

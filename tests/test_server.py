@@ -1174,17 +1174,18 @@ def test_goals_api(server):
 
 def test_goal_categories_check_ins_and_proposals_api(server):
     client, service, llm = server
+    tomorrow = (datetime.now().date() + timedelta(days=1)).isoformat()
     g = client.post(
         "/api/goals",
         json={
             "title": "Call mum weekly",
             "category": "family",
-            "due": "2026-12-31",
+            "due": tomorrow,
             "check_in": "weekly sun 18:00",
             "steps": ["Pick a time", "Call"],
         },
     ).json()
-    assert g["category"] == "family" and g["due"] == "2026-12-31" and g["overdue"] is False
+    assert g["category"] == "family" and g["due"] == tomorrow and g["overdue"] is False
     assert g["check_in"] == "weekly sun 18:00" and g["next_check_in"]
     assert client.get("/api/goals?category=family").json()[0]["id"] == g["id"]
     assert client.get("/api/goals?category=health").json() == []
@@ -3720,11 +3721,11 @@ def test_triggers_start_work_from_mail_events_and_webhooks(
     assert client.get("/api/triggers").json()["mail_error"] == "no mailbox is connected"
     settings.connectors.email.enabled = True
     assert client.get("/api/triggers").json()["mail_error"] == ""
-    looks: list[int] = []
+    looks: list[int | None] = []
 
-    async def fake_look(self, last_uid: int):  # noqa: ANN001, ANN202
+    async def fake_look(self, last_uid: int | None):  # noqa: ANN001, ANN202
         looks.append(last_uid)
-        if last_uid == 0:
+        if last_uid is None:
             return [], 40  # first look: only the high-water mark
         return (
             [
@@ -3760,7 +3761,7 @@ def test_triggers_start_work_from_mail_events_and_webhooks(
     # the poll interval has not passed: nothing happens
     client.portal.call(lambda: asyncio.get_event_loop().create_task(service._poll_mail()))
     time.sleep(0.2)
-    assert looks == [0]
+    assert looks == [None]
     service._mail_polled_at = None  # a new trigger (or the clock) makes it look again
     llm.script.append(
         LLMResponse(

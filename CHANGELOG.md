@@ -12,6 +12,9 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Fixed a repeated sync overwriting a pending edit to a profile document, including files with no final newline. For #1226.
+- Fixed a delayed reminder resetting the next check-in after you changed or disabled it. For #1227.
+- Kept screenshot captions and other runtime prompts with their original exchange when trimming long chats, including reopened chats. For #1228.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Added optional Python subtask records and per-role execution limits. Subtasks can use the model key saved in the vault. Cancelled or interrupted work is no longer reported as complete, and restarting a server leaves other servers’ live tasks alone. For #923, #924 and #925.
@@ -21,6 +24,10 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
 - Fixed late completions restarting cancelled routines or counting a run twice.
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
+- Fixed calendar events disappearing at midnight or across daylight saving changes. Free time now counts elapsed minutes and ignores events marked as free or lasting zero minutes. For #1215, #1216, #1220 and #1225.
+- Fixed calendar text and date parsing, including quoted parameters and multiline drafts. Invalid dates and out-of-range searches now return a clear error. For #1214, #1217, #1218, #1219, #1224, #1234 and #1235.
+- Fixed incomplete downloads, damaged entries and interrupted writes losing other saved calendar events. For #1221, #1222 and #1236.
+- Fixed calendars with similar names overwriting each other's links, and removed or replaced subscriptions still showing old events. Reconnect any link already overwritten by an older version. For #1223, #1232 and #1233.
 - Added the model and its confidence, when known, to memory recall. Close matches now favor entries you wrote. Undoing an explicit correction restores your original wording and its priority. For #932.
 - Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
 - Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.
@@ -33,6 +40,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Clarified that `nanomuse goals shadow` counts runs where a goal was marked done but needed a new plan. The ledger does not show who marked it done. For #1197.
 - Fixed remote tasks returning an older answer when the current task had none. Background notes no longer appear in the other device's progress updates.
 - Fixed an answer being replaced by "Task finished with status" when the model wrote it beside a `terminate` call without a summary.
+- Added multiple mailboxes to the email connector: `[[connectors.email.accounts]]` adds named accounts next to the main mailbox, `read_emails` and `send_email` take an `account` argument, and mail triggers and the context watch cover every mailbox. Existing single-mailbox configuration works unchanged.
+- Kept mailbox credentials and reading positions separate. A busy or unreachable inbox no longer skips mail in another one, and triggers catch the first delivery to a previously empty inbox.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.

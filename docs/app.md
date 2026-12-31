@@ -69,14 +69,16 @@ For PNG, JPEG, GIF and WebP attachments, the preview and the model request use t
 
 The daily routine and manual requests without a topic can prepare a brief, draft, checklist or question. For example, an upcoming pilot review and your saved preference for a named decision owner can become a meeting outline. Expand *What this is based on* to read excerpts from your own records. *Edit draft* opens the text in the composer. *Already handled* removes preparation for the current version of that commitment and leaves the original goal or event in place. *While you were away* lists background results, files and pending approvals or questions.
 
-If posts, activity, *Next up* or the calendar cannot load, that section shows the error and *Try again*. A retry fetches only that section. A failed refresh keeps the last successful content visible alongside the error.
+If posts, activity, *Next up* or the calendar cannot load, tap *Try again* to reload that section. A failed refresh keeps the last successful content visible alongside the error. If you replace a calendar link, events from the old link disappear immediately.
+
+Older calendar caches do not record which link supplied the events. After upgrading from that format, each subscription needs one successful refresh before you can read it offline. To refresh now, choose *Connections → Calendar → Read again*.
 
 **Ideas.** Suggestions generated from your goals, memory and recent conversation, grouped by area: planning, research, goals, money, health, home, learning, people, files, fun. Tap one to send it as a message; *Refresh* regenerates.
 
 **Goals.** Two lists. *Tracking* is what gets checked on a schedule (a goal with a check-in cadence); *Goals* is the rest, done step by step. Each row has a check circle that fills as the plan progresses, one line of status (next check-in, last update, due date) and the count of steps done. Goals are created by the agent or by you (the `+` button), filed under an area of life (health, finance, career, learning, relationships, family, home, travel, creative) with an optional target date and an optional check-in cadence. Each goal has a plan; steps are pending, in progress, done or blocked, with notes. *Work on it now* runs one background pass on that goal and posts the result to the main chat; *Check in with me now* sends the reminder message right away.
 
 - *Target date.* Cards say "Due in 5 days" / "Was due Sep 12"; overdue goals go first when the background pass picks what to work on, and the agent is told about them.
-- *Check-ins.* "Every day at 08:00", "Weekdays at 07:30", "Mondays at 09:00", "Monthly on the 1st": at that time the agent sends one short message (what the goal is about, what the next small step is, how is it going) and does no work. Check-ins arrive at any proactivity level (you asked for them) but wait out quiet hours. The *Upcoming* view lists the next ones. Routines and check-ins use the local time on the scheduled date. A daily 08:00 schedule stays at 08:00 across daylight saving changes.
+- *Check-ins.* "Every day at 08:00", "Weekdays at 07:30", "Mondays at 09:00", "Monthly on the 1st": at that time the agent sends one short message (what the goal is about, what the next small step is, how is it going) and does no work. Check-ins arrive at any proactivity level (you asked for them) but wait out quiet hours. The *Upcoming* view lists the next ones. Routines and check-ins use the local time on the scheduled date. A daily 08:00 schedule stays at 08:00 across daylight saving changes. If you reschedule or turn off a check-in while a reminder is on its way, the new setting stands.
 - *Plan changes.* When the agent learns the plan no longer fits, it does not edit it; it proposes a revised set of remaining steps with a reason. The proposal shows as a card at the top of Goals and inside the goal: *Use nanoMuse's plan* keeps the finished steps and swaps the rest, *Keep my plan* leaves everything as it is. Either way a note lands on the goal.
 
 **Reminders and routines.** Say it in chat ("remind me at six to call mum", "every weekday at 07:30 give me a one-line weather check") or add one under *Upcoming*. A *reminder* is one short message at the time you named, in the chat you set it from, and nothing else; a *routine* is a task the agent does at that time with its tools (read the inbox, check a page, run a script) and then reports on. Cadences are the check-in grammar: `daily 08:00`, `weekdays 07:30`, `weekly mon 09:00`, `monthly 1 09:00`. A time you named is kept whatever the proactivity level or the quiet hours; if the chat is busy the message queues behind the conversation rather than being skipped. Fired items stay listed for a week under *finished recently*. The same list is available from the terminal: `nanomuse reminders list | add | cancel`.
@@ -161,8 +163,11 @@ The bridge is limited to that space. Closing, leaving or reloading the page canc
   `EMAIL_ADDRESS`, `EMAIL_PASSWORD`) and IMAP/SMTP servers; *Connect* proves both
   sign-ins and *Disconnect* removes the credentials and tools.
   **Calendar**: a private `.ics` link or file, working hours and *Read again*;
-  links live in the vault as `CALENDAR_<NAME>`, today's events appear in the Feed,
-  and a drafted event opens with *Add to calendar*.
+  links live in the vault under separate keys (usually `CALENDAR_<NAME>`, with a
+  numbered key when two names would otherwise share one), today's events appear in
+  the Feed, and a drafted event opens with *Add to calendar*. A link overwritten by
+  an older version needs that feed to be reconnected.
+  Drafts take dates (`YYYY-MM-DD`) or local times (`YYYY-MM-DD HH:MM`, also with a `T` separator). Use the same format for both ends and omit time zone offsets.
   **Contacts**: a `.vcf` upload, path or link (vault: `CONTACTS_<NAME>`), counts and
   search; *My contacts* is the book the agent fills from chat.
   **Browser**: on/off, with the install hint when Playwright is missing.
@@ -315,8 +320,8 @@ Everything the app does goes through this API, so another front-end (a Telegram 
 | PUT / DELETE | `/api/connections/email` | save `{address, password, imap_host, imap_port, smtp_host, smtp_port, smtp_starttls, enabled}` (address and password go to the vault) / disconnect and forget the credentials |
 | POST | `/api/connections/email/test` | sign in to IMAP and SMTP: `{ok, inbox}` or `{ok: false, error}` |
 | PUT | `/api/connections/calendar` `{enabled, day_start, day_end, refresh_minutes}` | working hours and refresh; 400 for a malformed time |
-| POST · DELETE | `/api/connections/calendar/feeds` `{name, url}` · `/api/connections/calendar/feeds/{name}` | add or replace a feed (the link goes to the vault as `CALENDAR_<NAME>`; read at once; `error` says why not) / remove one added from the app |
-| POST | `/api/connections/calendar/test` | re-read every feed: `{ok, events, feeds}` or `{ok: false, error}` |
+| POST · DELETE | `/api/connections/calendar/feeds` `{name, url}` · `/api/connections/calendar/feeds/{name}` | add or replace a feed (the link goes to its own vault entry, usually `CALENDAR_<NAME>` with a numbered key if another reference already uses it; read at once; `error` says why not) / remove one added from the app and delete its entry only when nothing else references it |
+| POST | `/api/connections/calendar/test` | re-read every feed: `{ok, events, feeds}` or `{ok: false, error}`. A truncated download reports an error and keeps the last complete snapshot of that subscription |
 | GET | `/api/calendar` | `{configured, today, events[{uid, summary, start, end, all_day, location, description, calendar}], feeds[], fetched_at, stale}`: today's and tomorrow's events |
 | PUT | `/api/connections/contacts` `{enabled}` | turn the contacts tool on or off |
 | POST · DELETE | `/api/connections/contacts/sources` `{name, url}` · `/api/connections/contacts/sources/{name}` | add or replace an address book: a `.vcf` path, or a link kept in the vault as `CONTACTS_<NAME>` (read at once; `error` says why not) / remove one added from the app |

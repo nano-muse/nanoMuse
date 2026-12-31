@@ -32,7 +32,8 @@ context window. Provider-reported usage replaces the estimate after a completed 
 Choose a context limit that leaves room for the configured output.
 
 When a request is too large, copies of tool results keep a labelled head and tail,
-then old exchanges are removed as complete groups. Current-task user requests and
+then old exchanges are removed as complete groups, including any screenshot captions
+or other runtime prompts attached to them. Current-task user requests and
 system instructions are retained intact, as are tool-call arguments. A request that
 still cannot fit stops with a context-budget explanation before contacting the model.
 The stored conversation keeps the original text. Each tool-result shortening writes

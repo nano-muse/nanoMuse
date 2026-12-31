@@ -114,7 +114,11 @@ nanomuse calendar feeds                                                         
 nanomuse calendar remove Family
 ```
 
-Feeds are re-read every `refresh_minutes` by the running server; `agenda --refresh` fetches now. The agent has the same view through its `calendar` tool, plus `draft`, which writes an `.ics` the app shows as an *Add to calendar* card; it never writes to your calendar directly.
+The server checks subscriptions every `refresh_minutes`. Run `agenda --refresh` to check now. An event with no duration at midnight appears on the new day. A meeting ending at midnight stays on the previous day.
+
+`calendar free` measures elapsed minutes, even when the clock changes. All-day events, events marked as free and events with no duration leave that time available. Both `agenda` and `free` reject date ranges that cannot be represented, including any range that needs a day after 9999-12-31.
+
+The `calendar` tool reads the same schedule. Its `draft` action writes an `.ics` file the app shows as an *Add to calendar* card. You decide whether to add it.
 
 ## Contacts
 

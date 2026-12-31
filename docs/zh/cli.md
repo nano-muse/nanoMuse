@@ -122,7 +122,11 @@ nanomuse calendar feeds                                                         
 nanomuse calendar remove Family
 ```
 
-服务器按 `refresh_minutes` 指定的间隔刷新日历订阅。使用 `agenda --refresh` 可立即刷新。智能体的 `calendar` 工具能读取相同日程，还能通过 `draft` 生成 `.ics` 日历交换文件。App 会将文件显示为「添加到日历」卡片，供你确认添加，不会直接修改你的日历。
+服务器按 `refresh_minutes` 指定的间隔刷新日历订阅。运行 `agenda --refresh` 可立即刷新。午夜的零时长事件显示在新的一天，午夜结束的会议只显示在前一天。
+
+`calendar free` 按实际经过的分钟数计算空档，夏令时切换当天也一样。全天事件、标为空闲的事件和零时长事件都不占用工作时间。`agenda` 和 `free` 遇到超出日期范围的查询会报错，例如查询的结束边界需要用到 9999-12-31 之后的日期。
+
+智能体的 `calendar` 工具读取同一份日程。`draft` 生成 `.ics` 文件，App 将它显示为「添加到日历」卡片，由你确认是否添加。
 
 ## 联系人 {#contacts}
 

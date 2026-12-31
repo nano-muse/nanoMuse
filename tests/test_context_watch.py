@@ -283,3 +283,113 @@ async def test_local_context_defaults_to_on_without_enrolling_sources(
     await watch.poll(now)
     assert watch.view()["checked_at"]
     assert len(reviewed) == 1
+
+
+async def test_one_unreachable_mailbox_does_not_block_the_other(settings, monkeypatch):
+    from nanomuse.config import EmailAccountSettings
+
+    email = settings.connectors.email
+    email.enabled = True
+    email.imap_host = "imap.main.example"
+    email.address = "main@example.com"
+    email.accounts = [
+        EmailAccountSettings(name="work", imap_host="imap.work.example", address="work@example.com")
+    ]
+    now = datetime.now().astimezone().replace(hour=12)
+    quote = "The print shop needs the cover proof before it can start."
+    goal = "Prepare the field guide cover proof"
+    llm = MockLLM([choice("blocker", quote, goal)])
+    svc = MuseService(settings, llm=llm)
+    svc.app.goals.create(goal)
+    watch = svc.context_watch
+    seen: list[tuple[str, dict]] = []
+    broken = {"imap.main.example": False}
+
+    async def mailbox(watcher, cursor):
+        host = watcher.settings.imap_host
+        seen.append((host, dict(cursor)))
+        if broken.get(host):
+            raise OSError("mailbox unreachable")
+        if not cursor:
+            return [], {"uid": 1}
+        if host == "imap.work.example" and cursor == {"uid": 1}:
+            return [ContextSample("mail", "work2", "Proof", quote, now.isoformat())], {"uid": 2}
+        return [], cursor
+
+    monkeypatch.setattr(context_sources, "mail_samples", mailbox)
+    watch.configure(watch.view()["revision"], True, False, [], True)
+    await watch.poll(now)
+    assert not llm.calls
+    # the main mailbox drops out; the work mailbox's news still gets through
+    broken["imap.main.example"] = True
+    await watch.poll(now)
+    delivery = svc.threads["main"].timeline.events[-1]
+    assert delivery["source"] == "connected_context" and quote in delivery["text"]
+    assert watch.view()["unavailable"]
+    # and each mailbox kept its own cursor: work's advanced, main's stayed for a retry
+    broken["imap.main.example"] = False
+    seen.clear()
+    await watch.poll(now)
+    assert ("imap.main.example", {"uid": 1}) in seen
+    assert ("imap.work.example", {"uid": 2}) in seen
+
+
+@pytest.fixture
+def two_inboxes(settings):
+    from nanomuse.config import EmailAccountSettings
+
+    email = settings.connectors.email
+    email.enabled = True
+    email.imap_host = "main.example"
+    email.accounts = [EmailAccountSettings(name="work", imap_host="work.example")]
+    watch = MuseService(settings, llm=MockLLM()).context_watch
+    watch.configure(watch.view()["revision"], True, False, [], False)
+    return watch
+
+
+async def test_review_budget_does_not_lose_mail_from_later_inboxes(two_inboxes, monkeypatch):
+    now = datetime.now().astimezone().replace(hour=12)
+    reviewed: list[str] = []
+
+    async def mailbox(watcher, cursor):
+        if not cursor:
+            return [], {"uid": 0}
+        start = cursor["uid"]
+        end = start + 5 if watcher.settings.imap_host == "main.example" else 5
+        return [
+            ContextSample(
+                "mail", f"{watcher.settings.imap_host}/{i}", "Proof", "Ready", now.isoformat()
+            )
+            for i in range(start + 1, end + 1)
+        ], {"uid": end}
+
+    async def review(_llm, sources, changed, **_kwargs):
+        assert len(changed) <= 8
+        reviewed.extend(sources[label].key for label in changed)
+
+    monkeypatch.setattr(context_sources, "mail_samples", mailbox)
+    monkeypatch.setattr(context_review, "review", review)
+    await two_inboxes.poll(now)  # baseline
+    await two_inboxes.poll(now)
+    await two_inboxes.poll(now)  # main stays busy; work must still get a turn
+    for host in ("main.example", "work.example"):
+        for uid in range(1, 6):
+            assert reviewed.count(f"{host}/{uid}") == 1
+
+
+@pytest.mark.parametrize("unreachable", [False, True])
+async def test_revoking_mail_during_a_read_stops_before_next_inbox(
+    two_inboxes, monkeypatch, unreachable
+):
+    read = []
+
+    async def mailbox(watcher, _cursor):
+        read.append(watcher.settings.imap_host)
+        two_inboxes.configure(two_inboxes.view()["revision"], False, False, [], False)
+        if unreachable:
+            raise OSError("unavailable")
+        return [], {"uid": 1}
+
+    monkeypatch.setattr(context_sources, "mail_samples", mailbox)
+    await two_inboxes.poll(datetime.now().astimezone().replace(hour=12))
+    assert read == ["main.example"]

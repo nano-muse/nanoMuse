@@ -83,6 +83,12 @@ def doc_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def stored_doc_text(content: str) -> str:
+    """The text of a document after the local store writes it."""
+    normalized = content.replace("\r\n", "\n").strip()
+    return f"{normalized}\n" if normalized else ""
+
+
 def normalize_doc_name(name: str) -> str:
     key = name.strip().lower()
     if key not in DOC_FILENAMES:
@@ -181,15 +187,15 @@ class PersonaDocStore:
         notify: bool = True,
     ) -> PersonaDoc:
         key = normalize_doc_name(name)
-        normalized = content.replace("\r\n", "\n").strip()
+        normalized = stored_doc_text(content)
         if contains_secret(normalized):
             raise ValueError("Refused to write secret-like credential into profile document.")
         p = self.path_for(key)
         existing = p.read_text(encoding="utf-8") if p.is_file() else ""
         if mode == "append" and existing.strip():
-            next_text = f"{existing.rstrip()}\n\n{normalized}\n" if normalized else existing
+            next_text = f"{existing.rstrip()}\n\n{normalized}" if normalized else existing
         else:
-            next_text = f"{normalized}\n" if normalized else ""
+            next_text = normalized
         limit = DOC_MAX_BYTES[key]
         if len(next_text.encode("utf-8")) > limit:
             raise ValueError(

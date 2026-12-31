@@ -196,7 +196,7 @@ With `language = "auto"` the system prompt names the reply language and tells th
 
 `max_context_images` is for the hands. A run on a screen appends a screenshot per step and the whole conversation goes up again on every step, so a dozen full-size pictures had passed the relay's body limit (413 `too_large`, 0.1.37). Only the newest four travel now, each downscaled to at most two megapixels; the older ones are replaced by a one-line note so the model still knows a screenshot was there. The desktop app's harness counts bytes rather than pictures (its adapter takes no count): the base64 of a request's pictures is held to 2 MiB, about the newest four to eight screenshots, the older ones replaced by a line the same way.
 
-`max_context_messages` trims older history at a user-message boundary when possible. If a single turn fills the window, or the only boundary left is the newest message, as in the turn after a long one, the runtime keeps the newest messages plus the complete tool exchange at the cutoff. This can exceed the configured message count by the messages needed to retain that exchange. The person's requests for the current turn and the one before it stay in view even when they fall outside the window, so a long turn does not forget what it was asked and "carry on" after one still means something, and the wrap-up at `max_steps` still sees the turn's work. Stored conversation history is unchanged.
+`max_context_messages` trims older history at a user-message boundary when possible. Screenshot captions and other runtime prompts stay with the exchange they refer to, including when you reopen an older chat. If a single turn fills the window, or the only boundary left is the newest message, as in the turn after a long one, the runtime keeps the newest messages plus the complete tool exchange at the cutoff. This can exceed the configured message count by the messages needed to retain that exchange. The person's requests for the current turn and the one before it stay in view even when they fall outside the window, so a long turn does not forget what it was asked and "carry on" after one still means something, and the wrap-up at `max_steps` still sees the turn's work. Stored conversation history is unchanged.
 
 At `max_steps`, the agent asks for a summary without tools. It saves the prompt and reply together only after the request succeeds. If you stop the summary or the request fails, the next turn still has the completed work without the instruction to stop using tools. The agent ignores any tool calls in the summary. If the model runs out of output tokens before it writes anything, it is asked once more with a larger output limit, within the task budget. A reply without text is saved as "(step limit reached)". The summary's usage is kept with the message and in the audit log, where the entry is marked `wrap_up`.
 
@@ -307,11 +307,32 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 Store the values with `nanomuse vault set EMAIL_ADDRESS` and `nanomuse vault set EMAIL_PASSWORD`. `read_emails` marks the conversation as tainted; `send_email` is in `always_ask_tools` by default.
 
+To add a mailbox, put `default_account` (optional) in the `[connectors.email]` section above, then add one `[[connectors.email.accounts]]` block per mailbox:
+
+```toml
+default_account = "work"   # optional: the account a call uses when it names none
+
+[[connectors.email.accounts]]
+name          = "work"
+imap_host     = "imap.example.com"
+imap_port     = 993
+smtp_host     = "smtp.example.com"
+smtp_port     = 587
+smtp_starttls = true
+scrub_secrets = true
+```
+
+If you omit `address` or `password`, `work` uses `EMAIL_WORK_ADDRESS` and `EMAIL_WORK_PASSWORD` in the vault. Names with non-ASCII characters include a short hash in the vault names. Use `{{vault:...}}` to choose your own entries. Two names that would share the same generated entries are not allowed.
+
+`read_emails` and `send_email` accept an `account` name. They use `default_account` if omitted, or the main mailbox if no default is set. Mail triggers and the context watch track each inbox separately. If a review fills up, the next one starts with the deferred inbox. Manage the main mailbox in Connections and additional accounts in the configuration file or `app-settings.json`.
+
 ### Calendar
 
-Any calendar that offers a private iCalendar link (Google (*Settings → Integrate calendar → Secret address in iCal format*), Outlook (*Shared calendars → Publish*), iCloud (*Share Calendar → Public Calendar*), Fastmail, Nextcloud) or an `.ics` file on disk. `webcal://` links are fetched over HTTPS. The feed text is cached in `<data_dir>/calendar-cache.json` (mode 0600) so the agenda is there at startup and between refreshes.
+Use a private iCalendar link or an `.ics` file on disk. Google Calendar calls this *Settings → Integrate calendar → Secret address in iCal format*, Outlook uses *Shared calendars → Publish* and iCloud uses *Share Calendar → Public Calendar*. Fastmail and Nextcloud also provide links. nanoMuse reads `webcal://` links over HTTPS.
 
-The agenda includes dates added to a recurring event with `RDATE`, including all-day dates. Duplicate dates appear once, and `EXDATE` still removes an occurrence. `RDATE` entries with their own duration (`VALUE=PERIOD`) are not supported and are skipped.
+The calendar cache is `<data_dir>/calendar-cache.json` (mode 0600). A complete download replaces the saved calendar via a private temporary file. A failed download keeps the last complete copy of the same subscription. A damaged entry is skipped and rebuilt on the next successful refresh. Adding a feed or changing its address triggers a new read. Removing a feed hides its events.
+
+Older caches identified subscriptions by name alone. If you upgrade while offline, events from those caches stay hidden until the first successful refresh. Run `nanomuse calendar agenda --refresh` when the source is available again. Local `.ics` files can refresh without an internet connection.
 
 ```toml
 [connectors.calendar]
@@ -329,7 +350,15 @@ name = "Family"
 url  = "~/family.ics"
 ```
 
-The `calendar` tool reads (agenda, search, free time) and *drafts*: an event it proposes is written as `calendar/<date>-<title>.ics` in the workspace, and the app shows it as a card with an *Add to calendar* button. It never writes to your calendar itself. Today's and tomorrow's events are in the system prompt; the Feed shows them under *Today*. `nanomuse calendar add NAME URL` does the same as the Connections screen.
+The `calendar` tool shows your agenda and free time, and searches 90 days back and 180 days ahead. Today's and tomorrow's events appear in the system prompt and the Feed. `nanomuse calendar add NAME URL` connects the same feeds as the Connections screen.
+
+A draft is saved as `calendar/<date>-<title>.ics` in the workspace. Titles, locations and notes keep line breaks, including those pasted from Windows. Use *Add to calendar* on the card to add the event.
+
+The reader accepts local times, times with a zone identifier and UTC times ending in `Z`. It skips dates with trailing text or numeric offsets. An invalid revision timestamp counts as missing. A quoted parameter such as `ALTREP` can contain punctuation. The reader does not open the link.
+
+`RDATE` adds occurrences, including all-day dates. Duplicates appear once, `EXDATE` removes an occurrence and `VALUE=PERIOD` is skipped. For all-day events, `UNTIL` includes the last day even when the rule is lowercase.
+
+Across clock changes, a repeating meeting with an explicit end keeps its elapsed duration. For `DURATION`, days and weeks follow the local calendar. Hours, minutes and seconds count elapsed time.
 
 ### Contacts
 
