@@ -9,6 +9,7 @@ answers, so building a prompt or drawing the Feed costs nothing. The URL may be 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import time
@@ -54,6 +55,7 @@ class FeedState:
     fetched_at: float = 0.0
     error: str = ""
     ics: str = field(default="", repr=False)
+    source: str = field(default="", repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -104,7 +106,15 @@ class CalendarFeeds:
                 del self.states[name]
 
     # ------------------------------------------------------------------ cache
-    def _cache_entries(self) -> dict[str, tuple[str, float, str]]:
+    def _source_key(self, raw: str) -> str:
+        """An opaque identity for the resolved feed target, never shown or logged."""
+        try:
+            url = self._url(raw)
+        except ValueError:
+            return ""
+        return hashlib.sha256(url.encode("utf-8")).hexdigest()
+
+    def _cache_entries(self) -> dict[str, tuple[str, float, str, str]]:
         if self.cache_file is None or not self.cache_file.exists():
             return {}
         try:
@@ -115,13 +125,16 @@ class CalendarFeeds:
         if not isinstance(raw, dict):
             logger.warning("calendar cache unreadable: expected an object")
             return {}
-        entries: dict[str, tuple[str, float, str]] = {}
+        entries: dict[str, tuple[str, float, str, str]] = {}
         for name, entry in raw.items():
             try:
                 if not isinstance(entry, dict):
                     raise TypeError("entry is not an object")
                 text = entry.get("ics", "")
                 error = entry.get("error", "")
+                source = entry.get("source", "")
+                if not isinstance(source, str):
+                    raise TypeError("source is not a string")
                 stamp = entry.get("fetched_at", 0)
                 if not isinstance(text, str) or not isinstance(error, str):
                     raise TypeError("entry fields have the wrong type")
@@ -136,17 +149,25 @@ class CalendarFeeds:
                 logger.warning("calendar cache entry '{}' unreadable: {}", name, exc)
                 continue
             # Keep the snapshot after a clock rollback, but let the next read refresh it.
-            entries[name] = (text, 0.0 if fetched_at > time.time() else fetched_at, error)
+            entries[name] = (text, 0.0 if fetched_at > time.time() else fetched_at, error, source)
         return entries
 
     def _load_cache(self) -> None:
-        for name, (text, fetched_at, error) in self._cache_entries().items():
+        configured = {f.name: self._source_key(f.url) for f in self.settings.feeds}
+        for name, (text, fetched_at, error, source) in self._cache_entries().items():
+            if name not in configured:
+                continue
+            if not source or source != configured[name]:
+                # A cache predating source tracking cannot identify its subscription.
+                if not source and not text and error:
+                    self.states[name] = FeedState(name, error=error)
+                continue
             try:
                 events = parse_ics(text, self.tz, calendar=name)
             except (ValueError, OverflowError) as exc:
                 logger.warning("calendar cache entry '{}' unreadable: {}", name, exc)
                 continue
-            self.states[name] = FeedState(name, events, fetched_at, error, text)
+            self.states[name] = FeedState(name, events, fetched_at, error, ics=text, source=source)
 
     def _save_cache(self, texts: dict[str, str]) -> None:
         if self.cache_file is None:
@@ -159,6 +180,8 @@ class CalendarFeeds:
                 entry: dict[str, Any] = {}
                 if state.ics:
                     entry["ics"] = state.ics
+                if state.source:
+                    entry["source"] = state.source
                 entry["fetched_at"] = state.fetched_at
                 entry["error"] = state.error
                 saved[name] = entry
@@ -185,14 +208,19 @@ class CalendarFeeds:
         )
 
     def stale(self) -> bool:
-        if not self.settings.feeds:
-            return True
         now = time.time()
         limit = self.settings.refresh_minutes * 60
-        return any(
-            feed.name not in self.states or now - self.states[feed.name].fetched_at > limit
-            for feed in self.settings.feeds
-        )
+        if not self.settings.feeds:
+            return True
+        for feed in self.settings.feeds:
+            state = self.states.get(feed.name)
+            if (
+                state is None
+                or state.source != self._source_key(feed.url)
+                or now - state.fetched_at > limit
+            ):
+                return True
+        return False
 
     def _url(self, raw: str) -> str:
         url = raw
@@ -235,6 +263,11 @@ class CalendarFeeds:
             texts: dict[str, str] = {}
             for feed in self.settings.feeds:
                 state = self.states.setdefault(feed.name, FeedState(feed.name))
+                source = self._source_key(feed.url)
+                if state.source != source:
+                    state.events = []
+                    state.ics = ""
+                state.source = source
                 url = ""
                 try:
                     url = self._url(feed.url)
