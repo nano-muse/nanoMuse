@@ -12,6 +12,8 @@ import asyncio
 import hashlib
 import json
 import math
+import os
+import tempfile
 import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
@@ -172,6 +174,8 @@ class CalendarFeeds:
     def _save_cache(self, texts: dict[str, str]) -> None:
         if self.cache_file is None:
             return
+        target = self.cache_file
+        temporary: Path | None = None
         try:
             saved: dict[str, Any] = {}
             for name, state in self.states.items():
@@ -185,11 +189,32 @@ class CalendarFeeds:
                 entry["fetched_at"] = state.fetched_at
                 entry["error"] = state.error
                 saved[name] = entry
-            self.cache_file.parent.mkdir(parents=True, exist_ok=True)
-            self.cache_file.write_text(json.dumps(saved), encoding="utf-8")
-            keep_private(self.cache_file)  # someone's whole calendar; keep it to this user
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # Complete the new snapshot beside the target, then swap it in. A failed
+            # write leaves the previous complete file in place and cleans up the part.
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=target.parent,
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                keep_private(temporary)
+                json.dump(saved, handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, target)
+            temporary = None
         except OSError as exc:
             logger.warning("calendar cache not written: {}", exc)
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     # ------------------------------------------------------------------ fetching
     @property

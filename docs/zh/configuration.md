@@ -342,9 +342,9 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 ### 日历 {#calendar}
 
-日历备注可带有 `ALTREP` 等参数。引号中的标点属于参数内容，读取器不会打开其中的链接。
+可以使用提供 iCalendar 私密订阅链接的日历，也可读取磁盘上的 `.ics` 文件。支持的来源包括 Google 的设置 → 整合日历 → iCal 格式的私密地址，Outlook 的共享日历 → 发布，iCloud 的共享日历 → 公共日历，以及 Fastmail、Nextcloud。`webcal://` 链接使用 HTTPS 获取。订阅内容缓存在 `<data_dir>/calendar-cache.json`，权限 0600，启动时及刷新间隔内也能查看日程。更新时先在同一目录写入私有临时文件，待完整 JSON 关闭后才替换缓存；写入中断会保留上一份完整缓存并清理临时文件。这不等于修复原先已在磁盘上损坏的缓存，也不保证多进程合并或断电持久性。
 
-可以使用提供 iCalendar 私密订阅链接的日历，也可读取磁盘上的 `.ics` 文件。支持的来源包括 Google 的设置 → 整合日历 → iCal 格式的私密地址，Outlook 的共享日历 → 发布，iCloud 的共享日历 → 公共日历，以及 Fastmail、Nextcloud。`webcal://` 链接使用 HTTPS 获取。订阅内容缓存在 `<data_dir>/calendar-cache.json`，权限 0600，启动时及刷新间隔内也能查看日程。
+日历备注可带有 `ALTREP` 等参数。引号中的标点属于参数内容，读取器不会打开其中的链接。
 
 时间可以用本地时间、指定时区的时间，或以 `Z` 结尾的 UTC 时间。读取器会跳过带多余字符或数字偏移量的日期，包括 `RDATE` 和 `EXDATE` 列表中的单个无效值。
 
