@@ -629,6 +629,10 @@ class Connections:
                 "smtp_port": email.smtp_port,
                 "smtp_starttls": email.smtp_starttls,
                 "password_set": bool(self.vault.get(EMAIL_PASSWORD)),
+                # the extra mailboxes from config.toml / app-settings.json; the app
+                # manages the main one above, these are shown so it can say they exist
+                "accounts": email.account_names(),
+                "default_account": email.default_account,
             },
             "calendar": self._calendar_view(),
             "contacts": self._contacts_view(),

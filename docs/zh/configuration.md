@@ -340,6 +340,25 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 用 `nanomuse vault set EMAIL_ADDRESS`、`nanomuse vault set EMAIL_PASSWORD` 保存邮箱地址和密码。调用 `read_emails` 后，对话会标为「已污染」，表示其中已包含私密数据，后续外发操作需要相应检查。`send_email` 默认列在 `always_ask_tools`，每次发送都需要审批。
 
+如需指定默认邮箱，把 `default_account` 写在上面的 `[connectors.email]` 中。每增加一个邮箱，就添加一段 `[[connectors.email.accounts]]`：
+
+```toml
+default_account = "work"   # 可选：调用没有指定账户时使用的账户
+
+[[connectors.email.accounts]]
+name          = "work"
+imap_host     = "imap.example.com"
+imap_port     = 993
+smtp_host     = "smtp.example.com"
+smtp_port     = 587
+smtp_starttls = true
+scrub_secrets = true
+```
+
+省略 `address` 或 `password` 时，`work` 会从保险库读取 `EMAIL_WORK_ADDRESS` 和 `EMAIL_WORK_PASSWORD`。中文等非 ASCII 名称生成的条目名会带一段短哈希。也可以用 `{{vault:...}}` 指定条目。两个邮箱的名称不能生成同一组条目。
+
+`read_emails` 和 `send_email` 用 `account` 指定邮箱。省略时使用 `default_account`，未设置默认邮箱时使用主邮箱。邮件触发器和主动提醒分别记录每个邮箱的读取进度。本轮处理不完的邮箱，下轮会优先处理。在「连接」里管理主邮箱，其他邮箱在配置文件或 `app-settings.json` 中设置。
+
 ### 日历 {#calendar}
 
 可以使用提供 iCalendar 私密订阅链接的日历，也可读取磁盘上的 `.ics` 文件。支持的来源包括 Google 的设置 → 整合日历 → iCal 格式的私密地址，Outlook 的共享日历 → 发布，iCloud 的共享日历 → 公共日历，以及 Fastmail、Nextcloud。`webcal://` 链接使用 HTTPS 获取。订阅内容缓存在 `<data_dir>/calendar-cache.json`，权限 0600，启动时及刷新间隔内也能查看日程。

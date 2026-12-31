@@ -35,7 +35,7 @@ from nanomuse.background import spawn
 from nanomuse.bridge.server import Bridge
 from nanomuse.cloud import CLOUD_KEY, DEFAULT_CHAT_MODEL, CloudError, model_url
 from nanomuse.coding.service import CodingService
-from nanomuse.config import SENTINEL_MODES, UNATTENDED_MODES, LLMSettings, Settings
+from nanomuse.config import SENTINEL_MODES, UNATTENDED_MODES, EmailSettings, LLMSettings, Settings
 from nanomuse.goals import Goal
 from nanomuse.goals.shadow import (
     is_host_alive as _is_shadow_host_alive,
@@ -2473,13 +2473,15 @@ class MuseService:
         )
         return fired or item
 
-    def _mail_mark(self) -> str:
-        """The meta key of the inbox high-water mark: one per mailbox, so a changed account
-        starts fresh instead of replaying by UID. The mailbox is named by a hash of the host
-        and the address: the address lives in the vault, and a key in the triggers database
-        is not where it gets written out in clear. A mark written by an earlier version
-        under the address itself is moved to the hashed key on the way."""
-        email = self.settings.connectors.email
+    def _mail_mark(self, email: EmailSettings | None = None) -> str:
+        """The meta key of one mailbox's high-water mark: one per mailbox, so a changed
+        account starts fresh instead of replaying by UID. The mailbox is named by a hash
+        of the host and the address: the address lives in the vault, and a key in the
+        triggers database is not where it gets written out in clear. A mark written by
+        an earlier version under the address itself is moved to the hashed key on the
+        way. Without an argument, the main mailbox."""
+        if email is None:
+            email = self.settings.connectors.email
         account = self.app.vault.resolve(email.address, strict=False) or email.address
         digest = hashlib.sha256(f"{email.imap_host}\n{account}".encode()).hexdigest()[:24]
         mark = f"mail_uid:{email.imap_host}:{digest}"
@@ -2494,15 +2496,20 @@ class MuseService:
         return mark
 
     async def _poll_mail(self) -> None:
-        """Look at the inbox for the mail triggers, every ``mail_poll_minutes`` while at
-        least one is active. Each new mail is offered to every mail trigger; a trigger
-        fires once per mail."""
+        """Look at the inboxes for the mail triggers, every ``mail_poll_minutes`` while
+        at least one is active. Every configured mailbox is looked at, each with its own
+        high-water mark. Each new mail is offered to every mail trigger; a trigger fires
+        once per mail, and a mail's key names its mailbox, so the same UID in two
+        mailboxes is two different mails."""
         triggers = self.app.triggers.active("mail")
         if not triggers:
             return
         email = self.settings.connectors.email
-        watcher = MailWatcher(email, vault=self.app.vault)
-        if not watcher.configured:
+        watchers = [
+            MailWatcher(account, vault=self.app.vault) for _name, account in email.named_mailboxes()
+        ]
+        watchers = [watcher for watcher in watchers if watcher.configured]
+        if not watchers:
             return
         now = time.monotonic()
         every = max(1, self.settings.triggers.mail_poll_minutes) * 60
@@ -2510,30 +2517,36 @@ class MuseService:
             return
         self._mail_polled_at = now
         store = self.app.triggers
-        mark = self._mail_mark()
-        last = int(store.get_meta(mark, "0") or 0)
-        try:
-            fresh, newest = await watcher.look(last)
-        except (RuntimeError, OSError) as exc:
-            self.mail_watch_error = str(exc)[:200]
-            logger.warning("mail triggers: {}", exc)
-            return
-        self.mail_watch_error = ""
-        self.mail_checked_at = now_iso()
-        # the deliveries first, the high-water mark after: a crash between the two reads
-        # the same mails again, and a mail's key never fires twice (fire_trigger); the
-        # other order would skip a matching mail for good
-        for mail in fresh:
-            for trig in triggers:
-                if matches(trig.match, mail.sender, mail.subject):
-                    self.fire_trigger(
-                        trig.id,
-                        what=f"New mail from {mail.sender}: {mail.subject or '(no subject)'}",
-                        context=mail.render(),
-                        key=mail.key,
-                        title=mail.subject or mail.sender,
-                    )
-        store.set_meta(mark, str(newest))
+        errors: list[str] = []
+        checked = False
+        for watcher in watchers:
+            mark = self._mail_mark(watcher.settings)
+            saved = store.get_meta(mark, "")
+            last = int(saved) if saved else None
+            try:
+                fresh, newest = await watcher.look(last)
+            except (RuntimeError, OSError) as exc:
+                errors.append(str(exc))
+                logger.warning("mail triggers: {}", exc)
+                continue
+            checked = True
+            # the deliveries first, the high-water mark after: a crash between the two
+            # reads the same mails again, and a mail's key never fires twice
+            # (fire_trigger); the other order would skip a matching mail for good
+            for mail in fresh:
+                for trig in triggers:
+                    if matches(trig.match, mail.sender, mail.subject):
+                        self.fire_trigger(
+                            trig.id,
+                            what=f"New mail from {mail.sender}: {mail.subject or '(no subject)'}",
+                            context=mail.render(),
+                            key=f"{mark}:{mail.key}",
+                            title=mail.subject or mail.sender,
+                        )
+            store.set_meta(mark, str(newest))
+        self.mail_watch_error = "; ".join(errors)[:200]
+        if checked:
+            self.mail_checked_at = now_iso()
         self.bus.publish({"kind": "triggers"})
 
     def _run_event_triggers(self) -> None:
