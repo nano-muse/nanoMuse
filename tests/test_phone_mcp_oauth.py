@@ -119,7 +119,11 @@ def test_refresh_sends_and_enforces_pinned_allowed_scopes(
     monkeypatch.setattr(
         transport.httpx,
         "post",
-        Mock(return_value=httpx.Response(200, json={"access_token": "leaked-token", "scope": ["read:memory"]})),
+        Mock(
+            return_value=httpx.Response(
+                200, json={"access_token": "leaked-token", "scope": ["read:memory"]}
+            )
+        ),
     )
     assert client._oauth_refresh(tokens) is None
     save_bad.assert_not_called()
@@ -129,7 +133,11 @@ def test_refresh_sends_and_enforces_pinned_allowed_scopes(
     monkeypatch.setattr(
         transport.httpx,
         "post",
-        Mock(return_value=httpx.Response(200, json={"access_token": "ok-token", "scope": "READ:MEMORY"})),
+        Mock(
+            return_value=httpx.Response(
+                200, json={"access_token": "ok-token", "scope": "READ:MEMORY"}
+            )
+        ),
     )
     monkeypatch.setattr(transport, "_save_oauth_tokens", save_ok)
     updated = client._oauth_refresh(tokens)
