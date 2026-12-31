@@ -158,11 +158,11 @@ Semua orang yang perubahannya sudah masuk ke `main`, dari daftar kontributor Git
 <a href="https://github.com/hobostay"><img src="https://avatars.githubusercontent.com/u/110803307?v=4&s=48" width="48" height="48" alt="hobostay"></a>
 <a href="https://github.com/Thanksgiver233"><img src="https://avatars.githubusercontent.com/u/271683786?v=4&s=48" width="48" height="48" alt="Thanksgiver233"></a>
 <a href="https://github.com/LynxMeng"><img src="https://avatars.githubusercontent.com/u/179552443?v=4&s=48" width="48" height="48" alt="LynxMeng"></a>
+<a href="https://github.com/chuiwenwei"><img src="https://avatars.githubusercontent.com/u/11819572?v=4&s=48" width="48" height="48" alt="chuiwenwei"></a>
 <a href="https://github.com/z1010223zero-pixel"><img src="https://avatars.githubusercontent.com/u/228320705?v=4&s=48" width="48" height="48" alt="z1010223zero-pixel"></a>
 <a href="https://github.com/cugbtang"><img src="https://avatars.githubusercontent.com/u/34121664?v=4&s=48" width="48" height="48" alt="cugbtang"></a>
-<a href="https://github.com/jiangkaiqi2005"><img src="https://avatars.githubusercontent.com/u/184961141?v=4&s=48" width="48" height="48" alt="jiangkaiqi2005"></a>
-<a href="https://github.com/chuiwenwei"><img src="https://avatars.githubusercontent.com/u/11819572?v=4&s=48" width="48" height="48" alt="chuiwenwei"></a>
 <a href="https://github.com/songdaochuanshu"><img src="https://avatars.githubusercontent.com/u/81367559?v=4&s=48" width="48" height="48" alt="songdaochuanshu"></a>
+<a href="https://github.com/jiangkaiqi2005"><img src="https://avatars.githubusercontent.com/u/184961141?v=4&s=48" width="48" height="48" alt="jiangkaiqi2005"></a>
 <a href="https://github.com/maebahesioru"><img src="https://avatars.githubusercontent.com/u/250837564?v=4&s=48" width="48" height="48" alt="maebahesioru"></a>
 <a href="https://github.com/Battleplus"><img src="https://avatars.githubusercontent.com/u/121445871?v=4&s=48" width="48" height="48" alt="Battleplus"></a>
 <a href="https://github.com/PovedaAqui"><img src="https://avatars.githubusercontent.com/u/9494679?v=4&s=48" width="48" height="48" alt="PovedaAqui"></a>
