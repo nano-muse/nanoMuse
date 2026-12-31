@@ -361,9 +361,11 @@ scrub_secrets = true
 
 ### 日历 {#calendar}
 
-可以使用提供 iCalendar 私密订阅链接的日历，也可读取磁盘上的 `.ics` 文件。支持的来源包括 Google 的设置 → 整合日历 → iCal 格式的私密地址，Outlook 的共享日历 → 发布，iCloud 的共享日历 → 公共日历，以及 Fastmail、Nextcloud。`webcal://` 链接使用 HTTPS 获取。订阅内容缓存在 `<data_dir>/calendar-cache.json`，权限 0600，启动时及刷新间隔内也能查看日程。
+可以填写私密 iCalendar 订阅链接，也可以读取磁盘上的 `.ics` 文件。Google 日历的入口是「设置 → 整合日历 → iCal 格式的私密地址」，Outlook 是「共享日历 → 发布」，iCloud 是「共享日历 → 公共日历」。Fastmail 和 Nextcloud 也提供订阅链接。`webcal://` 链接通过 HTTPS 读取。
 
-日程会包含通过 `RDATE` 额外加入重复事件的日期，也支持全天日期。同一天重复列出时只显示一次，`EXDATE` 仍可排除某一次。带独立持续时间的 `RDATE`，即 `VALUE=PERIOD`，暂不支持，会被跳过。
+日历缓存在 `<data_dir>/calendar-cache.json`（权限 0600）。更新时先写入私有临时文件，写完再替换原文件。读取失败时保留同一订阅上一次完整的日程。损坏的条目会跳过，刷新成功后再重建。新增订阅或更改地址后会重新读取，移除订阅后不再显示对应日程。
+
+旧版缓存只按名称区分订阅。离线升级时，这些缓存里的日程要等首次刷新成功后才会显示。订阅恢复可用后，可运行 `nanomuse calendar agenda --refresh` 立即刷新。本地 `.ics` 文件无需联网即可重新读取。
 
 ```toml
 [connectors.calendar]
@@ -381,7 +383,15 @@ name = "Family"
 url  = "~/family.ics"
 ```
 
-`calendar` 可以读取日程、搜索、查找空闲时间，也能起草事件。草稿写入工作区的 `calendar/<date>-<title>.ics`，应用显示带「加入日历」按钮的卡片，工具本身不会直接修改日历。今天和明天的日程会加入系统提示，也显示在动态的「今天」下。`nanomuse calendar add NAME URL` 与连接页添加订阅的效果相同。
+`calendar` 工具可查看日程和空闲时间，默认搜索过去 90 天和未来 180 天的日程。今天和明天的日程会加入系统提示，也会在动态里显示。运行 `nanomuse calendar add NAME URL` 与在连接页添加订阅的效果相同。
+
+草稿写入工作区的 `calendar/<date>-<title>.ics`。标题、地点和备注保留换行，包括从 Windows 粘贴的多行文字。点击卡片上的「加入日历」即可添加日程。
+
+时间可以是本地时间、指定时区的时间或以 `Z` 结尾的 UTC 时间。读取时会跳过带多余字符或数字偏移量的日期。无效的修订时间按缺失处理。`ALTREP` 等参数的引号内可以有标点，读取器不会打开其中的链接。
+
+`RDATE` 可为重复事件增加日期，包括全天日期。同一天重复列出时只显示一次，`EXDATE` 仍可排除某一次。带独立持续时间的 `VALUE=PERIOD` 条目会跳过。全天事件包含 `UNTIL` 指定的截止日，大小写均可。
+
+跨夏令时切换时，有明确结束时间的定时重复事件保持实际时长。`DURATION` 中的天和周按本地日历计算，时、分、秒按实际经过的时间计算。
 
 ### 联系人 {#contacts}
 

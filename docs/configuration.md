@@ -328,9 +328,11 @@ If you omit `address` or `password`, `work` uses `EMAIL_WORK_ADDRESS` and `EMAIL
 
 ### Calendar
 
-Any calendar that offers a private iCalendar link (Google (*Settings → Integrate calendar → Secret address in iCal format*), Outlook (*Shared calendars → Publish*), iCloud (*Share Calendar → Public Calendar*), Fastmail, Nextcloud) or an `.ics` file on disk. `webcal://` links are fetched over HTTPS. The feed text is cached in `<data_dir>/calendar-cache.json` (mode 0600) so the agenda is there at startup and between refreshes.
+Use a private iCalendar link or an `.ics` file on disk. Google Calendar calls this *Settings → Integrate calendar → Secret address in iCal format*, Outlook uses *Shared calendars → Publish* and iCloud uses *Share Calendar → Public Calendar*. Fastmail and Nextcloud also provide links. nanoMuse reads `webcal://` links over HTTPS.
 
-The agenda includes dates added to a recurring event with `RDATE`, including all-day dates. Duplicate dates appear once, and `EXDATE` still removes an occurrence. `RDATE` entries with their own duration (`VALUE=PERIOD`) are not supported and are skipped.
+The calendar cache is `<data_dir>/calendar-cache.json` (mode 0600). A complete download replaces the saved calendar via a private temporary file. A failed download keeps the last complete copy of the same subscription. A damaged entry is skipped and rebuilt on the next successful refresh. Adding a feed or changing its address triggers a new read. Removing a feed hides its events.
+
+Older caches identified subscriptions by name alone. If you upgrade while offline, events from those caches stay hidden until the first successful refresh. Run `nanomuse calendar agenda --refresh` when the source is available again. Local `.ics` files can refresh without an internet connection.
 
 ```toml
 [connectors.calendar]
@@ -348,7 +350,15 @@ name = "Family"
 url  = "~/family.ics"
 ```
 
-The `calendar` tool reads (agenda, search, free time) and *drafts*: an event it proposes is written as `calendar/<date>-<title>.ics` in the workspace, and the app shows it as a card with an *Add to calendar* button. It never writes to your calendar itself. Today's and tomorrow's events are in the system prompt; the Feed shows them under *Today*. `nanomuse calendar add NAME URL` does the same as the Connections screen.
+The `calendar` tool shows your agenda and free time, and searches 90 days back and 180 days ahead. Today's and tomorrow's events appear in the system prompt and the Feed. `nanomuse calendar add NAME URL` connects the same feeds as the Connections screen.
+
+A draft is saved as `calendar/<date>-<title>.ics` in the workspace. Titles, locations and notes keep line breaks, including those pasted from Windows. Use *Add to calendar* on the card to add the event.
+
+The reader accepts local times, times with a zone identifier and UTC times ending in `Z`. It skips dates with trailing text or numeric offsets. An invalid revision timestamp counts as missing. A quoted parameter such as `ALTREP` can contain punctuation. The reader does not open the link.
+
+`RDATE` adds occurrences, including all-day dates. Duplicates appear once, `EXDATE` removes an occurrence and `VALUE=PERIOD` is skipped. For all-day events, `UNTIL` includes the last day even when the rule is lowercase.
+
+Across clock changes, a repeating meeting with an explicit end keeps its elapsed duration. For `DURATION`, days and weeks follow the local calendar. Hours, minutes and seconds count elapsed time.
 
 ### Contacts
 

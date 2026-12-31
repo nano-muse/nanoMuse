@@ -29,7 +29,7 @@ from types import UnionType
 from typing import Any, Literal, Union, get_args, get_origin
 from urllib.parse import urlparse, urlsplit
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 from nanomuse.logger import logger
 from nanomuse.private import keep_private
@@ -945,6 +945,10 @@ class Settings(BaseModel):
     decider: DeciderSettings = Field(default_factory=DeciderSettings)
     # Where the settings came from (informational).
     source: str | None = None
+    # Calendar feeds explicitly present in the TOML file before app-settings.json was
+    # layered on top. Kept so a same-name app feed can be removed without losing the
+    # shadowed TOML entry from the running server.
+    _toml_calendar_feeds: list[CalendarFeedSettings] | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def _default_workspace(self) -> Settings:
@@ -1520,6 +1524,7 @@ def load_settings(path: str | Path | None = None) -> Settings:
     settings.agent.extra_roots = [p.expanduser() for p in settings.agent.extra_roots]
     settings.sandbox.share = [p.expanduser() for p in settings.sandbox.share]
     settings.sandbox.share_read_only = [p.expanduser() for p in settings.sandbox.share_read_only]
+    settings._toml_calendar_feeds = list(settings.connectors.calendar.feeds)
     apply_app_settings(settings, load_app_settings(settings.data_dir))
     return settings
 

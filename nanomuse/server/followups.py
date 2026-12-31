@@ -131,9 +131,8 @@ def fresh_busy_events(calendar: CalendarFeeds, now: datetime) -> list[Occurrence
     stamp = now.timestamp()
     fresh = [
         state
-        for feed in calendar.settings.feeds
-        if (state := calendar.states.get(feed.name))
-        and not state.error
+        for state in calendar.current_states().values()
+        if not state.error
         and 0 <= stamp - state.fetched_at <= calendar.settings.refresh_minutes * 60
     ]
     hour = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)

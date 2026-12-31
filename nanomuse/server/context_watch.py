@@ -376,8 +376,8 @@ class ContextWatch:
         )
         fresh_feeds = {
             name
-            for name in selected_feeds
-            if (feed := calendars.states.get(name))
+            for name, feed in calendars.current_states().items()
+            if name in selected_feeds
             and not feed.error
             and 0 <= start.timestamp() - feed.fetched_at <= calendars.settings.refresh_minutes * 60
         }
