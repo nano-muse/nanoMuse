@@ -346,6 +346,8 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 可以使用提供 iCalendar 私密订阅链接的日历，也可读取磁盘上的 `.ics` 文件。支持的来源包括 Google 的设置 → 整合日历 → iCal 格式的私密地址，Outlook 的共享日历 → 发布，iCloud 的共享日历 → 公共日历，以及 Fastmail、Nextcloud。`webcal://` 链接使用 HTTPS 获取。订阅内容缓存在 `<data_dir>/calendar-cache.json`，权限 0600，启动时及刷新间隔内也能查看日程。
 
+时间可以用本地时间、指定时区的时间，或以 `Z` 结尾的 UTC 时间。读取器会跳过带多余字符或数字偏移量的日期，包括 `RDATE` 和 `EXDATE` 列表中的单个无效值。
+
 日程会包含通过 `RDATE` 额外加入重复事件的日期，也支持全天日期。同一天重复列出时只显示一次，`EXDATE` 仍可排除某一次。带独立持续时间的 `RDATE`，即 `VALUE=PERIOD`，暂不支持，会被跳过。
 
 对于全天事件，无论重复规则使用大写还是小写，`UNTIL` 指定的截止日都包含在内。

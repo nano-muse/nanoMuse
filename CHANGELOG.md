@@ -19,6 +19,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed calendar descriptions showing part of a quoted parameter instead of the event text.
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
+- Fixed invalid calendar dates adding or removing occurrences when the reader ignored trailing text.
 - Fixed late completions restarting cancelled routines or counting a run twice.
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
 - Fixed repeating events disappearing after the first day when a calendar used lowercase `until`.
