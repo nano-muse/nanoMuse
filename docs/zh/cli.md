@@ -118,6 +118,7 @@ nanomuse triggers cancel t_1a2b3c
 ```bash
 nanomuse calendar add Work "https://calendar.google.com/calendar/ical/…/basic.ics"   # link goes to the vault as CALENDAR_WORK
 nanomuse calendar add Family ~/family.ics                                            # or an .ics file on disk
+# 午夜的零时长事件出现在新的一天，午夜结束的会议只显示在前一天。
 nanomuse calendar agenda --days 7                                                    # what is on, grouped by day
 nanomuse calendar free --day tomorrow --minutes 45                                   # gaps in the working hours
 nanomuse calendar feeds                                                              # each feed: events, last read, error

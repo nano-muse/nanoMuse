@@ -364,6 +364,14 @@ def _event(
 
 
 # ---------------------------------------------------------------------------- expansion
+def _overlaps(occ_start: datetime, occ_end: datetime, start: datetime, end: datetime) -> bool:
+    if occ_start == occ_end:
+        # A zero-duration VEVENT is an instant: it belongs to the half-open window that
+        # contains it, including one starting exactly at the window's left edge.
+        return start <= occ_start < end
+    return occ_start < end and occ_end > start
+
+
 def expand(events: list[Event], start: datetime, end: datetime) -> list[Occurrence]:
     """Every occurrence that overlaps [start, end), with revisions and exceptions applied."""
     # An exception identifies the exact original start, in its own subscription. A
@@ -391,14 +399,14 @@ def expand(events: list[Event], start: datetime, end: datetime) -> list[Occurren
             master = components.get((calendar, uid, None))
             if master and master.cancelled:
                 continue
-            if ev.start < end and ev.end > start:
+            if _overlaps(ev.start, ev.end, start, end):
                 out.append(_occurrence(ev, ev.start, ev.end))
             continue
         for occ_start in _starts(ev, start, end):
             if (calendar, uid, occ_start.astimezone(UTC)) in components:
                 continue
             occ_end = _occurrence_end(ev, occ_start)
-            if occ_start < end and occ_end > start:
+            if _overlaps(occ_start, occ_end, start, end):
                 out.append(_occurrence(ev, occ_start, occ_end))
     out.sort()
     return out

@@ -110,6 +110,7 @@ A trigger fires when something happens rather than at a time: `mail` needs the e
 ```bash
 nanomuse calendar add Work "https://calendar.google.com/calendar/ical/…/basic.ics"   # link goes to the vault as CALENDAR_WORK
 nanomuse calendar add Family ~/family.ics                                            # or an .ics file on disk
+# An instant at midnight appears on the new day. A meeting ending then stays on the previous day.
 nanomuse calendar agenda --days 7                                                    # what is on, grouped by day
 nanomuse calendar free --day tomorrow --minutes 45                                   # gaps in the working hours
 nanomuse calendar feeds                                                              # each feed: events, last read, error
