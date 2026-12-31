@@ -9,6 +9,13 @@ from nanomuse.logger import logger
 from nanomuse.schema import Message, Role
 
 
+def is_runtime_note(message: Message) -> bool:
+    """Runtime prompts use the user role but belong to the preceding exchange."""
+    return message.role == Role.USER and bool(
+        message.meta.get("internal") or message.meta.get("wrap_up")
+    )
+
+
 def fit_context(
     messages: list[Message],
     tools: list[dict[str, Any]] | None,
@@ -19,7 +26,13 @@ def fit_context(
         return messages
     groups: list[list[Message]] = []
     for message in messages:
-        if message.role == Role.TOOL and groups and groups[-1][0].tool_calls:
+        if (
+            groups
+            and groups[-1][0].role == Role.ASSISTANT
+            and (
+                (message.role == Role.TOOL and groups[-1][0].tool_calls) or is_runtime_note(message)
+            )
+        ):
             groups[-1].append(message)
         else:
             groups.append([message])

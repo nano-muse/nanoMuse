@@ -545,8 +545,13 @@ class GoalStore:
             after = max(after, scheduled)
         nxt = next_check_in(goal.check_in, after=after) if goal.check_in else None
         self._conn.execute(
-            "UPDATE goals SET next_check_in = ? WHERE id = ?",
-            (nxt.astimezone(UTC).isoformat(timespec="seconds") if nxt else "", goal_id),
+            "UPDATE goals SET next_check_in = ? WHERE id = ? AND next_check_in = ? AND check_in = ?",
+            (
+                nxt.astimezone(UTC).isoformat(timespec="seconds") if nxt else "",
+                goal_id,
+                goal.next_check_in,
+                goal.check_in,
+            ),
         )
         self._conn.commit()
         return self.get(goal_id)
