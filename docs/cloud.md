@@ -616,6 +616,11 @@ see the run move between its start and its end. Request bodies over
 `MAX_REQUEST_BYTES` (16 MiB by default since 0.20) are 413 `too_large` with
 *Request body is N MB; this relay accepts up to M MB*.
 
+If the relay returns HTTP 413 for a sync upload, the iPhone retries smaller
+batches with the same IDs, sending conversations before their messages.
+A message that is still too large on its own stays on the phone. Later
+messages can still sync. An unreadable response leaves the batch pending.
+
 A retry keeps the original `mid`, including when the relay accepted the message but
 its response was lost. The desktop derives new message IDs from the device, local
 session and local line ID; existing persisted message IDs remain recognized. The

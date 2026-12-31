@@ -107,6 +107,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added animated GIF support for custom avatar clips (default and per-mood) from Photos and Files, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
 - Kept the previous clip and the preview open when saving failed. Prevented overlapping GIF playback after returning to the app.
 - Added a Japanese Ideas list for people using the iPhone app in Japanese.
+- Fixed large uploads blocking later messages during conversation sync. An unreadable reply no longer counts as a successful upload. For #1238.
 
 ### Project
 
