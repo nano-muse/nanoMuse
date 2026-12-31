@@ -358,8 +358,12 @@ def _occurrence(ev: Event, start: datetime, end: datetime) -> Occurrence:
 def _starts(ev: Event, start: datetime, end: datetime) -> list[datetime]:
     if not ev.rrule and not ev.rdates:
         return [] if ev.start in ev.exdates else [ev.start]
-    # Occurrences that begin before the window but run into it still count.
-    earliest = start - max(ev.duration, timedelta(0))
+    # Occurrences that begin before the window but run into it still count. At the
+    # minimum representable date there is no earlier instant to subtract into.
+    try:
+        earliest = start - max(ev.duration, timedelta(0))
+    except OverflowError:
+        earliest = datetime.min.replace(tzinfo=start.tzinfo)
     rules = rruleset()
     if ev.rrule:
         try:
