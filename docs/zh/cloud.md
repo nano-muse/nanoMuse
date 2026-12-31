@@ -206,6 +206,8 @@ DELETE /v1/sync/conversations/{cid}     → {cursor, deleted: true}      a tombs
 
 `POST /v1/sync/working` 表示 `device` 或 `X-Nanomuse-Device` 指定设备正在 `cid` 中回答，值为 `working: true`，或已结束，值为 `false`。中继将活跃状态放在内存十分钟，不写数据库，重启即清除。状态接口的 `working` 返回 `[{cid, from, device_name, working, at}]`，同时向账号其他 socket 发送 `working` 帧，见 [hub.md](hub.md#frames)。0.31 起，`working: true` 还可附 `state`，值为 `working` 或 `waiting`，以及 `detail`，即模型描述当前步骤的文字，最多 160 字符。帧和状态列表都会保留两项，其他设备可显示任务进展。请求正文超过 `MAX_REQUEST_BYTES` 时返回 413 `too_large`，0.20 起默认 16 MiB，并说明「请求正文 N MB；这个中继最多接受 M MB」。
 
+同步上传时，如果中继返回 HTTP 413，iPhone 会拆成小批重试，沿用原 ID，先上传对话，再上传消息。单独上传仍超限的消息会留在手机上，后面的消息继续同步。如果读不懂中继回执，这一批仍为待上传状态。
+
 重试必须沿用原 `mid`，即使中继已经接受消息、只是响应丢失，也不能生成新 ID。桌面使用设备、本地会话和本地消息行 ID 生成新消息 ID，同时继续识别已持久保存的旧 ID。允许的 ID 格式及其他客户端的 UUID 不变。上传前先保存对话映射，因此响应丢失后重启也会沿用同一对话 ID。
 
 对话格式为 `{cid, kind: main | side, title, device, device_name, created_at, updated_at, deleted, seq}`，消息格式为 `{mid, cid, seq, device, device_name, role: user | assistant, text, truncated, attachments[{name, mime, size}], created_at, deleted}`。`cid`、`mid` 是设备生成、无需解释内容含义的 ID，长度 4–64，使用 `a-z 0-9 . _ : -` 并转成小写；时间使用 Unix 秒。每个接受的变更取得账号下一个 `seq`。设备保存已拉取的最大 `cursor`，下次以它作为 `since=`。

@@ -758,7 +758,9 @@ final class NanoMuseSync: ObservableObject {
                     "created_at": Int(session.createdAt.timeIntervalSince1970),
                     "updated_at": Int(session.updatedAt.timeIntervalSince1970),
                 ]
-                if let title = entry.titleToSend(session.title ?? "") { record["title"] = title }
+                if let title = entry.titleToSend(session.title ?? "") {
+                    record["title"] = String(title.unicodeScalars.prefix(200))
+                }
                 conversations.append(record)
             }
 
@@ -778,7 +780,7 @@ final class NanoMuseSync: ObservableObject {
                 pending.append((session.id, mid))
             }
             for record in intro {
-                guard let mid = record["mid"] as? String, !entry.knownMids.contains(mid) else { continue }
+                guard let mid = record["mid"] as? String, entry.needsUpload(mid) else { continue }
                 messages.append(record)
                 pending.append((session.id, mid))
             }
@@ -803,7 +805,7 @@ final class NanoMuseSync: ObservableObject {
                     }
                 }
                 // What came down from another device is theirs to push, not ours.
-                guard !entry.knownMids.contains(mid), store.remoteMids[mid] == nil else {
+                guard entry.needsUpload(mid), store.remoteMids[mid] == nil else {
                     if message.role == .assistant { turnMedia = [] }
                     continue
                 }
@@ -830,15 +832,46 @@ final class NanoMuseSync: ObservableObject {
         let headers = Set(conversations.compactMap { $0["cid"] as? String })
         var missing = Set<String>()
         var refused = Set<String>()
-        for batch in Self.pushBatches(conversations: conversations.count, messages: messages.count) {
+        var batches = NanoMuseSyncUpload(Self.pushBatches(
+            conversations: conversations.count, messages: messages.count
+        ))
+        var oversized = false
+        while let batch = batches.next() {
+            guard generation == epoch, active else { return }
             let body: [String: Any] = [
                 "device": NanoMuseHub.shared.deviceId,
                 "conversations": Array(conversations[batch.parents]),
                 "messages": Array(messages[batch.rows]),
             ]
-            let reply = try await NanoMuseCloud.call("POST", "/v1/sync/changes", body: body, token: token)
-            guard generation == epoch else { return }
-            let rejected = reply["rejected"] as? [[String: Any]] ?? []
+            let reply: [String: Any]
+            do {
+                reply = try await NanoMuseCloud.call("POST", "/v1/sync/changes", body: body, token: token)
+            } catch let error as NanoMuseCloudError where error.status == 413 {
+                guard generation == epoch, active else { return }
+                if !batches.retrySmaller(batch) {
+                    oversized = true
+                    if let index = batch.rows.first {
+                        let (session, mid) = pending[index]
+                        if messages[index]["deleted"] as? Bool != true {
+                            store.entries[session]?.keepLocal(mid)
+                            save()
+                        } else if let cid = messages[index]["cid"] as? String {
+                            refused.insert(cid)
+                        }
+                    } else if let index = batch.parents.first, let cid = conversations[index]["cid"] as? String {
+                        refused.insert(cid)
+                    }
+                }
+                continue
+            }
+            guard generation == epoch, active else { return }
+            guard let rejected = NanoMuseSyncUpload.rejections(
+                reply, parents: conversations[batch.parents], rows: messages[batch.rows]
+            ) else {
+                throw NanoMuseCloudError(
+                    code: "invalid_sync_reply", message: AppLocalized("The provider's reply could not be read."), status: 0
+                )
+            }
             let rejectedMids = Set(rejected.compactMap { $0["mid"] as? String })
             let absent = Set(rejected.compactMap { row -> String? in
                 guard row["reason"] as? String == "unknown_cid" else { return nil }
@@ -865,7 +898,7 @@ final class NanoMuseSync: ObservableObject {
             }
             save()
             // Another device's main chat was there first: ours joins it.
-            if let clash = rejected.first(where: { ($0["reason"] as? String) == "main_exists" }),
+            if let clash = rejected.first(where: { $0["reason"] as? String == "main_exists" && $0["cid"] != nil }),
                let cidMain = clash["cid_main"] as? String,
                let rejectedCid = clash["cid"] as? String {
                 if canRedirect, cidMain != rejectedCid,
@@ -887,6 +920,9 @@ final class NanoMuseSync: ObservableObject {
         save()
         if !missing.isEmpty, restoring.isEmpty {
             try await pushChanges(token: token, restoring: missing, canRedirect: canRedirect)
+        }
+        if oversized {
+            throw NanoMuseCloudError(code: "sync_oversized", message: AppLocalized("Excluded (too large)"), status: 0)
         }
     }
 
@@ -911,7 +947,7 @@ final class NanoMuseSync: ObservableObject {
                 "mid": "intro-\(session.id.lowercased())-\(index)",
                 "cid": cid,
                 "role": "assistant",
-                "text": text,
+                "text": NanoMuseSyncUpload.text(text),
                 "created_at": base + index,
             ]
         }
@@ -977,8 +1013,12 @@ final class NanoMuseSync: ObservableObject {
         }
 
         var attachments: [[String: Any]] = []
-        for source in mediaSources {
-            var a: [String: Any] = ["name": source.name, "mime": source.mime]
+        // The relay keeps only these attachment slots and prefixes. Skip unused blob uploads.
+        for source in mediaSources.prefix(20) {
+            var a: [String: Any] = [
+                "name": String(source.name.unicodeScalars.prefix(200)),
+                "mime": String(source.mime.unicodeScalars.prefix(100)),
+            ]
             if let attrs = try? FileManager.default.attributesOfItem(atPath: source.fileURL.path),
                let size = attrs[.size] as? Int {
                 a["size"] = size
@@ -1012,7 +1052,7 @@ final class NanoMuseSync: ObservableObject {
             "mid": message.id.lowercased(),
             "cid": cid,
             "role": message.role.rawValue,
-            "text": trimmed,
+            "text": NanoMuseSyncUpload.text(trimmed),
             "created_at": Int(message.createdAt.timeIntervalSince1970),
         ]
         if !attachments.isEmpty { record["attachments"] = attachments }
