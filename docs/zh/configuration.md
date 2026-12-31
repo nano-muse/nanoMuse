@@ -372,6 +372,8 @@ url  = "~/family.ics"
 
 `calendar` 可以读取日程、搜索、查找空闲时间，也能起草事件。草稿写入工作区的 `calendar/<date>-<title>.ics`，应用显示带「加入日历」按钮的卡片，工具本身不会直接修改日历。今天和明天的日程会加入系统提示，也显示在动态的「今天」下。`nanomuse calendar add NAME URL` 与连接页添加订阅的效果相同。
 
+草稿会保留标题、地点和备注中的换行，包括从 Windows 粘贴的多行文字。
+
 ### 联系人 {#contacts}
 
 智能体联系某个人前会先查通讯录，不猜邮箱地址。邮件审批卡片会显示通讯录中的收件人姓名，查不到时提示你。来源为 `.vcf` 文件，可以指定文件路径、从手机上传到 `<data_dir>/contacts/`，或提供保存在保险库中的链接。Google 通讯录的导出 → vCard、iCloud、Outlook 的人员 → 管理 → 导出、Nextcloud、iPhone 的通讯录 → 全选 → 共享，以及 Android 都能导出此类文件。

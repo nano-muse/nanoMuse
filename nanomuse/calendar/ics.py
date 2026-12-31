@@ -514,6 +514,7 @@ def _rrule_for(ev: Event) -> str:
 
 # ---------------------------------------------------------------------------- writing
 def _escape(value: str) -> str:
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
     return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 
