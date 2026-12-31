@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
@@ -52,6 +53,7 @@ class FeedState:
     events: list[Event] = field(default_factory=list)
     fetched_at: float = 0.0
     error: str = ""
+    ics: str = field(default="", repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -94,38 +96,66 @@ class CalendarFeeds:
         self._load_cache()
 
     # ------------------------------------------------------------------ cache
-    def _load_cache(self) -> None:
+    def _cache_entries(self) -> dict[str, tuple[str, float, str]]:
         if self.cache_file is None or not self.cache_file.exists():
-            return
+            return {}
         try:
             raw = json.loads(self.cache_file.read_text(encoding="utf-8"))
-            for name, entry in raw.items():
-                events = parse_ics(entry.get("ics", ""), self.tz, calendar=name)
-                self.states[name] = FeedState(
-                    name, events, float(entry.get("fetched_at", 0)), entry.get("error", "")
-                )
-        except (OSError, ValueError, AttributeError) as exc:  # a broken cache is just refetched
+        except (OSError, ValueError) as exc:
             logger.warning("calendar cache unreadable: {}", exc)
+            return {}
+        if not isinstance(raw, dict):
+            logger.warning("calendar cache unreadable: expected an object")
+            return {}
+        entries: dict[str, tuple[str, float, str]] = {}
+        for name, entry in raw.items():
+            try:
+                if not isinstance(entry, dict):
+                    raise TypeError("entry is not an object")
+                text = entry.get("ics", "")
+                error = entry.get("error", "")
+                stamp = entry.get("fetched_at", 0)
+                if not isinstance(text, str) or not isinstance(error, str):
+                    raise TypeError("entry fields have the wrong type")
+                if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
+                    raise TypeError("fetched_at is not a number")
+                fetched_at = float(stamp)
+                if not math.isfinite(fetched_at):
+                    raise ValueError("fetched_at is not finite")
+                # Match FeedState.to_dict so a cached timestamp cannot fail status().
+                datetime.fromtimestamp(fetched_at).astimezone().isoformat(timespec="seconds")
+            except (TypeError, ValueError, OverflowError, OSError) as exc:
+                logger.warning("calendar cache entry '{}' unreadable: {}", name, exc)
+                continue
+            # Keep the snapshot after a clock rollback, but let the next read refresh it.
+            entries[name] = (text, 0.0 if fetched_at > time.time() else fetched_at, error)
+        return entries
+
+    def _load_cache(self) -> None:
+        for name, (text, fetched_at, error) in self._cache_entries().items():
+            try:
+                events = parse_ics(text, self.tz, calendar=name)
+            except (ValueError, OverflowError) as exc:
+                logger.warning("calendar cache entry '{}' unreadable: {}", name, exc)
+                continue
+            self.states[name] = FeedState(name, events, fetched_at, error, text)
 
     def _save_cache(self, texts: dict[str, str]) -> None:
         if self.cache_file is None:
             return
         try:
-            existing: dict[str, Any] = {}
-            if self.cache_file.exists():
-                existing = json.loads(self.cache_file.read_text(encoding="utf-8"))
+            saved: dict[str, Any] = {}
             for name, state in self.states.items():
-                entry = existing.get(name, {})
                 if name in texts:
-                    entry["ics"] = texts[name]
+                    state.ics = texts[name]
+                entry: dict[str, Any] = {}
+                if state.ics:
+                    entry["ics"] = state.ics
                 entry["fetched_at"] = state.fetched_at
                 entry["error"] = state.error
-                existing[name] = entry
-            for name in list(existing):
-                if name not in self.states:
-                    del existing[name]
+                saved[name] = entry
             self.cache_file.parent.mkdir(parents=True, exist_ok=True)
-            self.cache_file.write_text(json.dumps(existing), encoding="utf-8")
+            self.cache_file.write_text(json.dumps(saved), encoding="utf-8")
             keep_private(self.cache_file)  # someone's whole calendar; keep it to this user
         except OSError as exc:
             logger.warning("calendar cache not written: {}", exc)

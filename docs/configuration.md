@@ -322,6 +322,7 @@ The recurrence cutoff `UNTIL` includes the final day for all-day events, whether
 ```toml
 [connectors.calendar]
 enabled         = true
+# A refresh rebuilds damaged cache entries and keeps valid snapshots if a feed fails.
 refresh_minutes = 30          # how often feeds are re-read in the background
 day_start       = "09:00"     # working hours, for "when am I free"
 day_end         = "18:00"
