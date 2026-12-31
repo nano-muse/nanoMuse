@@ -580,6 +580,73 @@ With the [cost ledger](#cost) enabled, completed scoring calls count toward mont
 spending as `decider:task_difficulty`, even for invalid replies. A timeout without
 a reply leaves no charge in the ledger, though the provider may still bill you.
 
+## `[squad]`
+
+Python programs can use `Squad.dispatch` to assign subtasks. The server does not start a squad when you change these settings. By default, a squad with a store records assignments in `squad.db` without running them.
+
+```toml
+[squad]
+execute = false
+max_depth = 2
+max_per_root = 0
+cheap_model = ""
+stall_after_errors = 3
+max_tool_calls = 0
+```
+
+- A root has depth 0. `max_per_root` limits the number of assignments in a tree. Both this limit and `max_tool_calls` are unlimited at 0. The agent's own limits still apply. A run stops after `stall_after_errors` identical consecutive tool errors if no call has succeeded.
+- `research` and `verify` are read-only and use `cheap_model` on the configured provider, or the model in `[llm]` if empty. `execute` uses `[llm]` and is read-only unless the dispatch body sets `mode` to `work`. `notify` only records a message.
+- `Squad.dispatch` fixes a risk limit for each assignment, taking the stricter of the role and parent limits. Calls within that limit still go through Sentinel. The lower-level `SquadStore.enqueue` does not apply role presets.
+- On startup the server checks existing records. It leaves other live servers' work alone and does not automatically retry abandoned tasks that had started. An interrupted run may have acted even if no cost record was saved.
+
+For the example, configure `[llm]` and set `execute = true`. The script declines approval requests. In an existing app, pass its Sentinel, UI and `cost_recorder` to `build_factory` to share approvals and cost accounting. Both model tiers use the Sentinel's vault to resolve `llm.api_key` when creating a client.
+
+```python
+import asyncio
+from contextlib import closing
+from pathlib import Path
+
+from nanomuse.config import load_settings
+from nanomuse.sentinel import AuditLog, Sentinel
+from nanomuse.team.runner import build_factory
+from nanomuse.team.squad import Squad
+from nanomuse.team.store import SquadStore
+from nanomuse.tools import Files, Terminate, ToolCollection
+from nanomuse.ui import HeadlessUI
+from nanomuse.vault import CredentialVault
+
+
+async def main() -> None:
+    settings = load_settings()
+    settings.ensure_dirs()
+    options = settings.squad
+    audit = AuditLog(settings.audit_file)
+    ui = HeadlessUI(approve=False)
+    vault = CredentialVault(settings.vault_file, settings.vault_key_file)
+    with closing(SquadStore(
+        settings.squad_db,
+        max_depth=options.max_depth,
+        max_per_root=options.max_per_root,
+    )) as store:
+        factory = build_factory(
+            settings,
+            tools=ToolCollection(Terminate(), Files(workspace=Path(settings.agent.workspace))),
+            sentinel=Sentinel(settings.sentinel, audit, ui, vault=vault),
+            ui=ui,
+            audit=audit,
+            store=store,
+        )
+        squad = Squad.form(store=store, execute=options.execute, factory=factory)
+        if squad.dispatch("research", "Read the workspace notes and report what they say.", {}):
+            await squad.wait_idle()
+            for child in store.children(squad.root_assignment_id or ""):
+                print(child.status, child.result)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
 ## `[server]`
 
 ```toml

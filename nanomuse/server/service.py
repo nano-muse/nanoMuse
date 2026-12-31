@@ -80,6 +80,13 @@ from nanomuse.server.push import PushService
 from nanomuse.server.waiting import waiting_for
 from nanomuse.server.webui import WebUI, current_thread
 from nanomuse.sync import ConversationSync, parse_mention, system_note
+from nanomuse.team.store import (
+    EvidenceFn,
+    ReconcileReport,
+    SquadStore,
+    ledger_evidence,
+    reconcile_on_startup,
+)
 from nanomuse.telemetry import telemetry
 from nanomuse.tools.browser import Browser
 from nanomuse.tools.coding_tool import CodingAgents
@@ -487,6 +494,15 @@ class MuseService:
         self.chatgpt = ChatGPTSignIn(self)
         self.coding = CodingService(self)
         self.app.tools.add(CodingAgents(coding=self.coding))
+        # The squad task ledger joins only when a previous run wrote one: with no
+        # squad.db there is nothing to reconcile, and the store is not created just
+        # by starting the server.  Evidence comes from the cost ledger file: an
+        # assignment that already spent on a model call is never handed out again.
+        # start() reconciles the ledger once; nothing is resumed by it.
+        self.squad_store: SquadStore | None = None
+        self.squad_evidence: EvidenceFn | None = None
+        self.squad_reconcile: ReconcileReport | None = None
+        self._open_squad_store()
         self.token = self._load_token()
         self._scheduler: asyncio.Task[None] | None = None
         # webhook deliveries accepted, by trigger id (monotonic seconds): the rate limit's
@@ -509,6 +525,20 @@ class MuseService:
         self._announced_wake: str | None = None
         self.context_watch = ContextWatch(self)
         self._load_threads()
+
+    def _open_squad_store(self) -> None:
+        """Open the squad ledger if one is on disk.  Opening registers
+        this server as an owner heartbeating in the ledger, which is
+        how another server starting on the same ledger tells this
+        server's live work from abandoned work; stop() closes the
+        store so a stopped server stops claiming to be live."""
+        if self.squad_store is None and self.settings.squad_db.exists():
+            self.squad_store = SquadStore(
+                self.settings.squad_db,
+                max_depth=self.settings.squad.max_depth,
+                max_per_root=self.settings.squad.max_per_root,
+            )
+            self.squad_evidence = ledger_evidence(self.settings.cost_ledger_file)
 
     def phone_view(self) -> dict[str, Any]:
         return {**self.phone.status(), "gui_enabled": self.settings.gui.enabled}
@@ -542,6 +572,23 @@ class MuseService:
         _register_live_host(self._shadow_host_id)
         self.app.shadow_goals.recover_stale_runs(is_host_alive=_is_shadow_host_alive)
         self._recover_deliveries()
+        self._open_squad_store()
+        if self.squad_store is not None and self.squad_reconcile is None:
+            self.squad_reconcile = reconcile_on_startup(self.squad_store, self.squad_evidence)
+            if (
+                self.squad_reconcile.interrupted
+                or self.squad_reconcile.retry_marked
+                or self.squad_reconcile.uncertain
+                or self.squad_reconcile.live
+            ):
+                logger.info(
+                    "squad ledger reconciled: {} interrupted, {} uncertain,"
+                    " {} spared one restart, {} left with a live owner",
+                    len(self.squad_reconcile.interrupted),
+                    len(self.squad_reconcile.uncertain),
+                    len(self.squad_reconcile.retry_marked),
+                    len(self.squad_reconcile.live),
+                )
         await self._step("cloud account and hub", self.hub.start(), 30)
         self.sync.start()
         self._scheduler = asyncio.create_task(self._goal_scheduler(), name="goal-scheduler")
@@ -614,6 +661,11 @@ class MuseService:
         for delivery_id in list(self._active_deliveries):
             self._release_active_delivery(delivery_id)
         self.deliveries.close()
+        if self.squad_store is not None:
+            # Deregister as an owner: work this server left open is
+            # abandoned from here, not live, for the next startup.
+            self.squad_store.close()
+            self.squad_store = None
         _unregister_live_host(self._shadow_host_id)
         self.app.shadow_goals.close()
         await self.chatgpt.close()

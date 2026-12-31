@@ -920,6 +920,42 @@ class DeciderSettings(BaseModel):
     model: str = ""
 
 
+class SquadSettings(BaseModel):
+    """The squad task ledger and its execution switch (experimental).
+
+    When a squad is formed with a store, its dispatches are written
+    to ``squad.db`` in the data directory as assignments, past the
+    ledger's enqueue guards.  ``max_depth`` caps how deep one task
+    tree may go (a root is depth 0).  ``max_per_root`` caps how many
+    assignments one root's tree may hold; 0 means no cap at this
+    level.  The cap counts assignments only: real spend stays with
+    the cost ledger and its monthly budget gate, which is the second
+    of the two levels and the one that refuses on money.
+
+    ``execute`` is the second step's switch: a squad formed with a
+    store, an agent factory and this on also runs its dispatches, one
+    fresh agent per assignment, under the role presets
+    (``nanomuse.team.presets``).  It defaults off, and nothing in the
+    server forms an executing squad yet, so the setting alone changes
+    nothing until a caller wires one up with
+    ``nanomuse.team.runner.build_factory``.  ``cheap_model`` names
+    the model the cheap tier (research, verify) runs on; empty means
+    the ``[llm]`` slot as configured, the decider's rule for its
+    cheap slot.  ``stall_after_errors`` is how many identical errors
+    in a row, with no successful tool call yet, mark a subtask as
+    stalled; ``max_tool_calls`` caps a subtask's tool calls (0 means
+    no cap of the watch's own; the agent's own step limit still
+    applies).
+    """
+
+    max_depth: int = Field(default=2, ge=0)
+    max_per_root: int = Field(default=0, ge=0)
+    execute: bool = False
+    cheap_model: str = ""
+    stall_after_errors: int = Field(default=3, ge=1)
+    max_tool_calls: int = Field(default=0, ge=0)
+
+
 class Settings(BaseModel):
     data_dir: Path = DEFAULT_DATA_DIR
     log_level: str = "INFO"
@@ -943,6 +979,7 @@ class Settings(BaseModel):
     server: ServerSettings = Field(default_factory=ServerSettings)
     cost: CostSettings = Field(default_factory=CostSettings)
     decider: DeciderSettings = Field(default_factory=DeciderSettings)
+    squad: SquadSettings = Field(default_factory=SquadSettings)
     # Where the settings came from (informational).
     source: str | None = None
     # Calendar feeds explicitly present in the TOML file before app-settings.json was
@@ -981,6 +1018,10 @@ class Settings(BaseModel):
     @property
     def decider_log_file(self) -> Path:
         return self.data_dir / "decider-log.jsonl"
+
+    @property
+    def squad_db(self) -> Path:
+        return self.data_dir / "squad.db"
 
     @property
     def reminders_db(self) -> Path:
