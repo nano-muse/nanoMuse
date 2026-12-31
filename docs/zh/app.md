@@ -305,7 +305,7 @@ Android 和 iPhone 都能自己检查这些公开来源，电脑关机也可以�
 | POST | `/api/connections/email/test` | 分别验证 IMAP 和 SMTP 登录，返回 `{ok, inbox}` 或 `{ok: false, error}`。 |
 | PUT | `/api/connections/calendar` `{enabled, day_start, day_end, refresh_minutes}` | 设置日历工作时间和刷新间隔，时间格式错误返回 400。 |
 | POST · DELETE | `/api/connections/calendar/feeds` `{name, url}` · `/api/connections/calendar/feeds/{name}` | 新增或替换日历源，链接以 `CALENDAR_<NAME>` 存保险库并立即读取，`error` 说明失败原因；或移除从 App 添加的日历源。 |
-| POST | `/api/connections/calendar/test` | 重新读取所有日历源，返回 `{ok, events, feeds}` 或 `{ok: false, error}`。 |
+| POST | `/api/connections/calendar/test` | 重新读取所有日历源，返回 `{ok, events, feeds}` 或 `{ok: false, error}`。订阅内容截断时报告错误，保留上一次完整的日程快照。 |
 | GET | `/api/calendar` | 获取今天、明天的日程：`{configured, today, events[{uid, summary, start, end, all_day, location, description, calendar}], feeds[], fetched_at, stale}`。 |
 | PUT | `/api/connections/contacts` `{enabled}` | 启用或关闭联系人工具。 |
 | POST · DELETE | `/api/connections/contacts/sources` `{name, url}` · `/api/connections/contacts/sources/{name}` | 新增或替换联系人来源，可为 `.vcf` 路径，或以 `CONTACTS_<NAME>` 存保险库的链接。立即读取，失败通过 `error` 说明；或移除 App 添加的来源。 |

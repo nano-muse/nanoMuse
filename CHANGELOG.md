@@ -14,6 +14,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 - Fixed calendar availability splitting free time around events marked as free or lasting zero minutes, and counting gaps incorrectly when clocks changed.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
+- Fixed truncated or incomplete calendar feeds replacing the last valid agenda. The feed is marked with an error and keeps the previous snapshot until a complete response arrives.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.
 - Fixed memory tidy-up accepting a merge that added a negation such as `not` or `no` when none of the original entries used it. For #1211.
