@@ -9,6 +9,7 @@ answers, so building a prompt or drawing the Feed costs nothing. The URL may be 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 from dataclasses import dataclass, field, replace
@@ -35,6 +36,7 @@ class FeedState:
     events: list[Event] = field(default_factory=list)
     fetched_at: float = 0.0
     error: str = ""
+    source: str = field(default="", repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -76,15 +78,42 @@ class CalendarFeeds:
         self._load_cache()
 
     # ------------------------------------------------------------------ cache
+    def _source_key(self, raw: str) -> str:
+        """An opaque identity for the resolved feed target, never shown or logged."""
+        try:
+            url = self._url(raw)
+        except ValueError:
+            return ""
+        return hashlib.sha256(url.encode("utf-8")).hexdigest()
+
     def _load_cache(self) -> None:
         if self.cache_file is None or not self.cache_file.exists():
             return
+        configured = {f.name: self._source_key(f.url) for f in self.settings.feeds}
         try:
             raw = json.loads(self.cache_file.read_text(encoding="utf-8"))
             for name, entry in raw.items():
+                expected = configured.get(name)
+                if not expected or entry.get("source") != expected:
+                    # Unverified (including a cache written before source identity existed):
+                    # discard it and force a refresh rather than attribute it to this source.
+                    if name in configured:
+                        error = (
+                            entry.get("error", "")
+                            if not entry.get("ics") and not entry.get("source")
+                            else ""
+                        )
+                        self.states[name] = FeedState(
+                            name, error=error if isinstance(error, str) else ""
+                        )
+                    continue
                 events = parse_ics(entry.get("ics", ""), self.tz, calendar=name)
                 self.states[name] = FeedState(
-                    name, events, float(entry.get("fetched_at", 0)), entry.get("error", "")
+                    name,
+                    events,
+                    float(entry.get("fetched_at", 0)),
+                    entry.get("error", ""),
+                    expected,
                 )
         except (OSError, ValueError, AttributeError) as exc:  # a broken cache is just refetched
             logger.warning("calendar cache unreadable: {}", exc)
@@ -98,8 +127,12 @@ class CalendarFeeds:
                 existing = json.loads(self.cache_file.read_text(encoding="utf-8"))
             for name, state in self.states.items():
                 entry = existing.get(name, {})
+                if entry.get("source") != state.source:
+                    entry = {}  # never carry another source's calendar into this one
                 if name in texts:
                     entry["ics"] = texts[name]
+                if state.source:
+                    entry["source"] = state.source
                 entry["fetched_at"] = state.fetched_at
                 entry["error"] = state.error
                 existing[name] = entry
@@ -122,7 +155,19 @@ class CalendarFeeds:
         return max((s.fetched_at for s in self.states.values()), default=0.0)
 
     def stale(self) -> bool:
-        return time.time() - self.fetched_at > self.settings.refresh_minutes * 60
+        now = time.time()
+        limit = self.settings.refresh_minutes * 60
+        if not self.settings.feeds:
+            return True
+        for feed in self.settings.feeds:
+            state = self.states.get(feed.name)
+            if (
+                state is None
+                or state.source != self._source_key(feed.url)
+                or now - state.fetched_at > limit
+            ):
+                return True
+        return False
 
     def _url(self, raw: str) -> str:
         url = raw
@@ -168,6 +213,10 @@ class CalendarFeeds:
             texts: dict[str, str] = {}
             for feed in self.settings.feeds:
                 state = self.states.setdefault(feed.name, FeedState(feed.name))
+                source = self._source_key(feed.url)
+                if state.source != source:
+                    state.events = []
+                state.source = source
                 url = ""
                 try:
                     url = self._url(feed.url)

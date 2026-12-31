@@ -69,7 +69,7 @@ For PNG, JPEG, GIF and WebP attachments, the preview and the model request use t
 
 The daily routine and manual requests without a topic can prepare a brief, draft, checklist or question. For example, an upcoming pilot review and your saved preference for a named decision owner can become a meeting outline. Expand *What this is based on* to read excerpts from your own records. *Edit draft* opens the text in the composer. *Already handled* removes preparation for the current version of that commitment and leaves the original goal or event in place. *While you were away* lists background results, files and pending approvals or questions.
 
-If posts, activity, *Next up* or the calendar cannot load, that section shows the error and *Try again*. A retry fetches only that section. A failed refresh keeps the last successful content visible alongside the error.
+If posts, activity, *Next up* or the calendar cannot load, that section shows the error and *Try again*. A retry fetches only that section. A failed refresh keeps the last successful content visible alongside the error when the feed still points to the same source. After a feed is changed to a different source, an unavailable new source shows its own error without displaying the old source's events. Older caches have no source marker. Refresh successfully once after upgrading to use those feeds offline.
 
 **Ideas.** Suggestions generated from your goals, memory and recent conversation, grouped by area: planning, research, goals, money, health, home, learning, people, files, fun. Tap one to send it as a message; *Refresh* regenerates.
 

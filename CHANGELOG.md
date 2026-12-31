@@ -19,6 +19,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
 - Fixed late completions restarting cancelled routines or counting a run twice.
+- Fixed a calendar feed changed to a different address still showing events from its previous source when the new source could not be read. A short outage for the same source still keeps its last saved events.
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
 - Added the model and its confidence, when known, to memory recall. Close matches now favor entries you wrote. Undoing an explicit correction restores your original wording and its priority. For #932.
 - Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
