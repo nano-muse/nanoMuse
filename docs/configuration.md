@@ -309,7 +309,7 @@ Store the values with `nanomuse vault set EMAIL_ADDRESS` and `nanomuse vault set
 
 ### Calendar
 
-Any calendar that offers a private iCalendar link (Google (*Settings → Integrate calendar → Secret address in iCal format*), Outlook (*Shared calendars → Publish*), iCloud (*Share Calendar → Public Calendar*), Fastmail, Nextcloud) or an `.ics` file on disk. `webcal://` links are fetched over HTTPS. The feed text is cached in `<data_dir>/calendar-cache.json` (mode 0600) so the agenda is there at startup and between refreshes.
+Any calendar that offers a private iCalendar link (Google (*Settings → Integrate calendar → Secret address in iCal format*), Outlook (*Shared calendars → Publish*), iCloud (*Share Calendar → Public Calendar*), Fastmail, Nextcloud) or an `.ics` file on disk. `webcal://` links are fetched over HTTPS. The feed text is cached in `<data_dir>/calendar-cache.json` (mode 0600) so the agenda is there at startup and between refreshes. Updates are written to a private temporary file in the same directory and replace the cache only after the complete JSON is closed. An interrupted write leaves the previous complete cache in place and removes the temporary file; it does not replace recovery from a cache that was already damaged on disk or guarantee multi-process merging or power-loss durability.
 
 The agenda includes dates added to a recurring event with `RDATE`, including all-day dates. Duplicate dates appear once, and `EXDATE` still removes an occurrence. `RDATE` entries with their own duration (`VALUE=PERIOD`) are not supported and are skipped.
 

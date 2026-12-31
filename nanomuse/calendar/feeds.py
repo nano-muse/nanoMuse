@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import tempfile
 import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
@@ -92,10 +94,12 @@ class CalendarFeeds:
     def _save_cache(self, texts: dict[str, str]) -> None:
         if self.cache_file is None:
             return
+        target = self.cache_file
+        temporary: Path | None = None
         try:
             existing: dict[str, Any] = {}
-            if self.cache_file.exists():
-                existing = json.loads(self.cache_file.read_text(encoding="utf-8"))
+            if target.exists():
+                existing = json.loads(target.read_text(encoding="utf-8"))
             for name, state in self.states.items():
                 entry = existing.get(name, {})
                 if name in texts:
@@ -106,11 +110,32 @@ class CalendarFeeds:
             for name in list(existing):
                 if name not in self.states:
                     del existing[name]
-            self.cache_file.parent.mkdir(parents=True, exist_ok=True)
-            self.cache_file.write_text(json.dumps(existing), encoding="utf-8")
-            keep_private(self.cache_file)  # someone's whole calendar; keep it to this user
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # Complete the new snapshot beside the target, then swap it in. A failed
+            # write leaves the previous complete file in place and cleans up the part.
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=target.parent,
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                keep_private(temporary)
+                json.dump(existing, handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, target)
+            temporary = None
         except OSError as exc:
             logger.warning("calendar cache not written: {}", exc)
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     # ------------------------------------------------------------------ fetching
     @property
