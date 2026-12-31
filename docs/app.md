@@ -161,8 +161,10 @@ The bridge is limited to that space. Closing, leaving or reloading the page canc
   `EMAIL_ADDRESS`, `EMAIL_PASSWORD`) and IMAP/SMTP servers; *Connect* proves both
   sign-ins and *Disconnect* removes the credentials and tools.
   **Calendar**: a private `.ics` link or file, working hours and *Read again*;
-  links live in the vault as `CALENDAR_<NAME>`, today's events appear in the Feed,
-  and a drafted event opens with *Add to calendar*.
+  links live in the vault under separate keys (usually `CALENDAR_<NAME>`, with a
+  numbered key when two names would otherwise share one), today's events appear in
+  the Feed, and a drafted event opens with *Add to calendar*. A link overwritten by
+  an older version needs that feed to be reconnected.
   Drafts take dates (`YYYY-MM-DD`) or local times (`YYYY-MM-DD HH:MM`, also with a `T` separator). Use the same format for both ends and omit time zone offsets.
   **Contacts**: a `.vcf` upload, path or link (vault: `CONTACTS_<NAME>`), counts and
   search; *My contacts* is the book the agent fills from chat.
@@ -316,8 +318,9 @@ Everything the app does goes through this API, so another front-end (a Telegram 
 | PUT / DELETE | `/api/connections/email` | save `{address, password, imap_host, imap_port, smtp_host, smtp_port, smtp_starttls, enabled}` (address and password go to the vault) / disconnect and forget the credentials |
 | POST | `/api/connections/email/test` | sign in to IMAP and SMTP: `{ok, inbox}` or `{ok: false, error}` |
 | PUT | `/api/connections/calendar` `{enabled, day_start, day_end, refresh_minutes}` | working hours and refresh; 400 for a malformed time |
-| POST · DELETE | `/api/connections/calendar/feeds` `{name, url}` · `/api/connections/calendar/feeds/{name}` | add or replace a feed (the link goes to the vault as `CALENDAR_<NAME>`; read at once; `error` says why not) / remove one added from the app |
-| POST | `/api/connections/calendar/test` | re-read every feed: `{ok, events, feeds}` or `{ok: false, error}`. A truncated download reports an error and keeps the last complete snapshot |
+| POST · DELETE | `/api/connections/calendar/feeds` `{name, url}` · `/api/connections/calendar/feeds/{name}` | add or replace a feed (the link goes to its own vault entry, usually `CALENDAR_<NAME>` with a numbered key if another reference already uses it; read at once; `error` says why not) / remove one added from the app and delete its entry only when nothing else references it |
+| POST | `/api/connections/calendar/test` | re-read every feed: `{ok, events, feeds}` or `{ok: false, error}` |
+  Drafts take dates (`YYYY-MM-DD`) or local times (`YYYY-MM-DD HH:MM`, also with a `T` separator). Use the same format for both ends and omit time zone offsets.
 | GET | `/api/calendar` | `{configured, today, events[{uid, summary, start, end, all_day, location, description, calendar}], feeds[], fetched_at, stale}`: today's and tomorrow's events |
 | PUT | `/api/connections/contacts` `{enabled}` | turn the contacts tool on or off |
 | POST · DELETE | `/api/connections/contacts/sources` `{name, url}` · `/api/connections/contacts/sources/{name}` | add or replace an address book: a `.vcf` path, or a link kept in the vault as `CONTACTS_<NAME>` (read at once; `error` says why not) / remove one added from the app |

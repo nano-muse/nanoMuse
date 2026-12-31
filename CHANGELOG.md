@@ -13,6 +13,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 ### Runtime
 
 - Fixed calendar availability splitting free time around events marked as free or lasting zero minutes, and counting gaps incorrectly when clocks changed.
+- Fixed calendar feeds with names such as "工作" and "家庭", or "A-B" and "A B", overwriting each other's saved links. Each feed now gets its own vault entry, and removing one keeps entries still used by another feed or setting. A link already overwritten by an older version needs the feed to be reconnected.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
 - Fixed truncated or incomplete calendar feeds replacing the last valid agenda. The feed is marked with an error and keeps the previous snapshot until a complete response arrives.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
