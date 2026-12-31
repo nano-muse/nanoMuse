@@ -947,29 +947,41 @@ def find_config_file(explicit: str | Path | None = None) -> Path | None:
     return None
 
 
-def _is_aiapi_network(base_url: str | None) -> bool:
-    return (urlparse(base_url or "").hostname or "").lower() == "api.aiapi.network"
+_EXPLICIT_KEY_HOSTS = {"api.aiapi.network", "api.quicksilverpro.io"}
 
 
-def _provider_key_vars(base_url: str) -> tuple[str, ...]:
+def _provider_host(base_url: str | None) -> str:
+    return (urlparse(base_url or "").hostname or "").lower().rstrip(".")
+
+
+def _key_boundary(before: str, after: str) -> bool:
+    return before != after and (before in _EXPLICIT_KEY_HOSTS or after in _EXPLICIT_KEY_HOSTS)
+
+
+def _slot_host(provider: str, base_url: str | None) -> str:
+    provider = provider.strip()
+    if provider in PROTOCOLS:
+        return _provider_host(base_url or LLMSettings.model_fields["base_url"].default)
+    return _provider_host(resolve_provider(provider, base_url)[1])
+
+
+def _provider_key_vars(host: str) -> tuple[str, ...]:
     """The environment variables that may stand in for a missing ``llm.api_key``.
 
-    A key belongs to one provider: DeepSeek's key is only tried for ``api.deepseek.com``
-    and OpenAI's only for ``api.openai.com``, so a config pointed at one provider never
-    sends the other's key. Any other OpenAI-compatible host (a gateway, vLLM, OpenRouter)
-    gets ``OPENAI_API_KEY`` alone — the convention such endpoints share. AI API gets none:
-    its key is only ever the one set for it.
+    DeepSeek and generic OpenAI-compatible endpoints use different variables.
+    The gateways that require an explicit key use neither.
     """
-    host = (urlparse(base_url).hostname or "").lower()
     if host == "deepseek.com" or host.endswith(".deepseek.com"):
         return ("DEEPSEEK_API_KEY",)
-    if _is_aiapi_network(base_url):
+    if host in _EXPLICIT_KEY_HOSTS:
         return ()
     return ("OPENAI_API_KEY",)
 
 
 def _apply_env_overrides(raw: dict[str, Any]) -> None:
     llm = raw.setdefault("llm", {})
+    previous = str(llm.get("provider") or LLMSettings.model_fields["provider"].default)
+    before = _slot_host(previous, llm.get("base_url"))
     mapping = {
         "NANOMUSE_LLM_PROVIDER": "provider",
         "NANOMUSE_LLM_MODEL": "model",
@@ -986,15 +998,18 @@ def _apply_env_overrides(raw: dict[str, Any]) -> None:
     for env, key in mapping.items():
         if (val := os.environ.get(env)) not in (None, ""):
             llm[key] = val
+    provider = str(llm.get("provider") or LLMSettings.model_fields["provider"].default)
+    if (
+        provider != previous
+        and not os.environ.get("NANOMUSE_LLM_BASE_URL")
+        and _key_boundary(before, _slot_host(provider, None))
+    ):
+        llm.pop("base_url", None)
+    host = _slot_host(provider, llm.get("base_url"))
+    if _key_boundary(before, host) and not os.environ.get("NANOMUSE_LLM_API_KEY"):
+        llm.pop("api_key", None)
     if not llm.get("api_key"):
-        # the endpoint the slot will talk to: the catalogue's when `provider` names an entry
-        provider = str(llm.get("provider") or LLMSettings.model_fields["provider"].default)
-        base_url = llm.get("base_url") or None
-        if provider in PROTOCOLS:
-            base_url = base_url or LLMSettings.model_fields["base_url"].default
-        else:
-            base_url = resolve_provider(provider, base_url)[1]
-        for env in _provider_key_vars(str(base_url or "")):
+        for env in _provider_key_vars(host):
             if val := os.environ.get(env):
                 llm["api_key"] = val
                 break
@@ -1115,7 +1130,8 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
         except ValueError:
             logger.warning("Invalid sentinel_review app settings ignored")
     if llm := data.get("llm"):
-        was_aiapi_network = _is_aiapi_network(settings.llm.endpoint)
+        previous = settings.llm.provider
+        before = _provider_host(settings.llm.endpoint)
         for key in ("provider", "model", "base_url", "api_key", "tool_mode", "vision"):
             if key in llm and llm[key] not in (None, ""):
                 if key == "provider":
@@ -1129,6 +1145,16 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
                 if key == "vision" and llm[key] not in ("auto", "on", "off"):
                     continue
                 setattr(settings.llm, key, llm[key])
+        if (
+            settings.llm.provider != previous
+            and not llm.get("base_url")
+            and _key_boundary(before, _slot_host(settings.llm.provider, None))
+        ):
+            settings.llm.base_url = (
+                LLMSettings.model_fields["base_url"].default
+                if settings.llm.provider in PROTOCOLS
+                else None
+            )
         if settings.llm.provider == CHATGPT_PROVIDER:
             # the sign-in has no endpoint of its own; an empty model there means Codex's default
             if not llm.get("base_url"):
@@ -1143,13 +1169,7 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
                 setattr(settings.llm, key, str(llm[key]).strip())
         if settings.llm.base_url:
             settings.llm.base_url = settings.llm.base_url.rstrip("/")
-        if (
-            _is_aiapi_network(settings.llm.endpoint)
-            and not was_aiapi_network
-            and not llm.get("api_key")
-        ):
-            # the app moved the slot to AI API and saved no key: the one in place was found
-            # for the previous host
+        if _key_boundary(before, _provider_host(settings.llm.endpoint)) and not llm.get("api_key"):
             settings.llm.api_key = ""
     if emb := data.get("embeddings"):
         m = settings.memory

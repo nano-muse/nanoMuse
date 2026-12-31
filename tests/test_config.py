@@ -122,10 +122,15 @@ def test_provider_key_fallback_follows_the_host(tmp_path: Path, monkeypatch: pyt
     assert load_settings(cfg).llm.api_key == "sk-deepseek"
 
 
-def test_no_other_services_key_stands_in_for_aiapi_network(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("provider", "host"),
+    [("aiapi-network", "api.aiapi.network"), ("quicksilverpro", "api.quicksilverpro.io")],
+)
+def test_gateways_require_their_own_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str, host: str
 ):
-    """AI API without a key of its own has no key, however the slot came to point at it."""
+    """Changing the gateway in a later settings layer must not transfer a saved key."""
+    monkeypatch.delenv("NANOMUSE_LLM_API_KEY", raising=False)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-openai")
     data = tmp_path / "data"
@@ -136,21 +141,35 @@ def test_no_other_services_key_stands_in_for_aiapi_network(
         save_app_settings(data, {"llm": app} if app else {})
         return load_settings(cfg).llm.api_key
 
-    named = 'provider = "aiapi-network"'
-    address = 'base_url = "https://api.aiapi.network/v1"'
+    named = f'provider = "{provider}"'
+    address = f'base_url = "https://{host}/v1"'
     assert key_for(named) == ""
+    assert key_for(f'provider = " {provider} "') == ""
     assert key_for(address) == ""
     assert key_for(f'{named}\napi_key = "sk-own"') == "sk-own"
     # chosen in the app, over a default or another host whose key came from the environment
     for app in (
-        {"provider": "aiapi-network", "base_url": "https://api.aiapi.network/v1"},
-        {"provider": "openai", "base_url": "https://api.aiapi.network/v1", "api_key": ""},
+        {"provider": provider},
+        {"provider": provider, "base_url": f"https://{host}/v1"},
+        {"provider": "openai", "base_url": f"https://{host.upper()}./v1", "api_key": ""},
     ):
         assert key_for("", app) == ""
         assert key_for('base_url = "https://api.openai.com/v1"', app) == ""
         assert key_for("", {**app, "api_key": "sk-own"}) == "sk-own"
+        assert load_settings(cfg).llm.endpoint.lower().replace("./", "/") == f"https://{host}/v1"
     # a change of model alone keeps the key the file sets for it
     assert key_for(f'{named}\napi_key = "sk-own"', {"model": "glm-5.3-flash"}) == "sk-own"
+    saved = f'{named}\napi_key = "previous"'
+    other = "quicksilverpro" if provider == "aiapi-network" else "aiapi-network"
+    assert not key_for(saved, {"provider": other})
+    assert not key_for(saved, {"base_url": "https://api.openai.com/v1"})
+    monkeypatch.setenv("NANOMUSE_LLM_BASE_URL", f"https://{host}/v1")
+    assert not key_for('api_key = "previous"')
+    monkeypatch.delenv("NANOMUSE_LLM_BASE_URL")
+    monkeypatch.setenv("NANOMUSE_LLM_PROVIDER", other)
+    assert not key_for(f"{saved}\n{address}")
+    monkeypatch.setenv("NANOMUSE_LLM_API_KEY", "new")
+    assert key_for(saved) == "new"
 
 
 def test_bad_server_port_in_the_environment_is_ignored(
