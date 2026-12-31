@@ -9,6 +9,7 @@ never re-runs an assignment that already acted on the outside world.
 
 from __future__ import annotations
 
+import gc
 import json
 import sqlite3
 import threading
@@ -430,6 +431,16 @@ def test_a_second_live_server_does_not_reconcile_the_first_servers_work(
     assert kept.result == "the real result"
     first.close()
     second.close()
+
+
+def test_a_discarded_store_does_not_keep_renewing_its_lease(tmp_path: Path) -> None:
+    store = make_store(tmp_path)
+    thread = store._heartbeat_thread
+    assert thread is not None and thread.is_alive()
+    del store
+    gc.collect()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
 
 
 def test_reconcile_recovers_work_whose_owner_is_gone(tmp_path: Path) -> None:

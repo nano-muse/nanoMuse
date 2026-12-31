@@ -84,6 +84,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -333,6 +334,8 @@ class SquadStore:
         # A ledger written before owners existed has no owner_id
         # column; add it in place.  Existing rows read as ownerless,
         # which reconcile treats as abandoned, as it always did.
+        # Serialize the check and migration if two servers open the same old ledger.
+        self._conn.execute("BEGIN IMMEDIATE")
         columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(assignments)")}
         if "owner_id" not in columns:
             self._conn.execute(
@@ -352,30 +355,37 @@ class SquadStore:
         )
         self._conn.commit()
         if self.path != ":memory:":
+            # A forgotten store must not keep its own lease alive indefinitely.
+            weakref.finalize(self, self._heartbeat_stop.set)
             self._heartbeat_thread = threading.Thread(
                 target=self._heartbeat_loop,
+                args=(self.path, self.owner_id, self.lease_seconds, self._heartbeat_stop),
                 name=f"squad-heartbeat-{self.owner_id}",
                 daemon=True,
             )
             self._heartbeat_thread.start()
 
     # ------------------------------------------------------------------ owner
-    def _heartbeat_loop(self) -> None:
+    @staticmethod
+    def _heartbeat_loop(
+        path: str, owner_id: str, lease_seconds: float, stop: threading.Event
+    ) -> None:
         """Keep this owner's lease fresh while the store is open.
 
         Its own connection, so heartbeating never joins a transaction
         the store's connection is in the middle of.  A lock timeout
         just skips a beat; the lease has room for several.
         """
-        interval = min(_HEARTBEAT_SECONDS, self.lease_seconds / 5)
-        conn = sqlite3.connect(self.path, timeout=5.0)
+        interval = min(_HEARTBEAT_SECONDS, lease_seconds / 5)
+        conn = None
         try:
-            conn.execute("PRAGMA busy_timeout = 5000")
-            while not self._heartbeat_stop.wait(interval):
+            while not stop.wait(interval):
+                if conn is None:
+                    conn = sqlite3.connect(path, timeout=5.0)
                 try:
                     conn.execute(
                         "UPDATE owners SET heartbeat_at = ? WHERE owner_id = ?",
-                        (time.time(), self.owner_id),
+                        (time.time(), owner_id),
                     )
                     conn.commit()
                 except sqlite3.OperationalError:
@@ -387,7 +397,8 @@ class SquadStore:
             # for a store that can no longer write.
             return
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
     def _stop_heartbeat(self) -> None:
         self._heartbeat_stop.set()
@@ -1022,11 +1033,12 @@ def ledger_evidence(path: Path | str) -> EvidenceFn:
         nonlocal acted
         if acted is None:
             acted = set()
-            if ledger_path.exists():
-                for line in ledger_path.read_text(encoding="utf-8").splitlines():
-                    line = line.strip()
-                    if not line:
-                        continue
+            try:
+                ledger = ledger_path.open("rb")
+            except FileNotFoundError:
+                return False
+            with ledger:
+                for line in ledger:
                     try:
                         row = json.loads(line)
                         acted.add(str(row["task_id"]))

@@ -96,6 +96,7 @@ from nanomuse.team.presets import (
 )
 from nanomuse.team.store import Assignment
 from nanomuse.tools.base import BaseTool, ToolCollection, safe_execute
+from nanomuse.tools.terminate import Terminate
 from nanomuse.ui import UI
 
 
@@ -226,6 +227,18 @@ class _TrackedTool(BaseTool):
             output = f"{result.output}\n{note}" if result.output else note
             return ToolResult(output=output, stop=True, images=result.images)
         return ToolResult(output=f"{result.for_model()} {note}", stop=True)
+
+
+class _TrackedTerminate(_TrackedTool, Terminate):
+    """Keep the agent's same-reply failure checks and summary fallback for Terminate."""
+
+    def __init__(self, inner: Terminate, watch: StallWatch) -> None:
+        super().__init__(inner, watch)
+
+    async def execute(
+        self, status: str = "success", summary: str = "", **kwargs: Any
+    ) -> ToolResult:
+        return await super().execute(status=status, summary=summary, **kwargs)
 
 
 class _GuardedSentinel:
@@ -462,7 +475,14 @@ class MuseAgentFactory:
     ) -> SubtaskRun:
         watch = StallWatch(self.stall_policy)
         face = read_only_face(self.tools) if preset.read_only else self.tools
-        tracked = ToolCollection(*[_TrackedTool(tool, watch) for tool in face])
+        tracked = ToolCollection(
+            *[
+                _TrackedTerminate(tool, watch)
+                if isinstance(tool, Terminate)
+                else _TrackedTool(tool, watch)
+                for tool in face
+            ]
+        )
         ceiling = _frozen_ceiling(assignment)
         sentinel: Any = self.sentinel
         if preset.read_only or ceiling is not None:

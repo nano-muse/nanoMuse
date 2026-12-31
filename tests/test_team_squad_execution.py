@@ -10,6 +10,7 @@ own risk annotations, not against copies of them.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -192,6 +193,40 @@ async def test_a_failing_run_settles_failed_with_the_error(tmp_path: Path) -> No
     (child,) = store.children(squad.root_assignment_id or "")
     assert child.status == "failed" and child.outcome == "error"
     assert "no key for the model" in child.result
+
+
+@pytest.mark.parametrize("before_start", [False, True])
+async def test_cancelled_dispatch_settles_once_and_allows_a_new_attempt(
+    tmp_path: Path, before_start: bool
+) -> None:
+    started = asyncio.Event()
+
+    class WaitingAgent(StubAgent):
+        async def run(self, task: str) -> str:
+            started.set()
+            await asyncio.Event().wait()
+            return ""
+
+    store = make_store(tmp_path)
+    squad = Squad.form(store=store, execute=True, factory=stub_factory(WaitingAgent()))
+    assert squad.dispatch("research", "read", {})
+    (pending,) = squad._pending
+    if not before_start:
+        await asyncio.wait_for(started.wait(), timeout=5)
+    pending.cancel()
+    await squad.wait_idle()
+    assert pending.cancelled()
+    (child,) = store.children(squad.root_assignment_id or "")
+    assert child.status == "cancelled"
+    (frame,) = [f for f in squad.bus.drain("steward") if f.kind == "result"]
+    assert frame.body["status"] == "cancelled"
+    squad.factory = stub_factory(StubAgent())
+    assert squad.dispatch("research", "read", {})
+    await squad.wait_idle()
+    assert {c.status for c in store.children(squad.root_assignment_id or "")} == {
+        "cancelled",
+        "completed",
+    }
 
 
 async def test_a_long_result_is_a_summary_in_the_ledger_and_shorter_in_the_frame(
@@ -432,6 +467,54 @@ async def test_a_failed_terminate_with_a_summary_settles_failed_not_completed(
     (frame,) = [f for f in squad.bus.drain("steward") if f.kind == "result"]
     assert frame.body["status"] == "failed" and frame.body["outcome"] == "terminate_failure"
     assert frame.body["summary"] == "could not find the note"
+
+
+@pytest.mark.parametrize("reason", ["budget:token", "step_limit"])
+async def test_a_limit_explanation_is_not_a_successful_result(
+    settings: Settings, tmp_path: Path, reason: str
+) -> None:
+    if reason == "budget:token":
+        settings.agent.budget.max_total_tokens = 1
+        llm = MockLLM([])
+    else:
+        settings.agent.max_steps = 1
+        llm = MockLLM(
+            [
+                LLMResponse(tool_calls=[tc("files", action="list")]),
+                LLMResponse(content="Partial answer"),
+            ]
+        )
+    store = make_store(tmp_path)
+    squad = Squad.form(store=store, execute=True, factory=make_factory(settings, llm))
+    assert squad.dispatch("research", "read", {})
+    await squad.wait_idle()
+    (child,) = store.children(squad.root_assignment_id or "")
+    assert child.status == "failed" and child.outcome == reason and child.result
+    (frame,) = [f for f in squad.bus.drain("steward") if f.kind == "result"]
+    assert frame.body["status"] == "failed" and frame.body["outcome"] == reason
+
+
+async def test_a_failure_in_the_same_reply_invalidates_a_premature_success(
+    settings: Settings, tmp_path: Path
+) -> None:
+    llm = MockLLM(
+        [
+            LLMResponse(
+                tool_calls=[
+                    tc("files", action="read", path="missing.txt"),
+                    tc("terminate", status="success", summary="Read the file"),
+                ]
+            ),
+            LLMResponse(content="File unavailable", tool_calls=[tc("terminate", status="failure")]),
+        ]
+    )
+    store = make_store(tmp_path)
+    squad = Squad.form(store=store, execute=True, factory=make_factory(settings, llm))
+    assert squad.dispatch("research", "read", {})
+    await squad.wait_idle()
+    (child,) = store.children(squad.root_assignment_id or "")
+    assert child.status == "failed" and child.outcome == "terminate_failure"
+    assert child.result == "File unavailable"
 
 
 async def test_success_on_the_last_allowed_tool_call_is_not_stalled(

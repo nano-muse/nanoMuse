@@ -507,15 +507,31 @@ class Squad:
                 " assignments will only be recorded"
             )
             return
+
+        def cancelled() -> None:
+            settled = self._settle(assignment.id, "cancelled", outcome="cancelled")
+            if settled is not None:
+                self._report_result(assignment, role, action, settled)
+
+        def finished(task: asyncio.Task[None]) -> None:
+            self._pending.discard(task)
+            # A task cancelled before its first turn never enters _run_assignment.
+            if task.cancelled():
+                cancelled()
+
         coro = self._run_assignment(assignment, role, action, body, parent_conversation)
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            asyncio.run(coro)
+            try:
+                asyncio.run(coro)
+            except asyncio.CancelledError:
+                cancelled()
+                raise
             return
         task = loop.create_task(coro)
         self._pending.add(task)
-        task.add_done_callback(self._pending.discard)
+        task.add_done_callback(finished)
 
     async def wait_idle(self) -> None:
         """Wait for every scheduled run to finish (tests, shutdown)."""
@@ -570,8 +586,6 @@ class Squad:
             f"role {role}, mode {assignment.mode},"
             f" {'read-only' if preset.read_only else 'full'} tool face",
         )
-        handle: SubtaskRun | None = None
-        final = ""
         try:
             handle = self._build_run(preset, assignment, parent_conversation)
             final = await handle.run(_task_text(action, body))
@@ -581,27 +595,27 @@ class Squad:
             if settled is not None:
                 self._report_result(assignment, role, action, settled)
             return
-        watch = handle.watch if handle is not None else None
-        if watch is not None:
-            store.append_event(
-                assignment.id,
-                "tool_calls",
-                f"{watch.calls} call(s), {watch.successes} successful",
-            )
-        terminate_failed = (watch is not None and watch.terminate_status == "failure") or (
-            handle is not None and handle.stop_reason == "terminate_failure"
+        watch = handle.watch
+        store.append_event(
+            assignment.id,
+            "tool_calls",
+            f"{watch.calls} call(s), {watch.successes} successful",
         )
-        if terminate_failed:
+        reason = handle.stop_reason
+        if watch.terminate_status == "failure" or reason == "terminate_failure":
             # The actual outcome, ahead of the summary's presence and
             # of any stall: the subtask reported failure, so the
             # assignment failed, with the summary kept as its result.
             settled = self._settle(
                 assignment.id, "failed", outcome="terminate_failure", result=final
             )
-        elif watch is not None and watch.stalled:
+        elif watch.stalled:
             store.append_event(assignment.id, "stalled", watch.stalled_reason)
             settled = self._settle(assignment.id, "failed", outcome="stalled", result=final)
-        elif final:
+        elif reason.startswith("budget:") or reason in {"step_limit", "empty_reply"}:
+            # The runtime returns an explanation even when it could not finish.
+            settled = self._settle(assignment.id, "failed", outcome=reason, result=final)
+        elif final.strip():
             settled = self._settle(assignment.id, "completed", result=final)
         else:
             settled = self._settle(assignment.id, "failed", outcome="empty_result")

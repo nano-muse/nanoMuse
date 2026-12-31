@@ -553,28 +553,28 @@ a reply leaves no charge in the ledger, though the provider may still bill you.
 
 ## `[squad]`
 
+Python programs can use `Squad.dispatch` to assign subtasks. The server does not start a squad when you change these settings. By default, a squad with a store records assignments in `squad.db` without running them.
+
 ```toml
 [squad]
-max_depth          = 2     # how deep one task tree may go; a root is depth 0
-max_per_root       = 0     # assignments per task tree; 0 means no cap at this level
-execute            = false # also run dispatches, when a caller forms a squad with an agent factory
-cheap_model        = ""    # model for the cheap tier (research, verify); empty means the [llm] slot
-stall_after_errors = 3     # identical errors in a row, with no successful tool call yet, stall a subtask
-max_tool_calls     = 0     # cap on one subtask's tool calls; 0 means no cap of the watch's own
+execute = false
+max_depth = 2
+max_per_root = 0
+cheap_model = ""
+stall_after_errors = 3
+max_tool_calls = 0
 ```
 
-The squad's task ledger, `squad.db` in the data directory. When a squad is formed with a store, each dispatch is written down as an assignment under a root for the squad, past four enqueue guards: the parent must still be open, work never flows back to an ancestor, an open brief is never handed out twice under the same parent, and depth stays within `max_depth`. `max_per_root` caps the size of one task tree and counts assignments only; money stays with the `[cost]` ledger and its monthly budget gate, the second of the two levels. Assignments carry a seven-state lifecycle and a terminal state is written once, by settling, never revised: the settle is one conditional update, so two connections settling the same assignment cannot both write a terminal state. When the server starts with a ledger on disk it reconciles it once, and only abandoned work is reconciled: each server registers itself as an owner in the ledger and heartbeats while it runs, so an assignment belonging to another live server sharing the same `squad.db` is left exactly as it is and that server's eventual result is the one that lands. An abandoned assignment (its owner stopped, or went silent after a crash) that the cost ledger shows already spent on a model call is settled as interrupted and never handed out again, one that had already started but has no finished cost record is settled as failed with the outcome uncertain and is never handed out again automatically, and only one that never started, with no such record, is spared exactly one restart. Forming a squad, recording a dispatch, and the reconcile are all that exist so far; nothing runs a recorded assignment yet.
+- A root has depth 0. `max_per_root` limits the number of assignments in a tree. Both this limit and `max_tool_calls` are unlimited at 0. The agent's own limits still apply. A run stops after `stall_after_errors` identical consecutive tool errors if no call has succeeded.
+- `research` and `verify` are read-only and use `cheap_model` on the configured provider, or the model in `[llm]` if empty. `execute` uses `[llm]` and is read-only unless the dispatch body sets `mode` to `work`. `notify` only records a message.
+- `Squad.dispatch` fixes a risk limit for each assignment, taking the stricter of the role and parent limits. Calls within that limit still go through Sentinel. The lower-level `SquadStore.enqueue` does not apply role presets.
+- On startup the server checks existing records. It leaves other live servers' work alone and does not automatically retry abandoned tasks that had started. An interrupted run may have acted even if no cost record was saved.
 
-With `execute` on, a dispatch also runs, provided the caller that formed the squad handed it an agent factory (`nanomuse.team.runner.build_factory`) beside the store: a fresh agent is built for the role's preset, the assignment moves to running, and the answer settles it, with a result frame back to the steward carrying the assignment id and a short summary. The server does not form an executing squad yet, so the switch alone changes nothing until that wiring exists. The presets give research and verify a read-only tool face on the cheap model tier, and execute the full face on the default tier; read-only is judged per call from the tools' own risk assessments, and a read-only subtask's calls pass a gate in front of the Sentinel that only adds refusals. A dispatch that names no mode is a consult: it runs read-only whatever role it was given, and only an explicit `mode = "work"` in the dispatch body lets the execute preset act. Notify dispatches are recorded and never run. A subtask whose tool calls make no progress (the same error `stall_after_errors` times with no successful call yet, or past `max_tool_calls` when set) is stopped and settled as stalled, with the counts in its events. A subtask's model calls are recorded in the cost ledger under its assignment id, so the reconcile's evidence check sees them; sends and file writes a subtask makes still leave no line there. A subtask also inherits the Sentinel taint of the conversation it was dispatched from: if that conversation had read private data, the subtask's outbound calls to hosts outside `egress_allowlist` need approval just as the parent conversation's would, and clearing the parent conversation does not clear a subtask that already received its brief. The assignment settles by the run's actual outcome: a subtask that ends with `terminate` status failure settles as failed with the outcome `terminate_failure`, summary and all, and a successful finish inside the tool-call cap settles as completed, because the cap is the number of calls allowed and only a call past it stalls the run.
-
-An assignment handed out through `Squad.dispatch` is frozen at enqueue with a risk ceiling (the assignment's `level` in the ledger): the highest tool risk its calls may touch. Dispatch is the supported path for handing out squad work, and it is where the role preset enters: a dispatched child's ceiling is the tighter of its parent's ceiling and its role preset's, so a ceiling only ever narrows down a tree and never widens; research and verify cap at `safe`, a consult assignment caps at `safe` whatever its role, and execute caps at `sensitive`, the top of the scale. The root takes the ceiling the caller forming the squad names (there is no `[squad]` key for it), which defaults to `sensitive`: no extra limit, so the layer refuses nothing and the Sentinel's own judgements are the only ones. The frozen ceiling is read from the ledger row when the assignment runs, so changing a preset or a setting afterwards does not move it. At run time the ceiling sits in front of the Sentinel, beside the read-only gate: a call assessed above the ceiling is refused on the spot, before the Sentinel is consulted, and the refusal is written to the assignment's events as `ceiling_refused`. Because the Sentinel is never reached, no approval, standing permission or approval token inside the assignment can lift the ceiling: a token settles one sensitive action, the ceiling bounds the whole assignment. A call at or under the ceiling goes to the Sentinel unchanged, approvals and all. Assignments recorded before ceilings existed carry no level and get no ceiling layer. The decider takes no part in any of this; it never sets or reads a ceiling.
-
-Writing to the ledger directly is not the same path. `SquadStore.enqueue` and `create_root` are ledger calls: the `role` they record is a label, and the store does not look a role preset up, so a direct assignment gets no preset ceiling from its role name. Its level is only what the caller names in `level`, composed against its parent's (the tighter wins), and a direct assignment that names no level under a parent that froze none carries no level and gets no ceiling layer when it runs. A caller writing to the store directly and wanting a bound names the `level` itself; a caller wanting the preset's bound hands the work out through `Squad.dispatch`.
-
-The Python wiring, with `execute = true` above and a model configured under `[llm]`. The store is the ledger, `build_factory` is the agent factory (hand it the same store and a read-only refusal also lands in the assignment's events), and `Squad.form` puts the two together. A dispatch then runs, `wait_idle` waits for it, and the settled assignment is read back from the store. The tool collection here is a small one; a caller with the app's own collection hands that in instead, and the presets narrow it per role. `HeadlessUI(approve=False)` is the script form, where an approval request is refused; a caller inside the app passes the app's own UI and Sentinel, so approvals still ask the person.
+For the example, configure `[llm]` and set `execute = true`. The script declines approval requests. In an existing app, pass its Sentinel, UI and `cost_recorder` to `build_factory` to share approvals and cost accounting.
 
 ```python
 import asyncio
+from contextlib import closing
 from pathlib import Path
 
 from nanomuse.config import load_settings
@@ -582,44 +582,39 @@ from nanomuse.sentinel import AuditLog, Sentinel
 from nanomuse.team.runner import build_factory
 from nanomuse.team.squad import Squad
 from nanomuse.team.store import SquadStore
-from nanomuse.tools import Files, Terminate, ToolCollection, WebSearch
+from nanomuse.tools import Files, Terminate, ToolCollection
 from nanomuse.ui import HeadlessUI
 
 
 async def main() -> None:
     settings = load_settings()
     settings.ensure_dirs()
-    store = SquadStore(settings.squad_db)
+    options = settings.squad
     audit = AuditLog(settings.audit_file)
     ui = HeadlessUI(approve=False)
-    factory = build_factory(
-        settings,
-        tools=ToolCollection(
-            Terminate(),
-            Files(workspace=Path(settings.agent.workspace)),
-            WebSearch(),
-        ),
-        sentinel=Sentinel(settings.sentinel, audit, ui),
-        ui=ui,
-        audit=audit,
-        store=store,
-    )
-    squad = Squad.form(store=store, execute=settings.squad.execute, factory=factory)
-    squad.dispatch(
-        "research",
-        "read the notes",
-        {"task": "Read the workspace notes and report what they say.", "mode": "work"},
-    )
-    await squad.wait_idle()
-    for child in store.children(squad.root_assignment_id or ""):
-        print(child.status, child.result)
+    with closing(SquadStore(
+        settings.squad_db,
+        max_depth=options.max_depth,
+        max_per_root=options.max_per_root,
+    )) as store:
+        factory = build_factory(
+            settings,
+            tools=ToolCollection(Terminate(), Files(workspace=Path(settings.agent.workspace))),
+            sentinel=Sentinel(settings.sentinel, audit, ui),
+            ui=ui,
+            audit=audit,
+            store=store,
+        )
+        squad = Squad.form(store=store, execute=options.execute, factory=factory)
+        if squad.dispatch("research", "Read the workspace notes and report what they say.", {}):
+            await squad.wait_idle()
+            for child in store.children(squad.root_assignment_id or ""):
+                print(child.status, child.result)
 
 
 if __name__ == "__main__":
     asyncio.run(main())
 ```
-
-Every assignment is also frozen at enqueue with a risk ceiling (the assignment's `level` in the ledger): the highest tool risk its calls may touch. A child's ceiling is the tighter of its parent's ceiling and its role preset's, so a ceiling only ever narrows down a tree and never widens; research and verify cap at `safe`, a consult assignment caps at `safe` whatever its role, and execute caps at `sensitive`, the top of the scale. The root takes the ceiling the caller forming the squad names (there is no `[squad]` key for it), which defaults to `sensitive`: no extra limit, so the layer refuses nothing and the Sentinel's own judgements are the only ones. The frozen ceiling is read from the ledger row when the assignment runs, so changing a preset or a setting afterwards does not move it. At run time the ceiling sits in front of the Sentinel, beside the read-only gate: a call assessed above the ceiling is refused on the spot, before the Sentinel is consulted, and the refusal is written to the assignment's events as `ceiling_refused`. Because the Sentinel is never reached, no approval, standing permission or approval token inside the assignment can lift the ceiling: a token settles one sensitive action, the ceiling bounds the whole assignment. A call at or under the ceiling goes to the Sentinel unchanged, approvals and all. Assignments recorded before ceilings existed carry no level and get no ceiling layer. The decider takes no part in any of this; it never sets or reads a ceiling.
 
 ## `[server]`
 

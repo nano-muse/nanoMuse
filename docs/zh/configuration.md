@@ -568,6 +568,71 @@ model = ""
 
 `data_dir` 下的 `decider-log.jsonl` 会记录等待时间、所发文本的哈希值，以及失败类别或 0 到 1 之间的难度分数。分数达到 `threshold` 时，`would_choose` 记为 `escalated`，低于阈值则记为 `default`。评分日志不保存任务原文或模型回复。评分不占用[单次任务预算](runtime-budgets.md)。启用[费用账本](#cost)后，收到回复的评分请求会以 `decider:task_difficulty` 记入当月费用，即使回复格式不正确。超时未收到回复时，账本不会记这笔费用，但服务商仍可能收费。
 
+## `[squad]` {#squad}
+
+Python 程序可以用 `Squad.dispatch` 分派子任务。只改配置不会让服务器自动创建小组。默认情况下，接入存储的小组只把任务记入 `squad.db`，不执行。
+
+```toml
+[squad]
+execute = false
+max_depth = 2
+max_per_root = 0
+cheap_model = ""
+stall_after_errors = 3
+max_tool_calls = 0
+```
+
+- 根任务深度为 0。`max_per_root` 限制整棵树的任务数，`max_tool_calls` 限制单个子任务调用工具的次数。两项设为 0 时不额外限制，智能体自身的限制仍然生效。如果工具一直没有调用成功，连续出现 `stall_after_errors` 次相同错误就会停止任务。
+- `research` 和 `verify` 只读，使用同一服务商的 `cheap_model`，留空则使用 `[llm]` 的模型。`execute` 使用 `[llm]`，默认也只读，只有分派时明确指定 `mode` 为 `work` 才能执行写操作。`notify` 只记录消息。
+- `Squad.dispatch` 按角色和父任务中更严格的一方确定风险上限。上限内的操作仍需经过 Sentinel。底层的 `SquadStore.enqueue` 不会应用角色预设。
+- 服务器启动时会检查已有记录，保留其他在线服务器正在处理的任务。已经开始后中断的任务不会自动重试，即使没有费用记录，也可能已经执行过操作。
+
+运行示例前请配置 `[llm]`，并设 `execute = true`。示例会拒绝需要审批的操作。接入现有应用时，请把应用的 Sentinel、交互界面和 `cost_recorder` 传给 `build_factory`，沿用审批流程和费用记录。
+
+```python
+import asyncio
+from contextlib import closing
+from pathlib import Path
+
+from nanomuse.config import load_settings
+from nanomuse.sentinel import AuditLog, Sentinel
+from nanomuse.team.runner import build_factory
+from nanomuse.team.squad import Squad
+from nanomuse.team.store import SquadStore
+from nanomuse.tools import Files, Terminate, ToolCollection
+from nanomuse.ui import HeadlessUI
+
+
+async def main() -> None:
+    settings = load_settings()
+    settings.ensure_dirs()
+    options = settings.squad
+    audit = AuditLog(settings.audit_file)
+    ui = HeadlessUI(approve=False)
+    with closing(SquadStore(
+        settings.squad_db,
+        max_depth=options.max_depth,
+        max_per_root=options.max_per_root,
+    )) as store:
+        factory = build_factory(
+            settings,
+            tools=ToolCollection(Terminate(), Files(workspace=Path(settings.agent.workspace))),
+            sentinel=Sentinel(settings.sentinel, audit, ui),
+            ui=ui,
+            audit=audit,
+            store=store,
+        )
+        squad = Squad.form(store=store, execute=options.execute, factory=factory)
+        if squad.dispatch("research", "Read the workspace notes and report what they say.", {}):
+            await squad.wait_idle()
+            for child in store.children(squad.root_assignment_id or ""):
+                print(child.status, child.result)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
 ## `[server]` {#server}
 
 ```toml
