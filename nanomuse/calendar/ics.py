@@ -61,6 +61,7 @@ class Event:
     transparent: bool = False
     sequence: int = 0
     revision_time: datetime | None = None
+    duration_value: str = ""  # raw DURATION text, when the feed used DURATION instead of DTEND
 
     @property
     def duration(self) -> timedelta:
@@ -204,19 +205,33 @@ def parse_dt(value: str, params: dict[str, str], default_tz: tzinfo) -> tuple[da
     return dt.replace(tzinfo=zone(params.get("TZID"), default_tz)), False
 
 
-def parse_duration(value: str) -> timedelta:
+def _duration_parts(value: str) -> tuple[int, timedelta]:
     m = _DURATION_RE.match(value.strip())
     if not m:
         raise ValueError(f"bad DURATION: {value!r}")
     g = {k: int(v) for k, v in m.groupdict().items() if v and k != "sign"}
-    delta = timedelta(
-        weeks=g.get("weeks", 0),
-        days=g.get("days", 0),
+    sign = -1 if m.group("sign") == "-" else 1
+    days = sign * (g.get("weeks", 0) * 7 + g.get("days", 0))
+    clock = sign * timedelta(
         hours=g.get("hours", 0),
         minutes=g.get("minutes", 0),
         seconds=g.get("seconds", 0),
     )
-    return -delta if m.group("sign") == "-" else delta
+    return days, clock
+
+
+def parse_duration(value: str) -> timedelta:
+    days, clock = _duration_parts(value)
+    return timedelta(days=days) + clock
+
+
+def _add_duration(start: datetime, value: str) -> datetime:
+    """Apply nominal days on the local clock, then exact hours, minutes and seconds in UTC."""
+    days, clock = _duration_parts(value)
+    shifted = start + timedelta(days=days) if days else start
+    if clock:
+        shifted = (shifted.astimezone(UTC) + clock).astimezone(start.tzinfo)
+    return shifted
 
 
 def parse_ics(text: str, default_tz: tzinfo, calendar: str = "") -> list[Event]:
@@ -287,6 +302,7 @@ def _event(
         else:
             fields.setdefault(name, (params, value))
     cancelled = cancellation or fields.get("STATUS", ({}, ""))[1].strip().upper() == "CANCELLED"
+    duration_value = ""
     origin = fields.get("DTSTART")
     if origin is None:
         if not cancelled or "UID" not in fields:
@@ -299,10 +315,11 @@ def _event(
         if "DTEND" in fields:
             end, _ = parse_dt(fields["DTEND"][1], fields["DTEND"][0], tz)
         elif "DURATION" in fields:
-            end = start + parse_duration(fields["DURATION"][1])
+            duration_value = fields["DURATION"][1].strip()
+            end = _add_duration(start, duration_value)
         else:
             end = start + (timedelta(days=1) if all_day else timedelta(0))
-        if end < start:
+        if end.astimezone(UTC) < start.astimezone(UTC):
             end = start
         rec_id = None
         if "RECURRENCE-ID" in fields:
@@ -337,6 +354,7 @@ def _event(
         cancelled=cancelled,
         sequence=sequence,
         revision_time=revision_time,
+        duration_value=duration_value,
         transparent=text("TRANSP").upper() == "TRANSPARENT",
     )
 
@@ -346,6 +364,8 @@ def expand(events: list[Event], start: datetime, end: datetime) -> list[Occurren
     """Every occurrence that overlaps [start, end), with revisions and exceptions applied."""
     # An exception identifies the exact original start, in its own subscription. A
     # cancellation and the component it replaces need not be adjacent or in order.
+    # Compare instants even when the local clock repeats an hour.
+    start, end = start.astimezone(UTC), end.astimezone(UTC)
     components: dict[tuple[str, str, datetime | None], Event] = {}
     oldest = datetime.min.replace(tzinfo=UTC)
 
@@ -373,13 +393,36 @@ def expand(events: list[Event], start: datetime, end: datetime) -> list[Occurren
         for occ_start in _starts(ev, start, end):
             if (calendar, uid, occ_start.astimezone(UTC)) in components:
                 continue
-            # The explicit end is authoritative, e.g. a flight across time zones
-            # on a clock-change date. Re-adding a UTC duration in wall time can drift.
-            occ_end = ev.end if occ_start == ev.start else occ_start + ev.duration
+            occ_end = _occurrence_end(ev, occ_start)
             if occ_start < end and occ_end > start:
                 out.append(_occurrence(ev, occ_start, occ_end))
     out.sort()
     return out
+
+
+def _occurrence_end(ev: Event, occ_start: datetime) -> datetime:
+    """The occurrence's end: nominal DURATION, exact DTEND, or whole all-day dates."""
+    if ev.duration_value:
+        finish = _add_duration(occ_start, ev.duration_value)
+        return occ_start if finish.astimezone(UTC) < occ_start.astimezone(UTC) else finish
+    if ev.all_day:
+        return occ_start + ev.duration
+    if occ_start == ev.start:
+        return ev.end
+    exact = ev.end.astimezone(UTC) - ev.start.astimezone(UTC)
+    return (occ_start.astimezone(UTC) + exact).astimezone(occ_start.tzinfo)
+
+
+def _lookback(ev: Event) -> timedelta:
+    """How far before a window an occurrence may start and still overlap it."""
+    if ev.duration_value:
+        days, clock = _duration_parts(ev.duration_value)
+        extra = timedelta(days=1) if days else timedelta(0)
+        return abs(timedelta(days=days)) + abs(clock) + extra
+    if ev.all_day:
+        return max(ev.duration, timedelta(0)) + timedelta(days=1)
+    exact = abs(ev.end.astimezone(UTC) - ev.start.astimezone(UTC))
+    return max(exact, ev.duration, timedelta(0))
 
 
 def _occurrence(ev: Event, start: datetime, end: datetime) -> Occurrence:
@@ -400,7 +443,7 @@ def _starts(ev: Event, start: datetime, end: datetime) -> list[datetime]:
     if not ev.rrule and not ev.rdates:
         return [] if ev.start in ev.exdates else [ev.start]
     # Occurrences that begin before the window but run into it still count.
-    earliest = start - max(ev.duration, timedelta(0))
+    earliest = start - _lookback(ev)
     rules = rruleset()
     if ev.rrule:
         try:
