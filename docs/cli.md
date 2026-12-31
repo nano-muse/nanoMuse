@@ -117,7 +117,7 @@ nanomuse calendar feeds                                                         
 nanomuse calendar remove Family
 ```
 
-Feeds are re-read every `refresh_minutes` by the running server; `agenda --refresh` fetches now. The agent has the same view through its `calendar` tool, plus `draft`, which writes an `.ics` the app shows as an *Add to calendar* card; it never writes to your calendar directly. If a revision timestamp cannot be converted to UTC, the calendar still loads. The affected event has no revision time for comparing updates.
+Feeds are re-read every `refresh_minutes` by the running server; `agenda --refresh` fetches now. The agent has the same view through its `calendar` tool, plus `draft`, which writes an `.ics` the app shows as an *Add to calendar* card; it never writes to your calendar directly. If a revision timestamp cannot be converted to UTC, the calendar still loads. The affected event has no revision time for comparing updates. `agenda` and `free` support dates through the last complete day, 9999-12-30. A window whose exclusive end would fall after 9999-12-31 is rejected with an error and a non-zero exit instead of overflowing or reporting the day as free.
 
 ## Contacts
 

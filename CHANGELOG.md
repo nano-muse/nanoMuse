@@ -35,6 +35,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed repeating meetings changing length or disappearing from a time window across daylight saving changes.
 - Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
 - Fixed calendar drafts losing lines of text after a carriage return in a title, location or note.
+- Fixed calendar agenda and free-time queries failing with date overflow near the end of year 9999. The last complete day still works; a window whose exclusive end would pass 9999-12-31 now shows a clear error in the terminal and the calendar tool.
 - Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.
 - Fixed timed calendar events with no duration disappearing at the start of an agenda or search window.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
