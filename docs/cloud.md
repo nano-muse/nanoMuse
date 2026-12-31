@@ -543,7 +543,9 @@ once a day ([#713](https://github.com/nano-muse/nanoMuse/issues/713)).
 
 A new device starts with the most recent 300 messages in the selected scope.
 If side chats fill that page and older messages exist, it also requests the
-latest 300 messages from the main chat. Older history stays on the relay.
+latest 300 messages from the main chat, even if the iPhone already has local
+messages. On upgrade, an iPhone that synced side chats checks the recent
+main history once, even if newer messages have arrived. Older history stays on the relay.
 After a disconnect, clients check for missed changes when the hub reconnects.
 A reconnect also checks for changes to the profile and shared documents.
 Clients that sync providers check their catalogues as well.
@@ -562,6 +564,11 @@ conversations' messages are trimmed first (their titles stay) and new side
 conversations past the cap are refused with `conversation_limit`. Turning the switch off on any device tells
 the relay, which deletes everything stored and refuses the other devices with
 `sync_off` until the switch is turned on again; their switches follow.
+While sync is off, the iPhone checks the account switch at sign-in, on return
+to the foreground, on reconnect and once a minute in the foreground.
+If another device turns sync back on, the iPhone pulls pending changes and
+keeps its receipts. A local request to turn sync off that has not been
+confirmed by the relay keeps the phone paused.
 *Delete synced conversations* on the same page empties the store and leaves the
 switch as it is. Nobody but the account's devices can read the store: the
 operator's admin page shows counts only (accounts with it on and off, how many
@@ -608,6 +615,11 @@ and the frame and the state's `working` rows carry both, so the other devices
 see the run move between its start and its end. Request bodies over
 `MAX_REQUEST_BYTES` (16 MiB by default since 0.20) are 413 `too_large` with
 *Request body is N MB; this relay accepts up to M MB*.
+
+If the relay returns HTTP 413 for a sync upload, the iPhone retries smaller
+batches with the same IDs, sending conversations before their messages.
+A message that is still too large on its own stays on the phone. Later
+messages can still sync. An unreadable response leaves the batch pending.
 
 A retry keeps the original `mid`, including when the relay accepted the message but
 its response was lost. The desktop derives new message IDs from the device, local

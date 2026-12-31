@@ -102,6 +102,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### iOS
 
+- Fixed iPhone conversation sync staying paused after another device turned it back on, and missing recent main messages when side chats filled the first page. For #1238.
 - Fixed mislabeled pictures in chat history and after resizing or syncing an attachment.
 - Omitted the text output limit when requesting images through the native Gemini provider. For #1131.
 - Fixed the server check accepting an unrelated web page as a relay. The sign-in sheet now includes the port and shows the HTTP status for otherwise unexplained client errors.
@@ -109,6 +110,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added animated GIF support for custom avatar clips (default and per-mood) from Photos and Files, keeping the 15-second and 30 MB limits and refusing static or corrupted GIFs. For #1047.
 - Kept the previous clip and the preview open when saving failed. Prevented overlapping GIF playback after returning to the app.
 - Added a Japanese Ideas list for people using the iPhone app in Japanese.
+- Fixed large uploads blocking later messages during conversation sync. An unreadable reply no longer counts as a successful upload. For #1238.
 
 ### Project
 
