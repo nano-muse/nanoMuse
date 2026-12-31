@@ -122,13 +122,14 @@ async def test_docs_sync_stops_quietly_on_404_and_resets_on_forget(tmp_path: Pat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("user", ["- Address as Lin\n", "- Address as Lin"])
 async def test_pull_does_not_overwrite_an_unsent_edit_with_a_known_revision(
     tmp_path: Path,
+    user: str,
 ) -> None:
     cloud = _FakeCloud()
     cloud.rev = 2
     soul = "Concise and warm.\n"
-    user = "- Address as Lin\n"
     cloud.docs["soul"] = {
         "name": "soul",
         "rev": 1,
@@ -150,7 +151,7 @@ async def test_pull_does_not_overwrite_an_unsent_edit_with_a_known_revision(
     assert await engine.sync_all() is True
 
     # The edit is written locally while its debounced push has not run yet.
-    store.write("user", user + "- Uses metric units\n", notify=False)
+    store.write("user", store.read("user") + "- Uses metric units\n", notify=False)
     # Another device saves a different document. The docs frame makes this
     # device pull from rev 0, which includes the unchanged USER.md revision.
     cloud.rev = 3
@@ -167,6 +168,7 @@ async def test_pull_does_not_overwrite_an_unsent_edit_with_a_known_revision(
 
     assert "metric" in store.read("user")
     assert "metric" in cloud.docs["user"]["content"]
+    assert store.read("soul") == changed_soul
 
 
 @pytest.mark.asyncio

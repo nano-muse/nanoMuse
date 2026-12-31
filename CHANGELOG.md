@@ -12,7 +12,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- Fixed a just-edited profile document being overwritten when a sync pull replayed an unchanged revision while its push was still pending. The edit stays local and is pushed to the relay.
+- Fixed a repeated sync overwriting a pending edit to a profile document, including files with no final newline. For #1226.
 - Fixed a goal check-in acknowledgement overwriting a schedule change made while the reminder was being sent. The next check-in now advances only while the goal still has the schedule and occurrence the sender read.
 - Fixed the context window starting at an internal note such as a screenshot caption, leaving the note without the tool result it refers to. This also repairs conversations saved by an earlier version when they are loaded. Trimming now cuts only at a person's message and keeps a synthetic note with its exchange.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
