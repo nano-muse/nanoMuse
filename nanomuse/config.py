@@ -947,17 +947,24 @@ def find_config_file(explicit: str | Path | None = None) -> Path | None:
     return None
 
 
+def _is_aiapi_network(base_url: str | None) -> bool:
+    return (urlparse(base_url or "").hostname or "").lower() == "api.aiapi.network"
+
+
 def _provider_key_vars(base_url: str) -> tuple[str, ...]:
     """The environment variables that may stand in for a missing ``llm.api_key``.
 
     A key belongs to one provider: DeepSeek's key is only tried for ``api.deepseek.com``
     and OpenAI's only for ``api.openai.com``, so a config pointed at one provider never
     sends the other's key. Any other OpenAI-compatible host (a gateway, vLLM, OpenRouter)
-    gets ``OPENAI_API_KEY`` alone — the convention such endpoints share.
+    gets ``OPENAI_API_KEY`` alone — the convention such endpoints share. AI API gets none:
+    its key is only ever the one set for it.
     """
     host = (urlparse(base_url).hostname or "").lower()
     if host == "deepseek.com" or host.endswith(".deepseek.com"):
         return ("DEEPSEEK_API_KEY",)
+    if _is_aiapi_network(base_url):
+        return ()
     return ("OPENAI_API_KEY",)
 
 
@@ -1108,6 +1115,7 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
         except ValueError:
             logger.warning("Invalid sentinel_review app settings ignored")
     if llm := data.get("llm"):
+        was_aiapi_network = _is_aiapi_network(settings.llm.endpoint)
         for key in ("provider", "model", "base_url", "api_key", "tool_mode", "vision"):
             if key in llm and llm[key] not in (None, ""):
                 if key == "provider":
@@ -1135,6 +1143,14 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
                 setattr(settings.llm, key, str(llm[key]).strip())
         if settings.llm.base_url:
             settings.llm.base_url = settings.llm.base_url.rstrip("/")
+        if (
+            _is_aiapi_network(settings.llm.endpoint)
+            and not was_aiapi_network
+            and not llm.get("api_key")
+        ):
+            # the app moved the slot to AI API and saved no key: the one in place was found
+            # for the previous host
+            settings.llm.api_key = ""
     if emb := data.get("embeddings"):
         m = settings.memory
         if emb.get("mode") in ("auto", "on", "off"):

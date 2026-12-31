@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nanomuse.config import Settings, load_settings
+from nanomuse.config import Settings, load_settings, save_app_settings
 
 
 def test_env_expansion_and_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -120,6 +120,37 @@ def test_provider_key_fallback_follows_the_host(tmp_path: Path, monkeypatch: pyt
     assert load_settings(cfg).llm.api_key == "sk-openai"
     cfg.write_text(f'data_dir = "{(tmp_path / "data").as_posix()}"\n[llm]\nprovider = "deepseek"\n')
     assert load_settings(cfg).llm.api_key == "sk-deepseek"
+
+
+def test_no_other_services_key_stands_in_for_aiapi_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """AI API without a key of its own has no key, however the slot came to point at it."""
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai")
+    data = tmp_path / "data"
+    cfg = tmp_path / "config.toml"
+
+    def key_for(llm: str, app: dict[str, str] | None = None) -> str:
+        cfg.write_text(f'data_dir = "{data.as_posix()}"\n[llm]\n{llm}\n')
+        save_app_settings(data, {"llm": app} if app else {})
+        return load_settings(cfg).llm.api_key
+
+    named = 'provider = "aiapi-network"'
+    address = 'base_url = "https://api.aiapi.network/v1"'
+    assert key_for(named) == ""
+    assert key_for(address) == ""
+    assert key_for(f'{named}\napi_key = "sk-own"') == "sk-own"
+    # chosen in the app, over a default or another host whose key came from the environment
+    for app in (
+        {"provider": "aiapi-network", "base_url": "https://api.aiapi.network/v1"},
+        {"provider": "openai", "base_url": "https://api.aiapi.network/v1", "api_key": ""},
+    ):
+        assert key_for("", app) == ""
+        assert key_for('base_url = "https://api.openai.com/v1"', app) == ""
+        assert key_for("", {**app, "api_key": "sk-own"}) == "sk-own"
+    # a change of model alone keeps the key the file sets for it
+    assert key_for(f'{named}\napi_key = "sk-own"', {"model": "glm-5.3-flash"}) == "sk-own"
 
 
 def test_bad_server_port_in_the_environment_is_ignored(
