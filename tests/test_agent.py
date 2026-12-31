@@ -915,6 +915,14 @@ async def test_stuck_detection_needs_three_identical_calls_in_a_turn(settings: S
     assert nudges(llm.calls[-1]["messages"]) == (1 if last == 1 else 0)
 
 
+async def test_stuck_prompt_is_marked_internal(settings: Settings):
+    same = [LLMResponse(tool_calls=[tc("add", a=1, b=1)]) for _ in range(3)]
+    agent, *_ = make_agent(settings, [*same, LLMResponse(content="2")])
+    await agent.run("1+1")
+    added = next(m for m in agent.messages if m.content == prompts.STUCK_PROMPT)
+    assert added.meta.get("internal") is True
+
+
 async def test_context_window_trims_at_user_boundary(settings: Settings):
     settings.agent.max_context_messages = 4
     agent, *_ = make_agent(settings, [])
@@ -956,6 +964,135 @@ async def test_context_window_keeps_the_work_before_the_only_boundary(settings: 
         Role.USER,
         Role.ASSISTANT,
     ]
+
+
+async def test_context_window_fallback_does_not_start_at_a_wrap_up_prompt(settings: Settings):
+    # The fallback walks back over tool results and notes; the step-limit wrap-up prompt
+    # is a note too, and the work it summarizes has to come with it.
+    settings.agent.max_context_messages = 3
+    agent, *_ = make_agent(settings, [])
+    wrap_up = Message.user(prompts.MAX_STEPS_PROMPT)
+    wrap_up.meta["wrap_up"] = True
+    agent.messages = [
+        Message.user("u1"),
+        Message.assistant("a1"),
+        wrap_up,
+        Message.assistant("a2"),
+        Message.user("u2"),
+    ]
+    ctx = agent.context_messages()
+    assert [m.content for m in ctx] == ["a1", prompts.MAX_STEPS_PROMPT, "a2", "u2"]
+
+
+class Shooter(BaseTool):
+    name: str = "shot"
+    description: str = "capture a screenshot for the context window test"
+    parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+    async def execute(self, **_: Any) -> ToolResult:
+        return ToolResult(output="captured", images=["/workspace/shot.png"])
+
+
+async def test_context_window_does_not_start_at_an_internal_screenshot_note(
+    settings: Settings,
+):
+    settings.agent.max_context_messages = 4
+    script = [
+        LLMResponse(tool_calls=[tc("shot")]),
+        LLMResponse(tool_calls=[tc("shot")]),
+        LLMResponse(content="Done."),
+        LLMResponse(content="Second."),
+    ]
+    agent, llm, *_ = make_agent(settings, script, extra_tools=[Shooter()])
+    assert await agent.run("look at the phone and tap send") == "Done."
+    assert await agent.run("now send it") == "Second."
+
+    messages = llm.calls[-1]["messages"]
+    notes = [
+        index
+        for index, message in enumerate(messages)
+        if (message.content or "").startswith(
+            "[The screenshot that goes with the tool result above."
+        )
+    ]
+    assert notes, "the screenshot note should still reach the model"
+    for note in notes:
+        assert any(message.role == Role.TOOL for message in messages[:note]), (
+            "a screenshot note arrived without the tool result above it"
+        )
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "[The screenshot that goes with the tool result above.]",
+        "(Your reply was empty. Continue the task, or call `terminate` if it is done.)",
+        "(Your reply contained only internal thinking with no visible answer. "
+        "Write your final response directly outside thinking tags.)",
+        prompts.STUCK_PROMPT,
+    ],
+)
+def test_loading_an_old_session_marks_its_runtime_notes(settings: Settings, tmp_path, note: str):
+    saved = tmp_path / "session.json"
+    sent = Message.user(note)
+    sent.meta["user_request"] = True
+    saved.write_text(
+        json.dumps(
+            {
+                "turns": 1,
+                "messages": [
+                    Message.user("hi").model_dump(mode="json"),
+                    Message.user(note).model_dump(mode="json"),
+                    Message.assistant("ok").model_dump(mode="json"),
+                    sent.model_dump(mode="json"),
+                ],
+            }
+        ),
+        "utf-8",
+    )
+    agent, *_ = make_agent(settings, [])
+    agent.load_session(saved)
+    assert agent.messages[0].meta.get("internal") is None
+    assert agent.messages[1].meta.get("internal") is True
+    assert agent.messages[3].meta.get("internal") is None
+
+
+async def test_a_session_saved_before_internal_notes_does_not_start_at_a_screenshot_note(
+    settings: Settings, tmp_path
+):
+    settings.agent.max_context_messages = 4
+    call = tc("shot")
+    saved = tmp_path / "session.json"
+    saved.write_text(
+        json.dumps(
+            {
+                "turns": 1,
+                "messages": [
+                    Message.user("look at the phone").model_dump(mode="json"),
+                    Message.assistant(tool_calls=[call]).model_dump(mode="json"),
+                    Message.tool("captured", call.id, "shot").model_dump(mode="json"),
+                    Message.user(
+                        "[The screenshot that goes with the tool result above.]",
+                        images=["/workspace/shot.png"],
+                    ).model_dump(mode="json"),
+                    Message.assistant("Done.").model_dump(mode="json"),
+                ],
+            }
+        ),
+        "utf-8",
+    )
+    agent, llm, *_ = make_agent(settings, [LLMResponse(content="Second.")])
+    agent.load_session(saved)
+    assert await agent.run("now send it") == "Second."
+
+    messages = llm.calls[-1]["messages"]
+    note = next(
+        index
+        for index, message in enumerate(messages)
+        if message.content == "[The screenshot that goes with the tool result above.]"
+    )
+    assert any(message.role == Role.TOOL for message in messages[:note])
+    assert messages[1].content != "[The screenshot that goes with the tool result above.]"
 
 
 @pytest.mark.parametrize(
@@ -1102,6 +1239,29 @@ async def test_only_empty_replies_in_a_row_end_the_turn(
     agent, llm, *_ = make_agent(settings, [add, empty, empty, LLMResponse(content="late")])
     assert await agent.run("1+1") == ""
     assert agent.last_stop_reason == "empty_reply" and len(llm.calls) == 3
+
+
+@pytest.mark.parametrize(
+    ("empty", "note"),
+    [
+        (
+            LLMResponse(content=""),
+            "(Your reply was empty. Continue the task, or call `terminate` if it is done.)",
+        ),
+        (
+            LLMResponse(content="", reasoning="Let me think."),
+            "(Your reply contained only internal thinking with no visible answer. "
+            "Write your final response directly outside thinking tags.)",
+        ),
+    ],
+)
+async def test_empty_reply_notes_are_marked_internal(
+    settings: Settings, empty: LLMResponse, note: str
+):
+    agent, *_ = make_agent(settings, [empty, LLMResponse(content="2")])
+    assert await agent.run("1+1") == "2"
+    added = next(m for m in agent.messages if m.content == note)
+    assert added.meta.get("internal") is True
 
 
 async def test_a_new_message_restarts_the_count_of_empty_replies(settings: Settings):
