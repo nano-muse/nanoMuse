@@ -63,11 +63,11 @@ class MailWatcher:
             raise RuntimeError("email credentials are not set")
         return address, password
 
-    async def look(self, last_uid: int) -> tuple[list[NewMail], int]:
+    async def look(self, last_uid: int | None) -> tuple[list[NewMail], int]:
         """Messages with UID above ``last_uid`` and the new high-water mark.
 
-        ``last_uid == 0`` means "first look": nothing is returned, the mark is set to the
-        newest UID in the inbox. Raises ``RuntimeError`` / ``OSError`` when IMAP fails.
+        ``None`` means "first look": only record the newest UID in the inbox.
+        Zero is a saved mark for an empty inbox. IMAP failures raise RuntimeError or OSError.
         """
         # here, not at the top: nanomuse.tools imports the triggers tool, which imports us
         from nanomuse.tools.email_tool import (
@@ -95,7 +95,7 @@ class MailWatcher:
                     raise RuntimeError("IMAP search failed")
                 uids = [int(u) for u in (data[0].split() if data and data[0] else [])]
                 newest = max(uids, default=0)
-                if last_uid <= 0:
+                if last_uid is None:
                     return [], newest
                 fresh = sorted(u for u in uids if u > last_uid)[:MAX_PER_LOOK]
                 out: list[NewMail] = []

@@ -211,7 +211,7 @@ instructions         = ""              # extra rules appended to the system prom
 
 `max_context_images` 主要限制屏幕操作时的截图数量。每一步都会新增截图，而下一步会重新上传整段对话。0.1.37 时，十几张原尺寸截图曾超出中继请求体限制，返回 413 `too_large`。现在默认只上传最新四张，每张最多两百万像素，旧图替换为一行说明，让模型仍知道该处曾有截图。桌面版 harness 的适配器只接受字节限制，因此将单次请求图片的 base64 总量限制为 2 MiB，约相当于最新四至八张截图，旧图同样以文字说明替代。
 
-`max_context_messages` 尽量在用户消息边界裁去旧历史。如果单轮任务就填满上下文，或者唯一剩下的边界就是最新一条消息（例如长任务之后的下一轮），运行时会保留最新消息，并在截断位置保留完整的一组工具调用和结果。因此，实际条数可能略高于设置，以免拆散这组消息。本轮和上一轮用户的要求即使落到窗口之外，也会一直留在请求里，长任务不会忘记被要求做什么，长任务之后说“接着做”也仍然有上下文；到达 `max_steps` 收尾时，模型也仍能看到这一轮做过的工作。已保存的聊天历史不会改变。
+`max_context_messages` 尽量在用户消息边界裁去旧历史。截图说明等运行时提示会和对应的交互一起保留或移除，重新打开旧对话时也一样。如果单轮任务就填满上下文，或者唯一剩下的边界就是最新一条消息（例如长任务之后的下一轮），运行时会保留最新消息，并在截断位置保留完整的一组工具调用和结果。因此，实际条数可能略高于设置，以免拆散这组消息。本轮和上一轮用户的要求即使落到窗口之外，也会一直留在请求里，长任务不会忘记被要求做什么，长任务之后说“接着做”也仍然有上下文；到达 `max_steps` 收尾时，模型也仍能看到这一轮做过的工作。已保存的聊天历史不会改变。
 
 达到 `max_steps` 后，智能体会请求模型总结进度，并忽略总结中出现的工具调用。只有请求成功，收尾提示和回复才会一起写入历史。如果你中途停止总结，或请求失败，下一轮仍能看到已完成的工作，也不会收到这次收尾时停用工具的指令。如果模型还没写出内容就用完了输出 token，运行时会提高输出上限再请求一次，仍受任务预算约束。回复没有正文时，会保存为 "(step limit reached)"。总结的用量随消息保存，也会写入审计日志，对应记录带有 `wrap_up` 标记。
 
@@ -340,11 +340,32 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 用 `nanomuse vault set EMAIL_ADDRESS`、`nanomuse vault set EMAIL_PASSWORD` 保存邮箱地址和密码。调用 `read_emails` 后，对话会标为「已污染」，表示其中已包含私密数据，后续外发操作需要相应检查。`send_email` 默认列在 `always_ask_tools`，每次发送都需要审批。
 
+如需指定默认邮箱，把 `default_account` 写在上面的 `[connectors.email]` 中。每增加一个邮箱，就添加一段 `[[connectors.email.accounts]]`：
+
+```toml
+default_account = "work"   # 可选：调用没有指定账户时使用的账户
+
+[[connectors.email.accounts]]
+name          = "work"
+imap_host     = "imap.example.com"
+imap_port     = 993
+smtp_host     = "smtp.example.com"
+smtp_port     = 587
+smtp_starttls = true
+scrub_secrets = true
+```
+
+省略 `address` 或 `password` 时，`work` 会从保险库读取 `EMAIL_WORK_ADDRESS` 和 `EMAIL_WORK_PASSWORD`。中文等非 ASCII 名称生成的条目名会带一段短哈希。也可以用 `{{vault:...}}` 指定条目。两个邮箱的名称不能生成同一组条目。
+
+`read_emails` 和 `send_email` 用 `account` 指定邮箱。省略时使用 `default_account`，未设置默认邮箱时使用主邮箱。邮件触发器和主动提醒分别记录每个邮箱的读取进度。本轮处理不完的邮箱，下轮会优先处理。在「连接」里管理主邮箱，其他邮箱在配置文件或 `app-settings.json` 中设置。
+
 ### 日历 {#calendar}
 
-可以使用提供 iCalendar 私密订阅链接的日历，也可读取磁盘上的 `.ics` 文件。支持的来源包括 Google 的设置 → 整合日历 → iCal 格式的私密地址，Outlook 的共享日历 → 发布，iCloud 的共享日历 → 公共日历，以及 Fastmail、Nextcloud。`webcal://` 链接使用 HTTPS 获取。订阅内容缓存在 `<data_dir>/calendar-cache.json`，权限 0600，启动时及刷新间隔内也能查看日程。
+可以填写私密 iCalendar 订阅链接，也可以读取磁盘上的 `.ics` 文件。Google 日历的入口是「设置 → 整合日历 → iCal 格式的私密地址」，Outlook 是「共享日历 → 发布」，iCloud 是「共享日历 → 公共日历」。Fastmail 和 Nextcloud 也提供订阅链接。`webcal://` 链接通过 HTTPS 读取。
 
-日程会包含通过 `RDATE` 额外加入重复事件的日期，也支持全天日期。同一天重复列出时只显示一次，`EXDATE` 仍可排除某一次。带独立持续时间的 `RDATE`，即 `VALUE=PERIOD`，暂不支持，会被跳过。
+日历缓存在 `<data_dir>/calendar-cache.json`（权限 0600）。更新时先写入私有临时文件，写完再替换原文件。读取失败时保留同一订阅上一次完整的日程。损坏的条目会跳过，刷新成功后再重建。新增订阅或更改地址后会重新读取，移除订阅后不再显示对应日程。
+
+旧版缓存只按名称区分订阅。离线升级时，这些缓存里的日程要等首次刷新成功后才会显示。订阅恢复可用后，可运行 `nanomuse calendar agenda --refresh` 立即刷新。本地 `.ics` 文件无需联网即可重新读取。
 
 ```toml
 [connectors.calendar]
@@ -362,7 +383,15 @@ name = "Family"
 url  = "~/family.ics"
 ```
 
-`calendar` 可以读取日程、搜索、查找空闲时间，也能起草事件。草稿写入工作区的 `calendar/<date>-<title>.ics`，应用显示带「加入日历」按钮的卡片，工具本身不会直接修改日历。今天和明天的日程会加入系统提示，也显示在动态的「今天」下。`nanomuse calendar add NAME URL` 与连接页添加订阅的效果相同。
+`calendar` 工具可查看日程和空闲时间，默认搜索过去 90 天和未来 180 天的日程。今天和明天的日程会加入系统提示，也会在动态里显示。运行 `nanomuse calendar add NAME URL` 与在连接页添加订阅的效果相同。
+
+草稿写入工作区的 `calendar/<date>-<title>.ics`。标题、地点和备注保留换行，包括从 Windows 粘贴的多行文字。点击卡片上的「加入日历」即可添加日程。
+
+时间可以是本地时间、指定时区的时间或以 `Z` 结尾的 UTC 时间。读取时会跳过带多余字符或数字偏移量的日期。无效的修订时间按缺失处理。`ALTREP` 等参数的引号内可以有标点，读取器不会打开其中的链接。
+
+`RDATE` 可为重复事件增加日期，包括全天日期。同一天重复列出时只显示一次，`EXDATE` 仍可排除某一次。带独立持续时间的 `VALUE=PERIOD` 条目会跳过。全天事件包含 `UNTIL` 指定的截止日，大小写均可。
+
+跨夏令时切换时，有明确结束时间的定时重复事件保持实际时长。`DURATION` 中的天和周按本地日历计算，时、分、秒按实际经过的时间计算。
 
 ### 联系人 {#contacts}
 

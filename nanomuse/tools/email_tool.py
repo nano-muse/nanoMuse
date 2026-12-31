@@ -4,6 +4,10 @@ Credentials are never in the model's context: the connector's configuration
 holds ``{{vault:...}}`` placeholders that are resolved from the encrypted vault
 at execution time. Incoming mail is scrubbed of one-time passcodes and
 password-reset links before the model reads it (as Muse's email connector does).
+
+The connector can hold several mailboxes (``[[connectors.email.accounts]]`` next to
+the main one). A call names the mailbox it means with its ``account`` argument; the
+configured default account answers when a call names none.
 """
 
 from __future__ import annotations
@@ -112,8 +116,8 @@ class _EmailBase(BaseTool):
     settings: EmailSettings
     vault: CredentialVault | None = None
 
-    def _creds(self) -> tuple[str, str]:
-        address, password = self.settings.address, self.settings.password
+    def _creds(self, settings: EmailSettings) -> tuple[str, str]:
+        address, password = settings.address, settings.password
         if self.vault is not None:
             address = self.vault.resolve(address)
             password = self.vault.resolve(password)
@@ -129,7 +133,9 @@ class ReadEmails(_EmailBase):
     name: str = "read_emails"
     description: str = (
         "Read the user's mailbox over IMAP. Returns the most recent messages (sender, date, subject, "
-        "text body). Filters: unread_only, search (IMAP TEXT search), folder (default INBOX)."
+        "text body). Filters: unread_only, search (IMAP TEXT search), folder (default INBOX). "
+        "When several mailboxes are configured, account names the one to read; the default "
+        "account is read when it is omitted."
     )
     parameters: dict[str, Any] = {
         "type": "object",
@@ -138,6 +144,10 @@ class ReadEmails(_EmailBase):
             "limit": {"type": "integer", "minimum": 1, "maximum": 30},
             "unread_only": {"type": "boolean"},
             "search": {"type": "string", "description": "Free-text filter applied server-side."},
+            "account": {
+                "type": "string",
+                "description": "Name of a mailbox in connectors.email.accounts; omit for the default account.",
+            },
         },
     }
     risk: RiskLevel = RiskLevel.MODERATE
@@ -149,7 +159,8 @@ class ReadEmails(_EmailBase):
             reads_private_data=True,
             summary=f"read_emails folder={args.get('folder', 'INBOX')} limit={args.get('limit', 10)}"
             + (" unread" if args.get("unread_only") else "")
-            + (f" search='{args['search']}'" if args.get("search") else ""),
+            + (f" search='{args['search']}'" if args.get("search") else "")
+            + (f" account={args['account']}" if args.get("account") else ""),
         )
 
     async def execute(
@@ -158,14 +169,19 @@ class ReadEmails(_EmailBase):
         limit: int = 10,
         unread_only: bool = False,
         search: str | None = None,
+        account: str | None = None,
         **_: Any,
     ) -> ToolResult:
-        if not self.settings.enabled or not self.settings.imap_host:
+        try:
+            settings = self.settings.resolve(account)
+        except ValueError as exc:
+            return ToolResult.fail(str(exc))
+        if not settings.enabled or not settings.imap_host:
             return ToolResult.fail(
                 "email connector is disabled (set connectors.email.enabled=true and imap_host)"
             )
         try:
-            address, password = self._creds()
+            address, password = self._creds(settings)
         except RuntimeError as exc:
             return ToolResult.fail(str(exc))
         limit = int_arg(limit, 10, 1, 30)
@@ -177,7 +193,7 @@ class ReadEmails(_EmailBase):
 
         def _fetch() -> list[str]:
             with imaplib.IMAP4_SSL(
-                self.settings.imap_host, self.settings.imap_port, timeout=IMAP_TIMEOUT_S
+                settings.imap_host, settings.imap_port, timeout=IMAP_TIMEOUT_S
             ) as imap:
                 imap.login(address, password)
                 status, _ = imap.select(mailbox, readonly=True)
@@ -195,7 +211,7 @@ class ReadEmails(_EmailBase):
                         continue
                     msg = email.message_from_bytes(parts[0][1])
                     body = _body_of(msg)
-                    if self.settings.scrub_secrets:
+                    if settings.scrub_secrets:
                         body = scrub_email_secrets(body)
                     if len(body) > 3000:
                         body = body[:3000] + "... [truncated]"
@@ -219,7 +235,9 @@ class SendEmail(_EmailBase):
     name: str = "send_email"
     description: str = (
         "Send an email from the user's account over SMTP. Always show the user the draft (to, subject, "
-        "body) before sending unless they explicitly asked you to send without review."
+        "body) before sending unless they explicitly asked you to send without review. "
+        "When several mailboxes are configured, account names the sending mailbox; the default "
+        "account sends when it is omitted."
     )
     parameters: dict[str, Any] = {
         "type": "object",
@@ -228,6 +246,10 @@ class SendEmail(_EmailBase):
             "subject": {"type": "string"},
             "body": {"type": "string", "description": "Plain-text body."},
             "cc": {"type": "string"},
+            "account": {
+                "type": "string",
+                "description": "Name of a mailbox in connectors.email.accounts; omit for the default account.",
+            },
         },
         "required": ["to", "subject", "body"],
     }
@@ -261,26 +283,41 @@ class SendEmail(_EmailBase):
                     if len(unknown) > 1
                     else f"{unknown[0]} is not in the address book"
                 )
+        try:
+            settings = self.settings.resolve(args.get("account"))
+        except ValueError:
+            settings = self.settings
         return CallAssessment(
             risk=RiskLevel.SENSITIVE,
             egress=True,
-            egress_target=self.settings.smtp_host or None,
+            egress_target=settings.smtp_host or None,
             target=",".join(recipients) or None,
-            summary=f"send_email to={to} subject={str(args.get('subject', ''))[:80]!r}",
+            summary=f"send_email to={to} subject={str(args.get('subject', ''))[:80]!r}"
+            + (f" account={args['account']}" if args.get("account") else ""),
             warnings=warnings,
         )
 
     async def execute(
-        self, to: str = "", subject: str = "", body: str = "", cc: str | None = None, **_: Any
+        self,
+        to: str = "",
+        subject: str = "",
+        body: str = "",
+        cc: str | None = None,
+        account: str | None = None,
+        **_: Any,
     ) -> ToolResult:
-        if not self.settings.enabled or not self.settings.smtp_host:
+        try:
+            settings = self.settings.resolve(account)
+        except ValueError as exc:
+            return ToolResult.fail(str(exc))
+        if not settings.enabled or not settings.smtp_host:
             return ToolResult.fail(
                 "email connector is disabled (set connectors.email.enabled=true and smtp_host)"
             )
         if not to.strip():
             return ToolResult.fail("`to` is required")
         try:
-            address, password = self._creds()
+            address, password = self._creds(settings)
         except RuntimeError as exc:
             return ToolResult.fail(str(exc))
 
@@ -293,18 +330,14 @@ class SendEmail(_EmailBase):
             msg["Subject"] = subject
             msg["Date"] = email.utils.formatdate(localtime=True)
             msg.set_content(body)
-            if self.settings.smtp_starttls:
-                with smtplib.SMTP(
-                    self.settings.smtp_host, self.settings.smtp_port, timeout=30
-                ) as smtp:
+            if settings.smtp_starttls:
+                with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as smtp:
                     smtp.ehlo()
                     smtp.starttls()
                     smtp.login(address, password)
                     smtp.send_message(msg)
             else:
-                with smtplib.SMTP_SSL(
-                    self.settings.smtp_host, self.settings.smtp_port, timeout=30
-                ) as smtp:
+                with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=30) as smtp:
                     smtp.login(address, password)
                     smtp.send_message(msg)
 

@@ -19,6 +19,12 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from nanomuse.background import keep_task
+from nanomuse.calendar.vault_keys import (
+    allocate_calendar_vault_key,
+    calendar_toml_feeds,
+    feed_placeholder_key,
+    referenced_vault_keys,
+)
 from nanomuse.cloud import DEFAULT_CHAT_MODEL as DEFAULT_CLOUD_MODEL
 from nanomuse.cloud import DEFAULT_GUI_MODEL as DEFAULT_CLOUD_GUI_MODEL
 from nanomuse.cloud import model_url
@@ -503,11 +509,9 @@ class Connections:
         # shares one saved list, so serialize edits, but not the network handshakes.
         self._mcp: dict[str, MCPManager] = {}
         self._mcp_lock = asyncio.Lock()
-        # calendar feeds that come from config.toml (the app cannot delete those, only its own)
-        app_feeds = {f.get("name") for f in (self.data.get("calendar") or {}).get("feeds") or []}
-        self._toml_feeds = [
-            f for f in svc.settings.connectors.calendar.feeds if f.name not in app_feeds
-        ]
+        # calendar feeds that come from config.toml (the app cannot delete those, only its own);
+        # include a TOML feed hidden by a same-name app entry so removing the app restores it
+        self._toml_feeds = calendar_toml_feeds(svc.settings, self.data)
         app_sources = {
             c.get("name") for c in (self.data.get("contacts") or {}).get("sources") or []
         }
@@ -629,6 +633,10 @@ class Connections:
                 "smtp_port": email.smtp_port,
                 "smtp_starttls": email.smtp_starttls,
                 "password_set": bool(self.vault.get(EMAIL_PASSWORD)),
+                # the extra mailboxes from config.toml / app-settings.json; the app
+                # manages the main one above, these are shown so it can say they exist
+                "accounts": email.account_names(),
+                "default_account": email.default_account,
             },
             "calendar": self._calendar_view(),
             "contacts": self._contacts_view(),
@@ -1253,11 +1261,13 @@ class Connections:
             raise ValueError("paste the calendar's .ics link (or a path to an .ics file)")
         if not _link_or_path(url):
             raise ValueError("the link must start with https:// (or be a path to an .ics file)")
-        secret = _vault_name(name)
+        calendar = self._calendar_data()
+        secret = allocate_calendar_vault_key(
+            name, self.data, self.settings, self._toml_feeds, self.vault.names()
+        )
         if self.vault.get(secret) != url:
             self.svc.app.calendar.states.pop(name, None)
         self.vault.set(secret, url)
-        calendar = self._calendar_data()
         feeds = [f for f in calendar.get("feeds") or [] if f.get("name") != name]
         feeds.append({"name": name, "url": f"{{{{vault:{secret}}}}}"})
         calendar["feeds"] = feeds
@@ -1276,11 +1286,16 @@ class Connections:
     def remove_calendar_feed(self, name: str) -> bool:
         calendar = self._calendar_data()
         feeds = calendar.get("feeds") or []
-        if not any(f.get("name") == name for f in feeds):
+        removed = next((f for f in feeds if f.get("name") == name), None)
+        if removed is None:
             # a feed from config.toml: it can be switched off, not deleted from here
             return False
         calendar["feeds"] = [f for f in feeds if f.get("name") != name]
-        self.vault.delete(_vault_name(name))
+        secret = feed_placeholder_key(removed)
+        if secret:
+            remaining = {**self.data, "calendar": calendar}
+            if secret not in referenced_vault_keys(remaining, self.settings, self._toml_feeds):
+                self.vault.delete(secret)
         if not calendar["feeds"] and not self._toml_feeds:
             calendar["enabled"] = False
         self._apply_calendar(calendar)

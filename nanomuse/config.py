@@ -18,6 +18,7 @@ top; secrets it refers to live in the vault as ``{{vault:NAME}}``.
 from __future__ import annotations
 
 import codecs
+import hashlib
 import json
 import os
 import re
@@ -28,7 +29,7 @@ from types import UnionType
 from typing import Any, Literal, Union, get_args, get_origin
 from urllib.parse import urlparse, urlsplit
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 from nanomuse.logger import logger
 from nanomuse.private import keep_private
@@ -364,6 +365,49 @@ class MemorySettings(BaseModel):
         return v.rstrip("/")
 
 
+def _email_vault_key(name: str) -> str:
+    """The vault key stem for a named email account: the name uppercased, with every run
+    of characters that are not letters or digits turned into one underscore, so the
+    account ``work`` reads EMAIL_WORK_ADDRESS and EMAIL_WORK_PASSWORD.
+
+    A name with characters outside that set (a Chinese name, say) loses them in the
+    slug -- a name written only in such characters slugs to nothing at all -- so two
+    different names could land on the same entries. Those names get a short hash of
+    the name itself appended, which keeps every name on its own entries; plain ASCII
+    names keep the entries they have always used."""
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_").upper()
+    if re.search(r"[^A-Za-z0-9 _.\-]", name):
+        digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8].upper()
+        slug = f"{slug}_{digest}" if slug else f"ACCOUNT_{digest}"
+    return slug or "ACCOUNT"
+
+
+class EmailAccountSettings(BaseModel):
+    """One extra mailbox of the email connector, from a ``[[connectors.email.accounts]]``
+    block. The ``[connectors.email]`` fields themselves are the first mailbox; each of
+    these adds one more under its ``name``. An empty ``address`` or ``password`` means
+    the vault entries EMAIL_<NAME>_ADDRESS and EMAIL_<NAME>_PASSWORD (see
+    :func:`_email_vault_key`); set them here, as vault placeholders, to use other names."""
+
+    name: str
+    imap_host: str = ""
+    imap_port: int = 993
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_starttls: bool = True
+    address: str = ""
+    password: str = ""
+    # Strip one-time passcodes / password-reset links before the model reads a mail.
+    scrub_secrets: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _nonempty_name(cls, name: str) -> str:
+        if not name.strip():
+            raise ValueError("every connectors.email.accounts entry needs a name")
+        return name
+
+
 class EmailSettings(BaseModel):
     enabled: bool = False
     imap_host: str = ""
@@ -377,6 +421,70 @@ class EmailSettings(BaseModel):
     password: str = "{{vault:EMAIL_PASSWORD}}"
     # Strip one-time passcodes / password-reset links before the model reads a mail.
     scrub_secrets: bool = True
+    # Further mailboxes, each with its own servers and credentials. Empty (the default)
+    # is the single-mailbox setup this connector has always had.
+    accounts: list[EmailAccountSettings] = Field(default_factory=list)
+    # The name of the account a call uses when it names none; "" is the mailbox the
+    # fields above describe.
+    default_account: str = ""
+
+    @model_validator(mode="after")
+    def _check_accounts(self) -> EmailSettings:
+        names = [account.name for account in self.accounts]
+        if len(set(names)) != len(names):
+            raise ValueError("connectors.email.accounts names must be unique")
+        stems: dict[str, str] = {}
+        for name in names:
+            stem = _email_vault_key(name)
+            if stem in stems:
+                raise ValueError(
+                    f"connectors.email.accounts names {stems[stem]!r} and {name!r} would "
+                    f"both read the vault entries EMAIL_{stem}_ADDRESS and "
+                    f"EMAIL_{stem}_PASSWORD; rename one of them"
+                )
+            stems[stem] = name
+        if self.default_account and self.default_account not in names:
+            raise ValueError(
+                f"connectors.email.default_account {self.default_account!r} is not one of "
+                "connectors.email.accounts"
+            )
+        return self
+
+    def account_names(self) -> list[str]:
+        """The names of the extra mailboxes, in configuration order."""
+        return [account.name for account in self.accounts]
+
+    def resolve(self, name: str | None = None) -> EmailSettings:
+        """The settings of one mailbox: the one called ``name``, or the default account
+        when ``name`` is None. The result is flat (its own ``accounts`` is empty) and
+        carries the connector's ``enabled``. Raises ``ValueError`` for a name that is
+        not configured."""
+        if name is None:
+            name = self.default_account
+        if not name:
+            return self.model_copy(update={"accounts": [], "default_account": ""})
+        for account in self.accounts:
+            if account.name == name:
+                key = _email_vault_key(name)
+                values = account.model_dump(exclude={"name"})
+                if not values["address"]:
+                    values["address"] = "{{vault:EMAIL_" + key + "_ADDRESS}}"
+                if not values["password"]:
+                    values["password"] = "{{vault:EMAIL_" + key + "_PASSWORD}}"
+                return EmailSettings(enabled=self.enabled, **values)
+        known = ", ".join(["(the main mailbox)", *self.account_names()])
+        raise ValueError(f"no email account named {name!r}; configured accounts: {known}")
+
+    def named_mailboxes(self) -> list[tuple[str, EmailSettings]]:
+        """Every mailbox as ``(name, settings)``: ``""`` for the one the fields above
+        describe, then each extra account in configuration order."""
+        return [("", self.resolve(""))] + [
+            (account.name, self.resolve(account.name)) for account in self.accounts
+        ]
+
+    def mailboxes(self) -> list[EmailSettings]:
+        """Every mailbox's settings, the main one first."""
+        return [settings for _name, settings in self.named_mailboxes()]
 
 
 class CalendarFeedSettings(BaseModel):
@@ -837,6 +945,10 @@ class Settings(BaseModel):
     decider: DeciderSettings = Field(default_factory=DeciderSettings)
     # Where the settings came from (informational).
     source: str | None = None
+    # Calendar feeds explicitly present in the TOML file before app-settings.json was
+    # layered on top. Kept so a same-name app feed can be removed without losing the
+    # shadowed TOML entry from the running server.
+    _toml_calendar_feeds: list[CalendarFeedSettings] | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def _default_workspace(self) -> Settings:
@@ -1205,6 +1317,47 @@ def apply_app_settings(settings: Settings, data: dict[str, Any]) -> None:
         for key in ("enabled", "imap_host", "imap_port", "smtp_host", "smtp_port", "smtp_starttls"):
             if key in email and email[key] is not None:
                 setattr(settings.connectors.email, key, email[key])
+        if isinstance(email.get("accounts"), list):
+            by_name: dict[str, EmailAccountSettings] = {}
+            for raw_account in email["accounts"]:
+                try:
+                    account = EmailAccountSettings.model_validate(raw_account)
+                except ValueError:
+                    continue
+                # the same name twice in the app settings: the later entry wins
+                by_name[account.name] = account
+            accounts = list(by_name.values())
+            # accounts set in the app come after the ones in config.toml; same name → app wins
+            names = {a.name for a in accounts}
+            merged = [
+                a for a in settings.connectors.email.accounts if a.name not in names
+            ] + accounts
+            # two different names can still land on the same vault entries (see
+            # _email_vault_key); the later one would silently share the earlier one's
+            # credentials, so it is dropped and the clash is logged instead
+            seen: dict[str, str] = {}
+            kept: list[EmailAccountSettings] = []
+            for account in merged:
+                stem = _email_vault_key(account.name)
+                if stem in seen:
+                    logger.warning(
+                        "connectors.email.accounts entry {!r} is ignored: it would read "
+                        "the same vault entries as {!r} (EMAIL_{}_ADDRESS and "
+                        "EMAIL_{}_PASSWORD)",
+                        account.name,
+                        seen[stem],
+                        stem,
+                        stem,
+                    )
+                    continue
+                seen[stem] = account.name
+                kept.append(account)
+            settings.connectors.email.accounts = kept
+        default = email.get("default_account")
+        if default is not None and (
+            not default or default in settings.connectors.email.account_names()
+        ):
+            settings.connectors.email.default_account = str(default)
     if calendar := data.get("calendar"):
         cal = settings.connectors.calendar
         if "enabled" in calendar and calendar["enabled"] is not None:
@@ -1407,6 +1560,7 @@ def load_settings(path: str | Path | None = None) -> Settings:
     settings.agent.extra_roots = [p.expanduser() for p in settings.agent.extra_roots]
     settings.sandbox.share = [p.expanduser() for p in settings.sandbox.share]
     settings.sandbox.share_read_only = [p.expanduser() for p in settings.sandbox.share_read_only]
+    settings._toml_calendar_feeds = list(settings.connectors.calendar.feeds)
     apply_app_settings(settings, load_app_settings(settings.data_dir))
     return settings
 
@@ -1422,6 +1576,7 @@ __all__ = [
     "ContactsSettings",
     "ConnectorSettings",
     "DEFAULT_DATA_DIR",
+    "EmailAccountSettings",
     "EmailSettings",
     "HandsSettings",
     "HubSettings",

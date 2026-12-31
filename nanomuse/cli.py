@@ -739,8 +739,13 @@ def calendar_agenda(
     except ValueError:
         console.print(f"[red]not a day: {day}[/red]")
         raise typer.Exit(1) from None
-    console.print(feeds.render(feeds.agenda(start, days), today), markup=False)
-    for state in feeds.states.values():
+    try:
+        items = feeds.agenda(start, days)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+    console.print(feeds.render(items, today), markup=False)
+    for state in feeds.current_states().values():
         if state.error:
             console.print(f"[yellow]{state.name}: {state.error}[/yellow]")
 
@@ -760,9 +765,13 @@ def calendar_free(
         raise typer.Exit(1)
     _run_async(feeds.refresh())
     today = datetime.now(feeds.tz).date()
-    d = _parse_day(day, today)
     cal = s.connectors.calendar
-    slots = feeds.free_slots(d, minutes, cal.day_start, cal.day_end)
+    try:
+        d = _parse_day(day, today)
+        slots = feeds.free_slots(d, minutes, cal.day_start, cal.day_end)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
     if not slots:
         console.print(
             f"[dim]no gap of {minutes}+ min on {d:%a %Y-%m-%d} ({cal.day_start}–{cal.day_end})[/dim]"
@@ -803,17 +812,25 @@ def calendar_feeds(config: ConfigOpt = None) -> None:
 def calendar_add(name: str, url: str, config: ConfigOpt = None) -> None:
     """Connect a calendar by its private .ics link (or a path to an .ics file).
 
-    The link is kept in the vault; app-settings.json refers to it as {{vault:CALENDAR_NAME}}.
+    The link is kept in the vault; app-settings.json refers to it by a placeholder.
     """
-    import re
-
+    from nanomuse.calendar.vault_keys import (
+        allocate_calendar_vault_key,
+        calendar_toml_feeds,
+    )
     from nanomuse.config import apply_app_settings, load_app_settings, save_app_settings
     from nanomuse.vault import CredentialVault
 
+    name = name.strip()
+    if not name:
+        console.print("[red]the calendar needs a name[/red]")
+        raise typer.Exit(1)
     s = _settings(config)
-    secret = "CALENDAR_" + (re.sub(r"[^A-Z0-9]+", "_", name.upper()).strip("_") or "FEED")
-    CredentialVault(s.vault_file, s.vault_key_file).set(secret, url.strip())
     data = load_app_settings(s.data_dir)
+    toml_feeds = calendar_toml_feeds(s, data)
+    vault = CredentialVault(s.vault_file, s.vault_key_file)
+    secret = allocate_calendar_vault_key(name, data, s, toml_feeds, vault.names())
+    vault.set(secret, url.strip())
     cal = dict(data.get("calendar") or {})
     feeds = [f for f in cal.get("feeds") or [] if f.get("name") != name]
     feeds.append({"name": name, "url": f"{{{{vault:{secret}}}}}"})
@@ -833,23 +850,31 @@ def calendar_add(name: str, url: str, config: ConfigOpt = None) -> None:
 @calendar_app.command("remove")
 def calendar_remove(name: str, config: ConfigOpt = None) -> None:
     """Disconnect a calendar added with `calendar add` (feeds in config.toml are removed there)."""
-    import re
-
+    from nanomuse.calendar.vault_keys import (
+        calendar_toml_feeds,
+        feed_placeholder_key,
+        referenced_vault_keys,
+    )
     from nanomuse.config import load_app_settings, save_app_settings
     from nanomuse.vault import CredentialVault
 
+    name = name.strip()
     s = _settings(config)
     data = load_app_settings(s.data_dir)
     cal = dict(data.get("calendar") or {})
     feeds = cal.get("feeds") or []
-    if not any(f.get("name") == name for f in feeds):
+    toml_feeds = calendar_toml_feeds(s, data)
+    removed = next((f for f in feeds if f.get("name") == name), None)
+    if removed is None:
         console.print(f"[red]no calendar '{name}' was added from the app or the CLI[/red]")
         raise typer.Exit(1)
     cal["feeds"] = [f for f in feeds if f.get("name") != name]
     data["calendar"] = cal
     save_app_settings(s.data_dir, data)
-    secret = "CALENDAR_" + (re.sub(r"[^A-Z0-9]+", "_", name.upper()).strip("_") or "FEED")
-    CredentialVault(s.vault_file, s.vault_key_file).delete(secret)
+    secret = feed_placeholder_key(removed)
+    if secret:
+        if secret not in referenced_vault_keys(data, s, toml_feeds):
+            CredentialVault(s.vault_file, s.vault_key_file).delete(secret)
     console.print(f"removed {name}")
 
 
@@ -1124,7 +1149,9 @@ def triggers_add(
     from nanomuse.triggers import TriggerStore
 
     s = _settings(config)
-    if kind == "mail" and not (s.connectors.email.enabled and s.connectors.email.imap_host):
+    if kind == "mail" and not (
+        s.connectors.email.enabled and any(box.imap_host for box in s.connectors.email.mailboxes())
+    ):
         console.print("[red]the email connector is not set up (connectors.email)[/red]")
         raise typer.Exit(1)
     if kind == "event" and not (s.connectors.calendar.enabled and s.connectors.calendar.feeds):
@@ -1959,10 +1986,16 @@ async def _doctor(settings: Settings, check_model: bool) -> None:
         names = sorted(t.name for t in app_.tools if t.name not in {"terminate", "ask_user"})
         line(True, f"tools ({len(names)}): {', '.join(names)}")
         email = settings.connectors.email
+        hosts = " · ".join(
+            f"{box.imap_host} / {box.smtp_host}"
+            for box in email.mailboxes()
+            if box.imap_host or box.smtp_host
+        )
         line(
             None,
             f"email: {'on' if email.enabled else 'off'}"
-            + (f" · {email.imap_host} / {email.smtp_host}" if email.enabled else ""),
+            + (f" · {hosts}" if email.enabled and hosts else "")
+            + (f" · {len(email.accounts) + 1} accounts" if email.accounts else ""),
         )
         cal = settings.connectors.calendar
         if cal.enabled and cal.feeds:

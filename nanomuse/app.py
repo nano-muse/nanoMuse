@@ -638,7 +638,10 @@ class NanoMuseApp:
         calendar, device a Cloud account with this computer joining the hub."""
         s = self.settings
         return {
-            "mail": bool(s.connectors.email.enabled and s.connectors.email.imap_host),
+            "mail": bool(
+                s.connectors.email.enabled
+                and any(box.imap_host for box in s.connectors.email.mailboxes())
+            ),
             "event": bool(s.connectors.calendar.enabled and s.connectors.calendar.feeds),
             "hook": True,
             "device": bool(s.hub.enabled and self.cloud_signed_in()),

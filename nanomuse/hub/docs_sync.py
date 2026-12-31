@@ -14,6 +14,7 @@ from nanomuse.persona_docs import (
     PersonaDocStore,
     doc_sha256,
     merge_memory_markdown,
+    stored_doc_text,
 )
 
 if TYPE_CHECKING:
@@ -161,6 +162,20 @@ class DocsSyncEngine:
             remote_rev = int(item.get("rev") or 0)
             remote_sha = str(item.get("sha256") or doc_sha256(remote_text))
             remote_ts = float(item.get("updated_at") or 0.0)
+            # Our own write may be newer than this pull's cursor. Its echo must
+            # not undo an edit still waiting for the debounce timer.
+            known = self.revs.get(name, 0)
+            if remote_rev < known:
+                continue
+            # A document from a phone can lack the final newline added on disk.
+            # Compare with the saved baseline, not the current (possibly edited) file.
+            baseline = self.hashes.get(name)
+            if (
+                remote_rev == known
+                and baseline
+                and (remote_sha == baseline or doc_sha256(stored_doc_text(remote_text)) == baseline)
+            ):
+                continue
             self.revs[name] = remote_rev
             local = self.store.get(name)
             if local.sha256 == remote_sha:
