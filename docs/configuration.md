@@ -313,6 +313,8 @@ Use a private iCalendar link or an `.ics` file on disk. Google Calendar calls th
 
 The calendar cache is `<data_dir>/calendar-cache.json` (mode 0600). A complete download replaces the saved calendar via a private temporary file. A failed download keeps the last complete copy of the same subscription. A damaged entry is skipped and rebuilt on the next successful refresh. Adding a feed or changing its address triggers a new read. Removing a feed hides its events.
 
+Older caches identified subscriptions by name alone. If you upgrade while offline, events from those caches stay hidden until the first successful refresh. Run `nanomuse calendar agenda --refresh` when the source is available again. Local `.ics` files can refresh without an internet connection.
+
 ```toml
 [connectors.calendar]
 enabled         = true

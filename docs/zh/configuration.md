@@ -346,6 +346,8 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 日历缓存在 `<data_dir>/calendar-cache.json`（权限 0600）。更新时先写入私有临时文件，写完再替换原文件。读取失败时保留同一订阅上一次完整的日程。损坏的条目会跳过，刷新成功后再重建。新增订阅或更改地址后会重新读取，移除订阅后不再显示对应日程。
 
+旧版缓存只按名称区分订阅。离线升级时，这些缓存里的日程要等首次刷新成功后才会显示。订阅恢复可用后，可运行 `nanomuse calendar agenda --refresh` 立即刷新。本地 `.ics` 文件无需联网即可重新读取。
+
 ```toml
 [connectors.calendar]
 enabled         = true
