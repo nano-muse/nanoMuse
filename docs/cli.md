@@ -105,19 +105,20 @@ A trigger fires when something happens rather than at a time: `mail` needs the e
 
 ## Calendar
 
-`calendar free` ignores all-day events, events marked as free and events with no duration. It measures gaps in elapsed minutes, including on days when the clock changes.
-
 ```bash
 nanomuse calendar add Work "https://calendar.google.com/calendar/ical/…/basic.ics"   # link goes to the vault as CALENDAR_WORK
 nanomuse calendar add Family ~/family.ics                                            # or an .ics file on disk
-# An instant at midnight appears on the new day. A meeting ending then stays on the previous day.
 nanomuse calendar agenda --days 7                                                    # what is on, grouped by day
 nanomuse calendar free --day tomorrow --minutes 45                                   # gaps in the working hours
 nanomuse calendar feeds                                                              # each feed: events, last read, error
 nanomuse calendar remove Family
 ```
 
-Feeds are re-read every `refresh_minutes` by the running server; `agenda --refresh` fetches now. The agent has the same view through its `calendar` tool, plus `draft`, which writes an `.ics` the app shows as an *Add to calendar* card; it never writes to your calendar directly. If a revision timestamp cannot be converted to UTC, the calendar still loads. The affected event has no revision time for comparing updates. `agenda` and `free` support dates through the last complete day, 9999-12-30. A window whose exclusive end would fall after 9999-12-31 is rejected with an error and a non-zero exit instead of overflowing or reporting the day as free.
+The server checks subscriptions every `refresh_minutes`. Run `agenda --refresh` to check now. An event with no duration at midnight appears on the new day. A meeting ending at midnight stays on the previous day.
+
+`calendar free` measures elapsed minutes, even when the clock changes. All-day events, events marked as free and events with no duration leave that time available. Both `agenda` and `free` reject date ranges that cannot be represented, including any range that needs a day after 9999-12-31.
+
+The `calendar` tool reads the same schedule. Its `draft` action writes an `.ics` file the app shows as an *Add to calendar* card. You decide whether to add it.
 
 ## Contacts
 

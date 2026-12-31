@@ -102,20 +102,16 @@ async def test_a_damaged_cache_is_replaced_by_a_successful_refresh(
 
 async def test_a_bad_entry_does_not_hide_other_valid_entries(tmp_path: Path) -> None:
     one, two, three = tmp_path / "one.ics", tmp_path / "two.ics", tmp_path / "three.ics"
+    cache = tmp_path / "cache.json"
+    for source in (one, two, three):
+        source.write_text(calendar(event(f"{source.stem}-old")), encoding="utf-8")
+    await feeds_for(one, two, three, cache=cache).refresh()
+    saved = json.loads(cache.read_text(encoding="utf-8"))
+    saved["Cal1"]["ics"] = 17
+    cache.write_text(json.dumps(saved), encoding="utf-8")
     one.write_text(calendar(event("one-new")), encoding="utf-8")
     two.write_text(calendar(event("two-recovered")), encoding="utf-8")
     three.write_text(calendar(event("three-new")), encoding="utf-8")
-    cache = tmp_path / "cache.json"
-    cache.write_text(
-        json.dumps(
-            {
-                "Cal0": {"ics": calendar(event("one-old")), "fetched_at": NOW, "error": ""},
-                "Cal1": {"ics": 17, "fetched_at": NOW, "error": ""},
-                "Cal2": {"ics": calendar(event("three-old")), "fetched_at": NOW, "error": ""},
-            }
-        ),
-        encoding="utf-8",
-    )
 
     feeds = feeds_for(one, two, three, cache=cache)
 
@@ -177,10 +173,31 @@ async def test_future_timestamp_does_not_prevent_refresh(
 ) -> None:
     monkeypatch.setattr("nanomuse.calendar.feeds.time.time", lambda: NOW)
     source, cache = tmp_path / "work.ics", tmp_path / "cache.json"
+    source.write_text(calendar(event("old")), encoding="utf-8")
+    await feeds_for(source, cache=cache).refresh()
+    saved = json.loads(cache.read_text(encoding="utf-8"))
+    saved["Cal0"]["fetched_at"] = NOW + 86400
+    cache.write_text(json.dumps(saved), encoding="utf-8")
     source.write_text(calendar(event("updated")), encoding="utf-8")
-    entry = {"ics": calendar(event("old")), "fetched_at": NOW + 86400}
-    cache.write_text(json.dumps({"Cal0": entry}), encoding="utf-8")
     feeds = feeds_for(source, cache=cache)
     assert ids(feeds) == ["old"]
     await feeds.refresh()
     assert ids(feeds) == ["updated"]
+
+
+@pytest.mark.parametrize("damage", ["missing", "truncated"])
+async def test_damaged_fresh_snapshot_requires_read(tmp_path: Path, damage: str) -> None:
+    source, cache = tmp_path / "work.ics", tmp_path / "cache.json"
+    source.write_text(calendar(event("old")), encoding="utf-8")
+    await feeds_for(source, cache=cache).refresh()
+    saved = json.loads(cache.read_text(encoding="utf-8"))
+    if damage == "missing":
+        del saved["Cal0"]["ics"]
+    else:
+        saved["Cal0"]["ics"] = saved["Cal0"]["ics"].split("END:VCALENDAR")[0]
+    cache.write_text(json.dumps(saved), encoding="utf-8")
+    source.write_text(calendar(event("recovered")), encoding="utf-8")
+    restarted = feeds_for(source, cache=cache)
+    assert restarted.stale() and not ids(restarted)
+    await restarted.refresh()
+    assert ids(restarted) == ["recovered"]

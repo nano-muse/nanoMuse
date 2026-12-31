@@ -8,7 +8,7 @@ or claiming the day is full of free time.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -34,7 +34,7 @@ def _ics(*days: date) -> str:
     return "BEGIN:VCALENDAR\nVERSION:2.0\n" + "\n".join(events) + "\nEND:VCALENDAR\n"
 
 
-def _feeds(tmp_path: Path, tz: UTC | ZoneInfo) -> CalendarFeeds:
+def _feeds(tmp_path: Path, tz: tzinfo) -> CalendarFeeds:
     path = tmp_path / "edge.ics"
     path.write_text(_ics(date.max - timedelta(days=1), date.max), encoding="utf-8")
     settings = CalendarSettings(
@@ -46,9 +46,7 @@ def _feeds(tmp_path: Path, tz: UTC | ZoneInfo) -> CalendarFeeds:
 
 
 @pytest.mark.parametrize("tz", [UTC, ZoneInfo("Asia/Shanghai"), ZoneInfo("America/New_York")])
-async def test_agenda_accepts_the_last_complete_day_in_every_zone(
-    tmp_path: Path, tz: UTC | ZoneInfo
-):
+async def test_agenda_accepts_the_last_complete_day_in_every_zone(tmp_path: Path, tz: tzinfo):
     feeds = _feeds(tmp_path, tz)
     await feeds.refresh(force=True)
     last_complete = date.max - timedelta(days=1)
@@ -59,9 +57,7 @@ async def test_agenda_accepts_the_last_complete_day_in_every_zone(
 
 
 @pytest.mark.parametrize("tz", [UTC, ZoneInfo("Asia/Shanghai"), ZoneInfo("America/New_York")])
-async def test_unrepresentable_agenda_windows_raise_a_value_error(
-    tmp_path: Path, tz: UTC | ZoneInfo
-):
+async def test_unrepresentable_agenda_windows_raise_a_value_error(tmp_path: Path, tz: tzinfo):
     feeds = _feeds(tmp_path, tz)
     await feeds.refresh(force=True)
 
@@ -107,6 +103,7 @@ def test_cli_reports_an_unrepresentable_window_and_exits_nonzero(
         lambda: cli.calendar_agenda(None, date.max.isoformat()),
         lambda: cli.calendar_agenda(None, (date.max - timedelta(days=1)).isoformat(), days=2),
         lambda: cli.calendar_free(None, date.max.isoformat()),
+        lambda: cli.calendar_free(None, "2026-06-01-extra"),
     ):
         with pytest.raises(typer.Exit) as stopped:
             call()
@@ -114,6 +111,14 @@ def test_cli_reports_an_unrepresentable_window_and_exits_nonzero(
     captured = capsys.readouterr()
     assert "cannot be represented" in captured.out
     assert "Traceback" not in captured.out and "Traceback" not in captured.err
+
+
+def test_first_day_must_have_a_representable_utc_start(tmp_path: Path) -> None:
+    feeds = _feeds(tmp_path, ZoneInfo("Asia/Shanghai"))
+    with pytest.raises(ValueError, match="cannot be represented"):
+        feeds.search("", date.min, 0, 0)
+    with pytest.raises(ValueError, match="cannot be represented"):
+        feeds.free_slots(date.min)
 
 
 def test_day_bounds_keep_midnight_and_dst_boundaries(tmp_path: Path):

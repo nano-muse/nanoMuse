@@ -342,26 +342,18 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 ### 日历 {#calendar}
 
-可以使用提供 iCalendar 私密订阅链接的日历，也可读取磁盘上的 `.ics` 文件。支持的来源包括 Google 的设置 → 整合日历 → iCal 格式的私密地址，Outlook 的共享日历 → 发布，iCloud 的共享日历 → 公共日历，以及 Fastmail、Nextcloud。`webcal://` 链接使用 HTTPS 获取。订阅内容缓存在 `<data_dir>/calendar-cache.json`，权限 0600，启动时及刷新间隔内也能查看日程。更新时先在同一目录写入私有临时文件，待完整 JSON 关闭后才替换缓存；写入中断会保留上一份完整缓存并清理临时文件。这不等于修复原先已在磁盘上损坏的缓存，也不保证多进程合并或断电持久性。
+可以填写私密 iCalendar 订阅链接，也可以读取磁盘上的 `.ics` 文件。Google 日历的入口是「设置 → 整合日历 → iCal 格式的私密地址」，Outlook 是「共享日历 → 发布」，iCloud 是「共享日历 → 公共日历」。Fastmail 和 Nextcloud 也提供订阅链接。`webcal://` 链接通过 HTTPS 读取。
 
-日历备注可带有 `ALTREP` 等参数。引号中的标点属于参数内容，读取器不会打开其中的链接。
-
-时间可以用本地时间、指定时区的时间，或以 `Z` 结尾的 UTC 时间。读取器会跳过带多余字符或数字偏移量的日期，包括 `RDATE` 和 `EXDATE` 列表中的单个无效值。
-
-日程会包含通过 `RDATE` 额外加入重复事件的日期，也支持全天日期。同一天重复列出时只显示一次，`EXDATE` 仍可排除某一次。带独立持续时间的 `RDATE`，即 `VALUE=PERIOD`，暂不支持，会被跳过。
-
-对于全天事件，无论重复规则使用大写还是小写，`UNTIL` 指定的截止日都包含在内。
+日历缓存在 `<data_dir>/calendar-cache.json`（权限 0600）。更新时先写入私有临时文件，写完再替换原文件。读取失败时保留同一订阅上一次完整的日程。损坏的条目会跳过，刷新成功后再重建。新增订阅或更改地址后会重新读取，移除订阅后不再显示对应日程。
 
 ```toml
 [connectors.calendar]
 enabled         = true
-# 刷新会重建损坏的缓存条目。订阅读取失败时保留已有的有效快照。
 refresh_minutes = 30          # how often feeds are re-read in the background
 day_start       = "09:00"     # working hours, for "when am I free"
 day_end         = "18:00"
 
 [[connectors.calendar.feeds]]
-# 新增订阅名称会触发刷新。移除订阅后不再显示对应事件。
 name = "Work"
 url  = "{{vault:CALENDAR_WORK}}"   # the link is the secret: nanomuse vault set CALENDAR_WORK
 
@@ -370,12 +362,15 @@ name = "Family"
 url  = "~/family.ics"
 ```
 
+`calendar` 工具可查看日程和空闲时间，默认搜索过去 90 天和未来 180 天的日程。今天和明天的日程会加入系统提示，也会在动态里显示。运行 `nanomuse calendar add NAME URL` 与在连接页添加订阅的效果相同。
+
+草稿写入工作区的 `calendar/<date>-<title>.ics`。标题、地点和备注保留换行，包括从 Windows 粘贴的多行文字。点击卡片上的「加入日历」即可添加日程。
+
+时间可以是本地时间、指定时区的时间或以 `Z` 结尾的 UTC 时间。读取时会跳过带多余字符或数字偏移量的日期。无效的修订时间按缺失处理。`ALTREP` 等参数的引号内可以有标点，读取器不会打开其中的链接。
+
+`RDATE` 可为重复事件增加日期，包括全天日期。同一天重复列出时只显示一次，`EXDATE` 仍可排除某一次。带独立持续时间的 `VALUE=PERIOD` 条目会跳过。全天事件包含 `UNTIL` 指定的截止日，大小写均可。
+
 跨夏令时切换时，有明确结束时间的定时重复事件保持实际时长。`DURATION` 中的天和周按本地日历计算，时、分、秒按实际经过的时间计算。
-
-`calendar` 可以读取日程、搜索、查找空闲时间，也能起草事件。草稿写入工作区的 `calendar/<date>-<title>.ics`，应用显示带「加入日历」按钮的卡片，工具本身不会直接修改日历。今天和明天的日程会加入系统提示，也显示在动态的「今天」下。`nanomuse calendar add NAME URL` 与连接页添加订阅的效果相同。
-
-草稿会保留标题、地点和备注中的换行，包括从 Windows 粘贴的多行文字。
-日历搜索默认向前查看 90 天、向后查看 180 天。直接调用时，若范围早于 0001-01-01、晚于 9999-12-31 或跨度为负，会返回明确错误，不会静默截断而漏掉本可匹配的事件。跨度为 0 时仍会搜索起始日；`calendar` 工具自身围绕今天搜索。
 
 ### 联系人 {#contacts}
 

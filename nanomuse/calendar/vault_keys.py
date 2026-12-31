@@ -15,8 +15,6 @@ from typing import Any
 
 from nanomuse.vault import PLACEHOLDER_RE
 
-_PLACEHOLDER_ONLY = re.compile(r"^\s*\{\{\s*vault:([A-Za-z0-9_.-]+)\s*\}\}\s*$")
-
 
 def legacy_calendar_vault_key(name: str, prefix: str = "CALENDAR_") -> str:
     """The key older releases derived from a calendar feed's display name."""
@@ -31,7 +29,7 @@ def feed_placeholder_key(feed: Any) -> str | None:
         url = getattr(feed, "url", None)
     if not isinstance(url, str):
         return None
-    match = _PLACEHOLDER_ONLY.fullmatch(url)
+    match = PLACEHOLDER_RE.fullmatch(url.strip())
     return match.group(1) if match and match.group(1).startswith("CALENDAR_") else None
 
 

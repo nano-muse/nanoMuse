@@ -12,36 +12,24 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- Fixed calendar availability splitting free time around events marked as free or lasting zero minutes, and counting gaps incorrectly when clocks changed.
-- Fixed calendar feeds with names such as "工作" and "家庭", or "A-B" and "A B", overwriting each other's saved links. Each feed now gets its own vault entry, and removing one keeps entries still used by another feed or setting. A link already overwritten by an older version needs the feed to be reconnected.
+- Fixed calendar events disappearing at midnight or across daylight saving changes. Free time now counts elapsed minutes and ignores events marked as free or lasting zero minutes. For #1215, #1216, #1220 and #1225.
+- Fixed calendar text and date parsing, including quoted parameters and multiline drafts. Invalid dates and out-of-range searches now return a clear error. For #1214, #1217, #1218, #1219, #1224, #1234 and #1235.
+- Fixed incomplete downloads, damaged entries and interrupted writes losing other saved calendar events. For #1221, #1222 and #1236.
+- Fixed calendars with similar names overwriting each other's links, and removed or replaced subscriptions still showing old events. Reconnect any link already overwritten by an older version. For #1223, #1232 and #1233.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
-- Fixed truncated or incomplete calendar feeds replacing the last valid agenda. The feed is marked with an error and keeps the previous snapshot until a complete response arrives.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
-- Fixed damaged calendar cache entries blocking every feed or preventing a successful refresh from replacing the cache. Unreadable entries are skipped, valid snapshots survive failed refreshes, and a successful refresh rebuilds the file.
 - Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.
-- Fixed removed calendar feeds still appearing in the agenda and new feed names waiting for the previous cache to expire.
 - Fixed memory tidy-up accepting a merge that added a negation such as `not` or `no` when none of the original entries used it. For #1211.
-- Fixed calendar drafts accepting trailing input after the time, silently treating an offset as local time, mixing all-day and timed endpoints, or raising an unhandled error at the maximum date. Invalid drafts now return a tool error without writing a file.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
-- Fixed calendar descriptions showing part of a quoted parameter instead of the event text.
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
-- Fixed invalid calendar dates adding or removing occurrences when the reader ignored trailing text.
 - Fixed late completions restarting cancelled routines or counting a run twice.
-- Fixed an out-of-range revision timestamp preventing other events in the same calendar from loading.
-- Fixed a calendar feed changed to a different address still showing events from its previous source when the new source could not be read. A short outage for the same source still keeps its last saved events.
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
-- Fixed repeating events disappearing after the first day when a calendar used lowercase `until`.
 - Added the model and its confidence, when known, to memory recall. Close matches now favor entries you wrote. Undoing an explicit correction restores your original wording and its priority. For #932.
-- Fixed repeating meetings changing length or disappearing from a time window across daylight saving changes.
 - Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
-- Fixed calendar drafts losing lines of text after a carriage return in a title, location or note.
-- Fixed calendar agenda and free-time queries failing with date overflow near the end of year 9999. The last complete day still works; a window whose exclusive end would pass 9999-12-31 now shows a clear error in the terminal and the calendar tool.
 - Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.
-- Fixed timed calendar events with no duration disappearing at the start of an agenda or search window.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Fixed a task reporting success when a tool in the same reply had failed. The model now sees the failure and decides again before the task ends.
 - Fixed step-limit summaries that came back empty or were cut off before they began. A cut-off summary gets one more try, and its usage and audit entry are now saved like any other reply.
-- Fixed calendar search overflowing near year 1 and year 9999, including a valid last day whose exclusive end cannot be represented. Unrepresentable look-back or look-ahead windows now raise a clear error instead of failing inside date arithmetic or silently dropping matches.
 - Fixed summaries without tools sending native tool messages to models that use prompt-based tool calling.
 - Fixed a task ending early when a model returned empty replies between working steps. Only two empty replies in a row end the task now, and a goal run that ends without an answer is recorded as failed.
 - Fixed a repeated request in a new message being treated as a loop because of calls from earlier turns.
@@ -50,7 +38,6 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed an answer being replaced by "Task finished with status" when the model wrote it beside a `terminate` call without a summary.
 - Added fixed request headers for remote MCP servers. Streamable HTTP and SSE now send them only to the configured origin. `config show` masks the values, and older Python clients prompt for an upgrade if they cannot enforce that limit.
 - Fixed removed or replaced MCP servers keeping old tools connected after a restart or when setup was still in progress.
-- Fixed an interrupted calendar cache write destroying the last complete saved schedule. Updates now finish in a private temporary file before replacing the cache; a failed write keeps the previous file and a retry can save the new schedule.
 - Added Hopscotch as an optional chat provider for your own key, with `z-ai/glm-5.3` as the default.
 - Added Ainestra Cloud as an optional chat provider for your own key, with `deepseek-v4-pro` as the default.
 - Added HaryAI as an optional chat provider for your own key, with `deepseek-flash` as the default. Requests go through HaryAI, a third-party gateway.

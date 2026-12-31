@@ -113,19 +113,20 @@ nanomuse triggers cancel t_1a2b3c
 
 ## 日历 {#calendar}
 
-`calendar free` 计算空档时会忽略全天事件、标为空闲的事件和零时长事件。夏令时切换当天也按实际经过的分钟数计算。
-
 ```bash
 nanomuse calendar add Work "https://calendar.google.com/calendar/ical/…/basic.ics"   # link goes to the vault as CALENDAR_WORK
 nanomuse calendar add Family ~/family.ics                                            # or an .ics file on disk
-# 午夜的零时长事件出现在新的一天，午夜结束的会议只显示在前一天。
 nanomuse calendar agenda --days 7                                                    # what is on, grouped by day
 nanomuse calendar free --day tomorrow --minutes 45                                   # gaps in the working hours
 nanomuse calendar feeds                                                              # each feed: events, last read, error
 nanomuse calendar remove Family
 ```
 
-服务器按 `refresh_minutes` 指定的间隔刷新日历订阅。使用 `agenda --refresh` 可立即刷新。智能体的 `calendar` 工具能读取相同日程，还能通过 `draft` 生成 `.ics` 日历交换文件。App 会将文件显示为「添加到日历」卡片，供你确认添加，不会直接修改你的日历。如果修订时间无法换算为 UTC，日历仍可加载。比较不同版本时，该事件按缺少修订时间处理。`agenda` 和 `free` 支持到最后完整日期 9999-12-30；若窗口的右开边界会超过 9999-12-31，命令会显示错误并以非零状态退出，不会溢出，也不会把当天误报为全天有空。
+服务器按 `refresh_minutes` 指定的间隔刷新日历订阅。运行 `agenda --refresh` 可立即刷新。午夜的零时长事件显示在新的一天，午夜结束的会议只显示在前一天。
+
+`calendar free` 按实际经过的分钟数计算空档，夏令时切换当天也一样。全天事件、标为空闲的事件和零时长事件都不占用工作时间。`agenda` 和 `free` 遇到超出日期范围的查询会报错，例如查询的结束边界需要用到 9999-12-31 之后的日期。
+
+智能体的 `calendar` 工具读取同一份日程。`draft` 生成 `.ics` 文件，App 将它显示为「添加到日历」卡片，由你确认是否添加。
 
 ## 联系人 {#contacts}
 

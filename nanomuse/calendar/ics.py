@@ -194,7 +194,7 @@ def parse_dt(value: str, params: dict[str, str], default_tz: tzinfo) -> tuple[da
     what every calendar app does with them too.
     """
     value = value.strip()
-    if params.get("VALUE") == "DATE" or (len(value) == 8 and value.isdigit()):
+    if params.get("VALUE", "").upper() == "DATE" or (len(value) == 8 and value.isdigit()):
         if not re.fullmatch(r"[0-9]{8}", value):
             raise ValueError(f"bad DATE: {value!r}")
         d = datetime.strptime(value, "%Y%m%d")
@@ -300,8 +300,10 @@ def _event(
                 continue
             for part in value.split(","):
                 try:
-                    into.append(parse_dt(part, params, tz)[0])
-                except ValueError:
+                    entry = parse_dt(part, params, tz)[0]
+                    entry.astimezone(UTC)  # Only keep dates we can compare in the window.
+                    into.append(entry)
+                except (ValueError, OverflowError):
                     continue
         else:
             fields.setdefault(name, (params, value))
@@ -328,6 +330,7 @@ def _event(
         rec_id = None
         if "RECURRENCE-ID" in fields:
             rec_id = parse_dt(fields["RECURRENCE-ID"][1], fields["RECURRENCE-ID"][0], tz)[0]
+            rec_id = rec_id.astimezone(UTC)
     except (ValueError, OverflowError):
         return None
     try:
@@ -365,6 +368,8 @@ def _event(
 
 # ---------------------------------------------------------------------------- expansion
 def _overlaps(occ_start: datetime, occ_end: datetime, start: datetime, end: datetime) -> bool:
+    # Clocks can show the same local time at both ends of a one-hour meeting.
+    occ_start, occ_end = occ_start.astimezone(UTC), occ_end.astimezone(UTC)
     if occ_start == occ_end:
         # A zero-duration VEVENT is an instant: it belongs to the half-open window that
         # contains it, including one starting exactly at the window's left edge.
@@ -377,7 +382,10 @@ def expand(events: list[Event], start: datetime, end: datetime) -> list[Occurren
     # An exception identifies the exact original start, in its own subscription. A
     # cancellation and the component it replaces need not be adjacent or in order.
     # Compare instants even when the local clock repeats an hour.
-    start, end = start.astimezone(UTC), end.astimezone(UTC)
+    try:
+        start, end = start.astimezone(UTC), end.astimezone(UTC)
+    except OverflowError:
+        raise ValueError("calendar window cannot be represented in UTC") from None
     components: dict[tuple[str, str, datetime | None], Event] = {}
     oldest = datetime.min.replace(tzinfo=UTC)
 
@@ -403,12 +411,16 @@ def expand(events: list[Event], start: datetime, end: datetime) -> list[Occurren
                 out.append(_occurrence(ev, ev.start, ev.end))
             continue
         for occ_start in _starts(ev, start, end):
-            if (calendar, uid, occ_start.astimezone(UTC)) in components:
+            try:
+                if (calendar, uid, occ_start.astimezone(UTC)) in components:
+                    continue
+                occ_end = _occurrence_end(ev, occ_start)
+                if _overlaps(occ_start, occ_end, start, end):
+                    out.append(_occurrence(ev, occ_start, occ_end))
+            except OverflowError:
+                # A recurrence can run past the representable end even if its master fits.
                 continue
-            occ_end = _occurrence_end(ev, occ_start)
-            if _overlaps(occ_start, occ_end, start, end):
-                out.append(_occurrence(ev, occ_start, occ_end))
-    out.sort()
+    out.sort(key=lambda o: (o.start.astimezone(UTC), o.end.astimezone(UTC)))
     return out
 
 
@@ -419,7 +431,7 @@ def _occurrence_end(ev: Event, occ_start: datetime) -> datetime:
         return occ_start if finish.astimezone(UTC) < occ_start.astimezone(UTC) else finish
     if ev.all_day:
         return occ_start + ev.duration
-    if occ_start == ev.start:
+    if occ_start.astimezone(UTC) == ev.start.astimezone(UTC):
         return ev.end
     exact = ev.end.astimezone(UTC) - ev.start.astimezone(UTC)
     return (occ_start.astimezone(UTC) + exact).astimezone(occ_start.tzinfo)
@@ -520,7 +532,7 @@ def _rrule_for(ev: Event) -> str:
         else:
             until = datetime.strptime(raw, "%Y%m%dT%H%M%S").replace(tzinfo=ev.start.tzinfo)
         until = until.astimezone(ZoneInfo("UTC"))
-        rule = rule.replace(m.group(0), "UNTIL=" + until.strftime("%Y%m%dT%H%M%SZ"))
+        rule = rule.replace(m.group(0), f"UNTIL={until.year:04d}{until:%m%dT%H%M%SZ}")
     return rule
 
 
@@ -566,14 +578,15 @@ def make_ics(
         f"DTSTAMP:{now}",
     ]
     if all_day:
-        lines.append(f"DTSTART;VALUE=DATE:{start:%Y%m%d}")
-        lines.append(f"DTEND;VALUE=DATE:{end:%Y%m%d}")
+        lines.append(f"DTSTART;VALUE=DATE:{start.year:04d}{start:%m%d}")
+        lines.append(f"DTEND;VALUE=DATE:{end.year:04d}{end:%m%d}")
     else:
         for name, dt in (("DTSTART", start), ("DTEND", end)):
-            if dt.tzinfo is None:
-                lines.append(f"{name}:{dt:%Y%m%dT%H%M%S}")
-            else:
-                lines.append(f"{name}:{dt.astimezone(ZoneInfo('UTC')):%Y%m%dT%H%M%SZ}")
+            suffix = ""
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(UTC)
+                suffix = "Z"
+            lines.append(f"{name}:{dt.year:04d}{dt:%m%dT%H%M%S}{suffix}")
     lines.append(f"SUMMARY:{_escape(summary)}")
     if location:
         lines.append(f"LOCATION:{_escape(location)}")
@@ -593,6 +606,8 @@ def day_bounds(day: date, tz: tzinfo) -> tuple[datetime, datetime]:
             f"calendar day {day.isoformat()} cannot be represented: its exclusive end "
             "is after 9999-12-31"
         ) from None
+    if day == date.min and (start.utcoffset() or timedelta()) > timedelta():
+        raise ValueError(f"calendar day {day.isoformat()} cannot be represented in UTC")
     return start, end
 
 

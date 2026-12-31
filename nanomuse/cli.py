@@ -745,7 +745,7 @@ def calendar_agenda(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from None
     console.print(feeds.render(items, today), markup=False)
-    for state in feeds.states.values():
+    for state in feeds.current_states().values():
         if state.error:
             console.print(f"[yellow]{state.name}: {state.error}[/yellow]")
 
@@ -765,9 +765,9 @@ def calendar_free(
         raise typer.Exit(1)
     _run_async(feeds.refresh())
     today = datetime.now(feeds.tz).date()
-    d = _parse_day(day, today)
     cal = s.connectors.calendar
     try:
+        d = _parse_day(day, today)
         slots = feeds.free_slots(d, minutes, cal.day_start, cal.day_end)
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")

@@ -29,6 +29,17 @@ def utc_delta(pair: tuple[datetime, datetime]) -> timedelta:
     return end.astimezone(UTC) - start.astimezone(UTC)
 
 
+def test_repeated_hour_is_not_a_point_when_local_start_and_end_match() -> None:
+    text = calendar(
+        event("repeat", "DTSTART;TZID=America/New_York:20261101T013000", "DURATION:PT1H")
+    )
+    [row] = expand_text(
+        text, datetime(2026, 11, 1, 6, tzinfo=UTC), datetime(2026, 11, 1, 6, 15, tzinfo=UTC)
+    )
+    assert utc_delta(row) == timedelta(hours=1)
+    assert row[0].fold == 0 and row[1].fold == 1
+
+
 def test_explicit_dtend_keeps_exact_two_hours_across_spring_forward() -> None:
     text = calendar(
         event(

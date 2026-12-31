@@ -7,8 +7,9 @@ link under the same name invalidates the old snapshot, including after a restart
 from __future__ import annotations
 
 import json
+import secrets
 import time
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,9 @@ from nanomuse.config import (
 )
 from nanomuse.llm import MockLLM
 from nanomuse.server import create_app
+from nanomuse.server.followups import fresh_busy_events
 from nanomuse.server.service import MuseService
+from nanomuse.vault import CredentialVault
 
 DAY = date(2026, 6, 1)
 
@@ -188,7 +191,7 @@ def test_cli_replacement_failure_does_not_show_the_previous_source(
 def test_app_replacement_failure_does_not_return_old_events_after_restart(
     settings: Settings, tmp_path: Path
 ):
-    settings.server.token = "secret-token"
+    settings.server.token = secrets.token_hex(16)
     service = MuseService(settings, llm=MockLLM([]))
     app = create_app(settings, service)
     today = date.today()
@@ -206,7 +209,7 @@ def test_app_replacement_failure_does_not_return_old_events_after_restart(
 
     first.write_text(ics_on_today("Old A"), encoding="utf-8")
     with TestClient(app) as client:
-        auth = {"Authorization": "Bearer secret-token"}
+        auth = {"Authorization": f"Bearer {settings.server.token}"}
         assert (
             client.post(
                 "/api/connections/calendar/feeds",
@@ -249,9 +252,6 @@ def test_app_replacement_failure_does_not_return_old_events_after_restart(
         ] == ["New B"]
 
 
-__all__ = []
-
-
 async def test_ordinary_refresh_does_not_reuse_a_fresh_replaced_source(tmp_path: Path) -> None:
     first, second = tmp_path / "a.ics", tmp_path / "b.ics"
     first.write_text(_ics("Old"), encoding="utf-8")
@@ -262,6 +262,44 @@ async def test_ordinary_refresh_does_not_reuse_a_fresh_replaced_source(tmp_path:
     await feeds.refresh()
     assert _summary(feeds) == ["Old"]
     settings.feeds[0].url = str(second)
+    assert _summary(feeds) == [] and feeds.fetched_at == 0
+    status = feeds.status()
+    assert status["stale"] and status["feeds"][0]["events"] == 0
+    assert status["fetched_at"] is None
+    await feeds.refresh()
+    assert _summary(feeds) == ["New"]
+
+
+async def test_replacement_during_a_read_cannot_restore_old_calendar_or_reminders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime(2026, 6, 1, 9, tzinfo=UTC)
+    monkeypatch.setattr("nanomuse.calendar.feeds.time.time", now.timestamp)
+    first, second = tmp_path / "a.ics", tmp_path / "b.ics"
+    old = _ics("Old").replace("DTSTART;VALUE=DATE:20260601", "DTSTART:20260601T100000Z")
+    old = old.replace("DTEND;VALUE=DATE:20260602", "DTEND:20260601T103000Z")
+    first.write_text(old, encoding="utf-8")
+    second.write_text(_ics("New"), encoding="utf-8")
+    cache = tmp_path / "cache.json"
+    vault = CredentialVault(tmp_path / "vault")
+    vault.set("CALENDAR_WORK", str(first))
+    settings = _settings(tmp_path, "{{vault:CALENDAR_WORK}}", cache)
+    feeds = CalendarFeeds(settings, vault, cache, UTC)
+    await feeds.refresh()
+    assert [o.summary for o in fresh_busy_events(feeds, now)] == ["Old"]
+
+    async def replace(url: str) -> str:
+        assert url == str(first)
+        vault.set("CALENDAR_WORK", str(second))
+        assert not fresh_busy_events(feeds, now) and not _summary(feeds)
+        return old
+
+    with monkeypatch.context() as patch:
+        patch.setattr(feeds, "_read", replace)
+        status = await feeds.refresh(force=True)
+    assert status["stale"] and status["feeds"][0]["events"] == 0
+    assert "Old" not in cache.read_text(encoding="utf-8")
+    assert not fresh_busy_events(feeds, now)
     await feeds.refresh()
     assert _summary(feeds) == ["New"]
 

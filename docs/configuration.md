@@ -309,26 +309,18 @@ Store the values with `nanomuse vault set EMAIL_ADDRESS` and `nanomuse vault set
 
 ### Calendar
 
-Any calendar that offers a private iCalendar link (Google (*Settings → Integrate calendar → Secret address in iCal format*), Outlook (*Shared calendars → Publish*), iCloud (*Share Calendar → Public Calendar*), Fastmail, Nextcloud) or an `.ics` file on disk. `webcal://` links are fetched over HTTPS. The feed text is cached in `<data_dir>/calendar-cache.json` (mode 0600) so the agenda is there at startup and between refreshes. Updates are written to a private temporary file in the same directory and replace the cache only after the complete JSON is closed. An interrupted write leaves the previous complete cache in place and removes the temporary file; it does not replace recovery from a cache that was already damaged on disk or guarantee multi-process merging or power-loss durability.
+Use a private iCalendar link or an `.ics` file on disk. Google Calendar calls this *Settings → Integrate calendar → Secret address in iCal format*, Outlook uses *Shared calendars → Publish* and iCloud uses *Share Calendar → Public Calendar*. Fastmail and Nextcloud also provide links. nanoMuse reads `webcal://` links over HTTPS.
 
-Calendar descriptions can include quoted parameters such as `ALTREP`. Punctuation inside the quotes stays in the parameter. The reader does not open the link.
-
-Write timed values in local time, with a time zone identifier, or in UTC with a trailing `Z`. The reader skips dates with extra text or numeric offsets, including individual invalid dates in `RDATE` and `EXDATE`.
-
-The agenda includes dates added to a recurring event with `RDATE`, including all-day dates. Duplicate dates appear once, and `EXDATE` still removes an occurrence. `RDATE` entries with their own duration (`VALUE=PERIOD`) are not supported and are skipped.
-
-The recurrence cutoff `UNTIL` includes the final day for all-day events, whether the rule uses uppercase or lowercase letters.
+The calendar cache is `<data_dir>/calendar-cache.json` (mode 0600). A complete download replaces the saved calendar via a private temporary file. A failed download keeps the last complete copy of the same subscription. A damaged entry is skipped and rebuilt on the next successful refresh. Adding a feed or changing its address triggers a new read. Removing a feed hides its events.
 
 ```toml
 [connectors.calendar]
 enabled         = true
-# A refresh rebuilds damaged cache entries and keeps valid snapshots if a feed fails.
 refresh_minutes = 30          # how often feeds are re-read in the background
 day_start       = "09:00"     # working hours, for "when am I free"
 day_end         = "18:00"
 
 [[connectors.calendar.feeds]]
-# A new name triggers a refresh. Removing a feed hides its events.
 name = "Work"
 url  = "{{vault:CALENDAR_WORK}}"   # the link is the secret: nanomuse vault set CALENDAR_WORK
 
@@ -337,12 +329,15 @@ name = "Family"
 url  = "~/family.ics"
 ```
 
-Across clock changes, repeating timed events with an explicit end keep their elapsed duration. In `DURATION`, days and weeks follow the local calendar while hours, minutes and seconds measure elapsed time.
+The `calendar` tool shows your agenda and free time, and searches 90 days back and 180 days ahead. Today's and tomorrow's events appear in the system prompt and the Feed. `nanomuse calendar add NAME URL` connects the same feeds as the Connections screen.
 
-The `calendar` tool reads (agenda, search, free time) and *drafts*: an event it proposes is written as `calendar/<date>-<title>.ics` in the workspace, and the app shows it as a card with an *Add to calendar* button. It never writes to your calendar itself. Today's and tomorrow's events are in the system prompt; the Feed shows them under *Today*. `nanomuse calendar add NAME URL` does the same as the Connections screen.
+A draft is saved as `calendar/<date>-<title>.ics` in the workspace. Titles, locations and notes keep line breaks, including those pasted from Windows. Use *Add to calendar* on the card to add the event.
 
-Drafts preserve line breaks in titles, locations and notes, including text pasted with Windows line endings.
-Calendar search looks 90 days back and 180 days ahead by default. Direct callers get a clear error when that span starts before 0001-01-01, ends after 9999-12-31, or has a negative span; it is not silently clipped, which could hide matching events. A zero-day span still searches its start day, and the `calendar` tool searches around today.
+The reader accepts local times, times with a zone identifier and UTC times ending in `Z`. It skips dates with trailing text or numeric offsets. An invalid revision timestamp counts as missing. A quoted parameter such as `ALTREP` can contain punctuation. The reader does not open the link.
+
+`RDATE` adds occurrences, including all-day dates. Duplicates appear once, `EXDATE` removes an occurrence and `VALUE=PERIOD` is skipped. For all-day events, `UNTIL` includes the last day even when the rule is lowercase.
+
+Across clock changes, a repeating meeting with an explicit end keeps its elapsed duration. For `DURATION`, days and weeks follow the local calendar. Hours, minutes and seconds count elapsed time.
 
 ### Contacts
 

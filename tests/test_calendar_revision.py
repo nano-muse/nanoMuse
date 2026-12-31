@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -99,20 +98,32 @@ def test_cancellation_still_wins_with_an_extreme_revision() -> None:
     assert rows == []
 
 
-def test_cache_with_an_extreme_revision_is_readable(tmp_path: Path) -> None:
+async def test_cache_with_an_extreme_revision_is_readable(tmp_path: Path) -> None:
     cache = tmp_path / "cache.json"
-    cache.write_text(
-        json.dumps({"Work": {"ics": mixed_feed(), "fetched_at": 100.0, "error": ""}}),
-        encoding="utf-8",
-    )
+    path = tmp_path / "work.ics"
+    path.write_text(mixed_feed(), encoding="utf-8")
     settings = CalendarSettings(
-        enabled=True, feeds=[CalendarFeedSettings(name="Work", url="unused-ics.ics")]
+        enabled=True, feeds=[CalendarFeedSettings(name="Work", url=str(path))]
     )
+    await CalendarFeeds(settings, cache_file=cache, tz=UTC).refresh()
+    path.unlink()
 
     feeds = CalendarFeeds(settings, cache_file=cache, tz=UTC)
 
     assert [item.uid for item in feeds.states["Work"].events] == ["before", "extreme", "after"]
     assert not feeds.states["Work"].error
+
+
+def test_extreme_recurrence_dates_do_not_hide_other_events() -> None:
+    text = calendar(
+        event("override", 8, "RECURRENCE-ID;TZID=Asia/Shanghai:00010101T000000"),
+        event("normal", 9, "RDATE;TZID=Asia/Shanghai:00010101T000000,20261101T180000"),
+        event("after", 11),
+    )
+    rows = expand(
+        parse_ics(text, UTC), datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 11, 2, tzinfo=UTC)
+    )
+    assert [row.uid for row in rows] == ["normal", "normal", "after"]
 
 
 async def test_refresh_keeps_the_feed_usable_and_writes_its_cache(tmp_path: Path) -> None:

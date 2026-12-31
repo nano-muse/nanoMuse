@@ -71,7 +71,7 @@ nanomuse serve --port 9000 --no-qr
 
 每日例程和未填写主题时的手动准备可以写出提纲、草稿、清单，或者一个有待你决定的问题。例如，明天有试点复盘，而你曾说过希望每项决策都有负责人，动态就可以提前准备会议提纲。展开「依据哪些信息」能看原始摘录。「编辑草稿」把内容放进输入框。「这件事已处理」会撤下针对这版事项的准备材料，保留原目标和日程。「你离开期间」仍会列出后台任务结果、文件和待处理审批。
 
-帖子、活动、「接下来」或日历加载失败时，只在对应区域显示错误和「重试」。重试仅请求该区域。同一来源短暂读取失败时，刷新失败也会保留上次成功内容并附错误说明；订阅改到不同来源后，新来源无法读取时只显示新来源的错误，不再显示旧来源的日程。旧版缓存没有来源标记，升级后需成功刷新一次才能再次离线查看。
+帖子、活动、「接下来」或日历加载失败时，点击「重试」只刷新对应区域。刷新失败时会保留上次成功的内容并显示错误。更换日历订阅链接后，旧链接的日程会立即消失。升级后，请先成功刷新一次再离线查看日程。
 
 **点子**。按目标、记忆和近期聊天生成建议，分为规划、调研、目标、金钱、健康、居家、学习、人物、文件、娱乐。点击建议会作为消息发送，「刷新」重新生成。
 
@@ -153,7 +153,11 @@ if (space) {
 
 **网页搜索**支持无需配置但可能受抓取限速影响的 DuckDuckGo；带 key 的 Brave Search、Tavily、Serply、SpecStream、AI/ML API、SearchApi；可不带 key 的 You.com，未带时每天 100 次；Parallel，不带 key 免费但限额较低；Keenable，不带 key 每小时 1,000 次；装好可选依赖后无需 key 的 WebRouter，依次尝试多家免 key 服务；以及指定 URL 的 SearXNG。搜索 key 存为 `SEARCH_API_KEY`。「测试」显示服务商、结果数和耗时，搜索失败时会说明并退回 DuckDuckGo。
 
-**邮件**提供常见服务商预设，填写地址、应用专用密码和 IMAP / SMTP 收发服务器，凭据名为 `EMAIL_ADDRESS`、`EMAIL_PASSWORD`。「连接」验证两种协议均能登录，「断开」移除凭据与工具。**日历**可填私密 `.ics` 链接或文件、工作时间并「重新读取」，每个订阅的链接保存在各自的保险库条目中，通常为 `CALENDAR_<NAME>`，名称冲突时使用带编号的键；旧版本已覆盖的链接需要重新连接该订阅。今日日程显示在动态，起草日程通过「加入日历」添加。草稿的起止时间应同为日期（`YYYY-MM-DD`）或同为本地时间（`YYYY-MM-DD HH:MM`，也可用 `T` 分隔）。不要附加时区偏移。**联系人**支持 `.vcf` 上传、文件路径或链接，链接存为 `CONTACTS_<NAME>`，可查看数量并搜索；「我的联系人」由智能体根据聊天补充。
+**邮件**提供常见服务商预设，填写地址、应用专用密码和 IMAP / SMTP 收发服务器，凭据名为 `EMAIL_ADDRESS`、`EMAIL_PASSWORD`。「连接」验证两种协议均能登录，「断开」移除凭据与工具。
+
+**日历**可填私密 `.ics` 链接或文件、工作时间并「重新读取」，每个订阅的链接保存在各自的保险库条目中，通常为 `CALENDAR_<NAME>`，名称冲突时使用带编号的键；旧版本已覆盖的链接需要重新连接该订阅。今日日程显示在动态，起草日程通过「加入日历」添加。草稿的起止时间应同为日期（`YYYY-MM-DD`）或同为本地时间（`YYYY-MM-DD HH:MM`，也可用 `T` 分隔）。不要附加时区偏移。
+
+**联系人**支持 `.vcf` 上传、文件路径或链接，链接存为 `CONTACTS_<NAME>`，可查看数量并搜索；「我的联系人」由智能体根据聊天补充。
 
 **浏览器**提供开关，缺少 Playwright 时提示安装。**MCP 服务器**可添加 stdio 标准输入输出命令或 URL，选择工具风险并移除。填写 URL 后，点「添加请求头」可输入名称和值，输入时会遮住值。来自 `config.toml` 的服务器只能查看。**保险库**可添加或删除机密条目，接口只返回名称，不返回真实值。
 
@@ -305,7 +309,7 @@ Android 和 iPhone 都能自己检查这些公开来源，电脑关机也可以�
 | POST | `/api/connections/email/test` | 分别验证 IMAP 和 SMTP 登录，返回 `{ok, inbox}` 或 `{ok: false, error}`。 |
 | PUT | `/api/connections/calendar` `{enabled, day_start, day_end, refresh_minutes}` | 设置日历工作时间和刷新间隔，时间格式错误返回 400。 |
 | POST · DELETE | `/api/connections/calendar/feeds` `{name, url}` · `/api/connections/calendar/feeds/{name}` | 新增或替换日历源，链接存入独立保险库条目，通常为 `CALENDAR_<NAME>`，被其他引用占用时使用带编号的键，并立即读取，`error` 说明失败原因；或移除从 App 添加的日历源，仅在无其他引用时删除对应条目。 |
-| POST | `/api/connections/calendar/test` | 重新读取所有日历源，返回 `{ok, events, feeds}` 或 `{ok: false, error}`。 |
+| POST | `/api/connections/calendar/test` | 重新读取所有日历源，返回 `{ok, events, feeds}` 或 `{ok: false, error}`。订阅内容截断时报告错误，并保留该订阅上一次完整的日程。 |
 | GET | `/api/calendar` | 获取今天、明天的日程：`{configured, today, events[{uid, summary, start, end, all_day, location, description, calendar}], feeds[], fetched_at, stale}`。 |
 | PUT | `/api/connections/contacts` `{enabled}` | 启用或关闭联系人工具。 |
 | POST · DELETE | `/api/connections/contacts/sources` `{name, url}` · `/api/connections/contacts/sources/{name}` | 新增或替换联系人来源，可为 `.vcf` 路径，或以 `CONTACTS_<NAME>` 存保险库的链接。立即读取，失败通过 `error` 说明；或移除 App 添加的来源。 |

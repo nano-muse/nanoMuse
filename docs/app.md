@@ -69,7 +69,7 @@ For PNG, JPEG, GIF and WebP attachments, the preview and the model request use t
 
 The daily routine and manual requests without a topic can prepare a brief, draft, checklist or question. For example, an upcoming pilot review and your saved preference for a named decision owner can become a meeting outline. Expand *What this is based on* to read excerpts from your own records. *Edit draft* opens the text in the composer. *Already handled* removes preparation for the current version of that commitment and leaves the original goal or event in place. *While you were away* lists background results, files and pending approvals or questions.
 
-If posts, activity, *Next up* or the calendar cannot load, that section shows the error and *Try again*. A retry fetches only that section. A failed refresh keeps the last successful content visible alongside the error when the feed still points to the same source. After a feed is changed to a different source, an unavailable new source shows its own error without displaying the old source's events. Older caches have no source marker. Refresh successfully once after upgrading to use those feeds offline.
+If posts, activity, *Next up* or the calendar cannot load, tap *Try again* to reload that section. A failed refresh keeps the last successful content visible alongside the error. If you replace a calendar link, events from the old link disappear immediately. Refresh each calendar once after upgrading to use it offline.
 
 **Ideas.** Suggestions generated from your goals, memory and recent conversation, grouped by area: planning, research, goals, money, health, home, learning, people, files, fun. Tap one to send it as a message; *Refresh* regenerates.
 
@@ -319,8 +319,7 @@ Everything the app does goes through this API, so another front-end (a Telegram 
 | POST | `/api/connections/email/test` | sign in to IMAP and SMTP: `{ok, inbox}` or `{ok: false, error}` |
 | PUT | `/api/connections/calendar` `{enabled, day_start, day_end, refresh_minutes}` | working hours and refresh; 400 for a malformed time |
 | POST · DELETE | `/api/connections/calendar/feeds` `{name, url}` · `/api/connections/calendar/feeds/{name}` | add or replace a feed (the link goes to its own vault entry, usually `CALENDAR_<NAME>` with a numbered key if another reference already uses it; read at once; `error` says why not) / remove one added from the app and delete its entry only when nothing else references it |
-| POST | `/api/connections/calendar/test` | re-read every feed: `{ok, events, feeds}` or `{ok: false, error}` |
-  Drafts take dates (`YYYY-MM-DD`) or local times (`YYYY-MM-DD HH:MM`, also with a `T` separator). Use the same format for both ends and omit time zone offsets.
+| POST | `/api/connections/calendar/test` | re-read every feed: `{ok, events, feeds}` or `{ok: false, error}`. A truncated download reports an error and keeps the last complete snapshot of that subscription |
 | GET | `/api/calendar` | `{configured, today, events[{uid, summary, start, end, all_day, location, description, calendar}], feeds[], fetched_at, stale}`: today's and tomorrow's events |
 | PUT | `/api/connections/contacts` `{enabled}` | turn the contacts tool on or off |
 | POST · DELETE | `/api/connections/contacts/sources` `{name, url}` · `/api/connections/contacts/sources/{name}` | add or replace an address book: a `.vcf` path, or a link kept in the vault as `CONTACTS_<NAME>` (read at once; `error` says why not) / remove one added from the app |

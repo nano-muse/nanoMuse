@@ -25,6 +25,7 @@ import httpx
 from nanomuse.calendar.ics import Event, Occurrence, day_bounds, expand, parse_ics, unfold
 from nanomuse.logger import logger
 from nanomuse.private import keep_private
+from nanomuse.vault.vault import VaultError
 
 if TYPE_CHECKING:
     from nanomuse.config import CalendarSettings
@@ -57,7 +58,7 @@ class FeedState:
     fetched_at: float = 0.0
     error: str = ""
     ics: str = field(default="", repr=False)
-    source: str = field(default="", repr=False)
+    source: str | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -98,23 +99,33 @@ class CalendarFeeds:
         self.states: dict[str, FeedState] = {}
         self._lock = asyncio.Lock()
         self._load_cache()
-        self._sync_states()
 
-    def _sync_states(self) -> None:
-        wanted = {feed.name for feed in self.settings.feeds}
-        self._synced_names = wanted
-        for name in list(self.states):
-            if name not in wanted:
-                del self.states[name]
+    def current_states(self) -> dict[str, FeedState]:
+        """Only snapshots from the current subscriptions, even between refreshes."""
+        feeds = {feed.name: feed.url for feed in self.settings.feeds}
+        current = {}
+        for name, state in self.states.items():
+            if state.source is None:
+                # Callers can supply in-memory events directly, without a subscription.
+                if not feeds or name in feeds:
+                    current[name] = state
+            elif name in feeds and self._source(feeds[name])[1] == state.source:
+                current[name] = state
+        return current
 
     # ------------------------------------------------------------------ cache
-    def _source_key(self, raw: str) -> str:
-        """An opaque identity for the resolved feed target, never shown or logged."""
+    def _source(self, raw: str) -> tuple[str, str]:
+        """Resolve the link and its cache identity together. Never persist the link."""
         try:
-            url = self._url(raw)
-        except ValueError:
-            return ""
-        return hashlib.sha256(url.encode("utf-8")).hexdigest()
+            url = self.vault.resolve(raw, strict=False) if self.vault else raw
+            url = url.strip()
+            if not url or "{{" in url:
+                return "", ""
+            if url.lower().startswith("webcal://"):
+                url = "https://" + url[len("webcal://") :]
+            return url, hashlib.sha256(url.encode("utf-8")).hexdigest()
+        except (OSError, ValueError, VaultError):
+            return "", ""
 
     def _cache_entries(self) -> dict[str, tuple[str, float, str, str]]:
         if self.cache_file is None or not self.cache_file.exists():
@@ -155,14 +166,19 @@ class CalendarFeeds:
         return entries
 
     def _load_cache(self) -> None:
-        configured = {f.name: self._source_key(f.url) for f in self.settings.feeds}
+        configured = {f.name: f.url for f in self.settings.feeds}
         for name, (text, fetched_at, error, source) in self._cache_entries().items():
             if name not in configured:
                 continue
-            if not source or source != configured[name]:
+            if not source or source != self._source(configured[name])[1]:
                 # A cache predating source tracking cannot identify its subscription.
                 if not source and not text and error:
-                    self.states[name] = FeedState(name, error=error)
+                    self.states[name] = FeedState(name, error=error, source="")
+                continue
+            if not text and not error:
+                continue
+            if text and not _complete_calendar(text):
+                logger.warning("calendar cache entry '{}' incomplete", name)
                 continue
             try:
                 events = parse_ics(text, self.tz, calendar=name)
@@ -171,7 +187,7 @@ class CalendarFeeds:
                 continue
             self.states[name] = FeedState(name, events, fetched_at, error, ics=text, source=source)
 
-    def _save_cache(self, texts: dict[str, str]) -> None:
+    def _save_cache(self) -> None:
         if self.cache_file is None:
             return
         target = self.cache_file
@@ -179,8 +195,6 @@ class CalendarFeeds:
         try:
             saved: dict[str, Any] = {}
             for name, state in self.states.items():
-                if name in texts:
-                    state.ics = texts[name]
                 entry: dict[str, Any] = {}
                 if state.ics:
                     entry["ics"] = state.ics
@@ -223,40 +237,21 @@ class CalendarFeeds:
 
     @property
     def fetched_at(self) -> float:
-        return max(
-            (
-                self.states[feed.name].fetched_at
-                for feed in self.settings.feeds
-                if feed.name in self.states
-            ),
-            default=0.0,
-        )
+        return max((s.fetched_at for s in self.current_states().values()), default=0.0)
 
     def stale(self) -> bool:
+        return self._stale(self.current_states())
+
+    def _stale(self, current: dict[str, FeedState]) -> bool:
         now = time.time()
         limit = self.settings.refresh_minutes * 60
         if not self.settings.feeds:
             return True
         for feed in self.settings.feeds:
-            state = self.states.get(feed.name)
-            if (
-                state is None
-                or state.source != self._source_key(feed.url)
-                or now - state.fetched_at > limit
-            ):
+            state = current.get(feed.name)
+            if not state or not state.fetched_at or not 0 <= now - state.fetched_at <= limit:
                 return True
         return False
-
-    def _url(self, raw: str) -> str:
-        url = raw
-        if self.vault is not None:
-            url = self.vault.resolve(raw, strict=False)
-        if "{{" in url:
-            raise ValueError("the link is a vault placeholder that is not set")
-        url = url.strip()
-        if url.lower().startswith("webcal://"):  # what iCloud and Outlook hand out
-            url = "https://" + url[len("webcal://") :]
-        return url
 
     async def _read(self, url: str) -> str:
         if url.startswith(("http://", "https://")):
@@ -282,33 +277,34 @@ class CalendarFeeds:
         if not self.settings.enabled:
             return self.status()
         async with self._lock:
-            self._sync_states()
-            if not force and not self.stale():
+            self.states = self.current_states()
+            if not force and not self._stale(self.states):
                 return self.status()
-            texts: dict[str, str] = {}
             for feed in self.settings.feeds:
-                state = self.states.setdefault(feed.name, FeedState(feed.name))
-                source = self._source_key(feed.url)
-                if state.source != source:
-                    state.events = []
-                    state.ics = ""
-                state.source = source
-                url = ""
+                name = feed.name
+                url, source = self._source(feed.url)
+                state = self.states.get(name)
+                if state is None or state.source != source:
+                    state = self.states[name] = FeedState(name, source=source)
                 try:
-                    url = self._url(feed.url)
+                    if not url:
+                        raise ValueError("the calendar link is missing or unavailable in the vault")
                     text = await self._read(url)
                     if "BEGIN:VCALENDAR" not in text[:2000].upper():
                         raise ValueError("not an iCalendar file (no BEGIN:VCALENDAR)")
                     if not _complete_calendar(text):
                         raise ValueError("incomplete iCalendar file")
-                    state.events = parse_ics(text, self.tz, calendar=feed.name)
+                    state.events = parse_ics(text, self.tz, calendar=name)
                     state.error = ""
-                    texts[feed.name] = text
-                except (httpx.HTTPError, OSError, ValueError) as exc:
-                    state.error = self._error_text(exc, url or feed.url)
-                    logger.warning("calendar feed '{}' failed: {}", feed.name, state.error)
+                    if self.cache_file is not None:
+                        state.ics = text
+                except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
+                    state.error = self._error_text(exc, url)
+                    logger.warning("calendar feed '{}' failed: {}", name, state.error)
                 state.fetched_at = time.time()
-            self._save_cache(texts)
+            # A feed may have been replaced or removed while its read was pending.
+            self.states = self.current_states()
+            self._save_cache()
             return self.status()
 
     @staticmethod
@@ -324,28 +320,25 @@ class CalendarFeeds:
         return text[:200]
 
     def status(self) -> dict[str, Any]:
+        current = self.current_states()
+        fetched_at = max((s.fetched_at for s in current.values()), default=0.0)
         return {
             "enabled": self.settings.enabled,
             "feeds": [
-                self.states.get(f.name, FeedState(f.name)).to_dict() for f in self.settings.feeds
+                current.get(f.name, FeedState(f.name)).to_dict() for f in self.settings.feeds
             ],
-            "fetched_at": datetime.fromtimestamp(self.fetched_at)
+            "fetched_at": datetime.fromtimestamp(fetched_at)
             .astimezone()
             .isoformat(timespec="seconds")
-            if self.fetched_at
+            if fetched_at
             else None,
-            "stale": self.stale(),
+            "stale": self._stale(current),
         }
 
     # ------------------------------------------------------------------ reading
     def events(self, start: datetime, end: datetime) -> list[Occurrence]:
         """Occurrences overlapping [start, end) across every feed, sorted."""
-        all_events: list[Event] = []
-        wanted = {feed.name for feed in self.settings.feeds}
-        for name, state in self.states.items():
-            # With no feeds configured, keep states populated directly by callers.
-            if name in wanted or (not wanted and not self._synced_names):
-                all_events.extend(state.events)
+        all_events = [ev for state in self.current_states().values() for ev in state.events]
         # in the user's zone, so the app and the model read the same clock as the user
         # (a Google feed hands out UTC; an all-day occurrence has no zone to convert)
         return [
@@ -382,14 +375,8 @@ class CalendarFeeds:
                 f"calendar search around {around.isoformat()} cannot be represented: "
                 "its rolling window runs outside the supported date range"
             ) from None
-        try:
-            start, _ = day_bounds(first, self.tz)
-            _, end = day_bounds(last, self.tz)
-        except OverflowError:
-            raise ValueError(
-                f"calendar search around {around.isoformat()} cannot be represented: "
-                "its exclusive end is after 9999-12-31"
-            ) from None
+        start, _ = day_bounds(first, self.tz)
+        _, end = day_bounds(last, self.tz)
         needle = query.strip().lower()
         return [
             o

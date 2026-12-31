@@ -21,7 +21,7 @@ def _parse_day(value: str | None, today: date) -> date:
         return today + timedelta(days=1)
     if v == "yesterday":
         return today - timedelta(days=1)
-    return date.fromisoformat(v[:10])
+    return date.fromisoformat(v)
 
 
 def _parse_when(value: str, tz: Any) -> tuple[datetime, bool]:
@@ -155,7 +155,7 @@ class Calendar(BaseTool):
             return ToolResult.fail(str(exc))
 
     def _errors_note(self) -> str:
-        broken = [s for s in self.feeds.states.values() if s.error]
+        broken = [s for s in self.feeds.current_states().values() if s.error]
         if not broken:
             return ""
         return "\n(feed problems: " + "; ".join(f"{s.name}: {s.error}" for s in broken) + ")"
@@ -199,7 +199,7 @@ class Calendar(BaseTool):
         folder.mkdir(parents=True, exist_ok=True)
         # the name is the day and the title's slug: two proposals that share both must not
         # land on one path, so the file is created exclusively and the next free name is taken
-        stem = f"{start:%Y-%m-%d}-{_slug(title)}"
+        stem = f"{start.date().isoformat()}-{_slug(title)}"
         path = folder / f"{stem}.ics"
         n = 2
         while True:

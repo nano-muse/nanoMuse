@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -47,7 +48,7 @@ def _config(tmp_path: Path, extra: str = "") -> Path:
     config.write_text(
         f'data_dir = "{data.as_posix()}"\n'
         f'[agent]\nworkspace = "{(tmp_path / "workspace").as_posix()}"\n'
-        '[server]\ntoken = "secret-token"\n' + extra,
+        f'[server]\ntoken = "{secrets.token_hex(16)}"\n' + extra,
         encoding="utf-8",
     )
     return config
@@ -281,7 +282,7 @@ def test_server_and_cli_can_add_and_remove_the_same_colliding_names(
     service = MuseService(settings, llm=MockLLM([]))
     app = create_app(settings, service)
     with TestClient(app) as client:
-        headers = {"Authorization": "Bearer secret-token"}
+        headers = {"Authorization": f"Bearer {settings.server.token}"}
         for name, path in (("工作", a), ("家庭", b)):
             response = client.post(
                 "/api/connections/calendar/feeds",
@@ -330,7 +331,7 @@ def test_server_restart_keeps_shadowed_toml_feed_and_reveals_it_on_remove(
     service = MuseService(settings, llm=MockLLM([]))
     app = create_app(settings, service)
     with TestClient(app) as client:
-        headers = {"Authorization": "Bearer secret-token"}
+        headers = {"Authorization": f"Bearer {settings.server.token}"}
         current = client.get("/api/calendar?refresh=1", headers=headers).json()
         assert [e["summary"] for e in current["events"]] == ["App Work"]
         assert (
@@ -344,9 +345,6 @@ def test_server_restart_keeps_shadowed_toml_feed_and_reveals_it_on_remove(
 
     assert _vault(config).get("CALENDAR_WORK") == str(toml_file)
     assert _vault(config).get("CALENDAR_WORK_2") is None
-
-
-__all__: list[str] = []
 
 
 def test_calendar_add_respects_an_existing_vault_entry(
