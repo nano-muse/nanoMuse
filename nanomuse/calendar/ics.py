@@ -483,8 +483,16 @@ def make_ics(
 
 
 def day_bounds(day: date, tz: tzinfo) -> tuple[datetime, datetime]:
+    """The half-open interval [start, end) covering ``day`` in ``tz``."""
     start = datetime.combine(day, time.min, tzinfo=tz)
-    return start, start + timedelta(days=1)
+    try:
+        end = start + timedelta(days=1)
+    except OverflowError:
+        raise ValueError(
+            f"calendar day {day.isoformat()} cannot be represented: its exclusive end "
+            "is after 9999-12-31"
+        ) from None
+    return start, end
 
 
 __all__ = [

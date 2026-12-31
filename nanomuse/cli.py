@@ -739,7 +739,12 @@ def calendar_agenda(
     except ValueError:
         console.print(f"[red]not a day: {day}[/red]")
         raise typer.Exit(1) from None
-    console.print(feeds.render(feeds.agenda(start, days), today), markup=False)
+    try:
+        items = feeds.agenda(start, days)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+    console.print(feeds.render(items, today), markup=False)
     for state in feeds.states.values():
         if state.error:
             console.print(f"[yellow]{state.name}: {state.error}[/yellow]")
@@ -762,7 +767,11 @@ def calendar_free(
     today = datetime.now(feeds.tz).date()
     d = _parse_day(day, today)
     cal = s.connectors.calendar
-    slots = feeds.free_slots(d, minutes, cal.day_start, cal.day_end)
+    try:
+        slots = feeds.free_slots(d, minutes, cal.day_start, cal.day_end)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
     if not slots:
         console.print(
             f"[dim]no gap of {minutes}+ min on {d:%a %Y-%m-%d} ({cal.day_start}–{cal.day_end})[/dim]"

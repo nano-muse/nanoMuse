@@ -22,6 +22,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
 - Added the model and its confidence, when known, to memory recall. Close matches now favor entries you wrote. Undoing an explicit correction restores your original wording and its priority. For #932.
 - Fixed duplicate scheduled deliveries blocking database writes and reminders failing to save when an ID was already in use.
+- Fixed calendar agenda and free-time queries failing with date overflow near the end of year 9999. The last complete day still works; a window whose exclusive end would pass 9999-12-31 now shows a clear error in the terminal and the calendar tool.
 - Fixed reminders outside the UTC date range causing errors. Valid times outside the local date range now display in UTC in the terminal and the reminders tool.
 - Fixed Telegram's missing typing indicator for plain text replies, including replies sent all at once. For #1139.
 - Fixed a task reporting success when a tool in the same reply had failed. The model now sees the failure and decides again before the task ends.

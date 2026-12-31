@@ -226,8 +226,17 @@ class CalendarFeeds:
         ]
 
     def agenda(self, day: date, days: int = 1) -> list[Occurrence]:
+        if days < 1:
+            raise ValueError("an agenda needs at least one day")
         start, _ = day_bounds(day, self.tz)
-        _, end = day_bounds(day + timedelta(days=days - 1), self.tz)
+        try:
+            last = day + timedelta(days=days - 1)
+        except OverflowError:
+            raise ValueError(
+                f"calendar window starting {day.isoformat()} cannot be represented: "
+                f"{days} days would end after 9999-12-31"
+            ) from None
+        _, end = day_bounds(last, self.tz)
         return self.events(start, end)
 
     def search(
