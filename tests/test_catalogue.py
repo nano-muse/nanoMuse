@@ -12,7 +12,7 @@ from nanomuse.llm.factory import create_llm
 def test_the_packaged_file_is_read_once_and_has_the_expected_providers():
     cat = catalogue.load()
     assert cat.source.endswith("providers.json")
-    assert len(cat.providers) == 36
+    assert len(cat.providers) == 37
     assert cat.get("bailian").capabilities == ["chat", "vision", "image", "video"]
     assert cat.get("nowhere") is None
     # the same object on every call
@@ -342,6 +342,30 @@ def test_aiapi_network_uses_openai_chat_without_advertising_unverified_capabilit
     assert LLMSettings(provider="aiapi-network", model="glm-5.3-flash").model == "glm-5.3-flash"
 
 
+def test_quicksilverpro_uses_openai_chat_without_advertising_unverified_capabilities():
+    cat = catalogue.load()
+    provider = cat.get("quicksilverpro")
+    assert provider is not None
+    assert provider.name == "QuickSilver Pro"
+    assert provider.auth == ["key"]
+    assert provider.key_url == "https://quicksilverpro.io/dashboard/"
+    assert provider.capabilities == ["chat"]
+    assert provider.defaults == {"chat": "deepseek-v4.1-flash-1214"}
+    assert provider in cat.providers_for("chat", "global")
+    for capability in ("vision", "image", "video"):
+        assert provider not in cat.providers_for(capability, "global")
+    assert check_provider("quicksilverpro") == "quicksilverpro"
+    assert resolve_provider("quicksilverpro", None) == (
+        "openai",
+        "https://api.quicksilverpro.io/v1",
+    )
+    settings = LLMSettings(provider="quicksilverpro")
+    assert settings.protocol == "openai"
+    assert settings.endpoint == provider.base_url
+    assert settings.model == "deepseek-v4.1-flash-1214"
+    assert LLMSettings(provider="quicksilverpro", model="glm-5.4").model == "glm-5.4"
+
+
 def test_providers_for_a_capability_in_a_region_keeps_the_catalogue_order():
     cat = catalogue.load()
     assert [p.id for p in cat.providers_for("image", "cn")] == [
@@ -396,6 +420,7 @@ def test_by_base_url_finds_the_entry_for_a_host_or_nothing():
     assert cat.by_base_url("https://api.haryai.com/v1").id == "haryai"
     assert cat.by_base_url("https://gateway.voight.xyz/v1").id == "voight"
     assert cat.by_base_url("https://api.aiapi.network/v1").id == "aiapi-network"
+    assert cat.by_base_url("https://api.quicksilverpro.io/v1").id == "quicksilverpro"
     assert cat.by_base_url("") is None
     # two editions on one host are told apart by the whole address, the host is only the fallback
     assert cat.by_base_url("https://opencode.ai/zen/v1").id == "opencode-zen"
