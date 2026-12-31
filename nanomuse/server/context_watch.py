@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 INTERVAL = 600
 REVIEWS_PER_DAY = 4
+CHANGES_PER_REVIEW = 8
 
 
 class ContextWatch:
@@ -324,11 +325,19 @@ class ContextWatch:
             cursors: dict[str, Any] = (
                 dict(saved) if isinstance(saved, dict) else ({"": old_cursor} if old_cursor else {})
             )
-            collected: list[context_sources.ContextSample] = []
-            for name, account in svc.settings.connectors.email.named_mailboxes():
+            mailboxes = svc.settings.connectors.email.named_mailboxes()
+            first = old_cursor.get("next_mailbox")
+            start_at = next((i for i, (name, _) in enumerate(mailboxes) if name == first), 0)
+            cursor = {"accounts": cursors}
+            for name, account in mailboxes[start_at:] + mailboxes[:start_at]:
+                if not current():
+                    return
                 watcher = MailWatcher(account, vault=svc.app.vault)
                 if not watcher.configured:
                     continue
+                if len(samples) == CHANGES_PER_REVIEW:
+                    cursor["next_mailbox"] = name
+                    break
                 try:
                     new_mail, sub = await context_sources.mail_samples(
                         watcher, cursors.get(name, {})
@@ -339,10 +348,13 @@ class ContextWatch:
                     # simply read again next time
                     mail_unavailable = True
                     continue
-                collected.extend(new_mail)
+                # A cursor covers a whole batch. Leave it untouched if that batch
+                # won't fit, and start there next time even if the first inbox stays busy.
+                if len(samples) + len(new_mail) > CHANGES_PER_REVIEW:
+                    cursor["next_mailbox"] = name
+                    break
+                samples.extend(new_mail)
                 cursors[name] = sub
-            samples.extend(collected)
-            cursor = {**old_cursor, "accounts": cursors}
         if not current():
             return
         if state.get("resources"):
@@ -418,7 +430,7 @@ class ContextWatch:
             or (state.get("calendar") and (not selected_feeds or selected_feeds != fresh_feeds))
             or set(state.get("resources", {})) - {s.key for s in samples if s.source == "mcp"}
         )
-        if not old_cursor or not any(s.source == "mail" for s in samples):
+        if not any(s.source == "mail" for s in samples):
             state["cursor"] = cursor
         self._save(scope, state)
         today = start.date().isoformat()
@@ -432,7 +444,7 @@ class ContextWatch:
             return
         # The judge always has room for eight changes. Process the whole (at most eight)
         # IMAP batch before advancing its cursor. Unreviewed calendar/resources remain pending.
-        changed = set([k for k in external if k in changed][:8])
+        changed = set([k for k in external if k in changed][:CHANGES_PER_REVIEW])
         previous = {
             k: facts[src.kind].get(src.key, []) for k, src in external.items() if src.kind in facts
         }

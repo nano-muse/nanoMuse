@@ -307,7 +307,7 @@ scrub_secrets = true   # remove one-time codes and reset links before the model 
 
 Store the values with `nanomuse vault set EMAIL_ADDRESS` and `nanomuse vault set EMAIL_PASSWORD`. `read_emails` marks the conversation as tainted; `send_email` is in `always_ask_tools` by default.
 
-One mailbox is not always the only one. `[[connectors.email.accounts]]` adds further mailboxes, each with its own name, servers and credentials:
+To add a mailbox, put `default_account` (optional) in the `[connectors.email]` section above, then add one `[[connectors.email.accounts]]` block per mailbox:
 
 ```toml
 default_account = "work"   # optional: the account a call uses when it names none
@@ -322,7 +322,9 @@ smtp_starttls = true
 scrub_secrets = true
 ```
 
-An account that leaves `address` or `password` out reads EMAIL_<NAME>_ADDRESS and EMAIL_<NAME>_PASSWORD from the vault, with the name uppercased (so `work` reads EMAIL_WORK_ADDRESS); a name with characters outside A-Z and 0-9 (a Chinese name, say) gets a short hash of the name added to the entry names, so two such names never read the same entries, and two names that would still land on the same entries are rejected; set the two fields as `{{vault:...}}` placeholders to use other entries. `read_emails` and `send_email` take an `account` argument naming the mailbox; without one they use `default_account`, or the main mailbox when no default is set. Mail triggers and the context watch cover every mailbox, each tracked separately. The Connections screen manages the main mailbox; accounts are set in the file or in `app-settings.json`.
+If you omit `address` or `password`, `work` uses `EMAIL_WORK_ADDRESS` and `EMAIL_WORK_PASSWORD` in the vault. Names with non-ASCII characters include a short hash in the vault names. Use `{{vault:...}}` to choose your own entries. Two names that would share the same generated entries are not allowed.
+
+`read_emails` and `send_email` accept an `account` name. They use `default_account` if omitted, or the main mailbox if no default is set. Mail triggers and the context watch track each inbox separately. If a review fills up, the next one starts with the deferred inbox. Manage the main mailbox in Connections and additional accounts in the configuration file or `app-settings.json`.
 
 ### Calendar
 

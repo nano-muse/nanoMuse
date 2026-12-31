@@ -247,7 +247,7 @@ async def test_mail_watcher_reads_new_messages_by_uid(monkeypatch: pytest.Monkey
     assert watcher.configured
 
     # first look: only the high-water mark
-    fresh, mark = await watcher.look(0)
+    fresh, mark = await watcher.look(None)
     assert fresh == [] and mark == 42
     assert any(c.upper().endswith("EXAMINE INBOX") for c in server.commands)  # read-only
     assert not any("FETCH" in c.upper() for c in server.commands)

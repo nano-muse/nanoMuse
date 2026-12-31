@@ -400,6 +400,13 @@ class EmailAccountSettings(BaseModel):
     # Strip one-time passcodes / password-reset links before the model reads a mail.
     scrub_secrets: bool = True
 
+    @field_validator("name")
+    @classmethod
+    def _nonempty_name(cls, name: str) -> str:
+        if not name.strip():
+            raise ValueError("every connectors.email.accounts entry needs a name")
+        return name
+
 
 class EmailSettings(BaseModel):
     enabled: bool = False
@@ -424,8 +431,6 @@ class EmailSettings(BaseModel):
     @model_validator(mode="after")
     def _check_accounts(self) -> EmailSettings:
         names = [account.name for account in self.accounts]
-        if any(not name.strip() for name in names):
-            raise ValueError("every connectors.email.accounts entry needs a name")
         if len(set(names)) != len(names):
             raise ValueError("connectors.email.accounts names must be unique")
         stems: dict[str, str] = {}

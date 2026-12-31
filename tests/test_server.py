@@ -3720,11 +3720,11 @@ def test_triggers_start_work_from_mail_events_and_webhooks(
     assert client.get("/api/triggers").json()["mail_error"] == "no mailbox is connected"
     settings.connectors.email.enabled = True
     assert client.get("/api/triggers").json()["mail_error"] == ""
-    looks: list[int] = []
+    looks: list[int | None] = []
 
-    async def fake_look(self, last_uid: int):  # noqa: ANN001, ANN202
+    async def fake_look(self, last_uid: int | None):  # noqa: ANN001, ANN202
         looks.append(last_uid)
-        if last_uid == 0:
+        if last_uid is None:
             return [], 40  # first look: only the high-water mark
         return (
             [
@@ -3760,7 +3760,7 @@ def test_triggers_start_work_from_mail_events_and_webhooks(
     # the poll interval has not passed: nothing happens
     client.portal.call(lambda: asyncio.get_event_loop().create_task(service._poll_mail()))
     time.sleep(0.2)
-    assert looks == [0]
+    assert looks == [None]
     service._mail_polled_at = None  # a new trigger (or the clock) makes it look again
     llm.script.append(
         LLMResponse(

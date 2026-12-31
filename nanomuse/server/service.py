@@ -2521,7 +2521,8 @@ class MuseService:
         checked = False
         for watcher in watchers:
             mark = self._mail_mark(watcher.settings)
-            last = int(store.get_meta(mark, "0") or 0)
+            saved = store.get_meta(mark, "")
+            last = int(saved) if saved else None
             try:
                 fresh, newest = await watcher.look(last)
             except (RuntimeError, OSError) as exc:

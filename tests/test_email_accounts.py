@@ -153,6 +153,8 @@ def test_app_settings_can_add_accounts():
                 "accounts": [
                     {"name": "work", "imap_host": "imap.work.example"},
                     {"name": "broken"},
+                    {"name": " "},
+                    {"name": ""},
                     "not a dict",
                 ],
                 "default_account": "work",
@@ -302,7 +304,8 @@ async def test_mail_trigger_poll_covers_every_mailbox(settings, fake_mail):
         b"From: Landlord <l@example.com>\r\nTo: me@example.com\r\n"
         b"Subject: Rent from January\r\nDate: Mon, 1 Dec 2026 09:00:00 +0000\r\n\r\nUp by 3%\r\n"
     )
-    FakeIMAP.boxes = {"imap.main.example": {40: RAW_MAIL}, "imap.work.example": {7: RAW_MAIL}}
+    # The second inbox is empty at first. Its first delivery must still fire.
+    FakeIMAP.boxes = {"imap.main.example": {40: RAW_MAIL}, "imap.work.example": {}}
 
     # the first poll only records where each inbox ends
     service._mail_polled_at = None
@@ -313,7 +316,7 @@ async def test_mail_trigger_poll_covers_every_mailbox(settings, fake_mail):
         name: service._mail_mark(box) for name, box in settings.connectors.email.named_mailboxes()
     }
     assert store.get_meta(marks[""]) == "40"
-    assert store.get_meta(marks["work"]) == "7"
+    assert store.get_meta(marks["work"]) == "0"
 
     # a new rent mail in each mailbox fires once, under a key that names its mailbox
     FakeIMAP.boxes["imap.main.example"][41] = rent
