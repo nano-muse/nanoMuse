@@ -347,8 +347,24 @@ class CalendarFeeds:
     def search(
         self, query: str, around: date, days_back: int = 90, days_ahead: int = 180
     ) -> list[Occurrence]:
-        start, _ = day_bounds(around - timedelta(days=days_back), self.tz)
-        _, end = day_bounds(around + timedelta(days=days_ahead), self.tz)
+        if days_back < 0 or days_ahead < 0:
+            raise ValueError("calendar search lookback and lookahead cannot be negative")
+        try:
+            first = around - timedelta(days=days_back)
+            last = around + timedelta(days=days_ahead)
+        except OverflowError:
+            raise ValueError(
+                f"calendar search around {around.isoformat()} cannot be represented: "
+                "its rolling window runs outside the supported date range"
+            ) from None
+        try:
+            start, _ = day_bounds(first, self.tz)
+            _, end = day_bounds(last, self.tz)
+        except OverflowError:
+            raise ValueError(
+                f"calendar search around {around.isoformat()} cannot be represented: "
+                "its exclusive end is after 9999-12-31"
+            ) from None
         needle = query.strip().lower()
         return [
             o

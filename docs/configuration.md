@@ -342,6 +342,7 @@ Across clock changes, repeating timed events with an explicit end keep their ela
 The `calendar` tool reads (agenda, search, free time) and *drafts*: an event it proposes is written as `calendar/<date>-<title>.ics` in the workspace, and the app shows it as a card with an *Add to calendar* button. It never writes to your calendar itself. Today's and tomorrow's events are in the system prompt; the Feed shows them under *Today*. `nanomuse calendar add NAME URL` does the same as the Connections screen.
 
 Drafts preserve line breaks in titles, locations and notes, including text pasted with Windows line endings.
+Calendar search looks 90 days back and 180 days ahead by default. Direct callers get a clear error when that span starts before 0001-01-01, ends after 9999-12-31, or has a negative span; it is not silently clipped, which could hide matching events. A zero-day span still searches its start day, and the `calendar` tool searches around today.
 
 ### Contacts
 
