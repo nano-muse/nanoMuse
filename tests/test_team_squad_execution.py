@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from nanomuse.config import Settings
+from nanomuse.config import LLMSettings, Settings
 from nanomuse.cost import recording
 from nanomuse.cost.ledger import CostLedger, PriceEntry
 from nanomuse.cost.recording import TaskCostRecorder
@@ -41,6 +41,7 @@ from nanomuse.tools.base import BaseTool, CallAssessment
 from nanomuse.tools.memory_tools import Forget, Recall, Remember
 from nanomuse.tools.shell import PythonExecute
 from nanomuse.ui import HeadlessUI
+from nanomuse.vault import CredentialVault
 
 
 def tc(name: str, **args: Any) -> ToolCall:
@@ -852,6 +853,40 @@ async def test_subtask_spend_lands_in_the_parent_budget_without_a_global_recorde
 
 
 # ---------------------------------------------------------------------- documented example
+
+
+@pytest.mark.parametrize("vault_state", ["configured", "missing", "unavailable"])
+def test_default_subtask_clients_use_the_parent_vault_without_mutating_settings(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, vault_state: str
+) -> None:
+    settings.llm.api_key = "{{vault:FIXTURE}}"
+    settings.squad.cheap_model = "research-fixture"
+    vault = CredentialVault(settings.vault_file, settings.vault_key_file)
+    if vault_state == "configured":
+        monkeypatch.setattr(vault, "get", lambda name: "fixture" if name == "FIXTURE" else None)
+    ui = HeadlessUI()
+    audit = AuditLog(settings.audit_file)
+    sentinel = Sentinel(
+        settings.sentinel, audit, ui, vault=None if vault_state == "unavailable" else vault
+    )
+    slots: list[LLMSettings] = []
+
+    def client(slot: LLMSettings, data_dir: Path) -> MockLLM:
+        assert data_dir == settings.data_dir
+        slots.append(slot)
+        return MockLLM()
+
+    monkeypatch.setattr("nanomuse.llm.factory.create_llm", client)
+    factory = MuseAgentFactory(
+        settings, tools=registry(settings), sentinel=sentinel, ui=ui, audit=audit
+    )
+    for role in ("research", "execute"):
+        factory.llm_for_tier(preset_for(role))
+    assert [slot.model for slot in slots] == ["research-fixture", settings.llm.model]
+    assert [slot.api_key for slot in slots] == (
+        ["fixture"] * 2 if vault_state == "configured" else [""] * 2
+    )
+    assert settings.llm.api_key == "{{vault:FIXTURE}}"
 
 
 def test_the_documented_python_factory_example_runs(

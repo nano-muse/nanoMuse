@@ -570,7 +570,7 @@ max_tool_calls = 0
 - `Squad.dispatch` fixes a risk limit for each assignment, taking the stricter of the role and parent limits. Calls within that limit still go through Sentinel. The lower-level `SquadStore.enqueue` does not apply role presets.
 - On startup the server checks existing records. It leaves other live servers' work alone and does not automatically retry abandoned tasks that had started. An interrupted run may have acted even if no cost record was saved.
 
-For the example, configure `[llm]` and set `execute = true`. The script declines approval requests. In an existing app, pass its Sentinel, UI and `cost_recorder` to `build_factory` to share approvals and cost accounting.
+For the example, configure `[llm]` and set `execute = true`. The script declines approval requests. In an existing app, pass its Sentinel, UI and `cost_recorder` to `build_factory` to share approvals and cost accounting. Both model tiers use the Sentinel's vault to resolve `llm.api_key` when creating a client.
 
 ```python
 import asyncio
@@ -584,6 +584,7 @@ from nanomuse.team.squad import Squad
 from nanomuse.team.store import SquadStore
 from nanomuse.tools import Files, Terminate, ToolCollection
 from nanomuse.ui import HeadlessUI
+from nanomuse.vault import CredentialVault
 
 
 async def main() -> None:
@@ -592,6 +593,7 @@ async def main() -> None:
     options = settings.squad
     audit = AuditLog(settings.audit_file)
     ui = HeadlessUI(approve=False)
+    vault = CredentialVault(settings.vault_file, settings.vault_key_file)
     with closing(SquadStore(
         settings.squad_db,
         max_depth=options.max_depth,
@@ -600,7 +602,7 @@ async def main() -> None:
         factory = build_factory(
             settings,
             tools=ToolCollection(Terminate(), Files(workspace=Path(settings.agent.workspace))),
-            sentinel=Sentinel(settings.sentinel, audit, ui),
+            sentinel=Sentinel(settings.sentinel, audit, ui, vault=vault),
             ui=ui,
             audit=audit,
             store=store,

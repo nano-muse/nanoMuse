@@ -98,6 +98,7 @@ from nanomuse.team.store import Assignment
 from nanomuse.tools.base import BaseTool, ToolCollection, safe_execute
 from nanomuse.tools.terminate import Terminate
 from nanomuse.ui import UI
+from nanomuse.vault import PLACEHOLDER_RE, CredentialVault
 
 
 @dataclass(frozen=True)
@@ -360,7 +361,7 @@ def _frozen_ceiling(assignment: Assignment) -> RiskLevel | None:
         return RiskLevel.SAFE
 
 
-def _slot_llm(settings: Settings, preset: RolePreset) -> BaseLLM:
+def _slot_llm(settings: Settings, preset: RolePreset, vault: CredentialVault | None) -> BaseLLM:
     """The model client for a preset's tier, from the [llm] slot.
 
     A preset's own model name wins; the cheap tier otherwise takes
@@ -374,6 +375,13 @@ def _slot_llm(settings: Settings, preset: RolePreset) -> BaseLLM:
     model = preset.model or (settings.squad.cheap_model if preset.tier == "cheap" else "")
     if model and model != slot.model:
         slot = slot.model_copy(update={"model": model})
+    # Like NanoMuseApp.make_llm, resolve only on the client's copy of the slot.
+    if PLACEHOLDER_RE.search(slot.api_key):
+        key = vault.resolve(slot.api_key, strict=False) if vault is not None else slot.api_key
+        if PLACEHOLDER_RE.search(key):
+            logger.warning("The subtask model's llm.api_key is unavailable in the vault")
+            key = ""
+        slot = slot.model_copy(update={"api_key": key})
     return create_llm(slot, data_dir=settings.data_dir)
 
 
@@ -403,7 +411,9 @@ class MuseAgentFactory:
         self.sentinel = sentinel
         self.ui = ui
         self.audit = audit
-        self.llm_for_tier = llm_for_tier or (lambda preset: _slot_llm(settings, preset))
+        self.llm_for_tier = llm_for_tier or (
+            lambda preset: _slot_llm(settings, preset, sentinel.vault)
+        )
         self.memory = memory
         self.goals = goals
         self.stall_policy = stall_policy or StallPolicy(

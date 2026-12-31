@@ -587,7 +587,7 @@ max_tool_calls = 0
 - `Squad.dispatch` 按角色和父任务中更严格的一方确定风险上限。上限内的操作仍需经过 Sentinel。底层的 `SquadStore.enqueue` 不会应用角色预设。
 - 服务器启动时会检查已有记录，保留其他在线服务器正在处理的任务。已经开始后中断的任务不会自动重试，即使没有费用记录，也可能已经执行过操作。
 
-运行示例前请配置 `[llm]`，并设 `execute = true`。示例会拒绝需要审批的操作。接入现有应用时，请把应用的 Sentinel、交互界面和 `cost_recorder` 传给 `build_factory`，沿用审批流程和费用记录。
+运行示例前请配置 `[llm]`，并设 `execute = true`。示例会拒绝需要审批的操作。接入现有应用时，请把应用的 Sentinel、交互界面和 `cost_recorder` 传给 `build_factory`，沿用审批流程和费用记录。默认模型和低成本模型都在创建客户端时通过 Sentinel 的保险库解析 `llm.api_key`。
 
 ```python
 import asyncio
@@ -601,6 +601,7 @@ from nanomuse.team.squad import Squad
 from nanomuse.team.store import SquadStore
 from nanomuse.tools import Files, Terminate, ToolCollection
 from nanomuse.ui import HeadlessUI
+from nanomuse.vault import CredentialVault
 
 
 async def main() -> None:
@@ -609,6 +610,7 @@ async def main() -> None:
     options = settings.squad
     audit = AuditLog(settings.audit_file)
     ui = HeadlessUI(approve=False)
+    vault = CredentialVault(settings.vault_file, settings.vault_key_file)
     with closing(SquadStore(
         settings.squad_db,
         max_depth=options.max_depth,
@@ -617,7 +619,7 @@ async def main() -> None:
         factory = build_factory(
             settings,
             tools=ToolCollection(Terminate(), Files(workspace=Path(settings.agent.workspace))),
-            sentinel=Sentinel(settings.sentinel, audit, ui),
+            sentinel=Sentinel(settings.sentinel, audit, ui, vault=vault),
             ui=ui,
             audit=audit,
             store=store,

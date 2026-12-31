@@ -12,9 +12,9 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
-- Added optional Python subtask records and per-role execution limits. Cancelled or interrupted work is no longer reported as complete, and restarting a server leaves other servers’ live tasks alone. For #923, #924 and #925.
 - Added optional difficulty scoring to the Python runtime. Each log entry shows whether the task reached a threshold without changing the model used for the task. For #922.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
+- Added optional Python subtask records and per-role execution limits. Subtasks can use the model key saved in the vault. Cancelled or interrupted work is no longer reported as complete, and restarting a server leaves other servers’ live tasks alone. For #923, #924 and #925.
 - Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.
 - Fixed memory tidy-up accepting a merge that added a negation such as `not` or `no` when none of the original entries used it. For #1211.
 - Clarified where to set up Telegram and how external programs can talk to the Python runtime. For #1161.
