@@ -328,6 +328,7 @@ day_start       = "09:00"     # working hours, for "when am I free"
 day_end         = "18:00"
 
 [[connectors.calendar.feeds]]
+# A new name triggers a refresh. Removing a feed hides its events.
 name = "Work"
 url  = "{{vault:CALENDAR_WORK}}"   # the link is the secret: nanomuse vault set CALENDAR_WORK
 
