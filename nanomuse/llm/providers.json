@@ -693,6 +693,29 @@
       "verified": "2026-12"
     },
     {
+      "id": "quicksilverpro",
+      "name": "QuickSilver Pro",
+      "name_zh": "QuickSilver Pro",
+      "protocol": "openai",
+      "base_url": "https://api.quicksilverpro.io/v1",
+      "key_url": "https://quicksilverpro.io/dashboard/",
+      "auth": [
+        "key"
+      ],
+      "regions": [
+        "global"
+      ],
+      "capabilities": [
+        "chat"
+      ],
+      "defaults": {
+        "chat": "deepseek-v4.1-flash-1214"
+      },
+      "note": "QuickSilver Pro is a third-party gateway. It passes your messages and their context to the provider serving the selected model. Chat only. The default is deepseek-v4.1-flash-1214. Charges come out of your prepaid balance.",
+      "note_zh": "QuickSilver Pro 是第三方网关，会将你的消息和上下文转发给提供所选模型的服务商。仅支持对话，默认模型是 deepseek-v4.1-flash-1214，费用从预付余额扣除。",
+      "verified": "2026-12"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",

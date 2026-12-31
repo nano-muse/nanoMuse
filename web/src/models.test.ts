@@ -38,6 +38,7 @@ describe("the model slots (the Models contract)", () => {
     expect(entryFor("openai", "https://api.ainestracloud.com/v1")?.id).toBe("ainestra");
     expect(entryFor("openai", "https://api.haryai.com/v1")?.id).toBe("haryai");
     expect(entryFor("openai", "https://gateway.voight.xyz/v1")?.id).toBe("voight");
+    expect(entryFor("openai", "https://api.quicksilverpro.io/v1")?.id).toBe("quicksilverpro");
     expect(entryFor("openai", "")).toBeNull();
   });
 
