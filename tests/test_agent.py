@@ -966,6 +966,24 @@ async def test_context_window_keeps_the_work_before_the_only_boundary(settings: 
     ]
 
 
+async def test_context_window_fallback_does_not_start_at_a_wrap_up_prompt(settings: Settings):
+    # The fallback walks back over tool results and notes; the step-limit wrap-up prompt
+    # is a note too, and the work it summarizes has to come with it.
+    settings.agent.max_context_messages = 3
+    agent, *_ = make_agent(settings, [])
+    wrap_up = Message.user(prompts.MAX_STEPS_PROMPT)
+    wrap_up.meta["wrap_up"] = True
+    agent.messages = [
+        Message.user("u1"),
+        Message.assistant("a1"),
+        wrap_up,
+        Message.assistant("a2"),
+        Message.user("u2"),
+    ]
+    ctx = agent.context_messages()
+    assert [m.content for m in ctx] == ["a1", prompts.MAX_STEPS_PROMPT, "a2", "u2"]
+
+
 class Shooter(BaseTool):
     name: str = "shot"
     description: str = "capture a screenshot for the context window test"

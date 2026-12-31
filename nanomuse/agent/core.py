@@ -526,7 +526,9 @@ class MuseAgent:
                 # leading tool exchange whole, even if that takes a few over the limit.
                 cutoff = slice(-limit, None).indices(len(msgs))[0]
                 while 0 < cutoff < len(msgs) and (
-                    msgs[cutoff].role == Role.TOOL or msgs[cutoff].meta.get("internal")
+                    msgs[cutoff].role == Role.TOOL
+                    or msgs[cutoff].meta.get("internal")
+                    or msgs[cutoff].meta.get("wrap_up")
                 ):
                     cutoff -= 1
             window = list(msgs[cutoff:])
