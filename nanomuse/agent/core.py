@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import tempfile
@@ -177,10 +178,12 @@ class MuseAgent:
         # before the next model call instead of waiting for the current run to finish.
         self.inbox: asyncio.Queue[str | Incoming] | None = None
         self._told_no_vision = False
-        # The escalated client for active decider routing: the [llm] slot with
-        # [decider] escalated_model in it, built once and kept under its model
-        # name (a None client under a name is a build that failed, kept so a run
-        # does not retry it). None until an active run first wants it.
+        # The escalated client for active decider routing: the run's selected
+        # provider slot with [decider] escalated_model in it, built once and
+        # kept under a hash of the whole slot, never the model name alone, so
+        # switching providers under the same model name rebuilds it (a None
+        # client under a slot is a build that failed, kept so a run does not
+        # retry it). None until an active run first wants it.
         self._built_escalated: tuple[str, BaseLLM | None] | None = None
         self.last_budget: dict[str, Any] = {}
         self._task_start = 0
@@ -573,27 +576,35 @@ class MuseAgent:
             or getattr(self.llm, "name", "")
         )
 
-    def _escalated_client(self, model: str) -> BaseLLM | None:
-        """The client for ``model`` on this agent's [llm] slot, built once.
+    def _escalated_client(self, selected: LLMSettings, model: str) -> BaseLLM | None:
+        """The client for ``model`` on the run's selected provider slot.
 
-        None when the slot cannot answer or the build fails; active
-        routing then routes nothing, which the caller logs.  Building
-        a client places no call, so building it before the decision
-        costs nothing when the score does not escalate.
+        ``selected`` is the slot the current client runs on, the same
+        slot scoring uses, so the stronger model goes to the provider
+        the person picked for this turn and not to the configured
+        default.  The cache key hashes the whole slot (provider,
+        endpoint, key and the rest), so switching providers under the
+        same model name builds a fresh client instead of reusing the
+        previous provider's; the hash is only ever compared, never
+        logged.  None when the slot cannot answer or the build fails;
+        active routing then routes nothing, which the caller logs.
+        Building a client places no call, so building it before the
+        decision costs nothing when the score does not escalate.
         """
-        if self._built_escalated is not None and self._built_escalated[0] == model:
+        slot = selected.model_copy(deep=True, update={"model": model})
+        key = hashlib.sha256(slot.model_dump_json().encode()).hexdigest()
+        if self._built_escalated is not None and self._built_escalated[0] == key:
             return self._built_escalated[1]
         client: BaseLLM | None = None
         try:
             from nanomuse.llm.factory import create_llm, llm_ready
 
-            slot = self.settings.llm.model_copy(update={"model": model})
             if llm_ready(slot, data_dir=self.settings.data_dir):
                 client = create_llm(slot, data_dir=self.settings.data_dir)
         except Exception:  # noqa: BLE001 - an unbuildable upgrade is no upgrade
             logger.exception("decider escalated client could not be built")
             client = None
-        self._built_escalated = (model, client)
+        self._built_escalated = (key, client)
         return client
 
     def _routing_plan(
@@ -613,6 +624,13 @@ class MuseAgent:
         threshold reaches the threshold itself, an escalated model is
         configured, it is not the model already running, and its
         client built.
+
+        ``acted`` here is not ``would_choose`` restated: that field
+        only compares the weighted score with the threshold, while
+        acting also needs the escalated-level mass (``p_escalate``)
+        to reach the threshold and a usable escalated client.  The
+        two can therefore differ in either direction, and shadow mode
+        logs ``would_choose`` with no ``acted`` at all.
         """
         cfg = self.settings.decider
         fields: dict[str, Any] = {"mode": cfg.mode, "acted": False, "model": current_model}
@@ -660,7 +678,9 @@ class MuseAgent:
             return None
         try:
             # A thread can switch providers between turns or for just one turn.
-            # Follow its current client, including the app's resolved model slot.
+            # Follow its current client, including the app's resolved model
+            # slot: scoring and the escalated model both use this selected
+            # provider, never the configured default behind it.
             settings = self.settings
             active = getattr(self.llm, "settings", None)
             if isinstance(active, LLMSettings):
@@ -671,7 +691,7 @@ class MuseAgent:
             current_model = self._run_model_name()
             escalated_model = cfg.escalated_model if active_mode else ""
             escalated_client = (
-                self._escalated_client(escalated_model)
+                self._escalated_client(settings.llm, escalated_model)
                 if escalated_model and escalated_model != current_model
                 else None
             )

@@ -1037,3 +1037,131 @@ async def test_active_routing_two_apps_each_ledger_gets_its_own_classification(
         assert len(classifier) == 1, name
         assert classifier[0].device_id == name
     assert recording.installed() is None
+
+
+async def test_active_scoring_and_escalated_model_use_the_selected_provider(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The thread's selected provider serves both decider calls.
+
+    The configured [llm] slot is the default provider; the current
+    client carries a different selected slot. Scoring already follows
+    the selected slot, and the escalated model must be built on that
+    same slot (provider, endpoint and key), not on the default one.
+    """
+    settings.decider.enabled = True
+    settings.decider.mode = "active"
+    settings.decider.model = "scorer-model"
+    settings.decider.escalated_model = "strong-model"
+    assert settings.llm.provider == "openai"  # the default slot the run did not select
+
+    built: list[LLMSettings] = []
+    strong = MockLLM([LLMResponse(content="the strong answer")])
+
+    def create(slot: LLMSettings, data_dir: Path | None = None) -> MockLLM:
+        built.append(slot)
+        if slot.model == "scorer-model":
+            return MockLLM(
+                [LLMResponse(content='{"answers": [{"probabilities": [0, 0, 0, 0.2, 0.8]}]}')]
+            )
+        return strong
+
+    monkeypatch.setattr("nanomuse.llm.factory.create_llm", create)
+    agent, _llm = make_agent(settings, [LLMResponse(content="the plain answer")])
+    selected = MockLLM([LLMResponse(content="the selected answer")])
+    selected.settings = LLMSettings(  # type: ignore[attr-defined]
+        provider="openrouter", model="shared-model", api_key="sk-selected"
+    )
+    agent.llm = selected
+
+    assert await agent.run("do the hard thing") == "the strong answer"
+    by_model = {slot.model: slot for slot in built}
+    assert set(by_model) == {"scorer-model", "strong-model"}
+    for slot in by_model.values():
+        assert slot.provider == "openrouter"
+        assert slot.endpoint == "https://openrouter.ai/api/v1"
+        assert slot.api_key == "sk-selected"
+
+
+async def test_active_switching_providers_with_the_same_model_name(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same model names on a new provider must not reuse the old client.
+
+    Both providers serve a current model called ``shared-model`` and
+    the escalated model keeps one name too, so a cache keyed by model
+    name alone would hand the second run the first provider's
+    escalated client. Scoring and escalation both follow the switch.
+    """
+    settings.decider.enabled = True
+    settings.decider.mode = "active"
+    settings.decider.model = "scorer-model"
+    settings.decider.escalated_model = "strong-model"
+
+    built: list[LLMSettings] = []
+    strongs: list[MockLLM] = []
+
+    def create(slot: LLMSettings, data_dir: Path | None = None) -> MockLLM:
+        built.append(slot)
+        if slot.model == "scorer-model":
+            return MockLLM(
+                [LLMResponse(content='{"answers": [{"probabilities": [0, 0, 0, 0.2, 0.8]}]}')]
+            )
+        strong = MockLLM([LLMResponse(content=f"strong via {slot.provider}")])
+        strongs.append(strong)
+        return strong
+
+    monkeypatch.setattr("nanomuse.llm.factory.create_llm", create)
+    agent, _llm = make_agent(settings, [LLMResponse(content="the plain answer")])
+
+    for provider, key in (("openrouter", "sk-first"), ("groq", "sk-second")):
+        selected = MockLLM([LLMResponse(content="the selected answer")])
+        selected.settings = LLMSettings(  # type: ignore[attr-defined]
+            provider=provider, model="shared-model", api_key=key
+        )
+        agent.llm = selected
+        assert await agent.run("do the hard thing") == f"strong via {provider}"
+
+    assert [slot.provider for slot in built if slot.model == "scorer-model"] == [
+        "openrouter",
+        "groq",
+    ]
+    assert [slot.provider for slot in built if slot.model == "strong-model"] == [
+        "openrouter",
+        "groq",
+    ]
+    assert [slot.api_key for slot in built if slot.model == "strong-model"] == [
+        "sk-first",
+        "sk-second",
+    ]
+    assert len(strongs) == 2
+    assert [len(strong.calls) for strong in strongs] == [1, 1]
+
+
+async def test_active_can_act_when_would_choose_says_default(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``would_choose`` and ``acted`` measure different things.
+
+    ``would_choose`` compares the weighted score with the threshold;
+    ``acted`` needs the probability mass on the escalated levels
+    (``p_escalate``) to reach it. Mass concentrated on the second
+    highest level gives a score below the line (0.45) with
+    ``p_escalate`` on it (0.6), so the log says default and the run
+    still escalates. The spread-out case above is the mirror image.
+    """
+    backend = backend_replying({"answers": [{"probabilities": [0.4, 0.0, 0.0, 0.6, 0.0]}]})
+    decider = make_decider(tmp_path, backend)
+    strong = MockLLM([LLMResponse(content="the strong answer")])
+    enable_active(settings, monkeypatch, decider, escalated_llm=strong)
+    agent, llm = make_agent(settings, [LLMResponse(content="the plain answer")])
+    result = await agent.run("a concentrated task")
+    assert result == "the strong answer"
+    assert len(strong.calls) == 1
+    assert len(llm.calls) == 0
+    (line,) = log_lines(tmp_path)
+    assert line["score"] == pytest.approx(0.45)
+    assert line["would_choose"] == "default"
+    assert line["p_escalate"] == pytest.approx(0.6)
+    assert line["acted"] is True
+    assert line["model"] == "strong-model"

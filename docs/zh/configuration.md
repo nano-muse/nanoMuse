@@ -591,11 +591,16 @@ mode = "shadow"
 threshold = 0.6
 timeout_seconds = 1.5
 model = ""
+escalated_model = ""
 ```
 
 开启后，每个通过月预算检查的任务都会先向本轮使用的服务商额外请求一次评分。请求只发送任务开头最多 2,000 个字符，不附带对话历史、附件或工具。`model` 留空时使用本轮模型，也可以指定同一服务商的其他模型。评分可能产生额外费用，也会增加等待时间。运行时最多等待 `timeout_seconds` 秒；请求失败或回复格式不正确时，任务照常继续。
 
 `data_dir` 下的 `decider-log.jsonl` 会记录等待时间、所发文本的哈希值，以及失败类别或 0 到 1 之间的难度分数。分数达到 `threshold` 时，`would_choose` 记为 `escalated`，低于阈值则记为 `default`。评分日志不保存任务原文或模型回复。评分不占用[单次任务预算](runtime-budgets.md)。启用[费用账本](#cost)后，收到回复的评分请求会以 `decider:task_difficulty` 记入当月费用，即使回复格式不正确。超时未收到回复时，账本不会记这笔费用，但服务商仍可能收费。
+
+默认的 `shadow` 模式只记录评分，不改变任务所用的模型。把 `mode` 设为 `active` 并填写 `escalated_model` 后，难度足够高的一次运行会改用这个更强的模型，运行结束即恢复原模型。评分和更强的模型都走本轮选定的服务商：中途切换服务商时两者一起切换，即使两个服务商上的模型同名也不会串用旧服务商的连接，更不会退回配置里的默认服务商。
+
+`would_choose` 和 `acted` 可能不一致，因为两者回答的问题不同。`would_choose` 只看加权分数是否达到 `threshold`，没有评分结果时记为 `null`。`acted` 只在 `active` 模式出现，表示这次运行是否真的换了模型。真换模型还要满足更多条件：落在高难度档位上的概率质量 `p_escalate` 也要达到阈值，`escalated_model` 要已填写、与当前模型不同，且能在选定的服务商上建起连接。所以分数刚到阈值但概率分散在中间档位时，会记 `would_choose: escalated` 而 `acted: false`，原因记为 `below_threshold`；没有填写 `escalated_model` 或连接建不起来时也是如此。反过来也可能：概率集中在次高档位时，加权分数还没到阈值，`p_escalate` 却已达到，于是记 `would_choose: default` 而 `acted: true`。`shadow` 模式从不换模型，日志里没有 `acted` 字段。
 
 ## `[squad]` {#squad}
 

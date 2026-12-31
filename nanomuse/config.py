@@ -936,8 +936,9 @@ class DeciderSettings(BaseModel):
     empty decides on the ``[llm]`` slot as configured (the deployment's
     cheap tier); a name decides on the same slot with that model.
     ``escalated_model`` is the stronger model an active run escalates
-    to; empty leaves active mode with nothing to route to, so it logs
-    and routes nothing.  The layer never approves or refuses
+    to, on the provider slot selected for that turn, the same slot
+    scoring uses; empty leaves active mode with nothing to route to,
+    so it logs and routes nothing.  The layer never approves or refuses
     anything; that stays with the Sentinel.
     """
 
