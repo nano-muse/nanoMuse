@@ -21,6 +21,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed early manual runs stalling recurring reminders. On startup the runtime also advances stuck routines past an already completed run.
 - Fixed invalid calendar dates adding or removing occurrences when the reader ignored trailing text.
 - Fixed late completions restarting cancelled routines or counting a run twice.
+- Fixed an out-of-range revision timestamp preventing other events in the same calendar from loading.
 - Fixed routines and goal check-ins drifting by an hour across daylight saving changes.
 - Fixed repeating events disappearing after the first day when a calendar used lowercase `until`.
 - Added the model and its confidence, when known, to memory recall. Close matches now favor entries you wrote. Undoing an explicit correction restores your original wording and its priority. For #932.
