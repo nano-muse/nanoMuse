@@ -974,19 +974,11 @@ class ToolBridgeSettings(BaseModel):
     a bridged call costs the same as a direct one, plus one short
     listing of a schema when the model looks a tool up first.
 
-    ``auto`` is the second way on: the bridge turns itself on when
-    the chosen model's context window is known and below
-    ``window_threshold``.  Nothing in the repository today records a
-    model's window (the provider catalogue carries capabilities, not
-    windows), so the window is always unknown, auto never engages,
-    and the bridge stays off until a window source exists.  Setting
-    ``enabled`` by hand is the supported way on today.  That is deliberate: a guessed window
-    would switch the bridge on and off on a fiction.
+    ``enabled`` is the only switch, and it is set by hand: there is
+    no mode that turns the bridge on by itself.
     """
 
     enabled: bool = False
-    auto: bool = False
-    window_threshold: int = Field(default=0, ge=0)
 
 
 class Settings(BaseModel):

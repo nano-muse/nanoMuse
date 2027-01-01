@@ -56,19 +56,14 @@ are classified by the same rules: the backstops first, then the
 bridge as the default, since the long tail is what the bridge is
 for.
 
-The switch is one function (:func:`bridge_active`) over the
-``[tool_bridge]`` settings, and it is off by default: off, the
-agent's tool list is byte for byte what it has always been.  The
-supported way on is the manual ``enabled`` setting.  ``auto`` would
-engage the bridge for a known context window below a threshold,
-but :func:`context_window` returns None for every model today (the
-repository records no model's window), so auto never engages and a
-run with only auto on is a run with the bridge off, tool list and
-all.  No window is guessed to fill the gap.  The
-bridge object is built once, when the agent is built, but it reads
-the agent's tool collection as it stands at each discovery and
-each execution, because the collection is not finished when the
-agent is built: MCP tools join it afterwards, in the app's start
+The switch is the manual ``enabled`` setting under
+``[tool_bridge]``, and it is off by default: off, the agent's tool
+list is byte for byte what it has always been, and nothing turns
+the bridge on by itself.  The bridge object is built once, when
+the agent is built, but it reads the agent's tool collection as it
+stands at each discovery and each execution, because the collection
+is not finished when the agent is built: MCP tools join it
+afterwards, in the app's start
 step and when a server is added later, and tools leave it when a
 server or a surface is switched off.  A tool added after the
 bridge was built is therefore findable and runnable, and a tool
@@ -93,7 +88,7 @@ from typing import Any, Protocol
 
 from pydantic import PrivateAttr
 
-from nanomuse.config import Settings, ToolBridgeSettings
+from nanomuse.config import Settings
 from nanomuse.schema import Function, RiskLevel, ToolCall, ToolResult
 from nanomuse.tools.base import BaseTool, CallAssessment, ToolCollection
 
@@ -617,45 +612,16 @@ class ToolBridge:
         return [t.name for t in self.view]
 
 
-def context_window(settings: Settings) -> int | None:
-    """The chosen model's context window in tokens, or None.
-
-    Today this is always None, and the module docstring of the
-    settings says why: nothing in the repository records a model's
-    window.  The provider catalogue carries capabilities, not
-    windows, and the ``[llm]`` settings carry none either.  When a
-    source exists, it is read here, in this one place.
-    """
-    return None
-
-
-def bridge_active(cfg: ToolBridgeSettings, window: int | None) -> bool:
-    """The bridge's one switch, over the settings and the window.
-
-    Explicitly on is on.  Otherwise ``auto`` engages it only when a
-    window is actually known, a positive threshold is set, and the
-    window is below it: an unknown window never engages it, because
-    a guessed window would switch the bridge on a fiction.
-    """
-    if cfg.enabled:
-        return True
-    return bool(
-        cfg.auto
-        and cfg.window_threshold > 0
-        and window is not None
-        and window < cfg.window_threshold
-    )
-
-
 def build_tool_bridge(
     collection: ToolCollection, guard: GuardLike, settings: Settings
 ) -> ToolBridge | None:
     """The agent's bridge, or None when the switch is off.
 
-    None is the common case, and it is a promise: with the bridge
-    off, nothing about the agent's tool list or dispatch changes.
+    The manual ``enabled`` setting is the whole switch.  None is
+    the common case, and it is a promise: with the bridge off,
+    nothing about the agent's tool list or dispatch changes.
     """
-    if not bridge_active(settings.tool_bridge, context_window(settings)):
+    if not settings.tool_bridge.enabled:
         return None
     return ToolBridge(collection, guard)
 
@@ -672,10 +638,8 @@ __all__ = [
     "ToolBridge",
     "ToolIndex",
     "UseTool",
-    "bridge_active",
     "build_tool_bridge",
     "classify_name",
     "classify_tool",
-    "context_window",
     "exempt_reason",
 ]

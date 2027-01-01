@@ -16,7 +16,7 @@ from typing import Any
 
 import nanomuse.tools as tools_package
 from nanomuse.agent.core import MuseAgent
-from nanomuse.config import Settings, ToolBridgeSettings
+from nanomuse.config import Settings
 from nanomuse.llm.mock import MockLLM
 from nanomuse.memory import MemoryStore
 from nanomuse.persona_docs import PersonaDocStore
@@ -46,10 +46,8 @@ from nanomuse.tools.bridge import (
     BridgeClass,
     ToolBridge,
     ToolIndex,
-    bridge_active,
     build_tool_bridge,
     classify_name,
-    context_window,
     exempt_reason,
 )
 from nanomuse.ui import HeadlessUI
@@ -273,32 +271,15 @@ def test_the_view_is_core_then_meta_and_the_params_do_not_move(settings: Setting
     assert json.dumps(bridge.params(), sort_keys=True) == json.dumps(twin.params(), sort_keys=True)
 
 
-def test_the_switch_has_three_states_and_auto_needs_a_known_window() -> None:
-    off = ToolBridgeSettings()
-    assert not bridge_active(off, None)
-    assert not bridge_active(off, 100)
-    assert bridge_active(ToolBridgeSettings(enabled=True), None)
-    auto = ToolBridgeSettings(auto=True, window_threshold=32_768)
-    assert bridge_active(auto, 8_000)
-    assert not bridge_active(auto, 128_000)
-    # an unknown window never engages auto: a guessed window would
-    # switch the bridge on a fiction
-    assert not bridge_active(auto, None)
-    assert not bridge_active(ToolBridgeSettings(auto=True), 100)  # no threshold set
-
-
-def test_no_window_source_exists_in_the_repository(settings: Settings) -> None:
-    assert context_window(settings) is None
-    assert build_tool_bridge(registry(settings), CountingGuard(), settings) is None
-    settings.tool_bridge.auto = True
-    settings.tool_bridge.window_threshold = 32_768
+def test_the_switch_is_the_manual_enabled_setting(settings: Settings) -> None:
+    assert not settings.tool_bridge.enabled
     assert build_tool_bridge(registry(settings), CountingGuard(), settings) is None
     settings.tool_bridge.enabled = True
     assert build_tool_bridge(registry(settings), CountingGuard(), settings) is not None
 
 
 def test_manual_enabled_finds_and_runs_profile_doc(settings: Settings) -> None:
-    """The supported way on is enabled by hand, and manual lookup
+    """Enabled by hand is the only way on, and manual lookup
     reaches the whole bridged set, profile_doc included: it is not
     on the list the model carries, find_tools returns its schema,
     and use_tool runs it through the guard."""
@@ -357,23 +338,47 @@ def test_bridge_off_leaves_the_agents_list_and_dispatch_untouched(settings: Sett
     assert llm.calls[0]["tools"] == coll.to_params()
 
 
-def test_auto_alone_leaves_the_agents_list_exactly_as_off(settings: Settings) -> None:
-    """context_window() returns None for every model today, so auto
-    never engages, however the threshold is set: the agent builds
-    no bridge and the model sees the bridge-off tool list, byte for
-    byte.  Wanting the bridge means setting enabled (pinned above
-    and in the bridged-call test below)."""
-    assert context_window(settings) is None
-    settings.tool_bridge.auto = True
-    settings.tool_bridge.window_threshold = 1_000_000  # any real window is below this
-    coll = registry(settings)
-    agent, llm = make_agent(settings, [LLMResponse(content="done")], coll)
+def test_leftover_keys_in_the_config_do_not_turn_the_bridge_on(tmp_path: Path) -> None:
+    """A config written while the bridge still had the keys this
+    change leaves out loads without an error: the loader names them
+    as unknown and ignores them, as it does any key no settings
+    model has a field for.  The bridge then follows ``enabled``
+    alone, so the leftover keys build no bridge and the model sees
+    the bridge-off tool list, byte for byte, while the same file
+    with ``enabled`` set builds one."""
+    from nanomuse.config import load_settings, read_toml, unknown_keys
+
+    def load(name: str, enabled: bool) -> Settings:
+        cfg = tmp_path / f"{name}.toml"
+        cfg.write_text(
+            f'data_dir = "{(tmp_path / name).as_posix()}"\n'
+            "[tool_bridge]\n"
+            f"enabled = {str(enabled).lower()}\n"
+            "auto = true\n"
+            "window_threshold = 32768\n"
+        )
+        assert unknown_keys(read_toml(cfg)) == [
+            "tool_bridge.auto",
+            "tool_bridge.window_threshold",
+        ]
+        loaded = load_settings(cfg)
+        loaded.agent.workspace = tmp_path / name / "workspace"
+        loaded.ensure_dirs()
+        return loaded
+
+    off = load("off", enabled=False)
+    assert not off.tool_bridge.enabled
+    coll = registry(off)
+    agent, llm = make_agent(off, [LLMResponse(content="done")], coll)
     assert agent._bridge is None
     asyncio_run(agent.run("hello"))
     assert llm.calls[0]["tools"] == coll.to_params()
     listed = [p["function"]["name"] for p in llm.calls[0]["tools"]]
     assert "find_tools" not in listed and "use_tool" not in listed
     assert "remember" in listed  # the bridged tail is listed directly, as when off
+
+    on = load("on", enabled=True)
+    assert build_tool_bridge(registry(on), CountingGuard(), on) is not None
 
 
 def test_a_bridged_call_runs_through_the_same_sentinel_and_audit(settings: Settings) -> None:
