@@ -13,6 +13,7 @@ import statistics
 import sys
 import time
 import types
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -38,7 +39,7 @@ from nanomuse.sentinel.gatekeeper import (
 )
 from nanomuse.sentinel.policy import Decision, Policy
 from nanomuse.tools.base import CallAssessment
-from tests.fake_keyring import install_fake_keychain
+from tests.fake_keyring import fake_keychain
 
 SETTINGS = SentinelSettings()
 
@@ -110,14 +111,15 @@ def _socket_path(tmp_path: Path) -> Path:
 
 
 @pytest.fixture(autouse=True)
-def _fake_keychain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _fake_keychain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Every gatekeeper test runs against a fake keychain, never the real
     one. On Windows the child reads its key from the keychain, so the fake
     is a file backend the child inherits through the environment (see
     tests/fake_keyring.py); on Unix the key travels on a descriptor and the
     fake only matters for the fail-closed tests, where the child must find
     an empty keychain rather than whatever the developer provisioned."""
-    install_fake_keychain(monkeypatch, tmp_path)
+    with fake_keychain(monkeypatch, tmp_path):
+        yield
 
 
 def _spawn_key(key: bytes) -> bytes | None:

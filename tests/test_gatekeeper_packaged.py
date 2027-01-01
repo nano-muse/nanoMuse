@@ -21,6 +21,7 @@ import secrets
 import stat
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -29,7 +30,7 @@ from typer.testing import CliRunner
 from nanomuse.cli import app
 from nanomuse.config import SentinelSettings
 from nanomuse.sentinel.gatekeeper import GatekeeperClient, GatekeeperSupervisor
-from tests.fake_keyring import install_fake_keychain
+from tests.fake_keyring import FileKeyring, fake_keychain
 from tests.test_gatekeeper import _socket_path, _spawn_key
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,8 +38,9 @@ _SUPPORTED = sys.platform in ("linux", "darwin", "win32")
 
 
 @pytest.fixture(autouse=True)
-def _fake_keychain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_keychain(monkeypatch, tmp_path)
+def _fake_keychain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    with fake_keychain(monkeypatch, tmp_path):
+        yield
 
 
 def _supervisor(tmp_path: Path, **kwargs: object) -> GatekeeperSupervisor:
@@ -141,3 +143,22 @@ def test_the_desktop_spec_collects_the_gatekeeper_and_keyring() -> None:
     assert 'collect_submodules("nanomuse")' in spec
     assert '"keyring"' in spec
     assert "runtime_entry.py" in spec
+
+
+def test_the_fake_keychain_restores_the_previous_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fake must not outlive its test: left installed, it points at a
+    # tmp file that is gone, so later tests in the process would read an
+    # empty keychain and fail to write one instead of reaching the real
+    # backend. The autouse fixture has a fake installed already; entering
+    # and leaving another must hand that one back, object for object.
+    import keyring
+    import keyring.core
+
+    before = keyring.core._keyring_backend
+    assert isinstance(before, FileKeyring)
+    with fake_keychain(monkeypatch, tmp_path):
+        assert isinstance(keyring.get_keyring(), FileKeyring)
+        assert keyring.get_keyring() is not before
+    assert keyring.core._keyring_backend is before

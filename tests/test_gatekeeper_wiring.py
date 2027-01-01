@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import secrets
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -23,16 +24,17 @@ from nanomuse.sentinel.grants import GrantStore
 from nanomuse.sentinel.policy import Decision
 from nanomuse.tools.base import CallAssessment
 from nanomuse.ui import ApprovalDecision, ApprovalRequest, HeadlessUI
-from tests.fake_keyring import install_fake_keychain
+from tests.fake_keyring import fake_keychain
 from tests.test_gatekeeper import _drop_spawn_key, _spawn_key
 from tests.test_sentinel import Echo, Reader, Sender, call
 
 
 @pytest.fixture(autouse=True)
-def _fake_keychain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _fake_keychain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The same fake keychain as tests/test_gatekeeper.py: on Windows the
     child reads its key from it, and no test touches the real one."""
-    install_fake_keychain(monkeypatch, tmp_path)
+    with fake_keychain(monkeypatch, tmp_path):
+        yield
 
 
 _SUPPORTED = sys.platform in ("linux", "darwin", "win32")
