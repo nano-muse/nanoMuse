@@ -344,6 +344,23 @@
       }
     },
     {
+      "id": "lemlist",
+      "name": "Lemlist",
+      "category": "work",
+      "url": "https://app.lemlist.com/mcp",
+      "auth": {
+        "kind": "key",
+        "header": "X-API-Key",
+        "where": "Settings → Team → Integrations → API key"
+      },
+      "docs": "https://developer.lemlist.com/mcp/setup",
+      "color": "#316BFF",
+      "about": {
+        "en": "Campaigns, leads and activities in lemlist.",
+        "zh": "lemlist 里的营销活动、潜在客户与动态。"
+      }
+    },
+    {
       "id": "slack",
       "name": "Slack",
       "category": "talk",

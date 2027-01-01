@@ -91,6 +91,8 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Contacts, conversations, calendars and pipelines in HighLevel.', zh: 'HighLevel 里的联系人、对话、日历与销售管道。' } },
   { id: 'printify', name: 'Printify', category: 'work', url: 'https://mcp.printify.com/mcp', auth: { kind: 'oauth' }, docs: 'https://developers.printify.com/mcp', color: '#39B75D',
     about: { en: 'Your Printify shops, products and orders.', zh: '你的 Printify 店铺、商品与订单。' } },
+  { id: 'lemlist', name: 'Lemlist', category: 'work', url: 'https://app.lemlist.com/mcp', auth: { kind: 'key', header: 'X-API-Key', where: 'Settings → Team → Integrations → API key' }, docs: 'https://developer.lemlist.com/mcp/setup', color: '#316BFF',
+    about: { en: 'Campaigns, leads and activities in lemlist.', zh: 'lemlist 里的营销活动、潜在客户与动态。' } },
 
   // ---- talk
   { id: 'slack', name: 'Slack', category: 'talk', url: 'https://mcp.slack.com/mcp', auth: { kind: 'oauth', clientIdRequired: true, developer: 'https://api.slack.com/apps' }, docs: 'https://docs.slack.dev/ai/mcp-server/', color: '#4A154B',
