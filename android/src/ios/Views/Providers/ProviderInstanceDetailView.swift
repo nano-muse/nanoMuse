@@ -153,6 +153,7 @@ struct ProviderInstanceDetailView: View {
 
     @ViewBuilder
     private func instanceContent(_ instance: ProviderInstance) -> some View {
+        let isCloud = instance.id == NanoMuseCloud.instanceID // nanoMuse: the account chooses its relay at sign-in.
         List {
             // MARK: Label
             Section("Label") {
@@ -200,7 +201,7 @@ struct ProviderInstanceDetailView: View {
             }
 
             // MARK: Custom Base URL
-            customBaseURLSection(instance)
+            if !isCloud { customBaseURLSection(instance) } // nanoMuse: includes the automatic /v1 toggle.
 
             // [T-mimo-shadow-voice] These LLM-config fields are gated by their own
             // providerType/capability checks (supportsCustomUserAgent, API-format
@@ -216,7 +217,8 @@ struct ProviderInstanceDetailView: View {
             }
 
             // MARK: API Format (OpenAI only)
-            if (instance.providerType == .openAI || instance.providerType == .openAIResponses)
+            // nanoMuse: the relay serves Chat Completions only.
+            if !isCloud && (instance.providerType == .openAI || instance.providerType == .openAIResponses)
                 && instance.credentialType == .apiKey {
                 Section {
                     Picker("API Format", selection: Binding(
@@ -255,7 +257,7 @@ struct ProviderInstanceDetailView: View {
             }
 
             // MARK: Azure OpenAI [T-ios-azure-openai]
-            if instance.supportsAzureMode {
+            if !isCloud && instance.supportsAzureMode { // nanoMuse: the relay uses bearer authentication.
                 azureModeSection(instance)
             }
 

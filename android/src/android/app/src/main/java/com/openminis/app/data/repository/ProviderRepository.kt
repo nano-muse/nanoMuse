@@ -27,6 +27,7 @@ import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.model.RoutingStrategy
 import com.openminis.app.data.model.SystemVoiceIds
 import com.openminis.app.data.model.VoiceProviderTemplate
+import io.github.nanomuse.cloud.NanoMuseCloud // nanoMuse: account provider route
 import io.github.nanomuse.speech.ElevenLabsVoices // nanoMuse: account voice catalogue
 import com.openminis.app.data.model.hasAudioInput
 import com.openminis.app.data.model.hasAudioOutput
@@ -259,6 +260,17 @@ class ProviderRepository(private val context: Context) {
 
     private fun loadConfig(): ProviderConfig = runBlocking { loadConfigSuspending() }
 
+    // nanoMuse: settings and minis-config both use the saved account ID, never the label.
+    internal fun isCloudInstance(id: String): Boolean = NanoMuseCloud.instanceId(context) == id
+
+    // nanoMuse: apply the account route to both stores without rewriting them on startup.
+    private fun withCloudRoute(config: ProviderConfig): ProviderConfig {
+        val route = NanoMuseCloud.providerRoute(context) ?: return config
+        val restored = route.restore(config)
+        if (restored !== config) invalidateModelCache(route.instanceId)
+        return restored
+    }
+
     /**
      * [T-android-provider-room-store] DB-first load with three-way
      * reconciliation between provider.db and the legacy JSON mirror:
@@ -328,7 +340,7 @@ class ProviderRepository(private val context: Context) {
         if (dbConfig != null) {
             val liveHash = rawJson?.let(::hashJsonMirror)
             if (liveHash == dbHashStored) {
-                return dbConfig
+                return withCloudRoute(dbConfig) // nanoMuse: restore the account's chat endpoint.
             }
             // Hash mismatch: JSON has been written by an older build during
             // a downgrade window. Re-import JSON → reseed DB so DB catches
@@ -347,11 +359,12 @@ class ProviderRepository(private val context: Context) {
                 null
             }
             if (parsed != null) {
+                val routed = withCloudRoute(parsed) // nanoMuse: restore before importing the mirror.
                 val mirrored = try {
-                    persistToDbAndMirror(parsed)
+                    persistToDbAndMirror(routed)
                 } catch (e: Exception) {
                     android.util.Log.w("ProviderRepo", "[ProviderStore] JSON→DB import failed: ${e.message}")
-                    parsed
+                    routed
                 }
                 // Migrate the per-user lastUsedEntryId SharedPreferences key
                 // from the legacy random-uuid entry id form to the new
@@ -398,7 +411,7 @@ class ProviderRepository(private val context: Context) {
                 "[ProviderStore] mirror unreadable + re-import failed; keeping " +
                     "${dbConfig.instances.size} DB instances as authoritative",
             )
-            return dbConfig
+            return withCloudRoute(dbConfig) // nanoMuse: same route when the mirror is unreadable.
         }
 
         // [T-android-provider-empty-load-wipe] Reaching here means BOTH stores
@@ -572,15 +585,16 @@ class ProviderRepository(private val context: Context) {
             // emit the in-memory state so the UI reflects the user's
             // intent even when the disk write didn't land; the next
             // successful save resyncs everything.
+            val routed = withCloudRoute(config) // nanoMuse: includes imports and the in-memory fallback.
             val canonical = try {
-                runBlocking { persistToDbAndMirror(config) }
+                runBlocking { persistToDbAndMirror(routed) }
             } catch (e: Exception) {
                 android.util.Log.e(
                     "ProviderRepo",
                     "[ProviderStore] saveConfig persistence failed; emitting in-memory only: ${e.message}",
                     e,
                 )
-                config
+                routed
             }
             _config.value = canonical.copy(
                 instances = canonical.instances.toMutableList(),
@@ -791,8 +805,10 @@ class ProviderRepository(private val context: Context) {
         return officialHosts.none { custom.contains(it) }
     }
 
-    fun updateInstance(instance: ProviderInstance): Unit = synchronized(configLock) {
+    // nanoMuse: ignore unsupported route edits before comparing endpoints or invalidating caches.
+    fun updateInstance(requested: ProviderInstance): Unit = synchronized(configLock) {
         ensureConfigLoaded()
+        val instance = NanoMuseCloud.providerRoute(context)?.restore(requested) ?: requested
         val config = workingCopy()
         val idx = config.instances.indexOfFirst { it.id == instance.id }
         if (idx >= 0) {

@@ -32,6 +32,10 @@ struct ProvidersCollection: ConfigCollection {
         guard ProviderConfigStore.shared.config.instances.contains(where: { $0.id == id }) else {
             return []
         }
+        // nanoMuse: expose the same connection settings as the provider detail page.
+        let connection = id == NanoMuseCloud.instanceID
+            ? [customUserAgent(for: id)]
+            : [customBaseURL(for: id), customUserAgent(for: id), appendV1Suffix(for: id)]
         return [
             // Read-only summary fields (helpful for `get`).
             providerType(for: id),
@@ -39,9 +43,7 @@ struct ProvidersCollection: ConfigCollection {
             // Editable fields.
             label(for: id),
             enabled(for: id),
-            customBaseURL(for: id),
-            customUserAgent(for: id),
-            appendV1Suffix(for: id),
+        ] + connection + [
             imageEndpointMode(for: id),
             // [T-minis-config-provider-add] API key is now WRITABLE (literal or
             // `$$ENV`) but reading it still returns permission_denied — the
