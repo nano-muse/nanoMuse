@@ -302,7 +302,7 @@ def test_an_existing_key_file_wins_over_minting_a_keychain_key(
     key_file.write_text(KEY.hex(), encoding="utf-8")
     if sys.platform != "win32":
         os.chmod(key_file, 0o600)
-    log = AuditLog(tmp_path / "audit.jsonl")
+    log = AuditLog(tmp_path / "audit.jsonl", signing=True)
     log.record("tool_call", tool="shell")
     assert log.key_source == "file"
     assert minted == []

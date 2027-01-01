@@ -38,6 +38,7 @@ from nanomuse.sentinel.gatekeeper import (
 )
 from nanomuse.sentinel.policy import Decision, Policy
 from nanomuse.tools.base import CallAssessment
+from tests.fake_keyring import install_fake_keychain
 
 SETTINGS = SentinelSettings()
 
@@ -108,10 +109,22 @@ def _socket_path(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.fixture(autouse=True)
+def _fake_keychain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every gatekeeper test runs against a fake keychain, never the real
+    one. On Windows the child reads its key from the keychain, so the fake
+    is a file backend the child inherits through the environment (see
+    tests/fake_keyring.py); on Unix the key travels on a descriptor and the
+    fake only matters for the fail-closed tests, where the child must find
+    an empty keychain rather than whatever the developer provisioned."""
+    install_fake_keychain(monkeypatch, tmp_path)
+
+
 def _spawn_key(key: bytes) -> bytes | None:
     """How a test hands a key to a supervisor: as material for the spawn
     descriptor on Unix; on Windows descriptor passing does not exist, so
-    the key goes into the keychain, the production path, instead."""
+    the key goes into the keychain, the production path, instead. The
+    keychain here is the fake one the autouse fixture installed."""
     if sys.platform == "win32":
         import keyring
 
@@ -121,11 +134,12 @@ def _spawn_key(key: bytes) -> bytes | None:
 
 
 def _drop_spawn_key() -> None:
-    if sys.platform == "win32":
+    """Remove the spawn key from the fake keychain, on every platform, so a
+    child that goes looking for a key finds none."""
+    with contextlib.suppress(Exception):
         import keyring
 
-        with contextlib.suppress(Exception):
-            keyring.delete_password(gatekeeper._KEYRING_SERVICE, gatekeeper._KEYRING_ACCOUNT)
+        keyring.delete_password(gatekeeper._KEYRING_SERVICE, gatekeeper._KEYRING_ACCOUNT)
 
 
 @pytest.fixture()
@@ -266,7 +280,7 @@ def test_the_socket_reports_the_callers_own_credential(supervisor: GatekeeperSup
 
 
 async def test_the_gatekeeper_fails_closed_without_a_key(tmp_path: Path):
-    _drop_spawn_key()  # on Windows the keychain must really be empty for this
+    _drop_spawn_key()  # the fake keychain must really be empty for this
     sup = GatekeeperSupervisor(
         _socket_path(tmp_path),
         SETTINGS,
@@ -480,3 +494,28 @@ def test_the_client_fails_closed_without_unix_sockets(tmp_path: Path, monkeypatc
     monkeypatch.setattr(gatekeeper, "_unix_socket_family", _no_unix_family)
     with pytest.raises(GatekeeperUnavailable, match="Unix domain sockets"):
         GatekeeperClient(tmp_path / "g.sock")._call({"id": "ping", "op": "ping"})
+
+
+@pytest.mark.skipif(not _SUPPORTED, reason=_UNSUPPORTED_REASON)
+async def test_the_child_reads_its_key_from_the_fake_keychain(tmp_path: Path):
+    """The Windows production path, minus the pipe: no key material at spawn,
+    so the child must read its key from the keychain. The keychain is the
+    fake file backend, inherited through the environment, so the real one
+    is never touched and the child still finds the key."""
+    import keyring
+
+    key = secrets.token_bytes(32)
+    keyring.set_password(gatekeeper._KEYRING_SERVICE, gatekeeper._KEYRING_ACCOUNT, key.hex())
+    sup = GatekeeperSupervisor(
+        _socket_path(tmp_path),
+        SETTINGS,
+        tmp_path / "grants.json",
+        tmp_path / "audit.jsonl",
+        None,
+    )
+    await sup.start()
+    try:
+        assert GatekeeperClient(sup.socket_path).ping() is True
+    finally:
+        await sup.stop()
+        _drop_spawn_key()

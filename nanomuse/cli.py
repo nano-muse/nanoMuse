@@ -1869,6 +1869,21 @@ def gatekeeper_keygen() -> None:
     )
 
 
+@app.command(
+    "gatekeeper-serve",
+    hidden=True,
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+)
+def gatekeeper_serve(ctx: typer.Context) -> None:
+    """Run the gatekeeper process. The supervisor spawns this in the packaged
+    desktop runtime, where the executable is this CLI and ``-m`` is not an
+    option it understands; the flags after the subcommand are the
+    gatekeeper's own."""
+    from nanomuse.sentinel.gatekeeper import main as gatekeeper_main
+
+    raise typer.Exit(gatekeeper_main(ctx.args))
+
+
 @app.command()
 def version() -> None:
     """Print the version."""

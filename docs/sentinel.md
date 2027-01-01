@@ -260,7 +260,10 @@ in the loop, and the in-process Sentinel stays in charge of everything else
 (prompts, execution, the audit log) either way.
 
 When it is on, the app spawns the gatekeeper as a child process at startup
-and stops it at shutdown. An app that asked for it does not start without
+and stops it at shutdown. In the packaged desktop runtime the child is the
+same executable re-entered through a hidden `gatekeeper-serve` subcommand,
+since the frozen executable is the CLI and has no `-m` option; a Python
+interpreter runs the module directly. An app that asked for it does not start without
 it: no key, a platform that cannot name its peer, or a child that will not
 start all stop startup rather than letting the agent run ungated. The web
 server follows the same rule: it refuses to open when the gatekeeper cannot

@@ -23,8 +23,17 @@ from nanomuse.sentinel.grants import GrantStore
 from nanomuse.sentinel.policy import Decision
 from nanomuse.tools.base import CallAssessment
 from nanomuse.ui import ApprovalDecision, ApprovalRequest, HeadlessUI
+from tests.fake_keyring import install_fake_keychain
 from tests.test_gatekeeper import _drop_spawn_key, _spawn_key
 from tests.test_sentinel import Echo, Reader, Sender, call
+
+
+@pytest.fixture(autouse=True)
+def _fake_keychain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same fake keychain as tests/test_gatekeeper.py: on Windows the
+    child reads its key from it, and no test touches the real one."""
+    install_fake_keychain(monkeypatch, tmp_path)
+
 
 _SUPPORTED = sys.platform in ("linux", "darwin", "win32")
 pytestmark = pytest.mark.skipif(not _SUPPORTED, reason="the gatekeeper serves Linux and macOS only")
@@ -282,7 +291,7 @@ async def test_app_starts_and_stops_its_gatekeeper(tmp_path: Path):
 async def test_app_without_a_key_refuses_to_start(tmp_path: Path):
     from nanomuse.sentinel.gatekeeper import GatekeeperUnavailable
 
-    _drop_spawn_key()  # the keychain must really be empty for this
+    _drop_spawn_key()  # the fake keychain must really be empty for this
     app = _app(tmp_path)
     # No key in this environment's keychain and none handed over: the child
     # refuses, and the app fails closed instead of running ungated.
@@ -460,7 +469,7 @@ def test_the_web_app_does_not_open_without_its_gatekeeper(tmp_path: Path):
 
     from nanomuse.sentinel.gatekeeper import GatekeeperUnavailable
 
-    _drop_spawn_key()  # the keychain must really be empty for this
+    _drop_spawn_key()  # the fake keychain must really be empty for this
     service, app = _web_service(tmp_path, start_grace=30)
     with pytest.raises(GatekeeperUnavailable), TestClient(app):
         pass
@@ -472,7 +481,7 @@ def test_health_reports_a_gatekeeper_that_failed_after_the_grace(tmp_path: Path)
 
     from fastapi.testclient import TestClient
 
-    _drop_spawn_key()  # the keychain must really be empty for this
+    _drop_spawn_key()  # the fake keychain must really be empty for this
     service, app = _web_service(tmp_path, start_grace=0)
     with TestClient(app, raise_server_exceptions=False) as client:
         deadline = time.time() + 30

@@ -935,6 +935,15 @@ class GatekeeperSentinel:
         )
 
 
+def _is_frozen() -> bool:
+    """True in the packaged desktop runtime, where ``sys.executable`` is the
+    frozen ``nanomuse`` executable rather than a Python interpreter. That
+    executable's entry point is the CLI, which has no ``-m`` option, so the
+    child is spawned through the hidden ``gatekeeper-serve`` subcommand
+    instead of ``-m nanomuse.sentinel.gatekeeper``."""
+    return bool(getattr(sys, "frozen", False) or hasattr(sys, "_MEIPASS"))
+
+
 # ------------------------------------------------------------------ supervisor
 class GatekeeperSupervisor:
     """Spawn the gatekeeper, hand it the key on a file descriptor, watch it die.
@@ -951,6 +960,7 @@ class GatekeeperSupervisor:
         audit_path: Path,
         key_material: bytes | None,
         python: str = sys.executable,
+        frozen: bool | None = None,
     ):
         self.socket_path = Path(socket_path)
         self.settings = settings
@@ -958,10 +968,31 @@ class GatekeeperSupervisor:
         self.audit_path = Path(audit_path)
         self.key_material = key_material
         self._python = python
+        self._frozen = _is_frozen() if frozen is None else frozen
         self._proc: asyncio.subprocess.Process | None = None
         self._stderr: asyncio.Task[None] | None = None
         self.stderr_lines: list[str] = []
         self.started = False
+
+    def _spawn_args(self, settings_path: Path) -> list[str]:
+        """The child argv. A Python interpreter runs the module with ``-m``;
+        the packaged executable is the CLI itself, so it runs the hidden
+        ``gatekeeper-serve`` subcommand with the same flags after it."""
+        if self._frozen:
+            args = [self._python, "gatekeeper-serve"]
+        else:
+            args = [self._python, "-m", "nanomuse.sentinel.gatekeeper"]
+        args += [
+            "--socket",
+            str(self.socket_path),
+            "--settings",
+            str(settings_path),
+            "--audit",
+            str(self.audit_path),
+        ]
+        if self.grants_path is not None:
+            args += ["--grants", str(self.grants_path)]
+        return args
 
     async def start(self) -> None:
         if self.started:
@@ -981,19 +1012,7 @@ class GatekeeperSupervisor:
         settings_path.write_text(
             json.dumps(self.settings.model_dump(mode="json"), ensure_ascii=False), "utf-8"
         )
-        args = [
-            self._python,
-            "-m",
-            "nanomuse.sentinel.gatekeeper",
-            "--socket",
-            str(self.socket_path),
-            "--settings",
-            str(settings_path),
-            "--audit",
-            str(self.audit_path),
-        ]
-        if self.grants_path is not None:
-            args += ["--grants", str(self.grants_path)]
+        args = self._spawn_args(settings_path)
         pass_fds: tuple[int, ...] = ()
         read_fd: int | None = None
         write_fd: int | None = None
