@@ -50,15 +50,19 @@ class ProvidersCollection(
 
     override fun fields(forId: String): List<ConfigField> {
         if (repo.instance(forId) == null) return emptyList()
+        // nanoMuse: only user-configured providers have editable chat routes.
+        val route = if (repo.isCloudInstance(forId)) emptyList() else listOf(
+            customBaseURL(forId),
+            appendV1Suffix(forId),
+            useResponsesAPI(forId),
+            azureMode(forId),
+        )
         return listOf(
             providerType(forId),
             credentialType(forId),
             label(forId),
             enabled(forId),
-            customBaseURL(forId),
-            appendV1Suffix(forId),
-            useResponsesAPI(forId),
-            azureMode(forId),
+        ) + route + listOf(
             customUserAgent(forId),
             apiKeyField(forId),
             // OAuth token stays fully hidden — the flow is browser-driven

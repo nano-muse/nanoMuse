@@ -153,7 +153,10 @@ Ours, in `NanoMuse/`:
   Same wire format and the same rules as the Android client (`io.github.nanomuse.cloud`): one
   instance per relay, nothing of the user's own replaced, a 401 on refresh removes the provider
   (and keeps the account's data aside, Contract C12 below).
-  Any build can point at another relay (*Use a different server*, below). Since 0.1.32 the page is the whole account: the
+  To change relays, choose *Use a different server* at sign-in. The app restores the relay's
+  Chat Completions path automatically. The server address, `/v1`, API format and Azure
+  controls are still available for providers you configure yourself.
+  Since 0.1.32 the page is the whole account: the
   password as the other way in, a friend's invite code, the pool in yuan with the ways on when it
   runs low (your own key, an invitation, a star once), usage by kind and by model, the devices
   holding a key, the timeline, deletion, the same sections as the phone's `CloudAccountScreen`.

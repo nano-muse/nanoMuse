@@ -192,6 +192,10 @@ a dot, a `.local`, `.lan`, `.home`, `.internal`, `.home.arpa`, `.localdomain` or
 server that issued it. Everything the app does with the account (sign-in, the hub, sync,
 usage, the model menu) goes to that address.
 
+Chats that use nanoMuse Cloud follow the server you signed in to. Android restores
+the correct chat address when it loads an older configuration. To use a different
+API address, Responses or Azure OpenAI, add a provider of your own.
+
 ## What the phone does
 
 Give a goal a deadline when creating it, or edit the date in Goals. The Feed shows one approaching or recently missed deadline with its next unchecked step. Mark the step done, open the goal, bring the card back tomorrow or dismiss that deadline. These cards work offline. The separate local notification is on by default unless you previously turned it off in Feed settings. With system notifications allowed, it can point you back to the Feed during the day without putting the goal title on the lock screen. Android controls alarm delivery.

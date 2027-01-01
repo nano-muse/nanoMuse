@@ -285,7 +285,8 @@ final class ProviderConfigStore: ObservableObject {
                     UserDefaults.standard.set(true, forKey: "cloudSync.providerV3.migrationCompleted")
                     logger.info("[GroupLoad] init: V3 DB is authoritative via inbound sync (no local JSON migration) — stamping migrationCompleted")
                 }
-                let fresh = await db.dumpProviderConfig()
+                let snapshot = await db.dumpProviderConfig()
+                let fresh = NanoMuseCloudRoute.current.restored(snapshot) // nanoMuse: the account owns its relay route.
                 let jsonGroupMembers = self.config.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
                 let dbGroupMembers = fresh.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
                 // [T-icloud-provider-sync-consistency] Heal any cross-device
@@ -580,7 +581,7 @@ final class ProviderConfigStore: ObservableObject {
                 }
             }
         }
-        return config
+        return NanoMuseCloudRoute.current.restored(config) // nanoMuse: repair older JSON, including after unlock.
     }
 
     private func save() {
@@ -764,7 +765,8 @@ final class ProviderConfigStore: ObservableObject {
         }
         if let db, dbAuthoritative {
             let priorMembers = config.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
-            let fresh = await db.dumpProviderConfig()
+            let snapshot = await db.dumpProviderConfig()
+            let fresh = NanoMuseCloudRoute.current.restored(snapshot) // nanoMuse: a restored DB may carry older settings.
             let freshMembers = fresh.modelGroups.reduce(0) { $0 + $1.memberEntryIds.count }
             config = fresh
             lastSavedSnapshot = fresh
@@ -962,7 +964,7 @@ final class ProviderConfigStore: ObservableObject {
         // If the user changed the base URL or v1 suffix, the previously probed image
         // endpoint may no longer be valid (different upstream). Drop the cached
         // resolution so the next image-gen request re-probes.
-        var updated = instance
+        var updated = NanoMuseCloudRoute.current.restored(instance) // nanoMuse: protect edits outside the settings UI too.
         let old = config.instances[idx]
         if old.customBaseURL != updated.customBaseURL || old.appendV1Suffix != updated.appendV1Suffix {
             updated.imageEndpointResolved = nil
@@ -2026,7 +2028,7 @@ final class ProviderConfigStore: ObservableObject {
     // MARK: - Bulk Update (for migration)
 
     func applyConfig(_ newConfig: ProviderConfig) {
-        config = newConfig
+        config = NanoMuseCloudRoute.current.restored(newConfig) // nanoMuse: migration keeps the local relay.
         save()
     }
 
@@ -2078,7 +2080,8 @@ final class ProviderConfigStore: ObservableObject {
         RunLoop.main.add(timer, forMode: .default)
     }
 
-    func applyMergedConfigFromSync(_ newConfig: ProviderConfig) {
+    func applyMergedConfigFromSync(_ incoming: ProviderConfig) {
+        let newConfig = NanoMuseCloudRoute.current.restored(incoming) // nanoMuse: before queuing any model refresh.
         // Compute the set of instances that ended up with zero model
         // entries after the merge. The remote ProviderConfig snapshot
         // can be missing model rows when the peer hadn't refreshed yet

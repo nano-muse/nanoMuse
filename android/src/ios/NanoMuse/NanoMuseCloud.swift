@@ -306,8 +306,10 @@ enum NanoMuseCloud {
     /// 180 s with an error the app shows, so a 120 s watchdog only cut the slow turns off and
     /// put them at the back of the queue again. The desktop allows a stream the same 300 s.
     nonisolated static func streamStallTimeout(for provider: any AgentProvider) -> TimeInterval {
-        guard let openAI = provider as? OpenAIAgentProvider,
-              let base = openAI.provider.customBaseURL.flatMap(normalizedRelay) else { return 120 }
+        guard let openAI = provider as? OpenAIAgentProvider else { return 120 }
+        // The account can use an explicit API path below a versioned relay root.
+        if NanoMuseCloudHeaders.isCloud(openAI.provider.extraHeaders) { return 300 }
+        guard let base = openAI.provider.customBaseURL.flatMap(normalizedRelay) else { return 120 }
         let custom = UserDefaults.standard.string(forKey: relayPreference).flatMap(normalizedRelay)
         return base == (custom ?? defaultBase) ? 300 : 120
     }
@@ -325,9 +327,12 @@ enum NanoMuseCloud {
         cachedAccountValue = nil
     }
 
+    /// Also read while the provider store is loading, without looking up the store itself.
+    static var instanceID: String? { UserDefaults.standard.string(forKey: Keys.instance) }
+
     /// The provider instance the relay is signed in as, if it still exists.
     static var instance: ProviderInstance? {
-        guard let id = UserDefaults.standard.string(forKey: Keys.instance) else { return nil }
+        guard let id = instanceID else { return nil }
         return ProviderConfigStore.shared.instance(for: id)
     }
 
@@ -457,32 +462,15 @@ enum NanoMuseCloud {
 
         // One instance per relay: signing in again on the same phone refreshes the key and
         // keeps the entries and groups that already point at it.
-        let inst: ProviderInstance
-        if var existing = instance {
-            if existing.customBaseURL != base {
-                existing.customBaseURL = base
-                store.updateInstance(existing)
-            }
-            ProviderKeychainHelper.saveAPIKey(apiKey, instanceId: existing.id)
-            // C12: the relay's key is this phone's alone, never in iCloud Keychain; upstream's
-            // helper writes a synchronizable item, so it is rewritten device-only at once,
-            // before the model fetch below gives iCloud time to pick it up.
-            NanoMuseAccountData.saveRelayKey(apiKey, instanceId: existing.id)
-            inst = existing
-        } else {
-            let fresh = ProviderInstance(
-                label: label,
-                providerType: .openAI,
-                credentialType: .apiKey,
-                customBaseURL: base,
-                appendV1Suffix: true
-            )
-            // Key first: addInstance fetches the model list on its own right away.
-            ProviderKeychainHelper.saveAPIKey(apiKey, instanceId: fresh.id)
-            NanoMuseAccountData.saveRelayKey(apiKey, instanceId: fresh.id) // C12, as above
-            store.addInstance(fresh)
-            inst = fresh
-        }
+        let existing = instance
+        let selected = existing ?? ProviderInstance(label: label, providerType: .openAI, credentialType: .apiKey)
+        let inst = NanoMuseCloudRoute(instanceID: selected.id, relay: base).restored(selected)
+        if let existing, existing != inst { store.updateInstance(inst) }
+        // C12: keep the relay key on this phone. Rewrite the synchronizable item
+        // immediately, before addInstance starts fetching the model list.
+        ProviderKeychainHelper.saveAPIKey(apiKey, instanceId: inst.id)
+        NanoMuseAccountData.saveRelayKey(apiKey, instanceId: inst.id)
+        if existing == nil { store.addInstance(inst) }
         UserDefaults.standard.set(inst.id, forKey: Keys.instance)
         signedInCache = nil
         UserDefaults.standard.removeObject(forKey: Keys.ended) // a sign-in answers the sentence (C12)

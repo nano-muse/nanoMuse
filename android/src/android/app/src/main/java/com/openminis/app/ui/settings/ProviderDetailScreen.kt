@@ -136,6 +136,8 @@ fun ProviderDetailScreen(
     var isRefreshing by remember { mutableStateOf(false) }
 
     val exportContext = androidx.compose.ui.platform.LocalContext.current
+    // nanoMuse: the signed-in relay owns this row's address and chat protocol.
+    val nmCloud = providerRepository.isCloudInstance(instanceId)
 
     SettingsScaffold(
         title = instance.label,
@@ -247,7 +249,7 @@ fun ProviderDetailScreen(
         }
 
         // ─── Custom Base URL ────────────────────────────────────────
-        if (instance.providerType != ProviderType.openRouter) {
+        if (!nmCloud && instance.providerType != ProviderType.openRouter) { // nanoMuse: change servers at sign-in.
             // nanoMuse: plain http:// only for addresses on the local network (io.github.nanomuse.net.LanOnly)
             val baseUrlProblem = io.github.nanomuse.net.LanOnly.refusedHost(customBaseURL)?.let { stringResource(R.string.nm_lan_only_https, it) }
             SettingsSection(header = stringResource(R.string.provider_detail_custom_api_base), footer = baseUrlProblem) {
@@ -357,9 +359,7 @@ fun ProviderDetailScreen(
         }
 
         // nanoMuse: consent applies only to a saved gateway, never a pending URL edit.
-        if (customBaseURL == instance.customBaseURL && appendV1Suffix == instance.appendV1Suffix &&
-            io.github.nanomuse.cloud.NanoMuseCloud.instance(exportContext)?.id != instanceId
-        ) {
+        if (!nmCloud && customBaseURL == instance.customBaseURL && appendV1Suffix == instance.appendV1Suffix) {
             val gateway = remember(instanceId, instance.effectiveBaseURL, instance.azureMode, instance.credentialType) {
                 io.github.nanomuse.net.GatewaySessions.forProvider(exportContext, instance)
             }
@@ -379,7 +379,7 @@ fun ProviderDetailScreen(
         }
 
         // ─── API Format (OpenAI API-key only) ───────────────────────
-        if (instance.providerType == ProviderType.openAI &&
+        if (!nmCloud && instance.providerType == ProviderType.openAI && // nanoMuse: the relay uses Chat Completions.
             instance.credentialType != com.openminis.app.data.model.ProviderCredential.oauth
         ) {
             SettingsSection(
@@ -420,7 +420,7 @@ fun ProviderDetailScreen(
         // Azure changes only the auth header (api-key:) and URL style (the user
         // pastes the full Azure endpoint, incl. ?api-version, into Custom API
         // Base). OpenAI API-key instances only. Ports iOS azureModeSection.
-        if (instance.supportsAzureMode) {
+        if (!nmCloud && instance.supportsAzureMode) { // nanoMuse: Azure routes do not apply to the relay.
             SettingsSection(
                 header = stringResource(R.string.provider_detail_azure_openai),
                 footer = stringResource(R.string.provider_detail_azure_openai_footer),
@@ -517,7 +517,6 @@ fun ProviderDetailScreen(
             // nanoMuse: the Cloud instance off is the same switch as Settings › Models (refused, with the
             // sentence, while nothing else could answer); a provider of the person's own off while new
             // chats answered through it moves the chat slot to the next source (ModelSlots.chatLeaves)
-            val nmCloud = io.github.nanomuse.cloud.NanoMuseCloud.instance(exportContext)?.id == instanceId
             var nmRefused by remember { mutableStateOf(false) }
             SettingsSwitchRow(
                 title = stringResource(R.string.provider_detail_enabled),
@@ -776,7 +775,7 @@ fun ProviderDetailScreen(
         // nanoMuse: the Cloud instance is the account itself (io.github.nanomuse.cloud.NanoMuseCloud);
         // deleting it here signed the phone out. It is switched off above instead, and signed out
         // under Settings › nanoMuse Cloud.
-        if (io.github.nanomuse.cloud.NanoMuseCloud.instance(exportContext)?.id == instanceId) {
+        if (nmCloud) {
             Text(
                 text = stringResource(R.string.nm_cloud_provider_no_delete),
                 style = MaterialTheme.typography.bodySmall,

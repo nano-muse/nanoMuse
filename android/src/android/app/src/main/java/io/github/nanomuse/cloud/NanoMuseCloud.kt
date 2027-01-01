@@ -299,11 +299,18 @@ object NanoMuseCloud {
     /** Asks the relay at [url] for its `/healthz`; the version it reports. Throws [IOException]. */
     suspend fun checkRelay(url: String): RelayAddress.Health = withContext(Dispatchers.IO) { RelayAddress.check(url) }
 
+    internal fun instanceId(context: Context): String? =
+        prefs(context).getString(KEY_INSTANCE, null)?.takeIf { it.isNotBlank() }
+
     /** The provider instance the relay is signed in as, if it still exists. */
     fun instance(context: Context): ProviderInstance? {
-        val id = prefs(context).getString(KEY_INSTANCE, null) ?: return null
+        val id = instanceId(context) ?: return null
         return repo(context)?.instance(id)
     }
+
+    /** Read only preferences: the provider repository itself calls this while loading. */
+    internal fun providerRoute(context: Context): CloudProviderRoute? =
+        instanceId(context)?.let { CloudProviderRoute(it, baseUrl(context)) }
 
     fun isSignedIn(context: Context): Boolean {
         val inst = instance(context) ?: return false
@@ -820,16 +827,14 @@ object NanoMuseCloud {
         // One instance per relay: signing in again on the same phone refreshes the key and
         // keeps the entries, groups and the image model that already point at it.
         val existing = instance(context)
-        val inst = existing?.let {
-            if (it.customBaseURL == base) it else it.copy(customBaseURL = base).also(repo::updateInstance)
-        } ?: ProviderInstance(
+        val row = existing ?: ProviderInstance(
             id = UUID.randomUUID().toString(),
             label = LABEL,
             providerType = ProviderType.openAI,
             credentialType = ProviderCredential.apiKey,
-            customBaseURL = base,
-            appendV1Suffix = true,
-        ).also { repo.addInstance(it) }
+        )
+        val inst = CloudProviderRoute(row.id, base).restore(row)
+        if (existing == null) repo.addInstance(inst) else if (inst !== existing) repo.updateInstance(inst)
         repo.saveApiKey(inst.id, apiKey)
         prefs(context).edit().putString(KEY_INSTANCE, inst.id).remove(KEY_ENDED).apply()
 
