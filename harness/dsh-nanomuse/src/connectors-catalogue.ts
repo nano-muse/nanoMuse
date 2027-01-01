@@ -194,6 +194,8 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Scrape and crawl sites into clean text.', zh: '把网站抓取、爬取成干净的文本。' } },
   { id: 'apify', name: 'Apify', category: 'search', url: 'https://mcp.apify.com/', auth: { kind: 'key', header: 'Authorization', prefix: 'Bearer ', where: 'Console → Settings → API & Integrations' }, docs: 'https://docs.apify.com/platform/integrations/mcp', color: '#FF9012',
     about: { en: 'Thousands of scrapers and automations as tools.', zh: '上千个抓取器与自动化，作为工具使用。' } },
+  { id: 'automatio', name: 'Automatio', category: 'search', url: 'https://automatio.ai/api/v1/mcp', auth: { kind: 'oauth' }, docs: 'https://github.com/automatio-co/automatio-mcp', color: '#1A1A1A',
+    about: { en: 'Web search, page text and screenshots, on your Automatio credits.', zh: '网页搜索、网页正文和截图，使用你的 Automatio 积分。' } },
   { id: 'simplescraper', name: 'Simplescraper', category: 'search', url: 'https://mcp.simplescraper.io/mcp', auth: { kind: 'oauth' }, docs: 'https://simplescraper.io/docs/mcp', color: '#2563EB',
     about: { en: 'Scrape pages and run your saved recipes.', zh: '抓取页面并运行你保存的抓取方案。' } },
   { id: 'globalping', name: 'Globalping', category: 'search', url: 'https://mcp.globalping.dev/mcp', auth: { kind: 'oauth' }, docs: 'https://github.com/jsdelivr/globalping-mcp-server', color: '#17D4A7',
