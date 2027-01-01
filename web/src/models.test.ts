@@ -40,6 +40,7 @@ describe("the model slots (the Models contract)", () => {
     expect(entryFor("openai", "https://gateway.voight.xyz/v1")?.id).toBe("voight");
     expect(entryFor("openai", "https://api.aiapi.network/v1")?.id).toBe("aiapi-network");
     expect(entryFor("openai", "https://api.quicksilverpro.io/v1")?.id).toBe("quicksilverpro");
+    expect(entryFor("openai", "https://aigrow.gg/v1")?.id).toBe("aigrow");
     expect(entryFor("openai", "")).toBeNull();
   });
 

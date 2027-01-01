@@ -124,7 +124,11 @@ def test_provider_key_fallback_follows_the_host(tmp_path: Path, monkeypatch: pyt
 
 @pytest.mark.parametrize(
     ("provider", "host"),
-    [("aiapi-network", "api.aiapi.network"), ("quicksilverpro", "api.quicksilverpro.io")],
+    [
+        ("aiapi-network", "api.aiapi.network"),
+        ("quicksilverpro", "api.quicksilverpro.io"),
+        ("aigrow", "aigrow.gg"),
+    ],
 )
 def test_gateways_require_their_own_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str, host: str
