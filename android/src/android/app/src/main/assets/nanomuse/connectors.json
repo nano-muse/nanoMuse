@@ -1076,6 +1076,39 @@
       }
     },
     {
+      "id": "xero",
+      "name": "Xero",
+      "category": "money",
+      "url": "https://api.xero.com/mcp/v1",
+      "auth": {
+        "kind": "oauth",
+        "clientIdRequired": true,
+        "developer": "https://developer.xero.com/",
+        "scopes": [
+          "openid",
+          "profile",
+          "email",
+          "offline_access",
+          "accounting.invoices.read",
+          "accounting.contacts.read",
+          "accounting.banktransactions.read",
+          "accounting.payments.read",
+          "accounting.manualjournals.read",
+          "accounting.settings.read",
+          "accounting.reports.profitandloss.read",
+          "accounting.reports.balancesheet.read",
+          "accounting.reports.trialbalance.read",
+          "accounting.reports.aged.read"
+        ]
+      },
+      "docs": "https://developer.xero.com/documentation/guides/remote-mcp/overview",
+      "color": "#13B5EA",
+      "about": {
+        "en": "Invoices, contacts, payments and reports in your Xero organisations.",
+        "zh": "Xero 组织里的发票、联系人、付款与报表。"
+      }
+    },
+    {
       "id": "dropbox",
       "name": "Dropbox",
       "category": "files",

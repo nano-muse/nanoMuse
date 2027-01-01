@@ -15,8 +15,10 @@ export type CatalogueAuth =
    * services do not register clients by themselves (`clientIdRequired`): the person
    * creates an OAuth app in the vendor's developer settings (`developer`) with our
    * loopback redirect URI and pastes its client id (and secret, if it has one).
+   * An entry can pin the scopes a sign-in asks for (`scopes`); without it, the
+   * client asks for everything the server advertises.
    */
-  | { kind: 'oauth'; clientIdRequired?: true; clientSecretRequired?: true; issuer?: string; developer?: string }
+  | { kind: 'oauth'; clientIdRequired?: true; clientSecretRequired?: true; issuer?: string; developer?: string; scopes?: string[] }
   /** A key the person pastes; sent as a header or a query parameter. */
   | { kind: 'key'; header?: string; prefix?: string; query?: string; where: string }
   /** No credential at all. */
@@ -191,6 +193,13 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Payments, orders, catalog and customers.', zh: '收款、订单、商品目录与顾客。' } },
   { id: 'dodo', name: 'Dodo Payments', category: 'money', url: 'https://mcp.dodopayments.com/mcp', auth: { kind: 'oauth' }, docs: 'https://docs.dodopayments.com/developer-resources/mcp-server', color: '#FF6B35',
     about: { en: 'Products, payments and subscriptions.', zh: '商品、付款与订阅。' } },
+  // Xero's consumer server publishes no registration endpoint (Xero Identity has
+  // no dynamic registration), so this uses the developer endpoint with the
+  // person's own Xero app, like the other bring-your-own-app entries. The scopes
+  // start read-only: the read scope of each tool group in Xero's own table, plus
+  // the sign-in scopes, so a connection can look but not change anything.
+  { id: 'xero', name: 'Xero', category: 'money', url: 'https://api.xero.com/mcp/v1', auth: { kind: 'oauth', clientIdRequired: true, developer: 'https://developer.xero.com/', scopes: ['openid', 'profile', 'email', 'offline_access', 'accounting.invoices.read', 'accounting.contacts.read', 'accounting.banktransactions.read', 'accounting.payments.read', 'accounting.manualjournals.read', 'accounting.settings.read', 'accounting.reports.profitandloss.read', 'accounting.reports.balancesheet.read', 'accounting.reports.trialbalance.read', 'accounting.reports.aged.read'] }, docs: 'https://developer.xero.com/documentation/guides/remote-mcp/overview', color: '#13B5EA',
+    about: { en: 'Invoices, contacts, payments and reports in your Xero organisations.', zh: 'Xero 组织里的发票、联系人、付款与报表。' } },
   // ---- files
   { id: 'dropbox', name: 'Dropbox', category: 'files', url: 'https://mcp.dropbox.com/mcp', auth: { kind: 'oauth' }, docs: 'https://www.dropbox.com/developers', icon: 'dropbox', color: '#0061FF',
     about: { en: 'Search and read the files in your Dropbox.', zh: '搜索和阅读 Dropbox 里的文件。' } },
