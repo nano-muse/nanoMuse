@@ -240,6 +240,7 @@ taint_tracking     = true
 egress_allowlist   = ["duckduckgo.com", "*.duckduckgo.com", "wikipedia.org", "*.wikipedia.org",
                       "github.com", "*.github.com", "*.githubusercontent.com", "pypi.org", "*.pypi.org"]
 audit_file         = ""              # default <data_dir>/audit.jsonl
+audit_signing      = false           # true signs audit entries (hash chain); off by default
 
 [[sentinel.rules]]                   # first match wins; values are glob patterns matched against str(arg)
 tool   = "shell"

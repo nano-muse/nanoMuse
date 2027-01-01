@@ -136,7 +136,11 @@ class NanoMuseApp:
             cache_file=settings.contacts_cache,
         )
         self.skills = SkillLibrary(settings.skills, own_dir=settings.skills_dir)
-        self.audit = AuditLog(settings.audit_file, session_id=self.session_id)
+        self.audit = AuditLog(
+            settings.audit_file,
+            session_id=self.session_id,
+            signing=settings.sentinel.audit_signing,
+        )
         self.sentinel = Sentinel(
             settings.sentinel,
             audit=self.audit,

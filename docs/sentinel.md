@@ -214,16 +214,28 @@ nanomuse audit --json         # raw lines
 nanomuse audit --verify       # check the hash chain
 ```
 
-Every entry carries a hash-chain link (`seq`, `prev`, `entry_hash`,
-HMAC-SHA256 over the entry), so editing, deleting or reordering a line
-after the fact is found by `nanomuse audit --verify`. Lines written before
-signing have no hash fields and verify as unsigned. The signing key is
-never the vault key: it is injected, set through `NANOMUSE_AUDIT_KEY`
-(64 hex characters), read from the OS keychain, or kept in
-its own `audit.key` file next to the log (mode 600 on POSIX; on Windows
-the file's access list is read instead, since Windows has no mode bits,
-and a file open to a broad group is refused). Verification never mints a
-key: on a machine without one it says so instead of failing every line.
+Signing is opt-in and off by default. Set `audit_signing = true` under
+`[sentinel]` and every new entry carries a hash-chain link (`seq`, `prev`,
+`entry_hash`, HMAC-SHA256 over the entry), so editing, deleting or
+reordering a line after the fact is found by `nanomuse audit --verify`.
+With signing off, entries stay plain and no key is read or made. Lines
+written before signing, or while it was off, have no hash fields and verify
+as unsigned, and verification is not governed by the switch: a signed log
+is checked against its key whether signing is currently on or off, so
+turning it off never orphans an old chain. The signing key is never the
+vault key: it is injected, set through `NANOMUSE_AUDIT_KEY` (64 hex
+characters), read from the OS keychain, or kept in its own `audit.key`
+file next to the log (mode 600 on POSIX; on Windows the file's access list
+is read instead, since Windows has no mode bits, and a file open to a broad
+group is refused). Each log keeps the key source it started with: signed
+entries record it, keychain entries are named per log, and setting up a
+second data directory in the system keychain does not change how the first
+directory's log opens. A log signed before sources were recorded keeps
+working: its `audit.key` file wins, then its own keychain entry, then the
+old shared keychain entry. Verification never mints a key, and appending
+to a signed log whose key is missing is refused rather than minting a
+replacement: on a machine without the key it says so instead of failing
+every line.
 The exit code says which happened: 0 when the chain checks out, 1 when a
 line is corrupt or broken, and 2 when verification cannot start at all,
 such as a missing log or no usable key, which prints one clear error

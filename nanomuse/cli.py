@@ -1964,7 +1964,9 @@ async def _doctor(settings: Settings, check_model: bool) -> None:
     )
     line(
         None,
-        f"sentinel: {settings.sentinel.mode} mode · taint tracking {'on' if settings.sentinel.taint_tracking else 'off'}",
+        f"sentinel: {settings.sentinel.mode} mode · taint tracking "
+        f"{'on' if settings.sentinel.taint_tracking else 'off'} · audit signing "
+        f"{'on' if settings.sentinel.audit_signing else 'off'}",
     )
     if app_ is not None and app_.memory is not None:
         emb = app_.embedder
