@@ -480,7 +480,7 @@ page it opened, named for the page you came from; a pick in the sidebar starts f
     credentials live), followed by the steps (`nanomuse vault set …`, the `config.toml`
     lines, restart) with copy buttons; there is no sign-in button on purpose, the
     credentials stay in your own vault.
-  - **Services**: the catalogue (`src/connectors-catalogue.ts`, eighty-seven remote
+  - **Services**: the catalogue (`src/connectors-catalogue.ts`, eighty-eight remote
     MCP servers: Notion, Linear, Atlassian, Asana, GitHub, GitLab, Sentry, Vercel,
     Cloudflare, Supabase, Stripe, PayPal, QuickBooks, Figma, Miro, Canva, Dropbox, Box,
     Hugging Face, DeepWiki…), each
@@ -503,6 +503,15 @@ page it opened, named for the page you came from; a pick in the sidebar starts f
     Allow your workspace, register the exact callback address shown on this computer,
     then enter both the client ID and secret. If you used the old connector, choose
     *Sign in again* to move to `https://mcp.asana.com/v2/mcp`. Custom addresses stay as entered.
+
+    **Gmail** requires your own OAuth client in your own Google Cloud project.
+    Enable the Gmail MCP API and the Gmail API in that project, configure the
+    OAuth consent screen (while the app is in testing, add yourself as a test
+    user), create an OAuth client, register the exact callback address shown on
+    this computer, then enter the client ID. The entry asks Google only for the
+    read-only scope `https://www.googleapis.com/auth/gmail.readonly`, so the
+    connection can search and read mail and cannot send, draft or change it.
+    Google's own walkthrough is [Configure the Google Workspace MCP servers](https://developers.google.com/workspace/guides/configure-mcp-servers).
 
     The rows under the search field also search the public **MCP Registry**
     (`registry.modelcontextprotocol.io`) once two characters are typed, and **Connect by

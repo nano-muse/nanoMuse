@@ -128,11 +128,13 @@ Host 通过 `src/trajectory.ts` 将轨迹保存在内存。一次运行从本轮
 - **高级中的模型、智能体**：保留 harness 原有页面。
 - **连接器**：提供搜索、分类标签及服务目录。分类包括全部、内置、工作、沟通、文件、代码与部署、数据、设计与网站、支付、搜索与网页、基础设施等。已连接在前，各行在白底方块显示服务标志，来自 [simple-icons](https://simpleicons.org/)，许可证为 CC0，`scripts/brand-marks.mjs` 生成到 `src/client/brand-marks.ts`，没有标志时用字母，末尾提供「连接」。详情按服务器描述列出能力，每个工具独立开关，说明权限由预设控制，手和邮箱由哨兵控制，并链接厂商文档。「断开连接」需确认两次。目录分以下三类：
   - **内置**展示实际可用能力。「手：这台电脑」在运行时响应后显示可用，否则说明缺运行时、路径不存在，或实际启动错误。邮箱、日历、通讯录工具通过 `nanomuse mcp` 到达后显示已连接；还包括 Reach 其他设备、网页、文件、终端、各功能页面、日程。连接邮箱、日历或通讯录先显示知情同意页，说明智能体可获得什么、由谁决定、凭据放哪里，再显示带复制按钮的 `nanomuse vault set …`、`config.toml` 配置和重启步骤。此处不提供登录按钮，凭据由用户自己的保险库保管。
-  - **服务**来自 `src/connectors-catalogue.ts`，共八十七个远程 MCP 服务器，包括 Notion、Linear、Atlassian、Asana、GitHub、GitLab、Sentry、Vercel、Cloudflare、Supabase、Stripe、PayPal、QuickBooks、Figma、Miro、Canva、Dropbox、Box、Hugging Face、DeepWiki 等，保存各自地址及认证方式。点击连接先向服务器 `initialize`。开放服务立即连接；支持 MCP 授权的服务在系统浏览器打开登录，流程包括受保护资源与授权服务器元数据、RFC 7591 动态客户端注册、PKCE 授权码校验、RFC 8707 的 `resource`、本机 `127.0.0.1:38417/oauth/callback` 回调和到期前刷新。等待页可再次打开、重试、重新开始，最后一项用于服务器丢失注册时重新注册。需要 key 的服务会弹输入页，并指明申请位置。
+  - **服务**来自 `src/connectors-catalogue.ts`，共八十八个远程 MCP 服务器，包括 Notion、Linear、Atlassian、Asana、GitHub、GitLab、Sentry、Vercel、Cloudflare、Supabase、Stripe、PayPal、QuickBooks、Figma、Miro、Canva、Dropbox、Box、Hugging Face、DeepWiki 等，保存各自地址及认证方式。点击连接先向服务器 `initialize`。开放服务立即连接；支持 MCP 授权的服务在系统浏览器打开登录，流程包括受保护资源与授权服务器元数据、RFC 7591 动态客户端注册、PKCE 授权码校验、RFC 8707 的 `resource`、本机 `127.0.0.1:38417/oauth/callback` 回调和到期前刷新。等待页可再次打开、重试、重新开始，最后一项用于服务器丢失注册时重新注册。需要 key 的服务会弹输入页，并指明申请位置。
 
     GitHub、Slack、Discord、Asana、HubSpot、Render、Bitrise、PagerDuty、Box、Xero 等不接受动态注册的授权服务器，在目录标为 `clientIdRequired`，运行时发现同类地址也采用专门表单。你需在所链接厂商开发者页创建 OAuth 应用，填入页面显示且可复制的回调地址，再粘贴 client id 和服务商要求的 secret。OAuth 是允许应用代表你访问服务、无需直接提供账号密码的授权机制。client id 会作为注册信息保存，下次不再询问。
 
     **Asana** 需要你自己的 [Asana MCP 应用](https://developers.asana.com/docs/integrating-with-asanas-mcp-server)。为应用开放对应工作区，完整复制这台电脑显示的回调地址到应用设置，再填写客户端 ID 和密钥。用过旧版连接器时，点「重新登录」即可切换到 `https://mcp.asana.com/v2/mcp`。自定义地址不会被替换。
+
+    **Gmail** 需要你自己的 Google Cloud 项目里的 OAuth 客户端。在该项目里启用 Gmail MCP API 和 Gmail API，配置 OAuth 同意屏幕（应用处于测试状态时，把自己加为测试用户），创建 OAuth 客户端，完整复制这台电脑显示的回调地址到客户端设置，再填写 client ID。这个条目只向 Google 申请只读范围 `https://www.googleapis.com/auth/gmail.readonly`，连接只能搜索和阅读邮件，不能发送、写草稿或修改邮件。完整步骤见 Google 的 [配置 Google Workspace MCP 服务器](https://developers.google.com/workspace/guides/configure-mcp-servers)指南。
 
     搜索输入两字符后还会查询公开 MCP Registry `registry.modelcontextprotocol.io`。「按地址连接」接受任意 Streamable HTTP URL，即可持续传输 MCP 消息的 HTTP 接口，「更多选项」可填 key 或预注册 OAuth 客户端。凭据只在本机 `$DSH_HOME/nanomuse/connectors.json`，不传给模型。智能体的 `dsh-mcp-client` 连接本机代理 `/c/<id>/mcp`，由秘密请求头保护。代理添加并刷新 token 或 key，过滤 `tools/list` 只显示启用工具，并拒绝调用停用的 `tools/call`。工具名为 `mcp__<service>__<tool>`，预设的 `nanomuse-connectors-tools` 为每个连接挂一个客户端，连接、切换、断开均随页面更新，无需重启。刷新被拒绝会显示需要登录和「重新登录」，key 可直接更换。
   - **预设**列出手动写入智能体预设的 `@deepseek-ai/dsh-mcp-client` 行，此页只读，「添加连接器」打开预设。

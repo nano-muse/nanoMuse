@@ -396,6 +396,26 @@
       }
     },
     {
+      "id": "gmail",
+      "name": "Gmail",
+      "category": "talk",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1",
+      "auth": {
+        "kind": "oauth",
+        "clientIdRequired": true,
+        "developer": "https://console.cloud.google.com/apis/credentials",
+        "scopes": [
+          "https://www.googleapis.com/auth/gmail.readonly"
+        ]
+      },
+      "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "color": "#EA4335",
+      "about": {
+        "en": "Search and read mail in Gmail.",
+        "zh": "搜索和阅读 Gmail 里的邮件。"
+      }
+    },
+    {
       "id": "github",
       "name": "GitHub",
       "category": "dev",

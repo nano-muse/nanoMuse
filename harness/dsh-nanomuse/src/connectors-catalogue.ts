@@ -99,6 +99,8 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Search and read channels and messages in your workspace.', zh: '搜索和阅读你工作区里的频道与消息。' } },
   { id: 'discord', name: 'Discord', category: 'talk', url: 'https://mcp.discord.com/mcp', auth: { kind: 'oauth', clientIdRequired: true, developer: 'https://discord.com/developers/applications' }, docs: 'https://discord.com/developers/docs/intro', icon: 'discord', color: '#5865F2',
     about: { en: 'Your servers and channels.', zh: '你的服务器与频道。' } },
+  { id: 'gmail', name: 'Gmail', category: 'talk', url: 'https://gmailmcp.googleapis.com/mcp/v1', auth: { kind: 'oauth', clientIdRequired: true, developer: 'https://console.cloud.google.com/apis/credentials', scopes: ['https://www.googleapis.com/auth/gmail.readonly'] }, docs: 'https://developers.google.com/workspace/guides/configure-mcp-servers', color: '#EA4335',
+    about: { en: 'Search and read mail in Gmail.', zh: '搜索和阅读 Gmail 里的邮件。' } },
 
   // ---- dev
   { id: 'github', name: 'GitHub', category: 'dev', url: 'https://api.githubcopilot.com/mcp/', auth: { kind: 'oauth', clientIdRequired: true, developer: 'https://github.com/settings/developers' }, docs: 'https://github.com/github/github-mcp-server', icon: 'github', color: '#181717',

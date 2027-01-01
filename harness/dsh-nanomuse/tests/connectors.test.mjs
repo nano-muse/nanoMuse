@@ -245,3 +245,11 @@ test('the catalogue starts Xero read-only: pinned scopes, none of them a write s
   assert.ok(!scopes.includes('accounting.payments'))
   assert.ok(scopes.includes('accounting.payments.read'))
 })
+
+test('the catalogue asks Google only for the read-only Gmail scope', async () => {
+  const { CATALOGUE } = await import('../src/connectors-catalogue.ts')
+  const entry = CATALOGUE.find((c) => c.id === 'gmail')
+  assert.ok(entry)
+  assert.equal(entry.auth.kind, 'oauth')
+  assert.deepEqual(entry.auth.scopes, ['https://www.googleapis.com/auth/gmail.readonly'])
+})
