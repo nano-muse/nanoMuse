@@ -60,6 +60,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed nanoMuse waiting two minutes and failing to open on Windows when only the uninstaller was missing or empty.
 - Fixed a Windows startup failure during updates. The installer now checks the installed files and retries an incomplete copy before launching nanoMuse.
 
+- Added seven services to the connectors catalogue, each signing in with MCP authorization and dynamic client registration: Granola, Otter, Readwise, Beehiiv, Klaviyo, GoHighLevel and Printify. The phones' copies of the catalogue were regenerated.
+
 ### Android and iOS
 
 - Added sidebar pins and optional icons for spaces. Pins stay on this device and respect the original chat lock. For #957.
