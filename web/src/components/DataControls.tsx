@@ -6,6 +6,7 @@ import { useStore } from "../store";
 import type { CloudMe, SyncState } from "../types";
 import { cx } from "../util";
 import { MuseCaption, MuseCard, MuseDivider, MuseRow, MuseSwitchRow } from "./MuseList";
+import { useSharedViews } from "./useSharedViews";
 
 /** The policy the apps link when the relay has not said where its own is. */
 export const PRIVACY_URL = "https://nanomuse.cn/privacy/";
@@ -128,16 +129,17 @@ export function DataControls({ me: given, onChanged, flush = false }: { me?: Clo
 /**
  * The first card of Data controls (contract C7): *Sync conversations between my devices*, on
  * by default while signed in. Off tells the relay, which deletes what it stores; on pushes
- * this device's chats again. *Delete synced conversations* empties the relay's store and
+ * this device's chats again. *Delete synced data* empties the relay's store and
  * keeps the switch and the chats on every device.
  */
 export function SyncControls({ signedIn }: { signedIn: boolean }) {
   const t = useT();
   const { toast } = useStore();
+  const { view, refresh } = useSharedViews();
   const [sync, setSync] = useState<SyncState | null>(null);
   const [busy, setBusy] = useState(false);
   const counts = sync?.relay?.counts ?? { conversations: 0, messages: 0 };
-  const stored = signedIn && (counts.conversations > 0 || counts.messages > 0);
+  const stored = signedIn && !!(counts.conversations || counts.messages || view?.feed || view?.sharing || view?.goals.length);
 
   const load = async () => {
     try {
@@ -154,6 +156,7 @@ export function SyncControls({ signedIn }: { signedIn: boolean }) {
     setBusy(true);
     try {
       setSync(await what());
+      refresh();
       toast(said);
     } catch (e) {
       toast((e as Error).message);
@@ -163,15 +166,28 @@ export function SyncControls({ signedIn }: { signedIn: boolean }) {
     }
   };
   const flip = (on: boolean) => {
-    if (!on && stored && !window.confirm(t("Off deletes the synced conversations from nanoMuse Cloud. The chats on each device stay."))) return;
+    if (!on && !window.confirm(t("Turning sync off removes shared chats, Feed entries and goals from nanoMuse Cloud. Local originals stay. Continue?"))) return;
     void run(
       () => api.syncSetState(on),
       on ? t("On. Your devices show the same conversations from now on.") : t("Off. Nothing is kept on nanoMuse Cloud any more."),
     );
   };
   const wipe = () => {
-    if (!window.confirm(t("The synced conversations are removed from nanoMuse Cloud. The chats on each device stay. This cannot be undone."))) return;
-    void run(() => api.syncDelete(), t("Synced conversations deleted."));
+    if (!window.confirm(t("Delete shared chats, Feed entries and goals from nanoMuse Cloud? Local originals stay. This cannot be undone."))) return;
+    void run(() => api.syncDelete(), t("Synced data deleted."));
+  };
+  const share = async (channel: "feed" | "goals", on: boolean) => {
+    if (!view || busy) return;
+    if (channel === "feed" && !on && !window.confirm(t("Remove shared Feed entries from nanoMuse Cloud? Local originals stay."))) return;
+    setBusy(true);
+    try {
+      await api.setSharing(view.revision, channel, on);
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      refresh();
+      setBusy(false);
+    }
   };
   // C9: the runtime supplies the saved preference or its configured default.
   const flipSide = (on: boolean) => {
@@ -199,11 +215,21 @@ export function SyncControls({ signedIn }: { signedIn: boolean }) {
           <MuseCaption>{t("Side chats sync through your account between devices with this setting on. Turning it off keeps existing copies.")}</MuseCaption>
         </>
       )}
+      {syncOn && view && <>
+        <MuseCard className="mt-3">
+          <MuseSwitchRow label={t("Show the Feed on all my devices")} checked={view.feed} disabled={busy || sync?.paused} onChange={(on) => void share("feed", on)} />
+        </MuseCard>
+        <MuseCaption>{t("Share new text posts and final background results, including quiet ones. Files and prepared material stay on the original device.")}</MuseCaption>
+        <MuseCard className="mt-3">
+          <MuseSwitchRow label={t("Share this device’s goals")} checked={view.sharing} disabled={busy || sync?.paused} onChange={(on) => void share("goals", on)} />
+        </MuseCard>
+        <MuseCaption>{t("Show current and future goals and steps on your other devices. You can review proposals there. The work stays on this device.")}</MuseCaption>
+      </>}
       {stored && (
         <MuseCard className="mt-3">
-          <MuseRow icon={busy ? <Loader2 size={22} className="animate-spin" /> : <Trash2 size={22} />} label={t("Delete synced conversations")} value={t("{n} chats", { n: String(counts.conversations) })} onClick={wipe} chevron={false} />
+          <MuseRow icon={busy ? <Loader2 size={22} className="animate-spin" /> : <Trash2 size={22} />} label={t("Delete synced data")} onClick={wipe} chevron={false} />
           <MuseDivider inset={16} />
-          <MuseCaption className="px-4 pb-2.5 pt-2">{t("Removes what nanoMuse Cloud stores for this account; the chats on each device stay, and the switch stays on. Deleting a chat on one device deletes it on all of them.")}</MuseCaption>
+          <MuseCaption className="px-4 pb-2.5 pt-2">{t("Clears shared chats, Feed entries and goals. Conversation sync stays on. Turn Feed and goal sharing back on when you want to share again.")}</MuseCaption>
         </MuseCard>
       )}
     </div>

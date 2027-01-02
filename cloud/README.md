@@ -109,6 +109,22 @@ Errors carry a stable `code` the app can turn into a sentence:
 | 503 | `hub_paused` | the *Device hub* switch is off (0.22): `GET /v1/devices`; the hub socket itself closes with `4003 hub_paused` |
 | 403 | `client_not_supported` | the *nanoMuse clients only* switch is on (0.28, the default) and the `User-Agent` is not one of the nanoMuse apps, the runtime or a browser: a pool worker, an SDK, a script, the unbranded upstream app; `client` in the body names the family. Members are answered from anything; the sign-in, the account and the allowance are untouched |
 
+### Shared Feed entries and goals
+
+The optional [shared views](../docs/cloud.md#shared-views) use the conversation
+sync store and its operator switch. `GET /v1/sync/feed` and `GET /v1/sync/goals`
+return bounded snapshots. Pausing sync returns `503 sync_paused` and preserves
+stored copies. Turning off sync for an account or clearing its synced data
+removes the copies and invalidates outstanding writes.
+
+`PUT /v1/sync/feed` toggles sharing for the account. `POST /v1/sync/feed`
+accepts up to 100 changes at once. Each account keeps up to 500 entries of
+16 KiB each and 1,000 deletion markers without text. `PUT /v1/sync/goals`
+replaces one device’s plan summaries, up to 200 per device, 1,000 and 4 MiB
+per account. A plan or proposal can contain up to 100 steps. The relay stores
+the first decision on a given revision at `POST /v1/sync/goals/decision`.
+Only the source device applies it. The relay never runs the goal.
+
 ## Run it
 
 Development, no external services — codes are printed to the log:

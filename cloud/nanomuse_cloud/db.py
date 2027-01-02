@@ -256,6 +256,38 @@ CREATE TABLE IF NOT EXISTS sync_cursors (
     account_id    TEXT PRIMARY KEY REFERENCES accounts(id),
     seq           INTEGER NOT NULL DEFAULT 0  -- one counter per account; cursor = its value
 );
+-- The two projections have independent revisions. Never mistake a Feed cursor for a
+-- chat cursor, or a snapshot from before a reset for a user's current consent.
+CREATE TABLE IF NOT EXISTS sync_views (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    channel       TEXT NOT NULL,
+    enabled       INTEGER NOT NULL,
+    epoch         INTEGER NOT NULL,
+    seq           INTEGER NOT NULL,
+    PRIMARY KEY (account_id, channel)
+);
+CREATE TABLE IF NOT EXISTS sync_feed (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    device        TEXT NOT NULL,
+    id            TEXT NOT NULL,
+    cid           TEXT NOT NULL,
+    content       TEXT NOT NULL,
+    deleted       INTEGER NOT NULL,
+    seq           INTEGER NOT NULL,
+    PRIMARY KEY (account_id, device, id)
+);
+CREATE INDEX IF NOT EXISTS sync_feed_cid ON sync_feed(account_id, cid) WHERE cid!='';
+CREATE INDEX IF NOT EXISTS sync_feed_seq ON sync_feed(account_id, deleted, seq);
+CREATE TABLE IF NOT EXISTS sync_goal_views (
+    account_id    TEXT NOT NULL REFERENCES accounts(id),
+    device        TEXT NOT NULL,
+    id            TEXT NOT NULL,
+    content       TEXT NOT NULL,
+    decision      TEXT NOT NULL DEFAULT '',
+    reviewed_seq  INTEGER NOT NULL DEFAULT 0,
+    seq           INTEGER NOT NULL,
+    PRIMARY KEY (account_id, device, id)
+);
 -- 0.22: one number per UTC day, metric and key — the GitHub snapshots the collector takes
 -- (stars, forks, watchers, downloads per asset), the relay's own daily counters (API calls
 -- by group, accounts active by any call, errors by code, sync volume). Counters survive a
@@ -1609,6 +1641,9 @@ class Database:
             c.execute("DELETE FROM sync_messages WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_conversations WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM sync_cursors WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM sync_views WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM sync_feed WHERE account_id=?", (account_id,))
+            c.execute("DELETE FROM sync_goal_views WHERE account_id=?", (account_id,))
             c.execute("DELETE FROM ledger WHERE account_id=?", (account_id,))
             # the daily counters keyed by the account (`active`: one row per UTC day it made
             # a call); the other metrics are keyed by route group, error code or asset

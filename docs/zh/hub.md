@@ -163,6 +163,7 @@ hub 通过 `WS /v1/hub` 传输 JSON 文本帧，使用 `Authorization: Bearer nm
 → devices  {}        → rename {name}        → forget {device_id}        → ping  ← pong
 ← profile  {rev, device}       the account's name, look or connectors changed (PUT /v1/me/profile); fetch it
 ← sync     {what:"conversations", cursor, from}   another device pushed or deleted synced conversations; pull /v1/sync/changes
+← sync     {what:"feed"|"goals", cursor, from}   从 /v1/sync/feed 或 /v1/sync/goals 读取对应内容
 ← working  {cid, from, device_name, working, at, state?, detail?}  another device started (true) or finished (false) a turn in that synced conversation; on a true, since relay 0.31, what it is doing (`state`: working | waiting; `detail`: the step, up to 160 characters)
 ```
 
@@ -213,7 +214,9 @@ Python 运行时的 `files` 最多返回 2,000 个目录项。如果还有更多
 
 从 0.1.38、中继 0.20 起，hub 还传递**哪台设备正在回答**。设备开始或结束同步对话中的一轮任务时，调用 `/v1/sync/working`，其他连接收到 `working {cid, from, device_name, working, at}`。App 会在最后一条消息下显示「kwai 正在处理…」，直到收到 `working: false`、实际回复，或经过十分钟。中继 0.31 起，`working: true` 可附 `state` 和 `detail`：`state` 为 `working` 或等待用户卡片的 `waiting`；`detail` 为最多 160 字的步骤描述。例如界面可显示「kwai 正在处理：打开订票网站」或「kwai 在等你确认」。未发送新字段的设备仍显示一般工作状态，旧客户端忽略新字段。这些状态仅保存在中继内存。
 
-开启对话同步后，默认同步主要聊天和旁聊。可以在各设备上单独关闭「同时同步旁聊」。key、服务商和设置仍留在填写它们的设备，文件和图片仍留在生成设备。各端的使用方式见 [every-device.md](every-device.md#the-same-conversations-everywhere)。
+开启对话同步后，默认同步主要聊天和旁聊。可以在各设备上单独关闭「同时同步旁聊」。各端的使用方式见 [every-device.md](every-device.md#the-same-conversations-everywhere)。
+
+[共享动态和目标](cloud.md#shared-views)有变更时，`sync` 帧的 `what` 为 `feed` 或 `goals`，不携带动态、计划或审批内容。动态、目标和对话各用自己的游标。收到提醒后，用上次保存的对应游标读取，再保存响应中的新游标。重置等操作会让 `from` 为空，发起操作的设备也要刷新。旧客户端可以忽略新提醒。
 
 ## 代码位置 {#the-code}
 

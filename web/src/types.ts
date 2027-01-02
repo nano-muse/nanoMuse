@@ -301,6 +301,40 @@ export interface ThreadMeta {
   origin_device_name?: string;
 }
 
+interface SharedRow {
+  device: string;
+  device_name: string;
+  id: string;
+  title: string;
+  seq: number;
+}
+
+export interface SharedEntry extends SharedRow {
+  kind: "post" | "background";
+  text: string;
+  quiet: boolean;
+  created_at: number;
+  truncated?: boolean;
+}
+
+export type PlanDecision = "accept" | "reject";
+export interface SharedGoal extends SharedRow {
+  status: string;
+  steps: { title: string; status: string }[];
+  proposal: { id: string; reason: string; steps: string[] } | null;
+  decision: PlanDecision | "";
+}
+
+/** Remote rows are never local chats, tasks or executable goals. */
+export interface SharedViews {
+  account_id: string;
+  revision: string;
+  feed: boolean;
+  sharing: boolean;
+  entries: SharedEntry[];
+  goals: SharedGoal[];
+}
+
 /** GET /api/sync/state: conversations synced between the account's devices (contract C7). */
 export interface SyncState {
   /** the switch on this device */
@@ -1582,6 +1616,7 @@ export type WsMessage =
   | { kind: "triggers" }
   | { kind: "calendar"; calendar: CalendarData }
   | { kind: "feed_posts" }
+  | { kind: "shared_views" }
   | { kind: "ideas"; ideas: IdeasData }
   | { kind: "profile"; profile: Profile }
   | { kind: "settings"; settings: SettingsView }

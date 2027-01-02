@@ -275,6 +275,12 @@ class SyncStore:
             c.execute("UPDATE accounts SET sync_enabled=? WHERE id=?", (1 if enabled else 0, account_id))
             if not enabled:
                 self._wipe(c, account_id)
+            elif c.execute("SELECT 1 FROM sync_views WHERE account_id=? AND channel='goals'", (account_id,)).fetchone():
+                # A client may have seen the disabled snapshot before re-enabling.
+                c.execute(
+                    "UPDATE sync_views SET seq=? WHERE account_id=? AND channel='goals'",
+                    (self._next_seq(c, account_id), account_id),
+                )
             return self._state(c, account_id)
 
     def set_media_enabled(self, account_id: str, enabled: bool) -> dict:
@@ -287,6 +293,15 @@ class SyncStore:
         c.execute("DELETE FROM sync_messages WHERE account_id=?", (account_id,))
         c.execute("DELETE FROM sync_conversations WHERE account_id=?", (account_id,))
         c.execute("DELETE FROM blob_refs WHERE account_id=? AND owner LIKE 'sync:%'", (account_id,))
+        c.execute("DELETE FROM sync_feed WHERE account_id=?", (account_id,))
+        c.execute("DELETE FROM sync_goal_views WHERE account_id=?", (account_id,))
+        # Invalidate writes that were queued before the wipe, including those on
+        # offline devices. Legacy accounts have no view cursors to invalidate.
+        if c.execute("SELECT 1 FROM sync_views WHERE account_id=?", (account_id,)).fetchone():
+            c.execute(
+                "UPDATE sync_views SET epoch=epoch+1, seq=?, enabled=(channel='goals') WHERE account_id=?",
+                (self._next_seq(c, account_id), account_id),
+            )
         self.presence.forget(account_id)
 
     def wipe(self, account_id: str) -> dict:
@@ -538,6 +553,8 @@ class SyncStore:
                             seq,
                         ),
                     )
+                    if deleted:
+                        self._forget_run_results(c, account_id, cid, seq)
                     accepted += 1
                     continue
                 if row["deleted"]:
@@ -626,6 +643,15 @@ class SyncStore:
             cursor = self._cursor(c, account_id)
         return {"cursor": cursor, "accepted": accepted, "rejected": rejected}
 
+    @staticmethod
+    def _forget_run_results(c: sqlite3.Connection, account_id: str, cid: str, seq: int) -> None:
+        removed = c.execute(
+            "UPDATE sync_feed SET content='', cid='', deleted=1, seq=? WHERE account_id=? AND cid!='' AND cid=? AND deleted=0",
+            (seq, account_id, cid),
+        )
+        if removed.rowcount:
+            c.execute("UPDATE sync_views SET seq=? WHERE account_id=? AND channel='feed'", (seq, account_id))
+
     def _tombstone(self, c: sqlite3.Connection, account_id: str, cid: str, t: int) -> int:
         """The conversation marked deleted (title gone) with a new seq; its texts removed at once."""
         seq = self._next_seq(c, account_id)
@@ -635,6 +661,7 @@ class SyncStore:
         )
         c.execute("DELETE FROM sync_messages WHERE account_id=? AND cid=?", (account_id, cid))
         c.execute("DELETE FROM blob_refs WHERE account_id=? AND owner=?", (account_id, f"sync:{cid}"))
+        self._forget_run_results(c, account_id, cid, seq)
         return seq
 
     def delete_conversation(self, account_id: str, cid: str) -> dict:

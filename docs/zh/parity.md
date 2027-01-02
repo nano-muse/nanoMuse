@@ -104,6 +104,8 @@ nanoMuse 在手机（Android、iOS）、电脑和浏览器中提供同一个智�
 | 主题色色块 | — | — | — 0.1.33 移除 *(13)* | — |
 | 界面强调色随形象变化 | ✓ | ✓ | ✓ | ✓ |
 | 提供动态、点子、目标和资源库功能页 | ✓ | ✓ 0.1.34，带调度器 *(11)* | ✓ 0.1.34 用与手机相同的专用代码块协议 | ✓ |
+| [按设备和日期查看新增的文字动态和静默结果](every-device.md#shared-views)，账号默认关闭共享（未发布） | ✓ | ✓ | ✓ | ✓ [数据控制](web.md#shared-views) |
+| 各设备单独开启目标共享，在其他设备审核计划调整，目标仍由原设备执行（未发布） | ✓ 本地提案通知 | ✓ 本地提案通知 | ✓ 目标页 | ✓ 目标页 |
 | 点子按用途分为聊天任务、定时例程和带类别的目标 | ✓ | ✓ 0.1.34 | ✓ 0.1.34 与手机相同的列表 | ✓ 0.1.34 |
 | 新安装先完成登录、密码、回答来源、模型、权限、通知和见面引导，再进入主界面，不跳过首次流程 | ✓ | ✓ 0.1.34，通知页 0.1.35 *(4)* | ✓ 0.1.35 由宿主存在 `firstrun.json` 里 *(25)* | ✓ 引导 |
 | 动态初始显示介绍卡片及「现在写一版」，首次对话后生成首日内容，此后每天 08:00 执行例程 | ✓ | ✓ 0.1.35 | ✓ 0.1.35 | ✓ 0.1.35 |
@@ -153,7 +155,7 @@ nanoMuse 在手机（Android、iOS）、电脑和浏览器中提供同一个智�
 26. **macOS 权限**。0.1.35 重新核查后，TCC（macOS 权限管理系统）将内置运行时归入负责进程，因此当时只需开启「nanoMuse Desktop」。从 0.1.38 起，两项授权改归辅助 App「nanoMuse Computer Use」，见 [desktop.md](desktop.md#macos-permissions)。仍需在 Mac 验证新授权后的「试一下」、开启录屏后的重启提示、胶囊 `showInactive`（第 17 条）、窗口模式的不依赖 AX 点击与 Retina 映射（第 19 条），以及 0.1.36 后形象点击。形象下方没有拖动区，形象位于标题栏区域下方。完整步骤见 `docs/tasks/mac-check-0.1.36.md`，可由 Mac 上的智能体执行并反馈修复。
 27. **网页形象短片**。短片目前由形象所在的 Android、iPhone 或桌面设备各自生成，网页版显示静态形象。待决定在运行时增加生成，还是保留网页静态显示。
 28. **Star 请求计数**。策略由中继 `/v1/admin/nudges` 和「控制台 → 请求点 Star」配置，无须更新 App，一天内到达各端。记录中的剩余差异包括：额度耗尽时 Android 每部手机请求一次，其他端相同；起名对话中更换形象可能使首次流程无法进入 `done`，从而不生成首日动态。
-29. **跨设备同一条对话**。0.1.36 已按 `docs/cloud.md` 的约定 C7 在中继 0.19 的 `/v1/sync/*` 保存聊天文字，登录后默认开启，各端「数据控制」可关闭或删除。每账号有一条主要聊天，设备自行执行的例程、目标、动态和受托任务不参与同步。0.1.37 的 C8 将各设备主要聊天按时间合并，远端轮次显示为「来自 Pixel 8」只读气泡，也交给模型读取。启用旁聊同步时，远端旁聊会成为本机聊天；用户消息发送即上传，回复在轮次结束上传，登录后回填历史。桌面将远端轮次追加到 dsh 日志，类型为 `user/message`，来源 `nanomuse-sync`，再由浏览器界面渲染。尚存限制：插件不支持删除，归档不会生成同步删除标记；远端删除的消息只隐藏，不从日志移除；关闭同步要等其他设备下次推拉时收到 `409` 才生效；iOS 的追加式存储会把迟到消息放在本地消息后。`@<device name>` 可请求另一设备执行，电脑需在线，手机需打开 App。iOS 直接发送 hub 提及，没有 `delegate` 工具，同时可自行响应 `task`。
+29. **跨设备同一条对话**。0.1.36 已按 `docs/cloud.md` 的约定 C7 在中继 0.19 的 `/v1/sync/*` 保存聊天文字，登录后默认开启，各端「数据控制」可关闭或删除。每个账号有一条主要聊天。例程、目标检查、动态生成和受托任务仍在原设备执行。[共享动态和目标计划](cloud.md#shared-views)独立于聊天记录。0.1.37 的 C8 将各设备主要聊天按时间合并，远端轮次显示为「来自 Pixel 8」只读气泡，也交给模型读取。启用旁聊同步时，远端旁聊会成为本机聊天；用户消息发送即上传，回复在轮次结束上传，登录后回填历史。桌面版把其他设备的消息保存在 `sync-remote.json`，和本机消息一起显示。归档桌面对话不会删除其他设备上的对话。关闭同步要等其他设备下次推拉时收到 `409` 才生效；iOS 的追加式存储会把迟到消息放在本地消息后。`@<device name>` 可请求另一设备执行，电脑需在线，手机需打开 App。iOS 直接发送 hub 提及，没有 `delegate` 工具，同时可自行响应 `task`。
 30. **iOS 输入框、气泡和顶部**。0.1.36 已采用手机式单行圆角输入框、用户扁平灰色气泡和悬浮半透明顶部。当时仍待验证 iOS 16–18 消息从顶部下滚过的布局：UIKit 列表需要正确传递内边距，须在真机检查，避免遮挡首条消息。
 31. **Mac 和 Windows 操作器**。从 UI-TARS-desktop 移植的操作器已在 Linux X11 验证。原生插件、Mac point 与 Windows 物理像素坐标、滚动单位、`ctrl` 对应 ⌘ 和光晕内容保护，仍列在 `docs/tasks/mac-check-0.1.36.md` 的 F 部分。Wayland 另见第 21 条。
 32. **iOS 服务商建议卡片**。0.1.39 已提供账号隔离对话（C10，`NanoMuseSync`）和内置 `providers.json`，当时额度卡仍用 0.1.34 预设且不支持套餐登录。0.1.40 已参考 Android 的 `AllowanceWaysCard` 改进：`NanoMuseCatalogue` 读取内置目录或中继 guidance，`NanoMuseWaysList` 供置顶卡、账号页和自有 key 面板共用，`NanoMuseVendorSheet` 处理密钥、套餐登录和本地服务地址。ChatGPT 使用上游 Codex OAuth，也支持 Claude、OpenRouter 和 Kimi 设备码。0.1.41 模型页为图片和视频选择器的空状态补充能力说明及「添加服务商」。
@@ -175,7 +177,7 @@ nanoMuse 在手机（Android、iOS）、电脑和浏览器中提供同一个智�
 - `docs/cloud.md` 中的中继拒绝代码需在四处转换为用户提示：运行时和网页的 `nanomuse/server/failures.py`，桌面的 `harness/dsh-nanomuse/src/refusals.ts`，以及 Android、iOS 的 `NanoMuseCloud.describe`。桌面由宿主转换错误，客户端展示卡片。新增代码要同时更新四处及各客户端已有语言，可参考桌面 `tests/refusals.test.mjs` 和 `tests/refusal-card.test.mjs` 的测试方式。
 - 各端按中继 `/v1/nudges` 的同一策略请求 Star，见 `docs/cloud.md` 约定 C1，内置默认值也相同。「任务」仅指用户发起并获得回复的一轮，不计首次对话、例程、动态和目标检查。每个时机请求一次，请求间隔为 `cooldown_days`，每台设备最多 `max_asks` 次。点击「去 GitHub 点亮 Star」或「已经点过了」均保存 `nm.star.*` / `nanomuse.star.*` 标记，无论冷却时间和剩余次数如何，本机都不再请求。设置与关于页的 Star 入口也设置相同标记。此标记不随账号同步，其他设备需各告知一次。实现在 `nanomuse/nudges.py`、`harness/dsh-nanomuse/src/nudges.ts`、`web/src/nudges.ts`、`io.github.nanomuse.community.Nudges`、`NanoMuse/NanoMuseNudges.swift`。
 - 各端版本检查统一先读取 `https://nanomuse.cn/dl/index.json`，再查询 GitHub `releases/latest`，缓存一天。检查行始终同时显示已安装版本。
-- 对话同步遵守 `docs/cloud.md` 约定 C7，四端与中继使用相同数据格式。代码分别为 `cloud/nanomuse_cloud/sync.py`、运行时和网页的 `nanomuse/sync/`、桌面的 `harness/dsh-nanomuse/src/sync.ts`、Android 的 `io.github.nanomuse.sync`、iOS 的 `NanoMuse/NanoMuseSync.swift`。每批数据先应用对话信息，再应用消息；仅在拉取时推进游标，即记录已读取的位置。只上传用户消息和最终答复，不上传工具步骤、工具结果或系统提示。例程、目标、动态和受托执行留在本机。
+- 对话同步遵守 `docs/cloud.md` 约定 C7，四端与中继使用相同数据格式。代码分别为 `cloud/nanomuse_cloud/sync.py`、运行时和网页的 `nanomuse/sync/`、桌面的 `harness/dsh-nanomuse/src/sync.ts`、Android 的 `io.github.nanomuse.sync`、iOS 的 `NanoMuse/NanoMuseSync.swift`。每批数据先应用对话信息，再应用消息；仅在拉取时推进游标，即记录已读取的位置。只上传用户消息和最终答复，不上传工具步骤、工具结果或系统提示。[动态和目标](cloud.md#shared-views)各有独立的共享开关和游标。收到的共享内容不进入聊天记录、模型上下文或本机的任务调度。
 - `ideas.en.json` / `ideas.zh.json` / `ideas.ja.json` 在 Android 资源、iOS Resources、`harness/dsh-nanomuse/assets` 和 `web/src/ideas` 中各存一份相同副本。harness 和网页测试会检查副本是否一致。
 
 | 功能 | Android | iOS |

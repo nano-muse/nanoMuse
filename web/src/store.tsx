@@ -111,6 +111,7 @@ export interface AppState {
   pendingApprovals: ApprovalEvent[];
   /** Bumps whenever something lands in the Feed (background work, cards, artifacts). */
   feedVersion: number;
+  sharedVersion: number;
   /** ISO time of the newest Feed item you have looked at. */
   feedSeenAt: string;
   /** Path of the workspace file open in the viewer, if any. */
@@ -235,6 +236,7 @@ const initial: AppState = {
   calendarVersion: 0,
   pendingApprovals: [],
   feedVersion: 0,
+  sharedVersion: 0,
   feedSeenAt: readStorage(FEED_SEEN_KEY) ?? "",
   viewer: null,
   draft: null,
@@ -340,6 +342,7 @@ function reducer(state: AppState, action: Action): AppState {
         settings: s.settings,
         pendingApprovals: s.pending_approvals,
         feedVersion: state.feedVersion + 1,
+        sharedVersion: state.sharedVersion + 1,
         activeThread: s.threads.some((t) => t.id === state.activeThread) ? state.activeThread : "main",
         hub: s.hub ?? state.hub,
         hands: s.hands ?? state.hands,
@@ -539,6 +542,8 @@ function applyWs(state: AppState, msg: WsMessage): AppState {
       return { ...state, calendarVersion: state.calendarVersion + 1 };
     case "feed_posts":
       return { ...state, feedVersion: state.feedVersion + 1 };
+    case "shared_views":
+      return { ...state, sharedVersion: state.sharedVersion + 1, feedVersion: state.feedVersion + 1 };
     case "profile":
       return {
         ...state,

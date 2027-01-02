@@ -544,6 +544,24 @@ class SyncStateBody(BaseModel):
     side_chats: bool | None = None
 
 
+class ViewSetting(BaseModel):
+    revision: str
+    channel: Literal["feed", "goals"]
+    enabled: bool
+
+
+class SharedItem(BaseModel):
+    revision: str
+    owner: str
+    id: str
+
+
+class ProposalReview(SharedItem):
+    seq: int
+    proposal_id: str
+    decision: Literal["accept", "reject"]
+
+
 class CloudLoginBody(BaseModel):
     identifier: str = Field(min_length=3, max_length=200)
     password: str = Field(min_length=1, max_length=128)
@@ -1608,6 +1626,37 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         except CloudError as exc:
             raise _cloud_http(exc) from exc
         return {"applied": applied, **svc.sync.view()}
+
+    @app.get("/api/sync/views", dependencies=dep)
+    async def shared_views() -> dict[str, Any]:
+        view = svc.sync.views.view()
+        if not view["revision"]:
+            svc.sync.views.soon()
+        return view
+
+    @app.put("/api/sync/views", dependencies=dep)
+    async def configure_views(body: ViewSetting) -> dict[str, Any]:
+        try:
+            await svc.sync.views.configure(body.revision, body.channel, body.enabled)
+        except CloudError as exc:
+            raise _cloud_http(exc) from exc
+        return svc.sync.views.view()
+
+    @app.post("/api/sync/views/delete", dependencies=dep)
+    async def remove_feed_entry(body: SharedItem) -> dict[str, Any]:
+        try:
+            svc.sync.views.remove(body.revision, body.owner, body.id)
+        except CloudError as exc:
+            raise _cloud_http(exc) from exc
+        return svc.sync.views.view()
+
+    @app.post("/api/sync/views/decision", dependencies=dep)
+    async def review_proposal(body: ProposalReview) -> dict[str, bool]:
+        try:
+            await svc.sync.views.decide(body.revision, body.model_dump(exclude={"revision"}))
+        except CloudError as exc:
+            raise _cloud_http(exc) from exc
+        return {"queued": True}
 
     @app.post("/api/cloud/use-as-model", dependencies=dep)
     async def cloud_use_as_model(body: CloudModelBody) -> dict[str, Any]:

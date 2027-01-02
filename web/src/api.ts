@@ -46,6 +46,8 @@ import type {
   StudioSession,
   StudioView,
   SyncState,
+  SharedViews,
+  PlanDecision,
   TestResult,
   ThreadMeta,
   TidyReport,
@@ -198,6 +200,13 @@ export const api = {
   cloudUseAsModel: (model = "") => request<Record<string, unknown>>("/api/cloud/use-as-model", json({ model })),
   // ---- conversations synced between the account's devices (contract C7)
   syncState: () => request<SyncState>("/api/sync/state"),
+  sharedViews: () => request<SharedViews>("/api/sync/views"),
+  setSharing: (revision: string, channel: "feed" | "goals", enabled: boolean) =>
+    request<SharedViews>("/api/sync/views", { method: "PUT", body: JSON.stringify({ revision, channel, enabled }) }),
+  deleteSharedEntry: (revision: string, owner: string, id: string) =>
+    request<SharedViews>("/api/sync/views/delete", json({ revision, owner, id })),
+  reviewSharedProposal: (revision: string, owner: string, id: string, seq: number, proposal_id: string, decision: PlanDecision) =>
+    request<{ queued: boolean }>("/api/sync/views/decision", json({ revision, owner, id, seq, proposal_id, decision })),
   /** off tells the relay, which deletes what it stores; on pushes this device's chats again */
   syncSetState: (enabled: boolean) => request<SyncState>("/api/sync/state", { method: "PUT", body: JSON.stringify({ enabled }) }),
   /** C9: "Also sync side chats" — per device; on pulls the other devices' side chats once from the start */

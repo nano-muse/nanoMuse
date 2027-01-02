@@ -83,7 +83,7 @@ you, on the phone ──"编译一下项目，把日志发我"──▶ phone's 
 - The **asking device's brain** runs the conversation; the target device's
   Muse runs the delegated job in a conversation of its own. Raw actions
   (`device_shell`…) skip the target's brain entirely.
-- **Approvals are answered where the question was asked**: the target's
+- **Tool approvals for delegated work**: the target's
   Sentinel raises the card, the frame `event {stage:"approval"}` carries it
   back, the asker shows its usual card, and `approve` carries the answer. The
   target also shows the same card in its own side chat; the first answer wins.
@@ -106,8 +106,8 @@ phone in the morning is on the computer at the desk, and continuing it there
 runs the turn on *that* device with the synced transcript as its history; what
 it answers goes back the same way. Chats addressed to a device, or run on this
 device for another, stay where they are. Rename or delete a chat anywhere and
-it is renamed or deleted everywhere. Text only: files and images stay on the
-device they were made on, and a synced message shows their names and sizes.
+it is renamed or deleted everywhere. For a file that did not transfer, the
+synced message shows its name and size.
 
 Since 0.1.37 it is **one thread**. The main chat is one conversation across
 all devices: what you say to the muse on the phone is in the main chat on the
@@ -153,9 +153,11 @@ main chat and synced side chats. If only the file name synced, send the picture
 again from the computer as a new message.
 
 The main sync switch is *Settings → Data controls → Sync conversations between my
-devices*, on by default; off tells the relay to delete the account's store, and
-every other device's switch follows. *Delete synced conversations* empties the
-store and keeps the switch. The phone and the web app map each local chat to a
+devices*, on by default. Turning it off clears the shared chats, Feed entries,
+goals and pending plan decisions from the relay. Other devices follow when they
+sync. Clearing synced data from Data controls removes the same copies but leaves
+conversation sync on. Both actions keep local originals and reset the two
+[sharing options](#shared-views). The phone and the web app map each local chat to a
 conversation id and apply the other devices' changes straight into their chat
 lists. **nanoMuse Desktop (the dsh plugin)** keeps another device's turns in
 its own store (`$DSH_HOME/nanomuse/sync-remote.json`, by session; a dsh session
@@ -205,6 +207,27 @@ in the app and neither keeps it in the background. A device that is not online
 is offered as a target all the same on the web and the desktop and answers
 `device_offline`; the web console is never one. The session a device runs for
 another is kept on that device and is not synced.
+
+## Feed and goals across devices {#shared-views}
+
+For example, to review a computer’s work on your phone, sign in to the same account
+and enable conversation sync on both devices. With a [compatible relay](cloud.md#shared-views),
+open **Settings → Data controls**. The two sharing options are independent and start off.
+
+- Turn on **Show the Feed on all my devices** once for the account. Open **Feed** on
+  the phone to see new text posts and final background results, including quiet ones,
+  grouped by day and source device. Earlier posts, prepared cards and files stay local.
+  Deleting a shared entry removes it from every device’s Feed after sync. Turning off
+  Feed sharing removes only the shared copies.
+- Turn on goal sharing **on the computer that owns the goal**. On your phone, open
+  **Goals** or tap a plan proposal notification after the app syncs. Check the current
+  steps and the suggested change before accepting or rejecting it. The computer applies
+  your decision on its next sync if that exact plan and proposal still match. Only that
+  computer runs the goal. Reviewing a plan does not start work or approve a tool call. Turning off
+  goal sharing on the computer withdraws only its own goals.
+
+See the [web console](web.md#shared-views) for instructions when your computer runs
+`nanomuse serve`. The [desktop app](desktop.md) has its own data controls.
 
 ## Whose conversations a device shows
 

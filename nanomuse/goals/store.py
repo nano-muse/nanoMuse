@@ -18,6 +18,7 @@ import json
 import re
 import sqlite3
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -191,6 +192,9 @@ class Goal:
 class GoalStore:
     def __init__(self, path: Path | str):
         self.path = str(path)
+        # The web runtime supplies an opaque owner, even while sync is offline.
+        # CLI and pre-upgrade goals start out unbound.
+        self.sharing_owner: Callable[[], str] | None = None
         self._conn = sqlite3.connect(self.path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(
@@ -229,6 +233,7 @@ class GoalStore:
             ("check_in", "TEXT NOT NULL DEFAULT ''"),
             ("next_check_in", "TEXT NOT NULL DEFAULT ''"),
             ("proposal", "TEXT NOT NULL DEFAULT ''"),
+            ("share_owner", "TEXT NOT NULL DEFAULT ''"),
         ):
             if column not in have:
                 self._conn.execute(f"ALTER TABLE goals ADD COLUMN {column} {decl}")
@@ -258,7 +263,7 @@ class GoalStore:
         nxt = next_check_in(check_in) if check_in else None
         self._conn.execute(
             "INSERT INTO goals (id,title,description,status,notes,created_at,updated_at,"
-            "category,due,check_in,next_check_in,proposal) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "category,due,check_in,next_check_in,proposal,share_owner) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 gid,
                 title,
@@ -272,6 +277,7 @@ class GoalStore:
                 check_in,
                 nxt.astimezone(UTC).isoformat(timespec="seconds") if nxt else "",
                 "",
+                self.sharing_owner() if self.sharing_owner else "",
             ),
         )
         for i, step in enumerate(steps or [], start=1):
@@ -333,6 +339,33 @@ class GoalStore:
         sql = "SELECT id FROM goals" + (" WHERE " + " AND ".join(where) if where else "")
         rows = self._conn.execute(sql + " ORDER BY created_at", params).fetchall()
         return [g for g in (self.get(r["id"]) for r in rows) if g]
+
+    def bind_local_goals(self, owner: str) -> None:
+        """Claim older local goals before switching accounts, independent of connectivity."""
+        if self._conn.in_transaction:
+            raise sqlite3.OperationalError("Cannot claim goals during a local change")
+        if (
+            owner
+            and self._conn.execute("SELECT 1 FROM goals WHERE share_owner='' LIMIT 1").fetchone()
+        ):
+            with self._conn:
+                self._conn.execute("UPDATE goals SET share_owner=? WHERE share_owner=''", (owner,))
+
+    def shared_goals(self, owner: str) -> builtins.list[Goal]:
+        """A complete snapshot for just this account, never a partial replacement."""
+        if not owner:
+            raise ValueError("A sharing owner is required")
+        self.bind_local_goals(owner)
+        with self._conn:
+            self._conn.execute("BEGIN")
+            ids = self._conn.execute("SELECT id FROM goals WHERE share_owner=?", (owner,))
+            snapshot = []
+            for row in ids:
+                goal = self.get(row["id"])
+                if goal is None:
+                    raise sqlite3.OperationalError("Incomplete goal snapshot")
+                snapshot.append(goal)
+            return snapshot
 
     def update(
         self,
@@ -565,13 +598,34 @@ class GoalStore:
         steps = [s.strip() for s in steps if s and s.strip()]
         if not reason.strip() or not steps:
             raise ValueError("a proposal needs a reason and at least one step")
-        proposal = {"reason": reason.strip()[:500], "steps": steps[:20], "created_at": _now()}
+        # Two identical proposals can be made within the same second. A decision
+        # for the first one must never settle the second.
+        proposal = {
+            "id": uuid.uuid4().hex,
+            "reason": reason.strip()[:500],
+            "steps": steps[:20],
+            "created_at": _now(),
+        }
         self._conn.execute(
             "UPDATE goals SET proposal = ?, updated_at = ? WHERE id = ?",
             (json.dumps(proposal, ensure_ascii=False), _now(), goal_id),
         )
         self._conn.commit()
         return self.get(goal_id)
+
+    def review_shared_proposal(self, expected: Goal, *, accept: bool) -> bool:
+        """Check the local plan again under the writer lock, including other CLI writers."""
+        if self._conn.in_transaction or expected.status != "active" or not expected.proposal:
+            return False
+        with self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if self.get(expected.id) != expected:
+                return False
+            if accept:
+                self.accept_proposal(expected.id)
+            else:
+                self.dismiss_proposal(expected.id)
+            return True
 
     def accept_proposal(self, goal_id: str) -> Goal | None:
         """Keep the finished steps, replace everything still open with the proposed ones."""

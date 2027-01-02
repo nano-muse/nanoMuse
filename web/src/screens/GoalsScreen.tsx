@@ -20,6 +20,8 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { MuseRoundButton } from "../components/MuseHeader";
+import { OtherGoals } from "../components/SharedViews";
+import { useSharedViews } from "../components/useSharedViews";
 import { Sheet } from "../components/Sheet";
 import { StarNudgeOnce } from "../components/StarNudge";
 import { TabHeader } from "../components/TabHeader";
@@ -47,6 +49,7 @@ const STEP_NEXT: Record<GoalStep["status"], GoalStep["status"]> = {
 
 export function GoalsScreen() {
   const { state, refreshGoals, send, openThread, toast } = useStore();
+  const { view, refresh } = useSharedViews();
   const [selected, setSelected] = useState<string | null>(state.focusedGoalId);
   useEffect(() => {
     if (state.focusedGoalId) setSelected(state.focusedGoalId);
@@ -127,11 +130,13 @@ export function GoalsScreen() {
 
         <StarNudgeOnce moment="goal_done" due={goalDone} className="mx-4 mb-3" />
         <SectionHeader label={t("Tracking")} dot onAdd={() => createRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })} />
-        {tracked.length === 0 ? (
+        {tracked.length === 0 && !view?.goals.length ? (
           <p className="px-5 pb-3 text-[13px] text-muted">{t("Nothing tracked yet")}</p>
         ) : (
           tracked.map((g) => <GoalRow key={g.id} goal={g} onOpen={() => setSelected(g.id)} onToggle={() => void toggleDone(g)} />)
         )}
+
+        {!!view?.goals.length && <OtherGoals view={view} refresh={refresh} />}
 
         {finished.length > 0 && (
           <>

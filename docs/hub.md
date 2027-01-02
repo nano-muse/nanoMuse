@@ -315,6 +315,7 @@ the key in `hello` instead).
 → devices  {}        → rename {name}        → forget {device_id}        → ping  ← pong
 ← profile  {rev, device}       the account's name, look or connectors changed (PUT /v1/me/profile); fetch it
 ← sync     {what:"conversations", cursor, from}   another device pushed or deleted synced conversations; pull /v1/sync/changes
+← sync     {what:"feed"|"goals", cursor, from}   read the corresponding view from /v1/sync/feed or /v1/sync/goals
 ← working  {cid, from, device_name, working, at, state?, detail?}  another device started (true) or finished (false) a turn in that synced conversation; on a true, since relay 0.31, what it is doing (`state`: working | waiting; `detail`: the step, up to 160 characters)
 ```
 
@@ -488,10 +489,15 @@ characters, so the line reads *kwai is working: opening the booking site* or
 *kwai is waiting for you*. A device that posts without the two fields is shown
 as plain working; a client that does not know them ignores them. The relay
 keeps these in memory only. With conversation sync on, the main chat and side
-chats sync by default. Each device can turn off *Also sync side chats*. Nothing else is synchronised:
-keys, providers and settings stay where they were entered, and files and images
-stay on the device that made them. How the apps use it is in
+chats sync by default. Each device can turn off *Also sync side chats*. How the apps use it is in
 [every-device.md](every-device.md#the-same-conversations-everywhere).
+
+For [shared Feed entries and goals](cloud.md#shared-views), a `sync` frame with
+`what` set to `feed` or `goals` carries no post, plan or decision. Keep separate
+cursors for these views and for conversations. Read the affected view using its
+last saved cursor, then save the cursor from the response. An empty `from`
+signals that even the initiating device should refresh, for example after a
+reset. Older clients can ignore these hints.
 
 ## The code
 
