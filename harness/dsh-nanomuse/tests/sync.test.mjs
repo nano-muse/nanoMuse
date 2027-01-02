@@ -1302,7 +1302,7 @@ for (const kind of ['main', 'side']) test(`Android Clear blocks old ${kind} Task
   ]
   sessions.add(sid, 'Private subject', lines)
   sessions.add(other, 'Another chat', [{ ...lines[0], text: 'keep me' }])
-  const rooms = { store: { activity: [{ sessionId: sid, request: 'old request' }, { sessionId: other, request: 'keep me' }], goals: [], feed: { posts: [] } }, save: async () => {} }
+  const rooms = { sharing: { kick() {} }, store: { activity: [{ sessionId: sid, request: 'old request' }, { sessionId: other, request: 'keep me' }], goals: [], feed: { posts: [] } }, save: async () => {} }
   const first = engine(relay, sessions, { options: { onCleared: ids => Rooms.prototype.clearActivity.call(rooms, ids) } })
   const e = first.engine
   t.after(() => e.stop())

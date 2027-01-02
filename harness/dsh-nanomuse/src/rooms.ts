@@ -35,6 +35,7 @@ import { followUpText, localDateKey, nextGoalFollowUp, validGoalDate, type GoalF
 import { publicShareGrant, pendingChanges, runWatchWorker, watchView, type DiscoveryInput, type PublicLedger } from './public-watches.ts'
 import { changeMessage, changeRequest, matchingGoals, privateLine, type ResourceChoice, type ResourceWatch } from './context-resource.ts'
 import type { SessionLine } from './sync.ts'
+import { newProposal, roomLedgers, RoomSync, type Decision, type PostOrigin, type Proposal, type RoomLedger, type SharingView } from './room-sync.ts'
 import type {} from './connectors.ts'
 import { homeDir, homeWorkspace } from './home.ts'
 import { packageAssetsDir } from './profile.ts'
@@ -225,6 +226,8 @@ export type LibraryKind = 'document' | 'web' | 'image' | 'video' | 'audio' | 'fi
 
 export interface FeedPost {
   id: string
+  /** Only a new plain post can carry consent. Never infer it from a timestamp. */
+  origin?: PostOrigin
   at: number
   title: string
   /** Markdown; links inline. */
@@ -289,6 +292,9 @@ export interface GoalAutomation {
 
 export interface Goal {
   id: string
+  roomOwner?: string
+  proposal?: Proposal
+  revised?: boolean
   title: string
   description: string
   category: Category
@@ -412,6 +418,7 @@ interface CheckInMailbox {
 }
 
 interface Store {
+  sharing?: Record<string, RoomLedger>
   mailboxes: Record<string, CheckInMailbox>
   lang: string
   feed: { instructions: string; generatedAt: number; lastTry: number; posts: FeedPost[]; routine: FeedRoutine; lastGoalFollowUpDay?: string; preparation?: { context: string; day: string; seen: string[]; published?: { owner: string; subject: string; source: string }; revisedOn?: string } }
@@ -434,7 +441,8 @@ interface Store {
 }
 
 /** What the browser mirrors. */
-export interface RoomsView extends Omit<Store, 'activity' | 'mailboxes'> {
+export interface RoomsView extends Omit<Store, 'activity' | 'mailboxes' | 'sharing'> {
+  sharing: SharingView | undefined
   checkIns: Array<Pick<ChatCheckIn, 'id' | 'sessionId' | 'at' | 'unread'>>
   busy: { feed: boolean; ideas: boolean }
   /** The chats of the batches running right now (the feed's): the chats column leaves them out. */
@@ -619,6 +627,17 @@ export default class NanomuseRooms extends Service {
   private writingFirstRun: Promise<void> = Promise.resolve()
   /** Sessions whose current turn the person started (a `user/message` of theirs since `turn/start`). */
   private readonly personTurns = new Set<string>()
+  private readonly turnOrigins = new Map<string, PostOrigin>()
+  private completeGoalStore = true
+  private readonly sharing = new RoomSync({
+    access: () => this.ctx.nanomuseCloud.roomAccess?.(),
+    local: () => this.store,
+    goals: () => this.goals,
+    complete: () => this.completeGoalStore,
+    save: () => this.save(true, true),
+    changed: () => this.broadcast(),
+    resolve: (goal, decision) => this.resolveProposal(goal, decision),
+  })
   /** The star nudges (C1): the relay's policy, when it was read, and this computer's ledger. */
   private nudges: { policy: NudgesPolicy; fetchedAt: number; ledger: NudgeLedger; current: Ask | null } = { policy: structuredClone(DEFAULT_NUDGES), fetchedAt: 0, ledger: structuredClone(LEDGER_EMPTY), current: null }
   private writingNudges: Promise<void> = Promise.resolve()
@@ -642,11 +661,29 @@ export default class NanomuseRooms extends Service {
         record.endedAt = record.endedAt || record.updatedAt
       }
     }
-    for (const goal of this.store.goals) this.goalBySession.set(goal.sessionId, goal.id)
+    let bound = false
+    for (const goal of this.store.goals) {
+      this.goalBySession.set(goal.sessionId, goal.id)
+      const owner = this.ctx.nanomuseCloud.roomOwner(goal.sessionId)
+      if (!goal.roomOwner && owner) { goal.roomOwner = owner; bound = true }
+    }
+    for (const post of this.store.feed.posts) {
+      if (post.origin) continue
+      const owner = this.ctx.nanomuseCloud.roomOwner(post.sessionId ?? 'legacy')
+      if (owner) { post.origin = { owner }; bound = true }
+    }
+    if (bound) await this.save(true, true)
+    this.sharing.start()
+    const hub = this.ctx.nanomuseCloud.hub
+    this.ctx.effect(() => hub.onRoomSync(channel => this.sharing.kick(channel)), 'nanomuse rooms: shared views')
+    this.ctx.effect(() => hub.onState(() => {
+      if (hub.connected) this.sharing.refresh()
+    }), 'nanomuse rooms: reconnect')
     this.ctx.effect(() => this.ctx.on('session/event', (session: Session, event: SessionEvent) => this.onEvent(session, event)), 'nanomuse rooms: session events')
     this.ctx.effect(() => this.ctx.on('schedule/changed' as never, (() => void this.refreshAutomations()) as never), 'nanomuse rooms: schedule changes')
     let feedOwner = this.ctx.nanomuseCloud.feedOwner
     this.ctx.effect(() => this.ctx.nanomuseCloud.onChange(() => {
+      this.sharing.connect()
       const owner = this.ctx.nanomuseCloud.feedOwner
       if (owner !== feedOwner) {
         feedOwner = owner
@@ -663,6 +700,7 @@ export default class NanomuseRooms extends Service {
     this.timer = setInterval(() => void this.tick().catch((error: unknown) => this.warn('tick', error)), CHECK_EVERY_MS)
     const first = setTimeout(() => void this.tick().catch((error: unknown) => this.warn('tick', error)), FIRST_CHECK_MS)
     this.ctx.effect(() => () => {
+      this.sharing.stop()
       this.resetWatchWork()
       if (this.timer) clearInterval(this.timer)
       clearTimeout(first)
@@ -690,24 +728,29 @@ export default class NanomuseRooms extends Service {
     const now = Date.now()
     const accessibleGoals = new Set(currentFeedGoals(goals, this.store.activity, this.ctx.nanomuseCloud.feedOwner, now).map(goal => goal.id))
     const prepSources = this.store.feed.posts.some(p => p.preparation) ? this.prepSources(now, this.store.feed.posts) : []
-    const visible = this.store.feed.posts.filter(post => this.prepVisible(post, prepSources))
+    const visible = this.localPosts.filter(post => this.prepVisible(post, prepSources))
     const { preparation: _ledger, ...publicFeed } = this.store.feed
     const preparedGoals = new Set(visible.flatMap(post => post.preparation?.sources.map(s => s.goalId) ?? []))
     const posts = visible.filter(post => !post.goalId || (!preparedGoals.has(post.goalId) && (post.goalExpiresAt ?? 0) > now && accessibleGoals.has(post.goalId)))
-    const { mailboxes: _private, ...publicStore } = this.store
+    const { mailboxes: _private, sharing: _ownerLedgers, ...publicStore } = this.store
+    const sharing = this.sharing.view()
+    const visiblePosts = posts.map(({ origin, ...post }) => ({ ...post,
+      ...(sharing?.feed?.on && origin?.epoch === sharing.feed.epoch ? { synced: true } : {}),
+    }))
     const box = this.checkInMailbox()
     const watched = box?.resource
     const contextResource = watched ? { connection: watched.connection, generation: watched.generation, key: watched.key, label: watched.label } : undefined
     return {
       ...publicStore,
-      goals,
+      sharing,
+      goals: goals.map(({ roomOwner: _owner, ...goal }) => goal),
       checkIns: this.checkInMessages().map(({ id, sessionId, at, unread }) => ({ id, sessionId, at, unread })),
-      feed: { ...publicFeed, posts, routine: { ...publicFeed.routine, chatCheckIns: Boolean(this.ctx.nanomuseCloud.feedOwner && box?.enabledSince !== 0), newResourceOffer: this.newResourceOffer(), ...(contextResource ? { contextResource } : {}), checkInScope: this.checkInScope() } },
+      feed: { ...publicFeed, posts: visiblePosts, routine: { ...publicFeed.routine, chatCheckIns: Boolean(this.ctx.nanomuseCloud.feedOwner && box?.enabledSince !== 0), newResourceOffer: this.newResourceOffer(), ...(contextResource ? { contextResource } : {}), checkInScope: this.checkInScope() } },
       ideas: { ...this.store.ideas, items: this.ideaItems(ideasLang) },
       activity,
       busy: { ...this.busy },
       batches: [...this.runs.keys()],
-      automations: this.automations,
+      automations: Object.fromEntries(goals.flatMap(goal => this.automations[goal.id] ? [[goal.id, this.automations[goal.id]!]] : [])),
       ready: this.ready,
       studio: this.studio,
       firstRun: { ...this.firstRun, chips: currentSuggestions(this.firstRun, this.lang) },
@@ -820,7 +863,7 @@ export default class NanomuseRooms extends Service {
 
   /** The first conversation reached its end: the feed's first day is written in the background, once. */
   private onFirstConversationOver(): void {
-    if (!this.store.feed.routine.on || this.store.feed.posts.length || this.busy.feed) return
+    if (!this.store.feed.routine.on || this.localPosts.length || this.busy.feed) return
     if (!this.ready) return
     void this.prepareFeed().catch((error: unknown) => this.warn('first feed', error))
   }
@@ -960,8 +1003,13 @@ export default class NanomuseRooms extends Service {
     for (const box of Object.values(this.store.mailboxes ?? {})) box.messages = box.messages.filter(m => !cleared.has(m.sessionId))
     const removedGoals = new Set(this.store.goals.filter((goal) => cleared.has(goal.sessionId)).map((goal) => goal.id))
     if (removedGoals.size > 0) this.store.goals = this.store.goals.filter((goal) => !removedGoals.has(goal.id))
-    this.store.feed.posts = this.store.feed.posts.filter((post) => !post.goalId || !removedGoals.has(post.goalId))
+    this.store.feed.posts = this.store.feed.posts.filter(post => {
+      if (post.origin?.sessionId && cleared.has(post.origin.sessionId)) { this.sharing.deleting(post); return false }
+      return !post.goalId || !removedGoals.has(post.goalId)
+    })
     await this.save()
+    this.sharing.kick('feed')
+    if (removedGoals.size) this.sharing.kick('goals')
   }
 
   activityOf(sessionId: string): ActivityRecord | undefined {
@@ -1256,7 +1304,14 @@ export default class NanomuseRooms extends Service {
 
   /** The goals, for the agent's prompt context. */
   get goals(): Goal[] {
-    return this.store.goals.filter((goal) => !this.ctx.nanomuseCloud.isClearedSession(goal.sessionId))
+    const cloud = this.ctx.nanomuseCloud, owner = cloud.roomOwner?.()
+    return this.store.goals.filter(goal => (!goal.roomOwner || goal.roomOwner === owner) && !cloud.isClearedSession(goal.sessionId) &&
+      (!owner || cloud.roomOwner(goal.sessionId) === owner))
+  }
+
+  private get localPosts(): FeedPost[] {
+    const owner = this.ctx.nanomuseCloud.roomOwner?.()
+    return this.store.feed.posts.filter(post => !post.origin?.owner || post.origin.owner === owner)
   }
 
   /** The agent asks the window to open the avatar studio with these words (the person draws from there). */
@@ -1397,12 +1452,14 @@ export default class NanomuseRooms extends Service {
 
   /** Muse's "reset": memory, rooms and the local profile go, the account signs out; the chats stay (dsh's). */
   async resetData(): Promise<void> {
+    this.sharing.stop()
     this.resetWatchWork()
     for (const goal of this.store.goals) this.goalBySession.delete(goal.sessionId)
     this.store = { ...structuredClone(EMPTY), lang: this.store.lang }
     this.automations = {}
     await this.save()
     await this.ctx.nanomuseCloud.signOut().catch(() => undefined)
+    this.sharing.start()
     await rm(join(dshHome(), 'nanomuse', 'profile.json'), { force: true }).catch(() => undefined)
     await rm(join(dshHome(), 'nanomuse', 'faces'), { recursive: true, force: true }).catch(() => undefined)
   }
@@ -1445,25 +1502,44 @@ export default class NanomuseRooms extends Service {
   }
 
   async likePost(id: string, on: boolean): Promise<void> {
-    const post = this.store.feed.posts.find((p) => p.id === id)
+    const post = this.localPosts.find((p) => p.id === id)
     if (!post) throw new RelayError(404, 'not_found', 'No such post')
     post.liked = on
     await this.save()
   }
 
   async deletePost(id: string): Promise<void> {
-    const post = this.store.feed.posts.find(p => p.id === id)
+    const post = this.localPosts.find(p => p.id === id)
+    if (!post) return
+    this.sharing.deleting(post)
     if (post?.preparation?.sources.some(source => source.id === this.store.feed.preparation?.published?.source)) {
       delete this.store.feed.preparation!.published
     }
     const covered = new Set(post?.preparation?.sources.map(s => s.goalId))
     this.store.feed.posts = this.store.feed.posts.filter(p => p.id !== id && (!p.goalId || !covered.has(p.goalId)))
-    await this.save()
+    await this.save(true, true)
+    this.sharing.kick('feed')
+  }
+
+  private postOrigin(sessionId?: string): PostOrigin {
+    const owner = this.ctx.nanomuseCloud.roomOwner?.() ?? ''
+    const epoch = this.sharing.stamp()
+    return { owner, ...(epoch !== undefined ? { epoch } : {}), ...(sessionId ? { sessionId } : {}) }
+  }
+
+  private confirmOrigin(origin: PostOrigin): void {
+    const cloud = this.ctx.nanomuseCloud
+    if (origin.owner !== (cloud.roomOwner?.() ?? '') ||
+        (origin.sessionId && cloud.scheduleSessionAccess && !cloud.scheduleSessionAccess(origin.sessionId)(origin.sessionId))) {
+      throw new RelayError(409, 'room_changed', 'This chat is no longer available')
+    }
   }
 
   /** A post the agent (or a tool) writes directly, newest first. */
-  async addPost(input: { title: string; body: string; area?: string; emoji?: string; image?: string; prompt?: string }): Promise<FeedPost> {
+  async addPost(input: { title: string; body: string; area?: string; emoji?: string; image?: string; prompt?: string }, sessionId = '', origin = this.turnOrigins.get(sessionId) ?? this.postOrigin(sessionId)): Promise<FeedPost> {
+    this.confirmOrigin(origin)
     const post: FeedPost = {
+      origin: { ...origin },
       id: newId('post'),
       at: Date.now(),
       title: input.title.trim().slice(0, 120),
@@ -1476,6 +1552,7 @@ export default class NanomuseRooms extends Service {
     }
     this.store.feed.posts = [post, ...this.store.feed.posts].slice(0, FEED_KEEP)
     await this.save()
+    this.sharing.kick('feed')
     return post
   }
 
@@ -1485,7 +1562,7 @@ export default class NanomuseRooms extends Service {
     if (owner === undefined) return []
     const accessible = cloud.scheduleSessionAccess('nanomuse-feed')
     return preparationSources({ owner, accessible: id => accessible(id) && !this.isBatch(id),
-      goals: this.store.goals, files: this.store.library, memory: this.memory, activity: this.store.activity }, now,
+      goals: this.goals, files: this.store.library, memory: this.memory, activity: this.store.activity }, now,
       posts ? new Set(posts.flatMap(p => p.preparation?.sources.map(s => s.id) ?? [])) : undefined)
   }
 
@@ -1575,6 +1652,7 @@ export default class NanomuseRooms extends Service {
    * evidence-based preparation: the model gets just the saved topics, without tools. */
   private async writeFeedNow(): Promise<'written' | 'empty' | 'changed'> {
     const feed = this.store.feed
+    const origin = this.postOrigin()
     const { instructions } = feed
     const lang = this.lang
     const cloud = this.ctx.nanomuseCloud
@@ -1596,8 +1674,8 @@ export default class NanomuseRooms extends Service {
       const [row] = parseArray(answer)
       const title = typeof row?.title === 'string' ? row.title.trim().slice(0, 120) : ''
       const body = typeof row?.body === 'string' ? row.body.trim().slice(0, 4000) : ''
-      if (!title || !body || feed.posts.some(p => titleKey(p.title) === titleKey(title) && p.body === body)) return 'empty'
-      const post = { id: newId('post'), at: Date.now(), title, body, area: 'learning', image: '', prompt: '', emoji: '', liked: false }
+      if (!title || !body || this.localPosts.some(p => titleKey(p.title) === titleKey(title) && p.body === body)) return 'empty'
+      const post = { id: newId('post'), origin, at: Date.now(), title, body, area: 'learning', image: '', prompt: '', emoji: '', liked: false }
       const previous = feed.posts
       feed.posts = [post, ...previous].slice(0, FEED_KEEP)
       const pending = feed.posts
@@ -1607,6 +1685,7 @@ export default class NanomuseRooms extends Service {
         feed.posts = feed.posts === pending ? previous : feed.posts.filter(p => p.id !== post.id)
         throw error
       }
+      this.sharing.kick('feed')
       return 'written'
     } finally {
       clearTimeout(timeout)
@@ -1618,6 +1697,7 @@ export default class NanomuseRooms extends Service {
 
   async refreshFeed(): Promise<void> {
     if (this.busy.feed) return
+    const origin = this.postOrigin()
     this.busy.feed = true
     this.store.feed.lastTry = Date.now()
     this.broadcast()
@@ -1625,22 +1705,24 @@ export default class NanomuseRooms extends Service {
       const before = this.store.feed.posts.length
       const zh = this.lang.startsWith('zh')
       const text = await this.run(zh ? '动态 · ' + today(this.lang) : 'Feed · ' + today(this.lang), this.feedPrompt(), zh ? '写今天的动态' : "Writing today's feed")
+      this.confirmOrigin(origin)
       const rows = parseArray(text)
       const now = Date.now()
       const posts: FeedPost[] = []
       // the agent may also have posted with `feed_post` as it went; the JSON then repeats those
-      const seen = new Set(this.store.feed.posts.map((p) => titleKey(p.title)))
+      const seen = new Set(this.localPosts.map((p) => titleKey(p.title)))
       for (const row of rows.slice(0, 8)) {
         const title = str(row.title).slice(0, 120)
         const body = str(row.body).slice(0, 4000)
         if (!title || !body || seen.has(titleKey(title))) continue
         seen.add(titleKey(title))
-        posts.push({ id: newId('post'), at: now, title, body, area: area(str(row.area)), emoji: oneEmoji(str(row.emoji)), image: httpsUrl(str(row.image)), prompt: str(row.prompt).slice(0, 500), liked: false })
+        posts.push({ id: newId('post'), origin: { ...origin }, at: now, title, body, area: area(str(row.area)), emoji: oneEmoji(str(row.emoji)), image: httpsUrl(str(row.image)), prompt: str(row.prompt).slice(0, 500), liked: false })
       }
       if (posts.length === 0 && this.store.feed.posts.length === before) throw new Error('the batch came back empty')
       this.store.feed.posts = [...posts, ...this.store.feed.posts].slice(0, FEED_KEEP)
       this.store.feed.generatedAt = now
       await this.save()
+      this.sharing.kick('feed')
       this.ctx.logger.info('nanomuse rooms: %d feed posts written', posts.length)
     } finally {
       this.busy.feed = false
@@ -1650,14 +1732,14 @@ export default class NanomuseRooms extends Service {
 
   /** A chat about one post: the agent opens with what is worth knowing, then listens. */
   async discuss(id: string): Promise<string> {
-    const post = this.store.feed.posts.find((p) => p.id === id)
+    const post = this.localPosts.find((p) => p.id === id)
     if (!post) throw new RelayError(404, 'not_found', 'No such post')
     if (post.preparation) {
       if (!this.prepVisible(post, this.prepSources(Date.now(), [post]))) throw new RelayError(404, 'not_found', 'This preparation is unavailable')
       return post.preparation.sessionId
     }
     if (post.goalId) {
-      const goal = this.store.goals.find((g) => g.id === post.goalId)
+      const goal = this.goals.find((g) => g.id === post.goalId)
       if (!goal || goal.feedMuted || goal.status !== 'tracking' || (post.goalExpiresAt ?? 0) <= Date.now() || this.ctx.nanomuseCloud.isClearedSession(goal.sessionId)) throw new RelayError(404, 'not_found', 'This goal is unavailable')
       return goal.sessionId
     }
@@ -1770,6 +1852,7 @@ export default class NanomuseRooms extends Service {
   // ---- goals -----------------------------------------------------------------------
 
   async createGoal(input: { title?: string | undefined; category?: string | undefined; text: string; due?: string | undefined }): Promise<Goal> {
+    const origin = this.postOrigin()
     const text = input.text.trim()
     if (input.due && !validGoalDate(input.due)) throw new RelayError(400, 'invalid_due', 'Use a valid date for the deadline')
     if (!text) throw new RelayError(400, 'usage', 'Say what the goal is')
@@ -1781,18 +1864,25 @@ export default class NanomuseRooms extends Service {
       ? `[这是对方在「目标」里新建的一个目标（分类：${categoryLabel(category, true)}，id ${id}）。这个对话就是这个目标的家：先用几句话说清楚你打算怎么帮、需要对方给什么；如果定期检查有用（比如每天查一次价、每周回顾一次），就用 schedule_create 在这里建一个定时任务；第一轮就调用 goals_room_update（goal_id "${id}"）给目标起一个 12 字以内的短标题（title）和一句话 summary；之后每当有值得记下的进展，再调用 goals_room_update 加一条 activity。回复要短。]`
       : `[A goal the person set in their Goals room (category: ${categoryLabel(category, false)}, id ${id}). This chat is the goal's home: say in a few sentences how you will help and what you need from them; when a recurring check helps (a daily price check, a weekly review), set it up here with schedule_create; in this first turn call goals_room_update (goal_id "${id}") with a short title (eight words at most) and a one-line summary; and whenever something worth noting happens later, call goals_room_update again with an activity entry. Keep replies short.]`
     const sessionId = await this.open(title, `${framing}\n\n${text}`, { notice: zh ? `新目标 · ${title}` : `New goal · ${title}` })
+    this.confirmOrigin(origin)
     const now = Date.now()
     const goal: Goal = { id, title, description: text.slice(0, 2000), category, ...(input.due ? { due: input.due } : {}), status: 'tracking', sessionId, createdAt: now, updatedAt: now, summary: '', activity: [], steps: [], progress: -1, attention: false }
+    if (origin.owner) goal.roomOwner = origin.owner
     this.store.goals = [goal, ...this.store.goals]
     this.goalBySession.set(sessionId, id)
     await this.save()
+    this.sharing.kick('goals')
     return goal
   }
 
   /** From the room (status, title) or from the agent (`goals_room_update`: summary, activity). */
-  async updateGoal(ref: string, patch: { title?: string; description?: string; status?: string; summary?: string; due?: string; nextStep?: string; feedMuted?: boolean; activity?: { title: string; text?: string } }): Promise<Goal> {
+  async updateGoal(ref: string, patch: { title?: string; description?: string; status?: string; summary?: string; due?: string; nextStep?: string; feedMuted?: boolean; activity?: { title: string; text?: string }; proposal?: { reason?: string; steps?: string[] } }, caller?: string): Promise<Goal> {
+    if (caller) this.confirmOrigin(this.turnOrigins.get(caller) ?? this.postOrigin(caller))
     const goal = this.findGoal(ref)
     if (!goal) throw new RelayError(404, 'not_found', `No goal "${ref}"`)
+    const plan = patch.proposal ? newProposal(patch.proposal.reason, patch.proposal.steps) : undefined
+    if (plan && (patch.status ?? goal.status) === 'done') throw new RelayError(409, 'goal_done', 'This goal is already complete')
+    const previousTitle = goal.title, previousStatus = goal.status
     if (patch.due !== undefined && patch.due !== '' && !validGoalDate(patch.due)) throw new RelayError(400, 'invalid_due', 'Use a valid date for the deadline')
     const dateChanged = typeof patch.due === 'string' && patch.due !== (goal.due ?? '')
     if (typeof patch.due === 'string') {
@@ -1805,6 +1895,8 @@ export default class NanomuseRooms extends Service {
     if (typeof patch.description === 'string') goal.description = patch.description.trim().slice(0, 2000)
     const wasDone = goal.status === 'done'
     if (patch.status === 'tracking' || patch.status === 'done' || patch.status === 'paused') goal.status = patch.status
+    if (goal.title !== previousTitle || goal.status !== previousStatus || dateChanged || typeof patch.description === 'string') delete goal.proposal
+    if (plan) goal.proposal = plan
     if (goal.status === 'done' && !wasDone) void this.askNudge('goal_done').catch((error: unknown) => this.warn('nudges', error))
     if (typeof patch.summary === 'string') goal.summary = patch.summary.trim().slice(0, 240)
     if (patch.activity && typeof patch.activity.title === 'string' && patch.activity.title.trim()) {
@@ -1813,17 +1905,46 @@ export default class NanomuseRooms extends Service {
     goal.updatedAt = Date.now()
     this.refreshGoalPost(goal, dateChanged)
     await this.save()
+    this.sharing.kick('goals')
     return goal
   }
 
+  /** Both local and phone decisions update only this plan, never run a turn or an automation. */
+  private async resolveProposal(goal: Goal, decision: Decision): Promise<void> {
+    const proposal = goal.proposal
+    if (!proposal || !this.goals.includes(goal)) throw new RelayError(409, 'proposal_changed', 'The proposed plan changed')
+    const next = { ...goal, updatedAt: Date.now() }
+    delete next.proposal
+    if (decision === 'accept') {
+      const oldSteps = goal.steps.map(step => `- ${step}`).join('\n')
+      if (oldSteps && goal.description.endsWith(oldSteps)) next.description = goal.description.slice(0, -oldSteps.length).trimEnd()
+      next.steps = [...proposal.steps]
+      next.nextStep = next.steps[0]!
+      next.revised = true
+      next.progress = -1
+    }
+    const title = this.lang.startsWith('zh') ? (decision === 'accept' ? '已采用新计划' : '已保留原计划')
+      : this.lang.startsWith('ja') ? (decision === 'accept' ? '新しい計画を採用しました' : '元の計画を維持しました')
+      : (decision === 'accept' ? 'Accepted the new plan' : 'Kept the original plan')
+    next.activity = [{ at: next.updatedAt, title, text: proposal.reason }, ...goal.activity].slice(0, ACTIVITY_KEEP)
+    const index = this.store.goals.indexOf(goal)
+    this.store.goals[index] = next
+    try { await this.save(true, true) } catch (error) {
+      const current = this.store.goals.indexOf(next)
+      if (current >= 0) this.store.goals[current] = goal
+      throw error
+    }
+  }
+
   async deleteGoal(id: string): Promise<void> {
-    const goal = this.store.goals.find((g) => g.id === id)
+    const goal = this.goals.find((g) => g.id === id)
     if (!goal) return
     this.store.goals = this.store.goals.filter((g) => g.id !== id)
     this.goalBySession.delete(goal.sessionId)
     delete this.automations[id]
     this.store.feed.posts = this.store.feed.posts.filter((post) => post.goalId !== id)
     await this.save()
+    this.sharing.kick('goals')
     // Its automations stop with it; the chat stays in the archive.
     const schedule = this.ctx.get('schedule') as ScheduleLike | undefined
     if (schedule) {
@@ -1835,7 +1956,7 @@ export default class NanomuseRooms extends Service {
 
   /** "How is it going?" in the goal's chat; returns the chat to open. */
   async checkIn(id: string): Promise<string> {
-    const goal = this.store.goals.find((g) => g.id === id)
+    const goal = this.goals.find((g) => g.id === id)
     if (!goal) throw new RelayError(404, 'not_found', 'No such goal')
     const zh = this.lang.startsWith('zh')
     const prompt = zh
@@ -1853,7 +1974,7 @@ export default class NanomuseRooms extends Service {
   }
 
   async deleteAutomation(goalId: string, scheduleId: string): Promise<void> {
-    const goal = this.store.goals.find((g) => g.id === goalId)
+    const goal = this.goals.find((g) => g.id === goalId)
     const schedule = this.ctx.get('schedule') as ScheduleLike | undefined
     if (!goal || !schedule) return
     await schedule.delete({ sessionId: goal.sessionId as SessionId, id: scheduleId })
@@ -1862,7 +1983,8 @@ export default class NanomuseRooms extends Service {
 
   private findGoal(ref: string): Goal | undefined {
     const key = ref.trim().toLowerCase()
-    return this.store.goals.find((g) => g.id === ref) ?? this.store.goals.find((g) => g.title.toLowerCase() === key) ?? this.store.goals.find((g) => g.title.toLowerCase().includes(key) && key.length >= 4)
+    const goals = this.goals
+    return goals.find((g) => g.id === ref) ?? goals.find((g) => g.title.toLowerCase() === key) ?? goals.find((g) => g.title.toLowerCase().includes(key) && key.length >= 4)
   }
 
   private async refreshAutomations(): Promise<void> {
@@ -2076,43 +2198,48 @@ export default class NanomuseRooms extends Service {
    * `FeedFlow.afterTurn`): a `nanomuse-goal` block becomes a goal with its chat and its
    * checks, `nanomuse-goal-update` moves a goal along, `nanomuse-feed` posts to the Feed.
    */
-  private async applyFences(sessionId: string, words: string): Promise<void> {
+  private async applyFences(sessionId: string, words: string, origin = this.postOrigin(sessionId)): Promise<void> {
+    this.confirmOrigin(origin)
     for (const json of findFences(words, FENCE_GOAL)) {
       const block = parseGoalBlock(json)
       if (!block) continue
       // the model may repeat a block it wrote earlier; one goal per title
-      if (this.store.goals.some((g) => g.title.toLowerCase() === block.title.toLowerCase())) continue
-      await this.createGoalFromBlock(block, sessionId)
+      if (this.goals.some((g) => g.title.toLowerCase() === block.title.toLowerCase())) continue
+      await this.createGoalFromBlock(block, sessionId, origin)
     }
     for (const json of findFences(words, FENCE_GOAL_UPDATE)) {
+      this.confirmOrigin(origin)
       const update = parseGoalUpdate(json)
       if (update) await this.applyGoalUpdate(update, sessionId)
     }
     const drafts = findFences(words, FENCE_FEED).map(parseFeedDraft)
     if (drafts.some(Boolean)) {
       const day = new Date().toDateString()
-      const today = new Set(this.store.feed.posts.filter((p) => new Date(p.at).toDateString() === day).map((p) => titleKey(p.title)))
+      const today = new Set(this.localPosts.filter((p) => new Date(p.at).toDateString() === day).map((p) => titleKey(p.title)))
       for (const draft of drafts) {
         if (!draft || today.has(titleKey(draft.title))) continue
         today.add(titleKey(draft.title))
-        await this.addPost({ title: draft.title, body: draft.body, area: draft.type, emoji: draft.emoji })
+        await this.addPost({ title: draft.title, body: draft.body, area: draft.type, emoji: draft.emoji }, sessionId, origin)
       }
     }
   }
 
   /** The goal a `nanomuse-goal` block describes: its home is the chat it was shaped in, unless that chat already has a goal. */
-  private async createGoalFromBlock(block: GoalBlock, sessionId: string): Promise<Goal> {
+  private async createGoalFromBlock(block: GoalBlock, sessionId: string, origin = this.postOrigin(sessionId)): Promise<Goal> {
     const zh = this.lang.startsWith('zh')
     const id = newId('goal')
     const home = this.goalBySession.has(sessionId) || !(await this.alive(sessionId))
       ? await this.open(block.title, goalHomeNote({ ...block, id }, zh), { notice: zh ? `新目标 · ${block.title}` : `New goal · ${block.title}` })
       : sessionId
+    this.confirmOrigin(origin)
     const now = Date.now()
     const description = [block.why, ...block.steps.map((step) => `- ${step}`)].filter(Boolean).join('\n')
     const goal: Goal = { id, title: block.title, description: description.slice(0, 2000), category: block.category, ...(block.due ? { due: block.due } : {}), ...(block.steps[0] ? { nextStep: block.steps[0].slice(0, 240) } : {}), status: 'tracking', sessionId: home, createdAt: now, updatedAt: now, summary: block.why.slice(0, 240), activity: [], steps: block.steps, progress: -1, attention: false }
+    if (origin.owner) goal.roomOwner = origin.owner
     this.store.goals = [goal, ...this.store.goals]
     this.goalBySession.set(home, id)
     await this.save()
+    this.sharing.kick('goals')
     const schedule = this.ctx.get('schedule') as ScheduleLike | undefined
     if (schedule) {
       // the check carries the goal's own note, so the chat knows the protocol whenever it wakes
@@ -2130,7 +2257,7 @@ export default class NanomuseRooms extends Service {
 
   /** A `nanomuse-goal-update` block: progress, status and the note, as a line on the timeline. */
   private async applyGoalUpdate(update: GoalUpdateBlock, sessionId: string): Promise<void> {
-    const goal = (update.goalId ? this.findGoal(update.goalId) : undefined) ?? this.store.goals.find((g) => g.id === this.goalBySession.get(sessionId))
+    const goal = (update.goalId ? this.findGoal(update.goalId) : undefined) ?? this.goals.find((g) => g.id === this.goalBySession.get(sessionId))
     if (!goal) return
     if (update.nextStep !== undefined) goal.nextStep = update.nextStep
     else if (update.progress >= 0 && update.progress !== goal.progress) delete goal.nextStep
@@ -2138,6 +2265,7 @@ export default class NanomuseRooms extends Service {
     goal.attention = update.status === 'attention'
     if (!goal.attention && goal.followUpSeen) delete goal.followUpSeen.attention
     if (update.status === 'done') {
+      delete goal.proposal
       if (goal.status !== 'done') void this.askNudge('goal_done').catch((error: unknown) => this.warn('nudges', error))
       goal.status = 'done'
       goal.progress = 100
@@ -2152,6 +2280,7 @@ export default class NanomuseRooms extends Service {
     goal.updatedAt = Date.now()
     this.refreshGoalPost(goal)
     await this.save()
+    this.sharing.kick('goals')
   }
 
   private async alive(sessionId: string): Promise<boolean> {
@@ -2217,6 +2346,9 @@ export default class NanomuseRooms extends Service {
     const run = this.runs.get(session.id)
     const goalId = this.goalBySession.get(session.id)
     const type: string = event.type
+    if (type === 'turn/start') this.turnOrigins.set(session.id, this.postOrigin(session.id))
+    const origin = this.turnOrigins.get(session.id)
+    if (type === 'turn/end') this.turnOrigins.delete(session.id)
     // every chat the person can see keeps an account of itself (the batches are nobody's chats)
     if (!run) {
       try {
@@ -2250,7 +2382,7 @@ export default class NanomuseRooms extends Service {
         const person = this.personTurns.delete(session.id)
         const completed = event.data.reason.kind === 'completed'
         if (words && completed && words.includes('```nanomuse-')) {
-          void this.applyFences(session.id, words).catch((error: unknown) => this.warn('fences', error))
+          void this.applyFences(session.id, words, origin).catch((error: unknown) => this.warn('fences', error))
         }
         const first = boundTo(this.firstRun, session.id) && this.firstRun.phase !== 'done'
         // the first conversation reads every reply of its chat (a reply without a block changes nothing)
@@ -2297,7 +2429,7 @@ export default class NanomuseRooms extends Service {
 
   /** Every turn in a goal's chat is a line on its timeline — unless the agent wrote one itself with `goals_room_update`. */
   private async logGoalTurn(goalId: string, words: string, since: number): Promise<void> {
-    const goal = this.store.goals.find((g) => g.id === goalId)
+    const goal = this.goals.find((g) => g.id === goalId)
     if (!goal) return
     if (goal.activity.some((entry) => entry.at >= since - 1000)) return
     const plain = words.replace(/[*_`#>]/g, '').replace(/\r/g, '').trim()
@@ -2791,7 +2923,7 @@ You planned this for today. Would you like help preparing the next step?`
   /** Something to write from: instructions, a goal, or a profile the person shaped. */
   private known(): boolean {
     const profile = this.ctx.nanomuseCloud.profile.current()
-    return Boolean(this.store.feed.instructions || this.store.goals.length || profile.description || Object.values(this.store.ideas.marks).some((m) => m.started))
+    return Boolean(this.store.feed.instructions || this.goals.length || profile.description || Object.values(this.store.ideas.marks).some((m) => m.started))
   }
 
   // ---- prompts ---------------------------------------------------------------------------
@@ -2809,7 +2941,7 @@ You planned this for today. Would you like help preparing the next step?`
     if (started.length) lines.push(`- ideas the person started before: ${started.map((i) => i.title).join('; ')}`)
     const dismissed = ideas.filter((i) => i.dismissed).slice(0, 8)
     if (dismissed.length) lines.push(`- ideas the person dismissed (do not repeat): ${dismissed.map((i) => i.title).join('; ')}`)
-    const readingPosts = this.store.feed.posts.filter((p) => !p.preparation)
+    const readingPosts = this.localPosts.filter((p) => !p.preparation)
     const liked = readingPosts.filter((p) => p.liked).slice(0, 8)
     if (liked.length) lines.push(`- feed posts the person liked: ${liked.map((p) => p.title).join('; ')}`)
     const recent = readingPosts.slice(0, 12)
@@ -2847,7 +2979,11 @@ You planned this for today. Would you like help preparing the next step?`
   private async read(): Promise<Store> {
     try {
       const raw = JSON.parse(await readFile(this.path, 'utf8')) as Partial<Store>
+      this.completeGoalStore = Array.isArray(raw.goals) && raw.goals.every(g => g && typeof g.id === 'string' &&
+        typeof g.sessionId === 'string' && typeof g.title === 'string' && Array.isArray(g.steps) &&
+        (g.status === 'tracking' || g.status === 'done' || g.status === 'paused'))
       return {
+        ...(raw.sharing ? { sharing: roomLedgers(raw.sharing, this.completeGoalStore) } : {}),
         mailboxes: raw.mailboxes && typeof raw.mailboxes === 'object' ? raw.mailboxes : {},
         lang: typeof raw.lang === 'string' ? raw.lang : '',
         feed: { ...EMPTY.feed, ...(raw.feed ?? {}), posts: Array.isArray(raw.feed?.posts) ? raw.feed!.posts : [], routine: feedRoutine(raw.feed?.routine) },
@@ -2860,7 +2996,8 @@ You planned this for today. Would you like help preparing the next step?`
         introducedAt: typeof raw.introducedAt === 'number' ? raw.introducedAt : 0,
         batches: Array.isArray(raw.batches) ? raw.batches.filter((id): id is string => typeof id === 'string').slice(0, BATCHES_KEEP) : [],
       }
-    } catch {
+    } catch (error) {
+      this.completeGoalStore = (error as NodeJS.ErrnoException)?.code === 'ENOENT'
       return structuredClone(EMPTY)
     }
   }
@@ -2922,6 +3059,27 @@ You planned this for today. Would you like help preparing the next step?`
       // Imports need room for UTF-8 and JSON escaping, including a full batch of memory lines.
       const body = await json(req, route === '/library/import' ? IMPORT_MAX_BYTES * 2 + 4096 : route === '/memory/import' ? 512 * 1024 : undefined)
       switch (route) {
+        case '/sharing/feed':
+        case '/sharing/goals':
+          return send(res, 200, this.sharing.rows(route === '/sharing/feed' ? 'feed' : 'goals', body))
+        case '/sharing/toggle':
+          await this.sharing.toggle(body)
+          return send(res, 204)
+        case '/sharing/remove':
+          await this.sharing.remove(body)
+          return send(res, 204)
+        case '/sharing/decide':
+          await this.sharing.decide(body)
+          return send(res, 200, { queued: true })
+        case '/goals/decide': {
+          const goal = this.goals.find(g => g.id === body.id)
+          if (!goal?.proposal || goal.proposal.id !== body.proposal_id || (body.decision !== 'accept' && body.decision !== 'reject')) {
+            throw new RelayError(409, 'proposal_changed', 'The proposed plan changed')
+          }
+          await this.resolveProposal(goal, body.decision)
+          this.sharing.kick('goals')
+          return send(res, 204)
+        }
         case '/feed/public-watches':
           return send(res, 200, await this.publicWatchSettings(body))
         case '/feed/resource-connections':

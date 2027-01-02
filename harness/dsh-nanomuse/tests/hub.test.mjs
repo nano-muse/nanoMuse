@@ -349,15 +349,22 @@ test('the sync frame carries the cursor and the device; the working frame (C9) r
   const h = harness()
   const s = await connected(h)
   const syncs = []
+  const rooms = []
   const working = []
   const offSync = h.client.onSync((cursor, from) => syncs.push([cursor, from]))
+  const offRooms = h.client.onRoomSync(name => rooms.push(name))
   const offWorking = h.client.onWorking((frame) => working.push(frame))
   s.push({ type: 'sync', what: 'conversations', cursor: 42, from: 'phone-1' })
+  s.push({ type: 'sync', what: 'feed', cursor: 81, from: 'phone-1' })
+  s.push({ type: 'sync', what: 'goals', cursor: 94, from: 'phone-2' })
+  offRooms()
+  s.push({ type: 'sync', what: 'goals', cursor: 95, from: 'phone-2' })
   s.push({ type: 'sync', what: 'something-else', cursor: 43, from: 'phone-1' })
   s.push({ type: 'working', cid: 'c1', from: 'phone-1', device_name: 'Pixel 8', working: true, at: 1738000000 })
   s.push({ type: 'working', cid: 'c1', from: 'phone-1', device_name: 'Pixel 8', working: false, at: 1738000009 })
   s.push({ type: 'working', cid: 'c2' })
   assert.deepEqual(syncs, [[42, 'phone-1']])
+  assert.deepEqual(rooms, ['feed', 'goals'])
   assert.deepEqual(working, [
     { cid: 'c1', from: 'phone-1', device_name: 'Pixel 8', working: true, at: 1738000000 },
     { cid: 'c1', from: 'phone-1', device_name: 'Pixel 8', working: false, at: 1738000009 },

@@ -436,7 +436,7 @@ export class Relay {
   }
 
   /** Trade the code for this device's key. */
-  async verify(identifier: string, code: string, device: string, signal?: AbortSignal, invite = ''): Promise<SignIn> {
+  async verify(identifier: string, code: string, device: string, signal?: AbortSignal, invite = '', deviceId?: string): Promise<SignIn> {
     const cleanInvite = sanitizeAuthIdentifier(invite)
     const res = await this.fetchImpl(`${this.origin}/v1/auth/verify`, {
       method: 'POST',
@@ -445,6 +445,7 @@ export class Relay {
         identifier: sanitizeAuthIdentifier(identifier),
         code: sanitizeAuthCode(code),
         device: device.slice(0, 80),
+        ...(deviceId ? { device_id: deviceId, device_kind: 'computer' } : {}),
         ...(cleanInvite ? { invite: cleanInvite } : {}),
       }),
       signal: signal ?? null,
@@ -455,11 +456,12 @@ export class Relay {
   }
 
   /** The password way in, for people who set one (`POST /v1/auth/login`). */
-  async login(identifier: string, password: string, device: string, signal?: AbortSignal): Promise<SignIn> {
+  async login(identifier: string, password: string, device: string, signal?: AbortSignal, deviceId?: string): Promise<SignIn> {
     const res = await this.fetchImpl(`${this.origin}/v1/auth/login`, {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ identifier: sanitizeAuthIdentifier(identifier), password, device: device.slice(0, 80) }),
+      body: JSON.stringify({ identifier: sanitizeAuthIdentifier(identifier), password, device: device.slice(0, 80),
+        ...(deviceId ? { device_id: deviceId, device_kind: 'computer' } : {}) }),
       signal: signal ?? null,
     })
     if (!res.ok) await fail(res)

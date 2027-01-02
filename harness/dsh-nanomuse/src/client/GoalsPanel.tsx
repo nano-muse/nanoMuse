@@ -11,7 +11,8 @@ import { createElement as h, useMemo, useState, type FormEvent, type ReactNode }
 import type { Translate } from './api.ts'
 import { IconAlarm, IconBriefcase, IconCheck, IconCheckCircle, IconChevronRight, IconCircleDot, IconDollar, IconHeartLine, IconMonitor, IconPalette, IconSquare, IconTarget, IconUsers } from './icons.tsx'
 import { GOALS_PANEL } from './panels.ts'
-import { nav, roomsCall, useRooms, type Category, type Goal, type GoalAutomation } from './rooms.ts'
+import type { Decision, Proposal, SharedGoal } from '../room-sync.ts'
+import { nav, roomsCall, useRooms, useSharedRows, type Category, type Goal, type GoalAutomation } from './rooms.ts'
 import { peekWin } from './win.ts'
 import { dayLabel, Empty, MoreButton, RoomToggle, Sheet } from './ui.tsx'
 import type { Words } from './locales.ts'
@@ -29,6 +30,7 @@ const CATEGORIES: { id: Category; label: Words; icon: (p: { size: number }) => R
 export function makeGoalsPanel(t: Translate) {
   return function GoalsPanel(): ReactNode {
     const rooms = useRooms()
+    const shared = useSharedRows(rooms, 'goals')
     const [openId, setOpenId] = useState<string | undefined>()
     const [creating, setCreating] = useState<Category | undefined>()
     const [beginning, setBeginning] = useState<Category | undefined>()
@@ -74,8 +76,9 @@ export function makeGoalsPanel(t: Translate) {
       h('div', { className: 'nm-room-body' },
         h('div', { className: 'nm-room-inner nm-goals' },
           error ? h('div', { className: 'nm-room-error' }, error) : null,
-          tracking.length === 0 && !showDone
+          tracking.length === 0 && !showDone && shared.length === 0
             ? h(Empty, { icon: h(IconTarget, { size: 28 }), text: t('goalsEmptyTitle') }, h('p', { className: 'nm-empty-sub' }, t('goalsEmptyBody')))
+            : !tracking.length && !showDone ? null
             : h('section', null,
                 h('div', { className: 'nm-goals-label' }, h('span', { className: 'nm-status-dot nm-on' }), t('goalsTracking')),
                 tracking.map((goal) => h(GoalRow, { key: goal.id, t, goal, onOpen: () => setOpenId(goal.id), onToggle: () => setStatus(goal, 'done'), onCheckIn: () => checkIn(goal), onChat: () => openChat(goal), onDelete: () => remove(goal) })),
@@ -84,6 +87,11 @@ export function makeGoalsPanel(t: Translate) {
                       h('div', { className: 'nm-goals-label nm-muted' }, t('goalsDone')),
                       done.map((goal) => h(GoalRow, { key: goal.id, t, goal, onOpen: () => setOpenId(goal.id), onToggle: () => setStatus(goal, 'tracking'), onCheckIn: () => checkIn(goal), onChat: () => openChat(goal), onDelete: () => remove(goal) })))
                   : null),
+          shared.length ? h('section', { className: 'nm-shared' },
+            h('h2', { className: 'nm-room-h2' }, t('sharedGoals')),
+            shared.map(goal => h(SharedGoalCard, { key: `${rooms.sharing?.scope}/${goal.device}/${goal.id}`, t, goal,
+              decide: decision => roomsCall('sharing/decide', { scope: rooms.sharing?.scope, epoch: rooms.sharing?.goals?.epoch,
+                owner: goal.device, id: goal.id, seq: goal.seq, proposal_id: goal.proposal?.id, decision }) }))) : null,
           h('section', { className: 'nm-goals-create' },
             h('h2', { className: 'nm-room-h2' }, t('goalsCreate')),
             CATEGORIES.map((c) => h('button', { key: c.id, type: 'button', className: 'nm-cat-row', disabled: beginning !== undefined, 'aria-busy': beginning === c.id, onClick: () => begin(c.id) },
@@ -95,14 +103,62 @@ export function makeGoalsPanel(t: Translate) {
   }
 }
 
+function SharedGoalCard({ t, goal, decide }: { t: Translate; goal: SharedGoal; decide(decision: Decision): Promise<unknown> }): ReactNode {
+  const label = (status: string) => {
+    switch (status) {
+      case 'active': case 'tracking': return t('goalsTracking')
+      case 'done': return t('goalsDone')
+      case 'paused': return t('sharedPaused')
+      case 'pending': return t('sharedPending')
+      case 'skipped': return t('sharedSkipped')
+      case 'in_progress': case 'doing': return t('sharedStarted')
+      case 'blocked': return t('sharedBlocked')
+      default: return status
+    }
+  }
+  return h('details', { className: 'nm-auto-card' },
+    h('summary', null, h('strong', null, goal.title), ' · ', label(goal.status),
+      goal.proposal ? h('span', { className: 'nm-goal-flag' }, t(goal.decision ? 'planSent' : 'planPending')) : null,
+      h('div', { className: 'nm-sheet-fine' }, t('roomFrom', { device: goal.device_name || goal.device }))),
+    goal.steps.length ? h('ol', null, goal.steps.map((step, i) => h('li', { key: i }, step.title, ' · ', label(step.status)))) : null,
+    goal.proposal ? h(PlanReview, { key: goal.proposal.id, t, proposal: goal.proposal, sent: goal.decision, decide }) : null)
+}
+
+/** A remote decision waits for its owner. It does not mark local steps done or start a check. */
+function PlanReview({ t, proposal, sent, decide }: { t: Translate; proposal: Proposal; sent?: Decision | ''; decide(decision: Decision): Promise<unknown> }): ReactNode {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [queued, setQueued] = useState<Decision>()
+  const onDecide = (decision: Decision) => {
+    if (busy || queued || sent) return
+    setBusy(true)
+    setFailed(false)
+    decide(decision).then(() => { if (sent !== undefined) setQueued(decision) })
+      .catch(() => setFailed(true)).finally(() => setBusy(false))
+  }
+  const receipt = sent || queued
+  return h('section', { className: 'nm-auto-card nm-shared', 'aria-label': t('planPending') },
+    h('h3', { className: 'nm-goal-h3' }, t('planPending')),
+    h('p', { style: { whiteSpace: 'pre-wrap' } }, proposal.reason),
+    h('ol', null, proposal.steps.map((step, i) => h('li', { key: i, style: { whiteSpace: 'pre-wrap' } }, step))),
+    receipt
+      ? h('p', { className: 'nm-sheet-fine', role: 'status' }, t(receipt === 'accept' ? 'planAcceptSent' : 'planRejectSent'))
+      : h('div', { className: 'nm-post-actions' },
+          h('button', { type: 'button', className: 'nm-pill nm-pill-sm', disabled: busy, onClick: () => onDecide('accept') }, t('planAccept')),
+          h('button', { type: 'button', className: 'nm-pill nm-pill-sm nm-pill-ghost', disabled: busy, onClick: () => onDecide('reject') }, t('planReject'))),
+    failed ? h('p', { className: 'nm-room-error', role: 'alert' }, t('planChanged')) : null)
+}
+
 function GoalRow({ t, goal, onOpen, onToggle, onCheckIn, onChat, onDelete }: { t: Translate; goal: Goal; onOpen(): void; onToggle(): void; onCheckIn(): void; onChat(): void; onDelete(): void }): ReactNode {
   const done = goal.status === 'done'
   const sub = goal.summary || goal.description.split('\n')[0] || ''
   const progress = typeof goal.progress === 'number' && goal.progress >= 0 ? Math.min(100, goal.progress) : -1
-  return h('div', { className: `nm-goal${done ? ' nm-done' : ''}${goal.attention ? ' nm-attention' : ''}`, role: 'button', tabIndex: 0, 'aria-label': goal.title, onClick: onOpen, onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } } },
+  const label = goal.proposal ? `${goal.title}, ${t('planPending')}` : goal.title
+  return h('div', { className: `nm-goal${done ? ' nm-done' : ''}${goal.attention ? ' nm-attention' : ''}`, role: 'button', tabIndex: 0, 'aria-label': label, onClick: onOpen, onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } } },
     h('button', { type: 'button', role: 'checkbox', 'aria-checked': done, className: `nm-check${done ? ' nm-on' : ''}`, 'aria-label': done ? t('goalReopen') : t('goalMarkDone'), onClick: (e: MouseEvent) => { e.stopPropagation(); onToggle() } }, done ? h(IconCheck, { size: 13, stroke: 2.5 }) : null),
     h('div', { className: 'nm-goal-main' },
-      h('div', { className: 'nm-goal-title' }, goal.title, goal.attention && !done ? h('span', { className: 'nm-goal-flag' }, t('goalAttention')) : null),
+      h('div', { className: 'nm-goal-title' }, goal.title, goal.proposal ? h('span', { className: 'nm-goal-flag' }, t('planPending'))
+        : goal.attention && !done ? h('span', { className: 'nm-goal-flag' }, t('goalAttention')) : null),
       sub ? h('div', { className: 'nm-goal-sub' }, sub) : null,
       progress >= 0 && !done ? h('div', { className: 'nm-goal-bar', role: 'progressbar', 'aria-valuenow': progress, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span', { style: { width: `${progress}%` } })) : null),
     h(MoreButton, { label: t('more'), quiet: true, size: 28, items: [
@@ -154,6 +210,8 @@ function GoalCard({ t, goal, automations, lang, onClose, onCheckIn, onChat, onDo
             h('span', { className: 'nm-goal-pct' }, `${Math.min(100, goal.progress)}%`, goal.attention ? ` · ${t('goalAttention')}` : ''))
         : null,
       goal.summary ? h('p', { className: 'nm-goal-summary' }, goal.summary) : null,
+      goal.proposal ? h(PlanReview, { key: goal.proposal.id, t, proposal: goal.proposal,
+        decide: decision => roomsCall('goals/decide', { id: goal.id, proposal_id: goal.proposal?.id, decision }) }) : null,
       h(GoalFeedSettings, { key: goal.id, t, goal }),
       h('div', { className: 'nm-auto-card' },
         h('div', { className: 'nm-auto-head' }, t('goalRunning')),

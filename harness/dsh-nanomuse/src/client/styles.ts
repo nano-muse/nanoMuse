@@ -1002,6 +1002,10 @@ html[data-nm-platform='win32']:not([data-nm-fullscreen]) .nm-room-top { height: 
 .nm-post-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; margin: 0; line-height: 1.4; }
 .nm-post-when { flex: none; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
 .nm-post-body { color: var(--dsw-alias-label-primary); }
+.nm-shared { overflow-wrap: anywhere; margin: 12px 0; }
+.nm-shared details { margin: 8px 0; }
+.nm-shared summary { cursor: pointer; padding-bottom: 6px; }
+.nm-shared li { margin: 5px 0; }
 .nm-post-images { display: flex; gap: 8px; }
 .nm-post-images img { display: block; max-width: 100%; max-height: 260px; border-radius: 12px; object-fit: cover; }
 .nm-post-actions { display: flex; align-items: center; gap: 14px; margin-top: 2px; }

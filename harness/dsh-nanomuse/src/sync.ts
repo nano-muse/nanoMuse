@@ -49,6 +49,7 @@ import { readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { RELAY_TIMEOUT_MS, RelayError, type TimedFetch, withTimeout } from './relay.ts'
+import type { RoomRequest } from './room-sync.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -278,6 +279,18 @@ export class SyncRelay {
     const res = await this.fetchImpl(`${this.origin}/v1/sync/changes`, { operation: 'SyncRelay.wipe', method: 'DELETE', headers: this.auth(apiKey) })
     if (!res.ok) await fail(res)
     return toState(await res.json())
+  }
+
+  async room(apiKey: string, device: string, request: RoomRequest): Promise<unknown> {
+    const { path, method, body, since } = request
+    const query = since === undefined ? '' : `?since=${since}`
+    const res = await this.fetchImpl(`${this.origin}/v1/sync/${path}${query}`, {
+      operation: `SyncRelay.${path}`, method,
+      headers: { ...this.auth(apiKey), 'x-nanomuse-device': device, ...(body ? JSON_HEADERS : {}) },
+      ...(body ? { body: JSON.stringify({ ...body, device }) } : {}),
+    })
+    if (!res.ok) await fail(res)
+    return res.json()
   }
 
   private auth(apiKey: string): Record<string, string> {
@@ -802,6 +815,7 @@ export class SyncEngine {
   /** Signed in, as the host last said (`start` / `accountChanged` vs `signedOut`); decides whether another account's sessions are hidden (C10). */
   private signedIn = false
   private accountEpoch = 0
+  private roomEpoch = 0
   private explicitlySignedOut = false
 
   constructor(private readonly options: SyncEngineOptions) {
@@ -810,6 +824,18 @@ export class SyncEngine {
 
   get enabled(): boolean {
     return this.state.enabled
+  }
+
+  get roomGeneration(): string | undefined {
+    return this.signedIn && !this.explicitlySignedOut && this.enabled && !this.paused
+      ? `${this.accountEpoch}:${this.roomEpoch}` : undefined
+  }
+
+  /** Recheck the same account after the credential read, before any room data leaves. */
+  async roomRequest(generation: string, request: RoomRequest): Promise<unknown> {
+    const token = await this.options.token()
+    if (!token || this.roomGeneration !== generation) throw new RelayError(409, 'room_changed', 'Sync changed')
+    return this.options.relay.room(token, this.options.deviceId(), request)
   }
 
   /** On, signed in, and the key not refused. */
@@ -1355,6 +1381,7 @@ export class SyncEngine {
     if (token) {
       const state = await this.options.relay.wipe(token)
       if (!this.currentAccount(scope)) return this.view()
+      this.roomEpoch++
       this.relayState = state
       this.state.cursor = this.relayState.cursor
     }

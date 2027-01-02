@@ -7,7 +7,7 @@ import { transformSync } from 'esbuild'
 // Exercise the panel's actual callbacks, including a rerender between editing and clicking.
 // No browser subscriptions, timers, connector lookups or network are needed.
 const { code } = transformSync(readFileSync(new URL('../src/client/FeedPanel.tsx', import.meta.url), 'utf8'), { loader: 'tsx', format: 'cjs' })
-function panel(roomsCall, instructions = '') {
+function panel(roomsCall, instructions = '', shared = []) {
   const state = []
   let cursor
   function useState(value) {
@@ -19,12 +19,13 @@ function panel(roomsCall, instructions = '') {
   const deps = {
     react: { useState, useRef: value => useState({ current: value })[0], useEffect() {}, createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) },
     './prefs.ts': { usePrefs: () => ({ feedIntroSeen: true }) },
-    './rooms.ts': { useRooms: () => rooms, roomsCall },
+    './rooms.ts': { useRooms: () => rooms, useSharedRows: () => shared, roomsCall },
+    './ui.tsx': { dayLabel: () => 'Today' },
     './api.ts': { failureText: (_t, error) => error.message },
   }
   const module = {}
   vm.runInNewContext(code, { require: name => deps[name] ?? {}, module })
-  const render = module.exports.makeFeedPanel(key => key)
+  const render = module.exports.makeFeedPanel((key, args) => key === 'roomFrom' ? `From ${args.device}` : key)
   function find(key) {
     cursor = 0
     function visit(node) {
@@ -32,7 +33,7 @@ function panel(roomsCall, instructions = '') {
       const { type, props } = node
       if (typeof type === 'function') return visit(type(props))
       if (type === key || props.role === key || (type === 'button' && (props.children.includes(key) || props.title === key))) return props
-      for (const child of [props.footer, ...props.children]) {
+      for (const child of [props.footer, ...props.children].flat()) {
         const match = visit(child)
         if (match) return match
       }
@@ -43,6 +44,20 @@ function panel(roomsCall, instructions = '') {
   }
   return find
 }
+
+test('Shared posts have a labelled section for each device and day, with literal text and no discussion action', () => {
+  const day = new Date(2026, 3, 14, 12).getTime() / 1000
+  const post = { id: '01', device: 'phone', device_name: 'Phone', title: 'Reading', text: '[Text](https://example.org/)', created_at: day }
+  const from = [post, { ...post, id: '02', created_at: day - 86400 }, { ...post, device: 'tablet' }]
+  const find = panel(() => assert.fail('No extra requests'), '', from)
+  const first = find('section')
+  assert.equal(first['aria-label'], 'From Phone · Today')
+  assert.equal(first.children[1].length, 1)
+  assert.equal(find('article').children[0].props.children[1].props.children[0], post.text)
+  assert.equal(find('feedRemoveShared')['aria-label'], 'feedRemoveShared: Reading')
+  assert.equal(find('feedDiscuss'), undefined)
+  assert.equal(find('feedPrepare'), undefined)
+})
 
 test('editing then writing waits for persistence, keeps the draft after either failure and closes only on success', async () => {
   const calls = []
