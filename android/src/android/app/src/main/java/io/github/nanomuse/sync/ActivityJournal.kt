@@ -9,6 +9,7 @@ import org.json.JSONObject
 internal data class ActivityJournal(
     val feedEpoch: Long? = null,
     val stoppingFeedEpoch: Long? = null,
+    val feedUnavailable: Boolean = false,
     val outgoing: Map<String, String> = emptyMap(), // wire ID to the originating local session, if any
     val published: Set<String> = emptySet(),
     val removals: Set<Origin> = emptySet(),
@@ -22,17 +23,24 @@ internal data class ActivityJournal(
         return copy(feedEpoch = null, stoppingFeedEpoch = epoch, outgoing = emptyMap(), published = emptySet(), removals = emptySet())
     }
 
+    /** An older relay has not acknowledged a deletion or withdrawal. Keep the original
+     * epoch but stop collecting new text until a complete snapshot confirms sharing. */
+    fun unavailable(feed: Boolean): ActivityJournal = if (feed) {
+        copy(feedUnavailable = feedEpoch != null || stoppingFeedEpoch != null)
+    } else copy(notified = emptySet())
+
     fun observe(feed: SharedFeed): ActivityJournal {
         val epoch = feed.epoch.takeIf { feed.enabled }
-        if (stoppingFeedEpoch != null && epoch == stoppingFeedEpoch) return this
-        if (stoppingFeedEpoch == null && epoch == feedEpoch) return this
-        return copy(feedEpoch = epoch, stoppingFeedEpoch = null, outgoing = emptyMap(), published = emptySet(), removals = emptySet())
+        if (epoch == (stoppingFeedEpoch ?: feedEpoch)) return if (feedUnavailable) copy(feedUnavailable = false) else this
+        return copy(feedEpoch = epoch, stoppingFeedEpoch = null, feedUnavailable = false,
+            outgoing = emptyMap(), published = emptySet(), removals = emptySet())
     }
 
     fun observe(goals: SharedGoals): ActivityJournal =
         if (goals.enabled && goals.epoch == shareEpoch) this else copy(shareEpoch = null, clearing = false)
 
     fun append(scope: String, posts: List<FeedPost>, session: String?): ActivityJournal {
+        if (feedUnavailable) return this
         val epoch = feedEpoch ?: return this
         val fresh = posts.filter { it.shareable() }.associate { it.wireId(scope, epoch) to session.orEmpty() }
         return copy(outgoing = outgoing + fresh)
@@ -48,7 +56,7 @@ internal data class ActivityJournal(
         if (epoch != feedEpoch) this else copy(outgoing = outgoing - ids, published = published + ids, removals = removals - deleted)
 
     fun serialize(): String = JSONObject()
-        .put("feed", feedEpoch).put("stopping_feed", stoppingFeedEpoch)
+        .put("feed", feedEpoch).put("stopping_feed", stoppingFeedEpoch).put("feed_unavailable", feedUnavailable)
         .put("outgoing", JSONObject(outgoing)).put("published", JSONArray(published))
         .put("removals", JSONArray(removals.map { it.deletion() }))
         .put("goals", shareEpoch).put("clearing", clearing).put("notified", JSONArray(notified)).toString()
@@ -63,6 +71,7 @@ internal data class ActivityJournal(
             return ActivityJournal(
                 feedEpoch = if (o.isNull("feed")) null else o.getLong("feed"),
                 stoppingFeedEpoch = if (o.isNull("stopping_feed")) null else o.getLong("stopping_feed"),
+                feedUnavailable = o.optBoolean("feed_unavailable"),
                 outgoing = out.keys().asSequence().associateWith { out.getString(it) },
                 published = List(published.length()) { published.getString(it) }.toSet(),
                 removals = List(deletions.length()) { i ->

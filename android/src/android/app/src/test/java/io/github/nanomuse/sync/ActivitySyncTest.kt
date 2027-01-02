@@ -71,9 +71,34 @@ class ActivitySyncTest {
         assertTrue(restarted.observe(feed.copy(epoch = 8)).removals.isEmpty())
     }
 
+    @Test fun `a temporary relay rollback preserves offline deletes only for the original generation`() {
+        val remote = Origin("server-a", "post1")
+        val pending = ActivityJournal().observe(feed).remove(remote, device)
+        val missing = ActivityJournal.read(pending.unavailable(feed = true).serialize())
+        assertFalse(missing.view(scope, device).feedAvailable)
+        assertTrue(missing.append(scope, listOf(post), null).outgoing.isEmpty())
+        val restored = missing.observe(feed.copy(cursor = 30))
+        assertTrue(restored.view(scope, device).feedEnabled)
+        assertEquals(setOf(remote), restored.removals)
+        assertTrue(missing.observe(feed.copy(epoch = 8)).removals.isEmpty())
+        assertTrue(missing.observe(feed.copy(enabled = false)).removals.isEmpty())
+    }
+
+    @Test fun `a temporary relay rollback does not acknowledge pending withdrawals`() {
+        val before = ActivityJournal(shareEpoch = 5, clearing = true).observe(feed).stopFeed(feed.epoch)
+        val missing = before.unavailable(feed = true).unavailable(feed = false)
+        val restored = ActivityJournal.read(missing.serialize())
+        val plans = SharedGoals.read(scope, JSONObject(goals), null)
+        assertEquals(before, restored.observe(feed).observe(plans))
+        val changed = restored.observe(feed.copy(epoch = 9)).observe(plans.copy(epoch = 6))
+        assertNull(changed.stoppingFeedEpoch)
+        assertFalse(changed.clearing)
+        assertNull(changed.shareEpoch)
+    }
+
     @Test fun `turning off offline survives restart and a late upload receipt without replaying old posts`() {
         val active = ActivityJournal().observe(feed).append(scope, listOf(post), null)
-        val oldFormat = JSONObject(active.serialize()).apply { remove("stopping_feed") }
+        val oldFormat = JSONObject(active.serialize()).apply { remove("stopping_feed"); remove("feed_unavailable") }
         assertEquals(active, ActivityJournal.read(oldFormat.toString()))
         val cold = active.view(scope, device)
         assertTrue(cold.feedAvailable && cold.feedEnabled)

@@ -44,9 +44,9 @@ internal data class ActivityView(
 internal fun ActivityJournal.view(scope: String, device: String, feed: SharedFeed? = null, goals: SharedGoals? = null) =
     ActivityView(
         scope = scope,
-        feedEpoch = feed?.epoch ?: feedEpoch ?: stoppingFeedEpoch,
+        feedEpoch = if (feedUnavailable) null else feed?.epoch ?: feedEpoch ?: stoppingFeedEpoch,
         goalsEpoch = goals?.takeIf { it.enabled }?.epoch,
-        feedEnabled = feedEpoch != null,
+        feedEnabled = feedEpoch != null && !feedUnavailable,
         stoppingFeed = stoppingFeedEpoch != null,
         sharingGoals = shareEpoch != null && !clearing,
         clearingGoals = clearing,
@@ -132,18 +132,16 @@ internal object ActivitySync {
                 if (!current()) return
                 when (e.status) {
                     401 -> reset(context)
-                    404 -> runCatching {
+                    404, 405 -> runCatching {
+                        // Forget the cursor, not the outbox. Recovery must fetch a complete
+                        // snapshot and validate its epoch before sending anything.
                         if (feed) {
                             this.feed = null
-                            // A temporary rollback is not an acknowledgement of a withdrawal.
-                            update {
-                                if (it.stoppingFeedEpoch != null) it else it.observe(SharedFeed(0, 0, false, emptyList(), emptySet()))
-                            }
                         } else {
                             goals = null
                             clearNotices()
-                            update { it.copy(shareEpoch = if (it.clearing) it.shareEpoch else null, notified = emptySet()) }
                         }
+                        update { it.unavailable(feed) }
                     }
                     409 -> runCatching {
                         // sync_off can be just the feed toggle. Refresh this channel only.
