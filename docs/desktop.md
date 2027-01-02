@@ -78,6 +78,10 @@ desktop, and it installs over the old one (same application id).
 
 Levea is listed under **Design** in Connectors. Connect with its OAuth sign-in to edit videos, add captions and export MP4 files. Its tools follow the same approval rules as other MCP connectors.
 
+Automatio is listed under **Search & web** in Connectors. Its sign-in page asks what the connection may do. **Research and data** is the only box selected at first, and it is enough for web search, page reading and screenshots. It also includes other lookup tools, which you can switch off one by one on the connector's page in nanoMuse. Website publishing, the cloud browser and agent tasks are separate boxes that search does not need.
+
+The same page sets a daily spending limit in Automatio credits: 5,000, 20,000 (selected at first) or 100,000. Once it is reached, calls are refused with an error until 00:00 UTC, or until you raise or remove the limit in Automatio under **Integrations → API keys**.
+
 AI/ML API is listed under **Search** in Connectors, at `https://mcp.aimlapi.com/mcp`. Connect with its OAuth sign-in to give the agent web search, pages as Markdown, document parsing, social media data and AI models (chat, images, speech, embeddings) through one account. Runs of tools and models are billed to that AI/ML API account; finding tools and models and checking the balance are free. It is off until you connect it, and its tools follow the same approval rules as other MCP connectors ([docs](https://docs.aimlapi.com/quickstart/mcp)).
 
 MCP connectors accept tool lists in JSON or server-sent events (SSE), including CRLF event separators and JSON split across multiple data lines. Disabled tools are removed from the list advertised to the agent in either format.
