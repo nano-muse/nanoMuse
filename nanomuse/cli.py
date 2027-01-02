@@ -296,7 +296,12 @@ async def _slash(cmd: str, muse) -> bool:  # noqa: ANN001
                 "session": "until restart",
                 "always": "always",
             }.get(g.scope, f"until {_local_time(g.to_dict()['expires_at'] or '')}")
-            console.print(f"  [cyan]{g.key}[/cyan]  {until}")
+            paused = (
+                "  [yellow]paused[/yellow] (the policy changed since it was given)"
+                if g.paused
+                else ""
+            )
+            console.print(f"  [cyan]{g.key}[/cyan]  {until}{paused}")
     elif name == "revoke":
         if muse.sentinel.revoke(arg.strip()):
             console.print(f"[dim]revoked {arg.strip()}[/dim]")

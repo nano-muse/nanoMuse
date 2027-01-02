@@ -139,6 +139,17 @@ Concurrent calls to the same tool in one conversation wait for the pending appro
 
 Recurring reminders and triggers attached to a saved chat reuse that chat's permissions. Each standalone run still has its own conversation scope. Replacing a persisted permission with an until-restart permission removes the old disk record too, so it cannot return after restarting.
 
+The Python runtime records a fingerprint of the approval policy with each permission.
+Changing the mode, tool lists, egress allowlist, rules or taint tracking pauses permissions
+issued under the previous policy. Reordering lists has no effect, but rule order matters.
+The fingerprint does not track model changes, tool implementations or the audit path.
+
+After an upgrade, older permissions without a recorded policy start paused. Review them
+in **Permissions** or `/permissions` and grant access again when prompted. Schedules,
+reminders and triggers still run, but unattended steps that require approval may be
+skipped. Restoring the previous policy reactivates unexpired permissions recorded under
+that policy. Revoking a paused permission removes it permanently.
+
 In the app an unanswered card times out after `server.approval_timeout` seconds (default one hour) and counts as deny. The agent keeps accepting new messages while a card is waiting. Cards that were still pending when the server stopped are marked expired on restart; the run behind them is gone.
 
 ## Optional model observations
