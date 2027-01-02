@@ -24,7 +24,7 @@
   "devDependencies": {
     "@types/node": "^22.20.8",
     "builder-util-runtime": "9.7.0",
-    "electron": "44.11.6",
+    "electron": "45.8.3",
     "electron-builder": "^26.18.0",
     "typescript": "^5.6.0"
   },
