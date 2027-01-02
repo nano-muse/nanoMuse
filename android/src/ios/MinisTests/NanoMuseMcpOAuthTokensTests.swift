@@ -2,6 +2,15 @@ import XCTest
 @testable import Minis
 
 final class NanoMuseMcpOAuthTokensTests: XCTestCase {
+    func testPublicDiscoveryWithAndWithoutARegisteredApp() throws {
+        let challenge = NanoMuseMcpAuthDiscovery.authorizationChallenge
+        XCTAssertNil(try challenge(200, nil, false))
+        XCTAssertEqual(try challenge(200, nil, true), [:])
+        let header = #"Bearer resource_metadata="https://example.org/mcp-info""#
+        XCTAssertEqual(try challenge(401, header, true)?["resource_metadata"], "https://example.org/mcp-info")
+        XCTAssertThrowsError(try challenge(503, nil, true))
+    }
+
     @MainActor
     func testAsanaRejectsOldCredentialsAndPreservesCustomServers() async throws {
         let catalogue = NanoMuseConnectorsCatalogue.shared.connectors

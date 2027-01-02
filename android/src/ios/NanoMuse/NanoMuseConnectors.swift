@@ -148,7 +148,19 @@ enum NanoMuseMcpAuthDiscovery {
         }
     }
 
-    static func probe(url: String, redirectURI: String, clientId: String? = nil, clientSecret: String? = nil) async throws -> Probe {
+    /// A public tool list does not grant access to a registered app. An empty
+    /// challenge still starts discovery at the resource's well-known URL.
+    static func authorizationChallenge(status: Int, header: String?, requireOAuth: Bool) throws -> [String: String]? {
+        if (200..<300).contains(status) {
+            if !requireOAuth { return nil }
+        } else if status != 401 {
+            throw Failure(message: "The server answered \(status) to initialize")
+        }
+        return parseChallenge(header ?? "")
+    }
+
+    static func probe(url: String, redirectURI: String, clientId: String? = nil, clientSecret: String? = nil,
+                      requireOAuth: Bool = false) async throws -> Probe {
         guard let target = URL(string: url), let scheme = target.scheme, let host = target.host else {
             throw Failure(message: "The server address is not a URL")
         }
@@ -167,11 +179,10 @@ enum NanoMuseMcpAuthDiscovery {
         ])
         let (_, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw Failure(message: "The server did not answer") }
-        if (200..<300).contains(http.statusCode) { return .open }
-        guard http.statusCode == 401 else {
-            throw Failure(message: "The server answered \(http.statusCode) to initialize")
-        }
-        let challenge = parseChallenge(http.value(forHTTPHeaderField: "WWW-Authenticate") ?? "")
+        guard let challenge = try authorizationChallenge(
+            status: http.statusCode, header: http.value(forHTTPHeaderField: "WWW-Authenticate"),
+            requireOAuth: requireOAuth
+        ) else { return .open }
 
         var origin = "\(scheme)://\(host)"
         if let port = target.port { origin += ":\(port)" }
@@ -341,7 +352,7 @@ enum NanoMuseConnectors {
                 (connector.clientSecretRequired && (clientSecret ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 return .needsClient(developer: developer, redirectURI: MCPOAuthController.defaultRedirectURI)
             }
-            return await oauth(connector, clientId: clientId, clientSecret: clientSecret)
+            return await oauth(connector, clientId: clientId, clientSecret: clientSecret, requireOAuth: clientIdRequired)
         case .auto:
             return await oauth(connector, clientId: clientId, clientSecret: clientSecret)
         }
@@ -371,17 +382,23 @@ enum NanoMuseConnectors {
         return .connected
     }
 
-    private static func oauth(_ connector: NanoMuseConnector, clientId: String?, clientSecret: String?) async -> Outcome {
+    private static func oauth(_ connector: NanoMuseConnector, clientId: String?, clientSecret: String?,
+                              requireOAuth: Bool = false) async -> Outcome {
         let redirect = MCPOAuthController.defaultRedirectURI
         let probe: NanoMuseMcpAuthDiscovery.Probe
         do {
-            probe = try await NanoMuseMcpAuthDiscovery.probe(url: connector.url, redirectURI: redirect, clientId: clientId, clientSecret: clientSecret)
+            probe = try await NanoMuseMcpAuthDiscovery.probe(url: connector.url, redirectURI: redirect,
+                                                            clientId: clientId, clientSecret: clientSecret,
+                                                            requireOAuth: requireOAuth)
         } catch {
             return .failed(error.localizedDescription)
         }
-        if let issuer = connector.issuer {
-            guard case .oauth(let config, _, let resource) = probe, resource == connector.url,
-                  config.authorizationEndpoint.hasPrefix(issuer + "/"), config.tokenEndpoint.hasPrefix(issuer + "/") else {
+        if requireOAuth || connector.issuer != nil {
+            guard case .oauth(let config, _, let resource) = probe else {
+                return .failed(String(format: AppLocalized("Connector sign-in failed (%@). Check the connection and OAuth settings, then try again."), "invalid_oauth_metadata"))
+            }
+            if let issuer = connector.issuer,
+               resource != connector.url || !config.authorizationEndpoint.hasPrefix(issuer + "/") || !config.tokenEndpoint.hasPrefix(issuer + "/") {
                 return .failed(String(format: AppLocalized("Connector sign-in failed (%@). Check the connection and OAuth settings, then try again."), "invalid_oauth_metadata"))
             }
         }

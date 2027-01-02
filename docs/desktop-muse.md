@@ -499,6 +499,8 @@ page it opened, named for the page you came from; a pick in the sidebar starts f
     button), paste the client id and, if there is one, the secret; the id is kept like a
     registration, so the next sign-in there does not ask.
 
+    Built-in connectors that require your own OAuth app still need sign-in when the service lists its tools publicly. Choose *Sign in again* if you previously connected without signing in.
+
     **Asana** requires your own [Asana MCP app](https://developers.asana.com/docs/integrating-with-asanas-mcp-server).
     Allow your workspace, register the exact callback address shown on this computer,
     then enter both the client ID and secret. If you used the old connector, choose
