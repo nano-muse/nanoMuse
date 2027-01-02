@@ -51,6 +51,9 @@ class CallAssessment(BaseModel):
     retry_identity: str | None = None
     # Extra warnings ("command contains rm -rf", ...).
     warnings: list[str] = Field(default_factory=list)
+    # An explicit ``allow`` rule does not lift this call's warnings either: the person is
+    # asked each time.
+    always_ask: bool = False
     # This call changes a permission boundary or a standing instruction.
     requires_explicit_approval: bool = False
 

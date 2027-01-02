@@ -147,10 +147,11 @@ class Policy:
 
         # 6. a call that looks dangerous (``rm -rf``, ``curl | sh``, code that reads the
         # environment or deletes files) is never waved through by mode or by
-        # always_allow_tools — only an explicit rule can do that. In ``auto`` mode this is
+        # always_allow_tools — only an explicit rule can do that, and for a call marked
+        # ``always_ask`` not even a rule. In ``auto`` mode this is
         # what stops an unattended background pass from running it.
         if assessment.warnings:
-            if decision == Decision.ALLOW and not from_rule:
+            if decision == Decision.ALLOW and (not from_rule or assessment.always_ask):
                 decision = Decision.ASK
             reasons.extend(assessment.warnings)
         return PolicyResult(decision, reasons, tainted_ask, rule_ask)

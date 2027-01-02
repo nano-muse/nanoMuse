@@ -7,6 +7,7 @@ from nanomuse.tools.files import Files
 from nanomuse.tools.goal_tools import Goals
 from nanomuse.tools.mcp_tools import MCPManager, MCPTool
 from nanomuse.tools.memory_tools import Forget, ProfileDoc, Recall, Remember
+from nanomuse.tools.peers_tool import Peers
 from nanomuse.tools.reminder_tools import Reminders
 from nanomuse.tools.shell import PythonExecute, Shell
 from nanomuse.tools.skills_tool import Skills
@@ -26,6 +27,7 @@ __all__ = [
     "Goals",
     "MCPManager",
     "MCPTool",
+    "Peers",
     "ProfileDoc",
     "PythonExecute",
     "ReadEmails",

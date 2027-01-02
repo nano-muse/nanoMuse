@@ -133,6 +133,19 @@ nanomuse contacts remove-source Google
 
 The agent has the same view through its `contacts` tool; `doctor` reports how many people it knows and from where.
 
+## Peers
+
+```bash
+nanomuse peers invite                  # a code for one person, good once, for a day
+nanomuse peers accept CODE
+nanomuse peers approve NAME            # connects, after comparing fingerprints
+nanomuse peers list
+nanomuse peers log NAME                # the last 50 messages, with what was blocked
+nanomuse peers remove NAME
+```
+
+Another person's agent, connected once both of you agreed. Needs `[peers] enabled = true`; see [Peers](peers.md).
+
 ## Skills
 
 ```bash
