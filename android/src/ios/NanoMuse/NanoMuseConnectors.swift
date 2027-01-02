@@ -19,7 +19,7 @@ struct NanoMuseConnector: Identifiable, Equatable {
     enum Auth: Equatable {
         case none
         case key(header: String?, prefix: String, query: String?, hint: String)
-        case oauth(clientIdRequired: Bool, developer: String?)
+        case oauth(clientIdRequired: Bool, developer: String?, scope: String?)
         case auto
     }
 
@@ -71,7 +71,12 @@ struct NanoMuseConnector: Identifiable, Equatable {
         case "auto":
             auth = .auto
         default:
-            auth = .oauth(clientIdRequired: (a["clientIdRequired"] as? Bool) ?? false, developer: a["developer"] as? String)
+            let scope = (a["scope"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            auth = .oauth(
+                clientIdRequired: (a["clientIdRequired"] as? Bool) ?? false,
+                developer: a["developer"] as? String,
+                scope: (scope?.isEmpty == false) ? scope : nil
+            )
         }
     }
 
@@ -148,7 +153,7 @@ enum NanoMuseMcpAuthDiscovery {
         }
     }
 
-    static func probe(url: String, redirectURI: String, clientId: String? = nil, clientSecret: String? = nil) async throws -> Probe {
+    static func probe(url: String, redirectURI: String, clientId: String? = nil, clientSecret: String? = nil, scope fixedScope: String? = nil) async throws -> Probe {
         guard let target = URL(string: url), let scheme = target.scheme, let host = target.host else {
             throw Failure(message: "The server address is not a URL")
         }
@@ -195,7 +200,9 @@ enum NanoMuseMcpAuthDiscovery {
         guard let meta = await authorizationServer(asBase) else {
             return .key(hint: challenge["error_description"] ?? "")
         }
-        let scope = challenge["scope"]
+        let configuredScope = fixedScope?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scope = (configuredScope?.isEmpty == false ? configuredScope : nil)
+            ?? challenge["scope"]
             ?? (prm?["scopes_supported"] as? [String]).flatMap { $0.isEmpty ? nil : $0.joined(separator: " ") }
 
         let registered: (id: String, secret: String?)
@@ -336,7 +343,7 @@ enum NanoMuseConnectors {
             return .connected
         case .key(_, _, _, let hint):
             return .needsKey(hint: hint)
-        case .oauth(let clientIdRequired, let developer):
+        case .oauth(let clientIdRequired, let developer, _):
             if (clientIdRequired && (clientId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
                 (connector.clientSecretRequired && (clientSecret ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 return .needsClient(developer: developer, redirectURI: MCPOAuthController.defaultRedirectURI)
@@ -373,9 +380,11 @@ enum NanoMuseConnectors {
 
     private static func oauth(_ connector: NanoMuseConnector, clientId: String?, clientSecret: String?) async -> Outcome {
         let redirect = MCPOAuthController.defaultRedirectURI
+        var fixedScope: String?
+        if case .oauth(_, _, let s) = connector.auth { fixedScope = s }
         let probe: NanoMuseMcpAuthDiscovery.Probe
         do {
-            probe = try await NanoMuseMcpAuthDiscovery.probe(url: connector.url, redirectURI: redirect, clientId: clientId, clientSecret: clientSecret)
+            probe = try await NanoMuseMcpAuthDiscovery.probe(url: connector.url, redirectURI: redirect, clientId: clientId, clientSecret: clientSecret, scope: fixedScope)
         } catch {
             return .failed(error.localizedDescription)
         }
@@ -393,7 +402,7 @@ enum NanoMuseConnectors {
             return .needsKey(hint: hint)
         case .needsClient:
             var developer: String?
-            if case .oauth(_, let d) = connector.auth { developer = d }
+            if case .oauth(_, let d, _) = connector.auth { developer = d }
             return .needsClient(developer: developer, redirectURI: redirect)
         case .oauth(let config, let secret, _):
             let id = connector.serverId
@@ -411,7 +420,7 @@ enum NanoMuseConnectors {
             entry.oauth = config
             add(connector, entry)
             do {
-                try await MCPOAuthController.shared.authorize(server: id, oauth: config)
+                try await MCPOAuthController.shared.authorize(server: id, oauth: config, allowedScopes: fixedScope)
                 return .connected
             } catch {
                 if case MCPOAuthController.OAuthError.cancelled = error { return .cancelled }
@@ -919,7 +928,7 @@ private struct NanoMuseConnectorSheet: View {
             return AppLocalized("Open to everyone, no sign-in needed.")
         case .key(_, _, _, let hint):
             return String(format: AppLocalized("Needs a key from the service: %@. It is kept in the MCP entry on this phone only."), hint)
-        case .oauth(true, _):
+        case .oauth(true, _, _):
             return ""
         case .oauth:
             return String(format: AppLocalized("Signs in with your %@ account in the browser; nanoMuse registers itself with the service, so there is nothing to type. The token stays on this phone."), connector.name)

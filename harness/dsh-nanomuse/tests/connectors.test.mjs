@@ -17,9 +17,10 @@ async function serve(mode) {
     const json = (status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)) }
     // only the OAuth server publishes metadata; the probe falls back to the well-known paths when the challenge names none
     if (mode === 'oauth' && url.pathname === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${base}/mcp`, authorization_servers: [base], scopes_supported: ['mcp:tools'] })
-    if (mode === 'oauth' && url.pathname === '/.well-known/oauth-authorization-server') return json(200, { issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register`, code_challenge_methods_supported: ['S256'] })
+    if (mode === 'oauth-multi-scope' && url.pathname === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${base}/mcp`, authorization_servers: [base], scopes_supported: ['read:memory', 'spend:inference', 'write:memory'] })
+    if ((mode === 'oauth' || mode === 'oauth-multi-scope') && url.pathname === '/.well-known/oauth-authorization-server') return json(200, { issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register`, code_challenge_methods_supported: ['S256'] })
     if (url.pathname !== '/mcp') return json(404, {})
-    if (mode === 'oauth' && !req.headers.authorization) { res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"` }); return res.end() }
+    if ((mode === 'oauth' || mode === 'oauth-multi-scope') && !req.headers.authorization) { res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"` }); return res.end() }
     if (mode === 'key' && req.headers.authorization !== 'Bearer k') { res.writeHead(401, { 'www-authenticate': 'Bearer error="invalid_token", error_description="Bring a key"' }); return res.end() }
     if (req.method === 'DELETE') { res.writeHead(200); return res.end() }
     const chunks = []
@@ -228,4 +229,172 @@ test('the catalogue lists AI/ML API as an OAuth connector at its exact MCP endpo
   assert.equal(entry.docs, 'https://docs.aimlapi.com/quickstart/mcp')
   assert.match(entry.about.en, /billed/)
   assert.ok(entry.about.zh)
+})
+
+test('the catalogue lists Claude-Mem as an OAuth connector at its exact MCP endpoint', async () => {
+  const { CATALOGUE } = await import('../src/connectors-catalogue.ts')
+  const entry = CATALOGUE.find((c) => c.id === 'claude-mem')
+  assert.ok(entry)
+  assert.equal(entry.name, 'Claude-Mem')
+  assert.equal(entry.category, 'dev')
+  assert.equal(new URL(entry.url).host, 'cmem.ai')
+  assert.equal(entry.url, 'https://cmem.ai/api/mcp')
+  assert.deepEqual(entry.auth, { kind: 'oauth', scope: 'read:memory write:memory' })
+  assert.equal(entry.docs, 'https://cmem.ai/docs/claude')
+  assert.match(entry.about.en, /CMEM Cloud/)
+  assert.match(entry.about.zh, /CMEM Cloud/)
+})
+
+test('probeAuth: a catalogue OAuth scope limits access even when the server omits scope in WWW-Authenticate', async () => {
+  const server = await serve('oauth-multi-scope')
+  try {
+    const flow = await probeAuth(server.url, 'read:memory write:memory')
+    assert.equal(flow.kind, 'oauth')
+    assert.equal(flow.scope, 'read:memory write:memory')
+  } finally {
+    await server.close()
+  }
+})
+
+test('Claude-Mem: desktop rejects grants with spend:inference at sign-in and refresh, accepts memory-only scopes', async (t) => {
+  const mcpUrl = 'https://cmem.ai/api/mcp'
+  const issuer = 'https://cmem.ai'
+  const metadata = `${issuer}/.well-known/oauth-protected-resource/api/mcp`
+  const tokenEndpoint = `${issuer}/oauth/token`
+  const redirect = 'http://127.0.0.1:38417/oauth/callback'
+
+  const host = Object.create(NanomuseConnectors.prototype, { ctx: { value: { get: () => undefined } } })
+  Object.assign(host, {
+    port: 38417,
+    flows: new Map(),
+    listeners: new Set(),
+    refreshing: new Map(),
+    store: { connections: [], registrations: {} },
+    save: async () => {},
+  })
+
+  let refreshMode = 'disallowed'
+  const sentAuthHeaders = []
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (url === metadata) {
+      return Response.json({
+        resource: mcpUrl,
+        authorization_servers: [issuer],
+        scopes_supported: ['read:memory', 'write:memory', 'spend:inference'],
+      })
+    }
+    if (url === `${issuer}/.well-known/oauth-authorization-server`) {
+      return Response.json({
+        issuer,
+        authorization_endpoint: `${issuer}/oauth/authorize`,
+        token_endpoint: tokenEndpoint,
+        registration_endpoint: `${issuer}/oauth/register`,
+        code_challenge_methods_supported: ['S256'],
+      })
+    }
+    if (url === `${issuer}/oauth/register`) {
+      return Response.json({ client_id: 'cmem-client', token_endpoint_auth_method: 'none' })
+    }
+    if (url === tokenEndpoint) {
+      const form = new URLSearchParams(options.body)
+      if (form.get('grant_type') === 'authorization_code') {
+        if (form.get('code') === 'bad-scope') {
+          return Response.json({
+            access_token: 'leaked-signin-token',
+            refresh_token: 'bad-refresh',
+            expires_in: 3600,
+            scope: 'read:memory write:memory spend:inference',
+          })
+        }
+        return Response.json({
+          access_token: 'ok-signin-token',
+          refresh_token: 'ok-refresh-token',
+          expires_in: 3600,
+          scope: 'read:memory write:memory',
+        })
+      }
+      if (form.get('grant_type') === 'refresh_token') {
+        assert.equal(form.get('scope'), 'read:memory write:memory')
+        if (refreshMode === 'disallowed') {
+          return Response.json({
+            access_token: 'leaked-refresh-token',
+            refresh_token: 'bad-refresh-2',
+            expires_in: 3600,
+            scope: 'READ:MEMORY\tSPEND:INFERENCE',
+          })
+        }
+        if (refreshMode === 'omitted') {
+          return Response.json({
+            access_token: 'ok-refreshed-omitted-token',
+            expires_in: 3600,
+          })
+        }
+        return Response.json({
+          access_token: 'ok-refreshed-token',
+          refresh_token: 'ok-refresh-token-2',
+          expires_in: 3600,
+          scope: 'read:memory write:memory',
+        })
+      }
+    }
+    assert.equal(url, mcpUrl)
+    if (!options.headers?.authorization) {
+      return new Response(null, { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}"` } })
+    }
+    sentAuthHeaders.push(options.headers.authorization)
+    const { method, id } = JSON.parse(options.body)
+    return Response.json({ jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'search_memory', description: 'Search memory' }] } : {} })
+  })
+
+  // 1. Sign-in rejection when server returns spend:inference
+  const badFlow = await host.connect({ service: 'claude-mem' })
+  assert.equal(badFlow.kind, 'authorize')
+  const badAuthUrl = new URL(badFlow.url)
+  assert.equal(badAuthUrl.searchParams.get('scope'), 'read:memory write:memory')
+  const reply = { writeHead(status) { this.status = status; return this }, end() {} }
+  await host.callback(new URL(`${redirect}?state=${badAuthUrl.searchParams.get('state')}&code=bad-scope`), reply)
+  assert.equal(reply.status, 502)
+  assert.equal(host.flow(badFlow.flow).status, 'failed')
+  assert.match(host.flow(badFlow.flow).error, /spend:inference/i)
+  assert.equal(host.store.connections.length, 0)
+  assert.equal(sentAuthHeaders.length, 0)
+
+  // 2. Sign-in succeeds when server returns memory-only scopes
+  const goodFlow = await host.connect({ service: 'claude-mem' })
+  assert.equal(goodFlow.kind, 'authorize')
+  const goodState = new URL(goodFlow.url).searchParams.get('state')
+  await host.callback(new URL(`${redirect}?state=${goodState}&code=good-scope`), reply)
+  assert.equal(reply.status, 200)
+  assert.equal(host.flow(goodFlow.flow).status, 'done')
+  assert.equal(host.store.connections.length, 1)
+  const conn = host.store.connections[0]
+  assert.equal(conn.state, 'ok')
+  assert.equal(conn.auth.accessToken, 'ok-signin-token')
+  assert.equal(conn.auth.scope, 'read:memory write:memory')
+
+  // 3. Refresh rejection when server returns spend:inference (case-insensitive, tab-separated)
+  conn.auth.expiresAt = Date.now() - 10_000
+  refreshMode = 'disallowed'
+  const rejectedView = await host.retry(conn.id)
+  assert.equal(rejectedView.state, 'reauth')
+  assert.match(rejectedView.error, /spend:inference/i)
+  assert.equal(conn.auth.accessToken, 'ok-signin-token')
+  assert.ok(!sentAuthHeaders.includes('Bearer leaked-refresh-token'))
+
+  // 4. Refresh succeeds when server returns memory-only scopes
+  conn.auth.expiresAt = Date.now() - 10_000
+  refreshMode = 'valid'
+  const refreshedView = await host.retry(conn.id)
+  assert.equal(refreshedView.state, 'ok')
+  assert.equal(conn.auth.accessToken, 'ok-refreshed-token')
+  assert.equal(conn.auth.scope, 'read:memory write:memory')
+  assert.ok(sentAuthHeaders.includes('Bearer ok-refreshed-token'))
+
+  // 5. Refresh also succeeds when server omits scope (RFC 6749 §5.1) while keeping pinned scope
+  conn.auth.expiresAt = Date.now() - 10_000
+  refreshMode = 'omitted'
+  const omittedView = await host.retry(conn.id)
+  assert.equal(omittedView.state, 'ok')
+  assert.equal(conn.auth.accessToken, 'ok-refreshed-omitted-token')
+  assert.equal(conn.auth.scope, 'read:memory write:memory')
 })

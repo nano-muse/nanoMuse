@@ -106,8 +106,9 @@ object Connectors {
 
     private suspend fun oauth(context: Context, repo: MCPRepository, connector: Connector, clientId: String? = null, clientSecret: String? = null): Outcome {
         val redirect = MCPOAuthController.DEFAULT_REDIRECT_URI
+        val fixedScope = (connector.auth as? ConnectorAuth.OAuth)?.scope
         val probe = try {
-            withContext(Dispatchers.IO) { McpAuthDiscovery.probe(connector.url, redirect, clientId, clientSecret) }
+            withContext(Dispatchers.IO) { McpAuthDiscovery.probe(connector.url, redirect, clientId, clientSecret, fixedScope) }
         } catch (e: Exception) {
             AppLogger.warning(TAG, "probe '${connector.id}' failed: ${e.message}")
             return Outcome.Failed(e.message ?: "The server did not answer")
@@ -133,7 +134,7 @@ object Connectors {
                 MCPOAuthStore.setClientSecret(context, id, probe.clientSecret)
                 // the entry first, so the upstream MCP page can re-authorize it too
                 add(repo, connector, server(connector).copy(oauth = probe.config))
-                when (val result = MCPOAuthController(context).authorize(id, connector.url, probe.config)) {
+                when (val result = MCPOAuthController(context).authorize(id, connector.url, probe.config, allowedScopes = fixedScope)) {
                     is MCPOAuthController.Result.Success -> {
                         materialize(context, repo, id)
                         Outcome.Connected
@@ -169,8 +170,12 @@ object Connectors {
         val now = System.currentTimeMillis()
         for (server in repo.servers.value) {
             val oauth = server.oauth?.takeIf { it.isConfigured } ?: continue
-            val retiredUrl = ConnectorsCatalogue.entry(context, server.id)?.retiredUrl
+            val connector = ConnectorsCatalogue.entry(context, server.id)
+            val retiredUrl = connector?.retiredUrl
             if (retiredUrl != null && server.url == retiredUrl) continue
+            val pinnedScope = (connector?.auth as? ConnectorAuth.OAuth)
+                ?.takeIf { server.url == connector.url || (retiredUrl != null && server.url == retiredUrl) }
+                ?.scope?.trim()?.takeIf { it.isNotEmpty() }
             val tokens = MCPOAuthStore.tokens(context, server.id) ?: continue
             val refresh = tokens.refreshToken ?: continue
             if (tokens.expiresAtMs <= 0 || tokens.expiresAtMs - now > REFRESH_AHEAD_MS) continue
@@ -179,13 +184,14 @@ object Connectors {
                 "refresh_token" to refresh,
                 "client_id" to oauth.clientId,
             )
+            pinnedScope?.let { form["scope"] = it }
             MCPOAuthStore.clientSecret(context, server.id)?.let { form["client_secret"] = it }
             McpPkce.canonicalResourceUri(server.url)?.let { form["resource"] = it }
             val body = form.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
             try {
                 val req = McpOAuthTokens.request(oauth.tokenEndpoint, body)
                 http.newCall(req).execute().use { resp ->
-                    val updated = McpOAuthTokens.parse(resp.code, resp.body?.string().orEmpty())
+                    val updated = McpOAuthTokens.parse(resp.code, resp.body?.string().orEmpty(), allowedScopes = pinnedScope)
                     val expiresIn = updated.expiresIn
                     MCPOAuthStore.setTokens(
                         context, server.id,

@@ -51,6 +51,33 @@ final class NanoMuseMcpOAuthTokensTests: XCTestCase {
         assertFailure("HTTP 302", status: 302, body: #"{"access_token":"fixture-access"}"#)
     }
 
+    func testPinnedScopesRejectDisallowedOrNonStringScopes() throws {
+        let valid = try NanoMuseMcpOAuthTokens.parse(
+            status: 200,
+            data: Data(#"{"access_token":"fixture-access","scope":"READ:MEMORY"}"#.utf8),
+            allowedScopes: "read:memory write:memory"
+        )
+        XCTAssertEqual(valid.scope, "READ:MEMORY")
+
+        let omitted = try NanoMuseMcpOAuthTokens.parse(
+            status: 200,
+            data: Data(#"{"access_token":"fixture-access"}"#.utf8),
+            allowedScopes: "read:memory write:memory"
+        )
+        XCTAssertNil(omitted.scope)
+
+        for body in [
+            #"{"access_token":"fixture-access","scope":"read:memory spend:inference"}"#,
+            #"{"access_token":"fixture-access","scope":["read:memory"]}"#,
+        ] {
+            XCTAssertThrowsError(try NanoMuseMcpOAuthTokens.parse(
+                status: 200, data: Data(body.utf8), allowedScopes: "read:memory write:memory"
+            )) {
+                XCTAssertEqual(($0 as? NanoMuseMcpOAuthTokens.Failure)?.code, "invalid_scope")
+            }
+        }
+    }
+
     private func assertFailure(_ code: String, status: Int, body: String,
                                file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertThrowsError(try NanoMuseMcpOAuthTokens.parse(status: status, data: Data(body.utf8)), file: file, line: line) {

@@ -15,8 +15,10 @@ export type CatalogueAuth =
    * services do not register clients by themselves (`clientIdRequired`): the person
    * creates an OAuth app in the vendor's developer settings (`developer`) with our
    * loopback redirect URI and pastes its client id (and secret, if it has one).
+   * When `scope` is set, registration and authorization request only those scopes
+   * instead of falling back to every scope advertised by the server's metadata.
    */
-  | { kind: 'oauth'; clientIdRequired?: true; clientSecretRequired?: true; issuer?: string; developer?: string }
+  | { kind: 'oauth'; clientIdRequired?: true; clientSecretRequired?: true; issuer?: string; developer?: string; scope?: string }
   /** A key the person pastes; sent as a header or a query parameter. */
   | { kind: 'key'; header?: string; prefix?: string; query?: string; where: string }
   /** No credential at all. */
@@ -135,6 +137,8 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Ask questions about any public GitHub repository.', zh: '就任何公开的 GitHub 仓库提问。' } },
   { id: 'context7', name: 'Context7', category: 'dev', url: 'https://mcp.context7.com/mcp', auth: { kind: 'auto' }, docs: 'https://context7.com/docs', color: '#111827',
     about: { en: 'Up-to-date documentation for libraries and frameworks.', zh: '各种库与框架的最新文档。' } },
+  { id: 'claude-mem', name: 'Claude-Mem', category: 'dev', url: 'https://cmem.ai/api/mcp', auth: { kind: 'oauth', scope: 'read:memory write:memory' }, docs: 'https://cmem.ai/docs/claude', color: '#D86441',
+    about: { en: 'Search and save your project notes and coding memory in CMEM Cloud.', zh: '在 CMEM Cloud 中搜索和保存你的项目笔记与编程记忆。' } },
 
   // ---- data: databases and platforms
   { id: 'supabase', name: 'Supabase', category: 'data', url: 'https://mcp.supabase.com/mcp', auth: { kind: 'oauth' }, docs: 'https://supabase.com/docs/guides/getting-started/mcp', icon: 'supabase', color: '#3FCF8E',

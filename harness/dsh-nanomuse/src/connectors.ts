@@ -141,6 +141,34 @@ function pinnedIssuer(connection: Pick<Connection, 'service' | 'url'>): string |
   return auth?.kind === 'oauth' ? auth.issuer : undefined
 }
 
+function pinnedScope(connection: Pick<Connection, 'service' | 'url'>): string | undefined {
+  const auth = catalogueEntry(connection.service, connection.url)?.auth
+  return auth?.kind === 'oauth' ? auth.scope?.trim() || undefined : undefined
+}
+
+function parseScopes(scope: string | undefined): string[] {
+  return typeof scope === 'string' ? scope.trim().split(/\s+/).filter(Boolean) : []
+}
+
+function assertAllowedScopes(granted: unknown, connection: Pick<Connection, 'service' | 'url'>): string | undefined {
+  const allowedText = pinnedScope(connection)
+  if (granted === undefined || granted === null) return undefined
+  if (typeof granted !== 'string') {
+    if (!allowedText) return undefined
+    throw new RelayError(502, 'token_refused', 'The token endpoint returned an invalid OAuth scope')
+  }
+  const tokens = parseScopes(granted)
+  if (!tokens.length) return undefined
+  if (allowedText) {
+    const allowed = new Set(parseScopes(allowedText).map((s) => s.toLowerCase()))
+    const disallowed = tokens.filter((s) => !allowed.has(s.toLowerCase()))
+    if (disallowed.length) {
+      throw new RelayError(502, 'token_refused', `The token endpoint granted disallowed OAuth scope: ${disallowed.join(' ')}`)
+    }
+  }
+  return tokens.join(' ')
+}
+
 interface AsMeta {
   issuer: string
   authorization_endpoint: string
@@ -319,7 +347,7 @@ export default class NanomuseConnectors extends Service {
     if (wants.kind === 'none') return { kind: 'connected', id: await this.finish(base, { kind: 'none' }, followOffer) }
 
     // OAuth, or find out
-    const probe = await probeAuth(url)
+    const probe = await probeAuth(url, wants.kind === 'oauth' ? wants.scope : undefined)
     const issuer = wants.kind === 'oauth' ? wants.issuer : undefined
     if (issuer && (probe.kind !== 'oauth' || probe.resource !== url || probe.as.issuer !== issuer ||
         !probe.as.authorization_endpoint.startsWith(`${issuer}/`) || !probe.as.token_endpoint.startsWith(`${issuer}/`))) {
@@ -521,7 +549,8 @@ export default class NanomuseConnectors extends Service {
     const run = (async () => {
       if (c.auth.kind !== 'oauth' || !c.auth.refreshToken) return
       const form = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: c.auth.refreshToken, client_id: c.auth.clientId, resource: c.auth.resource })
-      if (c.auth.scope) form.set('scope', c.auth.scope)
+      const requestedScope = pinnedScope(c) ?? c.auth.scope
+      if (requestedScope) form.set('scope', requestedScope)
       let tokens: TokenResponse
       try {
         tokens = await tokenRequest(c.auth.tokenEndpoint, form, c.auth, c)
@@ -839,7 +868,7 @@ type Probe = { kind: 'open' } | { kind: 'key'; hint: string } | { kind: 'oauth';
 const INITIALIZE = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: CLIENT_NAME, version: '0.1' } } })
 
 /** What the server wants: nothing, a key, or the MCP authorization flow (and where its authorization server is). */
-async function probeAuth(url: string): Promise<Probe> {
+async function probeAuth(url: string, fixedScope?: string): Promise<Probe> {
   const res = await fetch(url, { method: 'POST', headers: mcpHeaders(), body: INITIALIZE, redirect: 'manual', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
   await res.body?.cancel().catch(() => undefined)
   if (res.ok) return { kind: 'open' }
@@ -856,7 +885,7 @@ async function probeAuth(url: string): Promise<Probe> {
   const asBase = prm?.authorization_servers?.[0] ?? target.origin
   const as = await asMetadata(asBase)
   if (!as) return { kind: 'key', hint: challenge.error_description ?? '' }
-  const scope = challenge.scope ?? (prm?.scopes_supported?.length ? prm.scopes_supported.join(' ') : undefined)
+  const scope = fixedScope?.trim() || challenge.scope || (prm?.scopes_supported?.length ? prm.scopes_supported.join(' ') : undefined)
   return { kind: 'oauth', as, resource: prm?.resource ?? url, scope }
 }
 
@@ -921,6 +950,9 @@ async function tokenRequest(endpoint: string, form: URLSearchParams, client: { c
     throw new RelayError(502, refused ? 'token_refused' : 'token', `The token endpoint answered ${res.status}: ${detail}`)
   }
   if (typeof tokens?.access_token !== 'string' || !tokens.access_token.trim()) throw new RelayError(502, 'token', 'The token endpoint returned no access token')
+  const grantedScope = assertAllowedScopes(tokens.scope, connection)
+  if (grantedScope !== undefined) tokens.scope = grantedScope
+  else delete tokens.scope
   return tokens
 }
 

@@ -64,6 +64,35 @@ class McpOAuthTokensTest {
         assertFailure("HTTP 302", 302, """{"access_token":"fixture-access"}""")
     }
 
+    @Test
+    fun `pinned scopes reject disallowed or non-string scopes`() {
+        val valid = McpOAuthTokens.parse(
+            200,
+            """{"access_token":"fixture-access","scope":"READ:MEMORY"}""",
+            allowedScopes = "read:memory write:memory",
+        )
+        assertEquals("READ:MEMORY", valid.scope)
+
+        val omitted = McpOAuthTokens.parse(
+            200,
+            """{"access_token":"fixture-access"}""",
+            allowedScopes = "read:memory write:memory",
+        )
+        assertNull(omitted.scope)
+
+        for (body in listOf(
+            """{"access_token":"fixture-access","scope":"read:memory spend:inference"}""",
+            """{"access_token":"fixture-access","scope":["read:memory"]}""",
+        )) {
+            try {
+                McpOAuthTokens.parse(200, body, allowedScopes = "read:memory write:memory")
+                fail("Expected invalid_scope rejection")
+            } catch (error: McpOAuthTokens.Failure) {
+                assertEquals("invalid_scope", error.code)
+            }
+        }
+    }
+
     private fun assertFailure(code: String, status: Int, body: String) {
         try {
             McpOAuthTokens.parse(status, body)

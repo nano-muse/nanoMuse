@@ -48,6 +48,7 @@ sealed class ConnectorAuth {
         val developer: String? = null,
         val clientSecretRequired: Boolean = false,
         val issuer: String? = null,
+        val scope: String? = null,
     ) : ConnectorAuth() {
         fun needsClient(id: String?, secret: String?): Boolean =
             (clientIdRequired && id.isNullOrBlank()) || (clientSecretRequired && secret.isNullOrBlank())
@@ -109,6 +110,7 @@ object ConnectorsCatalogue {
                         developer = auth?.optString("developer", "")?.ifBlank { null },
                         clientSecretRequired = auth?.optBoolean("clientSecretRequired", false) == true,
                         issuer = auth?.optString("issuer", "")?.ifBlank { null },
+                        scope = auth?.optString("scope", "")?.ifBlank { null },
                     )
                 },
                 docs = o.optString("docs", ""),

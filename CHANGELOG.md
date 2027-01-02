@@ -4,6 +4,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+- Added Claude-Mem (CMEM Cloud) to the connector catalogue for desktop and phones, with OAuth sign-in limited to memory scopes, so the agent can search and save project notes and coding memory.
+
 ### Cloud
 
 - Fixed profile documents such as `USER.md` missing on other devices. Uploading a different copy without a revision now reports a conflict. For #1169.
