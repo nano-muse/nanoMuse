@@ -1108,6 +1108,17 @@
     <string name="nm_sync_delete_sub">Inaalis sa nanoMuse Cloud ang teksto ng mga usapan mo. Pinapanatili ng bawat device ang mayroon na ito; nananatiling naka-on ang sync.</string>
     <string name="nm_sync_delete_confirm">Aalisin ang mga usapang itinago sa nanoMuse Cloud. Mananatili kung ano ang mga chat sa mga device mo.</string>
     <string name="nm_sync_deleted">Nabura ang mga na-sync na usapan.</string>
+    <string name="nm_sync_feed">Ipakita ang Feed sa lahat ng device ko</string>
+    <string name="nm_sync_feed_sub">Bagong teksto lang, pati mga tahimik na resulta. Nananatili rito ang mga inihandang post. Buburahin ang mga ibinahaging kopya kapag pinatay ito.</string>
+    <string name="nm_sync_feed_delete">Burahin sa lahat ng device</string>
+    <string name="nm_sync_goals">Ibahagi ang mga layunin ng device na ito</string>
+    <string name="nm_sync_goals_sub">Ibahagi ang kasalukuyan at bagong layunin at mga hakbang. Dito lang isasagawa ang mga ito.</string>
+    <string name="nm_goal_proposal">Iminungkahing pagbabago ng plano</string>
+    <string name="nm_goal_accept">Tanggapin</string>
+    <string name="nm_goal_reject">Tanggihan</string>
+    <string name="nm_goal_decision_waiting">Naipadala na. Hinihintay ang kumpirmasyon ng %1$s.</string>
+    <string name="nm_activity_sync_error">Hindi makumpirma ang pagbabago. Suriin ang koneksyon at subukang muli.</string>
+    <string name="nm_sync_activity_purge">Aalisin din ang mga naka-sync na post at layunin. Mananatili ang mga orihinal sa kani-kanilang device.</string>
     <string name="nm_sync_from">Mula sa %1$s</string>
     <string name="nm_sync_attachment_note">[Attachment %1$s, nananatili sa device kung saan ito ginawa]</string>
 

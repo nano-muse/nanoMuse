@@ -270,7 +270,7 @@ object FeedFlow {
             }
             return
         }
-        val result = FeedStore.append(drafts)
+        val result = FeedStore.append(drafts, sessionId = sessionId.takeUnless { isFeedSession(context, it) })
         if (!isFeedSession(context, sessionId)) return
         if (result.written.isEmpty() && result.droppedByLimit == 0) {
             lastWritten = emptyList()

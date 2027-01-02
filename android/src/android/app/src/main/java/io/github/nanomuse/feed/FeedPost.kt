@@ -24,6 +24,8 @@ data class FeedPost(
     val goalId: String = "",
     val sourceSessions: List<String> = emptyList(),
     val chatBased: Boolean = false,
+    /** Stable across likes, reloads and local backup. Older posts have no sync identity. */
+    val localId: String = "",
 ) {
     val id: String get() = "$day/${"%02d".format(Locale.ROOT, index)}"
 
@@ -43,6 +45,7 @@ data class FeedPost(
         if (goalId.isNotBlank()) appendLine("goal-id: ${escape(goalId)}")
         if (sourceSessions.isNotEmpty()) appendLine("source-sessions: ${sourceSessions.joinToString(",")}")
         if (chatBased) appendLine("chat-based: true")
+        if (localId.isNotBlank()) appendLine("post-id: $localId")
         if (liked) appendLine("liked: true")
         appendLine("---")
         appendLine()
@@ -80,6 +83,7 @@ data class FeedPost(
                 goalId = meta["goal-id"].orEmpty(),
                 preparation = meta["preparation"].orEmpty(),
                 chatBased = meta["chat-based"] == "true",
+                localId = meta["post-id"].orEmpty(),
                 sourceSessions = meta["source-sessions"].orEmpty().split(",").filter { it.isNotEmpty() },
             )
         }

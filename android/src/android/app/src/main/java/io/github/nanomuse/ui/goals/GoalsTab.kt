@@ -84,6 +84,9 @@ import io.github.nanomuse.goals.GoalFlow
 import io.github.nanomuse.goals.GoalStatus
 import io.github.nanomuse.ui.home.MuseTones
 import io.github.nanomuse.goals.GoalStore
+import io.github.nanomuse.sync.ActivitySync
+import io.github.nanomuse.sync.ProposalNotice
+import io.github.nanomuse.sync.SharedGoal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -110,6 +113,19 @@ fun GoalsTab(
     val scope = rememberCoroutineScope()
     val store = remember { GoalStore.get(context) }
     val goals by store.goals.collectAsState()
+    val activity by ActivitySync.view.collectAsState()
+    val shared = remember(activity.goals) { activity.goals.sortedByDescending { it.pending } }
+    var reviewing by remember { mutableStateOf<SharedGoal?>(null) }
+    val requested by ProposalNotice.requested.collectAsState()
+    LaunchedEffect(requested) { ActivitySync.syncSoon(context, "goals") }
+    LaunchedEffect(requested, shared, activity.goalsAvailable) {
+        if (!activity.goalsAvailable) return@LaunchedEffect
+        val route = requested ?: return@LaunchedEffect
+        reviewing = shared.firstOrNull { it.pending && it.route == route }
+        ProposalNotice.requested.compareAndSet(route, null)
+    }
+    LaunchedEffect(shared, reviewing) { if (reviewing !in shared) reviewing = null }
+    reviewing?.takeIf { it in shared }?.let { goal -> SharedGoalReview(goal) { reviewing = null } }
     val taskStore = remember { ScheduledTaskStore(context) }
     val routines by taskStore.observe().collectAsState(initial = taskStore.all())
     val visibleRoutines = remember(routines) { routines.filterNot { it.hidden }.sortedByDescending { it.createdAt } }
@@ -129,7 +145,7 @@ fun GoalsTab(
         starAsk = ask
     }
     // Index of the "Create a goal" header, for the tracking "+" to scroll to.
-    val createIndex = 1 + 1 + maxOf(activeGoals.size, 1) + (if (starAsk != null) 1 else 0) + 1 + maxOf(visibleRoutines.size, 1) + 1
+    val createIndex = 3 + maxOf(activeGoals.size + shared.size, 1) + (if (starAsk != null) 1 else 0) + 1 + maxOf(visibleRoutines.size, 1)
 
     LazyColumn(
         state = listState,
@@ -151,7 +167,10 @@ fun GoalsTab(
                 onAdd = { scope.launch { listState.animateScrollToItem(createIndex) } },
             )
         }
-        if (activeGoals.isEmpty()) {
+        items(shared, key = { "shared-${it.origin.key}" }) { goal ->
+            SharedGoalRow(goal) { reviewing = goal }
+        }
+        if (activeGoals.isEmpty() && shared.isEmpty()) {
             item(key = "tracking-empty") {
                 Text(
                     stringResource(R.string.nm_goals_tracking_empty),

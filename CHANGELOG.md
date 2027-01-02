@@ -89,6 +89,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Added optional Feed sharing for new text posts and quiet results, grouped by day and source device. For #1170.
+- Added per-device goal sharing and phone review of proposed plan changes. Goals still run only on the device that created them. For #593.
 - Fixed sync treating unreadable messages, hidden chats and interrupted restores as deletions. For #1041.
 - Corrected the format of mislabeled or resized chat images when sending and syncing them.
 - Fixed native Gemini image requests failing with HTTP 400 when the model rejected the text output limit. For #1131.

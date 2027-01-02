@@ -72,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -89,6 +90,7 @@ import io.github.nanomuse.feed.FeedPreparationRunner
 import io.github.nanomuse.feed.FeedFlow
 import io.github.nanomuse.feed.FeedPost
 import io.github.nanomuse.feed.FeedStore
+import io.github.nanomuse.sync.ActivitySync
 import io.github.nanomuse.ui.home.MuseTones
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,6 +124,7 @@ fun FeedTab(
 ) {
     val context = LocalContext.current
     val savedPosts by FeedStore.posts.collectAsState()
+    val activity by ActivitySync.view.collectAsState()
     val protected by io.github.nanomuse.guard.SessionAccess.protected.collectAsState()
     val goalStore = remember(context) { io.github.nanomuse.goals.GoalStore.get(context) }
     val goals by goalStore.goals.collectAsState()
@@ -158,7 +161,9 @@ fun FeedTab(
 
     LaunchedEffect(posts, infoPost) { if (infoPost != null && infoPost !in posts) infoPost = null }
     val deadline = currentGoalDeadline()
-    val days = remember(posts) { posts.groupBy { it.day }.toList() }
+    val localDays = remember(posts) { posts.groupBy { it.day } }
+    val remoteDays = remember(activity.posts) { activity.posts.sortedByDescending { it.createdAt }.groupBy { it.day } }
+    val days = remember(localDays, remoteDays) { (localDays.keys + remoteDays.keys).sortedDescending() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(MuseTones.canvas),
@@ -173,12 +178,18 @@ fun FeedTab(
             if (!introAck) item(key = "intro") { IntroCard(onEdit = { editPrefs = true }, onAck = { FeedFlow.acknowledgeIntro(context) }) }
             if (deadline == null) item(key = "empty") { EmptyState(generating = generating, onWriteNow = { FeedFlow.generateNow(context) }) }
         } else {
-            days.forEachIndexed { i, (day, dayPosts) ->
-                item(key = "day-$day") { DayTitle(dayLabel(day, dayPosts.first().createdAt)) }
+            days.forEachIndexed { i, day ->
+                val dayPosts = localDays[day].orEmpty()
+                val shared = remoteDays[day].orEmpty()
+                val latest = maxOf(dayPosts.firstOrNull()?.createdAt ?: 0L, shared.firstOrNull()?.createdAt ?: 0L)
+                item(key = "day-$day") { DayTitle(dayLabel(day, latest)) }
                 if (i == 0 && !introAck) {
                     item(key = "intro") { IntroCard(onEdit = { editPrefs = true }, onAck = { FeedFlow.acknowledgeIntro(context) }) }
                 }
                 if (i == 0 && generating) item(key = "generating") { Box(Modifier.animateItem()) { GeneratingCard() } }
+                if (shared.isNotEmpty() && dayPosts.isNotEmpty()) {
+                    item(key = "local-source-$day") { FeedSource(io.github.nanomuse.hub.Hub.name(context)) }
+                }
                 items(dayPosts, key = { it.id }) { post -> // the model leads with what matters most
                     PostCard(
                         post = post,
@@ -187,6 +198,10 @@ fun FeedTab(
                         onInfo = { infoPost = post },
                         modifier = Modifier.animateItem(), // new posts settle in, removed ones fade out
                     )
+                }
+                shared.groupBy { it.origin.device }.forEach { (device, group) ->
+                    item(key = "source-$day-$device") { FeedSource(group.first().deviceName) }
+                    items(group, key = { "remote-${it.origin.key}" }) { post -> SharedPostCard(post) }
                 }
             }
         }
@@ -226,7 +241,8 @@ fun FeedTab(
                 TextButton(onClick = { FeedStore.delete(post); infoPost = null }) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.nm_feed_delete), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(if (ActivitySync.isShared(post)) R.string.nm_sync_feed_delete else R.string.nm_feed_delete),
+                        color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -249,7 +265,7 @@ private fun DayTitle(text: String) {
         lineHeight = 28.sp,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp),
+        modifier = Modifier.semantics { heading() }.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp),
     )
 }
 

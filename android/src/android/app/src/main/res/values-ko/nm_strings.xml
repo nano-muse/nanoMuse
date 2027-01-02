@@ -1104,6 +1104,17 @@
     <string name="nm_sync_delete_sub">대화 텍스트를 nanoMuse Cloud에서 삭제합니다. 각 기기는 이미 가진 것을 유지하고, 동기화는 켜진 채로 남습니다.</string>
     <string name="nm_sync_delete_confirm">nanoMuse Cloud에 보관된 대화가 삭제됩니다. 기기의 채팅은 그대로 남습니다.</string>
     <string name="nm_sync_deleted">동기화된 대화를 삭제했습니다.</string>
+    <string name="nm_sync_feed">모든 기기에 피드 표시</string>
+    <string name="nm_sync_feed_sub">알림 없는 결과를 포함해 새 텍스트만 동기화합니다. 자료를 바탕으로 준비한 게시물은 이 기기에 남습니다. 끄면 공유 사본이 삭제됩니다.</string>
+    <string name="nm_sync_feed_delete">모든 기기에서 삭제</string>
+    <string name="nm_sync_goals">이 기기의 목표 공유</string>
+    <string name="nm_sync_goals_sub">기존 목표와 새 목표 및 단계를 공유합니다. 이 기기에서만 실행합니다.</string>
+    <string name="nm_goal_proposal">계획 변경 제안</string>
+    <string name="nm_goal_accept">수락</string>
+    <string name="nm_goal_reject">거절</string>
+    <string name="nm_goal_decision_waiting">결정을 보냈습니다. %1$s 기기의 확인을 기다리고 있습니다.</string>
+    <string name="nm_activity_sync_error">변경 사항을 확인하지 못했습니다. 연결을 확인하고 다시 시도하세요.</string>
+    <string name="nm_sync_activity_purge">동기화된 피드와 목표도 삭제합니다. 원본은 각 기기에 남습니다.</string>
     <string name="nm_sync_from">%1$s에서</string>
     <string name="nm_sync_attachment_note">[첨부 파일 %1$s, 만든 기기에 남습니다]</string>
 

@@ -766,7 +766,8 @@ class MainActivity : ComponentActivity() {
             }
             // nanoMuse: a tab of the home shell (the Feed, from its notification)
             is DeepLinkAction.OpenHomeTab -> {
-                io.github.nanomuse.ui.home.HomeShell.openTab(nav, action.tab)
+                // nanoMuse: preserve the proposal revision when opening a notification in a running app.
+                io.github.nanomuse.ui.home.HomeShell.openTab(nav, action.tab, action.proposal)
             }
             is DeepLinkAction.OpenHtmlPreview -> {
                 DeepLinkCoordinator.setPendingHtmlPreview(

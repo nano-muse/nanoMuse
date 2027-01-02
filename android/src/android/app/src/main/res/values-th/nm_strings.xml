@@ -1104,6 +1104,17 @@
     <string name="nm_sync_delete_sub">ลบข้อความของบทสนทนาของคุณออกจาก nanoMuse Cloud แต่ละอุปกรณ์เก็บสิ่งที่มีอยู่แล้วไว้ และซิงก์ยังเปิดอยู่</string>
     <string name="nm_sync_delete_confirm">บทสนทนาที่เก็บไว้บน nanoMuse Cloud จะถูกลบ แชทบนอุปกรณ์ของคุณยังอยู่เหมือนเดิม</string>
     <string name="nm_sync_deleted">ลบบทสนทนาที่ซิงก์ไว้แล้ว</string>
+    <string name="nm_sync_feed">แสดงฟีดบนทุกอุปกรณ์ของฉัน</string>
+    <string name="nm_sync_feed_sub">ซิงค์เฉพาะข้อความใหม่ รวมถึงผลลัพธ์ที่ไม่มีการแจ้งเตือน โพสต์ที่เตรียมไว้จะอยู่ในเครื่อง เมื่อปิดจะลบสำเนาที่แชร์</string>
+    <string name="nm_sync_feed_delete">ลบออกจากทุกอุปกรณ์</string>
+    <string name="nm_sync_goals">แชร์เป้าหมายของอุปกรณ์นี้</string>
+    <string name="nm_sync_goals_sub">แชร์เป้าหมายเดิมและเป้าหมายใหม่พร้อมขั้นตอน เฉพาะอุปกรณ์นี้จะดำเนินการ</string>
+    <string name="nm_goal_proposal">ข้อเสนอเปลี่ยนแผน</string>
+    <string name="nm_goal_accept">ยอมรับ</string>
+    <string name="nm_goal_reject">ปฏิเสธ</string>
+    <string name="nm_goal_decision_waiting">ส่งการตัดสินใจแล้ว กำลังรอ %1$s ยืนยัน</string>
+    <string name="nm_activity_sync_error">ยืนยันการเปลี่ยนแปลงไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง</string>
+    <string name="nm_sync_activity_purge">รายการฟีดและเป้าหมายที่ซิงค์จะถูกลบด้วย ต้นฉบับยังอยู่ในอุปกรณ์เดิม</string>
     <string name="nm_sync_from">จาก %1$s</string>
     <string name="nm_sync_attachment_note">[ไฟล์แนบ %1$s อยู่บนอุปกรณ์ที่สร้างมัน]</string>
 

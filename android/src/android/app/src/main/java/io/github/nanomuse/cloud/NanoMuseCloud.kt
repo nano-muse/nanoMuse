@@ -797,6 +797,7 @@ object NanoMuseCloud {
         // The key must stay readable during account cleanup. Block foreground and delayed
         // startup joins before stopping the socket, even if cleanup has to wait on a sync.
         session.changed(false)
+        io.github.nanomuse.sync.ActivitySync.reset(ctx, erase = !keep)
         io.github.nanomuse.hub.Hub.stop(ctx)
         val account = io.github.nanomuse.account.AccountData.key(ctx)
         io.github.nanomuse.sync.ConversationSync.exclusive {
@@ -835,6 +836,7 @@ object NanoMuseCloud {
         )
         val inst = CloudProviderRoute(row.id, base).restore(row)
         if (existing == null) repo.addInstance(inst) else if (inst !== existing) repo.updateInstance(inst)
+        io.github.nanomuse.sync.ActivitySync.changing(context)
         repo.saveApiKey(inst.id, apiKey)
         prefs(context).edit().putString(KEY_INSTANCE, inst.id).remove(KEY_ENDED).apply()
 

@@ -94,8 +94,8 @@ sealed class DeepLinkAction {
         val title: String,
     ) : DeepLinkAction()
 
-    /** nanoMuse: one of the home shell's tabs (`minis://feed`), where a Feed notification lands. */
-    data class OpenHomeTab(val tab: io.github.nanomuse.ui.home.HomeTab) : DeepLinkAction()
+    // nanoMuse: notifications may open a tab or a specific revision of a goal proposal.
+    data class OpenHomeTab(val tab: io.github.nanomuse.ui.home.HomeTab, val proposal: String? = null) : DeepLinkAction()
 
     data object Unknown : DeepLinkAction()
 }
@@ -127,6 +127,9 @@ object DeepLinkHandler {
             }
             "settings" -> parseSettingsPath(uri)
             "feed" -> DeepLinkAction.OpenHomeTab(io.github.nanomuse.ui.home.HomeTab.FEED) // nanoMuse: the feed's notification opens the Feed tab
+            // nanoMuse: this opaque route only opens a review, never an approval action.
+            "goals" -> DeepLinkAction.OpenHomeTab(io.github.nanomuse.ui.home.HomeTab.GOALS,
+                path.removePrefix("/").takeIf { it.matches(Regex("[0-9a-f]{64}")) })
             "session" -> {
                 // minis://session/<sessionId>                → OpenSession
                 // minis://session/<sessionId>/<resource-path> → OpenHtmlPreview

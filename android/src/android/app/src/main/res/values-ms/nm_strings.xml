@@ -1104,6 +1104,17 @@
     <string name="nm_sync_delete_sub">Membuang teks perbualan anda dari nanoMuse Cloud. Setiap peranti mengekalkan apa yang sudah ada padanya; penyegerakan kekal hidup.</string>
     <string name="nm_sync_delete_confirm">Perbualan yang disimpan di nanoMuse Cloud dibuang. Sembang di peranti anda kekal seperti sedia ada.</string>
     <string name="nm_sync_deleted">Perbualan yang disegerakkan dipadam.</string>
+    <string name="nm_sync_feed">Tunjukkan Suapan pada semua peranti saya</string>
+    <string name="nm_sync_feed_sub">Hanya teks baharu termasuk hasil senyap. Siaran yang disediakan kekal di sini. Mematikan pilihan ini memadamkan salinan yang dikongsi.</string>
+    <string name="nm_sync_feed_delete">Padam daripada semua peranti</string>
+    <string name="nm_sync_goals">Kongsi matlamat peranti ini</string>
+    <string name="nm_sync_goals_sub">Kongsi matlamat sedia ada dan baharu serta langkahnya. Hanya peranti ini melaksanakannya.</string>
+    <string name="nm_goal_proposal">Cadangan perubahan pelan</string>
+    <string name="nm_goal_accept">Terima</string>
+    <string name="nm_goal_reject">Tolak</string>
+    <string name="nm_goal_decision_waiting">Keputusan dihantar. Menunggu pengesahan daripada %1$s.</string>
+    <string name="nm_activity_sync_error">Perubahan tidak dapat disahkan. Semak sambungan dan cuba lagi.</string>
+    <string name="nm_sync_activity_purge">Siaran dan matlamat yang disegerakkan turut dialih keluar. Salinan asal kekal pada peranti masing-masing.</string>
     <string name="nm_sync_from">Daripada %1$s</string>
     <string name="nm_sync_attachment_note">[Lampiran %1$s, kekal di peranti tempat ia dibuat]</string>
 

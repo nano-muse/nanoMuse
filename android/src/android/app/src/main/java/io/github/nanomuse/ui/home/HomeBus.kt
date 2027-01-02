@@ -79,7 +79,8 @@ object HomeShell {
      * top. Returns false in wide windows, where there is no shell; the request stays on the bus
      * for a shell that mounts later, which is what a cold start from the notification does.
      */
-    fun openTab(nav: NavController, tab: HomeTab): Boolean {
+    fun openTab(nav: NavController, tab: HomeTab, proposal: String? = null): Boolean {
+        if (tab == HomeTab.GOALS) io.github.nanomuse.sync.ProposalNotice.requested.value = proposal
         HomeBus.showTab(tab)
         if (!active) return false
         val shellRoute = Routes.SESSION_LIST
