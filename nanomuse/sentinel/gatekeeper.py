@@ -1,8 +1,9 @@
 """Privilege separation: the gatekeeper holds the keys.
 
 One process, the gatekeeper, holds three things the agent process must never
-touch: the Sentinel rules (as a settings snapshot loaded once at start), the
-persistent grants file, and the audit signing key. The agent side computes
+touch: the Sentinel rules (as a settings snapshot the supervisor writes and
+the gatekeeper re-reads when it changes), the persistent grants file, and
+the audit signing key. The agent side computes
 the policy's advice exactly as the in-process Sentinel would, then asks the
 gatekeeper for the final decision; the gatekeeper re-evaluates with its own
 copy of the rules, checks its own grants, signs the audit entry, and
@@ -23,10 +24,20 @@ rather than quietly running without a gate.
 
 The gatekeeper joins the running agent only when [sentinel] gatekeeper is
 on (nanomuse/sentinel/gate.py); the in-process Sentinel stays the default.
+Standing permissions move in both directions while it runs: a grant given
+at the prompt is mirrored in, and revoking, clearing or ending a
+conversation is mirrored too, so a permission the person took back stops
+settling calls here without a restart. A policy change reaches it through
+the snapshot: the supervisor rewrites the snapshot when the live policy
+changes, the gatekeeper re-reads its own snapshot before answering, and
+grants given under the old policy pause exactly as they do locally. The
+policy is never taken from the agent's requests: a fingerprint or a rule
+sent over the channel would be the agent grading its own homework.
+
 Its limits, stated plainly: the peer check trusts the same user (a
-deployment that separates users would check more), and the rules snapshot
-is loaded once, so editing the rules afterwards changes nothing until the
-gatekeeper restarts.
+deployment that separates users would check more), and the snapshot is
+only as fresh as the supervisor's view of the settings, so editing the
+config file still means restarting the app before either side sees it.
 """
 
 from __future__ import annotations
@@ -42,8 +53,10 @@ import secrets
 import socket
 import struct
 import sys
+import threading
 import time
 import types
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -509,12 +522,55 @@ class GatekeeperServer:
         grants_path: Path | None,
         audit_path: Path,
         key: bytes,
+        settings_path: Path | None = None,
     ):
         self.socket_path = Path(socket_path)
+        self.settings = settings
+        self.settings_path = Path(settings_path) if settings_path is not None else None
+        self._settings_digest = self._snapshot_digest()
         self.policy = Policy(settings)
-        self.grants = GrantStore(grants_path, fingerprint=lambda: policy_fingerprint(settings))
+        # The fingerprint reads the current settings, so a snapshot reload
+        # pauses grants given under the old policy without touching them.
+        self.grants = GrantStore(grants_path, fingerprint=lambda: policy_fingerprint(self.settings))
         self.audit = AuditLog(audit_path, signer=HmacSigner(key), key_id="gatekeeper")
         self._stop = False
+
+    # ------------------------------------------------------------- the snapshot
+    def _snapshot_digest(self) -> str | None:
+        if self.settings_path is None:
+            return None
+        try:
+            return hashlib.sha256(self.settings_path.read_bytes()).hexdigest()
+        except OSError:
+            return None
+
+    def _refresh_settings(self) -> None:
+        """Re-read the settings snapshot when the supervisor rewrote it.
+
+        The snapshot file is this process's own source of policy: the
+        supervisor writes it at spawn and again when the live policy
+        changes, and nothing the agent sends over the channel can move
+        the policy. A snapshot that changed but cannot be read or parsed
+        refuses the request instead of deciding under the old policy:
+        the change was meant to take effect, and quietly keeping the
+        old rules would honour grants the new policy pauses."""
+        if self.settings_path is None:
+            return
+        try:
+            raw = self.settings_path.read_bytes()
+        except OSError as exc:
+            raise GatekeeperError(f"the settings snapshot cannot be read: {exc}") from exc
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest == self._settings_digest:
+            return
+        try:
+            settings = SentinelSettings.model_validate(json.loads(raw.decode("utf-8")))
+        except ValueError as exc:
+            raise GatekeeperError(f"the settings snapshot is not valid: {exc}") from exc
+        self.settings = settings
+        self.policy = Policy(settings)
+        self._settings_digest = digest
+        logger.info("gatekeeper: settings snapshot reloaded")
 
     # ------------------------------------------------------------------ socket
     def _peer_uid(self, conn: socket.socket) -> int:
@@ -666,12 +722,24 @@ class GatekeeperServer:
         op = request.get("op")
         req_id = request.get("id")
         try:
+            self._refresh_settings()
             if op == "ping":
                 return {"id": req_id, "ok": True}
             if op == "decide":
                 return self._decide(req_id, request)
             if op == "grant":
                 return self._grant(req_id, request)
+            if op == "revoke":
+                return self._revoke(req_id, request)
+            if op == "clear":
+                self.grants.clear()
+                return {"id": req_id, "ok": True}
+            if op == "end_conversation":
+                conversation = request.get("conversation")
+                if not isinstance(conversation, str) or not conversation:
+                    raise GatekeeperError("end_conversation needs a conversation")
+                self.grants.end_conversation(conversation[:200])
+                return {"id": req_id, "ok": True}
             if op == "verify":
                 return self._verify(req_id, request)
             return {"id": req_id, "error": f"unknown op {str(op)[:40]!r}"}
@@ -742,6 +810,35 @@ class GatekeeperServer:
         self.grants.add(tool, target, scope, conversation)
         return {"id": req_id, "ok": True, "stored": True, "key": grant_key(tool, target)}
 
+    def _revoke(self, req_id: Any, request: dict[str, Any]) -> dict[str, Any]:
+        """Take back standing permissions the person just revoked locally.
+
+        Each row names a grant by key, scope and conversation (a row_id
+        means nothing across processes); a row without a scope takes back
+        every row for its key. Removing a row that is not here is not an
+        error: the two stores can legitimately differ, and the point is
+        that the permission settles nothing after this answer."""
+        rows = request.get("grants")
+        if not isinstance(rows, list) or not rows or len(rows) > 10000:
+            raise GatekeeperError("revoke needs a list of grants")
+        removed = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                raise GatekeeperError("a revoked grant must be an object")
+            key = row.get("key")
+            if not isinstance(key, str) or not key or len(key) > 4096:
+                raise GatekeeperError("a revoked grant needs a key")
+            scope = row.get("scope")
+            if scope is None:
+                removed += 1 if self.grants.revoke(key) else 0
+                continue
+            conversation = row.get("conversation")
+            conversation = str(conversation)[:200] if conversation else None
+            removed += (
+                1 if self.grants.discard(key, normalize_scope(str(scope)), conversation) else 0
+            )
+        return {"id": req_id, "ok": True, "removed": removed}
+
     def _verify(self, req_id: Any, request: dict[str, Any]) -> dict[str, Any]:
         entry = request.get("entry")
         if not isinstance(entry, dict):
@@ -766,13 +863,34 @@ class GatekeeperDecision:
 
 class GatekeeperClient:
     """The agent side: one request per connection, so a dead gatekeeper is
-    noticed on the next call instead of carried as a stale socket."""
+    noticed on the next call instead of carried as a stale socket.
 
-    def __init__(self, socket_path: Path | str, timeout: float = 5.0):
+    ``refresh_settings`` is the supervisor's snapshot writer, called before
+    every request: when the live policy changed since the snapshot was
+    written it rewrites the snapshot, and the gatekeeper re-reads its own
+    snapshot before answering. The policy itself never travels in a
+    request."""
+
+    def __init__(
+        self,
+        socket_path: Path | str,
+        timeout: float = 5.0,
+        refresh_settings: Callable[[], None] | None = None,
+    ):
         self.socket_path = str(socket_path)
         self.timeout = timeout
+        self._refresh_settings = refresh_settings
 
     def _call(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._refresh_settings is not None:
+            try:
+                self._refresh_settings()
+            except GatekeeperUnavailable:
+                raise
+            except Exception as exc:  # noqa: BLE001 - a stale snapshot must not decide
+                raise GatekeeperUnavailable(
+                    f"the gatekeeper settings snapshot cannot be updated: {exc}"
+                ) from exc
         line = json.dumps(payload, ensure_ascii=False).encode("utf-8") + b"\n"
         buf = self._call_windows(line) if _IS_WINDOWS else self._call_unix(line)
         try:
@@ -902,6 +1020,39 @@ class GatekeeperClient:
         )
         return bool(response.get("stored"))
 
+    def revoke(self, rows: Iterable[tuple[str, str | None, str | None]]) -> int:
+        """Take back permissions the person just revoked locally, so the
+        running gatekeeper stops settling on them. Each row is (key,
+        scope, conversation); a scope of None takes back every row for
+        the key. Returns how many rows the gatekeeper actually held."""
+        response = self._call(
+            {
+                "id": f"revoke-{time.monotonic_ns()}",
+                "op": "revoke",
+                "grants": [
+                    {"key": key, "scope": scope, "conversation": conversation}
+                    for key, scope, conversation in rows
+                ],
+            }
+        )
+        return int(response.get("removed") or 0)
+
+    def clear(self) -> None:
+        """Forget every standing permission the gatekeeper holds, as the
+        person just did locally."""
+        self._call({"id": f"clear-{time.monotonic_ns()}", "op": "clear"})
+
+    def end_conversation(self, conversation: str) -> None:
+        """Drop a conversation's permissions in the gatekeeper too: the
+        conversation was deleted or cleared, so its grants go with it."""
+        self._call(
+            {
+                "id": f"end-conversation-{time.monotonic_ns()}",
+                "op": "end_conversation",
+                "conversation": conversation,
+            }
+        )
+
     def verify_entry(self, entry: dict[str, Any]) -> bool:
         response = self._call({"id": "verify", "op": "verify", "entry": entry})
         return bool(response.get("valid"))
@@ -973,6 +1124,33 @@ class GatekeeperSupervisor:
         self._stderr: asyncio.Task[None] | None = None
         self.stderr_lines: list[str] = []
         self.started = False
+        # The settings snapshot the child reads its policy from. The file
+        # needs a real directory: beside the audit log on Windows, where
+        # the address names a pipe rather than a file.
+        workdir = self.audit_path.parent if _IS_WINDOWS else self.socket_path.parent
+        self.settings_path = workdir / "gatekeeper-settings.json"
+        self._settings_fingerprint: str | None = None
+        self._settings_lock = threading.Lock()
+
+    def _write_settings(self) -> None:
+        """Write the snapshot atomically, so the gatekeeper never reads a
+        half-written policy. The caller holds the lock."""
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(self.settings.model_dump(mode="json"), ensure_ascii=False)
+        tmp = self.settings_path.with_suffix(".tmp")
+        tmp.write_text(payload, "utf-8")
+        tmp.replace(self.settings_path)
+        self._settings_fingerprint = policy_fingerprint(self.settings)
+
+    def refresh_settings(self) -> None:
+        """Rewrite the snapshot when the live policy changed since it was
+        written, so the running gatekeeper re-reads it and grants given
+        under the old policy pause there too, without a restart. Only the
+        policy fingerprint decides: a settings edit outside the policy
+        (the review model, say) leaves the snapshot alone."""
+        with self._settings_lock:
+            if policy_fingerprint(self.settings) != self._settings_fingerprint:
+                self._write_settings()
 
     def _spawn_args(self, settings_path: Path) -> list[str]:
         """The child argv. A Python interpreter runs the module with ``-m``;
@@ -1004,15 +1182,9 @@ class GatekeeperSupervisor:
                 "on Windows the gatekeeper takes its key from the keychain only; "
                 "run `nanomuse gatekeeper-keygen` first"
             )
-        # The settings file needs a real directory: beside the audit log on
-        # Windows, where the address names a pipe rather than a file.
-        workdir = self.audit_path.parent if _IS_WINDOWS else self.socket_path.parent
-        workdir.mkdir(parents=True, exist_ok=True)
-        settings_path = workdir / "gatekeeper-settings.json"
-        settings_path.write_text(
-            json.dumps(self.settings.model_dump(mode="json"), ensure_ascii=False), "utf-8"
-        )
-        args = self._spawn_args(settings_path)
+        with self._settings_lock:
+            self._write_settings()
+        args = self._spawn_args(self.settings_path)
         pass_fds: tuple[int, ...] = ()
         read_fd: int | None = None
         write_fd: int | None = None
@@ -1099,7 +1271,9 @@ def main(argv: list[str] | None = None) -> int:
     except (GatekeeperUnavailable, ValueError, OSError) as exc:
         print(f"gatekeeper: {exc}", file=sys.stderr)
         return 1
-    server = GatekeeperServer(args.socket, settings, args.grants, args.audit, key)
+    server = GatekeeperServer(
+        args.socket, settings, args.grants, args.audit, key, settings_path=args.settings
+    )
     server.serve_forever()
     return 0
 

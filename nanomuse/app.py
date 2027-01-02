@@ -162,7 +162,10 @@ class NanoMuseApp:
                 audit_path=settings.data_dir / "gatekeeper-audit.jsonl",
                 grants_path=settings.data_dir / "approvals.json",
             )
-            gatekeeper_client = GatekeeperClient(gatekeeper_socket)
+            gatekeeper_client = GatekeeperClient(
+                gatekeeper_socket,
+                refresh_settings=self._gatekeeper_supervisor.refresh_settings,
+            )
         self.sentinel = Sentinel(
             settings.sentinel,
             audit=self.audit,

@@ -296,7 +296,13 @@ conservatively:
   it: those ask again, on both sides. Both sides read the same approvals
   file, and when the person gives a standing permission at the prompt, the
   Sentinel mirrors it to the gatekeeper (a new `grant` request) so its store
-  can settle the next call. Its store is bound to the approval policy the
+  can settle the next call. Taking a permission back is mirrored the same
+  way: revoking one, clearing them all, and deleting or clearing a
+  conversation all reach the running gatekeeper, so a permission the
+  person revoked stops settling calls without a restart. A revocation
+  that cannot be delivered is retried before the next call, and that call
+  is refused while it is still outstanding rather than run on a permission
+  that no longer exists. Its store is bound to the approval policy the
   same way the local one is: a permission given under one policy pauses
   when the policy changes, on both sides.
 - Its ask makes the call ask even where the local policy would not; the
@@ -306,18 +312,26 @@ conservatively:
 - A gatekeeper that cannot be reached refuses the call. There is no silent
   fallback to the local policy.
 
-The gatekeeper holds a snapshot of the rules taken at start (editing rules
-means restarting the app), re-evaluates each call with its own copy instead
-of trusting the advice the agent computed, and signs its decision into its
-own audit log (`gatekeeper-audit.jsonl` in the data directory, a separate
-chain from the app's execution log). The request carries the call's
-arguments so the rules see them, but its audit entry records only their
-shapes, never their values, and the key never crosses the channel in either
-direction.
+The gatekeeper holds a snapshot of the rules the supervisor writes for it
+at start. When the live policy changes while the app runs (the safety
+level on the settings screen, for example), the supervisor rewrites the
+snapshot and the gatekeeper re-reads its own snapshot before answering, so
+permissions given under the old policy pause there too, without a
+restart. The policy never arrives inside a request: a fingerprint or a
+rule sent by the agent process would be the agent grading its own
+homework. Editing the config file still means restarting the app before
+either side sees the change, and a snapshot that cannot be read or parsed
+refuses requests instead of deciding under the old rules. The gatekeeper
+re-evaluates each call with its own copy instead of trusting the advice
+the agent computed, and signs its decision into its own audit log
+(`gatekeeper-audit.jsonl` in the data directory, a separate chain from
+the app's execution log). The request carries the call's arguments so the
+rules see them, but its audit entry records only their shapes, never
+their values, and the key never crosses the channel in either direction.
 
 What is not covered yet: the per-app permission prompt for the hands
-(`allow_app`) still settles locally, reloading the rules without a restart,
-and running the gatekeeper as a different OS user.
+(`allow_app`) still settles locally, and running the gatekeeper as a
+different OS user.
 
 ## What this does and does not protect against
 

@@ -19,6 +19,7 @@ from nanomuse.sentinel.gatekeeper import (
     GatekeeperClient,
     GatekeeperDecision,
     GatekeeperSupervisor,
+    GatekeeperUnavailable,
 )
 from nanomuse.sentinel.grants import GrantStore, policy_fingerprint
 from nanomuse.sentinel.policy import Decision
@@ -506,3 +507,178 @@ def test_health_reports_a_gatekeeper_that_failed_after_the_grace(tmp_path: Path)
         assert not result.ok
         assert "gatekeeper is unavailable" in (result.error or "")
         assert "tell the user" in (result.error or "")
+
+
+# ---------------------------------------------------------------------------
+# Revoking, clearing and policy changes while the gatekeeper runs: the
+# helper must stop honouring the permission without a restart, the same
+# way the local store does.
+
+
+def _gate_with_approvals(
+    tmp_path: Path, sup: GatekeeperSupervisor, settings: SentinelSettings, ui: HeadlessUI
+) -> Sentinel:
+    """A Sentinel wired as production wires it: local store and gatekeeper
+    share the approvals file."""
+    return Sentinel(
+        settings,
+        AuditLog(tmp_path / "audit.jsonl"),
+        ui,
+        persistent_approvals_file=tmp_path / "approvals.json",
+        gatekeeper=GatekeeperClient(sup.socket_path),
+    )
+
+
+async def test_revoking_a_permission_reaches_the_running_gatekeeper(tmp_path: Path):
+    settings = SentinelSettings(always_ask_tools=["echo"])
+    _seed_grant(tmp_path, settings, "echo", None)
+    sup = await _started(tmp_path, settings)
+    try:
+        ui = ScopedUI(approve=False)  # a prompt would deny the call outright
+        gate = _gate_with_approvals(tmp_path, sup, settings, ui)
+        assert (await gate.guard(call("echo", text="hi"), Echo())).ok
+        assert gate.revoke("echo") is True
+        result = await gate.guard(call("echo", text="hi"), Echo())
+        assert not result.ok, "a revoked permission settles nothing, helper included"
+        assert [e for e in ui.events if e[0] == "approval"], "the person was asked again"
+    finally:
+        await sup.stop()
+        _drop_spawn_key()
+
+
+async def test_revoking_one_row_keeps_the_other_rows_in_the_gatekeeper(tmp_path: Path):
+    settings = SentinelSettings(always_ask_tools=["echo"])
+    _seed_grant(tmp_path, settings, "echo", None)
+    sup = await _started(tmp_path, settings)
+    try:
+        ui = ScopedUI(approve=False)
+        gate = _gate_with_approvals(tmp_path, sup, settings, ui)
+        # A conversation permission for the same key beside the always one,
+        # mirrored to the helper the way a prompt approval is.
+        gate.grants.add("echo", None, "conversation", "chat-1")
+        assert GatekeeperClient(sup.socket_path).grant("echo", None, "conversation", "chat-1")
+        always = next(g for g in gate.active_grants() if g.scope == "always")
+        assert gate.revoke("echo", row_id=always.row_id) is True
+        token = gate.begin_task("chat work", conversation="chat-1")
+        try:
+            inside = await gate.guard(call("echo", text="hi"), Echo())
+        finally:
+            gate.end_task(token)
+        assert inside.ok, "the conversation permission still settles in its chat"
+        outside = await gate.guard(call("echo", text="hi"), Echo())
+        assert not outside.ok, "the revoked always row settles nothing anywhere"
+    finally:
+        await sup.stop()
+        _drop_spawn_key()
+
+
+async def test_clearing_permissions_reaches_the_running_gatekeeper(tmp_path: Path):
+    settings = SentinelSettings(always_ask_tools=["echo"])
+    _seed_grant(tmp_path, settings, "echo", None)
+    sup = await _started(tmp_path, settings)
+    try:
+        ui = ScopedUI(approve=False)
+        gate = _gate_with_approvals(tmp_path, sup, settings, ui)
+        assert (await gate.guard(call("echo", text="hi"), Echo())).ok
+        gate.forget_approvals()
+        result = await gate.guard(call("echo", text="hi"), Echo())
+        assert not result.ok, "cleared permissions settle nothing, helper included"
+        assert [e for e in ui.events if e[0] == "approval"], "the person was asked again"
+    finally:
+        await sup.stop()
+        _drop_spawn_key()
+
+
+async def test_ending_a_conversation_reaches_the_running_gatekeeper(tmp_path: Path):
+    settings = SentinelSettings(always_ask_tools=["echo"])
+    sup = await _started(tmp_path, settings)
+    try:
+        ui = ScopedUI(scope="conversation")
+        gate = _gate_with_approvals(tmp_path, sup, settings, ui)
+        token = gate.begin_task("chat work", conversation="chat-1")
+        try:
+            assert (await gate.guard(call("echo", text="hi"), Echo())).ok
+            assert (await gate.guard(call("echo", text="hi"), Echo())).ok
+            approvals = [e for e in ui.events if e[0] == "approval"]
+            assert len(approvals) == 1, "the conversation permission settled the second call"
+            gate.end_conversation("chat-1")
+            assert (await gate.guard(call("echo", text="hi"), Echo())).ok
+            approvals = [e for e in ui.events if e[0] == "approval"]
+            assert len(approvals) == 2, "the ended conversation's permission is gone"
+        finally:
+            gate.end_task(token)
+    finally:
+        await sup.stop()
+        _drop_spawn_key()
+
+
+async def test_a_policy_change_pauses_gatekeeper_grants_without_a_restart(tmp_path: Path):
+    # The live policy path: the settings screen flips the mode on the same
+    # settings object the Sentinel and the supervisor share. The permission
+    # given under the old policy must pause on both sides, and changing
+    # the policy back revives it, as the local store already does.
+    _seed_grant(tmp_path, SentinelSettings(always_ask_tools=["echo"]), "echo", None)
+    app = _app(tmp_path)
+    app.settings.sentinel.always_ask_tools = ["echo"]
+    ui = ScopedUI(approve=False)
+    app.sentinel.ui = ui
+    if sys.platform == "win32":
+        _spawn_key(secrets.token_bytes(32))
+    else:
+        assert app._gatekeeper_supervisor is not None
+        app._gatekeeper_supervisor.key_material = secrets.token_bytes(32)
+    try:
+        await app.start()
+        assert (await app.sentinel.guard(call("echo", text="hi"), Echo())).ok
+        assert not [e for e in ui.events if e[0] == "approval"], "the permission settled it"
+        app.settings.sentinel.mode = "strict"
+        result = await app.sentinel.guard(call("echo", text="hi"), Echo())
+        assert not result.ok, "the policy changed, so the permission is paused"
+        assert [e for e in ui.events if e[0] == "approval"], "the person was asked again"
+        app.settings.sentinel.mode = "ask"
+        assert (await app.sentinel.guard(call("echo", text="hi"), Echo())).ok
+        approvals = [e for e in ui.events if e[0] == "approval"]
+        assert len(approvals) == 1, "the old policy revives the permission"
+    finally:
+        sup = app._gatekeeper_supervisor
+        if sup is not None and sup.started:
+            await app.close()
+        _drop_spawn_key()
+
+
+class FlakyGatekeeper(StubGatekeeper):
+    """Answers decisions, but its revocation mirror fails until told not to."""
+
+    def __init__(self, decision: GatekeeperDecision):
+        super().__init__(decision)
+        self.fail = True
+        self.revocations: list[list[tuple[str, str | None, str | None]]] = []
+
+    def revoke(self, rows) -> int:  # noqa: ANN001 - mirrors the client shape
+        if self.fail:
+            raise GatekeeperUnavailable("the helper is down")
+        rows = list(rows)
+        self.revocations.append(rows)
+        return len(rows)
+
+
+async def test_a_revocation_that_misses_the_gatekeeper_blocks_the_next_call(tmp_path: Path):
+    # A missed grant mirror only asks again; a missed revocation would let
+    # the helper keep honouring a permission the person took back. It is
+    # retried before the next decision, and that decision refuses to run
+    # while the revocation is still outstanding.
+    stub = FlakyGatekeeper(GatekeeperDecision(decision=Decision.ALLOW, reasons=[]))
+    gate = Sentinel(
+        SentinelSettings(),
+        AuditLog(tmp_path / "audit.jsonl"),
+        ScopedUI(approve=False),
+        gatekeeper=stub,  # type: ignore[arg-type]
+    )
+    gate.grants.add("echo", None, "always", None)
+    assert gate.revoke("echo") is True, "the local revocation applies either way"
+    result = await gate.guard(call("echo", text="hi"), Echo())
+    assert not result.ok
+    assert "has not reached the gatekeeper" in (result.error or "")
+    stub.fail = False
+    assert (await gate.guard(call("echo", text="hi"), Echo())).ok
+    assert stub.revocations == [[("echo", "always", None)]]

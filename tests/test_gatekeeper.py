@@ -261,6 +261,85 @@ async def test_a_policy_change_pauses_the_gatekeeper_grant(tmp_path: Path):
         _drop_spawn_key()
 
 
+@pytest.mark.skipif(not _SUPPORTED, reason=_UNSUPPORTED_REASON)
+async def test_revoked_cleared_and_ended_grants_stop_settling(tmp_path: Path):
+    # The mirror ops themselves: a permission taken back over the channel
+    # settles nothing on the next decision, no restart involved.
+    sup = GatekeeperSupervisor(
+        _socket_path(tmp_path),
+        SentinelSettings(),
+        tmp_path / "grants.json",
+        tmp_path / "audit.jsonl",
+        _spawn_key(secrets.token_bytes(32)),
+    )
+    await sup.start()
+    try:
+        client = GatekeeperClient(sup.socket_path)
+        assessment = CallAssessment(
+            risk=RiskLevel.SENSITIVE,
+            summary="send mail",
+            egress=True,
+            egress_target="boss@example.com",
+            egress_configured=True,
+        )
+
+        def decide(conversation: str | None = None) -> Decision:
+            return client.decide(
+                "send_email", {"to": "boss@example.com"}, assessment, conversation=conversation
+            ).decision
+
+        assert client.grant("send_email", "boss@example.com", "session") is True
+        assert decide() == Decision.ALLOW
+        assert client.revoke([("send_email:boss@example.com", "session", None)]) == 1
+        assert decide() == Decision.ASK, "revoked in the running helper"
+
+        assert client.grant("send_email", "boss@example.com", "conversation", "chat-1") is True
+        assert decide("chat-1") == Decision.ALLOW
+        client.end_conversation("chat-1")
+        assert decide("chat-1") == Decision.ASK, "the conversation ended"
+
+        assert client.grant("send_email", "boss@example.com", "always") is True
+        assert decide() == Decision.ALLOW
+        client.clear()
+        assert decide() == Decision.ASK, "cleared in the running helper"
+    finally:
+        await sup.stop()
+        _drop_spawn_key()
+
+
+@pytest.mark.skipif(not _SUPPORTED, reason=_UNSUPPORTED_REASON)
+async def test_a_corrupt_settings_snapshot_refuses_decisions(tmp_path: Path):
+    # The snapshot is the gatekeeper's own policy source. If it changed
+    # into something unreadable, deciding under the old policy could
+    # honour grants the new one pauses, so the request is refused until
+    # the supervisor writes a valid snapshot again.
+    settings = SentinelSettings()
+    sup = GatekeeperSupervisor(
+        _socket_path(tmp_path),
+        settings,
+        tmp_path / "grants.json",
+        tmp_path / "audit.jsonl",
+        _spawn_key(secrets.token_bytes(32)),
+    )
+    await sup.start()
+    try:
+        client = GatekeeperClient(sup.socket_path, refresh_settings=sup.refresh_settings)
+        assessment = CallAssessment(risk=RiskLevel.SAFE, summary="read a note")
+        assert client.decide("read_file", {"path": "notes.txt"}, assessment).decision == (
+            Decision.ALLOW
+        )
+        sup.settings_path.write_text("not json", "utf-8")
+        with pytest.raises(GatekeeperUnavailable):
+            client.decide("read_file", {"path": "notes.txt"}, assessment)
+        settings.mode = "strict"  # the supervisor rewrites the snapshot
+        assert client.decide("read_file", {"path": "notes.txt"}, assessment).decision == (
+            Decision.ALLOW
+        )
+    finally:
+        await sup.stop()
+        _drop_spawn_key()
+
+
 def test_the_gatekeeper_signs_and_verifies_audit_entries(supervisor, client, tmp_path):
     assessment = CallAssessment(risk=RiskLevel.SAFE, summary="read a note")
     decision = client.decide("read_file", {"path": "notes.txt"}, assessment)
