@@ -12,6 +12,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
@@ -71,6 +72,8 @@ data class SessionOwner(@PrimaryKey val sessionId: String, val owner: String)
 
 /** The mapping store, as the engine sees it; [RoomSyncStore] on the phone, a map in tests. */
 interface SyncStore {
+    /** A failed local pull must not leave mappings pointing at rows that rolled back. */
+    suspend fun <T> transaction(block: suspend () -> T): T
     suspend fun meta(key: String): String?
     suspend fun putMeta(key: String, value: String?)
     suspend fun conversations(): List<SyncConversation>
@@ -228,9 +231,11 @@ abstract class SyncDatabase : RoomDatabase() {
     }
 }
 
-class RoomSyncStore(private val dao: SyncDao) : SyncStore {
-    constructor(context: Context) : this(SyncDatabase.get(context).dao())
+class RoomSyncStore(context: Context) : SyncStore {
+    private val db = SyncDatabase.get(context)
+    private val dao = db.dao()
 
+    override suspend fun <T> transaction(block: suspend () -> T): T = db.withTransaction { block() }
     override suspend fun meta(key: String): String? = dao.meta(key)
     override suspend fun putMeta(key: String, value: String?) {
         if (value == null) dao.removeMeta(key) else dao.putMeta(SyncMeta(key, value))

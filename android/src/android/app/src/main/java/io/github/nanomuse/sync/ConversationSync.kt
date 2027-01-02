@@ -537,6 +537,7 @@ object ConversationSync {
             sideChats = { _sideChats.value },
             mediaEnabled = { _mediaEnabled.value },
             onAccountChanged = { accountChanged() },
+            onIncompleteHistory = { AppLogger.warning(TAG, "Skipped a chat during sync: ${it.message}") },
         )
     }
 
