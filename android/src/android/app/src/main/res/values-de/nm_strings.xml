@@ -1110,6 +1110,7 @@
     <string name="nm_sync_deleted">Synchronisierte Gespräche gelöscht.</string>
     <string name="nm_sync_feed">Feed auf allen Geräten anzeigen</string>
     <string name="nm_sync_feed_sub">Nur neue Texte, auch stille Ergebnisse. Vorbereitete Beiträge bleiben lokal. Beim Ausschalten werden geteilte Kopien gelöscht.</string>
+    <string name="nm_sync_feed_stopping">Uploads auf diesem Gerät gestoppt. Geteilte Kopien werden noch entfernt.</string>
     <string name="nm_sync_feed_delete">Von allen Geräten löschen</string>
     <string name="nm_sync_goals">Ziele dieses Geräts teilen</string>
     <string name="nm_sync_goals_sub">Teilt bestehende und neue Ziele samt Schritten. Nur dieses Gerät führt sie aus.</string>

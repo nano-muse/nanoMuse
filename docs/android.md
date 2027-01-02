@@ -205,7 +205,7 @@ Sign in to the same account on both devices and turn on *Sync conversations betw
 
 On the phone, open *Goals → Tracking* or tap a plan change notification. Compare the current steps with the proposal and tap *Accept* or *Reject*. The decision applies only to the version you reviewed. The original device picks it up when it next syncs. It does not grant tool permissions.
 
-Deleting a shared post removes it from every device after sync. Turning off Feed sharing removes the shared copies but keeps each device’s originals. Turning off conversation sync or deleting synced conversations also clears shared posts and goals.
+Deleting a shared post removes it from every device after sync. Turning off Feed sharing stops uploads on this phone immediately. If offline, it asks the relay to remove shared copies on the next sync. If another device has since turned sharing off and back on, the new posts stay. Each device keeps its originals. Turning off conversation sync or deleting synced conversations also clears shared posts and goals.
 
 ## What the phone does
 

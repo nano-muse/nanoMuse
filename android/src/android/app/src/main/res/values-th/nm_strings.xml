@@ -1106,6 +1106,7 @@
     <string name="nm_sync_deleted">ลบบทสนทนาที่ซิงก์ไว้แล้ว</string>
     <string name="nm_sync_feed">แสดงฟีดบนทุกอุปกรณ์ของฉัน</string>
     <string name="nm_sync_feed_sub">ซิงค์เฉพาะข้อความใหม่ รวมถึงผลลัพธ์ที่ไม่มีการแจ้งเตือน โพสต์ที่เตรียมไว้จะอยู่ในเครื่อง เมื่อปิดจะลบสำเนาที่แชร์</string>
+    <string name="nm_sync_feed_stopping">หยุดอัปโหลดจากโทรศัพท์เครื่องนี้แล้ว กำลังรอลบสำเนาที่แชร์</string>
     <string name="nm_sync_feed_delete">ลบออกจากทุกอุปกรณ์</string>
     <string name="nm_sync_goals">แชร์เป้าหมายของอุปกรณ์นี้</string>
     <string name="nm_sync_goals_sub">แชร์เป้าหมายเดิมและเป้าหมายใหม่พร้อมขั้นตอน เฉพาะอุปกรณ์นี้จะดำเนินการ</string>

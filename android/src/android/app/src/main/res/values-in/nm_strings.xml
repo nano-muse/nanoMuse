@@ -1106,6 +1106,7 @@
     <string name="nm_sync_deleted">Percakapan yang disinkronkan dihapus.</string>
     <string name="nm_sync_feed">Tampilkan Feed di semua perangkat saya</string>
     <string name="nm_sync_feed_sub">Hanya teks baru, termasuk hasil tanpa notifikasi. Postingan yang disiapkan tetap lokal. Menonaktifkan ini akan menghapus salinan bersama.</string>
+    <string name="nm_sync_feed_stopping">Unggahan di ponsel ini dihentikan. Menunggu penghapusan salinan bersama.</string>
     <string name="nm_sync_feed_delete">Hapus dari semua perangkat</string>
     <string name="nm_sync_goals">Bagikan tujuan perangkat ini</string>
     <string name="nm_sync_goals_sub">Bagikan tujuan lama dan baru beserta langkahnya. Hanya perangkat ini yang menjalankannya.</string>

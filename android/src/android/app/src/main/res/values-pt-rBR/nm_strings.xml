@@ -1111,6 +1111,7 @@
     <string name="nm_sync_deleted">Conversas sincronizadas excluídas.</string>
     <string name="nm_sync_feed">Mostrar o Feed em todos os meus dispositivos</string>
     <string name="nm_sync_feed_sub">Apenas textos novos, inclusive resultados silenciosos. As publicações preparadas ficam aqui. Desativar remove as cópias compartilhadas.</string>
+    <string name="nm_sync_feed_stopping">Envios interrompidos neste celular. Aguardando a remoção das cópias compartilhadas.</string>
     <string name="nm_sync_feed_delete">Excluir de todos os dispositivos</string>
     <string name="nm_sync_goals">Compartilhar metas deste dispositivo</string>
     <string name="nm_sync_goals_sub">Compartilha metas novas e existentes e suas etapas. Só este dispositivo as executa.</string>

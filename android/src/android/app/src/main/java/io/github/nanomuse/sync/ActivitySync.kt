@@ -26,14 +26,35 @@ import org.json.JSONObject
 import java.io.File
 
 internal data class ActivityView(
-    val feedAvailable: Boolean = false,
-    val goalsAvailable: Boolean = false,
+    val scope: String = "",
+    val feedEpoch: Long? = null,
+    val goalsEpoch: Long? = null,
     val feedEnabled: Boolean = false,
+    val stoppingFeed: Boolean = false,
     val sharingGoals: Boolean = false,
     val clearingGoals: Boolean = false,
     val posts: List<SharedPost> = emptyList(),
     val goals: List<SharedGoal> = emptyList(),
-)
+) {
+    val feedAvailable: Boolean get() = feedEpoch != null
+    val goalsAvailable: Boolean get() = goalsEpoch != null
+}
+
+/** A cold start without a network still lets the owner withdraw a previously shared Feed. */
+internal fun ActivityJournal.view(scope: String, device: String, feed: SharedFeed? = null, goals: SharedGoals? = null) =
+    ActivityView(
+        scope = scope,
+        feedEpoch = feed?.epoch ?: feedEpoch ?: stoppingFeedEpoch,
+        goalsEpoch = goals?.takeIf { it.enabled }?.epoch,
+        feedEnabled = feedEpoch != null,
+        stoppingFeed = stoppingFeedEpoch != null,
+        sharingGoals = shareEpoch != null && !clearing,
+        clearingGoals = clearing,
+        posts = if (feedEpoch == null) emptyList() else feed?.posts.orEmpty().filter {
+            it.origin.device != device && it.origin !in removals
+        },
+        goals = goals?.goals.orEmpty().filter { it.origin.device != device },
+    )
 
 /** Feed and goal snapshots have separate cursors and never enter the conversation database.
  * Network calls run outside the chat/account lock, on the credentials captured for this session.
@@ -87,16 +108,7 @@ internal object ActivitySync {
             // A failed disk write must not advance the request cursor.
             if (nextFeed != null) feed = nextFeed
             if (nextGoals != null) goals = nextGoals
-            val active = goals?.goals.orEmpty().filter { it.origin.device != device }
-            changes.value = ActivityView(
-                feedAvailable = feed != null,
-                goalsAvailable = goals?.enabled == true,
-                feedEnabled = journal.feedEpoch != null,
-                sharingGoals = journal.shareEpoch != null && !journal.clearing,
-                clearingGoals = journal.clearing,
-                posts = feed?.posts.orEmpty().filter { it.origin.device != device && it.origin !in journal.removals },
-                goals = active,
-            )
+            changes.value = journal.view(scope, device, feed, goals)
         }
 
         suspend fun refresh(feed: Boolean) {
@@ -104,7 +116,12 @@ internal object ActivitySync {
                 if (!current()) return
                 if (feed) {
                     receive(api.feed(this.feed))
-                    if (flushFeed()) receive(api.feed(this.feed))
+                    val stop = journal.stoppingFeedEpoch
+                    if (stop != null) {
+                        // The GET above retires obsolete requests. The PUT checks the epoch again
+                        // in case another device re-enabled sharing between these two calls.
+                        if (current() && this.feed?.epoch == stop) receive(api.switchFeed(false, stop))
+                    } else if (flushFeed()) receive(api.feed(this.feed))
                 } else {
                     receive(api.goals(goals))
                     if (publishGoals()) receive(api.goals(goals))
@@ -118,11 +135,14 @@ internal object ActivitySync {
                     404 -> runCatching {
                         if (feed) {
                             this.feed = null
-                            update { it.observe(SharedFeed(0, 0, false, emptyList(), emptySet())) }
+                            // A temporary rollback is not an acknowledgement of a withdrawal.
+                            update {
+                                if (it.stoppingFeedEpoch != null) it else it.observe(SharedFeed(0, 0, false, emptyList(), emptySet()))
+                            }
                         } else {
                             goals = null
                             clearNotices()
-                            update { it.copy(shareEpoch = null, clearing = false, notified = emptySet()) }
+                            update { it.copy(shareEpoch = if (it.clearing) it.shareEpoch else null, notified = emptySet()) }
                         }
                     }
                     409 -> runCatching {
@@ -142,7 +162,8 @@ internal object ActivitySync {
             val published = value.posts.filter { it.origin.device == device }.mapTo(mutableSetOf()) { it.origin.id }
             update(nextFeed = value) {
                 val observed = it.observe(value)
-                observed.copy(published = published, outgoing = observed.outgoing - deleted - published)
+                if (observed.feedEpoch == null) observed
+                else observed.copy(published = published, outgoing = observed.outgoing - deleted - published)
             }
             if (deleted.isNotEmpty()) ConversationSync.withStableChats {
                 if (current() && journal.feedEpoch == value.epoch) {
@@ -216,7 +237,7 @@ internal object ActivitySync {
             // Record the explicit choice after validation, before sending. If the reply is
             // lost, a device that has already shared its goals must still offer to stop.
             if (optIn) update { it.copy(shareEpoch = observed.epoch, clearing = false) }
-            if (clearing || snapshot != own) api.publishGoals(observed.epoch, snapshot)
+            if (clearing || snapshot != own) api.publishGoals(observed, snapshot)
             if (clearing) update { it.copy(shareEpoch = null, clearing = false) }
             return clearing || snapshot != own
         }
@@ -257,7 +278,9 @@ internal object ActivitySync {
                     val owner = NanoMuseCloud.account(app)?.accountId?.takeIf { it.isNotBlank() } ?: return@synchronized
                     if (session?.current() != true) {
                         reset(app)
-                        session = Session(app, owner, NanoMuseCloud.baseUrl(app), Hub.deviceId(app), token)
+                        val bound = Session(app, owner, NanoMuseCloud.baseUrl(app), Hub.deviceId(app), token)
+                        session = bound
+                        changes.value = bound.journal.view(bound.scope, bound.device)
                     }
                 }
             }
@@ -304,26 +327,36 @@ internal object ActivitySync {
         Unit
     }
 
-    suspend fun setFeedEnabled(on: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun setFeedEnabled(view: ActivityView, on: Boolean) = withContext(Dispatchers.IO) {
         val s = checkNotNull(session)
+        val epoch = checkNotNull(view.feedEpoch)
+        check(s.scope == view.scope)
+        if (!on) {
+            // Do not wait for the network mutex to stop collecting posts or for the next GET
+            // to persist the withdrawal. A running upload may finish but cannot resume sharing.
+            s.update { it.stopFeed(epoch) }
+            feedRequests.trySend(Unit)
+            return@withContext
+        }
         feedLock.withLock {
-            check(s.current())
+            check(s.current() && s.feed?.epoch == epoch && s.journal.stoppingFeedEpoch == null)
             try {
-                s.receive(s.api.switchFeed(on))
+                s.receive(s.api.switchFeed(true, epoch))
             } finally {
                 feedRequests.trySend(Unit)
             }
         }
     }
 
-    suspend fun setSharingGoals(on: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun setSharingGoals(view: ActivityView, on: Boolean) = withContext(Dispatchers.IO) {
         val s = checkNotNull(session)
+        val epoch = checkNotNull(view.goalsEpoch)
         goalLock.withLock {
-            check(s.current())
+            check(s.current() && s.scope == view.scope && s.goals?.epoch == epoch)
             if (!on) s.update { it.copy(clearing = true) }
             try {
                 if (on) s.receive(s.api.goals(null))
-                check(s.goals?.enabled == true)
+                check(s.goals?.enabled == true && s.goals?.epoch == epoch)
                 s.publishGoals(optIn = on)
             } finally {
                 goalRequests.trySend(Unit)

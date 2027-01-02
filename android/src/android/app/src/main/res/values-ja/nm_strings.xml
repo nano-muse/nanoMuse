@@ -1106,6 +1106,7 @@
     <string name="nm_sync_deleted">同期した会話を削除しました。</string>
     <string name="nm_sync_feed">すべてのデバイスにフィードを表示</string>
     <string name="nm_sync_feed_sub">通知のない結果を含む新しいテキストのみ同期します。資料をもとに準備した投稿は端末に残ります。オフにすると共有コピーが削除されます。</string>
+    <string name="nm_sync_feed_stopping">この端末からのアップロードを停止しました。共有コピーの削除を待っています。</string>
     <string name="nm_sync_feed_delete">すべてのデバイスから削除</string>
     <string name="nm_sync_goals">このデバイスの目標を共有</string>
     <string name="nm_sync_goals_sub">既存の目標と新しい目標、その手順を共有します。実行するのはこのデバイスだけです。</string>

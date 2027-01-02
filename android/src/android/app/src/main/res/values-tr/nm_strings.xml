@@ -1110,6 +1110,7 @@
     <string name="nm_sync_deleted">Eşitlenen konuşmalar silindi.</string>
     <string name="nm_sync_feed">Akışı tüm cihazlarımda göster</string>
     <string name="nm_sync_feed_sub">Sessiz sonuçlar dahil yalnızca yeni metinler. Hazırlanmış gönderiler burada kalır. Kapatınca paylaşılan kopyalar silinir.</string>
+    <string name="nm_sync_feed_stopping">Bu telefonda yüklemeler durduruldu. Paylaşılan kopyaların silinmesi bekleniyor.</string>
     <string name="nm_sync_feed_delete">Tüm cihazlardan sil</string>
     <string name="nm_sync_goals">Bu cihazın hedeflerini paylaş</string>
     <string name="nm_sync_goals_sub">Mevcut ve yeni hedeflerle adımlarını paylaşır. Yalnızca bu cihaz yürütür.</string>

@@ -1118,6 +1118,7 @@
     <string name="nm_sync_deleted">Синхронизированные разговоры удалены.</string>
     <string name="nm_sync_feed">Показывать ленту на всех моих устройствах</string>
     <string name="nm_sync_feed_sub">Только новый текст, включая результаты без уведомлений. Подготовленные записи остаются здесь. При отключении общие копии удаляются.</string>
+    <string name="nm_sync_feed_stopping">Отправка с этого телефона остановлена. Ожидается удаление общих копий.</string>
     <string name="nm_sync_feed_delete">Удалить со всех устройств</string>
     <string name="nm_sync_goals">Поделиться целями этого устройства</string>
     <string name="nm_sync_goals_sub">Другие устройства увидят текущие и новые цели и их шаги. Выполняет их только это устройство.</string>

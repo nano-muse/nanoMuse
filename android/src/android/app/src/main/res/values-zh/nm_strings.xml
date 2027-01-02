@@ -1070,6 +1070,7 @@
     <string name="nm_sync_deleted">已删除同步的对话。</string>
     <string name="nm_sync_feed">在所有设备上显示动态</string>
     <string name="nm_sync_feed_sub">只同步新产生的文字，包括静默结果。根据资料准备的动态留在本机。关闭后会删除同步的副本。</string>
+    <string name="nm_sync_feed_stopping">本机已停止上传，正在等待清除同步的副本。</string>
     <string name="nm_sync_feed_delete">从所有设备删除</string>
     <string name="nm_sync_goals">共享本机的目标</string>
     <string name="nm_sync_goals_sub">共享已有和新建的目标及步骤，仍只在本机执行。</string>

@@ -187,21 +187,24 @@ internal class ActivityApi(
 
     fun feed(last: SharedFeed?): SharedFeed = SharedFeed.read(scope, get("feed", last?.cursor), last)
     fun goals(last: SharedGoals?): SharedGoals = SharedGoals.read(scope, get("goals", last?.cursor), last)
-    fun switchFeed(on: Boolean) = SharedFeed.read(scope, snapshot("PUT", "feed", request().put("enabled", on)), null)
+    fun switchFeed(on: Boolean, epoch: Long) = SharedFeed.read(
+        scope, snapshot("PUT", "feed", request().put("enabled", on).put("epoch", epoch)), null,
+    )
 
     fun sendFeed(epoch: Long, entries: List<JSONObject>) {
         require(entries.size in 1..100)
         api.activityRequest("POST", "feed", device, request().put("epoch", epoch).put("entries", JSONArray(entries))).getLong("cursor")
     }
 
-    fun publishGoals(epoch: Long, goals: Map<String, GoalSummary>) {
+    fun publishGoals(observed: SharedGoals, goals: Map<String, GoalSummary>) {
         val rows = JSONArray()
         for ((id, goal) in goals) {
             val steps = JSONArray()
             goal.steps.forEach { steps.put(JSONObject().put("title", it.title).put("status", it.status)) }
             rows.put(JSONObject().put("id", id).put("title", goal.title).put("status", goal.status).put("steps", steps))
         }
-        api.activityRequest("PUT", "goals", device, request().put("epoch", epoch).put("goals", rows)).getLong("cursor")
+        val body = request().put("epoch", observed.epoch).put("cursor", observed.cursor).put("goals", rows)
+        api.activityRequest("PUT", "goals", device, body).getLong("cursor")
     }
 
     fun decide(goal: SharedGoal, accept: Boolean) {

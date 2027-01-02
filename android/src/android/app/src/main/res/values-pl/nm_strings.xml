@@ -1118,6 +1118,7 @@
     <string name="nm_sync_deleted">Zsynchronizowane rozmowy usunięte.</string>
     <string name="nm_sync_feed">Pokaż Aktualności na wszystkich urządzeniach</string>
     <string name="nm_sync_feed_sub">Tylko nowy tekst, także wyniki bez powiadomień. Przygotowane wpisy pozostają tutaj. Wyłączenie usuwa udostępnione kopie.</string>
+    <string name="nm_sync_feed_stopping">Wysyłanie na tym telefonie zatrzymane. Trwa oczekiwanie na usunięcie udostępnionych kopii.</string>
     <string name="nm_sync_feed_delete">Usuń ze wszystkich urządzeń</string>
     <string name="nm_sync_goals">Udostępnij cele tego urządzenia</string>
     <string name="nm_sync_goals_sub">Udostępnia obecne i nowe cele wraz z krokami. Tylko to urządzenie je realizuje.</string>

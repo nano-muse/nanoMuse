@@ -1110,6 +1110,7 @@
     <string name="nm_sync_deleted">Conversaciones sincronizadas eliminadas.</string>
     <string name="nm_sync_feed">Mostrar el Feed en todos mis dispositivos</string>
     <string name="nm_sync_feed_sub">Solo texto nuevo, incluidos los resultados silenciosos. Las publicaciones preparadas se quedan aquí. Al desactivar, se borran las copias compartidas.</string>
+    <string name="nm_sync_feed_stopping">Se detuvieron las subidas en este teléfono. Falta borrar las copias compartidas.</string>
     <string name="nm_sync_feed_delete">Eliminar de todos los dispositivos</string>
     <string name="nm_sync_goals">Compartir las metas de este dispositivo</string>
     <string name="nm_sync_goals_sub">Comparte las metas existentes y nuevas y sus pasos. Solo se ejecutan en este dispositivo.</string>

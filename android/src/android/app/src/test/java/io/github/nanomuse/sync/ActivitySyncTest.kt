@@ -71,6 +71,53 @@ class ActivitySyncTest {
         assertTrue(restarted.observe(feed.copy(epoch = 8)).removals.isEmpty())
     }
 
+    @Test fun `turning off offline survives restart and a late upload receipt without replaying old posts`() {
+        val active = ActivityJournal().observe(feed).append(scope, listOf(post), null)
+        val oldFormat = JSONObject(active.serialize()).apply { remove("stopping_feed") }
+        assertEquals(active, ActivityJournal.read(oldFormat.toString()))
+        val cold = active.view(scope, device)
+        assertTrue(cold.feedAvailable && cold.feedEnabled)
+        assertFalse(ActivityJournal().view(scope, device).feedAvailable)
+        val stopped = active.stopFeed(7)
+        val restored = ActivityJournal.read(stopped.serialize()).observe(feed.copy(cursor = 18))
+            .acknowledged(7, active.outgoing.keys, emptySet()).append(scope, listOf(post), null)
+        assertNull(restored.feedEpoch)
+        assertEquals(7L, restored.stoppingFeedEpoch)
+        val waiting = restored.view(scope, device)
+        assertTrue(waiting.feedAvailable && waiting.stoppingFeed)
+        assertFalse(waiting.feedEnabled)
+        assertTrue(restored.outgoing.isEmpty())
+        assertTrue(restored.published.isEmpty())
+        assertEquals(ActivityJournal(), restored.observe(feed.copy(enabled = false, epoch = 8)))
+        val restartedElsewhere = restored.observe(feed.copy(epoch = 9))
+        assertNull(restartedElsewhere.stoppingFeedEpoch)
+        assertTrue(restartedElsewhere.outgoing.isEmpty())
+        assertThrows(IllegalStateException::class.java) { restartedElsewhere.stopFeed(7) }
+        assertEquals(1, restartedElsewhere.append(scope, listOf(post), null).outgoing.size)
+    }
+
+    @Test fun `a delayed stop cannot turn off a new generation of Feed sharing`() {
+        MockWebServer().use { server ->
+            server.start()
+            val api = ActivityApi(RelaySyncApi(server.url("/").toString().trimEnd('/'), "test", "test"), device, scope, "account")
+            server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"sync_reset"}"""))
+            server.enqueue(MockResponse().setBody("""{"account_id":"account","enabled":true,"epoch":9,"cursor":30,"entries":[]}"""))
+            val pending = ActivityJournal().observe(feed).stopFeed(feed.epoch)
+            assertEquals(409, assertThrows(SyncException::class.java) { api.switchFeed(false, pending.stoppingFeedEpoch!!) }.status)
+            val request = server.takeRequest()
+            assertEquals("PUT", request.method)
+            assertEquals("/v1/sync/feed", request.path)
+            val sent = JSONObject(request.body.readUtf8())
+            assertFalse(sent.getBoolean("enabled"))
+            assertEquals(7, sent.getInt("epoch"))
+            assertEquals(device, sent.getString("device"))
+            val next = pending.observe(api.feed(null))
+            assertEquals(9L, next.feedEpoch)
+            assertNull(next.stoppingFeedEpoch)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     @Test fun `wire text is bounded on Unicode boundaries and metadata never leaves the device`() {
         val huge = post.copy(body = "試".repeat(7000), title = "🌎".repeat(160))
         val row = huge.upload(huge.wireId(scope, 7))
@@ -122,6 +169,33 @@ class ActivitySyncTest {
         assertThrows(IllegalArgumentException::class.java) { reviewed.decisionBody("server-a", true) }
     }
 
+    @Test fun `goal updates and empty withdrawals use the observed channel cursor not a plan sequence`() {
+        MockWebServer().use { server ->
+            server.start()
+            val api = ActivityApi(RelaySyncApi(server.url("/").toString().trimEnd('/'), "test", "test"), device, scope, "account")
+            val initial = SharedGoals.read(scope, JSONObject(goals), null)
+            val local = mapOf("my-goal" to GoalSummary("Read", "active", emptyList()))
+            server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"sync_reset"}"""))
+            assertEquals(409, assertThrows(SyncException::class.java) { api.publishGoals(initial, local) }.status)
+            val update = server.takeRequest()
+            assertEquals("PUT", update.method)
+            assertEquals("/v1/sync/goals", update.path)
+            val previous = JSONObject(update.body.readUtf8())
+            assertEquals(22, previous.getInt("cursor"))
+            assertEquals(1, previous.getJSONArray("goals").length())
+            server.enqueue(MockResponse().setBody(JSONObject(goals).put("cursor", 30).toString()))
+            val newer = api.goals(initial)
+            assertEquals("/v1/sync/goals?since=22", server.takeRequest().path)
+            server.enqueue(MockResponse().setBody("""{"cursor":31,"changed":true}"""))
+            api.publishGoals(newer, emptyMap())
+            val withdrawal = JSONObject(server.takeRequest().body.readUtf8())
+            assertEquals(30, withdrawal.getInt("cursor"))
+            assertEquals(5, withdrawal.getInt("epoch"))
+            assertEquals(0, withdrawal.getJSONArray("goals").length())
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     @Test fun `never apply an account mismatch even for an unchanged response or a toggle`() {
         MockWebServer().use { server ->
             server.start()
@@ -131,7 +205,7 @@ class ActivitySyncTest {
             server.enqueue(MockResponse().setBody(stale.replace("true", "false")))
             server.enqueue(MockResponse().setBody(JSONObject(goals).put("account_id", "other").toString()))
             assertThrows(IllegalArgumentException::class.java) { api.feed(feed) }
-            assertThrows(IllegalArgumentException::class.java) { api.switchFeed(false) }
+            assertThrows(IllegalArgumentException::class.java) { api.switchFeed(false, feed.epoch) }
             assertThrows(IllegalArgumentException::class.java) { api.goals(null) }
             assertEquals("/v1/sync/feed?since=15", server.takeRequest().path)
             assertEquals("PUT", server.takeRequest().method)

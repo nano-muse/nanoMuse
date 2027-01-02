@@ -1114,6 +1114,7 @@
     <string name="nm_sync_deleted">Conversațiile sincronizate au fost șterse.</string>
     <string name="nm_sync_feed">Afișează fluxul pe toate dispozitivele mele</string>
     <string name="nm_sync_feed_sub">Doar text nou, inclusiv rezultate silențioase. Postările pregătite rămân aici. Dezactivarea șterge copiile partajate.</string>
+    <string name="nm_sync_feed_stopping">Încărcările de pe acest telefon s-au oprit. Se așteaptă ștergerea copiilor partajate.</string>
     <string name="nm_sync_feed_delete">Șterge de pe toate dispozitivele</string>
     <string name="nm_sync_goals">Partajează obiectivele acestui dispozitiv</string>
     <string name="nm_sync_goals_sub">Partajează obiectivele noi și existente, cu pașii lor. Doar acest dispozitiv le execută.</string>

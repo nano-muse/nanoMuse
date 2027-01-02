@@ -1111,6 +1111,7 @@
     <string name="nm_sync_deleted">Conversations synchronisées supprimées.</string>
     <string name="nm_sync_feed">Afficher le fil sur tous mes appareils</string>
     <string name="nm_sync_feed_sub">Uniquement les nouveaux textes, y compris les résultats silencieux. Les publications préparées restent ici. La désactivation supprime les copies partagées.</string>
+    <string name="nm_sync_feed_stopping">Les envois sont arrêtés sur ce téléphone. La suppression des copies partagées est en attente.</string>
     <string name="nm_sync_feed_delete">Supprimer de tous les appareils</string>
     <string name="nm_sync_goals">Partager les objectifs de cet appareil</string>
     <string name="nm_sync_goals_sub">Partage les objectifs existants et à venir, avec leurs étapes. Seul cet appareil les exécute.</string>

@@ -8,6 +8,7 @@ import org.json.JSONObject
  * new opt-in (including a different account or a wipe) never sweeps old files into sync. */
 internal data class ActivityJournal(
     val feedEpoch: Long? = null,
+    val stoppingFeedEpoch: Long? = null,
     val outgoing: Map<String, String> = emptyMap(), // wire ID to the originating local session, if any
     val published: Set<String> = emptySet(),
     val removals: Set<Origin> = emptySet(),
@@ -15,9 +16,17 @@ internal data class ActivityJournal(
     val clearing: Boolean = false,
     val notified: Set<String> = emptySet(),
 ) {
+    /** Stop accepting posts immediately, even if the previous upload has not finished yet. */
+    fun stopFeed(epoch: Long): ActivityJournal {
+        check(epoch == feedEpoch)
+        return copy(feedEpoch = null, stoppingFeedEpoch = epoch, outgoing = emptyMap(), published = emptySet(), removals = emptySet())
+    }
+
     fun observe(feed: SharedFeed): ActivityJournal {
         val epoch = feed.epoch.takeIf { feed.enabled }
-        return if (epoch == feedEpoch) this else copy(feedEpoch = epoch, outgoing = emptyMap(), published = emptySet(), removals = emptySet())
+        if (stoppingFeedEpoch != null && epoch == stoppingFeedEpoch) return this
+        if (stoppingFeedEpoch == null && epoch == feedEpoch) return this
+        return copy(feedEpoch = epoch, stoppingFeedEpoch = null, outgoing = emptyMap(), published = emptySet(), removals = emptySet())
     }
 
     fun observe(goals: SharedGoals): ActivityJournal =
@@ -39,7 +48,8 @@ internal data class ActivityJournal(
         if (epoch != feedEpoch) this else copy(outgoing = outgoing - ids, published = published + ids, removals = removals - deleted)
 
     fun serialize(): String = JSONObject()
-        .put("feed", feedEpoch).put("outgoing", JSONObject(outgoing)).put("published", JSONArray(published))
+        .put("feed", feedEpoch).put("stopping_feed", stoppingFeedEpoch)
+        .put("outgoing", JSONObject(outgoing)).put("published", JSONArray(published))
         .put("removals", JSONArray(removals.map { it.deletion() }))
         .put("goals", shareEpoch).put("clearing", clearing).put("notified", JSONArray(notified)).toString()
 
@@ -52,6 +62,7 @@ internal data class ActivityJournal(
             val published = o.getJSONArray("published")
             return ActivityJournal(
                 feedEpoch = if (o.isNull("feed")) null else o.getLong("feed"),
+                stoppingFeedEpoch = if (o.isNull("stopping_feed")) null else o.getLong("stopping_feed"),
                 outgoing = out.keys().asSequence().associateWith { out.getString(it) },
                 published = List(published.length()) { published.getString(it) }.toSet(),
                 removals = List(deletions.length()) { i ->

@@ -1110,6 +1110,7 @@
     <string name="nm_sync_deleted">Nabura ang mga na-sync na usapan.</string>
     <string name="nm_sync_feed">Ipakita ang Feed sa lahat ng device ko</string>
     <string name="nm_sync_feed_sub">Bagong teksto lang, pati mga tahimik na resulta. Nananatili rito ang mga inihandang post. Buburahin ang mga ibinahaging kopya kapag pinatay ito.</string>
+    <string name="nm_sync_feed_stopping">Huminto ang pag-upload sa teleponong ito. Hinihintay ang pagtanggal ng mga ibinahaging kopya.</string>
     <string name="nm_sync_feed_delete">Burahin sa lahat ng device</string>
     <string name="nm_sync_goals">Ibahagi ang mga layunin ng device na ito</string>
     <string name="nm_sync_goals_sub">Ibahagi ang kasalukuyan at bagong layunin at mga hakbang. Dito lang isasagawa ang mga ito.</string>

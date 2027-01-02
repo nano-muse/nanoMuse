@@ -1097,6 +1097,7 @@
     <string name="nm_sync_deleted">Synced conversations deleted.</string>
     <string name="nm_sync_feed">Show the Feed on all my devices</string>
     <string name="nm_sync_feed_sub">Only new text, including quiet results. Prepared posts stay local. Turning this off deletes shared copies.</string>
+    <string name="nm_sync_feed_stopping">Uploads stopped on this phone. Waiting to remove shared copies.</string>
     <string name="nm_sync_feed_delete">Delete from all devices</string>
     <string name="nm_sync_goals">Share this device’s goals</string>
     <string name="nm_sync_goals_sub">Share existing and new goals and steps. Only this device runs them.</string>

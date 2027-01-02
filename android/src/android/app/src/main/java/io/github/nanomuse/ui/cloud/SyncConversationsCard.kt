@@ -92,11 +92,12 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
         LaunchedEffect(Unit) { ActivitySync.syncSoon(context) }
         fun share(feed: Boolean, enabled: Boolean) {
             if (busy) return
+            val shown = activity
             busy = true
             error = null
             scope.launch {
                 try {
-                    if (feed) ActivitySync.setFeedEnabled(enabled) else ActivitySync.setSharingGoals(enabled)
+                    if (feed) ActivitySync.setFeedEnabled(shown, enabled) else ActivitySync.setSharingGoals(shown, enabled)
                 } catch (e: Exception) {
                     error = if (e is SyncException && e.status in listOf(0, 401)) describe(e)
                         else context.getString(R.string.nm_activity_sync_error)
@@ -142,7 +143,8 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
         }
         MuseCaption(text = stringResource(R.string.nm_sync_side_sub))
         if (activity.feedAvailable) {
-            ActivitySwitch(R.string.nm_sync_feed, R.string.nm_sync_feed_sub, activity.feedEnabled, busy) { share(true, it) }
+            val caption = if (activity.stoppingFeed) R.string.nm_sync_feed_stopping else R.string.nm_sync_feed_sub
+            ActivitySwitch(R.string.nm_sync_feed, caption, activity.feedEnabled, busy || activity.stoppingFeed) { share(true, it) }
         }
         if (activity.goalsAvailable) {
             ActivitySwitch(R.string.nm_sync_goals, R.string.nm_sync_goals_sub, activity.sharingGoals, busy) { share(false, it) }

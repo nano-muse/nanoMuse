@@ -1106,6 +1106,7 @@
     <string name="nm_sync_deleted">동기화된 대화를 삭제했습니다.</string>
     <string name="nm_sync_feed">모든 기기에 피드 표시</string>
     <string name="nm_sync_feed_sub">알림 없는 결과를 포함해 새 텍스트만 동기화합니다. 자료를 바탕으로 준비한 게시물은 이 기기에 남습니다. 끄면 공유 사본이 삭제됩니다.</string>
+    <string name="nm_sync_feed_stopping">이 휴대전화에서 업로드를 중지했습니다. 공유 사본 삭제를 기다리는 중입니다.</string>
     <string name="nm_sync_feed_delete">모든 기기에서 삭제</string>
     <string name="nm_sync_goals">이 기기의 목표 공유</string>
     <string name="nm_sync_goals_sub">기존 목표와 새 목표 및 단계를 공유합니다. 이 기기에서만 실행합니다.</string>
