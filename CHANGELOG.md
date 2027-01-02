@@ -67,6 +67,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Fixed a failed side chat deletion silently archiving the chat. The chat list and archive now show deletion errors and explain that local session files stay on the computer. For #831.
 - Fixed Task Records reopening a chat after Android synced the removal of all its messages. New messages in that chat now start with a clean history on the computer. For #832.
 - Added one retry when the desktop window could not reach its local service. Persistent failures now explain what to check, and startup diagnostics hide the launch token. For #1195.
 - Fixed desktop chat rejecting a PNG, JPEG, GIF or WebP image labeled as another of these formats. This also covered images picked or dropped without a type and older attachments uploaded during sync. For #1155.

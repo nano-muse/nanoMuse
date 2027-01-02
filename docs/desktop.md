@@ -462,7 +462,10 @@ When this desktop receives an explicit conversation-clear notification from sync
 
 If you use **Clear** on Android, you can keep chatting in the same conversation. Once the desktop confirms that sync removed every previous message, it blocks the old Task Record and starts a fresh history for new messages. Editing a reply or keeping an unsent message on the computer does not clear the whole chat.
 
-This is an access rule for conversations in the app. The underlying dsh JSONL logs remain on this computer and may still be read through separately authorized file access or included in a full data backup. It does not add desktop history deletion. Older versions discarded some cleared-session mappings after archiving, so this protection covers newly received clear notifications and older notifications still pending acknowledgement; it cannot reliably identify every conversation cleared before the update.
+To remove a side chat, choose **More → Delete** beside its name, or **Delete** in **Archived chats**. This removes the chat from the app and deletes its synced copy. If the relay is offline, the desktop queues the synced deletion for later. If the app cannot confirm the deletion, it shows an error instead of silently archiving the chat. The main chat has no Delete button.
+
+These actions control access in the app. The underlying dsh JSONL logs remain on this computer and may still be read through separately authorized file access or included in a full data backup. Older versions discarded some cleared-session mappings after archiving, so this protection covers newly received clear notifications and older notifications still pending acknowledgement; it cannot reliably identify every conversation cleared before the update.
+
 In the chat column, **More → Archived chats** opens the archive in that column. Search the archived chats or choose **Restore** to bring a chat back and open it. **Back to chats** returns to the normal list. Archiving keeps a chat on this computer; it does not delete its history.
 
 The desktop keeps one previous log as `desktop.log.1`. When `desktop.log` reaches 10 MiB, the next entry starts a new log and replaces the older backup. If rotation fails, logging still attempts to append the entry and retries rotation later.
