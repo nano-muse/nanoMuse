@@ -65,7 +65,7 @@ With conversation sync on, open **Data controls**. **Show the Feed on all my dev
 
 Turn on **Share this device’s goals** on the device that owns a plan. Open **Goals** on iPhone to see its steps and review a proposed change. If notifications are allowed, a local alert after sync opens the matching proposal. A suspended app may not see it until you reopen the app. The original device applies the decision when it reconnects and remains the only one running that goal.
 
-If sharing asks you to **Sign in again** after an update, sign in to the same account on this iPhone. If you turn sharing off while offline, reopen the app when connected to finish removing the shared copies.
+If sharing asks you to **Sign in again** after an update, sign in to the same account on this iPhone. If you delete a shared post or turn sharing off while offline, reopen the app when connected. An older relay hides the shared views. The iPhone keeps pending removals until it can check that sharing has not been reset.
 
 ## Clearing synced conversations
 

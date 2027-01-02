@@ -763,6 +763,10 @@ struct NanoMuseHomeView: View {
     private func openDeadlineFeedIfNeeded() {
         let reviewingPlan = NanoMuseActivitySync.shared.takeTap()
         if reviewingPlan || outreach.takeTap() {
+            if reviewingPlan {
+                spaces.preview = nil
+                showChatMenuOrderSheet = false
+            }
             showClassic = false
             showNanoMuseSettings = false
             showCoding = false

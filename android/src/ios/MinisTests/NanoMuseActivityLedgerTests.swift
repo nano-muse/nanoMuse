@@ -82,6 +82,55 @@ final class NanoMuseActivityLedgerTests: XCTestCase {
         XCTAssertTrue(copy.sharing)
     }
 
+    func testOlderRelayHidesMirrorsWithoutLosingPendingChangesAfterRelaunch() throws {
+        var data = Ledger(scope: "first", device: device)
+        let rows = [post("desktop"), post("server")]
+        let full = try snapshot(entries: rows, goals: [goal("desktop")])
+        try data.feed.apply(full)
+        try data.goals.apply(full)
+        let review = try XCTUnwrap(data.review(for: data.goals.rows[0]))
+        let removal = Ledger.Source(device: "desktop", id: "one")
+        data.feed.remove(removal, localDevice: device)
+        data.goals.withdrawing = true
+        data.unavailable(.feed)
+        data.unavailable(.goals)
+        var copy = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(data))
+        XCTAssertTrue(copy.feed.visible(excluding: device).isEmpty)
+        XCTAssertNil(copy.pending(review))
+        XCTAssertThrowsError(try copy.feed.toggleRequest(from: device, enabled: false))
+        XCTAssertThrowsError(try copy.goals.replacement([], device: device))
+        XCTAssertThrowsError(try copy.feed.apply(snapshot(unchanged: true)))
+        XCTAssertThrowsError(try copy.goals.apply(snapshot(unchanged: true)))
+        copy.feed.enqueue(id: "late", title: "Local", text: "Keep here", at: Date(), session: "s1", cid: nil)
+        XCTAssertTrue(copy.feed.uploads.isEmpty)
+        try copy.feed.apply(full)
+        try copy.goals.apply(snapshot(cursor: 20, goals: [goal("desktop")]))
+        XCTAssertEqual(copy.feed.removals, [removal])
+        XCTAssertEqual(copy.feed.visible(excluding: device).map(\.device), ["server"])
+        XCTAssertEqual(try copy.goals.replacement([], device: device)?["cursor"] as? Int, 20)
+        XCTAssertNotNil(copy.pending(review))
+    }
+
+    func testRelayRollbackCannotApplyPendingStopsToNewerEpoch() throws {
+        var data = Ledger(scope: "first", device: device)
+        try data.feed.apply(snapshot())
+        try data.goals.apply(snapshot())
+        data.feed.stopping = true
+        data.goals.withdrawing = true
+        data.unavailable(.feed)
+        data.unavailable(.goals)
+        var same = try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(data))
+        try same.feed.apply(snapshot(cursor: 14))
+        XCTAssertTrue(same.feed.stopping)
+        XCTAssertFalse(same.feed.sharing)
+        XCTAssertEqual(try same.feed.toggleRequest(from: device, enabled: false)["epoch"] as? Int, 1)
+        try data.feed.apply(snapshot(epoch: 2, cursor: 14))
+        try data.goals.apply(snapshot(epoch: 2, cursor: 15))
+        XCTAssertTrue(data.feed.sharing)
+        XCTAssertFalse(data.goals.withdrawing)
+        XCTAssertNil(try data.goals.replacement([], device: device))
+    }
+
     func testPartialOrUnrelatedReplyCannotClearView() throws {
         var feed = Ledger.Feed()
         try feed.apply(snapshot(entries: [post("desktop")]))

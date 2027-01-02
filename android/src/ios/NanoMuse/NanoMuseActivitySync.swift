@@ -47,7 +47,7 @@ final class NanoMuseActivitySync: ObservableObject {
     var state: Ledger? { ledger.scope == scope ? ledger : nil }
     var posts: [Ledger.Post] { state?.feed.visible(excluding: ledger.device) ?? [] }
     var goals: [Ledger.Goal] {
-        guard let data = state, data.goals.enabled else { return [] }
+        guard let data = state, data.goals.available else { return [] }
         return data.goals.rows.filter { $0.device != data.device }.sorted {
             $0.pending != $1.pending ? $0.pending : $0.seq > $1.seq
         }
@@ -76,6 +76,9 @@ final class NanoMuseActivitySync: ObservableObject {
             }
             ledger = next
             seen.removeAll()
+            // A cold notification tap can precede sync startup. The account's saved
+            // snapshot is now readable even if the next network request is offline.
+            if tap != nil { tapVersion &+= 1 }
         }
         return Ticket(scope: scope, account: account, device: device, token: token, generation: generation)
     }
@@ -133,17 +136,24 @@ final class NanoMuseActivitySync: ObservableObject {
 
     private func recover(_ error: Error, channel: Channel, ticket: Ticket) async {
         guard valid(ticket), let failure = error as? NanoMuseCloudError else { return }
-        switch failure.status {
-        case 404, 405:
-            if channel == .feed { ledger.feed = .init() } else {
-                removeNotifications(ledger.goals.notified)
-                ledger.goals = .init()
-                review = nil
-            }
-            save()
-        case 409: try? await fetch(channel, ticket, full: true)
-        default: break // Offline or paused. Retry on foreground or the next sync tick.
+        if failure.status == 409 {
+            seen.remove(channel)
+            do { try await fetch(channel, ticket, full: true); return }
+            catch let next as NanoMuseCloudError where next.status == 404 || next.status == 405 {}
+            catch { return }
+        } else if failure.status != 404 && failure.status != 405 {
+            return // Offline or paused. Retry on foreground or the next sync tick.
         }
+        guard valid(ticket) else { return }
+        seen.remove(channel)
+        ledger.unavailable(channel)
+        if channel == .goals {
+            removeNotifications(ledger.goals.notified)
+            tap = nil
+            review = nil
+        }
+        if busy { problem = nil }
+        save()
     }
 
     private func exchange(_ channel: Channel, _ ticket: Ticket) async throws {
@@ -154,7 +164,7 @@ final class NanoMuseActivitySync: ObservableObject {
             if ledger.feed.stopping { try await toggleFeed(false, ticket) }
             else if ledger.feed.sharing { try await flushPosts(ticket) }
         case .goals:
-            if ledger.goals.enabled && (ledger.goals.sharing || ledger.goals.withdrawing) {
+            if ledger.goals.available && (ledger.goals.sharing || ledger.goals.withdrawing) {
                 try await replaceGoals(ticket)
             }
         }
@@ -176,7 +186,10 @@ final class NanoMuseActivitySync: ObservableObject {
             if !snapshot.unchanged {
                 removeNotifications(notified.subtracting(ledger.goals.notified))
                 save()
-                if tap != nil { tapVersion &+= 1 }
+                if !ledger.goals.available {
+                    tap = nil
+                    review = nil
+                } else if tap != nil { tapVersion &+= 1 }
                 await notify(ticket)
             }
         }
@@ -186,7 +199,7 @@ final class NanoMuseActivitySync: ObservableObject {
     // MARK: User controls
 
     func setFeed(_ value: Bool) async {
-        guard let data = state, let epoch = data.feed.epoch, value != data.feed.sharing else { return }
+        guard let data = state, data.feed.available, let epoch = data.feed.epoch, value != data.feed.sharing else { return }
         await perform(.feed) { ticket in
             if !value {
                 ledger.feed.stopping = true
@@ -212,7 +225,7 @@ final class NanoMuseActivitySync: ObservableObject {
     }
 
     func setGoalSharing(_ value: Bool) async {
-        guard let data = state, data.goals.enabled, data.goals.sharing != value else { return }
+        guard let data = state, data.goals.available, data.goals.sharing != value else { return }
         await perform(.goals) { ticket in
             ledger.goals.sharing = value
             ledger.goals.withdrawing = !value
@@ -259,7 +272,7 @@ final class NanoMuseActivitySync: ObservableObject {
     }
 
     func conversationDeleted(_ session: String) {
-        guard let ticket = open(), ledger.feed.sharing else { return }
+        guard let ticket = open(), ledger.feed.acceptsRemovals else { return }
         let ids = Set(ledger.feed.origins.compactMap { $0.value == session ? $0.key : nil })
         guard !ids.isEmpty else { return }
         for id in ids { ledger.feed.remove(.init(device: ticket.device, id: id), localDevice: ticket.device) }
@@ -269,7 +282,7 @@ final class NanoMuseActivitySync: ObservableObject {
     }
 
     func remove(_ source: Ledger.Source, scope: String) {
-        guard let data = state, scope == data.scope, data.feed.sharing, !SessionLockStore.shared.appIsLocked else { return }
+        guard let data = state, scope == data.scope, data.feed.acceptsRemovals, !SessionLockStore.shared.appIsLocked else { return }
         ledger.feed.remove(source, localDevice: data.device)
         save()
         pull(.feed)
@@ -358,7 +371,7 @@ final class NanoMuseActivitySync: ObservableObject {
             guard result["queued"] as? Bool == true else { throw Ledger.SyncError.incomplete }
             guard valid(ticket), let index = ledger.goals.rows.firstIndex(where: { ledger.review(for: $0) == target }) else { return }
             ledger.goals.rows[index].decision = accepting ? "accept" : "reject"
-            ledger.goals.cursor = nil
+            seen.remove(.goals) // Read the complete decision receipt on the next refresh.
             review = nil
             removeNotifications([target])
             save()
@@ -427,7 +440,7 @@ final class NanoMuseActivitySync: ObservableObject {
         guard !SessionLockStore.shared.appIsLocked, let tap, let data = state else { return false }
         guard data.scope == tap.scope else { self.tap = nil; return false }
         // A superseded plan opens the expired notice, never the latest proposal in its place.
-        guard data.goals.enabled else { return false }
+        guard data.goals.available else { return false }
         self.tap = nil
         problem = nil
         review = tap

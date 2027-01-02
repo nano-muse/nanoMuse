@@ -126,10 +126,12 @@ struct NanoMuseActivityLedger: Codable {
         var origins: [String: String] = [:]
         var removals = Set<Source>()
         var pendingLocalDeletes = Set<String>()
-        var sharing: Bool { enabled && !stopping }
+        var available: Bool { epoch != nil && cursor != nil }
+        var acceptsRemovals: Bool { enabled && !stopping }
+        var sharing: Bool { available && acceptsRemovals }
 
         func toggleRequest(from device: String, enabled: Bool) throws -> [String: Any] {
-            guard let epoch else { throw SyncError.stale }
+            guard available, let epoch else { throw SyncError.stale }
             return ["device": device, "epoch": epoch, "enabled": enabled]
         }
 
@@ -178,6 +180,7 @@ struct NanoMuseActivityLedger: Codable {
         var withdrawing = false
         var rows: [Goal] = []
         var notified = Set<Review>()
+        var available: Bool { enabled && epoch != nil && cursor != nil }
 
         mutating func apply(_ reply: Snapshot) throws {
             if reply.unchanged {
@@ -214,8 +217,17 @@ struct NanoMuseActivityLedger: Codable {
     var feed = Feed()
     var goals = Goals()
 
+    /// An older relay cannot acknowledge a pending change. Hide its mirror and require
+    /// a full snapshot, even after relaunch. Only a new epoch can retire the old queue.
+    mutating func unavailable(_ channel: Channel) {
+        switch channel {
+        case .feed: feed.cursor = nil
+        case .goals: goals.cursor = nil
+        }
+    }
+
     func review(for goal: Goal) -> Review? {
-        guard goals.enabled, goal.device != device, let epoch = goals.epoch, let proposal = goal.proposal else { return nil }
+        guard goals.available, goal.device != device, let epoch = goals.epoch, let proposal = goal.proposal else { return nil }
         return Review(scope: scope, epoch: epoch, source: goal.source, seq: goal.seq, proposal: proposal.id)
     }
 

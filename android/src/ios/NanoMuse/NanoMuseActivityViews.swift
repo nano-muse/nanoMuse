@@ -7,7 +7,7 @@ struct NanoMuseActivityControls: View {
 
     var body: some View {
         if let data = activity.state {
-            if data.feed.epoch != nil {
+            if data.feed.available {
                 Toggle(isOn: Binding(get: { data.feed.sharing }, set: { value in
                     Task { await activity.setFeed(value) }
                 })) {
@@ -19,7 +19,7 @@ struct NanoMuseActivityControls: View {
                 }
                 .disabled(activity.busy)
             }
-            if data.goals.enabled {
+            if data.goals.available {
                 Toggle(isOn: Binding(get: { data.goals.sharing }, set: { value in
                     Task { await activity.setGoalSharing(value) }
                 })) {
