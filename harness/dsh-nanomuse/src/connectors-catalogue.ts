@@ -15,8 +15,10 @@ export type CatalogueAuth =
    * services do not register clients by themselves (`clientIdRequired`): the person
    * creates an OAuth app in the vendor's developer settings (`developer`) with our
    * loopback redirect URI and pastes its client id (and secret, if it has one).
+   * An entry can pin the scopes a sign-in asks for (`scopes`); without it, the
+   * client asks for everything the server advertises.
    */
-  | { kind: 'oauth'; clientIdRequired?: true; clientSecretRequired?: true; issuer?: string; developer?: string }
+  | { kind: 'oauth'; clientIdRequired?: true; clientSecretRequired?: true; issuer?: string; developer?: string; scopes?: string[] }
   /** A key the person pastes; sent as a header or a query parameter. */
   | { kind: 'key'; header?: string; prefix?: string; query?: string; where: string }
   /** No credential at all. */
@@ -75,6 +77,22 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Meeting transcripts, summaries and action items.', zh: '会议转写、摘要与待办事项。' } },
   { id: 'calcom', name: 'Cal.com', category: 'work', url: 'https://mcp.cal.com/mcp', auth: { kind: 'oauth' }, docs: 'https://cal.com/help/mcp', icon: 'caldotcom', color: '#292929',
     about: { en: 'Bookings, availability and event types.', zh: '预约、空闲时段与活动类型。' } },
+  { id: 'granola', name: 'Granola', category: 'work', url: 'https://mcp.granola.ai/mcp', auth: { kind: 'oauth' }, docs: 'https://www.granola.ai/mcp', color: '#4C6444',
+    about: { en: 'Your meeting notes, transcripts and summaries from Granola.', zh: 'Granola 里的会议笔记、转写与摘要。' } },
+  { id: 'otter', name: 'Otter', category: 'work', url: 'https://mcp.otter.ai/mcp', auth: { kind: 'oauth' }, docs: 'https://otter.ai/mcp', color: '#3944BC',
+    about: { en: 'Meeting transcripts, summaries and action items from Otter.', zh: 'Otter 里的会议转写、摘要与待办事项。' } },
+  { id: 'readwise', name: 'Readwise', category: 'work', url: 'https://mcp2.readwise.io/mcp', auth: { kind: 'oauth' }, docs: 'https://readwise.io/mcp', color: '#E8B33D',
+    about: { en: 'Your highlights and Reader library: search, save and organise.', zh: '你的划线与 Reader 文库：搜索、保存和整理。' } },
+  { id: 'beehiiv', name: 'Beehiiv', category: 'work', url: 'https://mcp.beehiiv.com/mcp', auth: { kind: 'oauth' }, docs: 'https://www.beehiiv.com/support/article/39255979546263-getting-started-with-the-beehiiv-mcp', color: '#000000',
+    about: { en: 'Your newsletters, posts and subscribers.', zh: '你的通讯、文章与订阅者。' } },
+  { id: 'klaviyo', name: 'Klaviyo', category: 'work', url: 'https://mcp.klaviyo.com/mcp', auth: { kind: 'oauth' }, docs: 'https://developers.klaviyo.com/en/docs/klaviyo_mcp_server', color: '#49CD8E',
+    about: { en: 'Profiles, lists, campaigns and flows in your Klaviyo account.', zh: 'Klaviyo 账户里的用户、列表、营销活动与自动化流程。' } },
+  { id: 'gohighlevel', name: 'GoHighLevel', category: 'work', url: 'https://services.leadconnectorhq.com/mcp', auth: { kind: 'oauth' }, docs: 'https://marketplace.gohighlevel.com/docs/integrations/mcp-server', color: '#155EEF',
+    about: { en: 'Contacts, conversations, calendars and pipelines in HighLevel.', zh: 'HighLevel 里的联系人、对话、日历与销售管道。' } },
+  { id: 'printify', name: 'Printify', category: 'work', url: 'https://mcp.printify.com/mcp', auth: { kind: 'oauth' }, docs: 'https://developers.printify.com/mcp', color: '#39B75D',
+    about: { en: 'Your Printify shops, products and orders.', zh: '你的 Printify 店铺、商品与订单。' } },
+  { id: 'lemlist', name: 'Lemlist', category: 'work', url: 'https://app.lemlist.com/mcp', auth: { kind: 'key', header: 'X-API-Key', where: 'Settings → Team → Integrations → API key' }, docs: 'https://developer.lemlist.com/mcp/setup', color: '#316BFF',
+    about: { en: 'Campaigns, leads and activities in lemlist.', zh: 'lemlist 里的营销活动、潜在客户与动态。' } },
 
   // ---- talk
   { id: 'slack', name: 'Slack', category: 'talk', url: 'https://mcp.slack.com/mcp', auth: { kind: 'oauth', clientIdRequired: true, developer: 'https://api.slack.com/apps' }, docs: 'https://docs.slack.dev/ai/mcp-server/', color: '#4A154B',
@@ -177,6 +195,13 @@ export const CATALOGUE: CatalogueEntry[] = [
     about: { en: 'Payments, orders, catalog and customers.', zh: '收款、订单、商品目录与顾客。' } },
   { id: 'dodo', name: 'Dodo Payments', category: 'money', url: 'https://mcp.dodopayments.com/mcp', auth: { kind: 'oauth' }, docs: 'https://docs.dodopayments.com/developer-resources/mcp-server', color: '#FF6B35',
     about: { en: 'Products, payments and subscriptions.', zh: '商品、付款与订阅。' } },
+  // Xero's consumer server publishes no registration endpoint (Xero Identity has
+  // no dynamic registration), so this uses the developer endpoint with the
+  // person's own Xero app, like the other bring-your-own-app entries. The scopes
+  // start read-only: the read scope of each tool group in Xero's own table, plus
+  // the sign-in scopes, so a connection can look but not change anything.
+  { id: 'xero', name: 'Xero', category: 'money', url: 'https://api.xero.com/mcp/v1', auth: { kind: 'oauth', clientIdRequired: true, developer: 'https://developer.xero.com/', scopes: ['openid', 'profile', 'email', 'offline_access', 'accounting.invoices.read', 'accounting.contacts.read', 'accounting.banktransactions.read', 'accounting.payments.read', 'accounting.manualjournals.read', 'accounting.settings.read', 'accounting.reports.profitandloss.read', 'accounting.reports.balancesheet.read', 'accounting.reports.trialbalance.read', 'accounting.reports.aged.read'] }, docs: 'https://developer.xero.com/documentation/guides/remote-mcp/overview', color: '#13B5EA',
+    about: { en: 'Invoices, contacts, payments and reports in your Xero organisations.', zh: 'Xero 组织里的发票、联系人、付款与报表。' } },
   // ---- files
   { id: 'dropbox', name: 'Dropbox', category: 'files', url: 'https://mcp.dropbox.com/mcp', auth: { kind: 'oauth' }, docs: 'https://www.dropbox.com/developers', icon: 'dropbox', color: '#0061FF',
     about: { en: 'Search and read the files in your Dropbox.', zh: '搜索和阅读 Dropbox 里的文件。' } },

@@ -81,6 +81,10 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed nanoMuse waiting two minutes and failing to open on Windows when only the uninstaller was missing or empty.
 - Fixed a Windows startup failure during updates. The installer now checks the installed files and retries an incomplete copy before launching nanoMuse.
 
+- Added seven services to the connectors catalogue, each signing in with MCP authorization and dynamic client registration: Granola, Otter, Readwise, Beehiiv, Klaviyo, GoHighLevel and Printify. The phones' copies of the catalogue were regenerated.
+- Added Xero to the connectors catalogue. Its authorization server offers no dynamic registration, so the entry uses the person's own Xero OAuth app (`clientIdRequired`). The entry pins the scopes a sign-in asks for, starting read-only: the read scope of each tool group, plus the sign-in scopes, instead of everything Xero advertises. The phones' copies of the catalogue were regenerated.
+- Added Lemlist to the connectors catalogue, signing in with an API key (`X-API-Key`) from Settings → Team → Integrations, against the server address in Lemlist's setup guide (`https://app.lemlist.com/mcp`). The phones' copies of the catalogue were regenerated.
+
 ### Android and iOS
 
 - Fixed a 404 error when saved provider settings sent nanoMuse Cloud chats to the wrong address. For #1246.
