@@ -94,6 +94,8 @@ class Grant:
 
     def to_dict(self) -> dict:
         d = asdict(self)
+        # Clients only need the status, not a stable identifier for a local policy.
+        d.pop("config_fingerprint")
         d["granted_at"] = _iso(self.granted_at)
         d["expires_at"] = _iso(self.expires_at) if self.expires_at else None
         return d
@@ -279,8 +281,8 @@ class GrantStore:
         if mark not in self._mismatch_logged:
             self._mismatch_logged.add(mark)
             logger.info(
-                "grant {} is not honoured: the sentinel configuration changed since it was given",
-                grant.key,
+                "paused permission for {}: the approval policy changed or was not recorded",
+                grant.tool,
             )
         return False
 
@@ -331,8 +333,10 @@ class GrantStore:
         listed = [
             g for g in self._grants if g.active(now, conversation_id) or g.scope == "conversation"
         ]
+        # One policy snapshot per listing, including large permission lists.
+        current = self._fingerprint() if self._fingerprint is not None else None
         for g in listed:
-            g.paused = self._is_paused(g)
+            g.paused = current is not None and g.config_fingerprint != current
         return listed
 
     # ------------------------------------------------------------------ mutations

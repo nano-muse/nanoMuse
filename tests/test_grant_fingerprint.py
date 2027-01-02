@@ -353,6 +353,7 @@ def test_a_paused_grant_stays_listed_marked_paused_and_revocable(tmp_path: Path)
     assert listed.key == "web_fetch:example.com", "a paused grant stays in the list"
     assert listed.paused is True
     assert listed.to_dict()["paused"] is True
+    assert "config_fingerprint" not in listed.to_dict()
     assert store.revoke("web_fetch:example.com") is True, "revocable while paused"
     assert store.active() == []
     policy.settings = SentinelSettings()
