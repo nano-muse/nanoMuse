@@ -14,12 +14,18 @@ import java.util.UUID
 /** A local chat, as much of it as sync needs. Times in milliseconds. */
 data class LocalSession(val id: String, val title: String?, val createdAt: Long, val updatedAt: Long)
 
+/** A partial transcript is never evidence of a local edit or deletion. */
+internal class IncompleteHistory : IllegalStateException("Incomplete local chat history")
+
 /** The phone's chats as the engine reads and writes them; [RoomChats] on the phone, a map in tests. */
 interface LocalChats {
+    /** C12 ownership also applies when the sync mapping is stale or predates account tracking. */
+    suspend fun excludedSessions(account: String): Set<String> = emptySet()
     suspend fun sessions(): List<LocalSession>
     suspend fun session(id: String): LocalSession?
-    /** In the order the chat shows them. */
+    /** A complete snapshot in display order, or a failure. */
     suspend fun messages(sessionId: String): List<LocalMessage>
+    suspend fun hasMessages(sessionId: String): Boolean = messages(sessionId).isNotEmpty()
     /** The main chat's persisted id; null while the home is still an unsaved draft. */
     suspend fun mainSessionId(): String?
     /**
@@ -61,21 +67,36 @@ class RoomChats(private val context: Context, private val repo: ChatRepository) 
     private val dao get() = repo.dao
     private val db get() = AppDatabase.getInstance(context).openHelper.writableDatabase
 
-    // The person's own chats. What the phone started on its own — routines, goals, the feed, work for
-    // another device, all `source = "scheduled"` — stays here, as on the iPhone and the desktop.
-    // Contract C12: a chat another account owns, or one made while signed out, is not this account's to push.
-    override suspend fun sessions(): List<LocalSession> {
-        val account = io.github.nanomuse.account.AccountData.key(context)
-        val others = SyncDatabase.get(context).dao().owners().filter { it.owner != account }.map { it.sessionId }.toSet()
-        return dao.listSessions().filter { it.source != "scheduled" && it.id !in others }.map { it.local() }
+    override suspend fun excludedSessions(account: String): Set<String> {
+        check(io.github.nanomuse.account.AccountData.key(context) == account) { "Sync account changed" }
+        return SyncDatabase.get(context).dao().owners().filter { it.owner != account }.mapTo(hashSetOf()) { it.sessionId }
     }
 
+    // Routine, goal and feed sessions stay here. The engine applies C12 in both directions.
+    override suspend fun sessions(): List<LocalSession> = dao.listSessions().filter { it.source != "scheduled" }.map { it.local() }
+
     override suspend fun session(id: String): LocalSession? = dao.getSession(id)?.local()
+
+    override suspend fun hasMessages(sessionId: String): Boolean = dao.messageCountForSession(sessionId) > 0
 
     override suspend fun messages(sessionId: String): List<LocalMessage> {
         // in safe mode the loader answers with no rows; read as "every row is gone" that would tombstone the chat
         check(!com.openminis.app.crash.CrashFrequencyDetector.isSafeMode()) { "safe mode: the chats cannot be read" }
-        return repo.loadMessages(sessionId).map { LocalMessage(it.id, it.sessionId, it.role, it.partsJson, it.createdAt) }
+        val rows = ArrayList<LocalMessage>()
+        dao.withMessageReadTransaction {
+            // The UI reader can skip a row too large for CursorWindow. Compare against an
+            // ID-only query in the same snapshot, including any rows beyond a skipped page.
+            val remaining = dao.messageIdsForSession(sessionId).toHashSet()
+            if (remaining.isEmpty() && dao.getSession(sessionId) == null) throw IncompleteHistory()
+            repo.visitMessagePages(sessionId) { page ->
+                for (row in page) {
+                    if (row.sessionId != sessionId || !remaining.remove(row.id)) throw IncompleteHistory()
+                    rows += LocalMessage(row.id, row.sessionId, row.role, row.partsJson, row.createdAt)
+                }
+            }
+            if (remaining.isNotEmpty()) throw IncompleteHistory()
+        }
+        return rows
     }
 
     override suspend fun mainSessionId(): String? = MainChat.persisted(context)?.takeIf { dao.getSession(it) != null }

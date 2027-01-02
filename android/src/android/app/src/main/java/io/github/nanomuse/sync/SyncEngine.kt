@@ -69,16 +69,20 @@ class SyncEngine(
     private val mediaEnabled: () -> Boolean = { true },
     /** The signed-in account is not the last one (C10): the caller drops what it cached of the old one. */
     private val onAccountChanged: suspend () -> Unit = {},
+    /** The app logs a failed snapshot and continues with unaffected chats. */
+    private val onIncompleteHistory: (IllegalStateException) -> Unit = { throw it },
 ) {
+    private var excluded = emptySet<String>()
+
     /** The cursor last applied, or null before the first pull of this account. */
     suspend fun cursor(): Long? = store.meta(SyncStore.CURSOR)?.toLongOrNull()
 
     /** This account's, or nobody's yet. */
-    private fun SyncConversation.mine(): Boolean = owner == null || owner == account
+    private fun SyncConversation.mine(): Boolean = sessionId !in excluded && (owner == null || owner == account)
 
     /** The main chat, unless it was synced under another account (then this account has none yet). */
     private suspend fun mainSessionId(): String? =
-        chats.mainSessionId()?.takeIf { store.conversation(it)?.mine() != false }
+        chats.mainSessionId()?.takeIf { it !in excluded && store.conversation(it)?.mine() != false }
 
     /**
      * A different account than the last one (C10): the mappings stay, so switching back finds
@@ -87,14 +91,15 @@ class SyncEngine(
      * account's chat; the caller clears what it cached of the old account.
      */
     private suspend fun ensureAccount() {
+        excluded = chats.excludedSessions(account)
         val previous = store.meta(SyncStore.ACCOUNT)
         if (previous == account) return
         store.putMeta(SyncStore.ACCOUNT, account)
         store.putMeta(SyncStore.CURSOR, null)
         store.putMeta(SyncStore.SIDE_CURSOR, null)
-        val current = chats.mainSessionId()?.let { store.conversation(it) }
-        if (current != null && !current.mine()) {
-            val own = store.conversations().firstOrNull { it.kind == "main" && it.owner == account && !it.deleted && chats.session(it.sessionId) != null }
+        val current = chats.mainSessionId()
+        if (current != null && (current in excluded || store.conversation(current)?.mine() == false)) {
+            val own = store.conversations().firstOrNull { it.kind == "main" && it.owner == account && it.mine() && !it.deleted && chats.session(it.sessionId) != null }
             chats.setMainSession(own?.sessionId)
         }
         // the first sign-in on a fresh store is not a change of account: nothing of anyone else's is cached
@@ -123,7 +128,7 @@ class SyncEngine(
         val gone = mutableListOf<SyncMessage>()
         // C10: another account's chats are not pushed into this one — not their rows, not
         // their titles, not their tombstones; they wait, unseen, for that account to sign in
-        val allLive = chats.sessions().filter { store.conversation(it.id)?.mine() != false }
+        val allLive = chats.sessions().filter { it.id !in excluded && store.conversation(it.id)?.mine() != false }
         val liveIds = allLive.map { it.id }.toSet()
         val side = sideChats()
         // C9: with side chats off, only the main chat is this phone's business here — a side
@@ -131,6 +136,17 @@ class SyncEngine(
         val liveSessions = if (side) allLive else allLive.filter { it.id == mainId || store.conversation(it.id)?.kind == "main" }
 
         for (s in liveSessions) {
+            val knownList = store.messages(s.id)
+            val pulledIds = knownList.filter { it.device.isNotBlank() }.map { it.messageId }.toSet()
+            val rows: List<LocalMessage>
+            val local: List<TranscriptItem>
+            try {
+                rows = chats.messages(s.id)
+                local = Transcript.items(rows.filter { it.id !in pulledIds })
+            } catch (e: IncompleteHistory) {
+                onIncompleteHistory(e)
+                continue
+            }
             var map = store.conversation(s.id)
             if (map == null) {
                 map = SyncConversation(
@@ -149,14 +165,8 @@ class SyncEngine(
                 map = map.copy(owner = account)
                 store.putConversation(map)
             }
-            val knownList = store.messages(s.id)
             val known = knownList.associateBy { it.messageId }
-            val rows = chats.messages(s.id)
-            // rows written on another device sit among ours (C8's merged main chat); they are not
-            // this phone's turns — kept out of the transcript rule, never replaced from here
-            val pulledIds = knownList.filter { it.device.isNotBlank() }.map { it.messageId }.toSet()
             val presentIds = rows.map { it.id }.toSet()
-            val local = Transcript.items(rows.filter { it.id !in pulledIds })
             // An explicitly deleted home stays dormant until the person speaks again.
             val replacingHome = map.kind == "main" && map.deleted
             if (replacingHome && local.none { it.role == "user" }) continue
@@ -177,8 +187,8 @@ class SyncEngine(
             store.putMessages(fresh)
             // rows that are gone (edited, regenerated, cut): their mids become tombstones
             for (m in known.values) {
-                if (m.messageId in itemIds) continue
-                if (m.messageId in pulledIds && m.messageId in presentIds) continue // another device's row, still here
+                // A row filtered out of the transcript still exists. Only a physical cut counts.
+                if (m.messageId in itemIds || m.messageId in presentIds) continue
                 if (!m.pushed) {
                     // never reached the relay: forget it quietly
                     gone += m
@@ -203,7 +213,8 @@ class SyncEngine(
         // chats deleted here: a tombstone, then the relay's delete route (side chats only while the switch is on).
         // #1041: NEVER auto-tombstone the permanent `main` home conversation merely because a local
         // session id was swapped or absent during startup/migration; drop the stale local map quietly instead.
-        val missingMaps = store.conversations().filter { it.mine() && it.sessionId !in liveIds }
+        // A filtered session is not a deletion. Check the unfiltered local key before removing mappings.
+        val missingMaps = store.conversations().filter { it.mine() && it.sessionId !in liveIds && chats.session(it.sessionId) == null }
         for (staleMain in missingMaps.filter { it.kind == "main" }) detachMissingMain(staleMain)
         val deletedMaps = missingMaps.filter { side && it.kind != "main" }
         for (map in deletedMaps) {
@@ -319,6 +330,11 @@ class SyncEngine(
 
     // ── pull ──────────────────────────────────────────────────────────────
 
+    // The mapping database is separate from Room's chats. Commit its changes only after the
+    // local write succeeds, or a later push could delete a chat or message that never landed.
+    private suspend fun <T> applyLocally(block: suspend () -> T): T =
+        store.transaction { chats.transaction(block) }
+
     /**
      * Fetches and applies everything after the stored cursor — or, before there is one, the
      * tail of the scope (C9): the newest [TAIL] messages and their chats, in one page. Each
@@ -359,14 +375,14 @@ class SyncEngine(
             } else incoming
             if (sideChats() != (scope == SyncApi.SCOPE_ALL)) break
             skipped += page.skipped
-            applied += chats.transaction {
+            applied += applyLocally {
                 var n = 0
                 for (c in page.conversations) {
                     if (applyConversation(c, touched)) n++
                 }
                 for (conv in store.conversations()) {
                     if (conv.mine() && !conv.deleted && conv.sessionId !in emptyAtPullStart &&
-                        store.messages(conv.sessionId).isEmpty() && chats.messages(conv.sessionId).isEmpty()
+                        store.messages(conv.sessionId).isEmpty() && !chats.hasMessages(conv.sessionId)
                     ) {
                         emptyAtPullStart += conv.sessionId
                     }
@@ -376,7 +392,7 @@ class SyncEngine(
             // Download & save blobs one-by-one outside the DB transaction so large pages
             // never hold every blob ByteArray in RAM at once, and reinstall restores own-device media.
             val materialized = if (mediaEnabled()) materializeBlobs(page.messages, emptyAtPullStart) else emptyMap()
-            applied += chats.transaction {
+            applied += applyLocally {
                 var n = 0
                 for (m in page.messages) {
                     if (applyMessage(m, touched, replied, materialized[m.mid], emptyAtPullStart)) n++
@@ -405,8 +421,10 @@ class SyncEngine(
         if (page.skipped == 0) return page
         val home = page.conversations.firstOrNull { it.kind == "main" && !it.deleted } ?: return page
         if (page.messages.any { it.cid == home.cid && !it.deleted }) return page
-        val local = store.conversationByCid(home.cid)?.sessionId ?: mainSessionId()
-        if (local != null && chats.messages(local).isNotEmpty()) return page
+        val known = store.conversationByCid(home.cid)
+        if (known != null && !known.mine()) return page
+        val local = known?.sessionId ?: mainSessionId()
+        if (local != null && chats.hasMessages(local)) return page
         val main = api.changes(0L, PAGE, SyncApi.SCOPE_MAIN, TAIL)
         val seen = page.messages.mapTo(mutableSetOf()) { it.mid }
         val extra = main.messages.filter { it.cid == home.cid && it.mid !in seen }

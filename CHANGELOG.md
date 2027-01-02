@@ -87,6 +87,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Android
 
+- Fixed sync treating unreadable messages, hidden chats and interrupted restores as deletions. For #1041.
 - Corrected the format of mislabeled or resized chat images when sending and syncing them.
 - Fixed native Gemini image requests failing with HTTP 400 when the model rejected the text output limit. For #1131.
 - Moved side chats waiting for approval to the top of the Muse drawer. Added the current step and synced device name to active chats, keeping both private for protected chats and their goals. For #531.

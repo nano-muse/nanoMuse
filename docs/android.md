@@ -592,6 +592,10 @@ frame back.
 
 ## Privacy and permissions
 
+If Android cannot read a chat in full, it skips that chat on upload and tries
+again on the next sync. Unreadable messages and chats hidden by an account
+switch do not count as deletions. Edits and clears still sync normally.
+
 If you delete synced conversations on another device and start a new main chat,
 Android keeps previously synced messages on the phone without uploading them again
 when it reconnects. Only pending messages from the old main chat go to the new one.
