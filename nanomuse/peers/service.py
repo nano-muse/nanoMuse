@@ -20,7 +20,7 @@ import httpx
 
 from nanomuse.config import PeersSettings
 from nanomuse.logger import logger
-from nanomuse.peers.store import Peer, PeerStore
+from nanomuse.peers.store import Peer, PeerStore, invite_id
 from nanomuse.peers.wire import MAX_BYTES, Identity, Message, b64, fingerprint, unb64
 from nanomuse.peers.wire import verify as verify_signature
 
@@ -67,23 +67,47 @@ class PeerService:
     # ------------------------------------------------------------------ pairing
     def invite(self) -> str:
         """A code for one person, good once and for a day."""
-        return b64(json.dumps({**self._card(), "token": self.store.new_invite()}).encode("utf-8"))
+        card = {**self._card(), "token": self.store.new_invite(), "scoped": True}
+        return b64(json.dumps(card).encode("utf-8"))
 
     async def accept(self, code: str) -> Peer:
         """Answer an invitation. The other person still has to approve."""
         peer, token = self.read_invite(code)
         known = self.store.get(peer.id)
-        if known is not None and known.status == "active":
+        if known is None:
+            peer = self.store.put(peer)
+        elif known.status == "active":
             raise PeerError(f"already connected to {known.name}")
-        peer = self.store.put(peer)
+        elif (
+            known.status == "waiting"
+            and peer.pairing
+            and known.pairing == peer.pairing
+            and known.url == peer.url
+        ):
+            peer = known  # retry the same request, never replace a pending approval
+        else:
+            raise PeerError(f"request pending; cancel with nanomuse peers remove {known.id}")
         try:
-            reply = await self._post(peer, "hello", {**self._card(), "token": token})
+            card: dict[str, Any] = {**self._card(), "token": token}
+            if peer.pairing:
+                card["scoped"] = True
+            reply = await self._post(peer, "hello", card)
             if reply.kind != "ok":
                 raise PeerError(f"{peer.name} refused the connection")
-        except PeerError:
-            self.store.remove(peer.id)
+        except PeerAway as exc:
+            # They may already have used the invitation. Keep our half cancellable.
+            retry = "retry the same invitation or " if peer.pairing else ""
+            raise PeerAway(f"{exc}; {retry}cancel with nanomuse peers remove {peer.id}") from exc
+        except PeerChanged:
             raise
-        return peer
+        except PeerError:
+            # Approval can arrive while a retry is in flight. Never roll it back.
+            if self.store.remove(peer.id, pairing=peer.pairing, status="waiting"):
+                raise
+        current = self.store.get(peer.id)
+        if current == peer or current == replace(peer, status="active"):
+            return current
+        raise PeerChanged(f"the connection to {peer.name} changed while waiting for a reply")
 
     async def approve(self, peer: Peer) -> Peer:
         """Say yes to someone who used our invitation: the peer the owner was shown, not
@@ -97,7 +121,7 @@ class PeerService:
         except (PeerChanged, PeerAway):
             raise  # nothing was sent, or no answer came: the request stays, to try again
         except PeerError:
-            self.store.remove(peer.id)
+            self.store.remove(peer.id, pairing=peer.pairing)
             await self._hang_up(peer)
             raise
         if not self._connect(peer):
@@ -120,7 +144,7 @@ class PeerService:
         return self.store.get(peer.id) == replace(peer, status="active")
 
     def _forget(self, peer: Peer) -> None:
-        if self.store.remove(peer.id):
+        if self.store.remove(peer.id, pairing=peer.pairing):
             self._audit("peer_permission", peer=peer.name, id=peer.id, change="removed")
 
     async def _hang_up(self, peer: Peer) -> bool:
@@ -190,9 +214,19 @@ class PeerService:
         if message.kind != "hello" or peer.id != message.sender:
             raise PeerError("unknown sender")
         verify_signature(envelope, peer.sign)
+        known = self.store.get(peer.id)
+        if (
+            known is not None
+            and known.status == "asked"
+            and peer.pairing
+            and known.pairing == peer.pairing
+            and known.url == peer.url
+        ):
+            # A lost acknowledgement. Neither consume another invitation nor create
+            # or approve a request: acknowledge the one that is still on screen.
+            return self.identity.seal(peer.id, peer.box, "ok", {}, re=message.id)
         if not self.store.use_invite(str(message.body.get("token") or "")):
             raise PeerError("unknown invitation")
-        known = self.store.get(peer.id)
         if known is not None and known.status == "active":
             self._forget(known)  # they start over, so the old connection is over
         peer = self.store.put(peer)
@@ -200,6 +234,9 @@ class PeerService:
         return self.identity.seal(peer.id, peer.box, "ok", {}, re=message.id)
 
     def _answer(self, peer: Peer, message: Message) -> str:
+        if message.body.get("pairing", "") != peer.pairing:
+            # A previous connection is already gone. Acknowledge its removal only.
+            return "ok" if message.kind == "bye" else "refused"
         if message.kind == "approved" and peer.status in ("waiting", "active"):
             return "ok" if self._connect(peer) else "refused"
         if message.kind == "bye":
@@ -215,6 +252,8 @@ class PeerService:
 
     # ------------------------------------------------------------------ transport
     async def _post(self, peer: Peer, kind: str, body: dict[str, Any]) -> Message:
+        if kind != "hello" and peer.pairing:
+            body = {**body, "pairing": peer.pairing}
         sealed = self.identity.seal(peer.id, peer.box, kind, body)
         data = json.dumps(sealed).encode("utf-8")
 
@@ -303,6 +342,7 @@ def _from_card(card: Any, status: str) -> Peer:
     # the name is the other side's text and is shown in a terminal and to the model
     name = "".join(c for c in str(card.get("name") or "") if c.isalnum() or c in " .'-_")
     sign, box = str(card.get("sign") or ""), str(card.get("box") or "")
+    token = str(card.get("token") or "")
     return Peer(
         id=fingerprint(sign, box),
         name=" ".join(name.split())[:40].strip() or "peer",
@@ -310,6 +350,7 @@ def _from_card(card: Any, status: str) -> Peer:
         sign=sign,
         box=box,
         status=status,
+        pairing=invite_id(token) if token and card.get("scoped") is True else "",
     )
 
 

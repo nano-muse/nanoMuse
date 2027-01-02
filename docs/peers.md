@@ -19,6 +19,8 @@ Restart `nanomuse serve`. For another machine to reach it, `[server] host` has t
 2. Bob runs `nanomuse peers accept CODE` and reads his fingerprint to Alice.
 3. Alice runs `nanomuse peers approve Bob` and compares it with the one on her screen.
 
+If `accept` gets no reply, the request stays pending even after a restart. Bob can run `nanomuse peers remove Alice` to cancel. If the command offers a retry, he can also repeat `accept` with the same code. This only retries his request. Nobody else can reuse a consumed code, and Alice still has to approve.
+
 Alice's approval is for the fingerprint she was shown. If that peer is removed or replaced before she answers, nothing is approved. She is connected once Bob's nanoMuse answers `ok`. If it refuses, or he changed in the meantime, she is not connected, and her nanoMuse tells his with a `bye` so that he is not either. If no answer comes, the request stays and she can approve again; until then Bob may see the connection as active, but hers refuses his notes. Approving again continues the same connection, and the audit log has it once.
 
 `nanomuse peers remove Bob` disconnects on Alice's side at once and sends Bob's the same `bye`, which disconnects him too. If his nanoMuse cannot be reached, the command says so: his side may still list her, but hers refuses his notes.
@@ -55,10 +57,12 @@ Commands: [the CLI page](cli.md#peers).
 - `box` is `{kind, body, re}` under ChaCha20-Poly1305, with the header authenticated. The key comes from HKDF-SHA256 over an X25519 exchange between the one-time key `eph` and the reader's key.
 - `sig` is Ed25519 over the header and `box`.
 - A message more than five minutes off the reader's clock is refused, and so is an `id` seen before. Seen ids are on disk for fifteen minutes, so a restart does not let one in again.
+- When the invitation and `hello` both include `scoped: true`, `approved`, `bye` and `note` carry `pairing`, the digest of that invitation token. Late messages from an earlier pairing do not affect the new one. A repeated `hello` for the same pending request gets another `ok` without creating or approving a connection.
+- Older peers and existing connections keep the original message format. They cannot distinguish late messages from a previous pairing. To use this protection, update both devices and pair again.
 
 | `kind` | `body` | Answer |
 |---|---|---|
-| `hello` | `name`, `url`, `sign`, `box`, `token` | `ok` |
-| `approved` | | `ok` or `refused` |
-| `bye` | | `ok`; the sender is not connected, and the reader removes them |
-| `note` | `text` | `ok` or `refused` |
+| `hello` | `name`, `url`, `sign`, `box`, `token`, optional `scoped` | `ok` |
+| `approved` | optional `pairing` | `ok` or `refused` |
+| `bye` | optional `pairing` | `ok`; the reader removes the matching connection |
+| `note` | `text`, optional `pairing` | `ok` or `refused` |

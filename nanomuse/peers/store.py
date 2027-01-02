@@ -22,7 +22,7 @@ INVITE_TTL_S = 24 * 3600
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS peers (
     id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, url TEXT NOT NULL,
-    sign TEXT NOT NULL, box TEXT NOT NULL, status TEXT NOT NULL
+    sign TEXT NOT NULL, box TEXT NOT NULL, status TEXT NOT NULL, pairing TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS invites (token TEXT PRIMARY KEY, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, at REAL NOT NULL);
@@ -43,6 +43,8 @@ class Peer:
     box: str
     #: ``waiting`` for their approval, ``asked`` for ours, or ``active``
     status: str
+    #: One invitation, not the person's lifetime fingerprint. Empty for legacy pairs.
+    pairing: str = ""
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,10 @@ class PeerStore:
         keep_private(path)
         with self._db() as db:
             db.executescript(_SCHEMA)
+            # The server and CLI may both open an existing store on first use.
+            db.execute("BEGIN IMMEDIATE")
+            if "pairing" not in {r["name"] for r in db.execute("PRAGMA table_info(peers)")}:
+                db.execute("ALTER TABLE peers ADD COLUMN pairing TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -97,9 +103,9 @@ class PeerStore:
             name, n = f"{peer.name} {n}", n + 1
         with self._db() as db:
             db.execute(
-                "INSERT OR REPLACE INTO peers (id, name, url, sign, box, status)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (peer.id, name, peer.url, peer.sign, peer.box, peer.status),
+                "INSERT OR REPLACE INTO peers (id, name, url, sign, box, status, pairing)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (peer.id, name, peer.url, peer.sign, peer.box, peer.status, peer.pairing),
             )
         found = self.get(peer.id)
         assert found is not None
@@ -111,16 +117,24 @@ class PeerStore:
             return (
                 db.execute(
                     "UPDATE peers SET status = 'active'"
-                    " WHERE id = ? AND name = ? AND url = ? AND status = ? AND status != 'active'",
-                    (peer.id, peer.name, peer.url, peer.status),
+                    " WHERE id = ? AND name = ? AND url = ? AND status = ? AND status != 'active'"
+                    " AND pairing = ?",
+                    (peer.id, peer.name, peer.url, peer.status, peer.pairing),
                 ).rowcount
                 == 1
             )
 
-    def remove(self, peer_id: str) -> bool:
+    def remove(
+        self, peer_id: str, *, pairing: str | None = None, status: str | None = None
+    ) -> bool:
         """True only for the call that removed them."""
         with self._db() as db:
-            return db.execute("DELETE FROM peers WHERE id = ?", (peer_id,)).rowcount == 1
+            removed = db.execute(
+                "DELETE FROM peers WHERE id = ? AND (? IS NULL OR pairing = ?)"
+                " AND (? IS NULL OR status = ?)",
+                (peer_id, pairing, pairing, status, status),
+            )
+            return removed.rowcount == 1
 
     # ------------------------------------------------------------------ invites and replay
     def new_invite(self) -> str:
@@ -128,7 +142,7 @@ class PeerStore:
         with self._db() as db:
             db.execute("DELETE FROM invites WHERE expires < ?", (time.time(),))
             db.execute(
-                "INSERT INTO invites VALUES (?, ?)", (_hash(token), time.time() + INVITE_TTL_S)
+                "INSERT INTO invites VALUES (?, ?)", (invite_id(token), time.time() + INVITE_TTL_S)
             )
         return token
 
@@ -138,7 +152,7 @@ class PeerStore:
             return (
                 db.execute(
                     "DELETE FROM invites WHERE token = ? AND expires >= ?",
-                    (_hash(token), time.time()),
+                    (invite_id(token), time.time()),
                 ).rowcount
                 == 1
             )
@@ -182,7 +196,7 @@ class PeerStore:
         return [Entry(**{**dict(r), "body": json.loads(r["body"])}) for r in reversed(rows)]
 
 
-def _hash(token: str) -> str:
+def invite_id(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 

@@ -19,6 +19,8 @@ url = "http://192.168.1.20:8787"    # 对方的 nanoMuse 访问你的地址
 2. Bob 运行 `nanomuse peers accept CODE`，并把自己的指纹读给 Alice。
 3. Alice 运行 `nanomuse peers approve Bob`，与屏幕上的指纹核对。
 
+如果 `accept` 没收到答复，重启后仍会保留待处理的请求。Bob 可以运行 `nanomuse peers remove Alice` 取消。如果命令提示可以重试，他也可以用原邀请码再次运行 `accept`。重试只针对原先的申请，其他人不能再用已经用过的邀请码，Alice 仍需亲自批准。
+
 Alice 批准的是屏幕上显示的那个指纹。如果在她回答之前，这个联系人被删除或替换，就不会批准任何人。只有 Bob 的 nanoMuse 回答 `ok` 之后，她这边才算连接。如果对方拒绝，或者联系人在此期间变了，她这边不会连接，并且会用 `bye` 通知对方，让 Bob 那边也断开。如果没有收到回答，请求会保留，她可以再次批准；在此之前 Bob 那边可能显示已连接，但她这边会拒绝他的留言。再次批准延续的是同一个连接，审计日志里只记录一次。
 
 `nanomuse peers remove Bob` 会立即断开 Alice 这边的连接，并向 Bob 发送同样的 `bye`，让他那边也断开。如果无法访问他的 nanoMuse，命令会说明：他那边可能仍然列出她，但她这边会拒绝他的留言。
@@ -55,10 +57,12 @@ Alice 批准的是屏幕上显示的那个指纹。如果在她回答之前，�
 - `box` 是用 ChaCha20-Poly1305 加密的 `{kind, body, re}`，消息头一并认证。密钥由一次性密钥 `eph` 与接收方密钥做 X25519 交换，再经 HKDF-SHA256 得出。
 - `sig` 是对消息头和 `box` 的 Ed25519 签名。
 - 与接收方时钟相差超过五分钟的消息会被拒绝，出现过的 `id` 也会被拒绝。用过的 `id` 在磁盘上保留十五分钟，重启后也不会再次接受。
+- 如果邀请码和 `hello` 都带有 `scoped: true`，`approved`、`bye` 和 `note` 会附上本次邀请码中令牌的摘要 `pairing`。上次配对的消息即使迟到也不会影响新连接。对同一条待处理申请重复发送 `hello` 只会再次收到 `ok`，不会新增申请或自动批准。
+- 旧版和原有连接仍使用旧格式，无法区分上次配对中迟到的消息。双方都升级后重新配对，即可启用这项保护。
 
 | `kind` | `body` | 回答 |
 |---|---|---|
-| `hello` | `name`、`url`、`sign`、`box`、`token` | `ok` |
-| `approved` | | `ok` 或 `refused` |
-| `bye` | | `ok`；发送方没有连接，接收方删除对方 |
-| `note` | `text` | `ok` 或 `refused` |
+| `hello` | `name`、`url`、`sign`、`box`、`token`，可选 `scoped` | `ok` |
+| `approved` | 可选 `pairing` | `ok` 或 `refused` |
+| `bye` | 可选 `pairing` | `ok`，只断开对应的连接 |
+| `note` | `text`，可选 `pairing` | `ok` 或 `refused` |

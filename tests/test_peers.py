@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import stat
 import sys
 from pathlib import Path
@@ -243,6 +244,133 @@ async def test_a_refused_invitation_leaves_nothing(net: Net, tmp_path: Path):
     with pytest.raises(PeerError, match="refused the connection"):
         await bob.accept(code)
     assert statuses(bob) == [[]]
+
+
+@pytest.mark.parametrize("retry", [True, False])
+async def test_lost_invitation_reply_can_be_retried_or_cancelled_after_restart(
+    net: Net, tmp_path: Path, monkeypatch, retry: bool
+):
+    alice, bob, eve = (make(net, tmp_path, name) for name in ("Alice", "Bob", "Eve"))
+    code, deliver = alice.invite(), net.handle_async_request
+
+    async def lose_reply(request: httpx.Request) -> httpx.Response:
+        assert (await deliver(request)).status_code == 200
+        raise httpx.ReadTimeout("lost reply")
+
+    monkeypatch.setattr(net, "handle_async_request", lose_reply)
+    with pytest.raises(PeerError, match="peers remove"):
+        await bob.accept(code)
+    monkeypatch.setattr(net, "handle_async_request", deliver)
+    alice, bob = make(net, tmp_path, "Alice"), make(net, tmp_path, "Bob")
+    assert statuses(alice, bob) == [["asked"], ["waiting"]]
+    with pytest.raises(PeerError, match="refused"):
+        await eve.accept(code)
+    if retry:
+        asked = alice.peer("Bob", "asked")
+        await bob.accept(code)
+        assert statuses(alice, bob) == [["asked"], ["waiting"]]
+        with pytest.raises(PeerError, match="not approved"):
+            await tell(bob, "Alice", "hi")
+        await alice.approve(asked)
+        assert statuses(alice, bob) == [["active"], ["active"]]
+    assert (await bob.remove("Alice"))[1]
+    with pytest.raises(PeerError, match="refused"):
+        await bob.accept(code)
+    assert statuses(alice, bob) == [[], []]
+
+
+async def test_retry_racing_approval_keeps_the_connection(net: Net, tmp_path: Path, monkeypatch):
+    alice, bob = make(net, tmp_path, "Alice"), make(net, tmp_path, "Bob")
+    code, deliver = alice.invite(), net.handle_async_request
+    await bob.accept(code)
+
+    async def approve_before_delivery(request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        monkeypatch.setattr(net, "handle_async_request", deliver)
+        await alice.approve(alice.peer("Bob", "asked"))
+        return await deliver(request)
+
+    monkeypatch.setattr(net, "handle_async_request", approve_before_delivery)
+    assert (await bob.accept(code)).status == "active"
+    assert statuses(alice, bob) == [["active"], ["active"]]
+
+
+async def test_late_approval_does_not_confirm_a_new_request(asked, net: Net, monkeypatch):
+    alice, bob = asked
+    deliver = net.handle_async_request
+
+    async def request_again_before_delivery(request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        monkeypatch.setattr(net, "handle_async_request", deliver)
+        assert (await bob.remove("Alice"))[1]
+        await bob.accept(alice.invite())
+        return await deliver(request)
+
+    monkeypatch.setattr(net, "handle_async_request", request_again_before_delivery)
+    with pytest.raises(PeerError, match="refused"):
+        await alice.approve(alice.peer("Bob", "asked"))
+    assert statuses(alice, bob) == [["asked"], ["waiting"]]
+    await alice.approve(alice.peer("Bob", "asked"))
+    assert statuses(alice, bob) == [["active"], ["active"]]
+
+
+async def test_late_removal_does_not_end_a_new_connection(pair, net: Net, tmp_path, monkeypatch):
+    alice, bob = pair
+    deliver = net.handle_async_request
+
+    async def reconnect_before_delivery(request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        monkeypatch.setattr(net, "handle_async_request", deliver)
+        await alice.accept(bob.invite())
+        await bob.approve(bob.peer("Alice", "asked"))
+        return await deliver(request)
+
+    monkeypatch.setattr(net, "handle_async_request", reconnect_before_delivery)
+    assert (await alice.remove("Bob"))[1]
+    alice, bob = make(net, tmp_path, "Alice"), make(net, tmp_path, "Bob")
+    assert statuses(alice, bob) == [["active"], ["active"]]
+    await tell(bob, "Alice", "hello again")
+
+
+async def test_late_note_does_not_arrive_in_a_new_connection(pair, net: Net, monkeypatch):
+    alice, bob = pair
+    deliver = net.handle_async_request
+
+    async def reconnect_before_delivery(request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        monkeypatch.setattr(net, "handle_async_request", deliver)
+        assert (await bob.remove("Alice"))[1]
+        await connect(alice, bob)
+        return await deliver(request)
+
+    monkeypatch.setattr(net, "handle_async_request", reconnect_before_delivery)
+    with pytest.raises(PeerError, match="did not take"):
+        await tell(alice, "Bob", "old note")
+    assert bob.store.transcript(alice.identity.id) == []
+    await tell(alice, "Bob", "new note")
+    assert bob.store.transcript(alice.identity.id)[0].body == {"text": "new note"}
+
+
+async def test_older_invitation_and_database_still_connect_and_disconnect(net: Net, tmp_path: Path):
+    path = tmp_path / "Alice" / "peers.db"
+    path.parent.mkdir()
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE peers (id TEXT PRIMARY KEY, name TEXT, url TEXT, sign TEXT, box TEXT,"
+        " status TEXT)"
+    )
+    db.close()
+    alice, bob = make(net, tmp_path, "Alice"), make(net, tmp_path, "Bob")
+    code = wire.b64(json.dumps({**alice._card(), "token": alice.store.new_invite()}).encode())
+    await bob.accept(code)
+    assert "scoped" not in alice.identity.decrypt(net.sent[-1]).body
+    await alice.approve(alice.peer("Bob", "asked"))
+    assert statuses(alice, bob) == [["active"], ["active"]]
+    assert alice.peer("Bob").pairing == bob.peer("Alice").pairing == ""
+    await tell(bob, "Alice", "hello")
+    assert alice.identity.decrypt(net.sent[-1]).body == {"text": "hello"}
+    assert (await bob.remove("Alice"))[1]
+    assert statuses(alice, bob) == [[], []]
 
 
 async def test_an_approval_without_an_answer_can_be_repeated(asked, net: Net, monkeypatch):

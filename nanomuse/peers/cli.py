@@ -66,6 +66,9 @@ def accept(code: str, config: ConfigOpt = None) -> None:
     with _service(config) as service:
         _confirm(service.read_invite(code)[0])
         peer = asyncio.run(service.accept(code))
+        if peer.status == "active":
+            console.print(f"Connected to {peer.name}.")
+            return
         console.print(
             f"Asked {peer.name}. Your fingerprint, to read to them: {service.identity.id}"
         )
