@@ -1083,6 +1083,21 @@
       }
     },
     {
+      "id": "automatio",
+      "name": "Automatio",
+      "category": "search",
+      "url": "https://automatio.ai/api/v1/mcp",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs": "https://github.com/automatio-co/automatio-mcp",
+      "color": "#1A1A1A",
+      "about": {
+        "en": "Web search, page text and screenshots, on your Automatio credits.",
+        "zh": "网页搜索、网页正文和截图，使用你的 Automatio 积分。"
+      }
+    },
+    {
       "id": "simplescraper",
       "name": "Simplescraper",
       "category": "search",
