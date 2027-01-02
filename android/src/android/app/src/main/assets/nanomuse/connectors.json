@@ -780,8 +780,8 @@
       "docs": "https://equibles.com/docs/mcp",
       "color": "#432DD7",
       "about": {
-        "en": "Stock prices, company financials, SEC filings, earnings calls and fund holdings.",
-        "zh": "股票价格、公司财务、SEC 文件、财报电话会与基金持仓。"
+        "en": "Stock prices, company financials, SEC filings, earnings calls and fund holdings. Portfolio and watchlist edits are included; tick Read-only access at sign-in to keep the connection read-only.",
+        "zh": "股票价格、公司财务、SEC 文件、财报电话会与基金持仓。可编辑投资组合和观察列表；登录时勾选只读访问即可保持连接只读。"
       }
     },
     {

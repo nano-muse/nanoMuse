@@ -148,7 +148,7 @@ export const CATALOGUE: CatalogueEntry[] = [
   { id: 'octagon', name: 'Octagon', category: 'data', url: 'https://mcp.octagonagents.com/mcp', auth: { kind: 'oauth' }, docs: 'https://docs.octagonagents.com/guide/mcp-server.html', color: '#0F172A',
     about: { en: 'Financial filings, earnings and market research.', zh: '财报、公告与市场研究。' } },
   { id: 'equibles', name: 'Equibles', category: 'data', url: 'https://mcp.equibles.com/mcp?auth=oauth', auth: { kind: 'oauth' }, docs: 'https://equibles.com/docs/mcp', color: '#432DD7',
-    about: { en: 'Stock prices, company financials, SEC filings, earnings calls and fund holdings.', zh: '股票价格、公司财务、SEC 文件、财报电话会与基金持仓。' } },
+    about: { en: 'Stock prices, company financials, SEC filings, earnings calls and fund holdings. Portfolio and watchlist edits are included; tick Read-only access at sign-in to keep the connection read-only.', zh: '股票价格、公司财务、SEC 文件、财报电话会与基金持仓。可编辑投资组合和观察列表；登录时勾选只读访问即可保持连接只读。' } },
   { id: 'audioscrape', name: 'Audioscrape', category: 'data', url: 'https://mcp.audioscrape.com', auth: { kind: 'oauth' }, docs: 'https://www.audioscrape.com/mcp', color: '#0EA5E9',
     about: { en: 'Search what was said in podcasts and public meetings.', zh: '搜索播客和公开会议里说过的话。' } },
 
