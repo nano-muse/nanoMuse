@@ -932,6 +932,8 @@ Interactive backups ask for confirmation when they include locked conversations.
 
 ## Connector OAuth sign-in {#connector-oauth}
 
+For built-in connectors that require your own OAuth app, finish signing in through the browser even if the service lists its tools publicly.
+
 **Asana** uses MCP v2. In **Settings → Connectors → Asana**, sign in again if you used the old connector. Create an [Asana MCP app](https://developers.asana.com/docs/integrating-with-asanas-mcp-server), allow your workspace and register the exact callback address shown on this phone. Enter both its client ID and secret. Custom server addresses stay as entered.
 
 Token exchange and refresh request JSON responses. An OAuth error is treated as a failed sign-in even when the server returns HTTP 200. Failure messages show a fixed error code, without the provider response body or credentials. Invalid refresh responses leave the saved tokens unchanged.

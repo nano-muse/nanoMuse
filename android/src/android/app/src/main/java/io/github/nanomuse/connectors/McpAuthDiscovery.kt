@@ -61,7 +61,10 @@ object McpAuthDiscovery {
      * [redirectUri] is the loopback the PKCE step listens on. Blocking; call off the main thread.
      * Throws with a readable message when the server misbehaves.
      */
-    fun probe(url: String, redirectUri: String, clientId: String? = null, clientSecret: String? = null): Probe {
+    fun probe(
+        url: String, redirectUri: String, clientId: String? = null, clientSecret: String? = null,
+        requireOAuth: Boolean = false,
+    ): Probe {
         val req = Request.Builder().url(url)
             .post(initialize.toRequestBody("application/json".toMediaType()))
             .header("accept", "application/json, text/event-stream")
@@ -70,8 +73,9 @@ object McpAuthDiscovery {
         val (status, challengeHeader) = http.newCall(req).execute().use { resp ->
             resp.code to (resp.header("WWW-Authenticate") ?: "")
         }
-        if (status in 200..299) return Probe.Open
-        if (status != 401) throw IllegalStateException("The server answered $status to initialize")
+        // Some services let anyone discover tools but require sign-in to use them.
+        if (status in 200..299 && !requireOAuth) return Probe.Open
+        if (status !in 200..299 && status != 401) throw IllegalStateException("The server answered $status to initialize")
         val challenge = parseChallenge(challengeHeader)
         val target = URI(url)
         val origin = "${target.scheme}://${target.authority}"

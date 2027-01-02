@@ -136,6 +136,16 @@ function retired(c: Connection): boolean {
   return !!url && url === c.url
 }
 
+/** An app registered by the user requires a grant even if tool discovery is public. */
+function requiresApp(service: string, url: string): boolean {
+  const entry = catalogueEntry(service, url)
+  return entry?.url === url && entry.auth.kind === 'oauth' && !!entry.auth.clientIdRequired
+}
+
+function needsSignIn(c: Connection): boolean {
+  return retired(c) || (c.auth?.kind === 'none' && requiresApp(c.service, c.url))
+}
+
 function pinnedIssuer(connection: Pick<Connection, 'service' | 'url'>): string | undefined {
   const auth = catalogueEntry(connection.service, connection.url)?.auth
   return auth?.kind === 'oauth' ? auth.issuer : undefined
@@ -241,7 +251,7 @@ export default class NanomuseConnectors extends Service {
 
   /** The connections an agent should have tools from right now. */
   live(): Connection[] {
-    return this.store.connections.filter((c) => c.state !== 'error' && !retired(c) && this.port > 0)
+    return this.store.connections.filter((c) => c.state !== 'error' && !needsSignIn(c) && this.port > 0)
   }
 
   /** One connection as an `@deepseek-ai/dsh-mcp-client` row: the proxy's URL, this process's secret. */
@@ -319,14 +329,18 @@ export default class NanomuseConnectors extends Service {
     if (wants.kind === 'none') return { kind: 'connected', id: await this.finish(base, { kind: 'none' }, followOffer) }
 
     // OAuth, or find out
-    const probe = await probeAuth(url)
+    const requireOAuth = requiresApp(base.service, url)
+    const probe = await probeAuth(url, requireOAuth)
     const issuer = wants.kind === 'oauth' ? wants.issuer : undefined
-    if (issuer && (probe.kind !== 'oauth' || probe.resource !== url || probe.as.issuer !== issuer ||
+    if (probe.kind !== 'oauth') {
+      if (requireOAuth || issuer) throw new RelayError(502, 'probe', `Could not verify the OAuth endpoints for ${label}`)
+      if (probe.kind === 'key') return { kind: 'key', service: base.service, where: probe.hint }
+      return { kind: 'connected', id: await this.finish(base, { kind: 'none' }, followOffer) }
+    }
+    if (issuer && (probe.resource !== url || probe.as.issuer !== issuer ||
         !probe.as.authorization_endpoint.startsWith(`${issuer}/`) || !probe.as.token_endpoint.startsWith(`${issuer}/`))) {
       throw new RelayError(502, 'probe', `Could not verify the OAuth endpoints for ${label}`)
     }
-    if (probe.kind === 'open') return { kind: 'connected', id: await this.finish(base, { kind: 'none' }, followOffer) }
-    if (probe.kind === 'key') return { kind: 'key', service: base.service, where: probe.hint }
     const as = probe.as
     const redirectUri = `http://127.0.0.1:${this.port}/oauth/callback`
     // Never borrow the previous service's client or expose a manually entered
@@ -337,7 +351,8 @@ export default class NanomuseConnectors extends Service {
     const stored = this.store.registrations[regKey]
     if (stored && (input.fresh || (stored.expiresAt && stored.expiresAt < Date.now()))) delete this.store.registrations[regKey]
     let client = input.clientId ? { clientId: input.clientId, authMethod: input.clientSecret ? ('client_secret_post' as const) : ('none' as const), redirectUri, at: Date.now(), ...(input.clientSecret ? { clientSecret: input.clientSecret } : {}) } : this.store.registrations[regKey]
-    if (wants.kind === 'oauth' && wants.clientSecretRequired && (!client?.clientId.trim() || !client.clientSecret?.trim())) {
+    if (wants.kind === 'oauth' && ((requireOAuth && !client?.clientId.trim()) ||
+        (wants.clientSecretRequired && !client?.clientSecret?.trim()))) {
       return { kind: 'client', service: base.service, redirectUri, developer: wants.developer ?? as.issuer }
     }
     if (input.clientId && client) {
@@ -413,7 +428,7 @@ export default class NanomuseConnectors extends Service {
   /** Ask the server for its tools again (and find out whether the credential still works). */
   async retry(id: string): Promise<ConnectionView> {
     const c = this.must(id)
-    if (retired(c)) return publicView(c)
+    if (needsSignIn(c)) return publicView(c)
     try {
       c.tools = await listTools(this.upstream(c), await this.authorization(c))
       c.state = 'ok'
@@ -791,9 +806,9 @@ export default class NanomuseConnectors extends Service {
     try {
       const parsed = JSON.parse(await readFile(this.file, 'utf8')) as Partial<Store>
       const connections = Array.isArray(parsed.connections) ? parsed.connections : []
-      // Leave the old URL and credential paired until a new OAuth grant succeeds.
+      // Keep the URL and settings, but don't mount retired or discovery-only entries.
       for (const c of connections) {
-        if (!retired(c)) continue
+        if (!needsSignIn(c)) continue
         c.state = 'reauth'
         c.error = ''
         c.tools = []
@@ -839,11 +854,11 @@ type Probe = { kind: 'open' } | { kind: 'key'; hint: string } | { kind: 'oauth';
 const INITIALIZE = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: CLIENT_NAME, version: '0.1' } } })
 
 /** What the server wants: nothing, a key, or the MCP authorization flow (and where its authorization server is). */
-async function probeAuth(url: string): Promise<Probe> {
+async function probeAuth(url: string, requireOAuth = false): Promise<Probe> {
   const res = await fetch(url, { method: 'POST', headers: mcpHeaders(), body: INITIALIZE, redirect: 'manual', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
   await res.body?.cancel().catch(() => undefined)
-  if (res.ok) return { kind: 'open' }
-  if (res.status !== 401) throw new RelayError(502, 'probe', `The server answered ${res.status} to initialize`)
+  if (res.ok && !requireOAuth) return { kind: 'open' }
+  if (!res.ok && res.status !== 401) throw new RelayError(502, 'probe', `The server answered ${res.status} to initialize`)
   const challenge = parseChallenge(res.headers.get('www-authenticate') ?? '')
   const target = new URL(url)
   const candidates = [challenge.resource_metadata, challenge.resource_metadata_uri, `${target.origin}/.well-known/oauth-protected-resource${target.pathname === '/' ? '' : target.pathname.replace(/\/$/, '')}`, `${target.origin}/.well-known/oauth-protected-resource`].filter((u): u is string => Boolean(u))
