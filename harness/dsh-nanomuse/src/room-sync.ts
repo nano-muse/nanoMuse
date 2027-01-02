@@ -335,7 +335,7 @@ export class RoomSync {
     const ledger = s.ledger.feed
     if (!s.feed?.enabled || !ledger?.enabled || ledger.epoch !== s.feed.epoch) return
     if (ledger.stopping) {
-      const data = await this.exchange(s, { path: 'feed', method: 'PUT', body: { enabled: false } })
+      const data = await this.exchange(s, { path: 'feed', method: 'PUT', body: { enabled: false, epoch: ledger.epoch } })
       this.check(s)
       await this.receive(s, 'feed', data)
       return
@@ -430,7 +430,7 @@ export class RoomSync {
       this.check(s)
       if (!s[channel] || s[channel].epoch !== epoch || s.ledger[channel]?.stopping) return changed()
       if (channel === 'feed') {
-        const data = await this.exchange(s, { path: 'feed', method: 'PUT', body: { enabled } })
+        const data = await this.exchange(s, { path: 'feed', method: 'PUT', body: { enabled, epoch } })
         this.check(s)
         await this.receive(s, channel, data)
         return
