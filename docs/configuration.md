@@ -687,7 +687,7 @@ to send a shorter list. The model can search for more tools with `find_tools`, w
 returns up to three matching schemas, and call one by name with `use_tool`. The list
 tracks tools added or removed while the app is running, including MCP tools.
 
-Core tools and tools such as `send_email`, `device_notify` and `delegate` stay on the
+Core tools and tools such as `send_email`, `device_notify`, `delegate` and `peers` stay on the
 direct list. A lookup does not grant permissions. The Sentinel checks both `use_tool`
 and the requested tool, so you may see two approval prompts. Subtasks keep their own
 tool and risk limits. Tool lookup makes no separate model call, but asking the model

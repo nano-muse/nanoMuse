@@ -12,6 +12,8 @@ from nanomuse.tools.base import BaseTool, CallAssessment
 
 class Peers(BaseTool):
     name: str = "peers"
+    purpose: str = "Read or send notes between connected agents with the sender's approval."
+    keywords: list[str] = ["peers", "agents", "send", "notes"]
     description: str = (
         "The agents of other people the user is connected to. Actions: `list`, who is "
         "connected, with their fingerprints; `note`, send `text` to the agent whose "

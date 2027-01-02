@@ -136,7 +136,7 @@ DIRECT_NAMES: frozenset[str] = frozenset(
 #: hands work to another device and waits on it: an outward dispatch
 #: of the same kind, and one whose whole point is which device it
 #: names.
-EXEMPT_NAMES: frozenset[str] = frozenset({"send_email", "device_notify", "delegate"})
+EXEMPT_NAMES: frozenset[str] = frozenset({"send_email", "device_notify", "delegate", "peers"})
 
 #: Every other tool the runtime ships today, by name. A test walks
 #: the shipped tool classes and fails on a name that is in no set,
