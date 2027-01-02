@@ -372,7 +372,7 @@ def test_aigrow_uses_openai_chat_without_advertising_unverified_capabilities():
     assert provider is not None
     assert provider.name == "AIGROW"
     assert provider.auth == ["key"]
-    assert provider.key_url == "https://aigrow.gg/dashboard/api?ref=nanomuse"
+    assert provider.key_url == "https://aigrow.gg/dashboard/api"
     assert provider.capabilities == ["chat"]
     assert provider.defaults == {"chat": "gpt-6.2-sol"}
     assert provider in cat.providers_for("chat", "global")

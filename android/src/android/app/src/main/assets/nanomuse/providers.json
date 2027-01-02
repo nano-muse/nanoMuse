@@ -738,7 +738,7 @@
       "name_zh": "AIGROW",
       "protocol": "openai",
       "base_url": "https://aigrow.gg/v1",
-      "key_url": "https://aigrow.gg/dashboard/api?ref=nanomuse",
+      "key_url": "https://aigrow.gg/dashboard/api",
       "auth": [
         "key"
       ],
