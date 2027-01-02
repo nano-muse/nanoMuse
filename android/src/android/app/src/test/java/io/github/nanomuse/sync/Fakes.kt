@@ -5,6 +5,20 @@ import org.json.JSONObject
 
 /** The mapping store as a few maps. */
 class MemorySyncStore : SyncStore {
+    override suspend fun <T> transaction(block: suspend () -> T): T {
+        val oldMeta = meta.toMap()
+        val oldConvs = convs.toMap()
+        val oldMsgs = msgs.toMap()
+        return try {
+            block()
+        } catch (failure: Throwable) {
+            meta.clear(); meta.putAll(oldMeta)
+            convs.clear(); convs.putAll(oldConvs)
+            msgs.clear(); msgs.putAll(oldMsgs)
+            throw failure
+        }
+    }
+
     val meta = HashMap<String, String>()
     val convs = LinkedHashMap<String, SyncConversation>()
     val msgs = LinkedHashMap<String, SyncMessage>()

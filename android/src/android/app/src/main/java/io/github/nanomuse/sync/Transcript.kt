@@ -1,6 +1,7 @@
 package io.github.nanomuse.sync
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /** A local message row, as much of it as sync needs. */
@@ -56,10 +57,14 @@ object Transcript {
     }
 
     private class Row(val m: LocalMessage) {
-        val parts: List<JSONObject> = runCatching {
+        val parts: List<JSONObject> = try {
             val arr = JSONArray(m.partsJson)
-            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
-        }.getOrDefault(emptyList())
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+        } catch (_: JSONException) {
+            // A broken row can shift the boundaries of neighbouring turns. Don't sync a
+            // partial transcript or log the parser's exception, which can contain private text.
+            throw IncompleteHistory()
+        }
         val text: String = parts.filter { it.optString("type") == "text" }
             .joinToString("\n") { systemReminder.replace(it.optString("value"), "").trim() }
             .trim()
