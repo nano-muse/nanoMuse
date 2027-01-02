@@ -1266,6 +1266,7 @@ export default class NanomuseCloud extends Service {
             await ctx.sessionController.rename({ sessionId: sessionId as SessionId, title })
           },
           keep: async (sessionId, line) => kept.add(sessionId, line),
+          keptLines: sessionId => kept.linesOf(sessionId),
           forget: async (sessionId, mid) => kept.remove(sessionId, mid),
           flush: () => kept.flush(),
           // another account signed in (C10): the last account's turns from elsewhere go; its mapping stays

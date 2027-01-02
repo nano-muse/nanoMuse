@@ -164,6 +164,7 @@ function fakeSessions() {
     },
     rename: async (id, title) => { s.renamed.push([id, title]); if (s.rows.has(id)) s.rows.get(id).title = title },
     keep: async (id, line) => { s.appended.push([id, line]) },
+    keptLines: id => s.remote(id),
     forget: async (id, mid) => { s.forgotten.push([id, mid]) },
     forgetAll: async () => { s.forgotAll += 1 },
     inject: async (id, text) => { s.injected.push([id, text]) },
@@ -1379,6 +1380,94 @@ for (const paginate of [false, true]) test(`Android Clear waits for every device
   assert.equal(sessions.injected.at(-1)[0], next)
   assert.doesNotMatch(sessions.injected.at(-1)[1], /edited reply|from the phone/)
   if (paginate) assert.equal(relay.gets.filter(get => get.limit === 1).length, 3)
+})
+
+for (const survivor of [false, true]) test(`Android Clear distinguishes old and new prompts after a page failure and restart (old prompt kept: ${survivor})`, async t => {
+  const relay = fakeRelay(), sessions = fakeSessions(), sid = 'desktop'
+  const dir = mkdtempSync(join(tmpdir(), 'sync-restart-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'remote.json')
+  let store = new RemoteStore(file)
+  sessions.api.keep = async (id, line) => store.add(id, line)
+  sessions.api.keptLines = id => store.linesOf(id)
+  sessions.api.forget = async (id, mid) => store.remove(id, mid)
+  sessions.api.flush = () => store.flush()
+  const fetch = relay.fetch
+  let failAt
+  relay.fetch = async (url, init) => {
+    const u = new URL(url)
+    if (u.pathname !== '/v1/sync/changes' || init?.method === 'POST') return fetch(url, init)
+    if (u.searchParams.get('since') === failAt) throw new Error('offline')
+    // Cloud includes the parent even when only the messages changed.
+    const out = await (await fetch(url, init)).json()
+    for (const { cid } of out.messages) if (!out.conversations.some(c => c.cid === cid)) out.conversations.push(relay.convs.get(cid))
+    return Response.json(out)
+  }
+  sessions.add(sid, 'Desktop', Array.from({ length: 500 }, (_, i) => ({ id: String(i), role: 'user', text: String(i), at: 1738000000000 + i })))
+  const first = engine(relay, sessions)
+  t.after(() => first.engine.stop())
+  first.engine.turnEnded(sid)
+  await until(() => relay.msgs.size === 500 && first.engine.state.cursor === relay.seq)
+  const cid = first.engine.cidOf(sid), old = [...relay.msgs.keys()]
+  if (survivor) {
+    relay.say(cid, 'user', 'still here')
+    await first.engine.pull()
+    sessions.injected.length = 0
+  }
+  relay.say(cid, 'user', 'after clearing')
+  for (const mid of old) relay.erase(mid)
+  failAt = String(relay.seq - 1)
+  await assert.rejects(first.engine.pull(), /offline/)
+  assert.equal(first.saved().cursor, relay.seq - 1)
+  assert.doesNotMatch(JSON.stringify(first.saved()), /after clearing/)
+  first.engine.stop()
+  failAt = undefined
+  store = new RemoteStore(file)
+  const restarted = engine(relay, sessions, { state: first.saved() }).engine
+  t.after(() => restarted.stop())
+  await restarted.pull()
+  assert.equal(restarted.state.cursor, relay.seq)
+  assert.equal(restarted.isCleared(sid), !survivor)
+  const next = restarted.view().sessions.find(id => restarted.cidOf(id) === cid)
+  assert.equal(next === sid, survivor)
+  assert.deepEqual(store.linesOf(next).map(line => line.text), survivor ? ['still here', 'after clearing'] : ['after clearing'])
+  assert.deepEqual(sessions.injected.map(([id]) => id), [next])
+  assert.doesNotMatch(sessions.injected[0][1], /still here/)
+})
+
+for (const restart of [false, true]) test(`Android Clear rechecks cancelled turns and spares unsent lines (restart: ${restart})`, async t => {
+  const relay = fakeRelay(), sessions = fakeSessions()
+  const first = engine(relay, sessions)
+  t.after(() => first.engine.stop())
+  for (const sid of ['cancelled', 'unsent']) {
+    sessions.add(sid, sid, [{ id: 'u', role: 'user', text: sid, at: 1738000000000 }])
+    first.engine.messageSent(sid)
+  }
+  await until(() => relay.msgs.size === 2 && first.engine.state.cursor === relay.seq)
+  for (const mid of relay.msgs.keys()) relay.erase(mid)
+  const cid = first.engine.cidOf('cancelled')
+  relay.say(cid, 'user', 'next chat')
+  await first.engine.pull()
+  assert.deepEqual(first.engine.view().cleared, [])
+  assert.deepEqual(sessions.injected, [])
+  assert.equal(first.saved().cursor, relay.seq)
+  sessions.lines.get('unsent').push({ id: 'a', role: 'assistant', text: 'just finished', at: 1738000001000 })
+  let e = first.engine
+  if (restart) {
+    e.stop()
+    e = engine(relay, sessions, { state: first.saved() }).engine
+    t.after(() => e.stop())
+    await e.pull()
+  } else {
+    e.turnEnded('cancelled')
+    e.turnEnded('unsent')
+    await until(() => e.isCleared('cancelled') && sessions.injected.length > 0)
+  }
+  assert.deepEqual(e.view().cleared, ['cancelled'])
+  assert.ok(e.cidOf('unsent'))
+  const next = e.view().sessions.find(id => e.cidOf(id) === cid)
+  assert.deepEqual(sessions.remote(next).map(line => line.text), ['next chat'])
+  assert.deepEqual(sessions.injected.map(([id]) => id), [next])
 })
 
 test('Android Clear catches up after side chat sync was paused, including a restart between receipts', async t => {

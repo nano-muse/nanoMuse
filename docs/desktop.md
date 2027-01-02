@@ -460,7 +460,7 @@ If sign-in or sign-out stops partway through, sync stays paused after a restart.
 
 When this desktop receives an explicit conversation-clear notification from sync, it remembers the cleared session IDs across restarts and account changes. Task Records, chat search, history, duplicate and resume operations cannot reopen those sessions. Automatic subagent conversations are included; a separately saved duplicate and an ordinary archived chat remain available. Clearing an active main chat starts a fresh main chat.
 
-If you use **Clear** on Android, you can keep chatting in the same conversation. Once the desktop confirms that sync removed every previous message, it blocks the old Task Record and starts a fresh history for new messages. Editing a reply or keeping an unsent message on the computer does not clear the whole chat.
+If you use **Clear** on Android, you can keep chatting in the same conversation. Once the desktop confirms that sync removed every previous message, it blocks the old Task Record and starts a fresh history for new messages. Editing the first prompt can also replace the entire history. If an edit leaves any earlier messages in place, or the computer has an unsent message, the desktop keeps the Task Record.
 
 To remove a side chat, choose **More → Delete** beside its name, or **Delete** in **Archived chats**. This removes the chat from the app and deletes its synced copy. If the relay is offline, the desktop queues the synced deletion for later. If the app cannot confirm the deletion, it shows an error instead of silently archiving the chat. The main chat has no Delete button.
 
