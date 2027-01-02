@@ -2,7 +2,7 @@
 
 Two people who each run nanoMuse can connect their agents. The agents then pass notes, and the person sending approves every one.
 
-Peers are off by default and run between two `nanomuse serve` processes that can reach each other: on one network, over a VPN, or at an address you publish. There are no screens for it in the apps, nothing goes over the relay, and there are no shared spaces; those are left out on purpose.
+Peers are off by default and run between two `nanomuse serve` processes that can reach each other: on one network, over a VPN, or at an address you publish. Use the CLI to manage connections. Notes travel directly between the two servers.
 
 ## Connecting
 
@@ -10,7 +10,7 @@ Peers are off by default and run between two `nanomuse serve` processes that can
 [peers]
 enabled = true
 name = "Alice"                      # what the other person sees
-url = "http://192.168.1.20:8787"    # where their nanoMuse reaches yours
+url = "https://alice.example"       # replace with the address the other agent can reach
 ```
 
 Restart `nanomuse serve`. For another machine to reach it, `[server] host` has to allow that; the rest of the API stays behind the access token.
@@ -42,7 +42,7 @@ Commands: [the CLI page](cli.md#peers).
 - **A policy boundary, not a privilege boundary.** These checks run in the same process as the agent, like the rest of the Sentinel. There is no VM or separate host behind them: code that runs as you can read the key file and the database. `shell` and `python_execute` warn, and so ask, when a command or script names the peers command or module. That catches the plain form, not every disguise.
 - **No outside review.** Neither the protocol nor this code has had an external security audit.
 - **The card is the check on content.** Beyond vault secrets, nothing compares a note with your calendar, memory, files or mail. Read it before you approve.
-- **What you send is theirs** to keep, show or forward.
+- **Recipients can keep, show or forward** the notes they receive.
 - **No forward secrecy.** Whoever copies `<data_dir>/peers.key` can open messages they recorded earlier. Without HTTPS, the network sees which addresses talk, and when.
 
 ## The protocol

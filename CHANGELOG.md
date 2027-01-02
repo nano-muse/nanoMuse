@@ -53,7 +53,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 - Added SearchApi as an optional source of Google results with your own key. The connection test and web search both reject incomplete replies. DuckDuckGo remains the default.
-- Added peers, off by default: two people's agents connect after both agree, and pass notes. Every note asks first with its exact words and the fingerprint it goes to, and an `allow` rule does not change that. Removing a peer disconnects both sides (docs/peers.md).
+- Added optional notes between two paired agents in the Python runtime. Senders approve the exact text and recipient of each note. For #1088.
 - Kept unanswered peer requests available for retry or cancellation after restart. After both peers update and pair again, late notes, approvals and removals from the old connection no longer carry over.
 
 ### Web
