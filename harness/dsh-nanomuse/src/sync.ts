@@ -434,6 +434,8 @@ export interface SyncSessions {
    * unreadable once a turn runs ("system/message requires a protected first surface head").
    */
   keep(sessionId: string, line: RemoteLine): Promise<void>
+  /** Read back turns already flushed before an interrupted pull. */
+  keptLines?(sessionId: string): RemoteLine[]
   /** A kept turn deleted elsewhere. */
   forget(sessionId: string, mid: string): Promise<void>
   /** Persist any buffered changes before advancing the relay cursor. */
@@ -613,6 +615,10 @@ export interface SyncState {
   cleared: Record<string, string>
   /** Relay conversation IDs whose delete call failed offline and should flush on reconnect. */
   pendingDeletes?: string[]
+  /** Remote mids from unfinished pages or a deferred clear. Text stays in RemoteStore. */
+  pendingNotes?: string[]
+  /** Session → conversation whose message deletions arrived during a local turn. */
+  pendingClears?: Record<string, string>
   /** 0.1.36 kept the other devices' chats as mirrors; a state that still has them is migrated (`migrate`). */
   mirrors?: Record<string, unknown>
 }
@@ -660,6 +666,8 @@ export function migrate(state: SyncState | undefined): SyncState {
     next.cursor = 0
     next.conversations = {}
     next.pulled = {}
+    delete next.pendingNotes
+    delete next.pendingClears
     next.hidden = []
     next.toArchive = []
   }
@@ -683,6 +691,8 @@ export function forAccount(state: SyncState, accountId: string): SyncState {
   const next: SyncState = { ...state, accountId, enabled: true, cursor: 0, conversations: {}, pulled: {}, hidden: [], toArchive: [], pendingDeletes: [] }
   delete next.sideCursor
   delete next.sideBackfill
+  delete next.pendingNotes
+  delete next.pendingClears
   const mainOwner = state.owners[state.mainSession]
   if (mainOwner && mainOwner !== accountId) next.mainSession = ''
   return next
@@ -1325,6 +1335,7 @@ export class SyncEngine {
       }
     }
     this.state.cleared[id] = cid ?? ''
+    delete this.state.pendingClears?.[id]
     if (!this.state.toArchive.includes(id)) this.state.toArchive.push(id)
     this.dirty.delete(id)
     this.running.delete(id)
@@ -1348,6 +1359,8 @@ export class SyncEngine {
       this.state.cursor = this.relayState.cursor
     }
     this.state.conversations = {}
+    delete this.state.pendingNotes
+    delete this.state.pendingClears
     delete this.state.sideCursor
     delete this.state.sideBackfill
     // Keep previous receipts. Clearing the synced copy alone is not consent to
@@ -1377,12 +1390,16 @@ export class SyncEngine {
     return Object.values(this.state.pulled).includes(sessionId)
   }
 
-  /** Whether a session's turns go up: not another device's task, not a batch of the rooms', not another account's (C10), and a side chat only when the switch is on (C9). */
-  private syncs(sessionId: string): boolean {
+  /** During side-chat catch-up we can apply changes, but must not push yet. */
+  private inScope(sessionId: string): boolean {
     if (this.options.isTaskSession?.(sessionId)) return false
     if (this.options.isBatchSession?.(sessionId)) return false
     if (!this.owns(sessionId)) return false
-    return sessionId === this.state.mainSession || (this.state.sideChats && !this.state.sideBackfill)
+    return sessionId === this.state.mainSession || this.state.sideChats
+  }
+
+  private syncs(sessionId: string): boolean {
+    return this.inScope(sessionId) && (sessionId === this.state.mainSession || !this.state.sideBackfill)
   }
 
   publicLineReady(sessionId: string): void {
@@ -1395,6 +1412,8 @@ export class SyncEngine {
   turnEnded(sessionId: string): void {
     this.running.delete(sessionId)
     this.forgetStep(sessionId)
+    // A cancelled turn may have no final message and no new relay frame.
+    if (this.state.pendingClears?.[sessionId]) void this.pull().catch(() => 0)
     if (!this.syncs(sessionId)) return
     this.dirty.add(sessionId)
     this.presence.set(sessionId, false)
@@ -1817,8 +1836,25 @@ export class SyncEngine {
     // what the other devices added to conversations living in sessions here: context for the model, per session
     const notes = new Map<string, RemoteLine[]>()
     const sideChats = this.state.sideChats
+    // Resume only this pull's newly kept lines. An older surviving phone
+    // message must still veto a clear, even after a restart between pages.
+    if (this.state.pendingNotes?.length) {
+      const fresh = new Set(this.state.pendingNotes)
+      const ids = new Set(this.state.pendingNotes.map(mid => this.state.pulled[mid]))
+      for (const sid of ids) {
+        if (!sid || !this.owns(sid)) continue
+        const lines = this.options.sessions.keptLines?.(sid).filter(line => fresh.has(line.mid) && this.state.pulled[line.mid] === sid)
+        if (lines?.length) notes.set(sid, lines)
+      }
+    }
+    if (Object.keys(this.state.pendingClears ?? {}).some(id => !this.running.has(id))) {
+      // Recheck local lines even if there are no subsequent relay changes.
+      await this.applyDeletedMessages([], notes, scope)
+      if (!this.currentAccount(scope) || !this.enabled || this.state.sideChats !== sideChats) return 0
+    }
     tail ||= sideChats && !!this.state.sideBackfill
     let replayThrough = 0
+    let more = false
     for (let page = 0; page < 50; page++) {
       // the first pull after sign-in asks for the newest 300 of the scope (C9): the chat shows before the history
       const sideCursor = sideChats && this.state.sideBackfill ? this.state.sideCursor : undefined
@@ -1848,10 +1884,20 @@ export class SyncEngine {
         if (!this.currentAccount(scope)) return 0
         applied += 1
       }
+      // Android can post a fresh prompt before the old message tombstones in
+      // one batch. Retire the old log before attaching new rows to this cid.
+      const messages = [...out.messages].sort((a, b) => a.seq - b.seq)
+      const deleted = messages.filter(m => m.deleted)
+      if (deleted.length) {
+        await this.applyDeletedMessages(deleted, notes, scope)
+        if (!this.currentAccount(scope) || !this.enabled || this.state.sideChats !== sideChats) return 0
+        applied += deleted.length
+      }
       // The host may save state concurrently (including during a push). Publish
       // neither a mid nor its cursor before the remote transcript is on disk.
       const kept = new Map<string, string>()
-      for (const m of [...out.messages].sort((a, b) => a.seq - b.seq)) {
+      for (const m of messages) {
+        if (m.deleted) continue
         await this.applyMessage(m, notes, kept, scope)
         if (!this.currentAccount(scope)) return 0
         applied += 1
@@ -1877,11 +1923,17 @@ export class SyncEngine {
           delete this.state.sideCursor
         } else if (sideCursor !== undefined) this.state.sideCursor = out.cursor
       }
+      more = catchUp || (out.more && !finished)
+      const pending = [...notes].flatMap(([id, lines]) =>
+        more || this.state.pendingClears?.[id] || !this.inScope(id) ? lines.map(line => line.mid) : [])
+      if (pending.length) this.state.pendingNotes = pending
+      else delete this.state.pendingNotes
       try {
         await this.options.save(this.state)
       } catch (error) {
         if (!this.currentAccount(scope)) return 0
         this.state.cursor = cursor
+        this.state.pendingNotes = [...notes.values()].flatMap(lines => lines.map(line => line.mid))
         if (backfill && this.state.sideChats) {
           this.state.sideBackfill = true
           if (sideCursor !== undefined) this.state.sideCursor = sideCursor
@@ -1898,7 +1950,7 @@ export class SyncEngine {
     }
     this.lastError = ''
     for (const [sessionId, lines] of notes) {
-      if (this.isCleared(sessionId)) continue
+      if (more || this.state.pendingClears?.[sessionId] || !this.inScope(sessionId)) continue
       await this.options.sessions.inject(sessionId, meanwhileNote(lines), () => this.currentAccount(scope) && !this.isCleared(sessionId)).catch((error: unknown) => {
         if (this.currentAccount(scope)) this.log('warn', `nanomuse sync: context not injected: ${message(error)}`)
       })
@@ -1911,6 +1963,116 @@ export class SyncEngine {
     return applied
   }
 
+  /** Android Clear removes the messages but keeps their conversation. Only
+   * explicit receipts for *every* previous line can retire the desktop log;
+   * a surviving line or unsent local turn must not be treated as a clear. */
+  private async applyDeletedMessages(rows: WireMessage[], notes: Map<string, RemoteLine[]>, scope: AccountScope): Promise<void> {
+    const hidden = new Set(this.state.hidden)
+    const candidates = new Map(Object.entries(this.state.pendingClears ?? {}))
+    for (const m of rows) {
+      const kept = this.state.pulled[m.mid]
+      if (!kept && m.device !== this.options.deviceId()) continue
+      if (!hidden.has(m.mid)) {
+        hidden.add(m.mid)
+        this.state.hidden.push(m.mid)
+      }
+      if (kept) {
+        await this.options.sessions.forget(kept, m.mid)
+        if (!this.currentAccount(scope)) return
+        const pending = notes.get(kept)?.filter(line => line.mid !== m.mid)
+        if (pending?.length) notes.set(kept, pending)
+        else notes.delete(kept)
+      }
+      const sid = this.sessionOf(m.cid)
+      if (sid && (!kept || kept === sid)) candidates.set(sid, m.cid)
+    }
+    if (!candidates.size) return
+    // A surviving earlier remote line rules out a clear. Rows that arrived
+    // on a preceding page of *this* pull are new, just like this page's rows.
+    const fresh = new Set<string>()
+    for (const sid of candidates.keys()) for (const line of notes.get(sid) ?? []) fresh.add(line.mid)
+    for (const [mid, sid] of Object.entries(this.state.pulled)) {
+      if (!hidden.has(mid) && !fresh.has(mid) && candidates.delete(sid)) delete this.state.pendingClears?.[sid]
+    }
+    for (const [sid, cid] of candidates) {
+      const eligible = () => {
+        if (!this.currentAccount(scope) || !this.inScope(sid) || this.state.cids[sid] !== cid) return false
+        if (!this.running.has(sid)) return true
+        this.state.pendingClears ??= {}
+        this.state.pendingClears[sid] = cid
+        return false
+      }
+      if (!eligible()) continue
+      const lines = await this.options.sessions.lines(sid)
+      if (!eligible()) continue
+      // A failed inspection returns []. Bare legacy line IDs can collide
+      // between sessions, so never use one as permission to hide a whole log.
+      if (!lines.length || !lines.every(line => hidden.has(this.state.mids[lineKey(sid, line.id)] ?? ''))) {
+        delete this.state.pendingClears?.[sid]
+        continue
+      }
+      const pending = notes.get(sid)
+      if (pending?.length) {
+        // Their page cursor has already been saved. Copy and flush the new
+        // rows before cleanup can drop the old session's remote transcript.
+        const title = sid === this.state.mainSession ? 'Main chat' : 'New chat'
+        const next = await this.createForAccount(title, scope)
+        if (!next || !eligible()) return
+        for (const line of pending) {
+          await this.options.sessions.keep(next, line)
+          if (!eligible()) return
+        }
+        await this.options.sessions.flush?.()
+        if (!eligible()) return
+        for (const line of pending) this.state.pulled[line.mid] = next
+        notes.delete(sid)
+        notes.set(next, pending)
+        if (sid === this.state.mainSession) this.state.mainSession = next
+        this.state.cids[next] = cid
+        this.state.titles[next] = title
+        this.adopt(next)
+      }
+      await this.retireSessions(new Set([sid]), cid, scope, !pending?.length)
+      if (!this.currentAccount(scope)) return
+    }
+  }
+
+  /** A deleted conversation loses its cid. A cleared history keeps it for the next turn. */
+  private async retireSessions(ids: Set<string>, cid: string, scope: AccountScope, keepConversation: boolean): Promise<void> {
+    const replaceMain = ids.has(this.state.mainSession)
+    for (const id of ids) {
+      this.state.cleared[id] = cid
+      delete this.state.pendingClears?.[id]
+      delete this.state.cids[id]
+      delete this.state.titles[id]
+      this.dirty.delete(id)
+      this.running.delete(id)
+      this.presence.delete(id)
+      this.forgetStep(id)
+      if (!this.state.toArchive.includes(id)) this.state.toArchive.push(id)
+    }
+    // Do not acknowledge a tombstone or advance the cursor until it is durable.
+    // On failure the IDs remain blocked in memory and the same page is retried.
+    this.changed()
+    let failure: unknown
+    try { await this.options.save(this.state) } catch (error) { failure = error }
+    if (!this.currentAccount(scope)) return
+    // Revoke current access and stop work even when the disk is temporarily full.
+    try { await this.options.onCleared?.([...ids]) } catch (error) { failure ??= error }
+    if (!this.currentAccount(scope)) return
+    if (failure) throw failure
+    if (replaceMain || keepConversation) {
+      const title = replaceMain ? 'Main chat' : 'New chat'
+      const replacement = await this.createForAccount(title, scope)
+      if (!replacement || !this.currentAccount(scope)) return
+      if (replaceMain) this.state.mainSession = replacement
+      if (keepConversation) this.state.cids[replacement] = cid
+      this.state.titles[replacement] = title
+      this.adopt(replacement)
+      await this.options.save(this.state)
+    }
+  }
+
   private async applyConversation(c: WireConversation, scope: AccountScope): Promise<void> {
     let sessionId = this.sessionOf(c.cid)
     if (c.deleted) {
@@ -1918,37 +2080,8 @@ export class SyncEngine {
         ...Object.entries(this.state.cids).filter(([, cid]) => cid === c.cid).map(([id]) => id),
         ...Object.entries(this.state.cleared).filter(([, cid]) => cid === c.cid).map(([id]) => id),
       ].filter(id => !this.state.owners[id] || this.state.owners[id] === scope.accountId))
-      const replaceMain = ids.has(this.state.mainSession)
       delete this.state.conversations[c.cid]
-      for (const id of ids) {
-        this.state.cleared[id] = c.cid
-        delete this.state.cids[id]
-        delete this.state.titles[id]
-        this.dirty.delete(id)
-        this.running.delete(id)
-        this.presence.delete(id)
-        this.forgetStep(id)
-        if (!this.state.toArchive.includes(id)) this.state.toArchive.push(id)
-      }
-      // Do not acknowledge a tombstone or advance the cursor until it is durable.
-      // On failure the IDs remain blocked in memory and the same page is retried.
-      this.changed()
-      let failure: unknown
-      try { await this.options.save(this.state) } catch (error) { failure = error }
-      if (!this.currentAccount(scope)) return
-      // Revoke current access and stop work even when the disk is temporarily full.
-      try { await this.options.onCleared?.([...ids]) } catch (error) { failure ??= error }
-      if (!this.currentAccount(scope)) return
-      if (failure) throw failure
-      if (replaceMain) {
-        const title = 'Main chat'
-        const replacement = await this.createForAccount(title, scope)
-        if (!replacement || !this.currentAccount(scope)) return
-        this.state.mainSession = replacement
-        this.state.titles[replacement] = title
-        this.adopt(replacement)
-        await this.options.save(this.state)
-      }
+      await this.retireSessions(ids, c.cid, scope, false)
       return
     }
     // A reconnect can pull an older row before the offline deletion reaches the relay.
@@ -1993,14 +2126,6 @@ export class SyncEngine {
   }
 
   private async applyMessage(m: WireMessage, notes: Map<string, RemoteLine[]>, keptPage: Map<string, string>, scope: AccountScope): Promise<void> {
-    if (m.deleted) {
-      const kept = this.state.pulled[m.mid]
-      if (kept || m.device === this.options.deviceId()) {
-        if (!this.state.hidden.includes(m.mid)) this.state.hidden.push(m.mid)
-        if (kept) await this.options.sessions.forget(kept, m.mid)
-      }
-      return
-    }
     // once is enough: a row kept here already, or our own words coming back
     if (this.state.pulled[m.mid] || keptPage.has(m.mid)) return
     if (m.device === this.options.deviceId()) return

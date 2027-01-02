@@ -166,10 +166,11 @@ interface RowProps {
   checkInUnread: boolean
   useSessionStatus: UseStatusMap | undefined
   actions: ChatActions
+  onDelete?: () => void
   onMakeMain(): void
 }
 
-function ChatRow({ t, chat, label, main, pinned, selected, checkInUnread, useSessionStatus, actions, onMakeMain }: RowProps): ReactNode {
+function ChatRow({ t, chat, label, main, pinned, selected, checkInUnread, useSessionStatus, actions, onDelete, onMakeMain }: RowProps): ReactNode {
   const status = typeof useSessionStatus === 'function' ? useSessionStatus((map) => map.get(chat.id)) : undefined
   const running = status?.running ?? chat.running
   const waiting = status?.pendingInteraction !== undefined
@@ -198,20 +199,11 @@ function ChatRow({ t, chat, label, main, pinned, selected, checkInUnread, useSes
     if (event.key === 'Enter' && !composing(event)) { event.preventDefault(); commit() }
     if (event.key === 'Escape') { event.preventDefault(); cancel() }
   }
-  // Muse's row menu: pin, rename, archive, delete (tombstones synced copy too, #490) — and make main.
-  const remove = () => {
-    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-      if (!window.confirm(t('chDeleteConfirm', { title: label }))) return
-    }
-    void call('sync/delete-conversation', { sessionId: chat.id })
-      .catch(() => undefined)
-      .finally(() => { void actions.archiveSession(chat.id).catch(() => undefined) })
-  }
   const items: MenuItem[] = [
     ...(main ? [] : [{ id: 'pin', label: pinned ? t('chUnpin') : t('chPin'), onSelect: () => { void (pinned ? actions.unpinSession(chat.id) : actions.pinSession(chat.id)).catch(() => undefined) } }]),
     { id: 'rename', label: t('chRename'), onSelect: begin },
     ...(main ? [] : [{ id: 'archive', label: t('chArchive'), onSelect: () => { void actions.archiveSession(chat.id).catch(() => undefined) } }]),
-    ...(main ? [] : [{ id: 'delete', label: t('chDelete'), onSelect: remove }]),
+    ...(onDelete ? [{ id: 'delete', label: t('chDelete'), onSelect: onDelete }] : []),
     ...(main ? [] : [{ id: 'main', label: t('chMakeMain'), onSelect: onMakeMain }]),
   ]
 
@@ -235,8 +227,8 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
   const pinned = typeof useWorkspaces === 'function' ? useWorkspaces((w) => w.pinnedSessionIds) : []
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
-  const [restoring, setRestoring] = useState<string | null>(null)
-  const [restoreError, setRestoreError] = useState('')
+  const [pending, setPending] = useState(false)
+  const [listError, setListError] = useState('')
   const [mainStored, setMainStored] = useState<string | undefined>(readMain)
   useEffect(() => {
     const listener = () => setMainStored(readMain())
@@ -281,17 +273,56 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
       .then((r) => { if (r?.sessionId && r.sessionId !== mainId) { writeMain(r.sessionId); setMainStored(r.sessionId) } })
       .catch(() => undefined)
   }, [mainId, state.phase])
-  // A chat deleted on another device goes to the archive here, and the host is told.
+  // A host notification can arrive before the delete response. Only one path should
+  // archive a session, and only a successful archive should be acknowledged.
   const archiving = useRef(new Set<string>())
+  const archiveCleared = async (ids: string[]) => {
+    const done: string[] = []
+    await Promise.all(ids.map(async (id) => {
+      try {
+        if (!archivedSet.has(id) && state.byId[id]) await actions.archiveSession(id)
+        done.push(id)
+      } catch {
+        setListError(t('chDeleteArchiveFailed'))
+      }
+    }))
+    // Failed acknowledgements stay in the host queue for the next sync revision.
+    if (done.length) await call('sync/archived', { sessionIds: done }).catch(() => undefined)
+  }
   useEffect(() => {
-    const due = sync.toArchive.filter((id) => !archiving.current.has(id))
+    const due = sync.toArchive.filter((id) => sync.cleared.has(id) && !archiving.current.has(id))
     if (due.length === 0) return
     for (const id of due) archiving.current.add(id)
-    void Promise.all(due.map((id) => (archivedSet.has(id) || !state.byId[id] ? Promise.resolve() : actions.archiveSession(id).catch(() => undefined))))
-      .then(() => call('sync/archived', { sessionIds: due }))
-      .catch(() => undefined)
-      .finally(() => { for (const id of due) archiving.current.delete(id) })
+    void archiveCleared(due).finally(() => { for (const id of due) archiving.current.delete(id) })
   }, [sync.toArchive])
+
+  const remove = async (chat: ChatSummary) => {
+    const id = chat.id
+    if (pending || archiving.current.has(id)) return
+    setListError('')
+    try {
+      if (typeof window === 'undefined' || typeof window.confirm !== 'function') {
+        setListError(t('chDeleteFailed'))
+        return
+      }
+      if (window.confirm(t('chDeleteConfirm', { title: chat.displayTitle || t('chBlank') })) !== true) return
+      setPending(true)
+      archiving.current.add(id)
+      // The host can return 200 without accepting this session (main chat, account
+      // changed). An offline deletion queued for sync is already in cleared.
+      const reply = await call<{ cleared?: unknown } | undefined>('sync/delete-conversation', { sessionId: id })
+      if (!Array.isArray(reply?.cleared) || !reply.cleared.includes(id)) {
+        setListError(t('chDeleteFailed'))
+        return
+      }
+      await archiveCleared([id])
+    } catch {
+      setListError(t('chDeleteFailed'))
+    } finally {
+      archiving.current.delete(id)
+      setPending(false)
+    }
+  }
 
   const previousCurrent = useRef<string | undefined>(current)
   const awaitingMain = useRef<string | undefined>()
@@ -332,49 +363,43 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
     else actions.startSession()
   }
   const headItems: MenuItem[] = [
-    { id: 'archived', label: t('chArchived'), onSelect: () => { setQuery(''); setShowArchived(true) } },
+    { id: 'archived', label: t('chArchived'), onSelect: () => { setQuery(''); setListError(''); setShowArchived(true) } },
   ]
+  const alert = listError ? h('div', { className: 'nm-chats-empty nm-cn-warn', role: 'alert' }, listError) : null
 
   if (showArchived) {
     const rows = chats.filter((chat) => archivedSet.has(chat.id) && (q === '' || chat.displayTitle.toLowerCase().includes(q)))
       .sort((a, b) => b.updatedAt - a.updatedAt)
     const restore = async (id: string): Promise<void> => {
-      if (restoring) return
-      setRestoring(id)
-      setRestoreError('')
+      if (pending) return
+      setPending(true)
+      setListError('')
       try {
         await actions.unarchiveSession(id)
         actions.openSession(id)
         setShowArchived(false)
         setQuery('')
       } catch (error) {
-        setRestoreError(failureText(t, error))
+        setListError(failureText(t, error))
       } finally {
-        setRestoring(null)
+        setPending(false)
       }
-    }
-    const removeArchived = (chat: ChatSummary): void => {
-      const label = chat.displayTitle || t('chBlank')
-      if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-        if (!window.confirm(t('chDeleteConfirm', { title: label }))) return
-      }
-      void call('sync/delete-conversation', { sessionId: chat.id }).catch(() => undefined)
     }
     return h('div', { className: 'nm-chats' },
       h('div', { className: 'nm-chats-section' },
         h('span', null, t('chArchived')),
-        h('button', { type: 'button', className: 'nm-seg-btn', onClick: () => { setShowArchived(false); setQuery('') } }, t('chBack'))),
+        h('button', { type: 'button', className: 'nm-seg-btn', onClick: () => { setShowArchived(false); setListError(''); setQuery('') } }, t('chBack'))),
       h('div', { className: 'nm-chats-head' },
         h('label', { className: 'nm-chats-search' },
           h(IconSearch, { size: 15 }),
           h('input', { ref: searchRef, type: 'search', value: query, placeholder: t('chSearch'), 'aria-label': t('chSearch'), onChange: (e: FormEvent<HTMLInputElement>) => setQuery(e.currentTarget.value) }))),
-      restoreError ? h('div', { className: 'nm-chats-empty', role: 'alert' }, restoreError) : null,
+      alert,
       h('div', { className: 'nm-chats-list' },
         rows.length === 0 ? h('div', { className: 'nm-chats-empty' }, q === '' ? t('chArchivedEmpty') : t('chNoMatch'))
           : rows.map((chat) => h('div', { key: chat.id, className: 'nm-chat-row', 'data-session-id': chat.id },
             h('span', { className: 'nm-chat-open' }, h('span', { className: 'nm-chat-title' }, chat.displayTitle || t('chBlank'))),
-            h('button', { type: 'button', className: 'nm-seg-btn', disabled: restoring !== null, onClick: () => { void restore(chat.id) } }, t('chRestore')),
-            h('button', { type: 'button', className: 'nm-seg-btn', disabled: restoring !== null, onClick: () => removeArchived(chat) }, t('chDelete'))))))
+            h('button', { type: 'button', className: 'nm-seg-btn', disabled: pending, onClick: () => { void restore(chat.id) } }, t('chRestore')),
+            h('button', { type: 'button', className: 'nm-seg-btn', disabled: pending, onClick: () => { void remove(chat) } }, t('chDelete'))))))
   }
 
   return h('div', { className: 'nm-chats' },
@@ -384,6 +409,7 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
         h('input', { ref: searchRef, type: 'search', value: query, placeholder: t('chSearch'), 'aria-label': t('chSearch'), onChange: (e: FormEvent<HTMLInputElement>) => setQuery(e.currentTarget.value) })),
       h('button', { type: 'button', className: 'nm-icon-btn', 'aria-label': t('chMore'), 'aria-haspopup': 'menu', 'aria-expanded': headMenu !== null, ref: (el: HTMLButtonElement | null): void => { headMore.current = el }, onClick: () => setHeadMenu((c) => (c ? null : headMore.current)) }, h(IconMore, { size: 18 })),
       headMenu ? h(RowMenu, { anchor: headMenu, items: headItems, onClose: () => setHeadMenu(null) }) : null),
+    alert,
     h('div', { className: 'nm-chats-list' },
       mainMatches
         ? (main
@@ -407,6 +433,7 @@ export function MuseChats({ t, useSessions, useSessionStatus, useWorkspaces, act
             selected: current === chat.id,
             useSessionStatus,
             actions,
+            ...(!pending ? { onDelete: () => { void remove(chat) } } : {}),
             // the host has the last word: while the account's main conversation lives in a session, that one stays the main chat
             onMakeMain: () => {
               void call<{ sessionId?: string } | undefined>('sync/main', { sessionId: chat.id })
