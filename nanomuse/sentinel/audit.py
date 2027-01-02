@@ -670,17 +670,16 @@ class AuditLog:
     def tail(self, n: int = 20) -> list[dict[str, Any]]:
         if not self.path.exists():
             return []
-        with self.path.open("r", encoding="utf-8") as fh:
+        with self.path.open("rb") as fh:
             lines = deque(fh, maxlen=n)
         out = []
         for line in lines:
-            line = line.strip()
-            if not line:
-                continue
             try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
+                entry = json.loads(line.decode("utf-8"))
+            except ValueError:
                 continue
+            if isinstance(entry, dict):
+                out.append(entry)
         return out
 
     def verify(self) -> AuditReport:
@@ -691,77 +690,59 @@ class AuditLog:
         reported so a caller that knows how many entries there were can notice)."""
         if not self.path.exists():
             return AuditReport(ok=True)
-        with self.path.open("r", encoding="utf-8") as fh:
-            raw_lines = fh.readlines()
-        parsed: list[tuple[dict[str, Any] | None, bool]] = []
-        signed_present = False
-        for line in raw_lines:
-            line = line.strip()
-            if not line:
-                parsed.append((None, True))
-                continue
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
-                parsed.append((None, False))
-                continue
-            if isinstance(entry, dict) and "entry_hash" in entry:
-                signed_present = True
-            parsed.append((entry if isinstance(entry, dict) else None, True))
-        signer: AuditSigner | None = None
-        if signed_present:
-            # The switch does not govern verification: signed entries are
-            # checked against the key source the log recorded, signing on
-            # or off, so turning signing off never orphans an old chain.
-            recorded = next(
-                (
-                    entry
-                    for entry, _ in reversed(parsed)
-                    if entry is not None and "entry_hash" in entry
-                ),
-                None,
-            )
-            signer = self._resolve_signer(create=False, recorded=recorded, has_signed=True)
-            if signer is None:
-                raise RuntimeError(
-                    "no audit signing key is available (injected signer, "
-                    f"{_AUDIT_KEY_ENV}, OS keychain or {_key_file_name(self.path)}); "
-                    "the signed entries cannot be checked on this machine"
-                )
         report = AuditReport(ok=True)
+        signer: AuditSigner | None = None
         expected_prev = _ZERO_HASH
         expected_seq: int | None = None
-        for number, (entry, is_json) in enumerate(parsed, start=1):
-            if entry is None:
-                if not is_json:
+        # Keep only a line and the report in memory. Decode each record separately so a
+        # damaged line never prevents checking the records that follow it.
+        with self.path.open("rb") as fh:
+            for number, raw in enumerate(fh, start=1):
+                if not raw.strip():
+                    continue
+                try:
+                    entry = json.loads(raw.decode("utf-8"))
+                except ValueError:
                     report.corrupt.append({"line": number, "reason": "not valid JSON"})
-                elif raw_lines[number - 1].strip():
+                    continue
+                if not isinstance(entry, dict):
                     report.corrupt.append({"line": number, "reason": "not a JSON object"})
-                continue
-            if "entry_hash" not in entry:
-                report.unsigned += 1
-                continue
-            report.checked += 1
-            reasons: list[str] = []
-            tag = entry.get("entry_hash")
-            if not isinstance(tag, str):
-                reasons.append("entry_hash must be a string")
-            elif signer is not None and not signer.verify(_canonical(entry), tag):
-                reasons.append("entry_hash does not match the entry")
-            if entry.get("prev") != expected_prev:
-                reasons.append("prev does not match the previous entry")
-            seq = entry.get("seq")
-            if not isinstance(seq, int) or isinstance(seq, bool):
-                reasons.append("seq must be an integer")
-            elif expected_seq is not None and seq != expected_seq:
-                reasons.append(f"seq gap: expected {expected_seq}, found {seq}")
-            if reasons:
-                report.broken.append({"line": number, "reasons": reasons})
-            if isinstance(tag, str):
-                expected_prev = tag
-            if isinstance(seq, int) and not isinstance(seq, bool):
-                expected_seq = seq + 1
-                report.last_seq = seq
+                    continue
+                if "entry_hash" not in entry:
+                    report.unsigned += 1
+                    continue
+                if signer is None:
+                    # Older signed entries may predate key-source recording. Use the
+                    # latest signed record, as a writer reopening the log would.
+                    _, _, recorded = self._scan_chain()
+                    signer = self._resolve_signer(create=False, recorded=recorded, has_signed=True)
+                    if signer is None:
+                        raise RuntimeError(
+                            "no audit signing key is available (injected signer, "
+                            f"{_AUDIT_KEY_ENV}, OS keychain or {_key_file_name(self.path)}); "
+                            "the signed entries cannot be checked on this machine"
+                        )
+                report.checked += 1
+                reasons: list[str] = []
+                tag = entry.get("entry_hash")
+                if not isinstance(tag, str):
+                    reasons.append("entry_hash must be a string")
+                elif not signer.verify(_canonical(entry), tag):
+                    reasons.append("entry_hash does not match the entry")
+                if entry.get("prev") != expected_prev:
+                    reasons.append("prev does not match the previous entry")
+                seq = entry.get("seq")
+                if not isinstance(seq, int) or isinstance(seq, bool):
+                    reasons.append("seq must be an integer")
+                elif expected_seq is not None and seq != expected_seq:
+                    reasons.append(f"seq gap: expected {expected_seq}, found {seq}")
+                if reasons:
+                    report.broken.append({"line": number, "reasons": reasons})
+                if isinstance(tag, str):
+                    expected_prev = tag
+                if isinstance(seq, int) and not isinstance(seq, bool):
+                    expected_seq = seq + 1
+                    report.last_seq = seq
         report.ok = not report.corrupt and not report.broken
         return report
 

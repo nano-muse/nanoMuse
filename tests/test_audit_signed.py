@@ -178,6 +178,18 @@ def test_an_unsigned_only_log_verifies_without_a_key(tmp_path: Path) -> None:
     assert not (tmp_path / "audit.key").exists()
 
 
+def test_verify_keeps_checking_after_damaged_text(signed: AuditLog) -> None:
+    _write(signed, 2)
+    first, last = _lines(signed.path)
+    signed.path.write_bytes(first.encode() + b"\n\xff\nnull\n\n" + last.encode() + b"\n")
+    report = signed.verify()
+    assert not report.ok
+    assert [issue["line"] for issue in report.corrupt] == [2, 3]
+    assert report.checked == report.last_seq == 2
+    assert not report.broken
+    assert signed.tail(5) == [json.loads(first), json.loads(last)]
+
+
 def _no_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NANOMUSE_AUDIT_KEY", raising=False)
     monkeypatch.setitem(sys.modules, "keyring", None)
