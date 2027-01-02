@@ -26,6 +26,12 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
+      # The bundled DSH host expects these peers on its own minor lines. Move them
+      # with DSH so the plugin builds against the same event and schema APIs.
+      - dependency-name: "@deepseek-ai/cordis"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "@deepseek-ai/schemastery"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       - dependency-name: "vite"
