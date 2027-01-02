@@ -43,6 +43,7 @@ from nanomuse.llm import BaseLLM, catalogue, create_llm
 from nanomuse.llm.catalogue import Provider
 from nanomuse.logger import logger, setup_logging
 from nanomuse.memory import Embedder, MemoryIndex, MemoryStore
+from nanomuse.peers import PeerService
 from nanomuse.persona_docs import PersonaDocStore
 from nanomuse.phone import PhoneLink
 from nanomuse.phone.operator import AUTO_LANGUAGE, COMPUTER, PhoneOperator
@@ -62,6 +63,7 @@ from nanomuse.tools import (
     Forget,
     Goals,
     MCPManager,
+    Peers,
     ProfileDoc,
     PythonExecute,
     ReadEmails,
@@ -149,6 +151,16 @@ class NanoMuseApp:
             persistent_approvals_file=settings.data_dir / "approvals.json",
             memory=self.memory,
         )
+        # Other people's agents (docs/peers.md); None while [peers] is off
+        self.peers: PeerService | None = None
+        if settings.peers.enabled:
+            self.peers = PeerService(
+                settings.peers,
+                settings.data_dir,
+                own_url=settings.server.local_url,
+                redact=self.vault.redact,
+                audit=self.audit.record,
+            )
         self.llm = llm or self.make_llm()
         self.reviewer = SentinelReviewer(
             settings=lambda: self.settings.sentinel.review,
@@ -507,6 +519,8 @@ class NanoMuseApp:
             tools.add(Calendar(feeds=self.calendar, workspace=ws))
         if s.connectors.contacts.enabled:
             tools.add(Contacts(book=self.contacts))
+        if self.peers is not None:
+            tools.add(Peers(service=self.peers))
         if s.skills.enabled:
             tools.add(Skills(library=self.skills))
         if s.gui.enabled and self.phone is not None:

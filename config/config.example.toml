@@ -442,6 +442,12 @@ enabled = false          # off by default; set by hand, and shrinks the list the
 # ------------------------------------------------------------------------------
 # The hub: this computer as one of the account's devices (docs/hub.md)
 # ------------------------------------------------------------------------------
+[peers]
+# Other people's agents (docs/peers.md): pass notes, each approved by you.
+enabled = false
+name = ""                # what the other person sees; empty = "nanoMuse"
+url = ""                 # where their nanoMuse reaches this one; empty = this computer only
+
 [hub]
 enabled = true           # join the hub whenever the Cloud account is signed in
 remote_control = true    # false: other devices get `info` from this one and nothing else
