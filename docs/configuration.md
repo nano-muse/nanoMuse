@@ -28,7 +28,7 @@ These win over the file. They cover the settings people change most often and wh
 | Variable | Setting |
 |---|---|
 | `NANOMUSE_LLM_PROVIDER`, `NANOMUSE_LLM_MODEL`, `NANOMUSE_LLM_BASE_URL`, `NANOMUSE_LLM_API_KEY`, `NANOMUSE_LLM_TOOL_MODE`, `NANOMUSE_LLM_VISION`, `NANOMUSE_LLM_IMAGE_MODEL`, `NANOMUSE_LLM_VIDEO_MODEL`, `NANOMUSE_LLM_VIDEO_BASE_URL` | `[llm]` (`video_base_url`: the asynchronous video API on another host than the chat model's; a relaying host such as the showcase gateway names itself here) |
-| `DEEPSEEK_API_KEY`, `OPENAI_API_KEY` | If `llm.api_key` is empty, DeepSeek hosts use the DeepSeek key and other OpenAI-compatible hosts use the OpenAI key. AI API and QuickSilver Pro require their own key. Neither inherits a key from another host. |
+| `DEEPSEEK_API_KEY`, `OPENAI_API_KEY` | If `llm.api_key` is empty, DeepSeek hosts use the DeepSeek key and other OpenAI-compatible hosts use the OpenAI key. AI API, QuickSilver Pro and AIGROW require their own key. None of them inherits a key from another host. |
 | `NANOMUSE_DATA_DIR` | `data_dir` (default `~/.nanomuse`) |
 | `NANOMUSE_WORKSPACE` | `agent.workspace` (default: `./workspace` when the current directory has one, else `<data_dir>/workspace`) |
 | `NANOMUSE_SENTINEL_MODE` | `sentinel.mode` |

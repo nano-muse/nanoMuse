@@ -733,6 +733,29 @@
       "verified": "2026-12"
     },
     {
+      "id": "aigrow",
+      "name": "AIGROW",
+      "name_zh": "AIGROW",
+      "protocol": "openai",
+      "base_url": "https://aigrow.gg/v1",
+      "key_url": "https://aigrow.gg/dashboard/api",
+      "auth": [
+        "key"
+      ],
+      "regions": [
+        "global"
+      ],
+      "capabilities": [
+        "chat"
+      ],
+      "defaults": {
+        "chat": "gpt-6.2-sol"
+      },
+      "note": "AIGROW is a third-party gateway. It passes your messages and their context to the provider serving the selected model. Chat only. The default is gpt-6.2-sol. Charges come out of your prepaid balance.",
+      "note_zh": "AIGROW 是第三方网关，会将你的消息和上下文转发给提供所选模型的服务商。仅支持对话，默认模型是 gpt-6.2-sol，费用从预付余额扣除。",
+      "verified": "2027-01"
+    },
+    {
       "id": "ollama",
       "name": "Ollama",
       "name_zh": "Ollama（本机）",
