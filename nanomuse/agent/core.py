@@ -48,6 +48,7 @@ from nanomuse.schema import (
 from nanomuse.sentinel import AuditLog, Sentinel, SentinelContext
 from nanomuse.skills import SkillLibrary
 from nanomuse.tools.base import BaseTool, CallAssessment, ToolCollection
+from nanomuse.tools.bridge import ToolBridge, build_tool_bridge
 from nanomuse.tools.terminate import Terminate
 from nanomuse.ui import UI
 
@@ -139,6 +140,17 @@ class MuseAgent:
         self.sentinel = sentinel
         self.ui = ui
         self.audit = audit
+        # The tool bridge's view of the collection, when [tool_bridge] turns
+        # it on: the model's list is the view (a direct core plus find_tools
+        # and use_tool), while self.tools stays the full collection every
+        # internal probe reads. The bridge object is built once, here, and
+        # follows the collection as it stands, so tools that join after
+        # this point (the MCP tools of the app's start step) are reachable
+        # through it and tools that leave are not; while the collection
+        # does not change, the list on every call of the conversation is
+        # the same bytes. None when off, and off is the default: nothing
+        # about the list or the dispatch changes.
+        self._bridge: ToolBridge | None = build_tool_bridge(tools, sentinel, settings)
         self.memory = memory
         self.goals = goals
         self.calendar = calendar
@@ -481,7 +493,9 @@ class MuseAgent:
             sentinel_mode=self.settings.sentinel.mode,
             sandbox=self.sandbox_note(),
             contacts=self.contacts_note(),
-            tool_names=", ".join(t.name for t in self.tools),
+            tool_names=", ".join(
+                self._bridge.names() if self._bridge is not None else [t.name for t in self.tools]
+            ),
             user_profile=profile,
             memories=memories,
             goals=goals
@@ -857,7 +871,9 @@ class MuseAgent:
             attached = {"files": [a.path for a in files]} if files else {}
             self.audit.record("user_message", content=user_input, **attached)
             system_prompt = self.build_system_prompt(user_input, await self.recall_for(user_input))
-            tool_params = self.tools.to_params()
+            tool_params = (
+                self._bridge.params() if self._bridge is not None else self.tools.to_params()
+            )
             step = 0
             empty_replies = 0
             task_token = self.sentinel.begin_task(
@@ -934,6 +950,10 @@ class MuseAgent:
                     if budget is not None:
                         budget.check()
                     tool = self.tools.get(call.name)
+                    if tool is None and self._bridge is not None:
+                        # a call to one of the bridge's own tools, which live
+                        # in the view, not in the collection itself
+                        tool = self._bridge.get(call.name)
                     if (
                         batch_failed
                         and isinstance(tool, Terminate)
@@ -971,7 +991,12 @@ class MuseAgent:
                     self.last_turn_calls.append(call_entry)
                     if tool is None:
                         result = ToolResult.fail(
-                            f"unknown tool '{call.name}'. Available tools: {', '.join(t.name for t in self.tools)}"
+                            f"unknown tool '{call.name}'. Available tools: "
+                            + ", ".join(
+                                self._bridge.names()
+                                if self._bridge is not None
+                                else [t.name for t in self.tools]
+                            )
                         )
                     else:
                         result, retry_info = await self._execute_with_bounded_retry(

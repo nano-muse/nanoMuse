@@ -956,6 +956,31 @@ class SquadSettings(BaseModel):
     max_tool_calls: int = Field(default=0, ge=0)
 
 
+class ToolBridgeSettings(BaseModel):
+    """The tool bridge (experimental): fewer tools per call, the rest by name.
+
+    Off by default, and off means the model's tool list is exactly
+    what it was: every tool, in full.  With it on, the list the model
+    is given each call keeps a small direct core (the conversation
+    controls and the everyday workspace, command and web tools) plus
+    two meta tools, ``find_tools`` and ``use_tool``; the remaining
+    tools are reached through them.  A call made through ``use_tool``
+    goes through the same Sentinel guard as a direct call, so
+    approvals, grants and the audit record work exactly as before.
+    Sending tools (mail, notifications, a task handed to another
+    device) and anything named like the approval machinery itself
+    never travel the bridge: they stay direct, always.  The point is
+    room in the context window for small or cheap models, not money:
+    a bridged call costs the same as a direct one, plus one short
+    listing of a schema when the model looks a tool up first.
+
+    ``enabled`` is the only switch, and it is set by hand: there is
+    no mode that turns the bridge on by itself.
+    """
+
+    enabled: bool = False
+
+
 class Settings(BaseModel):
     data_dir: Path = DEFAULT_DATA_DIR
     log_level: str = "INFO"
@@ -980,6 +1005,7 @@ class Settings(BaseModel):
     cost: CostSettings = Field(default_factory=CostSettings)
     decider: DeciderSettings = Field(default_factory=DeciderSettings)
     squad: SquadSettings = Field(default_factory=SquadSettings)
+    tool_bridge: ToolBridgeSettings = Field(default_factory=ToolBridgeSettings)
     # Where the settings came from (informational).
     source: str | None = None
     # Calendar feeds explicitly present in the TOML file before app-settings.json was

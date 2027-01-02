@@ -12,6 +12,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added optional tool lookup for models with small context windows. The runtime checks permissions for the selected tool, including when its arguments arrive as JSON text. For #926.
 - Fixed a repeated sync overwriting a pending edit to a profile document, including files with no final newline. For #1226.
 - Fixed a delayed reminder resetting the next check-in after you changed or disabled it. For #1227.
 - Kept screenshot captions and other runtime prompts with their original exchange when trimming long chats, including reopened chats. For #1228.

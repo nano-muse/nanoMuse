@@ -664,6 +664,17 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+## `[tool_bridge]` {#tool_bridge}
+
+```toml
+[tool_bridge]
+enabled = false
+```
+
+工具说明占用太多上下文时，可以设置 `enabled = true`，缩短每次发给模型的工具列表。模型可以用 `find_tools` 查找其他工具，最多返回三个匹配工具及其参数说明，再用 `use_tool` 按名称调用。运行中新增或移除的工具也会反映在查询结果里，包括 MCP 工具。
+
+核心工具和 `send_email`、`device_notify`、`delegate` 等工具仍然直接列出。查到工具并不表示已获许可。哨兵会分别检查 `use_tool` 和实际调用的工具，因此可能需要两次审批。子任务仍受自身的工具范围和风险上限约束。查找工具本身不会调用模型，但让模型根据查找结果选择工具可能多用一轮。此功能默认关闭。
+
 ## `[server]` {#server}
 
 ```toml

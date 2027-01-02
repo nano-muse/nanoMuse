@@ -28,6 +28,8 @@ def _provenance(item: MemoryItem) -> str:
 
 class Remember(BaseTool):
     name: str = "remember"
+    purpose: str = "Save a durable fact about the user to long-term memory."
+    keywords: list[str] = ["memory", "remember", "save", "fact"]
     description: str = (
         "Save a durable fact about the user or their preferences for future sessions "
         "(e.g. 'prefers window seats', 'partner is vegetarian', 'works at Acme, timezone UTC+8'). "
@@ -179,6 +181,8 @@ class Remember(BaseTool):
 
 class Recall(BaseTool):
     name: str = "recall"
+    purpose: str = "Search long-term memory for facts about the user."
+    keywords: list[str] = ["memory", "recall", "remember"]
     description: str = "Search long-term memory for facts about the user relevant to `query`."
     parameters: dict[str, Any] = {
         "type": "object",
@@ -203,6 +207,8 @@ class Recall(BaseTool):
 
 class Forget(BaseTool):
     name: str = "forget"
+    purpose: str = "Delete entries from long-term memory."
+    keywords: list[str] = ["memory", "forget", "delete"]
     description: str = (
         "Delete memories. Provide `memory_id` (e.g. m_1a2b3c4d) to delete one, or `query` to delete "
         "every memory containing that text. Use when the user asks you to forget something."
@@ -254,6 +260,17 @@ class Forget(BaseTool):
 
 class ProfileDoc(BaseTool):
     name: str = "profile_doc"
+    purpose: str = "Read or update the living documents: SOUL, USER, MEMORY, IDENTITY and AGENTS."
+    keywords: list[str] = [
+        "profile",
+        "soul",
+        "user.md",
+        "memory.md",
+        "identity",
+        "agents.md",
+        "living documents",
+        "preferences",
+    ]
     description: str = (
         "Read or update one of your living Markdown documents: `soul` (SOUL.md: your voice and "
         "habits), `user` (USER.md: durable user profile and preferences), `memory` (MEMORY.md: "
