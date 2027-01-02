@@ -398,6 +398,25 @@ class GrantStore:
             return True
         return False
 
+    def discard(self, key: str, scope: str, conversation_id: str | None) -> bool:
+        """Remove the one row named by key, scope and conversation.
+
+        A row_id names a row only inside the process that listed it, so
+        another store holding the same permission (the gatekeeper's copy
+        of a mirrored grant) cannot be told apart by it. Key, scope and
+        conversation can: ``add`` keeps at most one row per key and
+        conversation, so the three together name the row in any store."""
+        before = len(self._grants)
+        self._grants = [
+            g
+            for g in self._grants
+            if not (g.key == key and g.scope == scope and g.conversation_id == conversation_id)
+        ]
+        if len(self._grants) != before:
+            self._save()
+            return True
+        return False
+
     def end_conversation(self, conversation_id: str) -> None:
         """The conversation is over (deleted, cleared, or the run that stood in for one
         ended): its grants go with it."""

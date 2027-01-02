@@ -41,6 +41,10 @@ dependencies = [
   "python-dateutil>=2.9",
   "pillow>=10",
   "pypdf>=4",
+  # the gatekeeper's key lives in the OS keychain in production (provisioned by
+  # `nanomuse gatekeeper-keygen`, read by the gatekeeper child on every platform),
+  # so a regular install needs the keychain client, not just a dev one
+  "keyring>=24",
   # reading a dsh session store; its own compression.zstd arrives in Python 3.14, and this
   # project supports 3.11 and up
   "zstandard>=0.22",

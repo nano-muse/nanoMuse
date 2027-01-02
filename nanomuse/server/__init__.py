@@ -137,15 +137,31 @@ def serve(
     # The standard loop, not uvloop: uvloop leaves extra copies of a child's stdout/stderr
     # open in the child, so anything it leaves running in the background (Cursor's CLI keeps a
     # worker alive, `nohup … &` in the shell tool) holds our pipes and the read never ends.
-    uvicorn.run(
-        app,
-        host=host,
-        port=port,
-        log_level=log_level,
-        loop="asyncio",
-        ws_ping_interval=20,
-        ws_ping_timeout=20,
-    )
+    try:
+        uvicorn.run(
+            app,
+            host=host,
+            port=port,
+            log_level=log_level,
+            loop="asyncio",
+            ws_ping_interval=20,
+            ws_ping_timeout=20,
+        )
+    except SystemExit:
+        # uvicorn turns a lifespan failure into its own exit code and a logged
+        # traceback; when the failure is the gatekeeper refusing to start, the
+        # last word should be the plain reason and what to do about it.
+        if service.startup_error:
+            print(
+                f"nanoMuse: the gatekeeper could not start, so nanoMuse will not "
+                f"run without it: {service.startup_error}\n"
+                "Provision its key with `nanomuse gatekeeper-keygen`, or turn "
+                "[sentinel] gatekeeper off.",
+                file=sys.stderr,
+                flush=True,
+            )
+            raise SystemExit(1) from None
+        raise
 
 
 def _watch_startup(serving: threading.Event, after: tuple[float, ...] = (20, 40)) -> None:

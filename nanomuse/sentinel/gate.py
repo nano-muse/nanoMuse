@@ -15,8 +15,10 @@ import asyncio
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 import uuid
+from collections.abc import Callable
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -29,6 +31,7 @@ from nanomuse.config import UNATTENDED_MODES, SentinelSettings
 from nanomuse.logger import logger
 from nanomuse.schema import STEP_KEY, RiskLevel, ToolCall, ToolResult
 from nanomuse.sentinel.audit import AuditLog, channel_of
+from nanomuse.sentinel.gatekeeper import GatekeeperClient, GatekeeperUnavailable
 from nanomuse.sentinel.grants import (
     Grant,
     GrantStore,
@@ -37,7 +40,7 @@ from nanomuse.sentinel.grants import (
     policy_fingerprint,
     wire_grant_target,
 )
-from nanomuse.sentinel.policy import Decision, Policy
+from nanomuse.sentinel.policy import Decision, Policy, PolicyResult
 from nanomuse.tools.base import BaseTool, CallAssessment, safe_execute
 from nanomuse.ui import UI, UNATTENDED_APPROVAL, ApprovalDecision, ApprovalRequest
 from nanomuse.vault import PLACEHOLDER_RE, CredentialVault
@@ -126,6 +129,7 @@ class Sentinel:
         vault: CredentialVault | None = None,
         persistent_approvals_file: Path | None = None,
         memory: MemoryStore | None = None,
+        gatekeeper: GatekeeperClient | None = None,
     ):
         self.settings = settings
         self.policy = Policy(settings)
@@ -133,6 +137,18 @@ class Sentinel:
         self.ui = ui
         self.vault = vault
         self.memory = memory
+        # The gatekeeper process, when [sentinel] gatekeeper is on: consulted on
+        # every call before anything runs. Its no is final, a permission it holds
+        # settles a call the policy would have asked about, and its asking makes
+        # the call ask even where the policy would not. It never loosens a local
+        # deny, and a call it cannot judge does not run (see guard()).
+        self.gatekeeper = gatekeeper
+        # Revocations, clears and conversation endings that have not
+        # reached the gatekeeper yet (see _mirror_to_gatekeeper): retried
+        # before the next decision, which refuses to run while one is
+        # still outstanding.
+        self._pending_gatekeeper_mirrors: list[tuple[str, Callable[[GatekeeperClient], Any]]] = []
+        self._pending_gatekeeper_lock = threading.Lock()
         # private data was read in these conversations; per conversation, because one agent
         # loop per thread shares this Sentinel and clearing a side chat must not forget
         # what another conversation read
@@ -272,6 +288,9 @@ class Sentinel:
         ctx = _current_task.get()
         if ctx is not None and not ctx.conversation:
             self.grants.end_conversation(ctx.id)
+            self._mirror_to_gatekeeper(
+                "conversation ending", lambda gk: gk.end_conversation(ctx.id)
+            )
             self._sensitive_calls.pop(ctx.id, None)
             self._sensitive_unknown_calls.pop(ctx.id, None)
         _current_task.reset(token)
@@ -280,6 +299,9 @@ class Sentinel:
         """A conversation was deleted or cleared: the approvals given for it go with it,
         and so does the memory that it read private data."""
         self.grants.end_conversation(conversation_id)
+        self._mirror_to_gatekeeper(
+            "conversation ending", lambda gk: gk.end_conversation(conversation_id)
+        )
         self._tainted.discard(conversation_id or "")
         self._sensitive_calls.pop(conversation_id or "", None)
         self._sensitive_unknown_calls.pop(conversation_id or "", None)
@@ -304,9 +326,26 @@ class Sentinel:
     # ------------------------------------------------------------------ grants
     def forget_approvals(self) -> None:
         self.grants.clear()
+        self._mirror_to_gatekeeper("clearing permissions", lambda gk: gk.clear())
 
     def revoke(self, key: str, *, row_id: str | None = None) -> bool:
-        return self.grants.revoke(key, row_id=row_id)
+        # Name the rows before they go: the gatekeeper holds its own copy
+        # of each permission, and a row_id means nothing across processes,
+        # so the mirror names rows by key, scope and conversation.
+        rows: list[tuple[str, str | None, str | None]] = [
+            (g.key, g.scope, g.conversation_id)
+            for g in self.grants.active()
+            if g.key == key and (row_id is None or g.row_id == row_id)
+        ]
+        removed = self.grants.revoke(key, row_id=row_id)
+        if removed:
+            if not rows:
+                # The listing did not show the row that went (an expired
+                # one, say): take back every row for the key over there
+                # rather than leave one settling calls.
+                rows = [(key, None, None)]
+            self._mirror_to_gatekeeper("revocation", lambda gk: gk.revoke(rows))
+        return removed
 
     def active_grants(self) -> list[Grant]:
         ctx = _current_task.get()
@@ -451,6 +490,172 @@ class Sentinel:
         )
         return bool(verdict.approved)
 
+    # ------------------------------------------------------------------ gatekeeper
+    async def _consult_gatekeeper(
+        self,
+        tool: BaseTool,
+        args: dict[str, Any],
+        assessment: CallAssessment,
+        key: str,
+        task: TaskContext | None,
+        result_policy: PolicyResult,
+        decision: Decision,
+        reasons: list[str],
+        scope: str | None,
+    ) -> ToolResult | tuple[Decision, list[str], str | None, str]:
+        """Ask the gatekeeper process about this call and fold its answer in.
+
+        Its deny is final: no local permission or prompt settles it. A standing
+        permission it holds settles a call the policy would have asked about,
+        unless the call carries a warning or the taint rule marked it: those
+        still ask locally, whatever the gatekeeper's permission says. Its ask
+        makes the call ask even where the policy would not (the local flow in
+        guard() then runs, prompt included). It never loosens a local deny,
+        and a bare agreement from its own policy copy does not settle a local
+        ask: only its permissions do. A gatekeeper that cannot be reached
+        refuses the call outright: with the separation switched on, falling back
+        to the local policy would hand the decision back to the very process it
+        exists to keep honest, silently."""
+        assert self.gatekeeper is not None
+        await asyncio.to_thread(self._flush_gatekeeper_mirrors)
+        if self._pending_gatekeeper_mirrors:
+            # A permission the person took back has not reached the
+            # gatekeeper, so its answer could settle on it. Refuse the
+            # call, as with an unreachable gatekeeper, rather than run
+            # it on a permission that no longer exists.
+            why = "a revoked or cleared permission has not reached the gatekeeper yet"
+            logger.warning("sentinel: {}", why)
+            self.ui.on_sentinel("deny", assessment.summary, [why])
+            result = ToolResult.fail(
+                f"Sentinel blocked '{tool.name}': {why}. Do not retry the same call; "
+                "tell the user the gatekeeper needs attention."
+            )
+            self.audit.record(
+                "tool_call",
+                tool=tool.name,
+                channel=channel_of(tool.name),
+                args=self._redact_obj(args),
+                summary=assessment.summary,
+                risk=assessment.risk.value,
+                decision="deny",
+                approved=None,
+                reasons=[why],
+                tainted=self.tainted,
+                egress_target=assessment.egress_target,
+                grant_key=key,
+                purpose=task.purpose if task else "",
+                ok=False,
+                error=result.error,
+            )
+            return result
+        try:
+            gk = await asyncio.to_thread(
+                self.gatekeeper.decide,
+                tool.name,
+                args,
+                assessment,
+                tainted=self.tainted,
+                conversation=task.conversation_id if task else None,
+                advice={
+                    "decision": result_policy.decision.value,
+                    "reasons": list(result_policy.reasons),
+                },
+            )
+        except GatekeeperUnavailable as exc:
+            why = f"the gatekeeper is unavailable: {exc}"
+            logger.warning("sentinel: {}", why)
+            self.ui.on_sentinel("deny", assessment.summary, [why])
+            result = ToolResult.fail(
+                f"Sentinel blocked '{tool.name}': {why}. Do not retry the same call; "
+                "tell the user the gatekeeper needs attention."
+            )
+            self.audit.record(
+                "tool_call",
+                tool=tool.name,
+                channel=channel_of(tool.name),
+                args=self._redact_obj(args),
+                summary=assessment.summary,
+                risk=assessment.risk.value,
+                decision="deny",
+                approved=None,
+                reasons=[why],
+                tainted=self.tainted,
+                egress_target=assessment.egress_target,
+                grant_key=key,
+                purpose=task.purpose if task else "",
+                ok=False,
+                error=result.error,
+            )
+            return result
+        if gk.decision == Decision.DENY:
+            return (Decision.DENY, list(gk.reasons), scope, "gatekeeper")
+        if (
+            gk.decision == Decision.ALLOW
+            and gk.grant_scope
+            and decision == Decision.ASK
+            and not assessment.warnings
+            and not result_policy.tainted_ask
+            and not gk.tainted_ask
+        ):
+            return (Decision.ALLOW, list(gk.reasons), gk.grant_scope, "gatekeeper")
+        if gk.decision == Decision.ASK and decision == Decision.ALLOW:
+            merged = list(reasons) + [r for r in gk.reasons if r not in reasons]
+            return (Decision.ASK, merged, scope, "policy")
+        return (decision, reasons, scope, "policy")
+
+    async def _mirror_grant(
+        self, tool: str, target: str | None, scope: str, conversation: str | None
+    ) -> None:
+        """Tell the gatekeeper about a standing permission the person just gave,
+        so its own store can settle the next call. Best effort: the local store
+        has the grant either way, so a gatekeeper that misses it simply asks
+        again next time and the local permission settles it then."""
+        if self.gatekeeper is None or scope == "once":
+            return
+        try:
+            await asyncio.to_thread(self.gatekeeper.grant, tool, target, scope, conversation)
+        except GatekeeperUnavailable as exc:
+            logger.warning("sentinel: permission not mirrored to the gatekeeper: {}", exc)
+
+    def _mirror_to_gatekeeper(self, what: str, send: Callable[[GatekeeperClient], Any]) -> None:
+        """Tell the gatekeeper a permission was taken back, so the running
+        helper stops settling on it without a restart.
+
+        Unlike a mirrored grant, a missed revocation fails in the unsafe
+        direction: the helper would keep honouring a permission the
+        person revoked. So a mirror that cannot be delivered is kept and
+        retried before the next decision, and that decision refuses to
+        run while one is outstanding (see _consult_gatekeeper). A helper
+        that stays unreachable refuses calls anyway, and one that
+        restarts reloads only the persisted grants, which the local
+        change already removed from the shared approvals file."""
+        if self.gatekeeper is None:
+            return
+        try:
+            send(self.gatekeeper)
+        except GatekeeperUnavailable as exc:
+            logger.warning("sentinel: {} not mirrored to the gatekeeper yet: {}", what, exc)
+            with self._pending_gatekeeper_lock:
+                self._pending_gatekeeper_mirrors.append((what, send))
+
+    def _flush_gatekeeper_mirrors(self) -> None:
+        """Retry outstanding revocation mirrors, in the order they were
+        made, keeping the ones that still cannot be delivered. The list
+        is swapped under a lock so two calls flushing at once cannot
+        deliver the same clear twice, the second time over a permission
+        given in between."""
+        if self.gatekeeper is None:
+            return
+        with self._pending_gatekeeper_lock:
+            pending, self._pending_gatekeeper_mirrors = self._pending_gatekeeper_mirrors, []
+        for what, send in pending:
+            try:
+                send(self.gatekeeper)
+            except GatekeeperUnavailable as exc:
+                logger.warning("sentinel: {} still not mirrored to the gatekeeper: {}", what, exc)
+                with self._pending_gatekeeper_lock:
+                    self._pending_gatekeeper_mirrors.append((what, send))
+
     # ------------------------------------------------------------------ main entry
     async def guard(
         self, call: ToolCall, tool: BaseTool, *, retry_identity: str | None = None
@@ -556,12 +761,21 @@ class Sentinel:
                 decision = Decision.DENY
                 settled_by = "unattended"
                 reasons.append(UNATTENDED_APPROVAL)
+            if self.gatekeeper is not None and decision != Decision.DENY:
+                consulted = await self._consult_gatekeeper(
+                    tool, args, assessment, key, task, result_policy, decision, reasons, scope
+                )
+                if isinstance(consulted, ToolResult):
+                    return consulted  # the gatekeeper could not judge: fail closed
+                decision, reasons, scope, settled_by = consulted
 
             if decision == Decision.ASK:
                 reasons.extend(self.prior_approval_reason(tool.name, target, args))
+                # A standing permission settles only a plain ASK: a call with a
+                # warning, or one the taint rule marked, is approved every time.
                 grant = (
                     None
-                    if assessment.warnings
+                    if assessment.warnings or result_policy.tainted_ask
                     else self.grants.match(key, conversation, target_only=unattended)
                 )
                 # auto mode skips the question, except for a call that carries a warning or
@@ -641,6 +855,9 @@ class Sentinel:
                             # hosts) stay bound.
                             bind = None
                         self.grants.add(
+                            tool.name, bind, scope, task.conversation_id if task else None
+                        )
+                        await self._mirror_grant(
                             tool.name, bind, scope, task.conversation_id if task else None
                         )
                     else:

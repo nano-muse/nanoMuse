@@ -131,7 +131,7 @@ When the decision is *ask*, the UI (console, or an approval card in the app) sho
 | For 24 hours | persisted in `<data_dir>/approvals.json` with an expiry |
 | Always | persisted until you revoke it |
 
-An approval is a capability, not a mood. It is bound to a **grant key**: the tool plus what the call touches: `web_fetch:example.com`, `send_email:alice@example.com`, `shell:git`, `browser:booking.com`. Allowing `git` commands for the session says nothing about `curl`; a pipeline such as `git status | head` needs every program covered (approving it grants each program separately), and an email to two people needs both recipients. The one deliberate exception is *for this conversation* on `shell`: a job that needs `git` now will need `ls` and `wc` a moment later, so that answer covers the shell for the rest of the conversation, while destinations (recipients, hosts) stay bound even within it. Tools without a meaningful target (`python_execute`, an MCP tool) are granted as a whole, and the Sentinel only offers *once* and *for this conversation* for arbitrary code with network access. A call that carries a warning (`rm -rf`, `sudo`, `curl | sh`) is approved one at a time; standing permissions never cover it.
+An approval is a capability, not a mood. It is bound to a **grant key**: the tool plus what the call touches: `web_fetch:example.com`, `send_email:alice@example.com`, `shell:git`, `browser:booking.com`. Allowing `git` commands for the session says nothing about `curl`; a pipeline such as `git status | head` needs every program covered (approving it grants each program separately), and an email to two people needs both recipients. The one deliberate exception is *for this conversation* on `shell`: a job that needs `git` now will need `ls` and `wc` a moment later, so that answer covers the shell for the rest of the conversation, while destinations (recipients, hosts) stay bound even within it. Tools without a meaningful target (`python_execute`, an MCP tool) are granted as a whole, and the Sentinel only offers *once* and *for this conversation* for arbitrary code with network access. A call that carries a warning (`rm -rf`, `sudo`, `curl | sh`) is approved one at a time; standing permissions never cover it. A call the taint rule marked, because the conversation read private data and the call can send data to a destination outside the allowlist, is approved the same way: standing permissions do not cover it either.
 
 Everything you granted is listed under the avatar in the app (Permissions), each with its own revoke button; `DELETE /api/approvals/grants/{key}` and `DELETE /api/approvals` do the same from the API, and `nanomuse chat`'s `/forget-approvals` clears them in the console.
 
@@ -251,6 +251,87 @@ signed history. To notice missing entries at the end, compare `last_seq` to a pr
 recorded value. The check cannot establish who wrote an entry if others have the key.
 
 The app's activity sheet (tap the avatar) reads the same file.
+
+## Gatekeeper (opt-in)
+
+`nanomuse/sentinel/gatekeeper.py` separates the grant signing key from
+the runtime process. It is off by default; `[sentinel] gatekeeper = true` puts it
+in the loop, and the in-process Sentinel stays in charge of everything else
+(prompts, execution, the audit log) either way.
+
+When it is on, the app spawns the gatekeeper as a child process at startup
+and stops it at shutdown. In the packaged desktop runtime the child is the
+same executable re-entered through a hidden `gatekeeper-serve` subcommand,
+since the frozen executable is the CLI and has no `-m` option; a Python
+interpreter runs the module directly. An app that asked for it does not start without
+it: no key, a platform that cannot name its peer, or a child that will not
+start all stop startup rather than letting the agent run ungated. The web
+server follows the same rule: it refuses to open when the gatekeeper cannot
+start, and if the failure only lands after the server has opened its socket,
+`/api/health` reports `ok: false` with the reason instead of reporting
+healthy. The key is handed over on a file descriptor at spawn on Linux and
+macOS; on Windows,
+and in production generally, the child reads it from the OS keychain
+instead (service nanomuse-gatekeeper, account audit-signing, provisioned
+by `nanomuse gatekeeper-keygen`; on Windows that is Credential Manager,
+whose stored secrets Windows protects per user). There is no file fallback.
+
+The channel follows the platform. On Linux and macOS it is a Unix socket
+the child creates with mode 600, and every connection is checked against
+the peer's user id (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS). On
+Windows it is a named pipe whose access list grants only the owner's SID,
+and the client's SID is read from its process token before anything is
+served. A peer running as another user gets no answer on any platform. On
+macOS a socket path is limited to about 100 characters, so a deep data
+directory needs `[sentinel] gatekeeper_socket` set to a shorter path; on
+Windows the configured path names the pipe instead (one pipe per data
+directory).
+
+Every tool call is consulted before anything runs, and the answers fold in
+conservatively:
+
+- Its deny is final. No local permission or prompt settles it.
+- A standing permission it holds settles a call the local policy would have
+  asked about, unless the call carries a warning or the taint rule marked
+  it: those ask again, on both sides. Both sides read the same approvals
+  file, and when the person gives a standing permission at the prompt, the
+  Sentinel mirrors it to the gatekeeper (a new `grant` request) so its store
+  can settle the next call. Taking a permission back is mirrored the same
+  way: revoking one, clearing them all, and deleting or clearing a
+  conversation all reach the running gatekeeper, so a permission the
+  person revoked stops settling calls without a restart. A revocation
+  that cannot be delivered is retried before the next call, and that call
+  is refused while it is still outstanding rather than run on a permission
+  that no longer exists. Its store is bound to the approval policy the
+  same way the local one is: a permission given under one policy pauses
+  when the policy changes, on both sides.
+- Its ask makes the call ask even where the local policy would not; the
+  local flow then runs, prompt included.
+- It never loosens a local deny, and a bare agreement from its own policy
+  copy does not settle a local ask: only its permissions do.
+- A gatekeeper that cannot be reached refuses the call. There is no silent
+  fallback to the local policy.
+
+The gatekeeper holds a snapshot of the rules the supervisor writes for it
+at start. When the live policy changes while the app runs (the safety
+level on the settings screen, for example), the supervisor rewrites the
+snapshot and the gatekeeper re-reads its own snapshot before answering, so
+permissions given under the old policy pause there too, without a
+restart. The policy never arrives inside a request: a fingerprint or a
+rule sent by the agent process would be the agent grading its own
+homework. Editing the config file still means restarting the app before
+either side sees the change, and a snapshot that cannot be read or parsed
+refuses requests instead of deciding under the old rules. The gatekeeper
+re-evaluates each call with its own copy instead of trusting the advice
+the agent computed, and signs its decision into its own audit log
+(`gatekeeper-audit.jsonl` in the data directory, a separate chain from
+the app's execution log). The request carries the call's arguments so the
+rules see them, but its audit entry records only their shapes, never
+their values, and the key never crosses the channel in either direction.
+
+What is not covered yet: the per-app permission prompt for the hands
+(`allow_app`) still settles locally, and running the gatekeeper as a
+different OS user.
 
 ## What this does and does not protect against
 

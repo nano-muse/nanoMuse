@@ -406,10 +406,20 @@ def serve(
             f"[red]server dependencies missing: {exc}[/red]  →  pip install 'nanomuse[server]'"
         )
         raise typer.Exit(1) from exc
+    from nanomuse.sentinel.gatekeeper import GatekeeperUnavailable
+
     try:
         _serve(settings, host=host, port=port, print_qr=not no_qr)
     except KeyboardInterrupt:  # pragma: no cover
         console.print("\n[yellow]stopped[/yellow]")
+    except GatekeeperUnavailable as exc:
+        console.print(
+            f"[red]✗[/red] the gatekeeper could not start, so nanoMuse will not run "
+            f"without it: {exc}\n"
+            "Provision its key with `nanomuse gatekeeper-keygen`, or turn "
+            "[sentinel] gatekeeper off."
+        )
+        raise typer.Exit(1) from exc
     except PermissionError as exc:
         console.print(
             f"[red]the data directory is not writable[/red] ({settings.data_dir}): {exc.strerror or exc}\n"
@@ -1836,6 +1846,42 @@ def phone_trace(
                 f"[bold]{rec.get('status')}[/bold] after {rec.get('steps')} steps, "
                 f"{rec.get('seconds')} s: {rec.get('message', '')}"
             )
+
+
+@app.command("gatekeeper-keygen")
+def gatekeeper_keygen() -> None:
+    """Create the gatekeeper's audit signing key in the OS keychain.
+
+    The gatekeeper ([sentinel] gatekeeper = true) reads its key from the
+    keychain and never writes it; this command is the one provisioning path.
+    Running it again rotates the key, which starts the gatekeeper's audit
+    chain over."""
+    from nanomuse.sentinel.gatekeeper import GatekeeperUnavailable, provision_gatekeeper_key
+
+    try:
+        provision_gatekeeper_key()
+    except GatekeeperUnavailable as exc:
+        console.print(f"[red]✗[/red] {exc}")
+        raise typer.Exit(1) from exc
+    console.print(
+        "Gatekeeper key stored in the OS keychain "
+        "(service nanomuse-gatekeeper, account audit-signing)."
+    )
+
+
+@app.command(
+    "gatekeeper-serve",
+    hidden=True,
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+)
+def gatekeeper_serve(ctx: typer.Context) -> None:
+    """Run the gatekeeper process. The supervisor spawns this in the packaged
+    desktop runtime, where the executable is this CLI and ``-m`` is not an
+    option it understands; the flags after the subcommand are the
+    gatekeeper's own."""
+    from nanomuse.sentinel.gatekeeper import main as gatekeeper_main
+
+    raise typer.Exit(gatekeeper_main(ctx.args))
 
 
 @app.command()

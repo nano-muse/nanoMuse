@@ -94,6 +94,7 @@ from nanomuse.llm.vision import file_mime
 from nanomuse.logger import logger
 from nanomuse.peers.service import RateLimited
 from nanomuse.peers.wire import MAX_BYTES
+from nanomuse.sentinel.gatekeeper import GatekeeperUnavailable
 from nanomuse.server import data_export, tickets
 from nanomuse.server.channels_api import install_channels
 from nanomuse.server.events import MAIN_THREAD
@@ -594,6 +595,14 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         # broken proxy takes its time.
         starting = asyncio.create_task(svc.start(), name="services-start")
         await asyncio.wait({starting}, timeout=settings.server.start_grace)
+        if starting.done() and not starting.cancelled():
+            failure = starting.exception()
+            if isinstance(failure, GatekeeperUnavailable):
+                # Asked for the gatekeeper and it could not start: the app
+                # does not open at all rather than presenting a healthy web
+                # app whose every tool call is refused. A failure that lands
+                # after the grace is reported by /api/health instead.
+                raise failure
         on_ready = getattr(app.state, "on_ready", None)
         if callable(on_ready):
             on_ready()
@@ -671,9 +680,18 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
-        out = {"ok": True, "version": svc.settings_view()["version"], "auth": bool(svc.token)}
+        out: dict[str, Any] = {
+            "ok": True,
+            "version": svc.settings_view()["version"],
+            "auth": bool(svc.token),
+        }
         if svc.starting:
             out["starting"] = svc.starting
+        if svc.startup_error:
+            # the gatekeeper was asked for and could not start, after the
+            # socket had already opened: say so instead of reporting healthy
+            out["ok"] = False
+            out["error"] = svc.startup_error
         return out
 
     update_check = UpdateCheck(svc.settings.server.update_check)

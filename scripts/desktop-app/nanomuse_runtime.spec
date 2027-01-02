@@ -31,8 +31,19 @@ datas = [
 ]
 binaries = []
 
-# packages that read their own data at run time
-for pkg in ("certifi", "ddgs", "tzdata", "mcp", "html2text", "qrcode", "pywebpush", "py_vapid"):
+# packages that read their own data at run time; keyring picks its OS backend
+# through entry points, so the gatekeeper keychain path needs it collected whole
+for pkg in (
+    "certifi",
+    "ddgs",
+    "tzdata",
+    "mcp",
+    "html2text",
+    "qrcode",
+    "pywebpush",
+    "py_vapid",
+    "keyring",
+):
     try:
         d, b, h = collect_all(pkg)
     except Exception:  # noqa: BLE001 — optional on some platforms
