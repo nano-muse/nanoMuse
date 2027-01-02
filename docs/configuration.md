@@ -553,7 +553,7 @@ control for this budget.
 ## `[decider]`
 
 To see how often a task would reach a difficulty threshold, set `enabled = true`.
-The Python runtime keeps the task's model and Sentinel permissions unchanged.
+The default `shadow` mode only observes. Neither mode changes Sentinel permissions.
 By default there is no scoring request or log.
 
 ```toml
@@ -563,6 +563,7 @@ mode = "shadow"
 threshold = 0.6
 timeout_seconds = 1.5
 model = ""
+escalated_model = ""
 ```
 
 When enabled, each task that passes the monthly budget check starts with one extra
@@ -579,6 +580,21 @@ model reply. Scoring is separate from [task budgets](runtime-budgets.md).
 With the [cost ledger](#cost) enabled, completed scoring calls count toward monthly
 spending as `decider:task_difficulty`, even for invalid replies. A timeout without
 a reply leaves no charge in the ledger, though the provider may still bill you.
+
+To route difficult tasks, set `mode = "active"` and name an `escalated_model` on the
+same provider. For each task, including a squad subtask, the runtime adds up the
+probabilities of difficulty levels at or above `threshold` (the highest two levels
+at 0.6). If that sum, `p_escalate`, reaches the same threshold and the new client is
+ready, the runtime switches models for that task only. It uses the provider selected
+for that turn and restores the original model afterward. If the new client cannot be
+created, a later task can try again.
+
+`acted` in the active log says whether the model actually changed. It can differ from
+`would_choose`, which compares the weighted score rather than `p_escalate`. An empty
+`escalated_model`, the same model or an unavailable client leaves the model unchanged.
+The log includes the model and the reason when no switch was made. The optional
+`scripts/decider_calibration.py` checks thresholds on synthetic tasks. It makes real
+model requests and can incur charges.
 
 ## `[squad]`
 

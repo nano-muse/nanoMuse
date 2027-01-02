@@ -911,13 +911,15 @@ class CostSettings(BaseModel):
 
 
 class DeciderSettings(BaseModel):
-    """Optional difficulty scoring on the current provider, for observation only."""
+    """Optional difficulty scoring. Shadow mode only logs the score; active mode
+    can use a stronger model on the selected provider for a single task."""
 
     enabled: bool = False
-    mode: Literal["shadow"] = "shadow"
+    mode: Literal["shadow", "active"] = "shadow"
     threshold: float = Field(default=0.6, ge=0, le=1)
     timeout_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
     model: str = ""
+    escalated_model: str = ""
 
 
 class SquadSettings(BaseModel):

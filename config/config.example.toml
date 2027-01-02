@@ -407,10 +407,11 @@ sync = true              # default for the account-wide Data controls → Sync s
 # ------------------------------------------------------------------------------
 [decider]
 enabled = false          # enabling adds one model call per task and can cost extra
-mode = "shadow"          # log only, no model or permission changes
+mode = "shadow"          # "shadow" logs only; "active" may route a run to escalated_model
 threshold = 0.6          # scores at or above this value are logged as escalated
 timeout_seconds = 1.5    # continue without a score after this wait
 model = ""               # empty: this turn's model, or set a model on the same provider
+escalated_model = ""     # active mode only: the stronger model a hard run is routed to
 
 # ------------------------------------------------------------------------------
 # The squad task ledger (experimental): dispatches a formed squad makes
