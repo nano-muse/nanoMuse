@@ -1133,7 +1133,7 @@ def find_config_file(explicit: str | Path | None = None) -> Path | None:
     return None
 
 
-_EXPLICIT_KEY_HOSTS = {"api.aiapi.network", "api.quicksilverpro.io"}
+_EXPLICIT_KEY_HOSTS = {"api.aiapi.network", "api.quicksilverpro.io", "aigrow.gg"}
 
 
 def _provider_host(base_url: str | None) -> str:

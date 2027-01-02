@@ -132,6 +132,64 @@ test('listTools: initialize, initialized, every page of tools/list, and the sess
   }
 })
 
+test('a registered app still needs a grant when initialize and tools/list are public', async (t) => {
+  const url = 'https://mcp.slack.com/mcp'
+  const issuer = 'https://identity.example.org'
+  const anonymous = {
+    id: 'old', service: 'slack', url, label: 'Team', serverName: 'team', state: 'ok', version: 1,
+    auth: { kind: 'none' }, tools: [{ name: 'public' }], disabled: ['post'],
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'nm-connector-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'connections.json')
+  await writeFile(file, JSON.stringify({ connections: [
+    anonymous, { ...anonymous, id: 'other', service: 'custom' },
+    { ...anonymous, id: 'edited', url: `${url}?own=1` },
+    { ...anonymous, id: 'signed', auth: { kind: 'oauth', accessToken: 'fixture' } },
+  ] }))
+  const host = Object.create(NanomuseConnectors.prototype, { file: { value: file }, ctx: { value: { get: () => undefined } } })
+  Object.assign(host, { port: 38417, flows: new Map(), listeners: new Set(), save: async () => {} })
+  host.store = await host.read()
+  assert.deepEqual(host.live().map(c => c.id), ['other', 'edited', 'signed'])
+  assert.deepEqual(host.resourceConnections().map(c => c.id), ['other', 'edited', 'signed'])
+
+  let metadata = false
+  const requests = t.mock.method(globalThis, 'fetch', async (target, options) => {
+    if (target === url) {
+      const { method, id } = JSON.parse(options.body)
+      if (method === 'tools/list') assert.equal(options.headers.authorization, 'Bearer granted')
+      return Response.json({ jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'read' }] } : {} })
+    }
+    if (!metadata) return new Response(null, { status: 404 })
+    if (target === 'https://mcp.slack.com/.well-known/oauth-protected-resource/mcp') {
+      return Response.json({ resource: url, authorization_servers: [issuer] })
+    }
+    if (target === `${issuer}/.well-known/oauth-authorization-server`) return Response.json({
+      issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, registration_endpoint: `${issuer}/register`,
+    })
+    assert.equal(target, `${issuer}/token`)
+    return Response.json({ access_token: 'granted' })
+  })
+  assert.equal((await host.retry('old')).state, 'reauth')
+  assert.equal(requests.mock.callCount(), 0)
+  await assert.rejects(host.connect({ service: 'slack' }), /verify the OAuth endpoints/)
+  metadata = true
+  assert.equal((await host.connect({ service: 'slack' })).kind, 'client')
+  const flow = await host.connect({ reconnect: 'old', clientId: 'example-app' })
+  assert.equal(flow.kind, 'authorize')
+  assert.equal(host.view().connections[0].state, 'reauth')
+  const request = new URL(flow.url)
+  assert.equal(request.searchParams.get('client_id'), 'example-app')
+  const reply = { writeHead(status) { this.status = status; return this }, end() {} }
+  await host.callback(new URL(`${request.searchParams.get('redirect_uri')}?state=${request.searchParams.get('state')}&code=fixture`), reply)
+  assert.equal(reply.status, 200)
+  const saved = host.view().connections[0]
+  assert.equal(saved.auth, 'oauth')
+  assert.equal(saved.state, 'ok')
+  assert.deepEqual(saved.tools.map(t => t.name), ['read'])
+  assert.deepEqual(saved.disabled, ['post'])
+})
+
 test('Asana: only the retired catalogue URL needs a new grant, with a registered MCP app', async (t) => {
   const previous = 'https://mcp.asana.com/mcp'
   const current = 'https://mcp.asana.com/v2/mcp'

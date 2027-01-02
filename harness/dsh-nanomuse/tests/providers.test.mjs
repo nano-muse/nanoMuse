@@ -219,6 +219,19 @@ test('QuickSilver Pro is offered for own-key chat without unverified media capab
   }
 })
 
+test('AIGROW is offered for own-key chat without unverified media capabilities', () => {
+  const provider = catalogue.find((p) => p.id === 'aigrow')
+  assert.ok(provider)
+  assert.equal(provider.name, 'AIGROW')
+  assert.equal(baseUrlFor(provider, 'global'), 'https://aigrow.gg/v1')
+  assert.equal(provider.defaults.chat, 'gpt-6.2-sol')
+  assert.deepEqual(capabilitiesForAuth(provider, 'key'), ['chat'])
+  assert.ok(waysOn(catalogue, 'global').rest.some((p) => p.id === 'aigrow'))
+  for (const capability of ['vision', 'image', 'video']) {
+    assert.ok(!providersWith(catalogue, capability, 'global').some((p) => p.id === 'aigrow'))
+  }
+})
+
 test('loadCatalogue reads the asset next to lib/ and gives an empty list for a missing file', async () => {
   assert.ok((await loadCatalogue()).length >= 15)
   assert.deepEqual(await loadCatalogue('/nonexistent/providers.json'), [])

@@ -53,6 +53,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Added Voight as an optional chat provider for your own key, with `qwen/qwen4-35b-a3b` as the default. Requests go through Voight, a third-party inference service.
 - Added AI API (aiapi.network) as an optional chat provider for your own key, with `deepseek-v4.1-flash` as the default. Requests go through AI API, a third-party gateway.
 - Added QuickSilver Pro as an optional chat provider for your own key, with `deepseek-v4.1-flash-1214` as the default. Requests go through QuickSilver Pro, a third-party gateway.
+- Added AIGROW as an optional chat provider for your own key, with `gpt-6.2-sol` as the default. Requests go through AIGROW, a third-party gateway.
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 - Added SearchApi as an optional source of Google results with your own key. The connection test and web search both reject incomplete replies. DuckDuckGo remains the default.
@@ -71,6 +72,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Fixed desktop chat rejecting a PNG, JPEG, GIF or WebP image labeled as another of these formats. This also covered images picked or dropped without a type and older attachments uploaded during sync. For #1155.
 - Fixed pictures sent from the desktop showing up as file names on phones even with media sync on. For #1144.
 - Added Japanese (日本語) to the desktop plugin under Settings → General → Language. The Ideas list and its prompts now follow that choice even when the system uses another language.
+- Fixed a skipped sign-in on desktop and phones when a connector required your own OAuth app but listed its tools publicly. Affected desktop connections now prompt you to sign in again.
 - Moved the Asana connector on desktop, Android and iPhone to Asana MCP v2. Old connections now prompt for a new sign-in using your own Asana MCP app's client ID and secret. For #1138.
 - Fixed nanoMuse waiting two minutes and failing to open on Windows when only the uninstaller was missing or empty.
 - Fixed a Windows startup failure during updates. The installer now checks the installed files and retries an incomplete copy before launching nanoMuse.

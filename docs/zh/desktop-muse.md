@@ -132,6 +132,8 @@ Host 通过 `src/trajectory.ts` 将轨迹保存在内存。一次运行从本轮
 
     GitHub、Slack、Discord、Asana、HubSpot、Render、Bitrise、PagerDuty、Box 等不接受动态注册的授权服务器，在目录标为 `clientIdRequired`，运行时发现同类地址也采用专门表单。你需在所链接厂商开发者页创建 OAuth 应用，填入页面显示且可复制的回调地址，再粘贴 client id 和服务商要求的 secret。OAuth 是允许应用代表你访问服务、无需直接提供账号密码的授权机制。client id 会作为注册信息保存，下次不再询问。
 
+    需要自备 OAuth 应用的内置连接器，即使能公开列出工具，也要登录后才能使用。以前只列出过工具的连接会提示「重新登录」。
+
     **Asana** 需要你自己的 [Asana MCP 应用](https://developers.asana.com/docs/integrating-with-asanas-mcp-server)。为应用开放对应工作区，完整复制这台电脑显示的回调地址到应用设置，再填写客户端 ID 和密钥。用过旧版连接器时，点「重新登录」即可切换到 `https://mcp.asana.com/v2/mcp`。自定义地址不会被替换。
 
     搜索输入两字符后还会查询公开 MCP Registry `registry.modelcontextprotocol.io`。「按地址连接」接受任意 Streamable HTTP URL，即可持续传输 MCP 消息的 HTTP 接口，「更多选项」可填 key 或预注册 OAuth 客户端。凭据只在本机 `$DSH_HOME/nanomuse/connectors.json`，不传给模型。智能体的 `dsh-mcp-client` 连接本机代理 `/c/<id>/mcp`，由秘密请求头保护。代理添加并刷新 token 或 key，过滤 `tools/list` 只显示启用工具，并拒绝调用停用的 `tools/call`。工具名为 `mcp__<service>__<tool>`，预设的 `nanomuse-connectors-tools` 为每个连接挂一个客户端，连接、切换、断开均随页面更新，无需重启。刷新被拒绝会显示需要登录和「重新登录」，key 可直接更换。

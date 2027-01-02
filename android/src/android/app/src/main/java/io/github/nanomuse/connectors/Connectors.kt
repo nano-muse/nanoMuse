@@ -106,21 +106,27 @@ object Connectors {
 
     private suspend fun oauth(context: Context, repo: MCPRepository, connector: Connector, clientId: String? = null, clientSecret: String? = null): Outcome {
         val redirect = MCPOAuthController.DEFAULT_REDIRECT_URI
+        val auth = connector.auth as? ConnectorAuth.OAuth
+        val requireOAuth = auth?.clientIdRequired == true
         val probe = try {
-            withContext(Dispatchers.IO) { McpAuthDiscovery.probe(connector.url, redirect, clientId, clientSecret) }
+            withContext(Dispatchers.IO) {
+                McpAuthDiscovery.probe(connector.url, redirect, clientId, clientSecret, requireOAuth)
+            }
         } catch (e: Exception) {
             AppLogger.warning(TAG, "probe '${connector.id}' failed: ${e.message}")
             return Outcome.Failed(e.message ?: "The server did not answer")
         }
-        val issuer = (connector.auth as? ConnectorAuth.OAuth)?.issuer
-        if (issuer != null && (probe !is McpAuthDiscovery.Probe.OAuth || probe.resource != connector.url ||
-                !probe.config.authorizationEndpoint.startsWith("$issuer/") || !probe.config.tokenEndpoint.startsWith("$issuer/"))) {
+        val issuer = auth?.issuer
+        val validOAuth = probe is McpAuthDiscovery.Probe.OAuth && (issuer == null ||
+            (probe.resource == connector.url && probe.config.authorizationEndpoint.startsWith("$issuer/") &&
+                probe.config.tokenEndpoint.startsWith("$issuer/")))
+        if ((requireOAuth || issuer != null) && !validOAuth) {
             return Outcome.Failed(context.getString(R.string.nm_mcp_oauth_token_failed, "invalid_oauth_metadata"))
         }
         return when (probe) {
             is McpAuthDiscovery.Probe.Open -> { add(repo, connector, server(connector)); Outcome.Connected }
             is McpAuthDiscovery.Probe.Key -> Outcome.NeedsKey(probe.hint)
-            is McpAuthDiscovery.Probe.NeedsClient -> Outcome.NeedsClient((connector.auth as? ConnectorAuth.OAuth)?.developer, redirect)
+            is McpAuthDiscovery.Probe.NeedsClient -> Outcome.NeedsClient(auth?.developer, redirect)
             is McpAuthDiscovery.Probe.OAuth -> {
                 val id = connector.serverId
                 val previous = repo.servers.value.firstOrNull { it.id == id }
