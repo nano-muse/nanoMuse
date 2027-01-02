@@ -537,6 +537,9 @@ class ChannelManager(ChannelBus):
             if live is not None:
                 live.text += str(msg.get("text") or "")
                 self._schedule_flush(thread)
+                # A reply is being generated: show the channel's typing
+                # indicator for plain replies too, not only while tools run.
+                await self._set_typing(thread, True)
             return
         if kind == "stream_end":
             thread = str(msg.get("thread") or "")
