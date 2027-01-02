@@ -53,7 +53,7 @@ jobs:
               - "cloud/**"
               - "demo/showcase/mirror/**" # the cloud's tests load the mirror scripts (#656)
               - ".github/workflows/ci.yml"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Verify the mobile public-watch bundle and its offline behavior
@@ -102,7 +102,7 @@ jobs:
         if: runner.os == 'macOS' && needs.changes.outputs.mac_helper == 'true'
         run: bash harness/desktop/mac/computer-use/build.sh
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: env.RUN == 'true'
         with:
           enable-cache: true
@@ -190,7 +190,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.RUN == 'true'
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: env.RUN == 'true'
         with:
           enable-cache: true
@@ -215,7 +215,7 @@ jobs:
 
       # The admin console (cloud/console, Vite + React) is built into
       # nanomuse_cloud/console/admin and committed; the build must match the sources.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.RUN == 'true'
         with:
           node-version: 22
@@ -249,7 +249,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
