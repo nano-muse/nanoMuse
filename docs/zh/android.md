@@ -77,6 +77,17 @@
 
 在动态设置里可以添加或管理公开来源。电脑关机时，手机也能在应用打开或系统允许后台运行时检查更新。值得跟进的新 issue、论文或订阅更新会带着原始链接出现在主要聊天里。[关注范围和提醒设置](app.md#长期关注公开来源)
 
+## 在不同设备上查看动态和目标 {#feed-and-goals-across-devices}
+
+在两台设备上登录同一个账号，在「设置 → 数据控制」里开启「在我的设备之间同步对话」。如果中继版本较旧，下面两个开关不会显示，本机动态和目标仍可使用。
+
+- **在所有设备上显示动态**默认关闭。一个账号只需开启一次。开启后，其他设备新发布的文字动态和静默结果会按日期和来源设备显示。准备卡片、依据和文件留在原设备。收到其他设备的动态不会发通知，也不会写入聊天或模型历史。
+- **共享本机的目标**默认关闭，需要在创建目标的设备上开启。其他设备可以查看已有和新建目标的标题、步骤和状态。Android 上关联加锁对话的目标留在本机。目标仍只在原设备执行。
+
+在手机上打开「目标 → 追踪」，或点开计划变更通知。宽屏双栏布局下，点通知会在当前页面弹出提案。对照当前步骤和新提案，点「通过」或「驳回」。你的选择只对刚刚查看的版本有效，原设备下次同步时处理。通过提案不会授予工具操作权限。
+
+删除一条共享动态，同步后所有设备都会移除这条动态。关闭动态共享后，本机立即停止上传。离线时，手机会等下次同步再清除共享副本。如果这期间其他设备关闭后又开启了共享，新发的动态会保留。各设备保留自己的原件。关闭对话同步或删除已同步的对话，也会清除动态和目标的共享副本。
+
 ## 手机能做什么 {#what-the-phone-does}
 
 创建目标时可以设截止日，也可以到目标详情里改。临近截止或最近逾期时，动态会显示一项目标和下一项未完成的步骤，可以勾选这一步、打开目标、明天再看或忽略这次截止日。卡片离线可用。本机截止通知默认开启；如果之前在动态设置里关过，升级后继续保持关闭。授予系统通知权限后，手机可以在白天提醒你查看动态，锁屏不显示目标内容。具体送达时间取决于 Android 的闹钟调度。
@@ -354,7 +365,7 @@ Gradle 会在 Ubuntu 的 `$HOME/.android/debug.keystore` 创建 debug 签名密�
 | --- | --- |
 | `cloud/NanoMuseCloud.kt` | 处理验证码、密码登录，加密存储 key，读取 `/v1/me`、用量、会话及本地化错误；读取中继模型菜单和 `for: chat` / `for: gui` 两类默认模型。 |
 | `cloud/Region.kt`、`cloud/ProviderCatalogue.kt`、`cloud/Capabilities.kt`、`cloud/OwnKeyPresets.kt`、`cloud/ProfileSync.kt` | 按地区排列服务商，大陆先百炼，其他地区先 OpenRouter、OpenAI。从 `assets/nanomuse/providers.json` 读取自有 key 目录，识别已配置服务商及其能力，生成不可用提示。用 `?preset=<id>[:oauth]` 预填表单，同步中继 profile 中的名字、形象、连接器。 |
-| `sync/` | 实现约定 C7–C10。`SyncEngine` 决定上传、下载，每个映射保存 `owner`，只同步当前账号；`ConversationSync` 决定时机，其 `hidden` 使 `ChatRepository.observeSessions()` 隐藏其他账号聊天。另有 `LocalChats` 和基于 Room 的 `nanomuse_sync.db`，其中 `session_owners` 属于 C12。 |
+| `sync/` | 实现约定 C7–C10。`SyncEngine` 决定上传、下载，每个映射保存 `owner`，只同步当前账号；`ConversationSync` 决定时机，其 `hidden` 使 `ChatRepository.observeSessions()` 隐藏其他账号聊天。另有 `LocalChats` 和基于 Room 的 `nanomuse_sync.db`，其中 `session_owners` 属于 C12。`ActivitySync` 单独同步动态和目标提案，`ActivityJournal` 按账号、中继和设备记录待上传及删除的条目。 |
 | `account/` | 实现 C12（0.1.40），见 [sync.md](sync.md)。`AccountScope` 定义聊天归属、账号标识、列表过滤、key 被拒后的保留规则：`keepOnRefusedKey` 保留全部，除非中继返回 `account_deleted`，均有单元测试。`AccountData` 为各聊天写归属记录；`leave` 删除或单独保存聊天、记忆、动态、目标、例程、形象、偏好，`enter` 恢复账号数据。「资源库」同样只列出聊天列表可见会话的工作区，避免共用手机时暴露其他账号文件，检查位于有单元测试的 `library/LibraryIndex.shows`。 |
 | `hub/` | `Hub` 维护连接状态、设备身份、设置。`HubClient` 保持 socket 并按退避策略重连：key 被拒每分钟一次，连接被替换等 30 秒，运营者暂停 hub 等两分钟，均显示原因。`HubService` 是前台服务。`HubActions` 执行允许的远程动作，`stop {call \| conversation}` 可结束发起设备在此启动的任务，`HubTasks` 记录归属并有单元测试。`HubErrors` 将失败转成文字。 |
 | `reach/` | `Computers` 读取 hub 的账号设备列表并调用设备。0.1.24 起不再单独配对、保存令牌。此处也包含向电脑转交任务的处理器。 |
@@ -362,7 +373,7 @@ Gradle 会在 Ubuntu 的 `$HOME/.android/debug.keystore` 创建 debug 签名密�
 | `ui/models/` | 提供模型页、各用途选择器和「用它来做什么」卡片，入口 `minis://settings/models`。 |
 | `chat/CloudRetry.kt` | 判断何时显示「这次改用 nanoMuse Cloud」，并决定 `ChatViewModel.retryLast` 在该轮使用哪个服务商。 |
 | `chat/RoutineWakes.kt`、`ui/chat/NmRoutineWakeRow.kt` | 任务启动并保存提示后，`ChatViewModel` 给这条消息标上例程名称和时间，对话里显示「例程 · 〈名称〉 · 08:00」。只有本轮会提示模型直接报告例程的执行结果。 |
-| `feed/` | `FeedFlow` 维护每日定时任务及写作会话，后者仅供智能体工作，不进入抽屉、聊天列表、主要聊天候选；`FeedFlow.hidden` 由 `ChatRepository.observeSessions()`、`MainChat` 和移动面板使用。`FeedStore` 按最新日期、同日最新批次排序，批内保持模型顺序，以相同 `created` 标识同批次，`FeedStore.DAY_ORDER` 有测试。智能体在 `/var/minis/feed/YYYY-MM-DD/NN.md` 读取只读副本，已点赞内容含 `liked: true`。`FeedSandboxScope` 在 shell 命令前及点赞后刷新副本，避免 PRoot 不能只读挂载、智能体可能修改点赞的问题。没有 `liked` 表示未评价，提示词明确说明并非不喜欢。后台写出动态后，通知会列出标题并打开动态页 `minis://feed`，替代 1.0.4 及之前显示模型正文、打开工作会话的通用任务完成通知。 |
+| `feed/` | `FeedFlow` 维护每日定时任务及写作会话，后者仅供智能体工作，不进入抽屉、聊天列表、主要聊天候选；`FeedFlow.hidden` 由 `ChatRepository.observeSessions()`、`MainChat` 和移动面板使用。`FeedStore` 中的本机动态按最新日期、同日最新批次排序，批内保持模型顺序，以相同 `created` 标识同批次，`FeedStore.DAY_ORDER` 有测试。智能体只能在 `/var/minis/feed/YYYY-MM-DD/NN.md` 读取本机动态的只读副本，已点赞内容含 `liked: true`。`FeedSandboxScope` 在 shell 命令前及点赞后刷新副本，避免 PRoot 不能只读挂载、智能体可能修改点赞的问题。没有 `liked` 表示未评价，提示词明确说明并非不喜欢。本机在后台写出动态后，通知会列出标题并打开动态页 `minis://feed`，替代 1.0.4 及之前显示模型正文、打开工作会话的通用任务完成通知。 |
 | `chat/TurnReply` | 识别本轮有效回复：只接受最后用户消息之后、未附错误的最后一条助手消息。动态、目标、首次对话通过它读取，因此尚未产出回复就失败的轮次返回空，不会误取上一轮回答，见 #637。 |
 | `net/ModelBlip` | 为沙箱 `model_use` 加重试：网络错误、临时错误、5xx 分别等待一秒、两秒后再试，与聊天及 iOS 桥接一致；其他错误立即抛出。网关上游无响应的 `HTTP 0` 也视为临时错误，见 #640。 |
 | `hands/` | 包含无障碍执行服务、屏幕提示层、浮动胶囊和屏幕读取器。`Hands.screenModel` 按顺序选择：显式选择；具备视觉能力的自有对话服务商默认模型；Cloud 的 `gui` 推荐；自有 key 备用；能看图的聊天模型；Vision Group。 |

@@ -1112,6 +1112,18 @@
     <string name="nm_sync_delete_sub">Elimină textul conversațiilor tale de pe nanoMuse Cloud. Fiecare dispozitiv păstrează ce are deja; sincronizarea rămâne pornită.</string>
     <string name="nm_sync_delete_confirm">Conversațiile păstrate pe nanoMuse Cloud sunt eliminate. Conversațiile de pe dispozitivele tale rămân așa cum sunt.</string>
     <string name="nm_sync_deleted">Conversațiile sincronizate au fost șterse.</string>
+    <string name="nm_sync_feed">Afișează fluxul pe toate dispozitivele mele</string>
+    <string name="nm_sync_feed_sub">Doar text nou, inclusiv rezultate silențioase. Postările pregătite rămân aici. Dezactivarea șterge copiile partajate.</string>
+    <string name="nm_sync_feed_stopping">Încărcările de pe acest telefon s-au oprit. Se așteaptă ștergerea copiilor partajate.</string>
+    <string name="nm_sync_feed_delete">Șterge de pe toate dispozitivele</string>
+    <string name="nm_sync_goals">Partajează obiectivele acestui dispozitiv</string>
+    <string name="nm_sync_goals_sub">Partajează obiectivele noi și existente, cu pașii lor. Doar acest dispozitiv le execută.</string>
+    <string name="nm_goal_proposal">Modificare propusă a planului</string>
+    <string name="nm_goal_accept">Acceptă</string>
+    <string name="nm_goal_reject">Respinge</string>
+    <string name="nm_goal_decision_waiting">Decizie trimisă. Se așteaptă confirmarea de la %1$s.</string>
+    <string name="nm_activity_sync_error">Nu s-a putut confirma modificarea. Verifică conexiunea și încearcă din nou.</string>
+    <string name="nm_sync_activity_purge">Se elimină și postările și obiectivele sincronizate. Originalele rămân pe dispozitivele lor.</string>
     <string name="nm_sync_from">De la %1$s</string>
     <string name="nm_sync_attachment_note">[Atașament %1$s, rămâne pe dispozitivul pe care a fost creat]</string>
 

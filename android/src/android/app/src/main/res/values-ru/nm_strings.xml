@@ -1116,6 +1116,18 @@
     <string name="nm_sync_delete_sub">Удаляет текст ваших разговоров из nanoMuse Cloud. Каждое устройство оставляет то, что у него уже есть; синхронизация остаётся включённой.</string>
     <string name="nm_sync_delete_confirm">Разговоры, хранящиеся в nanoMuse Cloud, удаляются. Чаты на ваших устройствах остаются как есть.</string>
     <string name="nm_sync_deleted">Синхронизированные разговоры удалены.</string>
+    <string name="nm_sync_feed">Показывать ленту на всех моих устройствах</string>
+    <string name="nm_sync_feed_sub">Только новый текст, включая результаты без уведомлений. Подготовленные записи остаются здесь. При отключении общие копии удаляются.</string>
+    <string name="nm_sync_feed_stopping">Отправка с этого телефона остановлена. Ожидается удаление общих копий.</string>
+    <string name="nm_sync_feed_delete">Удалить со всех устройств</string>
+    <string name="nm_sync_goals">Поделиться целями этого устройства</string>
+    <string name="nm_sync_goals_sub">Другие устройства увидят текущие и новые цели и их шаги. Выполняет их только это устройство.</string>
+    <string name="nm_goal_proposal">Предложение изменить план</string>
+    <string name="nm_goal_accept">Принять</string>
+    <string name="nm_goal_reject">Отклонить</string>
+    <string name="nm_goal_decision_waiting">Решение отправлено. Ждём подтверждения от %1$s.</string>
+    <string name="nm_activity_sync_error">Не удалось подтвердить изменение. Проверьте подключение и повторите попытку.</string>
+    <string name="nm_sync_activity_purge">Синхронизированные записи и цели тоже будут удалены. Оригиналы останутся на своих устройствах.</string>
     <string name="nm_sync_from">От %1$s</string>
     <string name="nm_sync_attachment_note">[Вложение %1$s, остаётся на устройстве, где было создано]</string>
 

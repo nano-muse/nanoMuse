@@ -1116,6 +1116,18 @@
     <string name="nm_sync_delete_sub">Usuwa tekst twoich rozmów z nanoMuse Cloud. Każde urządzenie zachowuje to, co już ma; synchronizacja pozostaje włączona.</string>
     <string name="nm_sync_delete_confirm">Rozmowy przechowywane w nanoMuse Cloud zostaną usunięte. Czaty na twoich urządzeniach zostają bez zmian.</string>
     <string name="nm_sync_deleted">Zsynchronizowane rozmowy usunięte.</string>
+    <string name="nm_sync_feed">Pokaż Aktualności na wszystkich urządzeniach</string>
+    <string name="nm_sync_feed_sub">Tylko nowy tekst, także wyniki bez powiadomień. Przygotowane wpisy pozostają tutaj. Wyłączenie usuwa udostępnione kopie.</string>
+    <string name="nm_sync_feed_stopping">Wysyłanie na tym telefonie zatrzymane. Trwa oczekiwanie na usunięcie udostępnionych kopii.</string>
+    <string name="nm_sync_feed_delete">Usuń ze wszystkich urządzeń</string>
+    <string name="nm_sync_goals">Udostępnij cele tego urządzenia</string>
+    <string name="nm_sync_goals_sub">Udostępnia obecne i nowe cele wraz z krokami. Tylko to urządzenie je realizuje.</string>
+    <string name="nm_goal_proposal">Proponowana zmiana planu</string>
+    <string name="nm_goal_accept">Przyjmij</string>
+    <string name="nm_goal_reject">Odrzuć</string>
+    <string name="nm_goal_decision_waiting">Decyzja wysłana. Czekam na potwierdzenie z urządzenia %1$s.</string>
+    <string name="nm_activity_sync_error">Nie udało się potwierdzić zmiany. Sprawdź połączenie i spróbuj ponownie.</string>
+    <string name="nm_sync_activity_purge">Usunie to też zsynchronizowane wpisy i cele. Oryginały pozostaną na swoich urządzeniach.</string>
     <string name="nm_sync_from">Z %1$s</string>
     <string name="nm_sync_attachment_note">[Załącznik %1$s, zostaje na urządzeniu, na którym powstał]</string>
 

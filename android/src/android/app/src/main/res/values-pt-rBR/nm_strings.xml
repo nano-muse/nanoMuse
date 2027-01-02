@@ -1109,6 +1109,18 @@
     <string name="nm_sync_delete_sub">Remove o texto das suas conversas do nanoMuse Cloud. Cada dispositivo mantém o que já tem; a sincronização continua ligada.</string>
     <string name="nm_sync_delete_confirm">As conversas guardadas no nanoMuse Cloud são removidas. As conversas nos seus dispositivos ficam como estão.</string>
     <string name="nm_sync_deleted">Conversas sincronizadas excluídas.</string>
+    <string name="nm_sync_feed">Mostrar o Feed em todos os meus dispositivos</string>
+    <string name="nm_sync_feed_sub">Apenas textos novos, inclusive resultados silenciosos. As publicações preparadas ficam aqui. Desativar remove as cópias compartilhadas.</string>
+    <string name="nm_sync_feed_stopping">Envios interrompidos neste celular. Aguardando a remoção das cópias compartilhadas.</string>
+    <string name="nm_sync_feed_delete">Excluir de todos os dispositivos</string>
+    <string name="nm_sync_goals">Compartilhar metas deste dispositivo</string>
+    <string name="nm_sync_goals_sub">Compartilha metas novas e existentes e suas etapas. Só este dispositivo as executa.</string>
+    <string name="nm_goal_proposal">Mudança de plano proposta</string>
+    <string name="nm_goal_accept">Aceitar</string>
+    <string name="nm_goal_reject">Rejeitar</string>
+    <string name="nm_goal_decision_waiting">Decisão enviada. Aguardando confirmação de %1$s.</string>
+    <string name="nm_activity_sync_error">Não foi possível confirmar a mudança. Verifique a conexão e tente de novo.</string>
+    <string name="nm_sync_activity_purge">As publicações e metas sincronizadas também serão apagadas. Os originais ficam em seus dispositivos.</string>
     <string name="nm_sync_from">De %1$s</string>
     <string name="nm_sync_attachment_note">[Anexo %1$s, fica no dispositivo em que foi criado]</string>
 

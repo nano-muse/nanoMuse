@@ -1108,6 +1108,18 @@
     <string name="nm_sync_delete_sub">Konuşmalarının metnini nanoMuse Cloud’dan kaldırır. Her cihaz zaten sahip olduğunu tutar; eşitleme açık kalır.</string>
     <string name="nm_sync_delete_confirm">nanoMuse Cloud’da tutulan konuşmalar kaldırılır. Cihazlarındaki sohbetler olduğu gibi kalır.</string>
     <string name="nm_sync_deleted">Eşitlenen konuşmalar silindi.</string>
+    <string name="nm_sync_feed">Akışı tüm cihazlarımda göster</string>
+    <string name="nm_sync_feed_sub">Sessiz sonuçlar dahil yalnızca yeni metinler. Hazırlanmış gönderiler burada kalır. Kapatınca paylaşılan kopyalar silinir.</string>
+    <string name="nm_sync_feed_stopping">Bu telefonda yüklemeler durduruldu. Paylaşılan kopyaların silinmesi bekleniyor.</string>
+    <string name="nm_sync_feed_delete">Tüm cihazlardan sil</string>
+    <string name="nm_sync_goals">Bu cihazın hedeflerini paylaş</string>
+    <string name="nm_sync_goals_sub">Mevcut ve yeni hedeflerle adımlarını paylaşır. Yalnızca bu cihaz yürütür.</string>
+    <string name="nm_goal_proposal">Önerilen plan değişikliği</string>
+    <string name="nm_goal_accept">Kabul et</string>
+    <string name="nm_goal_reject">Reddet</string>
+    <string name="nm_goal_decision_waiting">Karar gönderildi. %1$s cihazından onay bekleniyor.</string>
+    <string name="nm_activity_sync_error">Değişiklik doğrulanamadı. Bağlantıyı kontrol edip tekrar dene.</string>
+    <string name="nm_sync_activity_purge">Eşitlenen gönderi ve hedefler de silinir. Asılları kendi cihazlarında kalır.</string>
     <string name="nm_sync_from">%1$s cihazından</string>
     <string name="nm_sync_attachment_note">[Ek %1$s, oluşturulduğu cihazda kalır]</string>
 

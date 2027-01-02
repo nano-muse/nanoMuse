@@ -1104,6 +1104,18 @@
     <string name="nm_sync_delete_sub">Menghapus teks percakapanmu dari nanoMuse Cloud. Setiap perangkat tetap menyimpan yang sudah dimilikinya; sinkronisasi tetap nyala.</string>
     <string name="nm_sync_delete_confirm">Percakapan yang tersimpan di nanoMuse Cloud dihapus. Obrolan di perangkatmu tetap seperti semula.</string>
     <string name="nm_sync_deleted">Percakapan yang disinkronkan dihapus.</string>
+    <string name="nm_sync_feed">Tampilkan Feed di semua perangkat saya</string>
+    <string name="nm_sync_feed_sub">Hanya teks baru, termasuk hasil tanpa notifikasi. Postingan yang disiapkan tetap lokal. Menonaktifkan ini akan menghapus salinan bersama.</string>
+    <string name="nm_sync_feed_stopping">Unggahan di ponsel ini dihentikan. Menunggu penghapusan salinan bersama.</string>
+    <string name="nm_sync_feed_delete">Hapus dari semua perangkat</string>
+    <string name="nm_sync_goals">Bagikan tujuan perangkat ini</string>
+    <string name="nm_sync_goals_sub">Bagikan tujuan lama dan baru beserta langkahnya. Hanya perangkat ini yang menjalankannya.</string>
+    <string name="nm_goal_proposal">Usulan perubahan rencana</string>
+    <string name="nm_goal_accept">Terima</string>
+    <string name="nm_goal_reject">Tolak</string>
+    <string name="nm_goal_decision_waiting">Keputusan terkirim. Menunggu konfirmasi dari %1$s.</string>
+    <string name="nm_activity_sync_error">Perubahan belum dikonfirmasi. Periksa koneksi dan coba lagi.</string>
+    <string name="nm_sync_activity_purge">Postingan dan tujuan yang disinkronkan juga dihapus. Versi asli tetap ada di perangkat masing-masing.</string>
     <string name="nm_sync_from">Dari %1$s</string>
     <string name="nm_sync_attachment_note">[Lampiran %1$s, tetap di perangkat tempat dibuatnya]</string>
 

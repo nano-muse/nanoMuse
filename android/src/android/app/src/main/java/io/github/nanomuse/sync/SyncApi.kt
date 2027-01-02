@@ -285,10 +285,14 @@ class RelaySyncApi(
         call("DELETE", "/v1/sync/changes")
     }
 
-    private fun call(method: String, path: String, body: JSONObject? = null): JSONObject {
+    internal fun activityRequest(method: String, path: String, device: String, body: JSONObject? = null): JSONObject =
+        call(method, "/v1/sync/$path", body, device)
+
+    private fun call(method: String, path: String, body: JSONObject? = null, device: String? = null): JSONObject {
         val builder = Request.Builder().url(baseUrl + path)
             .header("Authorization", "Bearer $token")
             .header("User-Agent", userAgent)
+        if (device != null) builder.header(io.github.nanomuse.cloud.CloudHeaders.DEVICE, device)
         when (method) {
             "GET" -> builder.get()
             "DELETE" -> builder.delete()

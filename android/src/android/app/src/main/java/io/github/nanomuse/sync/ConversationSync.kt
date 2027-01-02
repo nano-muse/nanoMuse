@@ -148,7 +148,9 @@ object ConversationSync {
         )
         scope.launch {
             // Do not assign unclaimed conversations to the local owner while the store loads.
-            NanoMuseCloud.awaitSignedIn()
+            // A scheduled task can start the process without bringing an activity to the
+            // foreground. Restore its outbox before a new Feed post is written.
+            if (NanoMuseCloud.awaitSignedIn()) ActivitySync.syncSoon(ctx)
             lock.withLock {
                 runCatching {
                     val store = RoomSyncStore(ctx)
@@ -328,6 +330,7 @@ object ConversationSync {
     fun syncSoon(context: Context) {
         val ctx = context.applicationContext
         if (!active(ctx)) return
+        ActivitySync.syncSoon(ctx)
         scope.launch {
             run(ctx) {
                 applyPull(it.pull())
@@ -340,6 +343,8 @@ object ConversationSync {
     /** The hub's `{"type": "sync", "what": "conversations", "from": …}`: another device pushed. */
     fun onFrame(context: Context, frame: JSONObject) {
         if (frame.optString("from") == Hub.deviceId(context)) return // our own write coming back
+        val channel = frame.optString("what")
+        if (channel == "feed" || channel == "goals") return ActivitySync.syncSoon(context, channel)
         if (frame.has("what") && frame.optString("what") != "conversations") return
         pullSoon(context)
     }
@@ -391,6 +396,7 @@ object ConversationSync {
     fun signedIn(context: Context) {
         halted = false
         val ctx = context.applicationContext
+        ActivitySync.signedIn(ctx)
         scope.launch {
             run(ctx) {
                 // C10: the list is this account's from the first frame — another account's chats
@@ -420,6 +426,7 @@ object ConversationSync {
      */
     fun forget(context: Context) {
         val ctx = context.applicationContext
+        ActivitySync.reset(ctx)
         halted = false
         pushJob?.cancel()
         prefs(ctx).edit().remove(KEY_ENABLED).remove(KEY_MEDIA_ENABLED).apply()
@@ -442,6 +449,7 @@ object ConversationSync {
             while (isActive) {
                 delay(PULL_EVERY_MS)
                 if (active(ctx)) {
+                    ActivitySync.syncSoon(ctx)
                     run(ctx) {
                         applyPull(it.pull())
                         it.push()
@@ -509,11 +517,14 @@ object ConversationSync {
         val ctx = context.applicationContext
         val e = engine(ctx) ?: throw SyncException(401, "bad_key", "Not signed in")
         lock.withLock { e.wipe() }
+        ActivitySync.reset(ctx, erase = true)
+        ActivitySync.syncSoon(ctx)
     }
 
     private fun setLocalEnabled(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_ENABLED, on).apply()
         _enabled.value = on
+        if (!on) ActivitySync.reset(ctx, erase = true)
     }
 
     private fun setLocalMediaEnabled(ctx: Context, on: Boolean) {

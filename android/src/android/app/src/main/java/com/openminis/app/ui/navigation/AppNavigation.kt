@@ -251,6 +251,8 @@ fun AppNavigation(
     // below already see it. Wide windows keep the upstream list/detail behaviour.
     val nmHomeActive = !shouldUseTwoPane()
     io.github.nanomuse.ui.home.HomeShell.active = nmHomeActive
+    // nanoMuse: the wide layout has no Goals tab to receive a proposal notification.
+    if (!nmHomeActive) io.github.nanomuse.ui.goals.SharedGoalDialogs()
 
     // App-icon quick action (New chat / Voice / Camera): the draft's id, decided once per
     // launch, with the voice / camera action seeded so ChatScreen consumes it on its first
@@ -322,7 +324,8 @@ fun AppNavigation(
             // nanoMuse: a cold start from the feed's notification: the shell mounts on its own and
             // picks the tab up from the bus
             is DeepLinkAction.OpenHomeTab -> {
-                io.github.nanomuse.ui.home.HomeShell.openTab(navController, initialDeepLink.tab)
+                // nanoMuse: preserve the proposal revision on a cold notification launch too.
+                io.github.nanomuse.ui.home.HomeShell.openTab(navController, initialDeepLink.tab, initialDeepLink.proposal)
             }
             // OpenHtmlPreview is handled by setting startDestination
             // (see below) so the NavHost mounts directly into the right

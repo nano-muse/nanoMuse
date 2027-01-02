@@ -1095,6 +1095,18 @@
     <string name="nm_sync_delete_sub">Removes the text of your conversations from nanoMuse Cloud. Each device keeps what it already has; sync stays on.</string>
     <string name="nm_sync_delete_confirm">The conversations kept on nanoMuse Cloud are removed. The chats on your devices stay as they are.</string>
     <string name="nm_sync_deleted">Synced conversations deleted.</string>
+    <string name="nm_sync_feed">Show the Feed on all my devices</string>
+    <string name="nm_sync_feed_sub">Only new text, including quiet results. Prepared posts stay local. Turning this off deletes shared copies.</string>
+    <string name="nm_sync_feed_stopping">Uploads stopped on this phone. Waiting to remove shared copies.</string>
+    <string name="nm_sync_feed_delete">Delete from all devices</string>
+    <string name="nm_sync_goals">Share this device’s goals</string>
+    <string name="nm_sync_goals_sub">Share existing and new goals and steps. Only this device runs them.</string>
+    <string name="nm_goal_proposal">Proposed plan change</string>
+    <string name="nm_goal_accept">Accept</string>
+    <string name="nm_goal_reject">Reject</string>
+    <string name="nm_goal_decision_waiting">Decision sent. Waiting for %1$s to confirm.</string>
+    <string name="nm_activity_sync_error">Could not confirm the change. Check your connection and try again.</string>
+    <string name="nm_sync_activity_purge">This also removes synced Feed entries and goals. Originals stay on their devices.</string>
     <string name="nm_sync_from">From %1$s</string>
     <string name="nm_sync_attachment_note">[Attachment %1$s, stays on the device it was made on]</string>
     <!-- Contract C9 (0.1.38): side chats stay local unless asked for; the device working on a line -->

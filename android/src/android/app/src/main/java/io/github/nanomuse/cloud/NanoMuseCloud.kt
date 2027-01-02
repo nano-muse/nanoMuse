@@ -690,16 +690,20 @@ object NanoMuseCloud {
         Unit
     }
 
+    /** Bind this installation even when the user keeps the live Hub connection off. */
+    private fun signInBody(context: Context, identifier: String): JSONObject = JSONObject()
+        .put("identifier", SignInIdentifier.sanitize(identifier))
+        .put("device", deviceName())
+        .put("device_id", io.github.nanomuse.hub.Hub.deviceId(context))
+        .put("device_kind", "phone")
+
     /**
      * Exchange the code for a key and make the relay a usable provider: instance, key, models,
      * a default group with the recommended chat model (only if the user has none yet), and the
      * image model for the avatar (only if none is set). Returns the account as the relay sees it.
      */
     suspend fun verify(context: Context, identifier: String, code: String, invite: String = ""): Account = withContext(Dispatchers.IO) {
-        val body = JSONObject()
-            .put("identifier", SignInIdentifier.sanitize(identifier))
-            .put("code", SignInIdentifier.sanitizeCode(code))
-            .put("device", deviceName())
+        val body = signInBody(context, identifier).put("code", SignInIdentifier.sanitizeCode(code))
         // a friend's code counts for a new account only; the relay ignores it otherwise
         if (invite.isNotBlank()) body.put("invite", invite.trim())
         adopt(context, call(context, "POST", "/v1/auth/verify", body, token = null))
@@ -707,10 +711,7 @@ object NanoMuseCloud {
 
     /** The password way in — for people who set one under Account; no code to wait for. */
     suspend fun login(context: Context, identifier: String, password: String): Account = withContext(Dispatchers.IO) {
-        val body = JSONObject()
-            .put("identifier", SignInIdentifier.sanitize(identifier))
-            .put("password", password)
-            .put("device", deviceName())
+        val body = signInBody(context, identifier).put("password", password)
         adopt(context, call(context, "POST", "/v1/auth/login", body, token = null))
     }
 
@@ -797,6 +798,7 @@ object NanoMuseCloud {
         // The key must stay readable during account cleanup. Block foreground and delayed
         // startup joins before stopping the socket, even if cleanup has to wait on a sync.
         session.changed(false)
+        io.github.nanomuse.sync.ActivitySync.reset(ctx, erase = !keep)
         io.github.nanomuse.hub.Hub.stop(ctx)
         val account = io.github.nanomuse.account.AccountData.key(ctx)
         io.github.nanomuse.sync.ConversationSync.exclusive {
@@ -835,6 +837,7 @@ object NanoMuseCloud {
         )
         val inst = CloudProviderRoute(row.id, base).restore(row)
         if (existing == null) repo.addInstance(inst) else if (inst !== existing) repo.updateInstance(inst)
+        io.github.nanomuse.sync.ActivitySync.changing(context)
         repo.saveApiKey(inst.id, apiKey)
         prefs(context).edit().putString(KEY_INSTANCE, inst.id).remove(KEY_ENDED).apply()
 

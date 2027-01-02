@@ -18,6 +18,22 @@ class GoalStore private constructor(context: Context) {
 
     fun all(): List<Goal> = _goals.value
 
+    /** The relay replaces this device's whole list at once. Never interpret a missing,
+     * partially decoded or unsuccessfully saved file as an instruction to delete goals. */
+    @Synchronized
+    internal fun forSync(): List<Goal>? = runCatching {
+        val stored = JSONArray(file.readText())
+        val snapshot = List(stored.length()) { i ->
+            val row = stored.getJSONObject(i)
+            val steps = row.getJSONArray("steps")
+            val goal = Goal.fromJson(row)
+            require(goal.id == row.getString("id") && goal.steps.size == steps.length())
+            require(goal.status.name == row.getString("status"))
+            goal
+        }.sortedByDescending { it.createdAt }
+        snapshot.takeIf { it == all() }
+    }.getOrNull()
+
     /** The file changed under the store — another account's set is in place (contract C12). */
     @Synchronized
     fun reload() {
@@ -88,7 +104,8 @@ class GoalStore private constructor(context: Context) {
                 file.writeText(tmp.readText())
                 tmp.delete()
             }
-        }.onFailure { AppLogger.warning(TAG, "goals.json write failed: ${it.message}") }
+        }.onSuccess { io.github.nanomuse.sync.ActivitySync.goalsChanged() }
+            .onFailure { AppLogger.warning(TAG, "goals.json write failed: ${it.message}") }
     }
 
     companion object {

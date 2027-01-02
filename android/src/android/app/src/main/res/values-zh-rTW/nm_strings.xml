@@ -1075,6 +1075,18 @@
     <string name="nm_sync_delete_sub">從 nanoMuse Cloud 刪除對話文字。各裝置上已有的對話保留，同步保持開啟。</string>
     <string name="nm_sync_delete_confirm">保存在 nanoMuse Cloud 的對話會被刪除。各裝置上的聊天保持原樣。</string>
     <string name="nm_sync_deleted">已刪除同步的對話。</string>
+    <string name="nm_sync_feed">在所有裝置上顯示動態</string>
+    <string name="nm_sync_feed_sub">只同步新產生的文字，包括靜默結果。根據資料準備的動態留在本機。關閉後會刪除同步的副本。</string>
+    <string name="nm_sync_feed_stopping">本機已停止上傳，正在等候清除同步的副本。</string>
+    <string name="nm_sync_feed_delete">從所有裝置刪除</string>
+    <string name="nm_sync_goals">分享本機的目標</string>
+    <string name="nm_sync_goals_sub">分享現有和新建的目標及步驟，仍只在本機執行。</string>
+    <string name="nm_goal_proposal">計畫變更提案</string>
+    <string name="nm_goal_accept">接受</string>
+    <string name="nm_goal_reject">駁回</string>
+    <string name="nm_goal_decision_waiting">已傳送，等待 %1$s 確認。</string>
+    <string name="nm_activity_sync_error">暫時無法確認變更，請檢查網路後重試。</string>
+    <string name="nm_sync_activity_purge">同時移除已同步的動態和目標，原件保留在建立它們的裝置上。</string>
     <string name="nm_sync_from">來自 %1$s</string>
     <string name="nm_sync_attachment_note">[附件 %1$s，只留在產生它的裝置上]</string>
     <!-- 約定 C9（0.1.38）：旁聊預設只留在本機；某台裝置正在處理某一行 -->

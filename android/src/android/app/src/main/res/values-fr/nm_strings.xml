@@ -1109,6 +1109,18 @@
     <string name="nm_sync_delete_sub">Supprime le texte de vos conversations de nanoMuse Cloud. Chaque appareil garde ce qu’il a déjà ; la synchronisation reste activée.</string>
     <string name="nm_sync_delete_confirm">Les conversations conservées sur nanoMuse Cloud sont supprimées. Les discussions sur vos appareils restent telles quelles.</string>
     <string name="nm_sync_deleted">Conversations synchronisées supprimées.</string>
+    <string name="nm_sync_feed">Afficher le fil sur tous mes appareils</string>
+    <string name="nm_sync_feed_sub">Uniquement les nouveaux textes, y compris les résultats silencieux. Les publications préparées restent ici. La désactivation supprime les copies partagées.</string>
+    <string name="nm_sync_feed_stopping">Les envois sont arrêtés sur ce téléphone. La suppression des copies partagées est en attente.</string>
+    <string name="nm_sync_feed_delete">Supprimer de tous les appareils</string>
+    <string name="nm_sync_goals">Partager les objectifs de cet appareil</string>
+    <string name="nm_sync_goals_sub">Partage les objectifs existants et à venir, avec leurs étapes. Seul cet appareil les exécute.</string>
+    <string name="nm_goal_proposal">Modification de plan proposée</string>
+    <string name="nm_goal_accept">Accepter</string>
+    <string name="nm_goal_reject">Refuser</string>
+    <string name="nm_goal_decision_waiting">Décision envoyée. En attente de confirmation de %1$s.</string>
+    <string name="nm_activity_sync_error">Modification non confirmée. Vérifiez votre connexion et réessayez.</string>
+    <string name="nm_sync_activity_purge">Supprime aussi les publications et les objectifs synchronisés. Les originaux restent sur leurs appareils.</string>
     <string name="nm_sync_from">De %1$s</string>
     <string name="nm_sync_attachment_note">[Pièce jointe %1$s, reste sur l’appareil où elle a été créée]</string>
 

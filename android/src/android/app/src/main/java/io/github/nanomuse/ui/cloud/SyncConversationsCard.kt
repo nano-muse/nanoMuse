@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.openminis.app.R
+import io.github.nanomuse.sync.ActivitySync
 import io.github.nanomuse.sync.ConversationSync
 import io.github.nanomuse.sync.SyncException
 import io.github.nanomuse.ui.muse.MuseCaption
@@ -39,6 +40,8 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val enabled by ConversationSync.enabled.collectAsState()
+    val activity by ActivitySync.view.collectAsState()
+    val purge = if (activity.feedAvailable || activity.goalsAvailable) " " + stringResource(R.string.nm_sync_activity_purge) else ""
     var busy by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -86,6 +89,23 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
         },
     )
     if (on) {
+        LaunchedEffect(Unit) { ActivitySync.syncSoon(context) }
+        fun share(feed: Boolean, enabled: Boolean) {
+            if (busy) return
+            val shown = activity
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    if (feed) ActivitySync.setFeedEnabled(shown, enabled) else ActivitySync.setSharingGoals(shown, enabled)
+                } catch (e: Exception) {
+                    error = if (e is SyncException && e.status in listOf(0, 401)) describe(e)
+                        else context.getString(R.string.nm_activity_sync_error)
+                } finally {
+                    busy = false
+                }
+            }
+        }
         val mediaEnabled by ConversationSync.mediaEnabled.collectAsState()
         fun flipMedia(value: Boolean) {
             if (busy) return
@@ -122,6 +142,14 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
             )
         }
         MuseCaption(text = stringResource(R.string.nm_sync_side_sub))
+        if (activity.feedAvailable) {
+            val caption = if (activity.stoppingFeed) R.string.nm_sync_feed_stopping else R.string.nm_sync_feed_sub
+            ActivitySwitch(R.string.nm_sync_feed, caption, activity.feedEnabled, busy || activity.stoppingFeed) { share(true, it) }
+        }
+        if (activity.goalsAvailable) {
+            ActivitySwitch(R.string.nm_sync_goals, R.string.nm_sync_goals_sub, activity.sharingGoals, busy) { share(false, it) }
+            if (activity.clearingGoals) MuseCaption(text = stringResource(R.string.nm_activity_sync_error))
+        }
     }
     if (signedIn) {
         MuseGap()
@@ -135,7 +163,7 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
             )
             MuseRowDivider(inset = 16.dp)
             Text(
-                text = stringResource(R.string.nm_sync_delete_sub),
+                text = stringResource(R.string.nm_sync_delete_sub) + purge,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -156,7 +184,7 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(R.string.nm_sync_delete)) },
-            text = { Text(stringResource(R.string.nm_sync_delete_confirm)) },
+            text = { Text(stringResource(R.string.nm_sync_delete_confirm) + purge) },
             confirmButton = {
                 TextButton(
                     enabled = !busy,
@@ -180,4 +208,18 @@ fun SyncConversationsCard(signedIn: Boolean, onSignIn: () -> Unit) {
             },
         )
     }
+}
+
+@Composable
+private fun ActivitySwitch(title: Int, caption: Int, checked: Boolean, busy: Boolean, toggle: (Boolean) -> Unit) {
+    MuseGap()
+    MuseCard {
+        MuseRow(
+            title = stringResource(title),
+            chevron = false,
+            onClick = { if (!busy) toggle(!checked) },
+            trailing = { Switch(checked = checked, enabled = !busy, onCheckedChange = toggle) },
+        )
+    }
+    MuseCaption(text = stringResource(caption))
 }

@@ -71,13 +71,24 @@ object FeedStore {
     }
 
     @Synchronized fun delete(post: FeedPost) {
-        runCatching { post.file.delete() }
-            .onSuccess { refreshSandbox() }
+        if (post !in _posts.value) return
+        io.github.nanomuse.sync.ActivitySync.removed(post)
+        removeFile(post)
+    }
+
+    /** Explicit tombstones only. A missing row can mean retention, a reset or incomplete data. */
+    @Synchronized internal fun removeSynced(matches: (FeedPost) -> Boolean) {
+        _posts.value.filter(matches).forEach { removeFile(it) }
+    }
+
+    private fun removeFile(post: FeedPost) {
+        if (!runCatching { !post.file.exists() || post.file.delete() }.getOrDefault(false)) return
+        refreshSandbox()
         _posts.value = _posts.value.filterNot { it.file == post.file }
     }
 
     /** Writes a batch for today and reports posts omitted by the daily limit. */
-    @Synchronized fun append(drafts: List<Draft>, now: Long = System.currentTimeMillis()): AppendResult {
+    @Synchronized fun append(drafts: List<Draft>, now: Long = System.currentTimeMillis(), sessionId: String? = null): AppendResult {
         if (drafts.isEmpty()) return AppendResult(emptyList(), 0)
         val day = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
         val dir = File(root, day).apply { mkdirs() }
@@ -93,6 +104,7 @@ object FeedStore {
                 day = day, index = next, title = d.title.trim().take(80), type = d.type, emoji = d.emoji,
                 body = d.body.trim(), source = d.source, createdAt = now, liked = false, file = file,
                 preparation = d.preparation, goalId = d.goalId, sourceSessions = d.sourceSessions, chatBased = d.chatBased,
+                localId = java.util.UUID.randomUUID().toString(),
             )
             runCatching { file.writeText(post.serialize()) }
                 .onSuccess { written += post; next++ }
@@ -100,6 +112,8 @@ object FeedStore {
         }
         prune()
         reload()
+        val newFiles = written.mapTo(mutableSetOf()) { it.file }
+        io.github.nanomuse.sync.ActivitySync.written(_posts.value.filter { it.file in newFiles }, sessionId)
         refreshSandbox()
         AppLogger.info(TAG, "wrote ${written.size} post(s) for $day")
         return AppendResult(written, plan.droppedByLimit)

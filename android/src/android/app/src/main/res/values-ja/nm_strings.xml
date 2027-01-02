@@ -1104,6 +1104,18 @@
     <string name="nm_sync_delete_sub">会話のテキストを nanoMuse Cloud から削除します。各デバイスはすでに持っているものを保持し、同期はオンのままです。</string>
     <string name="nm_sync_delete_confirm">nanoMuse Cloud に保持されている会話が削除されます。デバイス上のチャットはそのまま残ります。</string>
     <string name="nm_sync_deleted">同期した会話を削除しました。</string>
+    <string name="nm_sync_feed">すべてのデバイスにフィードを表示</string>
+    <string name="nm_sync_feed_sub">通知のない結果を含む新しいテキストのみ同期します。資料をもとに準備した投稿は端末に残ります。オフにすると共有コピーが削除されます。</string>
+    <string name="nm_sync_feed_stopping">この端末からのアップロードを停止しました。共有コピーの削除を待っています。</string>
+    <string name="nm_sync_feed_delete">すべてのデバイスから削除</string>
+    <string name="nm_sync_goals">このデバイスの目標を共有</string>
+    <string name="nm_sync_goals_sub">既存の目標と新しい目標、その手順を共有します。実行するのはこのデバイスだけです。</string>
+    <string name="nm_goal_proposal">計画の変更案</string>
+    <string name="nm_goal_accept">承認</string>
+    <string name="nm_goal_reject">却下</string>
+    <string name="nm_goal_decision_waiting">送信しました。%1$s の確認を待っています。</string>
+    <string name="nm_activity_sync_error">変更を確認できません。接続を確認して再試行してください。</string>
+    <string name="nm_sync_activity_purge">同期した投稿と目標も削除します。元のデータは作成したデバイスに残ります。</string>
     <string name="nm_sync_from">%1$s から</string>
     <string name="nm_sync_attachment_note">[添付 %1$s、作られたデバイスに残ります]</string>
 

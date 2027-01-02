@@ -76,10 +76,15 @@ object HomeShell {
 
     /**
      * Shows [tab] in the shell (the Feed, from the feed's notification), popping whatever sits on
-     * top. Returns false in wide windows, where there is no shell; the request stays on the bus
-     * for a shell that mounts later, which is what a cold start from the notification does.
+     * top. Wide windows can show a proposal directly. Other requests wait on the bus for
+     * the home shell to mount, including on a cold start.
      */
-    fun openTab(nav: NavController, tab: HomeTab): Boolean {
+    fun openTab(nav: NavController, tab: HomeTab, proposal: String? = null): Boolean {
+        if (tab == HomeTab.GOALS) {
+            io.github.nanomuse.sync.ProposalNotice.requested.value = proposal
+            // The split layout opens its own dialog. Do not replay a tab change after resizing.
+            if (!active && proposal != null) return true
+        }
         HomeBus.showTab(tab)
         if (!active) return false
         val shellRoute = Routes.SESSION_LIST
