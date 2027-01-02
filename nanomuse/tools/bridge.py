@@ -452,8 +452,11 @@ class UseTool(BaseTool):
 
     def _target(self, args: dict[str, Any]) -> tuple[BaseTool | None, dict[str, Any]]:
         name = str(args.get("name") or "")
-        raw = args.get("arguments")
-        inner: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        # Some providers serialize the nested arguments as JSON. Show the same
+        # action and target during approval that execute() hands to the tool.
+        inner = self._arguments(args.get("arguments"))
+        if inner is None:
+            return None, {}
         return self._current_universe().get(name), inner
 
     def family_risk(self, args: dict[str, Any]) -> RiskLevel:

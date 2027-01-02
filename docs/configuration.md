@@ -651,20 +651,19 @@ if __name__ == "__main__":
 
 ```toml
 [tool_bridge]
-enabled = false # on: the tool list shrinks to a direct core plus find_tools and use_tool
+enabled = false
 ```
 
-The tool bridge, experimental and off by default. A run carries the whole tool list on every model call, and with the full tool set that list is long; a model with a small context window spends a real share of it just reading the tools. With the bridge on, the list the model sees keeps a direct core (`terminate`, `ask_user`, `files`, `shell`, `python_execute`, `web_search`, `web_fetch`) plus two meta tools, `find_tools` and `use_tool`, and everything else is reached by name: `find_tools(query)` searches a word index over the bridged tools' names, one-line purposes and keywords and returns the full schema of the best three matches, or says plainly that nothing matches, since there is no near miss it would rather invent; and `use_tool(name, arguments)` runs one of them. Discovery and execution follow the tool collection as it stands at the time of the call: MCP tools join the collection after the agent is built, and they are reachable through the bridge from then on, while a tool removed from the collection can no longer be found or run through it. While the collection does not change, every call in a conversation sends the same bytes.
+If tool descriptions take up too much of a model's context window, set `enabled = true`
+to send a shorter list. The model can search for more tools with `find_tools`, which
+returns up to three matching schemas, and call one by name with `use_tool`. The list
+tracks tools added or removed while the app is running, including MCP tools.
 
-`use_tool` is not a second way to run a tool. It hands the named call to the same Sentinel guard a direct call goes through, with the named tool's own assessment in front of it, so policy, approvals, grants, the audit log and the cost ledger see the call exactly as they would have directly. One difference stays, and it is in the safe direction: a bridged call passes the guard twice, once as `use_tool` and once as the tool itself, so it may be asked about twice and never zero times. `find_tools` and `use_tool` make no model calls of their own, and a bridged execution is charged like the direct call it is.
-
-Two kinds of tool never go through the bridge and stay listed directly beside the core, called by their own names only. Sending tools: `send_email`, `device_notify` and `delegate` are named in the bridge's exempt list, and any tool whose name carries a sending word (`send`, `notify`, `publish`) is exempt by that word, including tools that arrive later from an MCP server, so the decision to send is always made with the sending tool in front of the model. The approval machinery is the second kind: no tool is offered for it today, and a name carrying `sentinel`, `gatekeeper`, `grant` or `approval` is refused by `use_tool` on sight. The classification is one function over three named sets in `nanomuse/tools/bridge.py`, and a test walks every tool the runtime ships and fails if one is in no set, so a new tool cannot drift in unclassified. Tools that arrive at run time with generated names (MCP tools, device tools) are classified by the same rules: exempt by word when a word matches, bridged otherwise.
-
-Inside a squad preset the bridge reaches only the tools the preset's face holds, because the bridge is built over the collection the agent was given, and the named call still passes the preset's read-only gate and risk ceiling in front of the Sentinel. The envelope presents the named call's own assessment and family risk, so those layers judge the call the model named, not the envelope around it.
-
-`enabled` is the only switch, and it is set by hand: nothing turns the bridge on by itself, and a run with the bridge off carries exactly the tool list a run without it carries.
-
-The bridge buys context headroom for small-window and cheaper models. It does not save money: a bridged call costs what the direct call costs, and a find first is one short schema listing more. It exists so a model with little room can still reach the whole tool set.
+Core tools and tools such as `send_email`, `device_notify` and `delegate` stay on the
+direct list. A lookup does not grant permissions. The Sentinel checks both `use_tool`
+and the requested tool, so you may see two approval prompts. Subtasks keep their own
+tool and risk limits. Tool lookup makes no separate model call, but asking the model
+to choose a tool after a lookup may cost another turn. The switch is off by default.
 
 ## `[server]`
 

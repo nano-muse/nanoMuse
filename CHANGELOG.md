@@ -12,6 +12,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Runtime
 
+- Added optional tool lookup for models with small context windows. The runtime checks permissions for the selected tool, including when its arguments arrive as JSON text. For #926.
 - Fixed a repeated sync overwriting a pending edit to a profile document, including files with no final newline. For #1226.
 - Fixed a delayed reminder resetting the next check-in after you changed or disabled it. For #1227.
 - Kept screenshot captions and other runtime prompts with their original exchange when trimming long chats, including reopened chats. For #1228.
@@ -53,7 +54,6 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Changed the MartLLM default to `deepseek/deepseek-v4.1-flash` after `openai/gpt-5.4-mini` disappeared from its model list. Existing model choices and key destinations stayed the same.
 - Fixed follow-up messages failing after a step-limit summary requested a tool. An interrupted summary no longer tells the next turn to stop using tools.
 - Added SearchApi as an optional source of Google results with your own key. The connection test and web search both reject incomplete replies. DuckDuckGo remains the default.
-- Kept the tool bridge manual: `[tool_bridge] enabled` is its only switch, and a run with the bridge off carries the same tool list as before. Tests cover manual lookup, including `profile_doc`. For #926.
 
 ### Web
 
@@ -453,7 +453,6 @@ cross-device approval boundaries. The relay is 0.32.0; 1.0.9 clients remain comp
 - Pinned browser connections to the public addresses that passed validation, blocking DNS rebinding to local services. Agent-written HTML and SVG files no longer ran scripts or opened network connections, and screen actions without a device-reported element required approval instead of trusting the model's label.
 
 - Kept routine and goal recovery idempotent when a restart happened between source and delivery commits, and stopped retrying current Responses API prompt, policy and image input errors as transient provider failures.
-- **An experimental tool bridge let a run carry a shorter tool list, off by default.** With `[tool_bridge]` on, the list sent on every model call kept a direct core (terminate, ask_user, files, shell, python_execute, web_search, web_fetch) plus two new meta tools, and the remaining tools were reached by name: find_tools searched a word index over their names, one-line purposes and keywords and returned the full schema of the best three matches, saying plainly when nothing matched, and use_tool ran a named tool through the same Sentinel guard, audit log and cost ledger as a direct call, presenting the named call's own assessment to every layer in front of the Sentinel. Sending tools (send_email, device_notify, delegate, and any tool whose name carries a sending word) and the approval machinery's names never went through the bridge and stayed listed directly, and a test walks every shipped tool so a new one cannot arrive unclassified. Inside a squad preset the bridge reached only the preset's face, and the named call still passed the preset's read-only gate and risk ceiling. Discovery and execution follow the tool collection as it stands at the time of the call, so MCP tools that join after the agent is built are reachable through the bridge and a tool removed from the collection is no longer reachable through it. The bridge buys context headroom for small-window models, not savings: a bridged call costs what the direct call costs.
 
 - Fixed browser-enabled Docker builds failing because the Playwright driver could not load `libatomic.so.1`, and added a Chromium startup check alongside the standard image build in CI.
 

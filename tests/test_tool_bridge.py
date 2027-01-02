@@ -250,6 +250,17 @@ def test_use_tool_assessment_is_the_target_calls_own(settings: Settings) -> None
     assert assessment.summary.startswith("use_tool: ")
 
 
+def test_encoded_arguments_show_the_same_profile_update_for_approval(settings: Settings) -> None:
+    coll = registry(settings)
+    coll.add(ProfileDoc(docs=PersonaDocStore(settings.data_dir)))
+    use = ToolBridge(coll, CountingGuard()).get("use_tool")
+    assert use is not None
+    update = {"action": "write", "doc": "user", "content": "Prefers tea."}
+    assessment = use.assess({"name": "profile_doc", "arguments": json.dumps(update)})
+    assert assessment.risk == RiskLevel.MODERATE
+    assert "update USER.md" in assessment.summary
+
+
 # -------------------------------------------------------------- view and switch
 
 
