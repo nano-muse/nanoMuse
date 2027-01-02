@@ -406,16 +406,19 @@ enum NanoMuseCloud {
         _ = try await call("POST", "/v1/auth/code", body: ["identifier": sanitizeIdentifier(identifier)], token: nil)
     }
 
+    /// Bind the new key to this installation even if the hub has not connected yet.
+    private static func signInFields(_ identifier: String) -> [String: Any] {
+        ["identifier": sanitizeIdentifier(identifier), "device": deviceName,
+         "device_id": NanoMuseHub.shared.deviceId, "device_kind": "phone"]
+    }
+
     /// Exchange the code for a key and make the relay a usable provider: instance, key, models
     /// and a default group with the recommended chat model (only if the user has none yet).
     /// Returns the account as the relay sees it.
     static func verify(identifier: String, code: String, invite: String = "") async throws -> Account {
         let base = baseURL
-        var body: [String: Any] = [
-            "identifier": sanitizeIdentifier(identifier),
-            "code": sanitizeCode(code),
-            "device": deviceName,
-        ]
+        var body = signInFields(identifier)
+        body["code"] = sanitizeCode(code)
         // A friend's code on a first sign-in (relay 0.12+): both get credit once this account makes its first request; older relays ignore it.
         let cleanInvite = sanitizeIdentifier(invite)
         if !cleanInvite.isEmpty { body["invite"] = cleanInvite.uppercased() }
@@ -426,11 +429,9 @@ enum NanoMuseCloud {
     /// The other way in: the account's password instead of a code (relay 0.12+).
     static func login(identifier: String, password: String) async throws -> Account {
         let base = baseURL
-        let reply = try await call(
-            "POST", "/v1/auth/login",
-            body: ["identifier": sanitizeIdentifier(identifier), "password": password, "device": deviceName],
-            token: nil
-        )
+        var body = signInFields(identifier)
+        body["password"] = password
+        let reply = try await call("POST", "/v1/auth/login", body: body, token: nil)
         return try await adopt(reply, from: base)
     }
 
@@ -459,6 +460,8 @@ enum NanoMuseCloud {
         // an account a sign-in reached without a sign-out (nothing of it is deleted without
         // the sheet's question: it is put aside, as *Keep* would)
         let before = NanoMuseAccountData.shared.current
+        // No writes during the interval where the new key and the old account coexist.
+        NanoMuseActivitySync.shared.reset(suspend: true)
 
         // One instance per relay: signing in again on the same phone refreshes the key and
         // keeps the entries and groups that already point at it.
@@ -585,6 +588,8 @@ enum NanoMuseCloud {
             return AppLocalized("This relay is private; that address is not on its list.")
         case "bad_key":
             return AppLocalized("This sign-in is no longer valid. Sign in again.")
+        case "device_mismatch":
+            return AppLocalized("Sign in again")
         case "account_deleted":
             return AppLocalized("This account was deleted. Sign in again to start a new one.")
         case "out_of_tokens":

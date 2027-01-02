@@ -398,6 +398,7 @@ final class NanoMuseHub: ObservableObject {
             NanoMusePresence.shared.refresh()
             // The hub does not replay notifications missed during disconnects.
             NanoMuseSync.shared.pull()
+            NanoMuseActivitySync.shared.pull()
             NanoMuseProfileSync.shared.pull()
             NanoMuseDocsSync.shared.pull()
             NanoMuseProviderSync.shared.pull()

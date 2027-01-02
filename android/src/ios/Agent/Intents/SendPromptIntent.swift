@@ -448,6 +448,10 @@ final class ShortcutNotificationDelegate: NSObject, UNUserNotificationCenterDele
         } else if response.notification.request.identifier == NanoMuseDeadlineNotifications.identifier,
            let info = userInfo as? [String: String] {
             DispatchQueue.main.async { NanoMuseDeadlineNotifications.shared.tapped(info) }
+        // nanoMuse: only the exact account and revision may open this plan after unlocking.
+        } else if response.notification.request.identifier.hasPrefix(NanoMuseActivitySync.notificationPrefix),
+                  let value = userInfo["proposal"] as? String {
+            DispatchQueue.main.async { NanoMuseActivitySync.shared.tapped(value) }
         } else if let sessionId = userInfo["sessionId"] as? String {
             DispatchQueue.main.async {
                 // Buffer first (cold-launch consumer), then post (warm-path

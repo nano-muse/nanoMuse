@@ -588,6 +588,7 @@ struct NanoMuseHomeView: View {
         }
         .nmOnChange(of: outreach.tapRevision) { _ in openDeadlineFeedIfNeeded() }
         .nmOnChange(of: deadlineAlerts.tapVersion) { _ in openDeadlineFeedIfNeeded() }
+        .onReceive(NanoMuseActivitySync.shared.$tapVersion.dropFirst().receive(on: RunLoop.main)) { _ in openDeadlineFeedIfNeeded() }
         .nmOnChange(of: deadlineLocks.appIsLocked) { locked in
             if locked { spaces.preview = nil }
             openDeadlineFeedIfNeeded()
@@ -760,7 +761,12 @@ struct NanoMuseHomeView: View {
     }
 
     private func openDeadlineFeedIfNeeded() {
-        if outreach.takeTap() {
+        let reviewingPlan = NanoMuseActivitySync.shared.takeTap()
+        if reviewingPlan || outreach.takeTap() {
+            if reviewingPlan {
+                spaces.preview = nil
+                showChatMenuOrderSheet = false
+            }
             showClassic = false
             showNanoMuseSettings = false
             showCoding = false
@@ -773,7 +779,7 @@ struct NanoMuseHomeView: View {
             showChatFiles = false
             chatPath.removeAll()
             drawerOpen = false
-            tab = .chat
+            tab = reviewingPlan ? .goals : .chat
         } else if deadlineAlerts.takeTap() {
             drawerOpen = false
             tab = .feed

@@ -84,6 +84,9 @@ struct NanoMuseSyncSection: View {
                 }
             }
             .disabled(!signedIn || !on || busy)
+            if signedIn && on {
+                NanoMuseActivityControls().disabled(busy)
+            }
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 Text(AppLocalized("Your chat history is synced through nanoMuse Cloud so every device shows the same conversations."))
@@ -107,17 +110,20 @@ struct NanoMuseSyncSection: View {
                         Task { @MainActor in
                             defer { busy = false }
                             await sync.deleteSynced()
-                            message = sync.lastError ?? AppLocalized("The synced conversations are removed from nanoMuse Cloud. The chats on your devices stay.")
+                            message = sync.lastError ?? AppLocalized("Shared copies removed. Each device keeps its originals.")
                         }
                     }
                     Button(AppLocalized("Cancel"), role: .cancel) {}
                 } message: {
-                    Text(AppLocalized("Removes what nanoMuse Cloud holds of your conversations. Every device keeps its own chats; the switch stays as it is."))
+                    Text(AppLocalized("This removes shared chats, Feed posts and goals from nanoMuse Cloud. Each device keeps its originals. Feed and goal sharing turn off."))
                 }
             } footer: {
                 Text(AppLocalized("Deleting a chat on one device deletes it on all of them. The text is stored as it is: your devices and whoever runs the relay can read it, nobody else."))
             }
-            .task { await sync.refreshState() }
+            .task {
+                await sync.refreshState()
+                NanoMuseActivitySync.shared.pull()
+            }
         }
     }
 }

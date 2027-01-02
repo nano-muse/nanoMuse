@@ -156,6 +156,7 @@ final class NanoMuseAccountData {
     /// one of them is deleted, its sync table included (so a later sign-in never reads the
     /// gap as deletions and tombstones the account's chats on its other devices).
     func leave(account: String, keep: Bool) async {
+        NanoMuseActivitySync.shared.reset(suspend: true)
         NanoMuseFeedWriter.accountChanging(true)
         NanoMuseRemoteApprovals.shared.resetAllSessionGrants()
         NanoMuseChatOutreach.shared.changeAccount(true)
@@ -318,6 +319,7 @@ final class NanoMuseAccountData {
             ("feed-chat", NanoMuseDirs.root.appendingPathComponent("feed-chat", isDirectory: true)),
             ("feed-preferences.md", NanoMuseDirs.root.appendingPathComponent("feed-preferences.md")),
             ("goals.json", NanoMuseDirs.root.appendingPathComponent("goals.json")),
+            ("activity-sync.json", NanoMuseActivitySync.file),
             ("routines.json", NanoMuseDirs.root.appendingPathComponent("routines.json")),
             ("device-chats.json", NanoMuseDeviceConversations.fileURL),
             ("avatar", NanoMuseFaceStore.directory),
