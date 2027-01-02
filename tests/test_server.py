@@ -294,6 +294,32 @@ def test_approval_card_flow(server, settings: Settings):
     assert client.delete("/api/approvals").status_code == 200
 
 
+def test_revoke_one_permission_leaves_other_scopes_and_replacements_alone(server):
+    client, service, _ = server
+    sentinel = service.app.sentinel
+    store = sentinel.grants
+    store.add("shell", "echo", "always")
+    sentinel.settings.taint_tracking = not sentinel.settings.taint_tracking
+    store.add("shell", "echo", "conversation", "a")
+    store.add("shell", "echo", "conversation", "b")
+    rows = client.get("/api/activity").json()["grants"]
+    paused, first, second = rows
+    assert paused["paused"] and not first["paused"] and not second["paused"]
+    path = "/api/approvals/grants/shell:echo"
+    assert client.delete(path, params={"row_id": paused["row_id"]}).status_code == 200
+    assert client.get("/api/activity").json()["grants"] == [first, second]
+
+    # A stale button must not remove the new permission for the same chat and target.
+    store.add("shell", "echo", "conversation", "a")
+    assert client.delete(path, params={"row_id": first["row_id"]}).status_code == 404
+    assert client.delete(path, params={"row_id": second["row_id"]}).status_code == 200
+    assert [g.conversation_id for g in sentinel.active_grants()] == ["a"]
+    # Older callers can still revoke all permissions for one key.
+    store.add("shell", "echo", "always")
+    assert client.delete(path).status_code == 200
+    assert not sentinel.active_grants()
+
+
 @pytest.mark.parametrize("mode", ["unattended", "unattended_local"])
 def test_unattended_saves_mode_and_only_runs_newly_permitted_steps(server, settings, mode):
     from nanomuse.config import apply_app_settings, load_app_settings

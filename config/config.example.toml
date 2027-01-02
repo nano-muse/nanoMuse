@@ -145,6 +145,10 @@ egress_allowlist = [
   "pypi.org", "*.pypi.org",
 ]
 taint_tracking = true
+# Sign each audit entry with a hash chain so later edits are found by
+# `nanomuse audit --verify`. Off by default: entries stay plain and no
+# signing key is read or made. Verification checks signed entries either way.
+audit_signing = false
 
 # Fine-grained rules (first match wins). `match` values are glob patterns on arguments.
 [[sentinel.rules]]
@@ -407,10 +411,11 @@ sync = true              # default for the account-wide Data controls → Sync s
 # ------------------------------------------------------------------------------
 [decider]
 enabled = false          # enabling adds one model call per task and can cost extra
-mode = "shadow"          # log only, no model or permission changes
+mode = "shadow"          # "shadow" logs only; "active" may route a run to escalated_model
 threshold = 0.6          # scores at or above this value are logged as escalated
 timeout_seconds = 1.5    # continue without a score after this wait
 model = ""               # empty: this turn's model, or set a model on the same provider
+escalated_model = ""     # active mode only: the stronger model a hard run is routed to
 
 # ------------------------------------------------------------------------------
 # The squad task ledger (experimental): dispatches a formed squad makes
@@ -425,6 +430,14 @@ stall_after_errors = 3   # identical errors in a row, with no successful tool ca
 max_tool_calls = 0       # cap on one subtask's tool calls; 0 means no cap of the watch's own
 # a squad's root risk ceiling is named by the caller forming the squad, not by a key
 # here; it defaults to sensitive, no extra limit (docs/configuration.md, [squad])
+
+# ------------------------------------------------------------------------------
+# The tool bridge (experimental): the tool list keeps a direct core plus
+# find_tools and use_tool; the rest is reached by name, through the same
+# Sentinel guard (docs/configuration.md)
+# ------------------------------------------------------------------------------
+[tool_bridge]
+enabled = false          # off by default; set by hand, and shrinks the list the model carries
 
 # ------------------------------------------------------------------------------
 # The hub: this computer as one of the account's devices (docs/hub.md)

@@ -334,6 +334,11 @@ class SentinelSettings(BaseModel):
     )
     rules: list[SentinelRule] = Field(default_factory=list)
     audit_file: Path | None = None
+    # Sign each audit entry with a hash chain (docs/sentinel.md). Opt-in:
+    # off by default, entries stay plain and no signing key is read or made.
+    # Turning it off again does not orphan a signed log: verification checks
+    # signed entries either way.
+    audit_signing: bool = False
     # Enable taint tracking: once the agent has read private data, network egress to
     # non-allowlisted destinations requires approval.
     taint_tracking: bool = True
@@ -928,13 +933,15 @@ class CostSettings(BaseModel):
 
 
 class DeciderSettings(BaseModel):
-    """Optional difficulty scoring on the current provider, for observation only."""
+    """Optional difficulty scoring. Shadow mode only logs the score; active mode
+    can use a stronger model on the selected provider for a single task."""
 
     enabled: bool = False
-    mode: Literal["shadow"] = "shadow"
+    mode: Literal["shadow", "active"] = "shadow"
     threshold: float = Field(default=0.6, ge=0, le=1)
     timeout_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
     model: str = ""
+    escalated_model: str = ""
 
 
 class SquadSettings(BaseModel):
@@ -973,6 +980,31 @@ class SquadSettings(BaseModel):
     max_tool_calls: int = Field(default=0, ge=0)
 
 
+class ToolBridgeSettings(BaseModel):
+    """The tool bridge (experimental): fewer tools per call, the rest by name.
+
+    Off by default, and off means the model's tool list is exactly
+    what it was: every tool, in full.  With it on, the list the model
+    is given each call keeps a small direct core (the conversation
+    controls and the everyday workspace, command and web tools) plus
+    two meta tools, ``find_tools`` and ``use_tool``; the remaining
+    tools are reached through them.  A call made through ``use_tool``
+    goes through the same Sentinel guard as a direct call, so
+    approvals, grants and the audit record work exactly as before.
+    Sending tools (mail, notifications, a task handed to another
+    device) and anything named like the approval machinery itself
+    never travel the bridge: they stay direct, always.  The point is
+    room in the context window for small or cheap models, not money:
+    a bridged call costs the same as a direct one, plus one short
+    listing of a schema when the model looks a tool up first.
+
+    ``enabled`` is the only switch, and it is set by hand: there is
+    no mode that turns the bridge on by itself.
+    """
+
+    enabled: bool = False
+
+
 class Settings(BaseModel):
     data_dir: Path = DEFAULT_DATA_DIR
     log_level: str = "INFO"
@@ -998,6 +1030,7 @@ class Settings(BaseModel):
     cost: CostSettings = Field(default_factory=CostSettings)
     decider: DeciderSettings = Field(default_factory=DeciderSettings)
     squad: SquadSettings = Field(default_factory=SquadSettings)
+    tool_bridge: ToolBridgeSettings = Field(default_factory=ToolBridgeSettings)
     # Where the settings came from (informational).
     source: str | None = None
     # Calendar feeds explicitly present in the TOML file before app-settings.json was

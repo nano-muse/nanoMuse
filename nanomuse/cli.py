@@ -298,7 +298,12 @@ async def _slash(cmd: str, muse) -> bool:  # noqa: ANN001
                 "session": "until restart",
                 "always": "always",
             }.get(g.scope, f"until {_local_time(g.to_dict()['expires_at'] or '')}")
-            console.print(f"  [cyan]{g.key}[/cyan]  {until}")
+            paused = (
+                "  [yellow]paused[/yellow] (the policy changed since it was given)"
+                if g.paused
+                else ""
+            )
+            console.print(f"  [cyan]{g.key}[/cyan]  {until}{paused}")
     elif name == "revoke":
         if muse.sentinel.revoke(arg.strip()):
             console.print(f"[dim]revoked {arg.strip()}[/dim]")
@@ -1612,11 +1617,45 @@ def audit(
     config: ConfigOpt = None,
     n: Annotated[int, typer.Option("-n", help="Entries to show")] = 20,
     as_json: Annotated[bool, typer.Option("--json", help="Raw JSON lines")] = False,
+    verify: Annotated[bool, typer.Option("--verify", help="Check the hash chain instead")] = False,
 ) -> None:
     """Show the most recent audit entries."""
     from nanomuse.sentinel import AuditLog
 
     s = _settings(config)
+    if verify:
+        # Verification that cannot start (no log, no usable signing key, an
+        # unreadable path) is one clear line and exit 2, the same split the
+        # module entry point makes: 1 means the chain itself failed, 2 means
+        # it could not be checked at all. Never a traceback, and never a
+        # missing log reported as a clean check of zero entries.
+        if not s.audit_file.exists():
+            console.print(
+                f"[red]cannot verify: audit log not found:[/red] "
+                f"{rich_escape(str(s.audit_file))}\n"
+                "Check the data directory, or [bold]sentinel.audit_file[/bold] in config.toml."
+            )
+            raise typer.Exit(2)
+        try:
+            report = AuditLog(s.audit_file).verify()
+        except (RuntimeError, ValueError, OSError) as exc:
+            console.print(
+                f"[red]cannot verify audit log[/red] {rich_escape(str(s.audit_file))}: "
+                f"{rich_escape(str(exc))}"
+            )
+            raise typer.Exit(2) from exc
+        console.print(
+            f"checked={report.checked} unsigned={report.unsigned} "
+            f"corrupt={len(report.corrupt)} broken={len(report.broken)} "
+            f"last_seq={report.last_seq}"
+        )
+        for item in report.corrupt:
+            console.print(f"[red]corrupt line {item['line']}: {item['reason']}[/red]")
+        for item in report.broken:
+            console.print(f"[red]broken line {item['line']}: {'; '.join(item['reasons'])}[/red]")
+        if not report.ok:
+            raise typer.Exit(1)
+        return
     entries = AuditLog(s.audit_file).tail(n)
     if as_json:
         for e in entries:
@@ -1932,7 +1971,9 @@ async def _doctor(settings: Settings, check_model: bool) -> None:
     )
     line(
         None,
-        f"sentinel: {settings.sentinel.mode} mode · taint tracking {'on' if settings.sentinel.taint_tracking else 'off'}",
+        f"sentinel: {settings.sentinel.mode} mode · taint tracking "
+        f"{'on' if settings.sentinel.taint_tracking else 'off'} · audit signing "
+        f"{'on' if settings.sentinel.audit_signing else 'off'}",
     )
     if app_ is not None and app_.memory is not None:
         emb = app_.embedder

@@ -251,6 +251,7 @@ taint_tracking     = true
 egress_allowlist   = ["duckduckgo.com", "*.duckduckgo.com", "wikipedia.org", "*.wikipedia.org",
                       "github.com", "*.github.com", "*.githubusercontent.com", "pypi.org", "*.pypi.org"]
 audit_file         = ""              # default <data_dir>/audit.jsonl
+audit_signing      = false           # true signs audit entries (hash chain); off by default
 
 [[sentinel.rules]]                   # first match wins; values are glob patterns matched against str(arg)
 tool   = "shell"
@@ -564,7 +565,7 @@ control for this budget.
 ## `[decider]`
 
 To see how often a task would reach a difficulty threshold, set `enabled = true`.
-The Python runtime keeps the task's model and Sentinel permissions unchanged.
+The default `shadow` mode only observes. Neither mode changes Sentinel permissions.
 By default there is no scoring request or log.
 
 ```toml
@@ -574,6 +575,7 @@ mode = "shadow"
 threshold = 0.6
 timeout_seconds = 1.5
 model = ""
+escalated_model = ""
 ```
 
 When enabled, each task that passes the monthly budget check starts with one extra
@@ -590,6 +592,21 @@ model reply. Scoring is separate from [task budgets](runtime-budgets.md).
 With the [cost ledger](#cost) enabled, completed scoring calls count toward monthly
 spending as `decider:task_difficulty`, even for invalid replies. A timeout without
 a reply leaves no charge in the ledger, though the provider may still bill you.
+
+To route difficult tasks, set `mode = "active"` and name an `escalated_model` on the
+same provider. For each task, including a squad subtask, the runtime adds up the
+probabilities of difficulty levels at or above `threshold` (the highest two levels
+at 0.6). If that sum, `p_escalate`, reaches the same threshold and the new client is
+ready, the runtime switches models for that task only. It uses the provider selected
+for that turn and restores the original model afterward. If the new client cannot be
+created, a later task can try again.
+
+`acted` in the active log says whether the model actually changed. It can differ from
+`would_choose`, which compares the weighted score rather than `p_escalate`. An empty
+`escalated_model`, the same model or an unavailable client leaves the model unchanged.
+The log includes the model and the reason when no switch was made. The optional
+`scripts/decider_calibration.py` checks thresholds on synthetic tasks. It makes real
+model requests and can incur charges.
 
 ## `[squad]`
 
@@ -657,6 +674,24 @@ async def main() -> None:
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+## `[tool_bridge]`
+
+```toml
+[tool_bridge]
+enabled = false
+```
+
+If tool descriptions take up too much of a model's context window, set `enabled = true`
+to send a shorter list. The model can search for more tools with `find_tools`, which
+returns up to three matching schemas, and call one by name with `use_tool`. The list
+tracks tools added or removed while the app is running, including MCP tools.
+
+Core tools and tools such as `send_email`, `device_notify`, `delegate` and `peers` stay on the
+direct list. A lookup does not grant permissions. The Sentinel checks both `use_tool`
+and the requested tool, so you may see two approval prompts. Subtasks keep their own
+tool and risk limits. Tool lookup makes no separate model call, but asking the model
+to choose a tool after a lookup may cost another turn. The switch is off by default.
 
 ## `[server]`
 

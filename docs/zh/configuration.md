@@ -270,6 +270,7 @@ taint_tracking     = true
 egress_allowlist   = ["duckduckgo.com", "*.duckduckgo.com", "wikipedia.org", "*.wikipedia.org",
                       "github.com", "*.github.com", "*.githubusercontent.com", "pypi.org", "*.pypi.org"]
 audit_file         = ""              # default <data_dir>/audit.jsonl
+audit_signing      = false           # true 时为审计记录签名（哈希链），默认关闭
 
 [[sentinel.rules]]                   # first match wins; values are glob patterns matched against str(arg)
 tool   = "shell"
@@ -593,7 +594,7 @@ output_per_million = 0.5
 
 ## `[decider]` {#decider}
 
-要了解有多少任务会达到指定的难度阈值，可以设置 `enabled = true`。评分不会改变 Python 运行时执行任务所用的模型，也不影响哨兵的权限判断。默认不发起评分请求，也不写评分日志。
+要了解有多少任务会达到指定的难度阈值，可以设置 `enabled = true`。默认的 `shadow` 模式只记录评分。两种模式都不会改变哨兵的权限判断。默认不发起评分请求，也不写评分日志。
 
 ```toml
 [decider]
@@ -602,11 +603,16 @@ mode = "shadow"
 threshold = 0.6
 timeout_seconds = 1.5
 model = ""
+escalated_model = ""
 ```
 
 开启后，每个通过月预算检查的任务都会先向本轮使用的服务商额外请求一次评分。请求只发送任务开头最多 2,000 个字符，不附带对话历史、附件或工具。`model` 留空时使用本轮模型，也可以指定同一服务商的其他模型。评分可能产生额外费用，也会增加等待时间。运行时最多等待 `timeout_seconds` 秒；请求失败或回复格式不正确时，任务照常继续。
 
 `data_dir` 下的 `decider-log.jsonl` 会记录等待时间、所发文本的哈希值，以及失败类别或 0 到 1 之间的难度分数。分数达到 `threshold` 时，`would_choose` 记为 `escalated`，低于阈值则记为 `default`。评分日志不保存任务原文或模型回复。评分不占用[单次任务预算](runtime-budgets.md)。启用[费用账本](#cost)后，收到回复的评分请求会以 `decider:task_difficulty` 记入当月费用，即使回复格式不正确。超时未收到回复时，账本不会记这笔费用，但服务商仍可能收费。
+
+如需让复杂任务使用更强的模型，将 `mode` 设为 `"active"`，并在 `escalated_model` 填写同一服务商的另一个模型名。对每个任务（包括小组子任务），运行时会把难度达到 `threshold` 的各档概率相加。默认阈值 0.6 对应最高两档。只有当概率之和 `p_escalate` 也达到这个阈值，且新模型客户端可用时，才会为本次任务切换模型。评分和任务都使用本轮选定的服务商，任务结束后恢复原模型。客户端暂时无法创建时，下个任务仍可重试。
+
+`active` 模式的日志里，`acted` 表示实际有没有切换模型。它可能与 `would_choose` 不同，后者比较的是加权分数，而不是 `p_escalate`。`escalated_model` 留空、与当前模型同名或客户端不可用时，任务继续使用原模型。日志会记录所用模型和未切换的原因。可选脚本 `scripts/decider_calibration.py` 可用模拟任务评估阈值，会实际调用模型，可能产生费用。
 
 ## `[squad]` {#squad}
 
@@ -674,6 +680,17 @@ async def main() -> None:
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+## `[tool_bridge]` {#tool_bridge}
+
+```toml
+[tool_bridge]
+enabled = false
+```
+
+工具说明占用太多上下文时，可以设置 `enabled = true`，缩短每次发给模型的工具列表。模型可以用 `find_tools` 查找其他工具，最多返回三个匹配工具及其参数说明，再用 `use_tool` 按名称调用。运行中新增或移除的工具也会反映在查询结果里，包括 MCP 工具。
+
+核心工具和 `send_email`、`device_notify`、`delegate`、`peers` 等工具仍然直接列出。查到工具并不表示已获许可。哨兵会分别检查 `use_tool` 和实际调用的工具，因此可能需要两次审批。子任务仍受自身的工具范围和风险上限约束。查找工具本身不会调用模型，但让模型根据查找结果选择工具可能多用一轮。此功能默认关闭。
 
 ## `[server]` {#server}
 

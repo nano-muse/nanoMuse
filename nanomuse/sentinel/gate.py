@@ -34,6 +34,7 @@ from nanomuse.sentinel.grants import (
     GrantStore,
     grant_key,
     normalize_scope,
+    policy_fingerprint,
     wire_grant_target,
 )
 from nanomuse.sentinel.policy import Decision, Policy
@@ -143,7 +144,9 @@ class Sentinel:
         self._sensitive_locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
             WeakValueDictionary()
         )
-        self.grants = GrantStore(persistent_approvals_file)
+        self.grants = GrantStore(
+            persistent_approvals_file, fingerprint=lambda: policy_fingerprint(self.settings)
+        )
         self.reviewer: SentinelReviewer | None = None
         # Wait only for this conversation's approval for a tool, then reassess policy
         # and grants. Other conversations must not wait on its unanswered card.
@@ -302,8 +305,8 @@ class Sentinel:
     def forget_approvals(self) -> None:
         self.grants.clear()
 
-    def revoke(self, key: str) -> bool:
-        return self.grants.revoke(key)
+    def revoke(self, key: str, *, row_id: str | None = None) -> bool:
+        return self.grants.revoke(key, row_id=row_id)
 
     def active_grants(self) -> list[Grant]:
         ctx = _current_task.get()

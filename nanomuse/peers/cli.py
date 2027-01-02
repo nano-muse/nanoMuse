@@ -41,7 +41,7 @@ def _service(config: Path | None) -> Iterator[PeerService]:
             s.data_dir,
             own_url=s.server.local_url,
             redact=vault.redact,
-            audit=AuditLog(s.audit_file).record,
+            audit=AuditLog(s.audit_file, signing=s.sentinel.audit_signing).record,
         )
     except ValueError as exc:
         console.print(str(exc), style="red")

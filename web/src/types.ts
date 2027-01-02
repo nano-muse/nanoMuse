@@ -98,6 +98,7 @@ export type GrantScope = "once" | "conversation" | "session" | "24h" | "always";
 
 export interface Grant {
   key: string;
+  row_id: string;
   tool: string;
   target: string | null;
   scope: GrantScope;
@@ -105,6 +106,8 @@ export interface Grant {
   expires_at: string | null;
   task_id?: string | null;
   conversation_id?: string | null;
+  /** The approval policy changed since this was given: listed and revocable, but it settles nothing. */
+  paused?: boolean;
 }
 
 export interface QuestionEvent extends BaseEvent {

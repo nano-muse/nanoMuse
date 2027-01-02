@@ -24,7 +24,7 @@ from nanomuse.schema import Function, ToolCall
 from nanomuse.sentinel import AuditLog, Sentinel
 from nanomuse.server.api import create_app
 from nanomuse.server.service import MuseService
-from nanomuse.tools import Peers, PythonExecute, Shell
+from nanomuse.tools import Peers, PythonExecute, Shell, ToolBridge, ToolCollection
 from nanomuse.ui import ApprovalDecision, HeadlessUI
 
 
@@ -70,6 +70,24 @@ def net() -> Net:
 async def connect(alice: PeerService, bob: PeerService) -> None:
     await bob.accept(alice.invite())
     await alice.approve(alice.peer("Bob", "asked"))
+
+
+@pytest.mark.parametrize("signing", [True, False])
+async def test_peer_cli_honours_audit_settings(net: Net, tmp_path: Path, monkeypatch, signing):
+    monkeypatch.setitem(sys.modules, "keyring", None)
+    config, log = tmp_path / "config.toml", tmp_path / "audit.jsonl"
+    config.write_text(
+        f"data_dir = {json.dumps(str(tmp_path / 'Alice'))}\n"
+        "[peers]\nenabled = true\nname = 'Alice'\nurl = 'http://alice.example'\n"
+        f"[sentinel]\naudit_file = {json.dumps(str(log))}\naudit_signing = {str(signing).lower()}\n",
+        encoding="utf-8",
+    )
+    with cli_module._service(config) as alice:
+        alice._transport = net
+        net.hosts["alice.example"] = alice
+        await connect(alice, make(net, tmp_path, "Bob"))
+    report = AuditLog(log).verify()
+    assert report.ok and (report.checked, report.unsigned) == ((1, 0) if signing else (0, 1))
 
 
 @pytest.fixture
@@ -650,6 +668,23 @@ def call_of(args: dict[str, Any]) -> ToolCall:
 
 def guard(tmp_path: Path, ui: Card, **settings: Any) -> Sentinel:
     return Sentinel(SentinelSettings(**settings), AuditLog(tmp_path / "a.jsonl"), ui)
+
+
+async def test_peer_notes_stay_direct_and_still_ask_with_a_grant(pair, net: Net, tmp_path: Path):
+    alice, bob = pair
+    ui, tool = Card(approve=False), Peers(service=alice)
+    sentinel = guard(tmp_path, ui, mode="auto")
+    sentinel.grants.add("peers", None, "always")
+    assert sentinel.grants.match("peers") is not None
+    bridge = ToolBridge(ToolCollection(tool), sentinel)
+    use, before = bridge.get("use_tool"), len(net.sent)
+    assert bridge.get("peers") is tool and use is not None
+    args = {"action": "note", "peer": bob.identity.id, "text": "hi"}
+    indirect = await use.execute(name="peers", arguments=args)
+    assert indirect.error and "never runs through the tool bridge" in indirect.error
+    assert (await sentinel.guard(call_of(args), tool)).error
+    assert len(ui.cards) == 1 and ui.cards[0].grant_options == ["once"]
+    assert len(net.sent) == before
 
 
 @pytest.mark.parametrize(
