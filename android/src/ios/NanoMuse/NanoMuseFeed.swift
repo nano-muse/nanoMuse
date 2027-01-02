@@ -30,6 +30,12 @@ struct NanoMusePost: Identifiable, Equatable {
     var preparationChat: String? = nil
     var preparationKey: String? = nil
     var citations: [NanoMuseFeedPreparation.Citation]? = nil
+    /// The daily file index can be reused after deletion. Never reuse an id on the relay.
+    var syncID: String? = nil
+
+    var plainTextEligible: Bool {
+        preparationGoal == nil && preparationChat == nil && preparationKey == nil && citations == nil
+    }
 
     var id: String { "\(day)/" + String(format: "%02d", index) }
 
@@ -83,6 +89,7 @@ struct NanoMusePost: Identifiable, Equatable {
             s += "citations: " + String(decoding: encoded, as: UTF8.self) + "\n"
         } else if !source.isEmpty { s += "source: \(source.map(Self.escape).joined(separator: "; "))\n" }
         s += "created: \(Self.iso.string(from: createdAt))\n"
+        if let syncID { s += "sync-id: \(Self.escape(syncID))\n" }
         if let preparationGoal { s += "preparation-goal: \(Self.escape(preparationGoal))\n" }
         if let preparationChat { s += "preparation-chat: \(Self.escape(preparationChat))\n" }
         if let preparationKey { s += "preparation-key: \(Self.escape(preparationKey))\n" }
@@ -103,7 +110,7 @@ struct NanoMusePost: Identifiable, Equatable {
         let citations = meta["citations"].flatMap { try? JSONDecoder().decode([NanoMuseFeedPreparation.Citation].self, from: Data($0.utf8)) }
         let source = citations?.map(\.display) ?? (meta["source"] ?? "").split(separator: ";").map { unescape(String($0)) }.filter { !$0.isEmpty }
         let type = (meta["type"] ?? "").isEmpty ? "note" : meta["type"]!
-        return NanoMusePost(day: day, index: index, title: title, type: type, emoji: meta["emoji"] ?? "", body: body.trimmingCharacters(in: .whitespacesAndNewlines), source: source, createdAt: created, liked: meta["liked"] == "true", file: file, preparationGoal: meta["preparation-goal"], preparationChat: meta["preparation-chat"], preparationKey: meta["preparation-key"], citations: citations)
+        return NanoMusePost(day: day, index: index, title: title, type: type, emoji: meta["emoji"] ?? "", body: body.trimmingCharacters(in: .whitespacesAndNewlines), source: source, createdAt: created, liked: meta["liked"] == "true", file: file, preparationGoal: meta["preparation-goal"], preparationChat: meta["preparation-chat"], preparationKey: meta["preparation-key"], citations: citations, syncID: meta["sync-id"])
     }
 
     static func splitFrontMatter(_ text: String) -> ([String: String], String) {
@@ -290,6 +297,7 @@ final class NanoMuseFeedStore: ObservableObject {
     }
 
     func canShow(_ post: NanoMusePost) -> Bool {
+        if let id = post.syncID, NanoMuseActivitySync.shared.state?.feed.pendingLocalDeletes.contains(id) == true { return false }
         if let chat = post.preparationChat {
             guard NanoMuseFeedChatIndex.allows(chat), let key = post.preparationKey, liveChatKeys.contains(key) else { return false }
         }
@@ -311,6 +319,7 @@ final class NanoMuseFeedStore: ObservableObject {
     }
 
     func setLiked(_ post: NanoMusePost, _ liked: Bool) {
+        guard posts.contains(where: { $0.file == post.file && $0.createdAt == post.createdAt && $0.syncID == post.syncID }) else { return }
         var p = post
         p.liked = liked
         try? p.serialize().write(to: p.file, atomically: true, encoding: .utf8)
@@ -318,9 +327,35 @@ final class NanoMuseFeedStore: ObservableObject {
     }
 
     func delete(_ post: NanoMusePost) {
+        guard posts.contains(where: { $0.file == post.file && $0.createdAt == post.createdAt && $0.syncID == post.syncID }) else { return }
+        do { try FileManager.default.removeItem(at: post.file) }
+        catch CocoaError.fileNoSuchFile { /* Already removed. */ }
+        catch { manualNotice = AppLocalized("Could not save sync changes. Try again."); return }
         remember(post.preparationKey)
-        try? FileManager.default.removeItem(at: post.file)
         posts.removeAll { $0.file == post.file }
+        if let id = post.syncID { NanoMuseActivitySync.shared.removedLocal(id) }
+    }
+
+    /// Only remove files owned by this device, through the store's own file list. Never map
+    /// a remote id to a path, or echo a received tombstone back into the outgoing queue.
+    func removeShared(_ ids: Set<String>) -> Set<String> {
+        var failed = Set<String>()
+        var removed = Set<URL>()
+        for post in posts where post.plainTextEligible && post.syncID.map(ids.contains) == true {
+            guard let id = post.syncID else { continue }
+            do {
+                // A deleted numbered file may have been replaced between reload and receipt.
+                let text = try String(contentsOf: post.file, encoding: .utf8)
+                guard let current = NanoMusePost.parse(text: text, day: post.day, index: post.index,
+                                                       file: post.file, modified: post.createdAt),
+                      current.plainTextEligible, current.syncID == id else { continue }
+                try FileManager.default.removeItem(at: post.file)
+                removed.insert(post.file)
+            } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile { removed.insert(post.file) }
+            catch { failed.insert(id) }
+        }
+        posts.removeAll { removed.contains($0.file) }
+        return failed
     }
 
     private func nextIndex(day: String) -> Int {
@@ -331,7 +366,7 @@ final class NanoMuseFeedStore: ObservableObject {
 
     /// Writes a batch for today, continuing today's numbering. Returns what was written.
     @discardableResult
-    func append(_ drafts: [NanoMusePost.Draft], now: Date = Date()) -> [NanoMusePost] {
+    func append(_ drafts: [NanoMusePost.Draft], now: Date = Date(), session: String? = nil) -> [NanoMusePost] {
         guard !drafts.isEmpty else { return [] }
         let day = NanoMuseDay.key(now)
         var next = nextIndex(day: day)
@@ -341,7 +376,10 @@ final class NanoMuseFeedStore: ObservableObject {
             let dir = (d.preparationChat == nil ? root : chatRoot).appendingPathComponent(day, isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let file = dir.appendingPathComponent(String(format: "%02d.md", next))
-            let post = NanoMusePost(day: day, index: next, title: String(d.title.prefix(80)), type: d.type, emoji: d.emoji, body: d.body, source: d.source, createdAt: now, liked: false, file: file, preparationGoal: d.preparationGoal, preparationChat: d.preparationChat, preparationKey: d.preparationKey, citations: d.citations)
+            var post = NanoMusePost(day: day, index: next, title: String(d.title.prefix(80)), type: d.type, emoji: d.emoji, body: d.body, source: d.source, createdAt: now, liked: false, file: file, preparationGoal: d.preparationGoal, preparationChat: d.preparationChat, preparationKey: d.preparationKey, citations: d.citations)
+            if session != nil, post.plainTextEligible, NanoMuseActivitySync.shared.state?.feed.sharing == true {
+                post.syncID = UUID().uuidString.lowercased()
+            }
             do {
                 try post.serialize().write(to: file, atomically: true, encoding: .utf8)
                 remember(post.preparationKey)
@@ -355,6 +393,9 @@ final class NanoMuseFeedStore: ObservableObject {
         if !written.isEmpty {
             reload()
             prune()
+            if let session, written.contains(where: { $0.syncID != nil }) {
+                NanoMuseActivitySync.shared.added(written, session: session)
+            }
         }
         return written
     }
@@ -501,7 +542,7 @@ enum NanoMuseFeedFlow {
             .compactMap(NanoMusePost.Draft.init(block:))
             .filter { d in !today.contains { $0.title.lowercased() == String(d.title.prefix(80)).lowercased() } }
         guard !drafts.isEmpty else { return }
-        store.append(drafts)
+        store.append(drafts, session: session)
     }
 
     /// Appended to the system prompt of the feed's conversation (nil elsewhere).
@@ -571,6 +612,7 @@ struct NanoMuseFeedRoom: View {
     var onOpenSession: (String) -> Void
 
     @ObservedObject private var store = NanoMuseFeedStore.shared
+    @ObservedObject private var activity = NanoMuseActivitySync.shared
     @ObservedObject private var scheduler = NanoMuseScheduler.shared
     @AppStorage(NanoMuseGoalDeadline.preference) private var showDeadlines = true
     @State private var showSettings = false
@@ -581,13 +623,9 @@ struct NanoMuseFeedRoom: View {
     @ObservedObject private var goals = NanoMuseGoalStore.shared
 
     private var visiblePosts: [NanoMusePost] { store.posts.filter { store.canShow($0) } }
-    private var groupedDays: [String] {
-        var seen: [String] = []
-        for p in visiblePosts where !seen.contains(p.day) { seen.append(p.day) }
-        return seen
-    }
-
     var body: some View {
+        let shared = Dictionary(grouping: activity.posts, by: { NanoMuseDay.key($0.date) })
+        let groupedDays = Set(visiblePosts.map(\.day)).union(shared.keys).sorted(by: >)
         VStack(spacing: 0) {
             // Android: the Feed's header has the sliders where the other rooms have •••.
             NanoMuseRoomHeader(chrome: chrome) {
@@ -614,7 +652,7 @@ struct NanoMuseFeedRoom: View {
                     if let notice = store.manualNotice, !NanoMuseFeedFlow.generating {
                         Text(notice).font(.footnote).foregroundStyle(.secondary)
                     }
-                    if visiblePosts.isEmpty {
+                    if groupedDays.isEmpty {
                         emptyState
                     } else {
                         ForEach(groupedDays, id: \.self) { day in
@@ -627,15 +665,19 @@ struct NanoMuseFeedRoom: View {
                             ForEach(visiblePosts.filter { $0.day == day }) { post in
                                 NanoMusePostCard(post: post, onDiscuss: { open(post, discuss: true) }, onOpen: { open(post, discuss: false) })
                             }
+                            if let rows = shared[day], let scope = activity.state?.scope {
+                                NanoMuseSharedFeedDay(rows: rows, scope: scope).id(scope + day)
+                            }
                         }
                     }
                 }
                 .padding(16)
             }
-            .refreshable { store.reload(); await store.validateChatCards() }
+            .refreshable { activity.pull(.feed); store.reload(); await store.validateChatCards() }
         }
         .background(NanoMuseTones.canvas.ignoresSafeArea())
         .onAppear {
+            activity.pull(.feed)
             store.invalidateChatCards()
             store.reload()
             Task { @MainActor in await NanoMuseFeedFlow.ensureRoutine() }

@@ -459,6 +459,8 @@ enum NanoMuseCloud {
         // an account a sign-in reached without a sign-out (nothing of it is deleted without
         // the sheet's question: it is put aside, as *Keep* would)
         let before = NanoMuseAccountData.shared.current
+        // No writes during the interval where the new key and the old account coexist.
+        NanoMuseActivitySync.shared.reset(suspend: true)
 
         // One instance per relay: signing in again on the same phone refreshes the key and
         // keeps the entries and groups that already point at it.

@@ -157,14 +157,23 @@ final class NanoMuseGoalStore: ObservableObject {
     @Published private(set) var goals: [NanoMuseGoal] = []
 
     private var file: URL { NanoMuseDirs.root.appendingPathComponent("goals.json") }
+    private var complete = false
+    private var unsaved = false
 
     private init() { load() }
 
     private func load() {
-        guard let data = try? Data(contentsOf: file) else { return }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        goals = (try? decoder.decode([NanoMuseGoal].self, from: data)) ?? []
+        unsaved = false
+        do {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            goals = try decoder.decode([NanoMuseGoal].self, from: Data(contentsOf: file))
+            complete = true
+        } catch CocoaError.fileReadNoSuchFile {
+            complete = true
+        } catch {
+            complete = false
+        }
     }
 
     /// C12: the file changed under the store — another account's goals are in place (or none).
@@ -174,10 +183,38 @@ final class NanoMuseGoalStore: ObservableObject {
     }
 
     private func save() {
+        guard complete else { return }
+        unsaved = true
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(goals) { try? data.write(to: file, options: .atomic) }
+        guard let data = try? encoder.encode(goals), (try? data.write(to: file, options: .atomic)) != nil else { return }
+        unsaved = false
+        if NanoMuseActivitySync.shared.state?.goals.sharing == true { NanoMuseActivitySync.shared.pull(.goals) }
+    }
+
+    /// A PUT replaces the whole device snapshot. A failed read, a failed save or a missing
+    /// backing file is never an instruction to erase the goals visible on another device.
+    func shareableGoals() throws -> [NanoMuseActivityLedger.Goal.Summary] {
+        guard complete, !unsaved else { throw NanoMuseActivityLedger.SyncError.unreadable }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if goals.isEmpty, !FileManager.default.fileExists(atPath: file.path),
+           let state = NanoMuseActivitySync.shared.state, !state.goals.rows.contains(where: { $0.device == state.device }) { return [] }
+        guard let data = try? Data(contentsOf: file),
+              let saved = try? decoder.decode([NanoMuseGoal].self, from: data),
+              saved.count == goals.count, zip(saved, goals).allSatisfy({ stored, current in
+                  stored.id == current.id && stored.title == current.title && stored.status == current.status &&
+                  stored.steps == current.steps && stored.sessionId == current.sessionId && stored.sourceSessionId == current.sourceSessionId
+              }) else { throw NanoMuseActivityLedger.SyncError.unreadable }
+        let protected = SessionLockStore.shared.lockedSessionIds
+        let account = NanoMuseAccountData.shared
+        return saved.filter { goal in
+            !goal.usesProtectedSession(in: protected) && [goal.sessionId, goal.sourceSessionId].compactMap { $0 }.allSatisfy(account.shows)
+        }.map { goal in
+            .init(id: goal.id, title: goal.title, status: goal.status.rawValue,
+                  steps: goal.steps.map { .init(title: $0.text, status: $0.done ? "done" : "pending") })
+        }
     }
 
     func goal(id: String) -> NanoMuseGoal? { goals.first { $0.id == id } }
@@ -430,6 +467,7 @@ struct NanoMuseGoalsRoom: View {
     var onOpenSession: (String) -> Void
 
     @ObservedObject private var store = NanoMuseGoalStore.shared
+    @ObservedObject private var activity = NanoMuseActivitySync.shared
     @ObservedObject private var scheduler = NanoMuseScheduler.shared
     @State private var pickedCategory: NanoMuseGoalCategory?
     @State private var deleting: NanoMuseGoal?
@@ -452,10 +490,13 @@ struct NanoMuseGoalsRoom: View {
                 }
                 .padding(16)
             }
+            .refreshable { activity.pull(.goals) }
         }
         // The chat's canvas (white, black in dark), as Android's GoalsTab and docs/design.md; the
         // grey page is the Feed's alone. The cards keep a hairline so they read on it.
         .background(ChatColors.background.ignoresSafeArea())
+        .onAppear { activity.pull(.goals) }
+        .sheet(item: $activity.review) { target in NanoMusePlanReview(target: target) }
         .sheet(item: $pickedCategory) { category in
             NanoMuseGoalCategorySheet(category: category) {
                 pickedCategory = nil
@@ -491,9 +532,12 @@ struct NanoMuseGoalsRoom: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(AppLocalized("Create a goal")))
             }
-            if store.tracking.isEmpty && store.finished.isEmpty {
+            ForEach(activity.goals, id: \.source) { goal in
+                NanoMuseSharedGoalCard(goal: goal)
+            }
+            if store.tracking.isEmpty && store.finished.isEmpty && activity.goals.isEmpty {
                 card { Text(AppLocalized("Nothing tracked yet")).font(.subheadline).foregroundStyle(.secondary) }
-            } else {
+            } else if !store.goals.isEmpty {
                 card {
                     VStack(spacing: 0) {
                         ForEach(store.tracking) { goal in

@@ -261,6 +261,12 @@ final class NanoMuseSync: ObservableObject {
         !clearing && NanoMuseCloud.isSignedIn && enabled && haltedAccount != accountKey
     }
 
+    /// Mirrors require an opaque account id. Avoid the legacy keychain fallback while rendering.
+    var canSyncActivity: Bool {
+        guard started, loaded, !clearing, enabled, let id = NanoMuseCloud.account?.id, !id.isEmpty else { return false }
+        return NanoMuseCloud.isSignedIn && haltedAccount != id && store.account == id
+    }
+
     /// C10: the key a table is filed under — the relay's opaque `account.id`; the 0.1.38 key
     /// (the hint, or the key's tail) only for a relay that sends no id. "" when signed out.
     private var accountKey: String {
@@ -342,6 +348,7 @@ final class NanoMuseSync: ObservableObject {
     /// until the app was sent to the background and back or a session changed, so a fresh
     /// sign-in sat on an empty draft while the other device's main chat waited on the relay.
     func accountChanged() {
+        NanoMuseActivitySync.shared.reset()
         generation += 1
         recovery = NanoMuseSyncRecovery()
         pullTimer?.invalidate()
@@ -371,6 +378,7 @@ final class NanoMuseSync: ObservableObject {
         haltedAccount = nil
         guard started, NanoMuseCloud.isSignedIn else { return }
         pull()
+        NanoMuseActivitySync.shared.pull()
         if inForeground { startPullTimer() }
     }
 
@@ -438,6 +446,7 @@ final class NanoMuseSync: ObservableObject {
         inForeground = true
         guard NanoMuseCloud.isSignedIn else { return }
         pull()
+        NanoMuseActivitySync.shared.pull()
         startPullTimer()
     }
 
@@ -445,7 +454,10 @@ final class NanoMuseSync: ObservableObject {
     private func startPullTimer() {
         pullTimer?.invalidate()
         pullTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.pull() }
+            Task { @MainActor in
+                self?.pull()
+                NanoMuseActivitySync.shared.pull()
+            }
         }
     }
 
@@ -461,6 +473,10 @@ final class NanoMuseSync: ObservableObject {
 
     /// The hub heard `{"type":"sync","what":"conversations","cursor":N,"from":id}`.
     func onHubFrame(_ frame: [String: Any]) {
+        if let what = frame["what"] as? String, let channel = NanoMuseActivityLedger.Channel(rawValue: what) {
+            NanoMuseActivitySync.shared.pull(channel)
+            return
+        }
         guard (frame["what"] as? String ?? "conversations") == "conversations" else { return }
         if let from = frame["from"] as? String, from == NanoMuseHub.shared.deviceId { return }
         let cursor = (frame["cursor"] as? Int) ?? Int((frame["cursor"] as? Double) ?? 0)
@@ -519,6 +535,8 @@ final class NanoMuseSync: ObservableObject {
     /// The chat is about to be deleted locally: remember its cid for the tombstone.
     func conversationWillBeDeleted(_ sessionId: String) {
         load()
+        // A new post can be queued before this conversation has a relay id of its own.
+        NanoMuseActivitySync.shared.conversationDeleted(sessionId)
         guard let entry = store.entries[sessionId] else { return }
         // #1041: never tombstone the shared main chat (or side chats while side-chat sync is off).
         if entry.kind == "main" || sessionId == ownMainSessionId() { return }
@@ -558,7 +576,7 @@ final class NanoMuseSync: ObservableObject {
             if !on && enabled { generation += 1 }
             apply(state: reply)
             lastError = nil
-            if resume, started { pull() }
+            if resume, started { pull(); NanoMuseActivitySync.shared.pull() }
         } catch {
             if recovery.finishRead(epoch), generation == epoch, accountKey == account, NanoMuseCloud.apiKey == token { note(error) }
         }
@@ -575,6 +593,7 @@ final class NanoMuseSync: ObservableObject {
         recovery.beginChange(epoch)
         defer { recovery.finishChange(epoch) }
         if !on {
+            NanoMuseActivitySync.shared.reset(erase: true)
             enabled = false
             store.unconfirmedOff = true
             pushDebounce?.cancel()
@@ -595,6 +614,7 @@ final class NanoMuseSync: ObservableObject {
                 store.pulled = false
                 save()
                 pull()
+                NanoMuseActivitySync.shared.pull()
             }
             if inForeground { startPullTimer() }
         } catch {
@@ -632,6 +652,7 @@ final class NanoMuseSync: ObservableObject {
         do {
             _ = try await NanoMuseCloud.call("DELETE", "/v1/sync/changes", body: nil, token: token)
             guard generation == epoch else { return }
+            NanoMuseActivitySync.shared.reset(erase: true)
             conversationCount = 0
             messageCount = 0
             lastError = nil
@@ -652,6 +673,7 @@ final class NanoMuseSync: ObservableObject {
             }
             serverEnabled = on
             enabled = on
+            if !on { NanoMuseActivitySync.shared.reset(erase: true) }
         }
         if let mediaOn = reply["media_enabled"] as? Bool {
             serverMediaEnabled = mediaOn
@@ -1331,6 +1353,7 @@ final class NanoMuseSync: ObservableObject {
             if deleted {
                 store.deferred.removeAll { $0.cid == cid }
                 if let local {
+                    NanoMuseActivitySync.shared.conversationDeleted(local.key)
                     if local.value.kind == "main" || local.key == mainId {
                         // #1041: keep the home conversation row; clear what was said in it.
                         await ChatStore.shared.deleteMessages(sessionId: local.key)
@@ -1725,11 +1748,13 @@ final class NanoMuseSync: ObservableObject {
     private func note(_ error: Error) {
         if let cloud = error as? NanoMuseCloudError {
             if cloud.status == 401 {
+                NanoMuseActivitySync.shared.reset()
                 haltedAccount = accountKey
                 lastError = AppLocalized("Sign in to sync")
                 return
             }
             if cloud.status == 409 && cloud.code == "sync_off" {
+                NanoMuseActivitySync.shared.reset(erase: true)
                 generation += 1
                 enabled = false
                 serverEnabled = false

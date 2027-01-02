@@ -59,9 +59,17 @@ Chat checks the format of a photo when sending or syncing it. If the app resizes
 
 In the Muse layout's local main chat, open **More → Thinking Intensity** to turn reasoning off or select a level supported by the current model. In a local side chat, tap the lightbulb in the chat header to open the same picker. The choice applies to this chat and is saved with it; an unsent draft keeps the choice, including Off, when its session is created. Without an explicit choice, the new chat inherits the model group's default. Models that do not support reasoning show an explanation. Read-only remote chats do not offer this control. Model-group defaults remain under **Settings → Model groups → Session Defaults**.
 
+## Feed and goals across devices
+
+With conversation sync on, open **Data controls**. **Show the Feed on all my devices** shares new text, including quiet results. It starts off. Posts are grouped by day and device. Deleting a shared entry removes it from all devices after they sync. Prepared cards stay local.
+
+Turn on **Share this device’s goals** on the device that owns a plan. Open **Goals** on iPhone to see its steps and review a proposed change. If notifications are allowed, a local alert after sync opens the matching proposal. A suspended app may not see it until you reopen the app. The original device applies the decision when it reconnects and remains the only one running that goal.
+
 ## Clearing synced conversations
 
 Clearing the cloud copy keeps the chats on your iPhone. When you reconnect, only pending and new messages are sent, even if another device has started a new main chat. Turning conversation sync off and back on explicitly uploads this phone’s eligible history again.
+
+Clearing synced data or turning conversation sync off also removes shared Feed and goal copies. Turn each sharing option back on separately to resume.
 
 ## Device chats
 
