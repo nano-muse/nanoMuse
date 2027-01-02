@@ -296,7 +296,9 @@ conservatively:
   it: those ask again, on both sides. Both sides read the same approvals
   file, and when the person gives a standing permission at the prompt, the
   Sentinel mirrors it to the gatekeeper (a new `grant` request) so its store
-  can settle the next call.
+  can settle the next call. Its store is bound to the approval policy the
+  same way the local one is: a permission given under one policy pauses
+  when the policy changes, on both sides.
 - Its ask makes the call ask even where the local policy would not; the
   local flow then runs, prompt included.
 - It never loosens a local deny, and a bare agreement from its own policy

@@ -20,7 +20,7 @@ from nanomuse.sentinel.gatekeeper import (
     GatekeeperDecision,
     GatekeeperSupervisor,
 )
-from nanomuse.sentinel.grants import GrantStore
+from nanomuse.sentinel.grants import GrantStore, policy_fingerprint
 from nanomuse.sentinel.policy import Decision
 from nanomuse.tools.base import CallAssessment
 from nanomuse.ui import ApprovalDecision, ApprovalRequest, HeadlessUI
@@ -48,6 +48,14 @@ def _socket_path(tmp_path: Path) -> Path:
 
         return Path("/tmp") / f"nanomuse-gk-wiring-{os.getpid()}.sock"
     return path
+
+
+def _seed_grant(tmp_path: Path, settings: SentinelSettings, tool: str, target: str | None) -> None:
+    """A standing permission as production records it: stamped with the
+    policy fingerprint, so the gatekeeper store honours it."""
+    GrantStore(tmp_path / "approvals.json", fingerprint=lambda: policy_fingerprint(settings)).add(
+        tool, target, "always", None
+    )
 
 
 class ScopedUI(HeadlessUI):
@@ -128,7 +136,7 @@ async def test_gatekeeper_permission_settles_a_local_ask(tmp_path: Path):
     # Both sides share the settings in production (the app hands the supervisor
     # the same [sentinel] section), so its policy asks too, and its permission
     # is what settles.
-    GrantStore(tmp_path / "approvals.json").add("echo", None, "always", None)
+    _seed_grant(tmp_path, SentinelSettings(always_ask_tools=["echo"]), "echo", None)
     sup = await _started(tmp_path, SentinelSettings(always_ask_tools=["echo"]))
     try:
         ui = ScopedUI(approve=False)  # a prompt would deny the call outright
@@ -159,7 +167,7 @@ class StubGatekeeper:
 
 
 async def test_gatekeeper_permission_does_not_settle_a_call_with_warnings(tmp_path: Path):
-    GrantStore(tmp_path / "approvals.json").add("echo", None, "always", None)
+    _seed_grant(tmp_path, SentinelSettings(), "echo", None)
     sup = await _started(tmp_path, SentinelSettings())
     try:
         ui = ScopedUI(approve=False)
@@ -173,7 +181,7 @@ async def test_gatekeeper_permission_does_not_settle_a_call_with_warnings(tmp_pa
 
 
 async def test_gatekeeper_permission_does_not_settle_a_tainted_call(tmp_path: Path):
-    GrantStore(tmp_path / "approvals.json").add("sender", "evil.com", "always", None)
+    _seed_grant(tmp_path, SentinelSettings(), "sender", "evil.com")
     sup = await _started(tmp_path, SentinelSettings())
     try:
         ui = ScopedUI(approve=False)

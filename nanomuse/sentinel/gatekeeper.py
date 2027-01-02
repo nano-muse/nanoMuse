@@ -51,7 +51,7 @@ from typing import Any
 from nanomuse.config import SentinelSettings
 from nanomuse.logger import logger
 from nanomuse.sentinel.audit import AuditLog, HmacSigner, _canonical
-from nanomuse.sentinel.grants import GrantStore, grant_key, normalize_scope
+from nanomuse.sentinel.grants import GrantStore, grant_key, normalize_scope, policy_fingerprint
 from nanomuse.sentinel.policy import Decision, Policy
 from nanomuse.tools.base import CallAssessment
 
@@ -512,7 +512,7 @@ class GatekeeperServer:
     ):
         self.socket_path = Path(socket_path)
         self.policy = Policy(settings)
-        self.grants = GrantStore(grants_path)
+        self.grants = GrantStore(grants_path, fingerprint=lambda: policy_fingerprint(settings))
         self.audit = AuditLog(audit_path, signer=HmacSigner(key), key_id="gatekeeper")
         self._stop = False
 

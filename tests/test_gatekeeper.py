@@ -191,10 +191,10 @@ def test_decisions_match_the_in_process_policy(supervisor, client):
 
 @pytest.mark.skipif(not _SUPPORTED, reason=_UNSUPPORTED_REASON)
 async def test_a_persistent_grant_survives_a_restart(tmp_path: Path):
-    from nanomuse.sentinel.grants import GrantStore
+    from nanomuse.sentinel.grants import GrantStore, policy_fingerprint
 
     grants_path = tmp_path / "grants.json"
-    store = GrantStore(grants_path)
+    store = GrantStore(grants_path, fingerprint=lambda: policy_fingerprint(SETTINGS))
     store.add("send_email", "boss@example.com", "always")
     assessment = CallAssessment(
         risk=RiskLevel.SENSITIVE,
@@ -214,6 +214,48 @@ async def test_a_persistent_grant_survives_a_restart(tmp_path: Path):
         )
         assert decision.decision == Decision.ALLOW
         assert decision.grant_scope == "always"
+    finally:
+        await sup.stop()
+        _drop_spawn_key()
+
+
+@pytest.mark.skipif(not _SUPPORTED, reason=_UNSUPPORTED_REASON)
+async def test_a_policy_change_pauses_the_gatekeeper_grant(tmp_path: Path):
+    # The gatekeeper store is bound to the approval policy like the local
+    # one (#929): a grant given under one policy settles nothing after the
+    # policy changes, even though the gatekeeper holds the grant itself.
+    grants_path = tmp_path / "grants.json"
+    assessment = CallAssessment(
+        risk=RiskLevel.SENSITIVE,
+        summary="send mail",
+        egress=True,
+        egress_target="boss@example.com",
+        egress_configured=True,
+    )
+    key = secrets.token_bytes(32)
+    sup = GatekeeperSupervisor(
+        _socket_path(tmp_path), SETTINGS, grants_path, tmp_path / "audit.jsonl", _spawn_key(key)
+    )
+    await sup.start()
+    try:
+        client = GatekeeperClient(sup.socket_path)
+        assert client.grant("send_email", "boss@example.com", "always") is True
+        decision = client.decide("send_email", {"to": "boss@example.com"}, assessment)
+        assert decision.decision == Decision.ALLOW
+    finally:
+        await sup.stop()
+        _drop_spawn_key()
+    changed = SentinelSettings(taint_tracking=False)
+    sup = GatekeeperSupervisor(
+        _socket_path(tmp_path), changed, grants_path, tmp_path / "audit.jsonl", _spawn_key(key)
+    )
+    await sup.start()
+    try:
+        decision = GatekeeperClient(sup.socket_path).decide(
+            "send_email", {"to": "boss@example.com"}, assessment
+        )
+        assert decision.decision == Decision.ASK
+        assert decision.grant_scope is None
     finally:
         await sup.stop()
         _drop_spawn_key()
