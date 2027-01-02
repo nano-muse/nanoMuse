@@ -38,6 +38,10 @@ internal data class ActivityView(
 ) {
     val feedAvailable: Boolean get() = feedEpoch != null
     val goalsAvailable: Boolean get() = goalsEpoch != null
+
+    fun pendingProposal(route: String): SharedGoal? = goals.firstOrNull {
+        it.scope == scope && it.epoch == goalsEpoch && it.pending && it.route == route
+    }
 }
 
 /** A cold start without a network still lets the owner withdraw a previously shared Feed. */

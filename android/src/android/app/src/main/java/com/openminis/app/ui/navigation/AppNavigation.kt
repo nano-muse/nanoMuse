@@ -251,6 +251,8 @@ fun AppNavigation(
     // below already see it. Wide windows keep the upstream list/detail behaviour.
     val nmHomeActive = !shouldUseTwoPane()
     io.github.nanomuse.ui.home.HomeShell.active = nmHomeActive
+    // nanoMuse: the wide layout has no Goals tab to receive a proposal notification.
+    if (!nmHomeActive) io.github.nanomuse.ui.goals.SharedGoalDialogs()
 
     // App-icon quick action (New chat / Voice / Camera): the draft's id, decided once per
     // launch, with the voice / camera action seeded so ChatScreen consumes it on its first

@@ -11,12 +11,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -24,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.openminis.app.R
 import io.github.nanomuse.sync.ActivitySync
+import io.github.nanomuse.sync.ProposalNotice
 import io.github.nanomuse.sync.SharedGoal
 import kotlinx.coroutines.launch
 
@@ -47,10 +52,31 @@ internal fun SharedGoalRow(goal: SharedGoal, open: () -> Unit) {
     }
 }
 
+/** The compact Goals tab and the wide chat layout handle the same notification route.
+ * On cold start keep it until the current account has a snapshot, never an unverified dialog. */
+@Composable
+internal fun SharedGoalDialogs(selected: SharedGoal? = null, clearSelection: () -> Unit = {}) {
+    val requested by ProposalNotice.requested.collectAsState()
+    val route = requested
+    if (route == null && selected == null) return
+    val activity by ActivitySync.view.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(route) { if (route != null) ActivitySync.syncSoon(context, "goals") }
+    val goal = if (route != null) activity.pendingProposal(route) else selected?.takeIf { it in activity.goals }
+    fun dismiss() {
+        clearSelection()
+        if (route != null) ProposalNotice.requested.compareAndSet(route, null)
+    }
+    when {
+        goal != null -> key(goal) { SharedGoalReview(goal) { dismiss() } }
+        route == null || activity.goalsAvailable -> LaunchedEffect(route, selected) { dismiss() }
+    }
+}
+
 /** A review captures one exact revision. A replacement never silently changes the buttons'
  * target while the person is reading. Neither action grants permission to use a tool. */
 @Composable
-internal fun SharedGoalReview(goal: SharedGoal, dismiss: () -> Unit) {
+private fun SharedGoalReview(goal: SharedGoal, dismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember(goal) { mutableStateOf(false) }
     var failed by remember(goal) { mutableStateOf(false) }

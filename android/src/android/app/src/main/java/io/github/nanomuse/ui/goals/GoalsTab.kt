@@ -85,7 +85,6 @@ import io.github.nanomuse.goals.GoalStatus
 import io.github.nanomuse.ui.home.MuseTones
 import io.github.nanomuse.goals.GoalStore
 import io.github.nanomuse.sync.ActivitySync
-import io.github.nanomuse.sync.ProposalNotice
 import io.github.nanomuse.sync.SharedGoal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -116,16 +115,8 @@ fun GoalsTab(
     val activity by ActivitySync.view.collectAsState()
     val shared = remember(activity.goals) { activity.goals.sortedByDescending { it.pending } }
     var reviewing by remember { mutableStateOf<SharedGoal?>(null) }
-    val requested by ProposalNotice.requested.collectAsState()
-    LaunchedEffect(requested) { ActivitySync.syncSoon(context, "goals") }
-    LaunchedEffect(requested, shared, activity.goalsAvailable) {
-        if (!activity.goalsAvailable) return@LaunchedEffect
-        val route = requested ?: return@LaunchedEffect
-        reviewing = shared.firstOrNull { it.pending && it.route == route }
-        ProposalNotice.requested.compareAndSet(route, null)
-    }
-    LaunchedEffect(shared, reviewing) { if (reviewing !in shared) reviewing = null }
-    reviewing?.takeIf { it in shared }?.let { goal -> SharedGoalReview(goal) { reviewing = null } }
+    LaunchedEffect(Unit) { ActivitySync.syncSoon(context, "goals") }
+    SharedGoalDialogs(reviewing) { reviewing = null }
     val taskStore = remember { ScheduledTaskStore(context) }
     val routines by taskStore.observe().collectAsState(initial = taskStore.all())
     val visibleRoutines = remember(routines) { routines.filterNot { it.hidden }.sortedByDescending { it.createdAt } }

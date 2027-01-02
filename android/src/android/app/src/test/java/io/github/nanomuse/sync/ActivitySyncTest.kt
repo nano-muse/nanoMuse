@@ -183,6 +183,21 @@ class ActivitySyncTest {
         assertEquals(ActivityJournal(), ledger.observe(fresh.copy(epoch = 6)))
     }
 
+    @Test fun `a cold notification opens only a matching pending proposal after the first goals snapshot`() {
+        val snapshot = SharedGoals.read(scope, JSONObject(goals), null)
+        val goal = snapshot.goals.single()
+        val cold = ActivityJournal().view(scope, device)
+        assertFalse(cold.goalsAvailable)
+        assertNull(cold.pendingProposal(goal.route))
+        val ready = ActivityJournal().view(scope, device, goals = snapshot)
+        assertTrue(ready.goalsAvailable)
+        assertEquals(goal, ready.pendingProposal(goal.route))
+        assertNull(ready.copy(scope = "another").pendingProposal(goal.route))
+        assertNull(ready.copy(goalsEpoch = goal.epoch + 1).pendingProposal(goal.route))
+        assertNull(ready.copy(goals = listOf(goal.copy(seq = goal.seq + 1))).pendingProposal(goal.route))
+        assertNull(ready.copy(goals = listOf(goal.copy(decision = "reject"))).pendingProposal(goal.route))
+    }
+
     @Test fun `notification route and decision are for the exact reviewed proposal`() {
         val reviewed = SharedGoals.read(scope, JSONObject(goals), null).goals.single()
         assertNotEquals(reviewed.route, reviewed.copy(scope = "another").route)
